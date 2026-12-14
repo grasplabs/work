@@ -147,6 +147,15 @@ export const nativeMailConnection = async (): Promise<{ id: string }> => {
 };
 
 /**
+ * Leaves no shared connection anyone may read without a grant but those
+ * the test then shares: before a first save Home reads every connection a
+ * person may use, so a test that counts them starts from its own.
+ */
+export const noSharedReads = async (): Promise<void> => {
+  await env.DB.prepare("DELETE FROM connection_brain_audiences").run();
+};
+
+/**
  * A connection to a connector made from an MCP server's URL, in connect's
  * registry, shared unless `owner` is given, whose server listed `tools`
  * (each with its description and input) a moment ago, in MCP 2026-07-28,

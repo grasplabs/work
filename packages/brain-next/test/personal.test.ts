@@ -1664,6 +1664,8 @@ const leavingNone = [
   "keyState",
   "listContested",
   "listSources",
+  // Read alone, as listSources (listing.ts).
+  "listAbout",
   "listVersions",
   "ownExport",
   "ownExportFile",

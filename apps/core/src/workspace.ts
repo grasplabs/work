@@ -2176,10 +2176,11 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * The Home choices kept here and their version, none chosen (version 0)
-   * before the first save. Kept choices that can't be read are refused
-   * (`home.preferences_unreadable`, with the version kept, which a save
-   * then replaces), never read as more than was chosen.
+   * The Home choices kept here and their version: no row before the first
+   * save (version 0), which core reads as every connection the person may
+   * use (home-rpc.ts `homeChoicesOf`). Kept choices that can't be read are
+   * refused (`home.preferences_unreadable`, with the version kept, which a
+   * save then replaces), never read as other than what was saved.
    */
   #keptHomePreferences(): HomePreferencesView {
     const row = this.#db
@@ -2236,18 +2237,23 @@ export class Workspace extends CoreObject {
    * `by`'s (`home.connections.changed`), in the write's transaction, with
    * how many were added and removed, never the topics, which are the
    * person's own words. One that changes only topics is not: how their
-   * own Home looks, which nobody else reads.
+   * own Home looks, which nobody else reads. Before the first save Home
+   * read `shown`, the connections core showed them as on (home-rpc.ts
+   * `homeChoicesOf`): a first save is weighed against those.
    */
   saveHomePreferences(
     personId: string,
     preferences: unknown,
     version: unknown,
-    by: AuditActor
+    by: AuditActor,
+    shown: unknown
   ): HomePreferencesView {
     const workspaceId = this.#ownPersonal(personId);
     const chosen = homePreferencesSchema.safeParse(preferences);
     const replaces = homePreferencesVersionSchema.safeParse(version);
-    if (!chosen.success || !replaces.success) {
+    const wasShown =
+      homePreferencesSchema.shape.enabledConnectionIds.safeParse(shown);
+    if (!chosen.success || !replaces.success || !wasShown.success) {
       throw homePreferencesErrors.create("home.invalid_preferences");
     }
     const values = {
@@ -2258,11 +2264,16 @@ export class Workspace extends CoreObject {
       updatedAt: new Date(),
     };
     const saved = this.ctx.storage.transactionSync(() => {
-      // What Home could read before, for the audit: none when what was
-      // kept can't be read, as none of it was read then.
+      // What Home could read before, for the audit: what it showed them
+      // before a first save, none when what was kept can't be read, as
+      // none of it was read then.
       let before: readonly string[] = [];
       try {
-        before = this.#keptHomePreferences().preferences.enabledConnectionIds;
+        const kept = this.#keptHomePreferences();
+        before =
+          kept.version === 0
+            ? wasShown.data
+            : kept.preferences.enabledConnectionIds;
       } catch {
         // Unreadable: replaced below, if `version` names it.
       }
@@ -2374,24 +2385,45 @@ export class Workspace extends CoreObject {
 
   /**
    * Keeps `brief` as `personId`'s brief in place of the last, and lets go
-   * of the claim, if `claim` is still the claim held: a run whose claim
-   * lapsed and was taken over keeps nothing. Whether it did.
+   * of the claim, if `claim` is still the claim held and their Home
+   * choices are still at `choices`, the version the run read them at: a
+   * run whose claim lapsed and was taken over keeps nothing (`lapsed`),
+   * and one made for choices saved again since keeps nothing and lets go
+   * of its claim (`changed`), both in the one transaction.
    */
-  publishHomeBrief(personId: string, claim: string, brief: unknown): boolean {
+  publishHomeBrief(
+    personId: string,
+    claim: string,
+    brief: unknown,
+    choices: unknown
+  ): "kept" | "lapsed" | "changed" {
     this.#ownPersonal(personId);
     const parsed = homeBriefSchema.parse(brief);
-    const kept = this.#db
-      .update(homeBriefs)
-      .set({
-        brief: JSON.stringify(parsed),
-        madeBy: claim,
-        claim: null,
-        claimedAt: null,
-      })
-      .where(and(eq(homeBriefs.id, 1), eq(homeBriefs.claim, claim)))
-      .returning({ id: homeBriefs.id })
-      .all();
-    return kept.length > 0;
+    const madeFor = homePreferencesVersionSchema.parse(choices);
+    return this.ctx.storage.transactionSync(() => {
+      let now: number | null = null;
+      try {
+        now = this.#keptHomePreferences().version;
+      } catch {
+        // Unreadable: not the choices it was made for.
+      }
+      if (now !== madeFor) {
+        this.#letGo(claim);
+        return "changed";
+      }
+      const kept = this.#db
+        .update(homeBriefs)
+        .set({
+          brief: JSON.stringify(parsed),
+          madeBy: claim,
+          claim: null,
+          claimedAt: null,
+        })
+        .where(and(eq(homeBriefs.id, 1), eq(homeBriefs.claim, claim)))
+        .returning({ id: homeBriefs.id })
+        .all();
+      return kept.length > 0 ? "kept" : "lapsed";
+    });
   }
 
   /**
@@ -2402,16 +2434,21 @@ export class Workspace extends CoreObject {
   releaseHomeBrief(personId: string, claim: string): void {
     this.#ownPersonal(personId);
     this.ctx.storage.transactionSync(() => {
-      this.#db
-        .delete(homeBriefs)
-        .where(and(eq(homeBriefs.claim, claim), isNull(homeBriefs.brief)))
-        .run();
-      this.#db
-        .update(homeBriefs)
-        .set({ claim: null, claimedAt: null })
-        .where(eq(homeBriefs.claim, claim))
-        .run();
+      this.#letGo(claim);
     });
+  }
+
+  /** Lets go of `claim`, as `releaseHomeBrief`, inside the caller's transaction. */
+  #letGo(claim: string): void {
+    this.#db
+      .delete(homeBriefs)
+      .where(and(eq(homeBriefs.claim, claim), isNull(homeBriefs.brief)))
+      .run();
+    this.#db
+      .update(homeBriefs)
+      .set({ claim: null, claimedAt: null })
+      .where(eq(homeBriefs.claim, claim))
+      .run();
   }
 
   /**

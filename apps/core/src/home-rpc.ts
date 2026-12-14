@@ -2,13 +2,16 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
 import {
   homePreferencesErrors,
+  homePreferencesLimits,
   homePreferencesSchema,
   homePreferencesVersionSchema,
+  noHomePreferences,
 } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
   HomeApi,
   HomeBriefView,
+  HomePreferences,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -29,7 +32,8 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { readsWithoutGrant, sharedFor } from "./ungranted-reads.ts";
+import { outOfSubrequests } from "./subrequests.ts";
+import { ownedBy } from "./ungranted-reads.ts";
 
 // A person's own Home (@grasp-os/shared/home-preferences): what they chose
 // it shows and reads, kept in their own Workspace object, never in core's
@@ -37,13 +41,19 @@ import { readsWithoutGrant, sharedFor } from "./ungranted-reads.ts";
 // person's, by the user ID their session check returned: no call names
 // whose.
 //
-// Which connections they may choose is the rule the chat's agent reads by
-// with no grant (ungranted-reads.ts), not one of Home's own: an active
+// Home is the person's own: it shows and reads only what they connected
+// themself, never a shared connection, whose items are the company's
+// Brain's, not theirs. Which connections they may choose: an active
 // connection of an entry no admin hid (`offeredConnections`) that is
-// their own, or shared with an audience that holds them (`sharedFor`,
-// `readsWithoutGrant`). Checked when they save and again whenever the
-// choices are read; if what it reads can't be read, neither are the
-// choices.
+// their own (`ownedBy`, the one rule of whose a connection is, which the
+// chat's agent reads by too). Checked when they save and again whenever
+// the choices are read; if what it reads can't be read, neither are the
+// choices. Until they first save, every one of those is on
+// (`homeChoicesOf`); after it, only what they kept, so a connection added
+// later stays off until they switch it on. One they kept that is no
+// longer theirs to choose (a shared one, kept before Home was theirs
+// alone) stays stored and is left out wherever the choices are read: the
+// dialog neither shows it nor sends it back, so their next save drops it.
 
 /**
  * The connections `person` may have Home read now, by ID: the rule above,
@@ -53,15 +63,11 @@ const usableBy = async (
   env: Env,
   person: Identity
 ): Promise<Map<string, ChoosableConnection>> => {
-  const asConnect = await personOf(env, person);
-  const [offered, shared] = await Promise.all([
-    offeredConnections(env, asConnect),
-    sharedFor(env, person.userId),
-  ]);
+  const offered = await offeredConnections(env, await personOf(env, person));
   return new Map(
     offered.flatMap((connection) => {
       const id = connectionIdSchema.safeParse(connection.id);
-      return id.success && readsWithoutGrant(connection, person.userId, shared)
+      return id.success && ownedBy(connection, person.userId)
         ? [
             [
               id.data,
@@ -76,6 +82,26 @@ const usableBy = async (
     })
   );
 };
+
+/**
+ * What Home reads for a person: before their first save (version 0),
+ * every connection of their own they may use now; after it, what they kept, and an empty list is none. Both the
+ * choices they are shown and the brief go by this, so the first save
+ * stores what they saw. A connection they may no longer use is left out
+ * where it is read, never here.
+ */
+const homeChoicesOf = (
+  kept: HomePreferencesView,
+  usable: ReadonlyMap<string, ChoosableConnection>
+): HomePreferences =>
+  kept.version === 0
+    ? {
+        ...kept.preferences,
+        enabledConnectionIds: [...usable.values()]
+          .map(({ id }) => id)
+          .slice(0, homePreferencesLimits.maxConnections),
+      }
+    : kept.preferences;
 
 /** That an erasure of `userId` is recorded, as SQL. */
 const erasedSql = (userId: string): SQL =>
@@ -114,17 +140,18 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         this.#own(person).homePreferences(person.userId),
         usableBy(this.#env, person),
       ]);
+      const choices = homeChoicesOf(kept, usable);
       return {
         version: kept.version,
         preferences: {
-          ...kept.preferences,
-          // A connection they may no longer read is left out here, never
-          // deleted from what they chose: should they be let use it again
-          // (an audience widened again, a connection signed in to again),
-          // it is theirs to read once more, as the Brain keeps a shared
-          // connection's reads through a narrowed audience.
-          enabledConnectionIds: kept.preferences.enabledConnectionIds.filter(
-            (id) => usable.has(id)
+          ...choices,
+          // A connection they may no longer choose is left out here, never
+          // deleted from what they chose: one signed in to again, or no
+          // longer hidden, is theirs to read once more. A shared one kept
+          // before Home was theirs alone never is: the dialog doesn't
+          // show it or send it back, so their next save drops it.
+          enabledConnectionIds: choices.enabledConnectionIds.filter((id) =>
+            usable.has(id)
           ),
         },
       };
@@ -149,8 +176,10 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         throw homePreferencesErrors.create("home.invalid_preferences");
       }
       const chosen = parsed.data.enabledConnectionIds;
+      // A first save needs them all: what Home showed them as on, which
+      // the audit weighs it against.
       const usable =
-        chosen.length > 0
+        chosen.length > 0 || replaces.data === 0
           ? await usableBy(this.#env, person)
           : new Map<string, ChoosableConnection>();
       if (!chosen.every((id) => usable.has(id))) {
@@ -166,7 +195,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         person.userId,
         parsed.data,
         replaces.data,
-        actorOf(person)
+        actorOf(person),
+        homeChoicesOf({ preferences: noHomePreferences, version: 0 }, usable)
+          .enabledConnectionIds
       );
       // The object can't read D1, so what is left between the read above
       // and its write is closed here. Someone removed meanwhile keeps a
@@ -179,18 +210,33 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       // which an emptied object doesn't hold, or a row a first save
       // inserted after the wipe, whose own check here deletes the row.
       // So only a first save is checked, and deleted if the person is
-      // erased or that can't be read (the call fails, for them to save
-      // again). What can go is this call's own save and, as the row goes
-      // whole, a save another window made on top of it during the check,
-      // which that window finds gone when it opens them again; never
-      // choices kept before this one. Its audit event, if it changed what
-      // Home reads, stays: the save did happen, by them.
+      // erased or that can't be read. A check before the write can't
+      // take its place: the erasure may be recorded, and their object
+      // emptied, between it and the write. What can go is this call's own
+      // save and, as the row goes whole, a save another window made on
+      // top of it during the check, which that window finds gone when it
+      // opens them again; never choices kept before this one. Undone,
+      // they are back to never saved, which Home reads as every
+      // connection they may use, whatever this save chose: so the call
+      // fails in words that say nothing was kept
+      // (`home.preferences_not_kept`), and the dialog, which keeps what
+      // they chose on a refused save, lets them save it again. Its audit
+      // event, if it changed what Home reads, stays: the save did happen,
+      // by them.
       if (saved.version !== 1) {
         return saved;
       }
-      await this.#unlessErased(person, async (fresh) => {
-        await fresh.forgetHome(person.userId, ["preferences"]);
-      });
+      try {
+        await this.#unlessErased(person, async (fresh) => {
+          await fresh.forgetHome(person.userId, ["preferences"]);
+        });
+      } catch (error) {
+        if (isExpectedError(error)) {
+          throw error;
+        }
+        log.warn("home.preferences_check_failed", errorFields(error));
+        throw homePreferencesErrors.create("home.preferences_not_kept");
+      }
       return saved;
     });
   }
@@ -221,16 +267,21 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       if (!(await own.claimHomeBrief(person.userId, claim))) {
         throw homePreferencesErrors.create("home.brief_running");
       }
-      let published: boolean;
+      let published: "kept" | "lapsed" | "changed";
       try {
         const brief = await makeHomeBrief(
           this.#env,
           person,
-          kept.preferences,
+          homeChoicesOf(kept, usable),
           usable,
           new Date()
         );
-        published = await own.publishHomeBrief(person.userId, claim, brief);
+        published = await own.publishHomeBrief(
+          person.userId,
+          claim,
+          brief,
+          kept.version
+        );
       } catch (error) {
         // The last brief stays; the claim goes, so they can press again.
         try {
@@ -253,7 +304,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
           }
           log.warn("home.brief_check_failed", errorFields(error_));
         }
-        if (isExpectedError(error)) {
+        // The socket ran out of subrequests: the platform's own error, for
+        // rpc.ts to close the socket on, as nothing more runs on it.
+        if (isExpectedError(error) || outOfSubrequests(error)) {
           throw error;
         }
         log.error("home.brief_failed", errorFields(error));
@@ -265,10 +318,15 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       await this.#unlessErased(person, async (fresh) => {
         await fresh.forgetHomeBrief(person.userId, claim);
       });
-      if (!published) {
+      if (published === "lapsed") {
         // Their claim lapsed and another run took it: that run's brief is
         // the one kept.
         throw homePreferencesErrors.create("home.brief_running");
+      }
+      if (published === "changed") {
+        // They saved their choices again while it was made: a brief for
+        // the choices before is not theirs now, and the last stays.
+        throw homePreferencesErrors.create("home.preferences_changed");
       }
       return { ...(await own.homeBrief(person.userId)), canMake: true };
     });

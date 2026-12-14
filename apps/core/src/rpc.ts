@@ -39,6 +39,7 @@ import {
 import type { SessionCheck } from "./session-check.ts";
 import type { SessionRpc } from "./session-rpc.ts";
 import { staffAccessOn } from "./staff-access.ts";
+import { outOfSubrequests } from "./subrequests.ts";
 import { followObject } from "./upstream.ts";
 
 /** What the frontend reaches over `/rpc`, signed in or not. */
@@ -140,17 +141,6 @@ const sessionUnverifiedCloseCode = 4503;
 
 /** The close code that asks the page to connect again at once. */
 export const reconnectCloseCode = 1012;
-
-/**
- * Whether `error` is the platform's, or wraps it (a query's error names
- * what it failed on as its `cause`): the invocation made all the
- * subrequests it may.
- */
-const outOfSubrequests = (error: unknown, depth = 0): boolean =>
-  error instanceof Error &&
-  depth < 5 &&
-  (/too many subrequests/iu.test(error.message) ||
-    outOfSubrequests(error.cause, depth + 1));
 
 /** The most tellings a connection's socket holds for it: a few, each a few characters. */
 const maxQueuedRechecks = 4096;

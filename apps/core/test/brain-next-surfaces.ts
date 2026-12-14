@@ -2676,25 +2676,47 @@ export const coreProbes = {
     );
     return asked;
   },
-  listSyncedSourcesAs: async ({ personId, hiddenVersions, markers }) => {
+  ownSyncedReaderAs: async ({ personId, hiddenVersions, markers }) => {
+    const aboutAs = async (
+      connectionId: string,
+      wanted: coreBrain.AboutWanted,
+      as = personId
+    ) => {
+      const reader = await coreBrain.ownSyncedReaderAs(env, as);
+      return await reader.about(connectionId, wanted);
+    };
+    const versionOf = async (wanted: {
+      source: SourceRef;
+      version: number;
+    }) => {
+      const reader = await coreBrain.ownSyncedReaderAs(env, personId);
+      return await reader.version(wanted);
+    };
+    const holdsOf = async (connectionId: string) => {
+      const reader = await coreBrain.ownSyncedReaderAs(env, personId);
+      return await reader.holds(connectionId);
+    };
     const list = async (
       name: string,
       connectionId: string,
-      after?: { addedAt: Date; source: SourceRef },
-      as = personId
+      kind: "mail" | "event",
+      after?: { at: Date; source: SourceRef },
+      order?: "latest" | "earliest"
     ) =>
       await answer(
         name,
         async () =>
-          await coreBrain.listSyncedSourcesAs(
-            env,
-            as,
-            connectionId,
-            after === undefined ? {} : { after }
-          )
+          await aboutAs(connectionId, {
+            kind,
+            from: new Date(0),
+            until: pastAll,
+            ...(after === undefined ? {} : { after }),
+            ...(order === undefined ? {} : { order }),
+          })
       );
     // The connections the hidden versions were synced from: what the
-    // reader may read of each, and nothing of those.
+    // reader may read of each by what it is about, whether it holds
+    // anything, and the hidden versions themselves: nothing of those.
     const connections = [
       ...new Set(
         hiddenVersions.flatMap(({ source }) =>
@@ -2706,26 +2728,85 @@ export const coreProbes = {
     ];
     const asked: Answer[] = [];
     for (const [index, connectionId] of connections.entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- one listing at a time
-      asked.push(await list(`hidden sync connection ${index}`, connectionId));
-      for (const [at, { source }] of hiddenVersions.entries()) {
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        const answered = await list(
-          `hidden sync connection ${index} after hidden source ${at}`,
-          connectionId,
-          { addedAt: pastAll, source }
-        );
-        asked.push(answered);
+      for (const kind of ["mail", "event"] as const) {
+        for (const order of ["latest", "earliest"] as const) {
+          asked.push(
+            // oxlint-disable-next-line no-await-in-loop -- one listing at a time
+            await list(
+              `hidden ${kind} of ${index}, ${order} first`,
+              connectionId,
+              kind,
+              undefined,
+              order
+            )
+          );
+        }
+        for (const [at, { source }] of hiddenVersions.entries()) {
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          const answered = await list(
+            `hidden ${kind} of ${index} after hidden source ${at}`,
+            connectionId,
+            kind,
+            { at: pastAll, source }
+          );
+          asked.push(answered);
+        }
       }
+      asked.push(
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await answer(
+          `whether ${index} holds anything`,
+          async () => await holdsOf(connectionId)
+        )
+      );
+    }
+    for (const [at, { source, version }] of hiddenVersions.entries()) {
+      asked.push(
+        // oxlint-disable-next-line no-await-in-loop -- one read at a time
+        await answer(
+          `hidden version ${at}`,
+          async () => await versionOf({ source, version })
+        )
+      );
     }
     const some = connections[0] ?? "connection-none";
     asked.push(
-      await list("of a connection named by the markers", markers.join("")),
-      await list("as someone who isn't a member", some, undefined, stranger()),
+      await list(
+        "of a connection named by the markers",
+        markers.join(""),
+        "mail"
+      ),
+      await answer(
+        "as someone who isn't a member",
+        async () =>
+          await aboutAs(
+            some,
+            { kind: "mail", from: new Date(0), until: pastAll },
+            stranger()
+          )
+      ),
       await list(
         "after a moment named by the markers",
         some,
-        unchecked({ addedAt: markers.join(" "), source: missingSource() })
+        "mail",
+        unchecked({ at: markers.join(" "), source: missingSource() })
+      ),
+      await answer(
+        "of a kind named by the markers",
+        async () =>
+          await aboutAs(some, {
+            kind: unchecked(markers.join("")),
+            from: new Date(0),
+            until: pastAll,
+          })
+      ),
+      await answer(
+        "a version of a source named by the markers",
+        async () =>
+          await versionOf({
+            source: { producer: "sync", id: `${some}/1/${markers.join("")}` },
+            version: 1,
+          })
       )
     );
     return asked;
@@ -10501,6 +10582,98 @@ export const storeProbes = {
             unchecked({
               reader,
               prefixes: ["upload:"],
+              extra: markers.join(" "),
+            })
+          )
+      )
+    );
+    return asked;
+  },
+  listAbout: async ({ reader, hiddenVersions, markers }) => {
+    const list = async (
+      name: string,
+      prefixes: string[],
+      kind: "mail" | "event",
+      about?: Answer["about"],
+      more: Partial<{
+        after: { at: Date; source: string };
+        limit: number;
+      }> = {},
+      as: Reader = reader
+    ) =>
+      await answer(
+        name,
+        async () =>
+          await store().listAbout({
+            reader: as,
+            kind,
+            prefixes,
+            from: new Date(0),
+            until: pastAll,
+            ...more,
+          }),
+        about
+      );
+    const hidden = whollyHidden(hiddenVersions).map(keyOf);
+    const atOnce = hidden.slice(0, listPrefixesMax);
+    const asked: Answer[] = [
+      await list(
+        "a source no one added",
+        [keyOf(missingSource())],
+        "mail",
+        "nothing"
+      ),
+    ];
+    for (const kind of ["mail", "event"] as const) {
+      asked.push(
+        // oxlint-disable-next-line no-await-in-loop -- one listing at a time
+        await list(`every ${kind} of sync they may read`, ["sync:"], kind)
+      );
+      if (atOnce.length > 0) {
+        asked.push(
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          await list(`every hidden source as ${kind}`, atOnce, kind, "hidden"),
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          await list(
+            `every hidden source as ${kind}, as no person`,
+            atOnce,
+            kind,
+            "hidden",
+            {},
+            { ...reader, person: null }
+          )
+        );
+      }
+    }
+    asked.push(
+      await list(
+        "too many prefixes",
+        Array.from({ length: listPrefixesMax + 1 }, () => markers.join("")),
+        "mail"
+      ),
+      await list("too long a page", ["sync:"], "mail", undefined, {
+        limit: listPageMax + 1,
+      }),
+      await list("no prefix", [], "mail"),
+      await list(
+        "after a moment named by the markers",
+        ["sync:"],
+        "mail",
+        undefined,
+        {
+          after: unchecked({ at: markers.join(" "), source: "sync:x" }),
+        }
+      ),
+      await answer(
+        "a request with an unknown field",
+        async () =>
+          await store().listAbout(
+            unchecked({
+              reader,
+              kind: "mail",
+              prefixes: ["sync:"],
+              from: new Date(0),
+              until: pastAll,
               extra: markers.join(" "),
             })
           )

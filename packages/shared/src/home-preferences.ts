@@ -8,9 +8,10 @@ import { oneLineText } from "./members.ts";
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
 // their own Workspace object (core's workspace.ts) and never read for
-// anyone else. A connection they chose and can no longer reach is left out
-// whenever the choices are read: a choice never outlives the person's
-// access to what it names.
+// anyone else. Until their first save every connection they can use is
+// on; after it, only what they kept. A connection they chose and can no
+// longer reach is left out whenever the choices are read: a choice never
+// outlives the person's access to what it names.
 
 /** The bounds of a person's Home choices. */
 export const homePreferencesLimits = {
@@ -28,9 +29,13 @@ export const homePreferencesErrors = defineErrorFamily({
   "home.connection_not_accessible":
     "An app is no longer yours. Turn it off and save.",
   "home.preferences_changed": "Changed in another window. Open them again.",
-  // Kept choices that can't be read: never read as more than was chosen,
-  // and carrying the version kept (`details.version`), so the person's
-  // next save replaces them.
+  // Kept choices that can't be read: refused, never read as every
+  // connection (as before a first save) nor as any other choice, and
+  // carrying the version kept (`details.version`), so the person's next
+  // save replaces them.
+  // A first save undone because whether the person was erased couldn't
+  // be read after it (core's home-rpc.ts): nothing of it was kept.
+  "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   "home.preferences_unreadable":
     "Home couldn't read your saved choices. Choose again and save to replace them.",
   "home.brief_running":
@@ -65,7 +70,9 @@ const rulesSchema = z
 export const homePreferencesSchema = z.strictObject({
   /**
    * The connections Home may read for them, by ID, each one they can
-   * use. Empty for none: only a connection named here is ever read.
+   * use. Once saved, only a connection named here is ever read, and empty
+   * is none; before their first save, Home reads every connection they
+   * can use, and shows them so (core's home-rpc.ts).
    */
   enabledConnectionIds: z
     .array(connectionIdSchema)
@@ -80,7 +87,11 @@ export const homePreferencesSchema = z.strictObject({
 });
 export type HomePreferences = z.output<typeof homePreferencesSchema>;
 
-/** A person's choices before they chose any. */
+/**
+ * A person's choices as kept before they saved any (version 0). Not what
+ * Home reads then: that is every connection they can use (core's
+ * home-rpc.ts).
+ */
 export const noHomePreferences: HomePreferences = {
   enabledConnectionIds: [],
   focusRules: [],
@@ -100,35 +111,31 @@ export interface HomePreferencesView {
   version: number;
 }
 
-// A person's Home brief: their day, as the model made it of what Grasp
-// synced from the connections they chose (meetings, mail that waits for
-// their answer, anything else worth knowing), for them alone, kept only in
-// their own Workspace object (core's home-brief.ts). Plain text: shown as
-// text, never as Markdown or HTML, and whatever it cites is one of the
-// items core listed for it, by core's own key.
+// A person's Home brief: their day, made of what Grasp synced from the
+// connections they chose (today's and tomorrow's meetings, read from their
+// calendars as synced, and mail that waits for their answer, which a model
+// picks and words), for them alone, kept only in their own Workspace object
+// (core's home-brief.ts). Plain text: shown as text, never as Markdown or
+// HTML, and whatever it cites is one of the items core listed for it, by
+// core's own key.
 
-/** The bounds of a brief, as the model is held to them. */
+/** The bounds of a brief. */
 export const homeBriefLimits = {
-  /** Most entries. */
+  /** Most entries: half for meetings, half for mail (core's home-brief.ts). */
   maxEntries: 24,
   /** Longest entry, in characters: one line. */
   maxEntryLength: 160,
   /** Most items one entry cites. */
   maxCitations: 8,
+  /** Longest key of an entry. */
+  maxKeyLength: 256,
 } as const;
-
-/**
- * What a brief's entry is: a meeting, mail that waits for the person's
- * answer, or anything else worth knowing.
- */
-export const homeBriefKinds = ["meeting", "reply", "other"] as const;
-export type HomeBriefKind = (typeof homeBriefKinds)[number];
 
 /**
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-export const homeBriefFormat = 2;
+export const homeBriefFormat = 3;
 
 /** An item an entry cites: one core listed for the brief. */
 const citedSchema = z.strictObject({
@@ -143,21 +150,42 @@ const briefSourceSchema = z.strictObject({
   connectionId: connectionIdSchema,
   /** What it reaches, as people know it (Gmail, Outlook). */
   name: z.string(),
-  /** How many of its items the brief was made from. */
+  /**
+   * How much of it the brief weighed: its meetings listed, and its mail
+   * threads the model was asked about.
+   */
   items: z.int().min(0),
   /** Whether Grasp holds anything synced from it that they may read. */
   synced: z.boolean(),
-  /** Whether more came in the window than fit what the model takes. */
+  /** Whether more mail came in the window than the brief weighed. */
   more: z.boolean(),
+  /**
+   * How many more events today and tomorrow it holds than the brief
+   * listed: events past what the brief read, which may be all-day ones
+   * until the calendar syncs keep a fact that says so, counted with them.
+   */
+  meetingsLeft: z.int().min(0),
 });
 
 /** One line of a brief. */
 const briefEntrySchema = z.strictObject({
-  kind: z.enum(homeBriefKinds),
+  /** A meeting, or mail that waits for the person's answer. */
+  kind: z.enum(["meeting", "reply"]),
+  /**
+   * What it is about, the same in every brief: a meeting's connection and
+   * event, a mail's connection and thread. What the person did with an
+   * entry is kept by it.
+   */
+  key: z.string().min(1).max(homeBriefLimits.maxKeyLength),
   /** Who or what, in one plain line. */
   text: z.string().min(1).max(homeBriefLimits.maxEntryLength),
-  /** When, ISO 8601 with its offset: a meeting's start; null if none. */
+  /**
+   * When, ISO 8601 with its offset: a meeting's start, the latest mail of
+   * a thread; null if none.
+   */
   at: z.iso.datetime({ offset: true }).nullable(),
+  /** Whether the person has yet to answer the meeting's invitation. */
+  pending: z.boolean(),
   cites: z.array(citedSchema).max(homeBriefLimits.maxCitations),
 });
 export type HomeBriefEntry = z.output<typeof briefEntrySchema>;
@@ -167,7 +195,7 @@ export const homeBriefSchema = z.strictObject({
   format: z.literal(homeBriefFormat),
   /** When it was made, ISO 8601. */
   madeAt: z.iso.datetime(),
-  /** What it covers: items synced since then, ISO 8601. */
+  /** What it covers: mail since then, ISO 8601. */
   since: z.iso.datetime(),
   /** Most important first. */
   entries: z.array(briefEntrySchema).max(homeBriefLimits.maxEntries),
@@ -203,9 +231,10 @@ export interface ChoosableConnection {
 /** The signed-in person's Home. */
 export interface HomeApi {
   /**
-   * Their choices, without a connection they can no longer use. Refused
-   * (`home.preferences_unreadable`, with the version kept) when they can't
-   * be read: never read as more than was chosen.
+   * Their choices, without a connection they can no longer use: before
+   * their first save (version 0), every connection they can use. Refused
+   * (`home.preferences_unreadable`, with the version kept) when kept
+   * choices can't be read: never read as other than what was saved.
    */
   preferences: () => Promise<HomePreferencesView>;
   /** The connections they may choose for Home to read now. */
@@ -223,10 +252,13 @@ export interface HomeApi {
   /** Their last brief, and whether one is being made or can be. */
   brief: () => Promise<HomeBriefView>;
   /**
-   * Makes a new brief from what Grasp synced from the connections they
-   * chose and can still use, and keeps it in place of the last. Refused
-   * while one is being made (`home.brief_running`); one that fails keeps
-   * the last (`home.brief_failed`, or the model's own refusal).
+   * Makes a new brief from what Grasp synced from the connections Home
+   * reads for them (`preferences`) and they can still use, and keeps it
+   * in place of the last. Refused while one is being made
+   * (`home.brief_running`); one that fails keeps the last
+   * (`home.brief_failed`, or the model's own refusal), and one made for
+   * choices saved again meanwhile is not kept
+   * (`home.preferences_changed`).
    */
   makeBrief: () => Promise<HomeBriefView>;
 }

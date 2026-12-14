@@ -27036,6 +27036,10 @@ msgstr "Je wijzigingen gaan live voor iedereen met wie hij gedeeld is."
 msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Je wijzigingen zijn maar deels gepubliceerd. Publiceer opnieuw om het af te ronden."
 
+#: src/error-words.ts
+msgid "Your choices weren't kept. Save them again."
+msgstr "Je keuzes zijn niet bewaard. Sla ze opnieuw op."
+
 #: src/interview/guide.tsx
 msgid "your company"
 msgstr "jullie bedrijf"

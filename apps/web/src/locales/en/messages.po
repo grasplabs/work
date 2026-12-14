@@ -27036,6 +27036,10 @@ msgstr "Your changes go live for everyone it is shared with."
 msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Your changes were only partly published. Publish again to finish."
 
+#: src/error-words.ts
+msgid "Your choices weren't kept. Save them again."
+msgstr "Your choices weren't kept. Save them again."
+
 #: src/interview/guide.tsx
 msgid "your company"
 msgstr "your company"

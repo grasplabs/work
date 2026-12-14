@@ -61,6 +61,7 @@ import {
   sourceRemovalSchema,
   sourceIdSchema,
   sourceListRequestSchema,
+  aboutListRequestSchema,
   stillDeleting,
   storeErased as erasedWhole,
   storeKindOf,
@@ -147,6 +148,8 @@ import type {
   SourceId,
   SourceList,
   SourceListRequest,
+  AboutList,
+  AboutListRequest,
   SourceVersion,
   SourceVersionRef,
   StaffActionOutcome,
@@ -218,7 +221,7 @@ import {
   vectorsPrefix,
 } from "./files.ts";
 import { enqueueHandOvers } from "./handover.ts";
-import { listSources, listVersions } from "./listing.ts";
+import { listAbout, listSources, listVersions } from "./listing.ts";
 import {
   confirmMemory,
   listContested,
@@ -1291,6 +1294,19 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       ? listSources(this.ctx.storage.sql, asked, {
           personal: this.#kind.kind === "person",
         })
+      : { sources: [], more: false };
+  }
+
+  /**
+   * A page of the sources the reader may read by what they are about,
+   * latest or earliest first, as asked: none in a store that holds nothing (never written, or
+   * erased whole), and none in the shared store, which keeps no such facts.
+   */
+  async listAbout(request: AboutListRequest): Promise<AboutList> {
+    const asked = checked(aboutListRequestSchema, request);
+    this.#mayRead(asked.reader);
+    return (await this.#readable())
+      ? listAbout(this.ctx.storage.sql, asked)
       : { sources: [], more: false };
   }
 

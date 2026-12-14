@@ -5,6 +5,7 @@ import {
   isOverInstructionsLimit,
 } from "@grasp-os/shared/instruction-files";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
+import type { SyncAbout } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
 import type { BrainStore } from "./store.ts";
@@ -852,6 +853,45 @@ export interface ListedSource {
 /** A page of sources, and whether more follow it. */
 export interface SourceList {
   sources: ListedSource[];
+  more: boolean;
+}
+
+/**
+ * Sources to list by what their current version is about (a person's own
+ * mail or calendar sync's facts, `NewSource.about`), and who reads them:
+ * those of `kind` whose key starts with one of `prefixes` and whose time
+ * (a message's, an event's start) is at or after `from` and before
+ * `until`, latest first or (`order` `earliest`) earliest first, at most
+ * `limit` (at most `listPageMax`, and that when left out), after `after`:
+ * the last item of the page before, by its time and its key.
+ */
+export const aboutListRequestSchema = z.strictObject({
+  reader: readerSchema,
+  kind: z.enum(["mail", "event"]),
+  prefixes: z
+    .array(wellFormedString().min(1).max(sourceIdMaxLength))
+    .min(1)
+    .max(listPrefixesMax),
+  from: z.date(),
+  until: z.date(),
+  after: z.strictObject({ at: z.date(), source: sourceIdSchema }).optional(),
+  order: z.enum(["latest", "earliest"]).optional(),
+  limit: z.int().min(1).max(listPageMax).optional(),
+});
+export type AboutListRequest = z.infer<typeof aboutListRequestSchema>;
+
+/** A source, as a listing by what it is about names it. */
+export interface ListedAbout {
+  source: SourceId;
+  /** Its current version, the one the facts were read with. */
+  version: number;
+  /** The facts, as its sync gave them with that version's text. */
+  about: SyncAbout;
+}
+
+/** A page of sources by what they are about, and whether more follow it. */
+export interface AboutList {
+  sources: ListedAbout[];
   more: boolean;
 }
 
@@ -3357,6 +3397,14 @@ export interface Brain {
    * its order, its counts and whether more follow, as if it didn't exist.
    */
   listSources: (request: SourceListRequest) => Promise<SourceList>;
+  /**
+   * The sources whose current version the reader may read and is about
+   * what was asked (`AboutListRequest`): latest or earliest first by the
+   * time it is about, then by key, a page at a time. Only a person's own store keeps
+   * such facts. What they may not read, and what an erasure hid, is left
+   * out, as `listSources` leaves it.
+   */
+  listAbout: (request: AboutListRequest) => Promise<AboutList>;
   /**
    * The versions of a source the reader may read (as `readVersion`
    * answers them: only while they may read its current version), newest
