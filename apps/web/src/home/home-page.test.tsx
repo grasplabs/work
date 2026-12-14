@@ -12,6 +12,7 @@ import {
   DEPART_HOLD_MS,
   DEPART_LEAVE_MS,
 } from "./home-departed.ts";
+import { TICKLE_COOLDOWN_MS, TICKLE_WINDOW_MS } from "./home-done-shutter.tsx";
 import {
   admin,
   appMessage,
@@ -210,6 +211,10 @@ const rows = () =>
 /** The shutter empty-state container, if mounted. */
 const shutter = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-slot="home-done-shutter"]');
+
+/** The Orb's speech bubble inside the shutter, if mounted. */
+const shutterBubble = (): HTMLElement | null =>
+  shutter()?.querySelector<HTMLElement>('[data-slot="shutter-bubble"]') ?? null;
 
 /** The cards, by their items, in the order Home shows them. */
 const order = () =>
@@ -1654,8 +1659,16 @@ describe("Home", () => {
     expect(text).not.toContain("There are no open tasks at the moment.");
   });
 
-  it("shows the closed shutter when clear, saying new tasks appear here, with what waits for later and Bring back", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+  it("plays the shutter closing on empty arrival, says new tasks appear here, and brings back what waits for later", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "Date",
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+      ],
+    });
     vi.setSystemTime(at);
     const { asked } = await openHome({
       items: [appMessage("note-2", "Invoices overdue")],
@@ -1668,8 +1681,14 @@ describe("Home", () => {
       },
     });
     expect(asked.markRead).toHaveLength(0);
+    const onArrival = shutter()?.dataset.shutterState;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
     const clear = {
+      onArrival,
       shutterState: shutter()?.dataset.shutterState,
+      bubbleOpen: shutterBubble()?.dataset.open,
       saysEmpty: document.body.textContent.includes(
         "There are no open tasks at the moment."
       ),
@@ -1684,7 +1703,9 @@ describe("Home", () => {
 
     expect({ clear, reopened: asked.reopen, after: counts() }).toStrictEqual({
       clear: {
+        onArrival: "closing",
         shutterState: "closed",
+        bubbleOpen: "true",
         saysEmpty: true,
         saysNext: true,
         counts: { home: 0, sidebar: 0 },
@@ -2224,27 +2245,27 @@ describe("Home", () => {
       counts: counts(),
     };
 
-    // Advance shutter animation frames past closing + walk + settle + tooltip beat.
+    // Advance shutter animation frames past closing + walk + settle.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4200);
+      await vi.advanceTimersByTimeAsync(4000);
     });
-    const tipAfterSettle =
-      shutter()?.querySelector<HTMLElement>('[role="tooltip"]')?.dataset.open;
+    const bubbleAfterSettle = {
+      open: shutterBubble()?.dataset.open,
+      text: shutterBubble()?.textContent.trim(),
+    };
 
-    // Pressing Escape dismisses the tooltip.
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-      );
+    // Speech bubble stays visible over time (never auto-dismisses).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
     });
-    const tipAfterEscape =
-      shutter()?.querySelector<HTMLElement>('[role="tooltip"]')?.dataset.open;
+    const bubbleStillOpen = shutterBubble()?.dataset.open;
 
     // A new item arrives via Look again: the shutter opens and clears away.
     await press(buttonIn(document.body, "Look again"));
     const whileOpening = {
       cards: order(),
       shutterState: shutter()?.dataset.shutterState,
+      bubbleOpen: shutterBubble()?.dataset.open,
     };
     await act(async () => {
       await vi.advanceTimersByTimeAsync(400);
@@ -2252,8 +2273,8 @@ describe("Home", () => {
 
     expect({
       whenCleared,
-      tipAfterSettle,
-      tipAfterEscape,
+      bubbleAfterSettle,
+      bubbleStillOpen,
       whileOpening,
       afterOpened: {
         shutter: shutter(),
@@ -2266,11 +2287,15 @@ describe("Home", () => {
         shutterState: "closing",
         counts: { home: 0, sidebar: 0 },
       },
-      tipAfterSettle: "true",
-      tipAfterEscape: "false",
+      bubbleAfterSettle: {
+        open: "true",
+        text: "I'll wait here for the next task.",
+      },
+      bubbleStillOpen: "true",
       whileOpening: {
         cards: [fresh.id],
         shutterState: "opening",
+        bubbleOpen: "false",
       },
       afterOpened: {
         shutter: null,
@@ -2326,9 +2351,7 @@ describe("Home", () => {
       afterHold: {
         cards: order(),
         shutterState: shutter()?.dataset.shutterState,
-        tipOpen:
-          shutter()?.querySelector<HTMLElement>('[role="tooltip"]')?.dataset
-            .open,
+        bubbleOpen: shutterBubble()?.dataset.open,
       },
     }).toStrictEqual({
       immediateStage: "done",
@@ -2336,7 +2359,7 @@ describe("Home", () => {
       afterHold: {
         cards: [],
         shutterState: "closed",
-        tipOpen: "false",
+        bubbleOpen: "true",
       },
     });
   });
@@ -2448,7 +2471,7 @@ describe("Home", () => {
     });
   });
 
-  it("settles the shutter cleanly when the last card fades while the tab is hidden, and toggles its tooltip on touch taps", async () => {
+  it("settles the shutter cleanly with the speech bubble visible when empty on arrival under hidden tab or reduced motion, and does not replay on Look again", async () => {
     vi.useFakeTimers({
       toFake: [
         "Date",
@@ -2459,85 +2482,190 @@ describe("Home", () => {
       ],
     });
     vi.setSystemTime(at);
-    const only = appMessage("note-1", "Invoices overdue");
-    await openHome({ items: [only] });
 
-    await press(buttonIn(card(only.id), "Mark done"));
+    // First arrival on an empty Home starts closing, settles to closed with the bubble always visible,
+    // keeps the space before Look again, and does not replay when Look again finds nothing new.
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      brief: { canMake: true },
+    });
+    const initial = {
+      shutterState: shutter()?.dataset.shutterState,
+      bubbleOpen: shutterBubble()?.dataset.open,
+      greetingSpacing: document.body.textContent.includes(
+        "New tasks appear here. Look again"
+      ),
+    };
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS);
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    const settled = {
+      shutterState: shutter()?.dataset.shutterState,
+      bubbleOpen: shutterBubble()?.dataset.open,
+      bubbleAriaHidden: shutterBubble()?.getAttribute("aria-hidden"),
+      bubbleText: shutterBubble()?.textContent.trim(),
+    };
+    await press(buttonIn(document.body, "Look again"));
+    const afterEmptyRefresh = {
+      shutterState: shutter()?.dataset.shutterState,
+      bubbleOpen: shutterBubble()?.dataset.open,
+    };
+    closeHome();
+
+    // Hidden tab on arrival settles immediately to closed with the bubble visible.
+    const hiddenSpy = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+    });
+    const whenHidden = {
+      shutterState: shutter()?.dataset.shutterState,
+      bubbleOpen: shutterBubble()?.dataset.open,
+      bubbleAriaHidden: shutterBubble()?.getAttribute("aria-hidden"),
+    };
+    hiddenSpy.mockRestore();
+    closeHome();
+
+    // Reduced motion on arrival settles immediately to closed with the bubble visible.
+    const media = window.matchMedia.bind(window);
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const result = media(query);
+      if (query.includes("prefers-reduced-motion")) {
+        Object.defineProperty(result, "matches", { value: true });
+      }
+      return result;
+    });
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+    });
+    const whenReduced = {
+      shutterState: shutter()?.dataset.shutterState,
+      bubbleOpen: shutterBubble()?.dataset.open,
+    };
+
+    expect({
+      initial,
+      settled,
+      afterEmptyRefresh,
+      whenHidden,
+      whenReduced,
+    }).toStrictEqual({
+      initial: {
+        shutterState: "closing",
+        bubbleOpen: "false",
+        greetingSpacing: true,
+      },
+      settled: {
+        shutterState: "closed",
+        bubbleOpen: "true",
+        bubbleAriaHidden: null,
+        bubbleText: "I'll wait here for the next task.",
+      },
+      afterEmptyRefresh: {
+        shutterState: "closed",
+        bubbleOpen: "true",
+      },
+      whenHidden: {
+        shutterState: "closed",
+        bubbleOpen: "true",
+        bubbleAriaHidden: null,
+      },
+      whenReduced: {
+        shutterState: "closed",
+        bubbleOpen: "true",
+      },
+    });
+  });
+
+  it("switches the speech bubble to Stop tickling me! after four Orb presses within the rolling window and returns after the cooldown", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "Date",
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+      ],
+    });
+    vi.setSystemTime(at);
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS);
-    });
-
-    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(DEPART_LEAVE_MS);
+      await vi.advanceTimersByTimeAsync(4000);
     });
 
     const hit = shutter()?.querySelector<HTMLButtonElement>(
       'button[aria-label="Grasp"]'
     );
-    const tip = shutter()?.querySelector<HTMLElement>('[role="tooltip"]');
-    const settledHidden = {
-      shutterState: shutter()?.dataset.shutterState,
-      hitHidden: hit?.hidden,
-      tipOpen: tip?.dataset.open,
-      tipAriaHidden: tip?.getAttribute("aria-hidden"),
-    };
-
-    // Touch tap 1 opens the tooltip; touch tap 2 closes it again.
     if (hit === null || hit === undefined) {
       throw new Error("Expected shutter Orb button");
     }
-    const tapOrb = async () => {
-      act(() => {
-        hit.dispatchEvent(
-          new PointerEvent("pointerover", {
-            bubbles: true,
-            pointerType: "touch",
-          })
-        );
-        hit.dispatchEvent(
-          new PointerEvent("pointerdown", {
-            bubbles: true,
-            pointerType: "touch",
-          })
-        );
-        hit.focus();
-      });
-      await press(hit);
-    };
-    await tapOrb();
-    const afterFirstTap = {
-      tipOpen: tip?.dataset.open,
-      tipAriaHidden: tip?.getAttribute("aria-hidden"),
-    };
-    await tapOrb();
-    const afterSecondTap = {
-      tipOpen: tip?.dataset.open,
-      tipAriaHidden: tip?.getAttribute("aria-hidden"),
+
+    // Four presses spaced 1.2 s apart span 3.6 s (> 3 s rolling window) and do not trigger tickle.
+    await press(hit);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+    await press(hit);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+    await press(hit);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+    await press(hit);
+    const afterSpacedFour = shutterBubble()?.textContent.trim();
+
+    // Waiting past the rolling window clears prior presses.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TICKLE_WINDOW_MS + 50);
+    });
+
+    // Four presses within the rolling window trigger the tickled line.
+    await press(hit);
+    await press(hit);
+    await press(hit);
+    const beforeFourth = shutterBubble()?.textContent.trim();
+    await press(hit);
+    const whenTickled = {
+      text: shutterBubble()?.textContent.trim(),
+      tag: shutterBubble()?.tagName.toLowerCase(),
+      open: shutterBubble()?.dataset.open,
     };
 
+    // After the calm cooldown, the bubble returns and can be triggered again.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TICKLE_COOLDOWN_MS);
+    });
+    const afterCooldown = shutterBubble()?.textContent.trim();
+
+    await press(hit);
+    await press(hit);
+    await press(hit);
+    await press(hit);
+    const tickledAgain = shutterBubble()?.textContent.trim();
+
     expect({
-      settledHidden,
-      afterFirstTap,
-      afterSecondTap,
+      afterSpacedFour,
+      beforeFourth,
+      whenTickled,
+      afterCooldown,
+      tickledAgain,
     }).toStrictEqual({
-      settledHidden: {
-        shutterState: "closed",
-        hitHidden: false,
-        tipOpen: "false",
-        tipAriaHidden: "true",
+      afterSpacedFour: "I'll wait here for the next task.",
+      beforeFourth: "I'll wait here for the next task.",
+      whenTickled: {
+        text: "Stop tickling me!",
+        tag: "output",
+        open: "true",
       },
-      afterFirstTap: {
-        tipOpen: "true",
-        tipAriaHidden: null,
-      },
-      afterSecondTap: {
-        tipOpen: "false",
-        tipAriaHidden: "true",
-      },
+      afterCooldown: "I'll wait here for the next task.",
+      tickledAgain: "Stop tickling me!",
     });
   });
 

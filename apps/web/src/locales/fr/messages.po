@@ -20660,6 +20660,10 @@ msgstr "Arrêter l’exécution"
 msgid "Stop this run?"
 msgstr "Arrêter cette exécution ?"
 
+#: src/home/home-done-shutter.tsx
+msgid "Stop tickling me!"
+msgstr "Arrête de me chatouiller !"
+
 #: src/workflows/canvas/action-picker.tsx
 msgid "Stop with an error"
 msgstr "Arrêter avec une erreur"

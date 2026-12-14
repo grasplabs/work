@@ -112,7 +112,7 @@ export const shutterStyles = stylex.create({
     borderRadius: radius.circle,
     backgroundColor: "transparent",
     pointerEvents: "auto",
-    cursor: "default",
+    cursor: "pointer",
     zIndex: 3,
     outline: "none",
     ":focus-visible": {
