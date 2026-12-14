@@ -144,6 +144,16 @@ export const IntegrationItem = ({
 }) => {
   const notOffered = isNotOffered(integration);
   const notOfferedTip = useNotOfferedTip(identity);
+  const kind = kindOf(integration);
+  const details =
+    kind === undefined && uses === undefined ? null : (
+      <>
+        {kind}
+        {uses === undefined ? null : (
+          <UsedBy integration={integration} uses={uses} />
+        )}
+      </>
+    );
   return (
     <Item size="sm">
       <ItemMedia align="center">
@@ -186,12 +196,11 @@ export const IntegrationItem = ({
           )}
         </ItemTitle>
         <ItemDescription>
-          <span {...stylex.props(notOffered && styles.muted)}>
-            {kindOf(integration)}
-            {uses === undefined ? null : (
-              <UsedBy integration={integration} uses={uses} />
-            )}
-          </span>
+          {details === null || !notOffered ? (
+            details
+          ) : (
+            <span {...stylex.props(styles.muted)}>{details}</span>
+          )}
         </ItemDescription>
       </ItemContent>
       <ItemActions>

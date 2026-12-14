@@ -568,7 +568,15 @@ describe("the Connectors overview", () => {
       ]
     );
     const [unoffered] = integrationsOf([notion], []);
-    if (connected === undefined || unoffered === undefined) {
+    const [uncategorized] = integrationsOf(
+      [{ ...notion, id: "blank", name: "Blank", categories: [] }],
+      []
+    );
+    if (
+      connected === undefined ||
+      unoffered === undefined ||
+      uncategorized === undefined
+    ) {
       throw new Error("Missing integrations");
     }
     const rootRoute = createRootRoute({ component: Outlet });
@@ -580,6 +588,9 @@ describe("the Connectors overview", () => {
           <Rows identity={admin} integrations={[connected]} />
           <div data-item="">
             <IntegrationItem identity={member} integration={unoffered} />
+          </div>
+          <div data-blank-item="">
+            <IntegrationItem identity={member} integration={uncategorized} />
           </div>
         </>
       ),
@@ -602,11 +613,18 @@ describe("the Connectors overview", () => {
 
     const connectedRow = rowOf(host, "Apps", "Notion");
     const item = host.querySelector<HTMLElement>("[data-item]");
+    const blankItem = host.querySelector<HTMLElement>("[data-blank-item]");
     const itemLink = item?.querySelector<HTMLAnchorElement>("a");
-    if (item === null || itemLink === null || itemLink === undefined) {
+    if (
+      item === null ||
+      blankItem === null ||
+      itemLink === null ||
+      itemLink === undefined
+    ) {
       throw new Error("Missing IntegrationItem");
     }
     const itemTips = await tipOf(itemLink);
+    const itemNav = await pressed(router, itemLink);
     const memberTip =
       "Not offered in your organization. Ask an admin to enable it.";
     expect({
@@ -618,6 +636,10 @@ describe("the Connectors overview", () => {
       itemHasKeyBadge: item.textContent.includes("Connects with a key"),
       itemNativeTitle: itemLink.getAttribute("title"),
       itemTips,
+      itemNav,
+      blankDescription: blankItem.querySelector(
+        '[data-slot="item-description"]'
+      ),
     }).toStrictEqual({
       connectedMuted: false,
       connectedEnd: ["Quick view Notion"],
@@ -629,6 +651,8 @@ describe("the Connectors overview", () => {
         afterBlur: undefined,
         onHover: { tooltip: memberTip, description: memberTip },
       },
+      itemNav: { path: "/connectors/composio%3Anotion", app: null },
+      blankDescription: null,
     });
   });
 });
