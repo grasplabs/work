@@ -30,7 +30,7 @@ const priorities = {
 const handOverWork = defineWork({
   kind: handOverKind,
   payload: z.strictObject({ source: sourceIdSchema }),
-  // A page's items ask the host together (store.ts `pagedHandOvers`), so
+  // A page's items ask the host together (work.ts `pageHandOvers`), so
   // it reads and writes what they need once a page.
   page: handOversPerPage,
   run: async ({ source }, { handOvers, signal }) => {

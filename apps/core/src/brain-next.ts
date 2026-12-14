@@ -4738,17 +4738,28 @@ const answerOf = (outcome: HandOverOutcome): HandOverResult =>
  * erasure (began before it, the add's erasure failed or never ran), and
  * when it was added while that erasure began (core's record of it is
  * written before the Brain's erasure, and the producer checked it before
- * the add). A source fails alone, and is tried again, when its read, its
- * add or its filing failed, or its close; the whole page, when a read or
- * write of the page's failed: a store out of reach, an audit write.
+ * the add). A source fails alone, and is tried again, when its key names
+ * no source, its read (a stored row of its own that can't be read
+ * included), its add or its filing failed, or its close; the whole page,
+ * only when a read or write of the page's failed: a store out of reach,
+ * an audit write.
  */
 const handOverPage = async (
   env: Env,
   producers: Producers,
   keys: readonly SourceId[]
 ): Promise<HandOverAnswer[]> => {
-  const unique = [...new Set(keys)];
-  const sources = unique.map((key) => sourceRefOf(key));
+  // A key that names no source answers `failed` alone (below): tried
+  // again by the queue's rules, and parked, as its item alone.
+  const named = [...new Set(keys)].flatMap((key) => {
+    try {
+      return [{ key, source: sourceRefOf(key) }];
+    } catch {
+      return [];
+    }
+  });
+  const unique = named.map(({ key }) => key);
+  const sources = named.map(({ source }) => source);
   const page = await producers.attempt(sources);
   const ends: (PageEnd & { source: SourceRef; closing?: SourceReaders })[] = [];
   /** How the sources at those places ended with nothing to record. */

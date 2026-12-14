@@ -7,6 +7,7 @@ import type { z } from "zod";
 
 import type { BrainBucket } from "./bucket.ts";
 import {
+  handOverAnswerSchema,
   modelReplySchema,
   modelRoles,
   purposeMaxLength,
@@ -25,6 +26,7 @@ import type {
   Embedders,
   ModelRole,
   HandOverResult,
+  HandOvers,
   ModelTrouble,
   OverdueWork,
   ProposalSources,
@@ -90,10 +92,10 @@ export { WorkError } from "./work-error.ts";
 //    called it, and they finish the next day with no one acting, and a
 //    poisoned item costs at most 3 × 5 attempts.
 // 6. A handler that ignores its signal past its time and a grace is
-//    settled as timed out and left running, holding its key and a slot
-//    (staff see it as overdue); when such handlers hold every slot, or are
-//    all that keeps an interrupted item from running alone, the store
-//    restarts, which ends them. Their rows were settled before (timed out,
+//    settled as timed out and left running, holding its key and its
+//    page's place (staff see it as overdue); when such handlers hold every
+//    place, or are all that keeps an interrupted item from running alone,
+//    the store restarts, which ends them. Their rows were settled before (timed out,
 //    the attempt spent, due after the backoff), and the restart waits until
 //    that is on disk: it spends no attempt of its own and comes once for
 //    each such wait. Until it lands, nothing more is claimed and no tick
@@ -299,9 +301,9 @@ export interface WorkContext {
 
 /**
  * The host's side of hand-overs as one item asks it, for its own source:
- * the store sends the asks of a page's items to the host together
- * (store.ts `pagedHandOvers`, contract.ts `HandOvers`). Throws for an
- * item to try again.
+ * the queue sends the asks of a page's items to the host together
+ * (`pageHandOvers`, contract.ts `HandOvers`). Throws for an item to try
+ * again.
  */
 export interface ItemHandOvers {
   handOver: (source: SourceId) => Promise<HandOverResult>;
@@ -316,8 +318,8 @@ export interface WorkHost {
   embedders: Embedders;
   bucket: BrainBucket;
   contextTokens: number | null;
-  /** The shared store's tick only (`WorkContext.handOvers`). */
-  handOvers?: ItemHandOvers;
+  /** The shared store's tick only (`WorkContext.handOvers`, `pageHandOvers`). */
+  handOvers?: HandOvers;
   /** A person's own store's tick only (`WorkContext.owner`). */
   owner?: string;
   /** A person's own store's alarm only (`WorkContext.proposalSources`). */
@@ -336,11 +338,12 @@ export interface WorkDefinition<Payload> {
    * Most items of this kind claimed together as one page (1, the
    * default: one at a time), for a kind whose items each ask the host for
    * the same few things, which a page asks once: a page takes one of the
-   * queue's 4 places. Only items of no connection, and never an
-   * interrupted one, which runs alone. Each item of a page is still its
-   * own: its own attempt, signal, time and outcome. They start in one
-   * turn, so what they ask the host in their first turn can go as one
-   * call (store.ts `pagedHandOvers`).
+   * queue's 4 places until the last of its items ends, or is left running
+   * past its time (rule 6) until that one ends. Only items of no
+   * connection, and never an interrupted one, which runs alone. Each item
+   * of a page is still its own: its own attempt, signal, time and
+   * outcome. They start in one turn, so what they ask the host in their
+   * first turn goes as one call (`pageHandOvers`).
    */
   page?: number;
   /**
@@ -499,8 +502,19 @@ export const enqueueWork = <Payload>(
  */
 export interface WorkState {
   turns: Promise<unknown>;
-  /** By kind and key (`zombieOf`). */
-  zombies: Map<string, OverdueWork & { connection: string | null }>;
+  /** By kind and key (`zombieOf`), each with its page (`pages`). */
+  zombies: Map<
+    string,
+    OverdueWork & { connection: string | null; page: number }
+  >;
+  /**
+   * The page of each item this instance claimed, by the item's ID, until
+   * its attempt ends: the ID of the page's first item (an item claimed
+   * alone is a page of its own). The queue's places are its pages
+   * (`placesTaken`). Every running row is this instance's: an earlier
+   * one's are put back as the object starts (`releaseInterrupted`).
+   */
+  pages: Map<number, number>;
   /** The signals of the attempts under way, by their items' keys. */
   underWay: Map<string, Set<AbortController>>;
   /**
@@ -522,6 +536,7 @@ export interface WorkState {
 export const newWorkState = (restart: () => void): WorkState => ({
   turns: Promise.resolve(),
   zombies: new Map(),
+  pages: new Map(),
   underWay: new Map(),
   restart,
   restarting: false,
@@ -729,7 +744,7 @@ const nextOfOneSql = nextOf("one");
 
 /**
  * The first `?3` due items of kind `?2` and no connection, but those the
- * JSON list `?4` names by ID: the rest of a page (`withPages`).
+ * JSON list `?4` names by ID: the rest of a page (`pagesOf`).
  */
 const restOfPageSql = `
 SELECT ${claimedColumns} FROM work_items AS w
@@ -740,22 +755,26 @@ ORDER BY priority, id
 LIMIT ?3`;
 
 /** How many items of `kind` one page holds (`WorkDefinition.page`). */
-const pageOf = (kind: string): number => runners.get(kind)?.page ?? 1;
+const pageSizeOf = (kind: string): number => runners.get(kind)?.page ?? 1;
+
+/** The pages of the handlers left running past their time (rule 6). */
+const zombiePages = (state: WorkState): Set<number> =>
+  new Set([...state.zombies.values()].map(({ page }) => page));
 
 /**
- * The queue's places `items` take: one each, but for a kind that runs in
- * pages, as many as the full pages its items make (`page`).
+ * The queue's places taken: one for each page under way, whose items
+ * still run (`running`) or were left running past their time, however
+ * many items it holds and however few of them are left.
  */
-const placesOf = (items: Iterable<{ kind: string }>): number => {
-  const counts = new Map<string, number>();
-  for (const { kind } of items) {
-    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+const placesTaken = (
+  state: WorkState,
+  running: readonly RunningRow[]
+): number => {
+  const pages = zombiePages(state);
+  for (const { id } of running) {
+    pages.add(state.pages.get(id) ?? id);
   }
-  let places = 0;
-  for (const [kind, each] of counts) {
-    places += Math.ceil(each / pageOf(kind));
-  }
-  return places;
+  return pages.size;
 };
 
 /** A parked item that comes back by itself (rule 5), `?2` the most parks. */
@@ -767,7 +786,7 @@ UPDATE work_items SET parked_at = NULL, attempts = 0, not_before = 0
 WHERE ${returnsParked} AND parked_at <= ?1`;
 
 interface RunningRow extends Record<string, SqlStorageValue> {
-  kind: string;
+  id: number;
   connection: string | null;
   interrupted: number;
 }
@@ -866,42 +885,58 @@ const pick = (
   return picked;
 };
 
+/** Items claimed together as one page, by its first item's ID. */
+interface Page {
+  id: number;
+  items: Claimed[];
+}
+
 /**
- * `heads`, each of a kind that runs in pages (`page`) followed by more of
- * its kind's due items of no connection, to fill its page: never one
- * claimed already, nor one whose key a handler left running past its time
- * holds.
+ * `heads` as pages: a head of a kind that runs in pages, of no
+ * connection, starts one, filled with more of its kind's due items of no
+ * connection, or joins the last one of its kind if that has room (when
+ * fewer are due than fill a page); any other head is a page alone. Never
+ * an item claimed already, nor one whose key a handler left running past
+ * its time holds.
  */
-const withPages = (
+const pagesOf = (
   storage: DurableObjectStorage,
   state: WorkState,
   now: number,
   heads: readonly Claimed[]
-): Claimed[] => {
+): Page[] => {
   const taken = new Set(heads.map(({ id }) => id));
-  const claimed: Claimed[] = [];
+  const pages: Page[] = [];
+  /** The last page of each kind that runs in pages. */
+  const last = new Map<string, Page>();
   for (const head of heads) {
-    claimed.push(head);
-    const page = pageOf(head.kind);
-    if (page > 1 && head.connection === null) {
+    const size = pageSizeOf(head.kind);
+    const page = last.get(head.kind);
+    if (size === 1 || head.connection !== null) {
+      pages.push({ id: head.id, items: [head] });
+    } else if (page !== undefined && page.items.length < size) {
+      page.items.push(head);
+    } else {
       const rest = storage.sql
         .exec<Claimed>(
           restOfPageSql,
           now,
           head.kind,
-          page - 1 + state.zombies.size,
+          size - 1 + state.zombies.size,
           JSON.stringify([...taken])
         )
         .toArray()
         .filter((row) => !state.zombies.has(zombieOf(row)))
-        .slice(0, page - 1);
+        .slice(0, size - 1);
       for (const row of rest) {
         taken.add(row.id);
-        claimed.push(row);
       }
+      const started = { id: head.id, items: [head, ...rest] };
+      pages.push(started);
+      last.set(head.kind, started);
     }
   }
-  return claimed;
+  return pages;
 };
 
 /**
@@ -922,26 +957,25 @@ const claim = (
   storage: DurableObjectStorage,
   state: WorkState,
   now: number
-): Claimed[] => {
+): Page[] => {
   if (state.restarting || pausedAt(drizzle(storage), now)) {
     return [];
   }
   storage.sql.exec(returnParkedSql, now - workParkedMs, workParksMax);
   const running = storage.sql
     .exec<RunningRow>(
-      "SELECT kind, connection, interrupted FROM work_items WHERE running = 1"
+      "SELECT id, connection, interrupted FROM work_items WHERE running = 1"
     )
     .toArray();
   if (running.some(({ interrupted }) => interrupted === 1)) {
     return [];
   }
   const [alone] = storage.sql.exec<Claimed>(nextInterruptedSql, now).toArray();
-  let claimed: Claimed[] = [];
+  let claimed: Page[] = [];
   if (alone === undefined || state.zombies.has(zombieOf(alone))) {
-    // A handler left running past its time still holds its slot.
-    const free =
-      workAtOnce - placesOf(running) - placesOf(state.zombies.values());
-    claimed = withPages(
+    // A handler left running past its time still holds its page's place.
+    const free = workAtOnce - placesTaken(state, running);
+    claimed = pagesOf(
       storage,
       state,
       now,
@@ -949,7 +983,7 @@ const claim = (
     );
   } else if (running.length === 0 && state.zombies.size === 0) {
     // Alone: not even beside a handler left running past its time.
-    claimed = [alone];
+    claimed = [{ id: alone.id, items: [alone] }];
   } else if (running.length === 0) {
     // Only handlers past their time stand in its way, and may never end:
     // the store restarts, which ends them, and claims nothing meanwhile.
@@ -957,13 +991,16 @@ const claim = (
     // instance starts with none of them running and runs the item alone.
     restartStore(state);
   }
-  for (const item of claimed) {
-    item.attempts += 1;
-    storage.sql.exec(
-      "UPDATE work_items SET running = 1, attempts = ? WHERE id = ?",
-      item.attempts,
-      item.id
-    );
+  for (const page of claimed) {
+    for (const item of page.items) {
+      item.attempts += 1;
+      state.pages.set(item.id, page.id);
+      storage.sql.exec(
+        "UPDATE work_items SET running = 1, attempts = ? WHERE id = ?",
+        item.attempts,
+        item.id
+      );
+    }
   }
   return claimed;
 };
@@ -1287,6 +1324,73 @@ const settle = (
   fail(storage, item, code, now, { interrupted: false });
 };
 
+/** One item's ask of its page (`pageHandOvers`), and how it is answered. */
+interface PageAsk {
+  source: SourceId;
+  resolve: (result: HandOverResult) => void;
+  reject: (error: unknown) => void;
+}
+
+/**
+ * Asks `host` for the hand-overs of `asks` as one call, and answers each:
+ * how it ended, or an error for an item the host failed (`failed`), or
+ * for every item when the host failed the call whole or answered with
+ * what isn't an answer for each: tried again.
+ */
+const askPage = async (
+  host: HandOvers,
+  asks: readonly PageAsk[]
+): Promise<void> => {
+  try {
+    const answers = handOverAnswerSchema
+      .array()
+      .length(asks.length)
+      .safeParse(await host.handOver(asks.map(({ source }) => source)));
+    if (!answers.success) {
+      throw new Error("The host's answers aren't one for each hand-over");
+    }
+    for (const [at, ask] of asks.entries()) {
+      const answer = answers.data[at];
+      if (answer === undefined || answer.kind === "failed") {
+        ask.reject(new Error("The host failed this hand-over"));
+      } else {
+        ask.resolve(answer);
+      }
+    }
+  } catch (error) {
+    for (const ask of asks) {
+      ask.reject(error);
+    }
+  }
+};
+
+/**
+ * The host's side of hand-overs for the items of one page, each asking
+ * for its own source: what they ask in one turn goes to the host as one
+ * call. They start in one turn and ask in their first, so a page makes
+ * one call, of at most its size (`handOversPerPage`, the hand-overs'
+ * page): the queue's places bound the calls under way.
+ */
+const pageHandOvers = (host: HandOvers): ItemHandOvers => {
+  let asked: PageAsk[] = [];
+  const send = () => {
+    const asks = asked;
+    asked = [];
+    void askPage(host, asks);
+  };
+  return {
+    handOver: async (source) => {
+      const { promise, resolve, reject } =
+        Promise.withResolvers<HandOverResult>();
+      if (asked.length === 0) {
+        queueMicrotask(send);
+      }
+      asked.push({ source, resolve, reject });
+      return await promise;
+    },
+  };
+};
+
 /**
  * Runs one claimed item's attempt and settles it; never throws. It ends
  * when its handler ends, or once its time and a grace are over (rule 6).
@@ -1296,6 +1400,7 @@ const runItem = async (
   storage: DurableObjectStorage,
   state: WorkState,
   item: Claimed,
+  { page, handOvers }: { page: number; handOvers: ItemHandOvers | undefined },
   host: WorkHost,
   now: () => number
 ): Promise<void> => {
@@ -1333,7 +1438,7 @@ const runItem = async (
         signal,
         bucket: host.bucket,
         contextTokens: host.contextTokens,
-        handOvers: host.handOvers,
+        handOvers,
         owner: host.owner,
         proposalSources: host.proposalSources,
         watch: (keys) => {
@@ -1410,6 +1515,7 @@ const runItem = async (
     kind: item.kind,
     key: item.key,
     connection: item.connection,
+    page,
   });
   if (!state.forgotten) {
     settle(
@@ -1424,8 +1530,8 @@ const runItem = async (
     await handled;
     state.zombies.delete(zombie);
   })();
-  if (placesOf(state.zombies.values()) >= workAtOnce) {
-    // Handlers that ignored their signal hold every slot. Their rows are
+  if (zombiePages(state).size >= workAtOnce) {
+    // Handlers that ignored their signal hold every place. Their rows are
     // settled, and on disk before the restart lands: it ends them and
     // loses nothing.
     restartStore(state);
@@ -1452,14 +1558,28 @@ export const workTick = async (
   for (;;) {
     const claiming = Date.now() - began < tickClaimMs;
     if (claiming) {
-      for (const item of claim(storage, state, now())) {
-        underWay.set(
-          item.id,
-          (async () => {
-            await runItem(storage, state, item, host, now);
-            underWay.delete(item.id);
-          })()
-        );
+      for (const page of claim(storage, state, now())) {
+        const handOvers =
+          host.handOvers === undefined
+            ? undefined
+            : pageHandOvers(host.handOvers);
+        for (const item of page.items) {
+          underWay.set(
+            item.id,
+            (async () => {
+              await runItem(
+                storage,
+                state,
+                item,
+                { page: page.id, handOvers },
+                host,
+                now
+              );
+              state.pages.delete(item.id);
+              underWay.delete(item.id);
+            })()
+          );
+        }
       }
     }
     if (underWay.size === 0) {

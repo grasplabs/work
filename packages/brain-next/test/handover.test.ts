@@ -308,4 +308,47 @@ describe("handing a source over through the queue", () => {
       queue: { waiting: 0, parked: [] },
     });
   });
+
+  it("tries every item of a page again when the host answers its page with too few answers, or fails it whole, and hands each over once it answers", async () => {
+    const sources = Array.from(
+      { length: 3 },
+      (_, at) => `upload:short-${at}-${crypto.randomUUID()}`
+    );
+    const asked: string[][] = [];
+    const short: HandOvers = {
+      handOver: async (page) => {
+        await Promise.resolve();
+        asked.push(page);
+        return page.slice(1).map(() => ({ kind: "nothing" as const }));
+      },
+    };
+    const failing = hostOf(true);
+    const answering = hostOf();
+    await tick(hostOf(), 60 * 60_000);
+    await store().handOver({
+      items: sources.map((source) => ({ source, priority: "conversation" })),
+    });
+
+    await tick(short);
+    const afterShort = await queued();
+    await tick(failing, 2 * 60_000);
+    const afterThrow = await queued();
+    await tick(answering, 4 * 60_000);
+
+    expect({
+      asked: asked.map((page) => page.toSorted()),
+      afterShort,
+      failed: failing.pages.map((page) => page.toSorted()),
+      afterThrow,
+      handed: answering.pages.map((page) => page.toSorted()),
+      queue: await queued(),
+    }).toStrictEqual({
+      asked: [sources.toSorted()],
+      afterShort: { waiting: sources.length, parked: [] },
+      failed: [sources.toSorted()],
+      afterThrow: { waiting: sources.length, parked: [] },
+      handed: [sources.toSorted()],
+      queue: { waiting: 0, parked: [] },
+    });
+  });
 });

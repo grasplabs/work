@@ -66,14 +66,29 @@ export const snapshotStored = (
 
 const snapshotSchema = z.record(z.string(), z.json());
 
+/** A stored snapshot's body as read: it, or why it isn't one. */
+const parsedSnapshot = (
+  body: string
+): PromiseSettledResult<Record<string, Json>> => {
+  try {
+    return {
+      status: "fulfilled",
+      value: snapshotSchema.parse(JSON.parse(body)),
+    };
+  } catch (error) {
+    return { status: "rejected", reason: error };
+  }
+};
+
 /**
  * The snapshots `hashes` name that are stored, by hash: one statement
- * however many, the list bound as one value.
+ * however many, the list bound as one value. Each read on its own: one
+ * whose body isn't a snapshot is that hash's failure alone.
  */
 export const snapshotsOf = async (
   env: Env,
   hashes: readonly string[]
-): Promise<Map<string, Record<string, Json>>> => {
+): Promise<Map<string, PromiseSettledResult<Record<string, Json>>>> => {
   const rows = await drizzle(env.DB)
     .select({
       hash: workflowStateSnapshots.hash,
@@ -81,9 +96,7 @@ export const snapshotsOf = async (
     })
     .from(workflowStateSnapshots)
     .where(inList(workflowStateSnapshots.hash, hashes));
-  return new Map(
-    rows.map(({ hash, body }) => [hash, snapshotSchema.parse(JSON.parse(body))])
-  );
+  return new Map(rows.map(({ hash, body }) => [hash, parsedSnapshot(body)]));
 };
 
 /** The snapshot `hash` names, if it is stored. */
@@ -92,7 +105,11 @@ export const snapshotOf = async (
   hash: string
 ): Promise<Record<string, Json> | undefined> => {
   const snapshots = await snapshotsOf(env, [hash]);
-  return snapshots.get(hash);
+  const snapshot = snapshots.get(hash);
+  if (snapshot?.status === "rejected") {
+    throw snapshot.reason;
+  }
+  return snapshot?.value;
 };
 
 /**

@@ -6,8 +6,10 @@ import {
 } from "@grasp-os/brain-next/contract";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { permissionIdSchema } from "@grasp-os/shared/ids";
 import { redact } from "@grasp-os/shared/redact";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -34,12 +36,18 @@ import type {
   SourceRef,
 } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { brainHandOvers, personErasures } from "../src/db/core/schema.ts";
+import {
+  brainHandOvers,
+  personErasures,
+  runBrainVersions,
+} from "../src/db/core/schema.ts";
 import { statementsWithin } from "../src/db/d1.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { countedWork } from "../src/workflows/clock-batch.ts";
+import { brainDefaultId } from "../src/workflows/resource-authority.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
+import { recordRunVersions } from "../src/workflows/run-evidence.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import { refusingNotes } from "./refused-notes.ts";
@@ -1680,6 +1688,42 @@ const spentOn = async (count: number) => {
   };
 };
 
+/**
+ * Adds to run `runId`'s evidence that it read version 1 of `source`, as a
+ * recall the Brain gave it by default would.
+ */
+const readByRun = async (
+  runId: string,
+  source: { producer: string; id: string }
+): Promise<void> => {
+  await recordRunVersions(
+    env,
+    runId,
+    permissionIdSchema.parse(brainDefaultId),
+    [{ source, version: 1 }]
+  );
+};
+
+/** How the hand-over of each of `ids` stands: its events, and whether it is still open. */
+const standing = async (ids: readonly string[]) => {
+  const { open } = await openAmong(ids);
+  return await Promise.all(
+    ids.map(async (id) => ({
+      outcomes: await outcomesFor(id),
+      open: open.includes(id),
+    }))
+  );
+};
+
+/** A hand-over that ended once: its start and its add. */
+const handedOnce = {
+  outcomes: ["brain.source.handover_started", "brain.source.handed_over"],
+  open: false,
+};
+
+/** A hand-over its page left to be tried again: nothing recorded, still open. */
+const leftOpen = { outcomes: [], open: true };
+
 describe("a page of hand-overs", () => {
   it("hands a page of runs over in the database queries of the page, not a few of each run's", async () => {
     // Nothing earlier left waiting: the ticks below count their own page.
@@ -1741,5 +1785,130 @@ describe("a page of hand-overs", () => {
       closed: { shared: "erased", own: "erased" },
       recalled: [{ source: { producer: "run", id: kept }, version: 1 }],
     });
+  });
+
+  it("fails alone a run of the page whose evidence can't be checked, though it shares its person with the others, and hands it over once it can be", async () => {
+    const runner = await builder();
+    const [poisoned, ...healthy] = await endedRuns(runner, 3);
+    // Each read something the company may no longer read, so what it
+    // returned is withheld; one also holds a stored row of a producer the
+    // Brain doesn't know, which fails the check of its person's runs.
+    for (const runId of healthy) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      await readByRun(runId ?? "", { producer: "upload", id: word() });
+    }
+    await readByRun(poisoned ?? "", { producer: "nonsense", id: word() });
+    await relayNow();
+    await tick(env, later());
+    const once = await standing([poisoned ?? "", ...healthy]);
+    await drizzle(env.DB)
+      .delete(runBrainVersions)
+      .where(eq(runBrainVersions.producer, "nonsense"));
+    // Past the failed attempt's backoff.
+    await tick(env, later(2 * 60_000));
+
+    expect({
+      once,
+      after: await standing([poisoned ?? ""]),
+    }).toStrictEqual({
+      once: [leftOpen, handedOnce, handedOnce],
+      after: [handedOnce],
+    });
+  });
+
+  it("fails alone a run of the page whose kept state can't be read, beside others' runs, and hands it over once it can be", async () => {
+    const [one, other] = await Promise.all([builder(), builder()]);
+    const beside = await endedRun(one, word());
+    const another = await endedRun(other, word());
+    // A run of `one`'s that failed, having frozen as it started a state
+    // whose stored snapshot can't be read: its failure is its row's, so
+    // reading it asks no engine.
+    const workflow = await published(
+      one,
+      definitionOf([idleStep], { value: { status: word() } })
+    );
+    const poisoned = crypto.randomUUID();
+    const hash = word();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO workflow_state_snapshots (hash, body, created_at) VALUES (?, 'not a snapshot', ?)"
+      ).bind(hash, Date.now()),
+      env.DB.prepare(
+        "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, state_hash, created_at) VALUES (?, 'person', ?, ?, ?, 1, 'manifest', ?, 0, 'input', ?, ?)"
+      ).bind(
+        poisoned,
+        one.userId,
+        word(),
+        workflow.id,
+        one.userId,
+        hash,
+        Date.now()
+      ),
+      env.DB.prepare(
+        "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, failure_code, created_at, ended_at) VALUES (?, ?, 1, 'manifest', 'build', ?, 'failed', 'step.failed', ?, ?)"
+      ).bind(poisoned, workflow.id, one.userId, Date.now(), Date.now()),
+    ]);
+    await noteRun(poisoned);
+    await relayNow();
+    await tick(env, later());
+    const once = await standing([poisoned, beside, another]);
+    await env.DB.prepare(
+      "UPDATE workflow_state_snapshots SET body = '{}' WHERE hash = ?"
+    )
+      .bind(hash)
+      .run();
+    // Past the failed attempt's backoff.
+    await tick(env, later(2 * 60_000));
+
+    expect({
+      once,
+      after: await standing([poisoned]),
+    }).toStrictEqual({
+      once: [leftOpen, handedOnce, handedOnce],
+      after: [handedOnce],
+    });
+  });
+
+  it("ends each run of a page as its own noting stands: one noted anew between the page's read and its write is left to the newer noting, the other handed over", async () => {
+    const runner = await builder();
+    const [renoted, kept] = await endedRuns(runner, 2);
+    await relayNow();
+    await workBrain(
+      env,
+      later(),
+      betweenReadAndWrite(env, renoted ?? "", async () => {
+        await noteRun(renoted ?? "");
+      })
+    );
+    const once = await standing([renoted ?? "", kept ?? ""]);
+    await relayHandOvers(env);
+    await tick(env, later());
+
+    expect({
+      once,
+      after: await standing([renoted ?? ""]),
+    }).toStrictEqual({
+      once: [leftOpen, handedOnce],
+      after: [handedOnce],
+    });
+  });
+
+  it("fails alone a key of the page that names no source, and hands the rest over", async () => {
+    const runner = await builder();
+    const id = await endedRun(runner, word());
+    await relayNow();
+    const unnamed = `nonsense:${word()}`;
+    await store().handOver({
+      items: [{ source: unnamed, priority: "conversation" }],
+    });
+    await tick(env, later());
+    const { waiting } = await store().workOverview();
+
+    expect({
+      handed: await standing([id]),
+      unnamedWaits: waiting.some(
+        ({ kind, count }) => kind === "source.handover" && count > 0
+      ),
+    }).toStrictEqual({ handed: [handedOnce], unnamedWaits: true });
   });
 });

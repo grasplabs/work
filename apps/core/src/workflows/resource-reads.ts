@@ -510,17 +510,20 @@ export const requireEndedRunEvidenceReadable = async (
  * stay while its details do. A run that froze a key with none recorded
  * can't be held to what its writers read, ever, so what it returned is
  * withheld as refused, and logged (GRA-1996). So is one whose snapshot
- * isn't stored.
+ * isn't stored. One whose stored snapshot can't be read is neither: its
+ * check failed (`failed`), that run's alone.
  */
 const writersUnrecorded = async (
   env: Env,
   runs: readonly { runId: string; stateHash: string | null }[]
-): Promise<Set<string>> => {
+): Promise<{ unrecorded: Set<string>; failed: Map<string, unknown> }> => {
   const froze = runs.flatMap(({ runId, stateHash }) =>
     stateHash === null ? [] : [{ runId, stateHash }]
   );
+  const unrecorded = new Set<string>();
+  const failed = new Map<string, unknown>();
   if (froze.length === 0) {
-    return new Set();
+    return { unrecorded, failed };
   }
   const [snapshots, writers] = await Promise.all([
     snapshotsOf(env, [...new Set(froze.map(({ stateHash }) => stateHash))]),
@@ -535,16 +538,19 @@ const writersUnrecorded = async (
       ),
   ]);
   const recorded = new Set(writers.map(({ runId }) => runId));
-  const unrecorded = new Set<string>();
   for (const { runId, stateHash } of froze) {
     const snapshot = snapshots.get(stateHash);
-    const keys = snapshot === undefined || Object.keys(snapshot).length > 0;
-    if (keys && !recorded.has(runId)) {
+    if (snapshot?.status === "rejected") {
+      failed.set(runId, snapshot.reason);
+    } else if (
+      (snapshot === undefined || Object.keys(snapshot.value).length > 0) &&
+      !recorded.has(runId)
+    ) {
       log.error("workflow.run_writers_unrecorded", { runId });
       unrecorded.add(runId);
     }
   }
-  return unrecorded;
+  return { unrecorded, failed };
 };
 
 /**
@@ -582,39 +588,76 @@ export const endedRunResultWithheld = async (
   run: Pick<CallingRun, "runId" | "workflowId" | "principal">,
   stateHash: string | null
 ): Promise<boolean> => {
-  const unrecorded = await writersUnrecorded(env, [
+  const { unrecorded, failed } = await writersUnrecorded(env, [
     { runId: run.runId, stateHash },
   ]);
+  if (failed.has(run.runId)) {
+    throw failed.get(run.runId);
+  }
   return unrecorded.has(run.runId) || !(await runEvidenceHolds(env, run));
 };
 
 /**
  * `endedRunResultWithheld` for each of `runs` at once, by run ID: whether
  * what it returned or why it failed is withheld, or why its check failed,
- * that run's alone as the check records it (`evidenceChecked`), which a
- * later check may settle. Their evidence is checked together; a check
- * that fails whole throws.
+ * which a later check may settle. Their evidence is checked together; a
+ * run whose check failed there is checked again alone, so another run's
+ * failure in the same check (one bad row of the same person or chat)
+ * never counts against it, and its own failure is its alone. A check
+ * that fails whole, the evidence not read at all, throws.
  */
 export const endedRunsResultWithheld = async (
   env: Env,
   runs: readonly (EvidenceRun & { stateHash: string | null })[]
 ): Promise<Map<string, PromiseSettledResult<boolean>>> => {
-  const unrecorded = await writersUnrecorded(env, runs);
-  const rest = runs.filter(({ runId }) => !unrecorded.has(runId));
-  const { refused, failed }: Checked =
-    rest.length === 0
-      ? { refused: new Set(), failed: new Map() }
-      : await evidenceChecked(env, rest, true);
-  return new Map(
-    runs.map(({ runId }): [string, PromiseSettledResult<boolean>] => {
-      if (unrecorded.has(runId) || refused.has(runId)) {
-        return [runId, { status: "fulfilled", value: true }];
-      }
-      return failed.has(runId)
-        ? [runId, { status: "rejected", reason: failed.get(runId) }]
-        : [runId, { status: "fulfilled", value: false }];
-    })
+  const { unrecorded, failed } = await writersUnrecorded(env, runs);
+  /** Whether each of `some` is withheld, each failed one checked again alone if `again`. */
+  const withheld = async (
+    some: readonly EvidenceRun[],
+    again: boolean
+  ): Promise<[string, PromiseSettledResult<boolean>][]> => {
+    const checked = await evidenceChecked(env, some, true);
+    const each = await Promise.all(
+      some.map(
+        async (run): Promise<[string, PromiseSettledResult<boolean>][]> => {
+          if (checked.refused.has(run.runId)) {
+            return [[run.runId, { status: "fulfilled", value: true }]];
+          }
+          if (!checked.failed.has(run.runId)) {
+            return [[run.runId, { status: "fulfilled", value: false }]];
+          }
+          if (!again) {
+            return [
+              [
+                run.runId,
+                { status: "rejected", reason: checked.failed.get(run.runId) },
+              ],
+            ];
+          }
+          try {
+            return await withheld([run], false);
+          } catch (error) {
+            return [[run.runId, { status: "rejected", reason: error }]];
+          }
+        }
+      )
+    );
+    return each.flat();
+  };
+  const rest = runs.filter(
+    ({ runId }) => !unrecorded.has(runId) && !failed.has(runId)
   );
+  const states = new Map(
+    rest.length === 0 ? [] : await withheld(rest, rest.length > 1)
+  );
+  for (const { runId } of runs) {
+    if (unrecorded.has(runId)) {
+      states.set(runId, { status: "fulfilled", value: true });
+    } else if (failed.has(runId)) {
+      states.set(runId, { status: "rejected", reason: failed.get(runId) });
+    }
+  }
+  return states;
 };
 
 /**

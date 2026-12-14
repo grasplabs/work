@@ -165,6 +165,27 @@ const quickWork = defineWork({
   },
 });
 
+/** Work claimed in pages (`page`), each page one of the queue's places. */
+const pagedWork = defineWork({
+  kind: kindOf("paged"),
+  payload,
+  page: 25,
+  run: async ({ key }, context) => {
+    await handle(key, context);
+  },
+});
+
+/** Work claimed in pages, with a short time per attempt. */
+const pagedQuickWork = defineWork({
+  kind: kindOf("pagequick"),
+  payload,
+  page: 25,
+  timeLimitMs: quickTimeMs,
+  run: async ({ key }, context) => {
+    await handle(key, context);
+  },
+});
+
 /** What runs of the work done in pieces were given: key and round, in order. */
 const pieceRuns: { key: string; round: number }[] = [];
 
@@ -1918,6 +1939,82 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       most: live.most,
       finished: more.every((key) => seen.finished.includes(key)),
     }).toStrictEqual({ most: workPerConnection, finished: true });
+  });
+
+  it("takes a place for each page under way, however few items it holds, as items come in one at a time", async () => {
+    reset();
+    // What earlier tests left due runs first.
+    await tick(2 * 60 * 60_000);
+    const trickled = keysOf("trickled", workAtOnce);
+    const late = keyOf("late");
+    const gate = flag();
+    for (const key of trickled) {
+      behaviours.set(key, gate.wait);
+    }
+    behaviours.set(late, brief);
+    // Each added while the ones before run: a page of its own, as each
+    // tick claims it alone.
+    const ticks: Promise<void>[] = [];
+    for (const key of trickled) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      await enqueue({ key, priority: "asked" }, pagedWork);
+      ticks.push(tick());
+      // oxlint-disable-next-line no-await-in-loop -- until it runs
+      await until(() => runsOf(key) === 1);
+    }
+    await enqueue({ key: late, priority: "asked" }, pagedWork);
+    await tick();
+    const whilePagesRun = {
+      late: runsOf(late),
+      mostAtOnce: seen.mostAtOnce,
+    };
+    gate.set();
+    await Promise.all(ticks);
+    await tick();
+    expect({
+      whilePagesRun,
+      finished: seen.finished.toSorted(),
+    }).toStrictEqual({
+      whilePagesRun: { late: 0, mostAtOnce: workAtOnce },
+      finished: [...trickled, late].toSorted(),
+    });
+  });
+
+  it("restarts the store when handlers past their time hold every place, each a page of one", async () => {
+    reset();
+    await tick(2 * 60 * 60_000);
+    const hung = keysOf("hung-page", workAtOnce);
+    const gate = flag();
+    for (const key of hung) {
+      // Ignores its signal, until the test ends it.
+      behaviours.set(key, gate.wait);
+    }
+    const before = await instanceNow();
+    // Each added once the one before was left running past its time: a
+    // page of its own.
+    for (const key of hung.slice(0, -1)) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      await enqueue({ key, priority: "asked" }, pagedQuickWork);
+      // oxlint-disable-next-line no-await-in-loop -- ends past its grace
+      await tick();
+    }
+    const heldOn = (await instanceOf()) === before;
+    await enqueue(
+      { key: hung.at(-1) ?? "", priority: "asked" },
+      pagedQuickWork
+    );
+    await failed(tick());
+    const restarted = await restartedFrom(before);
+    gate.set();
+    expect({
+      heldOn,
+      restarted,
+      started: seen.started.toSorted(),
+    }).toStrictEqual({
+      heldOn: true,
+      restarted: true,
+      started: hung.toSorted(),
+    });
   });
 
   it("restarts the store when an interrupted item waits on a handler left running past its time, then runs it alone and the rest", async () => {
