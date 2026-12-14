@@ -210,16 +210,19 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     asDecider.getByRole("region", { name: "Approve invoice INV-42" })
   ).toBeVisible(pageRead);
   // Its page is the decision's link: opened by anyone else, it only says
-  // it isn't theirs. The approver answers it there.
-  const decision = (
-    (await asDecider
-      .locator("[data-home-item]")
-      .filter({
-        has: asDecider.getByRole("region", { name: "Approve invoice INV-42" }),
-      })
-      .first()
-      .getAttribute("data-home-item")) ?? ""
-  ).replace(/^decision:/u, "");
+  // it isn't theirs. The approver answers it there. Its card is the one of
+  // a workflow by this name asking this, and only one is: never another's.
+  const asked = asDecider
+    .locator("[data-home-item]")
+    .filter({ hasText: new RegExp(name, "u") })
+    .filter({
+      has: asDecider.getByRole("region", { name: "Approve invoice INV-42" }),
+    });
+  await expect(asked).toHaveCount(1);
+  const decision = ((await asked.getAttribute("data-home-item")) ?? "").replace(
+    /^decision:/u,
+    ""
+  );
   const link = `/decisions/${decision}`;
   await page.goto(link);
   await expect(

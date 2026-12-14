@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { setActiveChat } from "../chat/active-chat.ts";
 import { typeInPrompt } from "../chat/test-typing.ts";
+import { formatDateTime, formatTime } from "../format.ts";
 import { frameChanged } from "../frame/frame-read.ts";
 import { untilGone, untilShown } from "../test-dom.ts";
 import {
@@ -162,6 +163,12 @@ const reasonOnFocus = async (control: HTMLElement | undefined) => {
     }
     return tip.textContent;
   });
+};
+
+/** The test's day, at noon where it runs: the clock the page and core's fake read. */
+const onTheDay = () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 17, 12));
 };
 
 /** The one line under the brief's heading, where it says where the brief stands. */
@@ -1039,6 +1046,7 @@ describe("Home", () => {
   });
 
   it("lays out the person's day when they press for it: today's meetings, tomorrow's, mail that waits, then the rest, a line each, under one line of when it was made", async () => {
+    onTheDay();
     await openHome({
       items: [],
       accounts: [{ scope: "personal", status: "active" }],
@@ -1057,9 +1065,10 @@ describe("Home", () => {
       after: /^Made .+ from your apps\.$/u.test(briefLine() ?? ""),
       groups: [...(brief?.querySelectorAll("section") ?? [])].map((group) => [
         group.querySelector("h3")?.textContent,
-        ...[...group.querySelectorAll("li")].map((row) =>
-          row.querySelector("button")?.getAttribute("aria-label")
-        ),
+        ...[...group.querySelectorAll("li")].map((row) => [
+          row.querySelector("time")?.textContent ?? null,
+          row.querySelector("button")?.getAttribute("aria-label"),
+        ]),
       ]),
       links: brief?.querySelectorAll("a").length,
     }).toStrictEqual({
@@ -1071,19 +1080,31 @@ describe("Home", () => {
       groups: [
         [
           "Today's meetings",
-          "Prepare for “Quarterly review with Acme”, from Google Workspace",
+          [
+            formatTime(new Date(2026, 10, 17, 23, 30)),
+            "Ask in chat: prepare for “Quarterly review with Acme”, from Google Workspace",
+          ],
         ],
         [
           "Tomorrow's meetings",
-          "Prepare for “Planning with Acme”, from Google Workspace",
+          [
+            formatTime(new Date(2026, 10, 18, 9)),
+            "Ask in chat: prepare for “Planning with Acme”, from Google Workspace",
+          ],
         ],
         [
           "Waiting for your answer",
-          "Draft a reply to “Lena asks for the signed contract”, from Google Workspace",
+          [
+            null,
+            "Ask in chat: draft a reply to “Lena asks for the signed contract”, from Google Workspace",
+          ],
         ],
         [
           "Also worth knowing",
-          "Plan a meeting about “Invoices are due Friday”, from Google Workspace",
+          [
+            null,
+            "Ask in chat: plan a meeting about “Invoices are due Friday”, from Google Workspace",
+          ],
         ],
       ],
       links: 0,
@@ -1091,11 +1112,26 @@ describe("Home", () => {
   });
 
   it.each([
-    ["with its words", 0],
-    ["with its mark", 1],
+    [
+      "a meeting's, with its words",
+      "Ask in chat: prepare for “Quarterly review with Acme”, from Google Workspace",
+      0,
+      "From Google Workspace",
+      () =>
+        `Prepare me for the meeting “Quarterly review with Acme” (${formatDateTime(new Date(2026, 10, 17, 23, 30))}). Find what I need to know in my calendar and mail, and list it briefly.`,
+    ],
+    [
+      "a mail's, with its mark",
+      "Ask in chat: draft a reply to “Lena asks for the signed contract”, from Google Workspace",
+      1,
+      "Draft a reply",
+      () =>
+        "Draft a reply to the mail “Lena asks for the signed contract”. Find it in my mail and write a draft for me to check. Don't send anything.",
+    ],
   ])(
-    "starts a chat from a line of the day's action %s, its first prompt sent, built from the line Home shows",
-    async (_form, which) => {
+    "puts %s question in the chat's box, whole, for the person to read and send, sending nothing; its tooltip one line, where from beside words, its words over a mark",
+    async (_line, name, which, tip, expected) => {
+      onTheDay();
       const { asked } = await openHome({
         items: [],
         models: ["model-1"],
@@ -1106,20 +1142,42 @@ describe("Home", () => {
       await press(buttonIn(document, "Make a brief"));
       // The action in both its forms, by its name: the column shows one.
       const named = [...document.querySelectorAll("button")].filter(
-        (each) =>
-          each.getAttribute("aria-label") ===
-          "Draft a reply to “Lena asks for the signed contract”, from Google Workspace"
+        (each) => each.getAttribute("aria-label") === name
       );
+      const tipped = await reasonOnFocus(named[which]);
       await press(named[which]);
-      await vi.waitFor(() => {
-        expect(asked.sent).toHaveLength(1);
-      });
 
-      expect(asked.sent).toStrictEqual([
-        "Draft a reply to the mail “Lena asks for the signed contract”. Find it in my mail and write a draft for me to check. Don't send anything.",
-      ]);
+      expect({
+        tip: tipped,
+        box: chatBox(),
+        sent: asked.sent,
+        chats: asked.watched,
+      }).toStrictEqual({ tip, box: expected(), sent: [], chats: [] });
     }
   );
+
+  it("takes a brief made yesterday for none today: no day, and Make a brief", async () => {
+    onTheDay();
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+      madeOn: -1,
+    });
+    await untilLine();
+    await press(buttonIn(document, "Make a brief"));
+    const brief = document.querySelector("[aria-labelledby$='-title']");
+
+    expect({
+      line: briefLine(),
+      make: buttonIn(document, "Make a brief") !== undefined,
+      rows: brief?.querySelectorAll("li").length,
+    }).toStrictEqual({
+      line: "No brief made today yet.",
+      make: true,
+      rows: 0,
+    });
+  });
 
   it("says in its one line that a brief had nothing new to show", async () => {
     await openHome({
@@ -2022,19 +2080,22 @@ describe("Home", () => {
     });
   });
 
-  it("warns on Home, keeping the sidebar's count, when reading the facts to check fails part-way", async () => {
-    const { failsOnPageTwo, readAgain } = await openHome({
+  it("loads whole, its count shown and nothing said missing, when reading the facts to check fails", async () => {
+    const { fail, readAgain } = await openHome({
       items: [heldWrite()],
       contested: [disagreement],
     });
-    failsOnPageTwo();
+    fail("contested");
 
     await readAgain();
 
-    expect(counts().sidebar).toBe(1);
-    expect(document.body.textContent).toContain(
-      "Grasp can't be reached right now. Try again in a moment."
-    );
+    expect({
+      counts: counts(),
+      // Home's own warning over its cards, which says what it couldn't read.
+      warned: [...document.querySelectorAll('[data-slot="alert"]')].map(
+        (each) => each.textContent
+      ),
+    }).toStrictEqual({ counts: { home: 1, sidebar: 1 }, warned: [] });
   });
 
   it("warns that Home is incomplete when a source fails with nothing else waiting", async () => {

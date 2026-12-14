@@ -48,9 +48,10 @@ import {
 //   appear as words. Accepted, as Home shows the brief as text, never as
 //   Markdown or HTML, the page asks the browser to make no number, address
 //   or date a link (apps/web/index.html), nothing in the brief is a link,
-//   and an entry's action starts a chat only when the person presses it,
-//   with the line Home shows. At worst a hostile item words the brief
-//   badly, for the person who received it.
+//   and an entry's action sends nothing: it puts a question built from the
+//   line Home shows into the chat's box, whole, for the person to read and
+//   send. At worst a hostile item words the brief badly, for the person
+//   who received it.
 // - A connection they chose and can no longer use (removed from its
 //   audience, disconnected, hidden by an admin) is checked at each run,
 //   not when they chose it: only one they can use now is read.

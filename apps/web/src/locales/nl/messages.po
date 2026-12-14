@@ -4089,6 +4089,30 @@ msgstr "Vraag in de chat"
 msgid "ask in chat first"
 msgstr "vragen eerst in de chat"
 
+#: src/home/home-brief.tsx
+msgid "Ask in chat: draft a reply to “{text}”"
+msgstr "Vraag in de chat: antwoord op ‘{text}’ opstellen"
+
+#: src/home/home-brief.tsx
+msgid "Ask in chat: draft a reply to “{text}”, from {from}"
+msgstr "Vraag in de chat: antwoord op ‘{text}’ uit {from} opstellen"
+
+#: src/home/home-brief.tsx
+msgid "Ask in chat: plan a meeting about “{text}”"
+msgstr "Vraag in de chat: afspraak over ‘{text}’ plannen"
+
+#: src/home/home-brief.tsx
+msgid "Ask in chat: plan a meeting about “{text}”, from {from}"
+msgstr "Vraag in de chat: afspraak over ‘{text}’ uit {from} plannen"
+
+#: src/home/home-brief.tsx
+msgid "Ask in chat: prepare for “{text}”"
+msgstr "Vraag in de chat: voorbereiden op ‘{text}’"
+
+#: src/home/home-brief.tsx
+msgid "Ask in chat: prepare for “{text}”, from {from}"
+msgstr "Vraag in de chat: voorbereiden op ‘{text}’ uit {from}"
+
 #: src/chat/home-starters.ts
 msgid "Ask me which process I want to automate and how I do it today."
 msgstr "Vraag me welk proces ik wil automatiseren en hoe ik dat nu doe."
@@ -7756,14 +7780,6 @@ msgid "Draft a reply"
 msgstr "Antwoord opstellen"
 
 #: src/home/home-brief.tsx
-msgid "Draft a reply to “{text}”"
-msgstr "Antwoord op ‘{text}’ opstellen"
-
-#: src/home/home-brief.tsx
-msgid "Draft a reply to “{text}”, from {from}"
-msgstr "Antwoord op ‘{text}’ uit {from} opstellen"
-
-#: src/home/home-brief.tsx
 msgid "Draft a reply to the mail “{text}”. Find it in my mail and write a draft for me to check. Don't send anything."
 msgstr "Stel een antwoord op de mail ‘{text}’ op. Zoek hem in mijn mail en schrijf een concept dat ik kan nakijken. Verstuur niets."
 
@@ -9466,6 +9482,11 @@ msgstr "Van"
 #: src/agents/agent-share.tsx
 msgid "From {from}"
 msgstr "Van {from}"
+
+#: src/home/home-brief.tsx
+msgctxt "the apps a line of the day came from"
+msgid "From {from}"
+msgstr "Uit {from}"
 
 #: src/agents/agent-share.tsx
 msgid "From {from} · {job}"
@@ -16257,14 +16278,6 @@ msgid "Plan a meeting"
 msgstr "Afspraak plannen"
 
 #: src/home/home-brief.tsx
-msgid "Plan a meeting about “{text}”"
-msgstr "Afspraak over ‘{text}’ plannen"
-
-#: src/home/home-brief.tsx
-msgid "Plan a meeting about “{text}”, from {from}"
-msgstr "Afspraak over ‘{text}’ uit {from} plannen"
-
-#: src/home/home-brief.tsx
 msgid "Plan a meeting about “{text}”. Find a time that works in my calendar and draft the invitation for me to check. Don't send anything."
 msgstr "Plan een afspraak over ‘{text}’. Zoek een tijd die past in mijn agenda en stel de uitnodiging op zodat ik die kan nakijken. Verstuur niets."
 
@@ -16349,16 +16362,8 @@ msgid "Prepare"
 msgstr "Voorbereiden"
 
 #: src/home/home-brief.tsx
-msgid "Prepare for “{text}”"
-msgstr "Voorbereiden op ‘{text}’"
-
-#: src/home/home-brief.tsx
-msgid "Prepare for “{text}”, from {from}"
-msgstr "Voorbereiden op ‘{text}’ uit {from}"
-
-#: src/home/home-brief.tsx
-msgid "Prepare me for the meeting “{text}” at {time}. Find what I need to know in my calendar and mail, and list it briefly."
-msgstr "Bereid me voor op de afspraak ‘{text}’ om {time}. Zoek in mijn agenda en mail wat ik moet weten en zet het kort op een rij."
+msgid "Prepare me for the meeting “{text}” ({when}). Find what I need to know in my calendar and mail, and list it briefly."
+msgstr "Bereid me voor op de afspraak ‘{text}’ ({when}). Zoek in mijn agenda en mail wat ik moet weten en zet het kort op een rij."
 
 #: src/home/home-brief.tsx
 msgid "Prepare me for the meeting “{text}”. Find what I need to know in my calendar and mail, and list it briefly."
@@ -24883,7 +24888,7 @@ msgstr "Wacht op jou"
 
 #: src/home/home-brief.tsx
 msgid "Waiting for your answer"
-msgstr "Wacht op je antwoord"
+msgstr "Wachten op je antwoord"
 
 #: src/apps/app-workspace.tsx
 #: src/frame/setting-up.tsx
@@ -25614,10 +25619,6 @@ msgstr "Wat van de sporen te tonen"
 #: ../research/client/enroll.tsx
 msgid "What to talk about"
 msgstr "Waarover je praat"
-
-#: src/home/home-pending.tsx
-msgid "What waits on you"
-msgstr "Wat op je wacht"
 
 #: src/frame/ui-words.tsx
 msgid "What was added was left out: no more can be written"

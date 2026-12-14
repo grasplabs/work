@@ -1,7 +1,3 @@
-import type {
-  BrainContestedFact,
-  BrainMemoryPageNext,
-} from "@grasp-os/shared/brain-memories";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -24,7 +20,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { countOpenHomeItems } from "../home/home-items.ts";
 import { tabOn } from "../test-core.ts";
-import { useWaitingConflicts, useWaitingFeed } from "./sidebar-inbox.tsx";
+import { useWaitingFeed } from "./sidebar-inbox.tsx";
 
 // The sidebar's Home count against core's feed of what waits, faked as the
 // page reaches it over RPC: what waits open, without what the person put
@@ -144,9 +140,7 @@ const shown = async (
   feed: WaitingFeed,
   who: Identity = identity,
   /** Who core said is signed in when the connection last asked. */
-  heardAs: Identity = who,
-  /** The facts sources disagree on, page after page, as core lists them. */
-  contested: readonly (readonly BrainContestedFact[])[] = [[]]
+  heardAs: Identity = who
 ) => {
   drawnFor = who;
   let lists = 0;
@@ -168,31 +162,13 @@ const shown = async (
     },
     notifications: { markRead },
     unknownOutcomes: { listAll },
-    brainMemories: {
-      contested: async (next?: BrainMemoryPageNext | null) => {
-        const index =
-          typeof next?.after?.page === "string" ? Number(next.after.page) : 0;
-        return await Promise.resolve({
-          facts: [...(contested[index] ?? [])],
-          next:
-            index + 1 < contested.length
-              ? { store: "shared" as const, after: { page: String(index + 1) } }
-              : null,
-        });
-      },
-    },
   });
   const Frame = () => {
     const drawn = useSyncExternalStore(onRedraw, () => drawnFor);
     const read = useWaitingFeed(drawn);
-    const conflicts = useWaitingConflicts(drawn);
-    // As the sidebar counts it; the facts theirs to settle as Home's last
-    // line and Memories' To check count them.
+    // As the sidebar counts it.
     return (
-      <>
-        <output>{read === undefined ? "" : countOpenHomeItems(read)}</output>
-        <output data-to-check="">{conflicts?.length ?? ""}</output>
-      </>
+      <output>{read === undefined ? "" : countOpenHomeItems(read)}</output>
     );
   };
   const rootRoute = createRootRoute({ component: Frame });
@@ -312,51 +288,6 @@ describe("the sidebar's Home count", () => {
     await shown(feedOf([heldWrite, skillShare]), identity, admin);
     await vi.waitFor(() => {
       expect(counted()).toBe("1");
-    });
-  });
-
-  it("counts a disagreement that waits behind a page of settled ones, once", async () => {
-    const fact = (
-      id: string,
-      confirmed: BrainContestedFact["sides"][number]["confirmed"]
-    ): BrainContestedFact => ({
-      about: {
-        entity: { store: "own", id },
-        kind: "customer",
-        name: id,
-        unreadable: false,
-        borrowed: false,
-      },
-      attribute: "status",
-      sides: ["a", "b"].map((side) => ({
-        id: `${id}-${side}`,
-        store: "own",
-        about: id,
-        type: "fact",
-        attribute: "status",
-        object: null,
-        value: side,
-        statement: `${id} is ${side}`,
-        quote: null,
-        source: null,
-        yours: true,
-        learnedAt: at,
-        endedAt: null,
-        confirmed,
-        contested: true,
-        validFrom: null,
-        validUntil: null,
-      })),
-      more: false,
-    });
-    const settled = fact("e-settled", { at, byYou: true });
-    const open = fact("e-open", null);
-    await shown(feedOf([]), identity, identity, [
-      [settled, settled, settled],
-      [open, open],
-    ]);
-    await vi.waitFor(() => {
-      expect(document.querySelector("[data-to-check]")?.textContent).toBe("1");
     });
   });
 });

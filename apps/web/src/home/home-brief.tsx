@@ -16,17 +16,22 @@ import {
   PencilIcon,
 } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 
-import { useNewChat } from "../chat/use-new-chat.ts";
+import { useAskInChat } from "../chat/global-chat.tsx";
 import type { Integration } from "../connections/integrations.ts";
 import { ErrorText } from "../error-text.tsx";
-import { formatList, formatSince, formatTime } from "../format.ts";
+import {
+  formatDateTime,
+  formatList,
+  formatSince,
+  formatTime,
+} from "../format.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useAdmin } from "../use-admin.ts";
 import { useCoreAction } from "../use-core-action.ts";
@@ -38,22 +43,26 @@ import { SetUpHome } from "./first-account.tsx";
 // for it, never on its own, from what Grasp synced from the apps they
 // chose in Home's setup. Laid out as the day: today's meetings, tomorrow's,
 // mail that waits for their answer, then anything else worth knowing; one
-// line each, who or what, its time and where it came from, quietly. Each
-// line has at most one action at its end, which starts a chat with its
-// first prompt sent, as the Chat start's rows do (`useNewChat`): Prepare
-// for a meeting, Draft a reply to a mail, Plan a meeting for the rest.
-// Nothing acts until the person presses. Its words are the model's, shown
-// as text only: never Markdown, never a link. Only a brief made today is
-// the day's; an older one is made again.
+// line each, who or what and a meeting's time, quietly. Each line has one
+// action at its end: Prepare for a meeting, Draft a reply to a mail, Plan
+// a meeting for the rest. It puts its question in the chat's box beside
+// Home, whole, for the person to read and send, as a card's Ask in chat
+// does (`useAskInChat`): a line's words are the model's, made of what
+// others wrote, so nothing is sent unread. Its words are shown as text
+// only: never Markdown, never a link. Only a brief made today is the
+// day's; an older one is made again.
 //
 // Its heading keeps one line; its buttons, making it and Preferences (the
 // setup, always there, in one place so an open setup stays open), sit
-// beside it, or on the next line where they don't fit, wrapping whole.
-// While the first read is out, Make's place and the line's row are held
-// empty, so nothing under the heading moves when it comes; only the day
-// grows downward. A brief made from no app reads as none.
+// beside it at its right where the column has room for the longest
+// language's three (German, about 29rem), else on their own line under it,
+// at its left.
+// While the first read is out, the heading's row keeps a button's height
+// and the line's row is held empty, so nothing under the heading moves
+// when it comes; only the day grows downward. A brief made from no app
+// reads as none.
 // Under it, one line says where the brief stands, never cut: it didn't
-// load (with Try again); making it or starting a chat failed; no app is
+// load (with Try again); making it failed; no app is
 // chosen (Make says why it can't be pressed, Preferences beside it is the
 // fix); there's no AI provider (an admin gets the way to connect one); it
 // is being made since before this visit (with Try again, as nothing reads
@@ -69,15 +78,20 @@ import { SetUpHome } from "./first-account.tsx";
 
 const styles = stylex.create({
   brief: { display: "grid", rowGap: space["2"] },
-  // The heading keeps its line; where the buttons don't fit beside it,
-  // they wrap to a second line rather than be cut.
+  // The heading on its own line, its buttons under it, until the column
+  // has room for all three on one line in every language.
   head: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
     gap: space["2"],
+    minBlockSize: size.controlSm,
   },
-  title: { flexGrow: 1, flexShrink: 0 },
+  title: {
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: { default: "100%", "@container (width >= 30rem)": "auto" },
+  },
   // Where both don't fit on a line, each button keeps its own line, whole.
   actions: {
     display: "flex",
@@ -85,8 +99,7 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  // What the first read will fill, held at its size meanwhile.
-  held: { visibility: "hidden" },
+  // The line's row, held at its size while the first read is out.
   heldLine: { height: font.textSmLine },
   // The line and its Try again, which wraps under it where it must.
   line: {
@@ -96,6 +109,9 @@ const styles = stylex.create({
     columnGap: space["2"],
   },
   grow: { flexGrow: 1, minWidth: 0 },
+  // The day under the line, as far from it as its groups are from each
+  // other across their hairline.
+  day: { display: "grid", rowGap: space["2"], marginBlockStart: space["2"] },
   group: { display: "grid", rowGap: space["1"] },
   rows: {
     display: "grid",
@@ -111,8 +127,8 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: space["8"],
   },
-  // A meeting's time, in figures of one width at one width, so the titles
-  // under each other start at one edge.
+  // A meeting's time today or tomorrow, in figures of one width at one
+  // width, so the titles under each other start at one edge.
   time: {
     flexShrink: 0,
     width: "8ch",
@@ -125,7 +141,8 @@ const styles = stylex.create({
   // The action's two forms, one shown by the brief's column (Home's left
   // column is the container): a labelled pill from 24rem, where the
   // longest label (es "Planificar una reunión", ~180px) leaves the words
-  // at least half the row; a round button with its mark below.
+  // at least half the row; below, a round button with its mark at
+  // Damsko's largest round size, the touch target's, the row growing to it.
   wideOnly: {
     flexShrink: 0,
     display: { default: "none", "@container (width >= 24rem)": "inline-flex" },
@@ -197,38 +214,41 @@ const groupsOf = (entries: readonly HomeBriefEntry[], now: Date) => {
   };
 };
 
-type Start = ReturnType<typeof useNewChat>["start"];
+/** Asks in the chat beside Home: its box takes the question, for the person to send. */
+type Ask = NonNullable<ReturnType<typeof useAskInChat>>;
 
-/** One line's action: its words, its mark, its full name and the prompt it sends. */
+/** One line's action: its words, its mark, its full name and the question it asks. */
 interface RowAction {
   label: string;
   icon: typeof ClipboardListIcon;
-  /** Its accessible name and tooltip: what it acts on, and from where. */
+  /** Its accessible name: that it asks in the chat, about what, and from where. */
   named: string;
-  prompt: string;
+  question: string;
 }
 
 /**
  * The action at a line's end, built from the line Home shows and nothing
  * else it was made from: Prepare for a meeting, Draft a reply to a mail,
- * Plan a meeting for the rest.
+ * Plan a meeting for the rest. A meeting's day and time stand in brackets
+ * after its title, outside the sentence, as the box shows them.
  */
 const useActionOf = () => {
   const { t } = useLingui();
-  return (entry: HomeBriefEntry, time: string, from: string): RowAction => {
-    const { kind, text } = entry;
+  return (entry: HomeBriefEntry, from: string): RowAction => {
+    const { kind, text, at } = entry;
     const known = from.length > 0;
     if (kind === "meeting") {
+      const when = at === null ? "" : formatDateTime(at);
       return {
         label: t`Prepare`,
         icon: ClipboardListIcon,
         named: known
-          ? t`Prepare for “${text}”, from ${from}`
-          : t`Prepare for “${text}”`,
-        prompt:
-          time.length === 0
+          ? t`Ask in chat: prepare for “${text}”, from ${from}`
+          : t`Ask in chat: prepare for “${text}”`,
+        question:
+          when.length === 0
             ? t`Prepare me for the meeting “${text}”. Find what I need to know in my calendar and mail, and list it briefly.`
-            : t`Prepare me for the meeting “${text}” at ${time}. Find what I need to know in my calendar and mail, and list it briefly.`,
+            : t`Prepare me for the meeting “${text}” (${when}). Find what I need to know in my calendar and mail, and list it briefly.`,
       };
     }
     if (kind === "reply") {
@@ -236,82 +256,95 @@ const useActionOf = () => {
         label: t`Draft a reply`,
         icon: PencilIcon,
         named: known
-          ? t`Draft a reply to “${text}”, from ${from}`
-          : t`Draft a reply to “${text}”`,
-        prompt: t`Draft a reply to the mail “${text}”. Find it in my mail and write a draft for me to check. Don't send anything.`,
+          ? t`Ask in chat: draft a reply to “${text}”, from ${from}`
+          : t`Ask in chat: draft a reply to “${text}”`,
+        question: t`Draft a reply to the mail “${text}”. Find it in my mail and write a draft for me to check. Don't send anything.`,
       };
     }
     return {
       label: t`Plan a meeting`,
       icon: CalendarIcon,
       named: known
-        ? t`Plan a meeting about “${text}”, from ${from}`
-        : t`Plan a meeting about “${text}”`,
-      prompt: t`Plan a meeting about “${text}”. Find a time that works in my calendar and draft the invitation for me to check. Don't send anything.`,
+        ? t`Ask in chat: plan a meeting about “${text}”, from ${from}`
+        : t`Ask in chat: plan a meeting about “${text}”`,
+      question: t`Plan a meeting about “${text}”. Find a time that works in my calendar and draft the invitation for me to check. Don't send anything.`,
     };
   };
 };
 
 /**
- * One line of the day: a meeting's time first, at a fixed width so the
- * titles line up as an agenda's, then its words, the only part that may
- * end in an ellipsis, then its one action. The action is a labelled pill
- * where the column has room for the longest label beside half a row of
- * words, else a round button with its mark, named and explained alike; a
- * list never mixes the two. Where it came from is in the action's name
- * and tooltip, not on the line.
+ * One line of the day: in today's and tomorrow's meetings its time first,
+ * at a fixed width so the titles line up as an agenda's, then its words,
+ * the only part that may end in an ellipsis, then its one action, which
+ * the chat's question names in full. The action is a labelled pill where
+ * the column has room for the longest label beside half a row of words,
+ * else a round button with its mark, named alike; a list never mixes the
+ * two. Its tooltip keeps one line: where the line came from beside the
+ * pill's words, the action's words over the mark. Its name says it all. Without the chat (no provider for it), a line
+ * is its words alone.
  */
 const BriefRow = ({
   entry,
+  timed,
   from,
-  start,
+  ask,
 }: {
   entry: HomeBriefEntry;
+  /** Its group shows a meeting's time: today's and tomorrow's. */
+  timed: boolean;
   /** Where it came from, by the apps' names. */
   from: string;
-  start: Start;
+  ask: Ask | undefined;
 }) => {
+  const { t } = useLingui();
   const actionOf = useActionOf();
-  const time = entry.at === null ? "" : formatTime(entry.at);
-  const action = actionOf(entry, time, from);
-  const blocked = start.reason !== undefined;
-  const send = () => {
-    start.send?.(action.prompt);
+  const action = actionOf(entry, from);
+  const onAsk = () => {
+    ask?.(action.question, entry.text);
   };
   return (
     <li {...stylex.props(styles.row)}>
-      {entry.kind === "meeting" && time.length > 0 ? (
-        <time dateTime={entry.at ?? undefined} {...stylex.props(styles.time)}>
-          {time}
+      {timed && entry.at !== null ? (
+        <time dateTime={entry.at} {...stylex.props(styles.time)}>
+          {formatTime(entry.at)}
         </time>
       ) : null}
       <Text size="sm" style={styles.grow} truncate>
         {entry.text}
       </Text>
-      <Button
-        aria-label={action.named}
-        disabled={blocked}
-        focusableWhenDisabled={blocked}
-        onClick={send}
-        size="sm"
-        style={styles.wideOnly}
-        tooltip={start.reason ?? action.named}
-        variant="ghost"
-      >
-        {action.label}
-      </Button>
-      <Button
-        aria-label={action.named}
-        disabled={blocked}
-        focusableWhenDisabled={blocked}
-        onClick={send}
-        size="icon-sm"
-        style={styles.narrowOnly}
-        tooltip={start.reason ?? action.named}
-        variant="ghost"
-      >
-        <Icon icon={action.icon} />
-      </Button>
+      {ask === undefined ? null : (
+        <>
+          <Button
+            aria-label={action.named}
+            onClick={onAsk}
+            size="sm"
+            style={styles.wideOnly}
+            // Its words say what it does: its tooltip only where from.
+            tooltip={
+              from.length > 0
+                ? t({
+                    message: `From ${from}`,
+                    context: "the apps a line of the day came from",
+                  })
+                : undefined
+            }
+            variant="ghost"
+          >
+            {action.label}
+          </Button>
+          <Button
+            aria-label={action.named}
+            onClick={onAsk}
+            size="icon-lg"
+            style={styles.narrowOnly}
+            // Its mark has no words: its tooltip says them.
+            tooltip={action.label}
+            variant="ghost"
+          >
+            <Icon icon={action.icon} />
+          </Button>
+        </>
+      )}
     </li>
   );
 };
@@ -319,14 +352,17 @@ const BriefRow = ({
 /** One of the day's groups under its title. */
 const BriefGroup = ({
   title,
+  timed,
   entries,
   fromOf,
-  start,
+  ask,
 }: {
   title: string;
+  /** Its meetings show their time: today's and tomorrow's. */
+  timed: boolean;
   entries: readonly HomeBriefEntry[];
   fromOf: (entry: HomeBriefEntry) => string;
-  start: Start;
+  ask: Ask | undefined;
 }) => {
   const id = useId();
   return (
@@ -334,14 +370,19 @@ const BriefGroup = ({
       <Heading id={id} level={3} size="2xs">
         {title}
       </Heading>
-      <ul {...stylex.props(styles.rows)}>
+      <ul
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
+        {...stylex.props(styles.rows)}
+      >
         {entries.map((entry, index) => (
           <BriefRow
+            ask={ask}
             entry={entry}
             from={fromOf(entry)}
             // Two lines may say the same words: their place tells them apart.
             key={index}
-            start={start}
+            timed={timed}
           />
         ))}
       </ul>
@@ -484,11 +525,11 @@ const StandingLine = ({
 const BriefDay = ({
   brief,
   now,
-  start,
+  ask,
 }: {
   brief: HomeBrief;
   now: Date;
-  start: Start;
+  ask: Ask | undefined;
 }) => {
   const { t } = useLingui();
   const sources = new Map(
@@ -505,26 +546,34 @@ const BriefDay = ({
     ]);
   const groups = groupsOf(brief.entries, now);
   // Only the groups with something in them, a hairline between each two.
+  // Only today's and tomorrow's show a meeting's time on its line: a
+  // meeting of another day is worth knowing, its day and time in its
+  // question.
   const shown = [
-    { title: t`Today's meetings`, entries: groups.today },
-    { title: t`Tomorrow's meetings`, entries: groups.tomorrow },
-    { title: t`Waiting for your answer`, entries: groups.replies },
-    { title: t`Also worth knowing`, entries: groups.rest },
+    { title: t`Today's meetings`, timed: true, entries: groups.today },
+    { title: t`Tomorrow's meetings`, timed: true, entries: groups.tomorrow },
+    {
+      title: t`Waiting for your answer`,
+      timed: false,
+      entries: groups.replies,
+    },
+    { title: t`Also worth knowing`, timed: false, entries: groups.rest },
   ].filter(({ entries }) => entries.length > 0);
   return (
-    <>
-      {shown.map(({ title, entries }, index) => (
+    <div {...stylex.props(styles.day)}>
+      {shown.map(({ title, timed, entries }, index) => (
         <Fragment key={title}>
           {index === 0 ? null : <Separator decorative />}
           <BriefGroup
+            ask={ask}
             entries={entries}
             fromOf={fromOf}
-            start={start}
+            timed={timed}
             title={title}
           />
         </Fragment>
       ))}
-    </>
+    </div>
   );
 };
 
@@ -586,7 +635,7 @@ export const HomeBriefSection = ({
   const titled = useId();
   const standingOf = useStanding();
   const now = useMinute();
-  const { start, composer } = useNewChat("page");
+  const ask = useAskInChat();
   const [view, setView] = useState<HomeBriefView | "failed">();
   const [chosen, setChosen] = useState<boolean>();
   // The line said once a Make the person started settles, kept as it was
@@ -675,7 +724,7 @@ export const HomeBriefSection = ({
           view,
           none,
           admin,
-          failure: failure ?? composer.failure,
+          failure,
           busy,
           now,
         });
@@ -694,15 +743,6 @@ export const HomeBriefSection = ({
           {t`Your brief`}
         </Heading>
         <div {...stylex.props(styles.actions)}>
-          {/* Make's place, held while the first read is out, so nothing
-              under the heading moves when it comes. */}
-          {view === undefined ? (
-            <span aria-hidden inert {...stylex.props(styles.held)}>
-              <Button size="sm" variant="outline">
-                {t`Make a brief`}
-              </Button>
-            </span>
-          ) : null}
           {shown === undefined ? null : (
             <MakeBrief
               busy={busy}
@@ -740,9 +780,7 @@ export const HomeBriefSection = ({
           standing={standing}
         />
       )}
-      {brief === null ? null : (
-        <BriefDay brief={brief} now={now} start={start} />
-      )}
+      {brief === null ? null : <BriefDay ask={ask} brief={brief} now={now} />}
       {/* The settled line, said once after a Make they started, unless Preferences closed meanwhile: a failure says itself. */}
       <output aria-live="polite" {...stylex.props(visuallyHidden)}>
         {said}

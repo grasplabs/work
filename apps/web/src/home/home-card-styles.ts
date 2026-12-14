@@ -3,7 +3,6 @@ import {
   duration,
   font,
   radius,
-  shadow,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
@@ -25,10 +24,6 @@ export const cardStyles = stylex.create({
   card: {
     minWidth: 0,
     overflow: "clip",
-    scrollMarginBlock: space["10"],
-  },
-  flash: {
-    boxShadow: `${shadow.md}, 0 0 0 ${size.ringWidth} ${colors.ring}`,
   },
   // Damsko's Card parts its children by a step; a card on Home gives it
   // one child, so the head and its body meet at the head's hairline alone.

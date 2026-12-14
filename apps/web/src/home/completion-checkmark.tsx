@@ -3,8 +3,8 @@ import { colors, duration, radius, size } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 
-// Home's mark for something finished: a settled card's head, its row in
-// the list, and the clear day. A solid disc in the page's own ink with
+// Home's mark for something finished: a settled card's head and the clear
+// day. A solid disc in the page's own ink with
 // Damsko's check knocked out of it: calm (no second green), and a filled
 // shape says "finished" before the eye finds the check, where an outline
 // circle reads as a control. Coming in, it grows from a little smaller and
@@ -29,13 +29,7 @@ const styles = stylex.create({
     animationTimingFunction: duration.ease,
   },
   // The check a little over half the disc, a firmer stroke than the page's icons.
-  sm: {
-    width: size.iconSm,
-    height: size.iconSm,
-    [iconVars.size]: `calc(${size.iconSm} * 0.625)`,
-    [iconVars.stroke]: "3",
-  },
-  md: {
+  disc: {
     width: size.iconDefault,
     height: size.iconDefault,
     [iconVars.size]: `calc(${size.iconDefault} * 0.6)`,
@@ -43,16 +37,14 @@ const styles = stylex.create({
   },
 });
 
-/** Something finished: Damsko's check knocked out of an ink disc, at 16px (`sm`) or 20px (`md`). */
+/** Something finished: Damsko's check knocked out of an ink disc, at 20px. */
 export const CompletionCheckmark = ({
-  scale = "sm",
   label,
 }: {
-  scale?: "sm" | "md";
   /** What it means, when no words beside it say so. */
   label?: string;
 }) => (
-  <span {...stylex.props(styles.mark, scale === "sm" ? styles.sm : styles.md)}>
+  <span {...stylex.props(styles.mark, styles.disc)}>
     <Icon icon={CheckIcon} label={label} />
   </span>
 );

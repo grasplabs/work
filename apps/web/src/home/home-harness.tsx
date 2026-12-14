@@ -1,10 +1,6 @@
 import { bindingErrors } from "@grasp-os/shared/binding-approvals";
 import type { BindingSubject } from "@grasp-os/shared/binding-approvals";
-import type {
-  BrainContestedFact,
-  BrainMemoryPageNext,
-  BrainMemoryPlace,
-} from "@grasp-os/shared/brain-memories";
+import type { BrainContestedFact } from "@grasp-os/shared/brain-memories";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
 import {
   homeBriefFormat,
@@ -75,7 +71,12 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
 let root: Root | undefined;
 
 /** A read of connections core can be made to fail. */
-type Unavailable = "list" | "catalog" | "appRequests" | "makeBrief";
+type Unavailable =
+  | "list"
+  | "catalog"
+  | "appRequests"
+  | "makeBrief"
+  | "contested";
 
 /** Takes Home down after a test. */
 export const closeHome = () => {
@@ -115,7 +116,6 @@ export const openHome = async ({
   providers = ["google", "microsoft"],
   who = person,
   refuse,
-  item,
   setAside = {},
   unread = [],
   models,
@@ -124,8 +124,15 @@ export const openHome = async ({
   briefReads = [],
   briefGap,
   briefRead,
+  madeOn = 0,
 }: {
   items: WaitingItem[];
+  /**
+   * The day core makes a brief on, counted from the test's own day (the
+   * clock the page reads, which the test sets): -1 for yesterday. Its
+   * meetings fall that day, late in the evening, and the next morning.
+   */
+  madeOn?: number;
   /** Whether the brief core makes has nothing left to show, each of its sentences having named an address. */
   emptyBrief?: boolean;
   /** The connections the person's brief reads, as chosen in Home's setup before Home opens. */
@@ -134,7 +141,7 @@ export const openHome = async ({
   briefGap?: "unreachable" | "unsynced" | "sourceless";
   /** How core answers the first read of the brief: it fails once, waits for `releaseBrief`, or says one is being made. */
   briefRead?: "failsOnce" | "held" | "making";
-  /** The facts sources disagree on that core lists, each settled once a side is kept. */
+  /** The facts sources disagree on that core lists, for Memories' To check: Home reads none. */
   contested?: BrainContestedFact[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
@@ -170,12 +177,8 @@ export const openHome = async ({
     | "approveBinding"
     | "brain.gap_invalid"
     | "brain.gap_closed";
-  /** The card picked by the address (`?item=`). */
-  item?: string;
 }) => {
   let listed = items;
-  let disagreeing = contested;
-  let failing = false;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
   let refusing = refuse;
   let briefFirst = briefRead;
@@ -201,6 +204,8 @@ export const openHome = async ({
   const answers: string[] = [];
   const markRead: { ids: string[]; upTo: string }[] = [];
   const sent: string[] = [];
+  // The chats core was asked to watch: each one made.
+  const watched: string[] = [];
   // The models core offers now: an admin may connect a provider meanwhile.
   let offering = models ?? [];
   const starts: unknown[] = [];
@@ -222,6 +227,7 @@ export const openHome = async ({
     saves,
     answers,
     sent,
+    watched,
     settle: settled,
     snooze: snoozed,
     dismiss: dismissed,
@@ -378,8 +384,10 @@ export const openHome = async ({
             ? []
             : chosen.preferences.enabledConnectionIds;
         await making;
-        // Made now, with a meeting later today and one tomorrow morning.
-        const now = new Date();
+        // Made on its day, by the test's clock, with a meeting late that
+        // evening and one the next morning.
+        const now = new Date(Date.now());
+        now.setDate(now.getDate() + madeOn);
         const today = new Date(now);
         today.setHours(23, 30, 0, 0);
         const tomorrow = new Date(now);
@@ -518,29 +526,13 @@ export const openHome = async ({
     },
     unknownOutcomes: { listAll: async () => await Promise.resolve([]) },
     brainMemories: {
-      // Once `failsOnPageTwo`, a first page that points at a second, which fails.
-      contested: async (next?: BrainMemoryPageNext | null) => {
-        if (failing && next !== null && next !== undefined) {
-          throw new Error("Core couldn't read the second page.");
+      // What Memories' To check reads; Home reads none of it.
+      contested: async () => {
+        if (unavailable.has("contested")) {
+          throw new Error("Core couldn't read the facts to check.");
         }
-        return await Promise.resolve({
-          facts: [...disagreeing],
-          next: failing
-            ? { store: "shared" as const, after: { page: "2" } }
-            : null,
-        });
+        return await Promise.resolve({ facts: [...contested], next: null });
       },
-      // As core keeps a side: `nothing` once nothing contests it any more.
-      confirm: async ({ store, memory }: BrainMemoryPlace) => {
-        const of = (fact: BrainContestedFact) =>
-          fact.sides.some((side) => side.store === store && side.id === memory);
-        const was = disagreeing.length;
-        disagreeing = disagreeing.filter((fact) => !of(fact));
-        return await Promise.resolve(
-          disagreeing.length < was ? "done" : "nothing"
-        );
-      },
-      ownEntity: async () => await Promise.resolve(null),
     },
     apps: { list: async () => await Promise.resolve([]) },
     members: {
@@ -560,7 +552,10 @@ export const openHome = async ({
               await Promise.resolve();
             },
             // The chat a question made: it never ends, and sends nothing.
-            watch: async () => await Promise.withResolvers<never>().promise,
+            watch: async (chatId: string) => {
+              watched.push(chatId);
+              return await Promise.withResolvers<never>().promise;
+            },
           },
         }),
   });
@@ -585,7 +580,7 @@ export const openHome = async ({
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([home])]),
     history: createMemoryHistory({
-      initialEntries: [item === undefined ? "/inbox" : `/inbox?item=${item}`],
+      initialEntries: ["/inbox"],
     }),
     context: { core },
   });
@@ -622,10 +617,6 @@ export const openHome = async ({
           await Promise.resolve();
         });
       };
-    },
-    /** Core's disagreements fail from their second page on, which their first now names. */
-    failsOnPageTwo: () => {
-      failing = true;
     },
     /** Home reads what waits again, the sidebar's count with it, as after an act. */
     readAgain: async () => {

@@ -121,7 +121,7 @@ export const HomeEmpty = () => {
           {/* Home's own done mark, not the outlined check: the clear day
               reads as the cards' done. */}
           <EmptyMedia>
-            <CompletionCheckmark scale="md" />
+            <CompletionCheckmark />
           </EmptyMedia>
           <EmptyTitle level={2}>{t`You're all clear for today`}</EmptyTitle>
           <EmptyDescription>{t`New tasks will show up here.`}</EmptyDescription>

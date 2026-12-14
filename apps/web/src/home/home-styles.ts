@@ -4,8 +4,8 @@ import * as stylex from "@stylexjs/stylex";
 // Home's room, the same whether the day is full, clear, or still loading
 // (home-page.tsx, home-pending.tsx), so Home never moves its first words.
 
-/** The list's column at its widest: two thirds of the cards' reading width. */
-const leftWidth = `calc(${size.containerDefault} * 2 / 3)`;
+/** The cards' column at its widest: two thirds of the day's reading width. */
+const cardsWidth = `calc(${size.containerDefault} * 2 / 3)`;
 
 export const homeStyles = stylex.create({
   // Fill the card below its banners.
@@ -33,39 +33,39 @@ export const homeStyles = stylex.create({
     width: "100%",
     paddingBlockStart: space["10"],
   },
-  // One column, then two once the page has room for both: the list as wide
-  // as its rows need, the cards at their reading width, both at most their
-  // own width so a wide screen gives its extra room to both sides evenly,
-  // never to the middle.
+  // One column, then two once the page has room for both: the day, Home's
+  // main content, the larger share (3 : 2), at least 30rem, beside the
+  // cards at least 20rem (with the gap and gutters, 56rem); both at most
+  // their own width so a wide screen gives its extra room to both sides
+  // evenly, never to the middle.
   page: {
     boxSizing: "content-box",
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      "@container (width >= 52rem)": "minmax(0, 2fr) minmax(0, 3fr)",
+      "@container (width >= 56rem)": "minmax(0, 3fr) minmax(0, 2fr)",
     },
     maxWidth: {
       default: size.containerDefault,
-      "@container (width >= 52rem)": `calc(${leftWidth} + ${size.containerDefault} + ${space["10"]})`,
+      "@container (width >= 56rem)": `calc(${size.containerDefault} + ${cardsWidth} + ${space["10"]})`,
     },
     marginInline: "auto",
     paddingInline: {
       default: space["2"],
-      "@container (width >= 52rem)": space["6"],
+      "@container (width >= 56rem)": space["6"],
       "@container (width >= 68rem)": space["8"],
     },
     columnGap: space["10"],
     rowGap: space["12"],
     alignItems: "start",
   },
-  // The greeting and the list: they stay in view beside the cards.
+  // The greeting and the day. It scrolls with the page: a day taller than
+  // the window, held in view, would keep its last lines out of reach.
   left: {
     containerType: "inline-size",
     display: "flex",
     flexDirection: "column",
     gap: space["8"],
-    position: { default: "static", "@container (width >= 52rem)": "sticky" },
-    top: space["10"],
     minWidth: 0,
   },
   intro: { display: "flex", flexDirection: "column", gap: space["4"] },

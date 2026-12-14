@@ -4089,6 +4089,30 @@ msgstr "Demander dans le chat"
 msgid "ask in chat first"
 msgstr "demandent d’abord dans le chat"
 
+#: src/home/home-brief.tsx
+msgid "Ask in chat: draft a reply to “{text}”"
+msgstr "Demander dans le chat : rédiger une réponse à « {text} »"
+
+#: src/home/home-brief.tsx
+msgid "Ask in chat: draft a reply to “{text}”, from {from}"
+msgstr "Demander dans le chat : rédiger une réponse à « {text} », depuis {from}"
+
+#: src/home/home-brief.tsx
+msgid "Ask in chat: plan a meeting about “{text}”"
+msgstr "Demander dans le chat : planifier une réunion sur « {text} »"
+
+#: src/home/home-brief.tsx
+msgid "Ask in chat: plan a meeting about “{text}”, from {from}"
+msgstr "Demander dans le chat : planifier une réunion sur « {text} », depuis {from}"
+
+#: src/home/home-brief.tsx
+msgid "Ask in chat: prepare for “{text}”"
+msgstr "Demander dans le chat : préparer « {text} »"
+
+#: src/home/home-brief.tsx
+msgid "Ask in chat: prepare for “{text}”, from {from}"
+msgstr "Demander dans le chat : préparer « {text} », depuis {from}"
+
 #: src/chat/home-starters.ts
 msgid "Ask me which process I want to automate and how I do it today."
 msgstr "Demandez-moi quel processus je veux automatiser et comment je m’y prends aujourd’hui."
@@ -7756,14 +7780,6 @@ msgid "Draft a reply"
 msgstr "Rédiger une réponse"
 
 #: src/home/home-brief.tsx
-msgid "Draft a reply to “{text}”"
-msgstr "Rédiger une réponse à « {text} »"
-
-#: src/home/home-brief.tsx
-msgid "Draft a reply to “{text}”, from {from}"
-msgstr "Rédiger une réponse à « {text} », depuis {from}"
-
-#: src/home/home-brief.tsx
 msgid "Draft a reply to the mail “{text}”. Find it in my mail and write a draft for me to check. Don't send anything."
 msgstr "Rédige une réponse au message « {text} ». Trouve-le dans ma messagerie et écris un brouillon que je vérifierai. N’envoie rien."
 
@@ -9466,6 +9482,11 @@ msgstr "De"
 #: src/agents/agent-share.tsx
 msgid "From {from}"
 msgstr "De {from}"
+
+#: src/home/home-brief.tsx
+msgctxt "the apps a line of the day came from"
+msgid "From {from}"
+msgstr "Depuis {from}"
 
 #: src/agents/agent-share.tsx
 msgid "From {from} · {job}"
@@ -16257,14 +16278,6 @@ msgid "Plan a meeting"
 msgstr "Planifier une réunion"
 
 #: src/home/home-brief.tsx
-msgid "Plan a meeting about “{text}”"
-msgstr "Planifier une réunion sur « {text} »"
-
-#: src/home/home-brief.tsx
-msgid "Plan a meeting about “{text}”, from {from}"
-msgstr "Planifier une réunion sur « {text} », depuis {from}"
-
-#: src/home/home-brief.tsx
 msgid "Plan a meeting about “{text}”. Find a time that works in my calendar and draft the invitation for me to check. Don't send anything."
 msgstr "Planifie une réunion sur « {text} ». Trouve un créneau libre dans mon agenda et rédige l’invitation pour que je la vérifie. N’envoie rien."
 
@@ -16349,16 +16362,8 @@ msgid "Prepare"
 msgstr "Préparer"
 
 #: src/home/home-brief.tsx
-msgid "Prepare for “{text}”"
-msgstr "Préparer « {text} »"
-
-#: src/home/home-brief.tsx
-msgid "Prepare for “{text}”, from {from}"
-msgstr "Préparer « {text} », depuis {from}"
-
-#: src/home/home-brief.tsx
-msgid "Prepare me for the meeting “{text}” at {time}. Find what I need to know in my calendar and mail, and list it briefly."
-msgstr "Prépare-moi à la réunion « {text} » à {time}. Trouve dans mon agenda et ma messagerie ce que je dois savoir, et liste-le brièvement."
+msgid "Prepare me for the meeting “{text}” ({when}). Find what I need to know in my calendar and mail, and list it briefly."
+msgstr "Prépare-moi à la réunion « {text} » ({when}). Trouve dans mon agenda et ma messagerie ce que je dois savoir, et liste-le brièvement."
 
 #: src/home/home-brief.tsx
 msgid "Prepare me for the meeting “{text}”. Find what I need to know in my calendar and mail, and list it briefly."
@@ -25614,10 +25619,6 @@ msgstr "Ce qu’il faut montrer des traces"
 #: ../research/client/enroll.tsx
 msgid "What to talk about"
 msgstr "De quoi parler"
-
-#: src/home/home-pending.tsx
-msgid "What waits on you"
-msgstr "Ce qui vous attend"
 
 #: src/frame/ui-words.tsx
 msgid "What was added was left out: no more can be written"

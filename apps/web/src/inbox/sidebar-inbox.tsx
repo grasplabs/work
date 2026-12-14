@@ -74,7 +74,10 @@ export const useWaitingFeed = (identity: Identity): WaitingFeed | undefined =>
 
 const conflictReads = new Map<Role, FrameRead<BrainContestedFact[]>>();
 
-/** The frame's read of Brain memory disagreements for `role`, kept in sync with Home. */
+/**
+ * The frame's read of the facts sources disagree on that are for someone of
+ * `role` to settle: the Memories page's To check reads it (brain/memories-page.tsx).
+ */
 export const conflictsFor = (role: Role): FrameRead<BrainContestedFact[]> => {
   let read = conflictReads.get(role);
   if (read === undefined) {
@@ -100,9 +103,3 @@ export const conflictsFor = (role: Role): FrameRead<BrainContestedFact[]> => {
   }
   return read;
 };
-
-/** Brain memory disagreements waiting on the person, matching Home's open list. */
-export const useWaitingConflicts = (
-  identity: Identity
-): BrainContestedFact[] | undefined =>
-  useFrameRead(conflictsFor(identity.role)).value;

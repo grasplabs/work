@@ -230,7 +230,7 @@ const BrainGaps = () => {
 const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
   const body = useRef<HTMLDivElement>(null);
   const chat = useGlobalChat();
-  const { summary, words } = chat;
+  const { summary, words, asks } = chat;
   // Escape closes it.
   const onEscape = useEffectEvent(() => {
     closeChat();
@@ -245,6 +245,13 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
       boxOf(body.current)?.focus();
     }
   }, [open]);
+  // Each time the page asks in it (`useAskInChat`), open already or not:
+  // the person is at the question, to read and send it.
+  useEffect(() => {
+    if (asks > 0) {
+      boxOf(body.current)?.focus();
+    }
+  }, [asks]);
   // While open, the whole chat is a layer in UI SDK's stack, as Damsko's
   // menus, pickers, popovers and dialogs are: Escape goes to the topmost
   // layer alone, so whatever was opened in the chat closes first, and the

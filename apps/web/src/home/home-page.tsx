@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { Integration } from "../connections/integrations.ts";
 import { keepRead } from "../frame/frame-read.ts";
@@ -17,7 +17,6 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import { FirstAccount } from "./first-account.tsx";
-import { useAddressedCard } from "./home-addressed.ts";
 import { HomeBriefSection } from "./home-brief.tsx";
 import { HomeCard } from "./home-card.tsx";
 import { useDeparted } from "./home-departed.ts";
@@ -32,8 +31,7 @@ import { homeStyles } from "./home-styles.ts";
 // each thing that waits, to act on in place, each shown once. A card the
 // person settles, puts off or marks done stays where it was for the rest
 // of the visit, saying what became of it, while Home reads again
-// (home-departed.ts); the card the address names comes into view
-// (home-addressed.ts). The count here and the sidebar's are the same read
+// (home-departed.ts). The count here and the sidebar's are the same read
 // (`countOpenHomeItems`). The facts sources disagree on wait in Brain's
 // Memories (To check), not on Home.
 
@@ -108,20 +106,15 @@ export const HomePage = ({
   read: loaded,
   suites,
   identity,
-  chosen,
 }: {
   read: WaitingRead;
   suites: readonly Integration[];
   identity: Identity;
-  /** The card the address names (`?item=`). */
-  chosen: string | undefined;
 }) => {
   const { t, i18n } = useLingui();
   const { role, name } = identity;
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
-  const stream = useRef<HTMLDivElement>(null);
   const { cards, outcomes, later, onOutcome, onBack, said } = useDeparted(read);
-  const flash = useAddressedCard(stream, chosen);
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
@@ -155,7 +148,7 @@ export const HomePage = ({
               <HomeBriefSection identity={identity} suites={suites} />
               <HomeLater later={later} onBack={onBack} />
             </div>
-            <div ref={stream} {...stylex.props(homeStyles.cards)}>
+            <div {...stylex.props(homeStyles.cards)}>
               {notLoaded.length === 0 ? null : (
                 <Alert variant="warning">
                   <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
@@ -169,7 +162,6 @@ export const HomePage = ({
                   {cards.map((item) => (
                     <HomeCard
                       directory={read.directory}
-                      flash={item.id === flash}
                       item={item}
                       key={item.id}
                       onOutcome={onOutcome}

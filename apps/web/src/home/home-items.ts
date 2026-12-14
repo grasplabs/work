@@ -78,7 +78,7 @@ const bodyKinds: Readonly<Record<HomeSubject["kind"], HomeBodyKind>> = {
 };
 
 export interface HomeItem {
-  /** Core's ID of it, stable from one read to the next: `?item=` names it. */
+  /** Core's ID of it, stable from one read to the next. */
   id: string;
   subject: HomeSubject;
   body: HomeBodyKind;
