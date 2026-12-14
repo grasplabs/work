@@ -249,8 +249,10 @@ const comparedInFull = (schema: Json | undefined): boolean => {
 /**
  * `schema` without annotations, at every schema position: a property's
  * schema, an array's items, a map's values and a union's members. Data
- * (`const`, `enum`, `required`) is kept as it is, so a property named
- * like an annotation is never dropped.
+ * (`const`, `enum`) is kept as it is, so a property named like an
+ * annotation is never dropped. `required` is a set of names (the schema
+ * check refuses one named twice): it is sorted, and left out when empty,
+ * as it then requires what no `required` does, nothing.
  */
 const withoutAnnotations = (schema: Json): Json => {
   if (!isRecord(schema)) {
@@ -276,6 +278,11 @@ const withoutAnnotations = (schema: Json): Json => {
       plain[key] = withoutAnnotations(value);
     } else if (key === "anyOf" && isList(value)) {
       plain[key] = value.map(withoutAnnotations);
+    } else if (key === "required" && isList(value)) {
+      const names = value.filter((name) => typeof name === "string");
+      if (names.length > 0) {
+        plain[key] = names.toSorted(byCodeUnits);
+      }
     } else {
       plain[key] = value;
     }

@@ -109,13 +109,14 @@ const ownAdmissible = (schema: Schema): boolean => {
   const formatKnown =
     format === undefined ||
     (typeof format === "string" && Object.hasOwn(formats, format));
-  const names = isRecord(properties) ? Object.keys(properties) : [];
+  const names = new Set(isRecord(properties) ? Object.keys(properties) : []);
+  // A name required twice says nothing more either, so `required` is a set
+  // of names, which the comparison of two contracts may sort.
   const requiredKnown =
     required === undefined ||
     (isList(required) &&
-      required.every(
-        (name) => typeof name === "string" && names.includes(name)
-      ));
+      required.every((name) => typeof name === "string" && names.has(name)) &&
+      new Set(required).size === required.length);
   return (
     keysKnown &&
     typesKnown &&

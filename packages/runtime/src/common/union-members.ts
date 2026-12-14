@@ -40,10 +40,14 @@ const byCodeUnits = (a: string, b: string): number => {
   return a < b ? -1 : 1;
 };
 
-/** Whether `values` (each member's, at one field) are all set and apart. */
-const apart = (values: readonly (readonly string[] | undefined)[]): boolean => {
+/** Whether every one of `objects` has a tag at `field`, each apart. */
+const apart = <Member>(
+  objects: readonly Told<Member>[],
+  field: string
+): boolean => {
   const seen = new Set<string>();
-  for (const each of values) {
+  for (const { tags } of objects) {
+    const each = tags.get(field);
     if (each === undefined) {
       return false;
     }
@@ -68,14 +72,11 @@ const objectsOf = <Member>(side: readonly Told<Member>[]): Told<Member>[] =>
 const tagFieldOf = <Member>(
   sides: readonly (readonly Told<Member>[])[]
 ): string | undefined => {
-  const [first] = sides.flatMap(objectsOf);
+  const objects = sides.map(objectsOf);
+  const [first] = objects.flat();
   return [...(first?.tags.keys() ?? [])]
     .toSorted(byCodeUnits)
-    .find((field) =>
-      sides.every((side) =>
-        apart(objectsOf(side).map(({ tags }) => tags.get(field)))
-      )
-    );
+    .find((field) => objects.every((each) => apart(each, field)));
 };
 
 /**

@@ -1639,6 +1639,98 @@ const rows: readonly Row[] = [
     ],
   },
   {
+    name: "an input's enum of one value written as that constant",
+    a: takes({ enum: ["a"] }),
+    b: takes({ const: "a" }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "an answer's constant written as an enum of that one value",
+    a: answers({ const: "a" }),
+    b: answers({ enum: ["a"] }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "an answer's union that can't be told apart narrowed to an enum its string takes",
+    a: answers({
+      anyOf: [
+        object({ x: text() }, ["x"]),
+        object({ y: text() }, ["y"]),
+        text(),
+      ],
+    }),
+    b: answers({ enum: ["a", "b"] }),
+    // Each value is a constant, which the string takes, as it takes one.
+    forth: [],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an input's enum given as a union of an enum and a constant",
+    a: takes({ enum: ["a", "b"] }),
+    b: takes({ anyOf: [{ enum: ["a"] }, { const: "b" }] }),
+    forth: [],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an input's untagged objects holding a pattern, one's required names reordered",
+    a: takes({
+      anyOf: [
+        {
+          type: "object",
+          properties: { a: text({ pattern: "^a" }), b: text() },
+          required: ["a", "b"],
+          additionalProperties: false,
+        },
+        object({ a: text(), c: text() }, ["a", "c"]),
+      ],
+    }),
+    b: takes({
+      anyOf: [
+        {
+          type: "object",
+          properties: { a: text({ pattern: "^a" }), b: text() },
+          required: ["b", "a"],
+          additionalProperties: false,
+        },
+        object({ a: text(), c: text() }, ["a", "c"]),
+      ],
+    }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "an answer's untagged objects holding a pattern, one's empty required left out",
+    a: answers({
+      anyOf: [
+        {
+          type: "object",
+          properties: { a: text({ pattern: "^a" }), b: text() },
+          required: [],
+          additionalProperties: false,
+        },
+        object({ a: text(), c: text() }, ["a", "c"]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        {
+          type: "object",
+          properties: { a: text({ pattern: "^a" }), b: text() },
+          additionalProperties: false,
+        },
+        object({ a: text(), c: text() }, ["a", "c"]),
+      ],
+    }),
+    forth: [],
+    back: [],
+  },
+  {
     name: "a nullable answer written with a constant null or as a type",
     a: answers({ type: ["string", "null"], pattern: "^a" }),
     b: answers({ anyOf: [text({ pattern: "^a" }), { const: null }] }),
@@ -2053,6 +2145,40 @@ describe(contractBreaks, () => {
     expect(
       breaks(takes(many(text())), takes(many(text({ pattern: "^a" }))))
     ).toStrictEqual(["list input.v.x: must match a pattern it didn't have to"]);
+  });
+
+  test("a required name listed twice can't be read, and many required names are read at once", () => {
+    const repeated: Schema = {
+      type: "object",
+      properties: { x: text() },
+      required: Array.from({ length: 50_000 }, () => "x"),
+      additionalProperties: false,
+    };
+    // Past the reader's budget, so refused, but only once it was read.
+    const names = Array.from({ length: 100_000 }, (_, index) => `p${index}`);
+    const wide = object(
+      Object.fromEntries(names.map((name) => [name, text()])),
+      names
+    );
+    for (const v of [object({ x: text() }, ["x", "x"]), repeated, wide]) {
+      expect(readable(v)).toBeFalsy();
+      expect(breaks(takes(v), takes(v))).toStrictEqual([
+        "list input: can't be read, so nothing of it can be proved",
+      ]);
+    }
+  });
+
+  test("enums of many values are compared at once", () => {
+    const values = Array.from({ length: 9990 }, (_, index) => `e${index}`);
+    expect(
+      breaks(answers({ enum: values }), answers({ enum: values.toReversed() }))
+    ).toStrictEqual([]);
+    expect(
+      breaks(answers({ enum: values }), answers({ enum: values.slice(1) }))
+    ).toStrictEqual([]);
+    expect(
+      breaks(answers({ enum: values.slice(1) }), answers({ enum: values }))
+    ).toStrictEqual(["list output.v: may answer what it didn't"]);
   });
 
   test("a constant null reads as null does", () => {

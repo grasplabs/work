@@ -88,14 +88,35 @@ const containerAssignable = (
   return undefined;
 };
 
-/** An enum's values, each one `to` accepts. */
+/**
+ * Whether `to` accepts each of an enum's `values`, each a constant as a
+ * literal is, so in a union any member may take it: an enum holding it, a
+ * string, the constant it is, or any JSON. An enum's values are taken
+ * from a set, never searched one by one.
+ */
 const enumAssignable = (
   values: readonly string[],
   to: ValueDescriptor
-): boolean =>
-  to.kind === "enum"
-    ? values.every((value) => to.values.includes(value))
-    : to.kind === "string" && values.every((value) => accepts(to, value));
+): boolean => {
+  let left = new Set(values);
+  const take = (member: ValueDescriptor): void => {
+    if (member.kind === "union") {
+      for (const each of member.members) {
+        take(each);
+      }
+    } else if (member.kind === "json") {
+      left.clear();
+    } else if (member.kind === "enum") {
+      for (const value of member.values) {
+        left.delete(value);
+      }
+    } else if (member.kind === "string" || member.kind === "literal") {
+      left = new Set([...left].filter((value) => !accepts(member, value)));
+    }
+  };
+  take(to);
+  return left.size === 0;
+};
 
 /** The formats a string holds only when set: one held to it keeps it. */
 const setFormats = ["datetime", "date", "url", "segment"] as const;
@@ -105,9 +126,6 @@ const scalarAssignable = (
   from: ValueDescriptor,
   to: ValueDescriptor
 ): boolean | undefined => {
-  if (from.kind === "enum") {
-    return enumAssignable(from.values, to);
-  }
   if (from.kind === "string") {
     return (
       to.kind === "string" &&
@@ -151,9 +169,13 @@ export const assignableWith = (unions: UnionCheck): Check => {
     if (from.kind === "null") {
       return allowsNull(to);
     }
-    // A constant is one value, which `to` takes or not, union or not.
+    // A constant is one value, which `to` takes or not, union or not;
+    // an enum is several.
     if (from.kind === "literal") {
       return accepts(to, from.value);
+    }
+    if (from.kind === "enum") {
+      return enumAssignable(from.values, to);
     }
     if (from.kind === "union" || to.kind === "union") {
       return unions(from, to, check);
