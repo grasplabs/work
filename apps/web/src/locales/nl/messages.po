@@ -4082,7 +4082,6 @@ msgstr "Archiveer hem eerst in Instellingen."
 msgid "Archived"
 msgstr "Gearchiveerd"
 
-#: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
@@ -4713,7 +4712,7 @@ msgstr "Blokkades"
 #: src/apps/app-settings.tsx
 msgctxt "an app's version that new apps start from"
 msgid "Blueprint"
-msgstr "Blueprint"
+msgstr "Blauwdruk"
 
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
@@ -13655,10 +13654,6 @@ msgstr "Meer"
 msgid "More about {header}"
 msgstr "Meer over {header}"
 
-#: src/apps/app-settings.tsx
-msgid "More about its instructions"
-msgstr "Meer over de instructies"
-
 #: src/onboarding/sources-step.tsx
 msgid "More about these connections"
 msgstr "Meer over deze koppelingen"
@@ -14047,7 +14042,7 @@ msgid "New app"
 msgstr "Nieuwe app"
 
 #: src/apps/app-settings.tsx
-msgid "New Apps can start from its current version, with none of its data."
+msgid "New apps can start from its current version, with none of its data."
 msgstr "Nieuwe apps kunnen beginnen vanuit zijn huidige versie, zonder de gegevens ervan."
 
 #: src/apps/blueprints.tsx
@@ -15893,7 +15888,6 @@ msgstr "Alleen jij ziet het terwijl je het uitprobeert. Je deelt het als het goe
 msgid "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 msgstr "Alleen jij ziet hem. Vertel Grasp in de chat wat er moet veranderen en deel hem dan met je team."
 
-#: src/apps/app-settings.tsx
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Alleen jij ziet dit"
@@ -19880,11 +19874,6 @@ msgstr "Gedeeld"
 
 #: src/brain/memory-document.tsx
 msgctxt "a memory others may read too"
-msgid "Shared"
-msgstr "Gedeeld"
-
-#: src/apps/app-settings.tsx
-msgctxt "an app, with people or teams"
 msgid "Shared"
 msgstr "Gedeeld"
 

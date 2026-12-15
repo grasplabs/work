@@ -4082,7 +4082,6 @@ msgstr "Erst in Einstellungen archivieren."
 msgid "Archived"
 msgstr "Archiviert"
 
-#: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
@@ -4713,7 +4712,7 @@ msgstr "Hindernisse"
 #: src/apps/app-settings.tsx
 msgctxt "an app's version that new apps start from"
 msgid "Blueprint"
-msgstr "Blueprint"
+msgstr "Vorlage"
 
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
@@ -13655,10 +13654,6 @@ msgstr "Mehr"
 msgid "More about {header}"
 msgstr "Mehr zu {header}"
 
-#: src/apps/app-settings.tsx
-msgid "More about its instructions"
-msgstr "Mehr über seine Anweisungen"
-
 #: src/onboarding/sources-step.tsx
 msgid "More about these connections"
 msgstr "Mehr über diese Verbindungen"
@@ -14047,7 +14042,7 @@ msgid "New app"
 msgstr "Neue App"
 
 #: src/apps/app-settings.tsx
-msgid "New Apps can start from its current version, with none of its data."
+msgid "New apps can start from its current version, with none of its data."
 msgstr "Neue Apps können mit ihrer aktuellen Version beginnen, ohne ihre Daten."
 
 #: src/apps/blueprints.tsx
@@ -15893,7 +15888,6 @@ msgstr "Nur Sie sehen es, während Sie es ausprobieren. Sie teilen es, wenn es p
 msgid "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 msgstr "Nur Sie sehen sie. Sagen Sie Grasp im Chat, was sich ändern soll, und teilen Sie sie dann mit Ihrem Team."
 
-#: src/apps/app-settings.tsx
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Nur Sie sehen das"
@@ -19880,11 +19874,6 @@ msgstr "Geteilt"
 
 #: src/brain/memory-document.tsx
 msgctxt "a memory others may read too"
-msgid "Shared"
-msgstr "Geteilt"
-
-#: src/apps/app-settings.tsx
-msgctxt "an app, with people or teams"
 msgid "Shared"
 msgstr "Geteilt"
 

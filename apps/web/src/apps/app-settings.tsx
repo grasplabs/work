@@ -9,7 +9,6 @@ import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { AlertAction, AlertTitle } from "@grasp-os/ui/components/alert";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Card,
@@ -49,8 +48,8 @@ import type { Session } from "../core.ts";
 import { readPeople, readTeams } from "../directory.ts";
 import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
+import { StatusBadge } from "../drafts/status-badge.tsx";
 import { formatDateTime, formatList } from "../format.ts";
-import { InfoTip } from "../frame/info-tip.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
@@ -374,11 +373,7 @@ const AppInstructions = ({ app }: { app: ViewedApp }) => {
   const read = useAppRead(app.id, readAppInstructions);
   return (
     <SettingsGroup
-      aside={
-        <InfoTip label={t`More about its instructions`}>
-          {t`What a builder’s chat about this App starts with. Only its builders read and change it.`}
-        </InfoTip>
-      }
+      description={t`What a builder’s chat about this App starts with. Only its builders read and change it.`}
       title={t`Instructions`}
     >
       <Read part="instructions" read={read}>
@@ -423,7 +418,7 @@ const Copies = ({ app, identity }: { app: ViewedApp; identity: Identity }) => {
           </SettingRow>
           {canBuild(identity.role) ? (
             <SettingRow
-              help={t`New Apps can start from its current version, with none of its data.`}
+              help={t`New apps can start from its current version, with none of its data.`}
               label={t({
                 message: "Blueprint",
                 context: "an app's version that new apps start from",
@@ -529,27 +524,20 @@ const AccessRow = ({
     return t`${team} (team)`;
   });
   const rest = members.length - named.length;
-  const summary =
-    members.length === 0
-      ? t`Not shared yet`
-      : formatList(
-          rest === 0
-            ? named
-            : [...named, t`${plural(rest, { one: "# more", other: "# more" })}`]
-        );
-  const label = sharesApp(app) ? t`Manage` : t`See all`;
-  let badge = (
-    <Badge variant="success">
-      {t({ message: "Shared", context: "an app, with people or teams" })}
-    </Badge>
-  );
-  if (app.archived) {
-    badge = (
-      <Badge>{t({ message: "Archived", context: "an App put away" })}</Badge>
-    );
-  } else if (app.currentVersion === null || members.length === 0) {
-    badge = <Badge variant="warning">{t`Only you see this`}</Badge>;
+  const who =
+    rest === 0
+      ? named
+      : [...named, t`${plural(rest, { one: "# more", other: "# more" })}`];
+  // The badge names whom it is shared with once a version is live, as the
+  // App's bar says it; before then, or archived, the names stand beside it.
+  const live = app.currentVersion !== null && !app.archived;
+  let summary: string | undefined;
+  if (members.length === 0) {
+    summary = t`Not shared yet`;
+  } else if (!live) {
+    summary = formatList(who);
   }
+  const label = sharesApp(app) ? t`Manage` : t`See all`;
   return (
     <Field orientation="responsive">
       <FieldContent>
@@ -559,10 +547,16 @@ const AccessRow = ({
         </FieldDescription>
       </FieldContent>
       <div {...stylex.props(styles.line, styles.value)}>
-        {badge}
-        <Text as="span" size="sm">
-          {summary}
-        </Text>
+        <StatusBadge
+          archived={app.archived}
+          live={app.currentVersion}
+          who={who}
+        />
+        {summary === undefined ? null : (
+          <Text as="span" size="sm">
+            {summary}
+          </Text>
+        )}
         <Button asChild size="sm" variant="outline">
           {within === "workspace" ? (
             <Link
