@@ -215,9 +215,9 @@ export const TrainingWithdrawal = () => {
   const state = recording.training;
   return (
     <>
-      <output>
-        {state === "withdrawn" ? t`Audio excluded from future training` : null}
-      </output>
+      {state === "withdrawn" && (
+        <output>{t`Audio excluded from future training`}</output>
+      )}
       {state === "failed" && (
         <TopError>{t`We couldn’t confirm your choice. Select “Stop audio training” to try again.`}</TopError>
       )}

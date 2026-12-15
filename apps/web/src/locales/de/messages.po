@@ -4499,10 +4499,6 @@ msgctxt "who wrote a message"
 msgid "Assistant"
 msgstr "Assistent"
 
-#: src/interview/research.tsx
-msgid "At expiry, only anonymous statistics from completed interviews remain to compare interviewer versions. These include scores, ratings, review grades, facts found and corrected, duration, conversation measurements, device type, language and invitation month. They contain no audio, transcript or personal details. Earlier agreements keep their original retention and statistics terms and allow no training."
-msgstr "Nach Ablauf der Frist bleiben nur anonyme Statistiken aus abgeschlossenen Interviews erhalten, um Versionen des Interviewers zu vergleichen. Dazu zählen Punktzahlen, Bewertungen, Prüfnoten, die Anzahl gefundener und korrigierter Fakten, Dauer, Messwerte zum Gespräch, Gerätetyp, Sprache und Einladungsmonat. Sie enthalten keine Tonaufnahmen, Transkripte oder persönlichen Daten. Für frühere Vereinbarungen gelten weiterhin die ursprünglichen Bedingungen für Speicherung und Statistiken. Sie erlauben kein Training."
-
 #: src/apps/resource-bindings.tsx
 msgid "At most {tokens} tokens an answer"
 msgstr "Höchstens {tokens} Tokens pro Antwort"
@@ -8455,6 +8451,10 @@ msgctxt "older chats"
 msgid "Earlier"
 msgstr "Früher"
 
+#: src/interview/research.tsx
+msgid "Earlier agreements keep their original retention and statistics terms and allow no training."
+msgstr "Für frühere Vereinbarungen gelten weiterhin die ursprünglichen Regeln zur Aufbewahrung und zu Statistiken. Sie erlauben kein Training."
+
 #: src/chat/thread.tsx
 msgid "Earlier messages"
 msgstr "Frühere Nachrichten"
@@ -10897,8 +10897,8 @@ msgid "Grasp stops using it and its key is removed. You can choose another way r
 msgstr "Grasp nutzt ihn nicht mehr, und sein Schlüssel wird entfernt. Danach können Sie gleich etwas anderes wählen."
 
 #: src/interview/research.tsx
-msgid "Grasp stores recordings in the EU with Cloudflare. Grasp researchers listen to check interview quality. Grasp can train Stephen with your audio only if you agree separately below."
-msgstr "Grasp speichert die Aufnahmen bei Cloudflare in der EU. Forschende von Grasp hören sie sich an, um die Qualität des Interviews zu prüfen. Grasp darf Stephen nur dann mit deinen Aufnahmen trainieren, wenn du unten gesondert zustimmst."
+msgid "Grasp stores recordings in the EU with Cloudflare. Grasp researchers listen for research and quality review. Grasp can train Stephen with your audio only if you agree separately below."
+msgstr "Grasp speichert die Aufnahmen bei Cloudflare in der EU. Forschende von Grasp hören sie für Forschungszwecke und zur Qualitätskontrolle an. Grasp darf Stephen nur mit deinen Aufnahmen trainieren, wenn du unten gesondert zustimmst."
 
 #: ../research/client/info.tsx
 msgid "Grasp stores recordings privately in the EU with Cloudflare. Grasp researchers listen to them for research and quality review."
@@ -11323,6 +11323,10 @@ msgstr "So funktioniert es"
 msgctxt "a workflow"
 msgid "How it works"
 msgstr "Wie er arbeitet"
+
+#: src/interview/research.tsx
+msgid "How long Grasp keeps your data"
+msgstr "Wie lange Grasp deine Daten speichert"
 
 #: ../research/client/info.tsx
 msgid "How long it’s kept"
@@ -12746,8 +12750,8 @@ msgid "Leave this page?"
 msgstr "Diese Seite verlassen?"
 
 #: src/interview/research.tsx
-msgid "Leave this unchecked to take part without training. This permission covers only your audio, not your transcript or training by other companies. Choose “Stop audio training” on your private link at any time to prevent future use for training. Your interview and recording continue."
-msgstr "Lass das Kästchen frei, um ohne Training teilzunehmen. Deine Einwilligung gilt nur für deine Tonaufnahmen, nicht für dein Transkript oder für das Training durch andere Unternehmen. Wähle über deinen privaten Link jederzeit „Training mit meinen Aufnahmen stoppen“, damit deine Aufnahmen künftig nicht mehr fürs Training verwendet werden. Dein Interview und die Aufnahme laufen weiter."
+msgid "Leave this unchecked to take part without training. This permission excludes transcripts and training by other companies. Choose “Stop audio training” on your private link at any time to prevent future use for training. Your interview, recording and quality review continue."
+msgstr "Lass dieses Kästchen leer, wenn du ohne Training teilnehmen möchtest. Diese Einwilligung gilt weder für Transkripte noch für das Training durch andere Unternehmen. Wähle über deinen persönlichen Link jederzeit „Training mit meinen Aufnahmen stoppen“, um die künftige Verwendung für das Training zu verhindern. Interview, Aufnahme und Qualitätskontrolle laufen weiter."
 
 #: src/home/home-list.tsx
 msgid "Left out"
@@ -21407,8 +21411,8 @@ msgid "Stopped."
 msgstr "Gestoppt."
 
 #: src/interview/research.tsx
-msgid "Stopping recording ends your participation and deletes all recordings. No statistics are kept. Your transcript stays until {date} unless you delete your interview sooner."
-msgstr "Wenn du die Aufnahme stoppst, endet deine Teilnahme und alle Aufnahmen werden gelöscht. Es bleiben keine Statistiken erhalten. Dein Transkript bleibt bis zum {date} erhalten, sofern du dein Interview nicht vorher löschst."
+msgid "Stopping recording ends your participation, deletes all recordings and stops future training with your audio. No statistics are kept. Your transcript stays until {date} unless you delete your interview sooner."
+msgstr "Wenn du die Aufnahme stoppst, endet deine Teilnahme. Alle Aufnahmen werden gelöscht und künftig nicht mehr zum Training verwendet. Es bleiben keine Statistiken erhalten. Dein Transkript bleibt bis zum {date} gespeichert, sofern du dein Interview nicht früher löschst."
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/run-panel.tsx
@@ -26912,6 +26916,10 @@ msgstr "Wann"
 msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
 msgstr "Wenn bei {where, select, named {{account}} asker {dem eigenen Konto von {person}} someone {dem eigenen Konto einer Person} disconnected {einer Verbindung, die getrennt wurde} other {einer Verbindung}} ein Ereignis gemeldet wird"
 
+#: src/interview/research.tsx
+msgid "When a completed interview expires, Grasp keeps only anonymous statistics to compare interviewer versions. Grasp keeps none if you stop taking part or Grasp revokes your link. These include scores, ratings, review grades, counts of facts found and corrected, duration, conversation measurements, device type, language and invitation month. They contain no audio, transcript or personal details and can’t be linked to you."
+msgstr "Nach Ablauf der Aufbewahrungsfrist eines abgeschlossenen Interviews behält Grasp nur anonyme Statistiken zum Vergleich der Interviewerversionen. Wenn du aussteigst oder Grasp deinen Link widerruft, bleiben keine Statistiken erhalten. Dazu zählen Punktzahlen, Bewertungen, Auswertungsergebnisse, die Anzahl gefundener und korrigierter Fakten, Dauer, Gesprächsmesswerte, Gerätetyp, Sprache und Einladungsmonat. Sie enthalten weder Audio noch Transkript noch persönliche Daten und lassen sich dir nicht zuordnen."
+
 #: src/brain/sources-page.tsx
 msgid "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
 msgstr "Wenn ein Agent für Sie über ein Konto liest, das Sie selbst verbunden haben, behält das Gehirn das Gelesene nur für Sie, solange dieses Konto verbunden bleibt: eine Gmail-Nachricht oder einen Anhang, eine OneNote-Seite oder die Antwort eines Lesezugriffs in einer anderen App, die Datensätze des Unternehmens eingeschlossen. Alles andere durchsuchen Agenten live, wenn Sie fragen, und das Gehirn behält nichts davon."
@@ -27293,6 +27301,10 @@ msgstr "Mit wem Sie teilen können, konnte nicht gelesen werden. Versuchen Sie e
 #: src/connections/scope-cards.tsx
 msgid "Who uses it"
 msgstr "Wer es nutzt"
+
+#: src/interview/research.tsx
+msgid "Who uses your interview"
+msgstr "Wer dein Interview nutzt"
 
 #: ../research/client/enroll.tsx
 msgid "Who will you be in the interview?"
@@ -28202,6 +28214,10 @@ msgstr "Ihre Änderungen gehen für alle live, mit denen sie geteilt ist."
 #: src/error-words.ts
 msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Ihre Änderungen wurden nur teilweise veröffentlicht. Veröffentlichen Sie erneut, um abzuschließen."
+
+#: src/interview/research.tsx
+msgid "Your choices"
+msgstr "Deine Möglichkeiten"
 
 #: src/error-words.ts
 msgid "Your choices weren't kept. Save them again."
