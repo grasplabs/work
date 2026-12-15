@@ -9,7 +9,10 @@ import {
   AlertDialogTitle,
 } from "@grasp-os/ui/components/alert-dialog";
 import { Link } from "@grasp-os/ui/components/link";
-import { MarkdownLinkProvider } from "@grasp-os/ui/components/markdown";
+import {
+  MarkdownCodeBlockProvider,
+  MarkdownLinkProvider,
+} from "@grasp-os/ui/components/markdown";
 import type { MarkdownLink } from "@grasp-os/ui/components/markdown";
 import { Text } from "@grasp-os/ui/components/text";
 import { Trans } from "@lingui/react/macro";
@@ -17,13 +20,15 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { linkAddress } from "../link-address.ts";
+import { answerChart } from "./chat-chart.tsx";
 
 // The agent's words, as Damsko's Markdown draws them (the answer's
 // MessageResponse, its thinking's ReasoningContent), with one rule of
 // Grasp's for every link the model wrote: a link out of Grasp asks first,
 // and carries no address a middle click or the browser's own "open link"
 // could follow past the question; any other (a scheme of its own, a
-// picture) is its words alone, whatever the answer says.
+// picture) is its words alone, whatever the answer says. A `chart` code
+// block is drawn as its chart (chat-chart.tsx).
 
 /** The links out of Grasp a click may open. */
 const leavingSchemes: ReadonlySet<string> = new Set([
@@ -103,9 +108,11 @@ const answerLink = (link: MarkdownLink): ReactNode =>
     <span>{link.children}</span>
   );
 
-/** Holds every link of the agent's words inside it to Grasp's rule. */
+/** Holds every link of the agent's words inside it to Grasp's rule, and draws their charts. */
 export const AnswerLinks = ({ children }: { children: ReactNode }) => (
   <MarkdownLinkProvider renderLink={answerLink}>
-    {children}
+    <MarkdownCodeBlockProvider renderCodeBlock={answerChart}>
+      {children}
+    </MarkdownCodeBlockProvider>
   </MarkdownLinkProvider>
 );

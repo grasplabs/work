@@ -4045,6 +4045,10 @@ msgstr "Eventos archivados"
 msgid "Archived: nobody opens its pages and nothing runs, until a builder restores it."
 msgstr "Archivada: nadie abre sus páginas y nada se ejecuta, hasta que un creador la restaure."
 
+#: src/chat/chat-chart.tsx
+msgid "Area"
+msgstr "Área"
+
 #: src/settings/erasures.tsx
 msgid "Areas finished"
 msgstr "Áreas terminadas"
@@ -4562,6 +4566,10 @@ msgstr "Mal"
 msgctxt "thinking effort"
 msgid "Balanced for most work"
 msgstr "Equilibrado para la mayoría del trabajo"
+
+#: src/chat/chat-chart.tsx
+msgid "Bars"
+msgstr "Barras"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Bayer"
@@ -5425,6 +5433,10 @@ msgstr "No se ha podido cargar la edición aquí. Vuelve a cargar la página par
 #: src/chat/thread.tsx
 msgid "Changing the App's definition"
 msgstr "Cambiando la definición de la App"
+
+#: src/chat/chat-chart.tsx
+msgid "Chart type"
+msgstr "Tipo de gráfico"
 
 #: src/agents/agent-templates.ts
 msgid "Chase unpaid invoices"
@@ -6577,6 +6589,7 @@ msgstr "Conversaciones, documentos y conexiones"
 msgid "Copenhagen"
 msgstr "Copenhague"
 
+#: src/chat/chat-chart.tsx
 #: src/chat/chat-more.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -6618,6 +6631,14 @@ msgstr "Copiar {label}"
 #: src/chat/chat-more.tsx
 msgid "Copy as Markdown"
 msgstr "Copiar como Markdown"
+
+#: src/chat/chat-chart.tsx
+msgid "Copy chart"
+msgstr "Copiar gráfico"
+
+#: src/chat/chat-chart.tsx
+msgid "Copy data"
+msgstr "Copiar datos"
 
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
@@ -8144,6 +8165,10 @@ msgstr "Sus propios borradores, eventos y archivos, tras confirmación."
 #: src/settings/stephen-settings.tsx
 msgid "Drafts, events and files of their own, after they press a card."
 msgstr "Sus propios borradores, eventos y archivos, después de pulsar una tarjeta."
+
+#: src/chat/chat-chart.tsx
+msgid "Drawing chart…"
+msgstr "Dibujando el gráfico…"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -9799,6 +9824,10 @@ msgstr "Frecuencia"
 msgctxt "where a decision comes from"
 msgid "From"
 msgstr "De"
+
+#: src/chat/chat-chart.tsx
+msgid "From {first} to {last}. Highest: {highest}. Lowest: {lowest}."
+msgstr "De {first} a {last}. Máximo: {highest}. Mínimo: {lowest}."
 
 #: src/agents/agent-share.tsx
 msgid "From {from}"
@@ -12377,6 +12406,10 @@ msgstr "Conocimiento"
 msgid "Known"
 msgstr "Conocido"
 
+#: src/chat/chat-chart.tsx
+msgid "Label"
+msgstr "Etiqueta"
+
 #: src/onboarding/language-picker.tsx
 #: src/routes/_shell.settings.profile.tsx
 msgid "Language"
@@ -14839,6 +14872,7 @@ msgctxt "setup"
 msgid "Not connected"
 msgstr "Sin conectar"
 
+#: src/chat/chat-chart.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/invitations.tsx
 msgid "Not copied"
@@ -25226,6 +25260,7 @@ msgstr "UTC"
 msgid "v{version}"
 msgstr "v{version}"
 
+#: src/chat/chat-chart.tsx
 #: src/workflows/kept-state.tsx
 msgid "Value"
 msgstr "Valor"

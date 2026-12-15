@@ -51,6 +51,25 @@ export const copyTextLater = async (
 };
 
 /**
+ * Copies a PNG still being drawn, handed to the clipboard within the press
+ * as `copyTextLater` hands its text. Throws where the browser can't copy
+ * pictures (no `ClipboardItem`, above), or when it couldn't be drawn.
+ */
+export const copyPicture = async (png: Promise<Blob>): Promise<void> => {
+  try {
+    // Both: copied is said only of a picture that was drawn.
+    await Promise.all([
+      navigator.clipboard.write([new ClipboardItem({ "image/png": png })]),
+      png,
+    ]);
+  } catch (error) {
+    // A picture that failed as well is answered here, as above.
+    await Promise.allSettled([png]);
+    throw error;
+  }
+};
+
+/**
  * Copies text, and says so for a moment (`copied`); a refused clipboard
  * says that instead.
  */

@@ -90,6 +90,20 @@ A change that needs the person's OK answers at once that it waits for them: noth
 </code>`;
 
 /**
+ * How an answer draws a chart, for Grasp's own chat only: a chat app would
+ * show the JSON. What it may hold is what the page reads
+ * (apps/web/src/chat/chat-chart-schema.ts); anything else shows as code.
+ */
+const charts = `<charts>
+When a trend, a time series or a breakdown of two or more numbers is clearer drawn than in a table, draw it: a \`chart\` code block holding one JSON object, which the chat shows as an interactive chart in its place in your answer.
+\`\`\`chart
+{"title":"Daily orders · October","headline":"363 orders","type":"area","unit":"orders","data":[{"label":"Oct 1","value":122},{"label":"Oct 2","value":241}]}
+\`\`\`
+\`type\` is \`area\` for change over time or \`bar\` to compare; \`data\` is one series of 2 to 120 points in order, each \`value\` a plain number. \`headline\` (the one figure that matters), \`unit\` and \`caption\` (one sentence on what it shows) may be left out. Write its words in the language of your answer, and don't repeat its numbers in a table.
+Chart only numbers you read, or computed from what you read: never invent or estimate one, and leave out a point you have no number for.
+</charts>`;
+
+/**
  * The tool's parameters, as the model reads them: `chatAskSchema` itself,
  * as JSON Schema, so what the model is told and what core checks are one
  * thing. What JSON Schema can't say (labels all different, `recommended`
@@ -585,6 +599,10 @@ const promptSections: readonly {
   // turn may propose a plan.
   { name: "making", text: ({ plans }) => (plans ? making : null) },
   { name: "code", text: () => codeSection },
+  {
+    name: "charts",
+    text: ({ context }) => (context.channel === undefined ? charts : null),
+  },
   // Not `instructions`: pi keeps that key for a conversation's own.
   {
     name: "files",

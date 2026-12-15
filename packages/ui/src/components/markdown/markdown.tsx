@@ -100,6 +100,21 @@ export interface MarkdownLink {
 /** Draws a link in Markdown's place, or gives undefined to leave it to Markdown. */
 export type MarkdownLinkRenderer = (link: MarkdownLink) => ReactNode;
 
+/** A fenced code block in the answer, as the host's renderer sees it. */
+export interface MarkdownCodeBlock {
+  /** The fence's language, as the source has it (`chart`); empty for none. */
+  lang: string;
+  /** What the fence holds so far. */
+  code: string;
+  /** Whether the fence has closed: until then `code` still grows, or was cut off. */
+  closed: boolean;
+  /** Whether the answer is still being written. */
+  streaming: boolean;
+}
+
+/** Draws a code block in Markdown's place, or gives undefined to leave it to Markdown. */
+export type MarkdownCodeBlockRenderer = (block: MarkdownCodeBlock) => ReactNode;
+
 type Of<T extends RootContent["type"]> = Extract<RootContent, { type: T }>;
 type Phrase = Of<"paragraph">["children"][number];
 type Row = Of<"table">["children"][number];
@@ -442,9 +457,22 @@ export const MarkdownLinkProvider = ({
   /** What holds the Markdown. */
   children: ReactNode;
 }) => <Provided value={renderLink}>{children}</Provided>;
+const ProvidedCode = createContext<MarkdownCodeBlockRenderer | null>(null);
+
+/** Draws some of the code blocks of every Markdown inside it (a fence of the product's own). */
+export const MarkdownCodeBlockProvider = ({
+  renderCodeBlock,
+  children,
+}: {
+  /** Draws a code block, or gives undefined to leave it to Markdown. */
+  renderCodeBlock: MarkdownCodeBlockRenderer;
+  /** What holds the Markdown. */
+  children: ReactNode;
+}) => <ProvidedCode value={renderCodeBlock}>{children}</ProvidedCode>;
 type Linked = Extract<Phrase, { url: string } | { referenceType: unknown }>;
 interface Shared {
   provided: MarkdownLinkRenderer | null;
+  providedCode: MarkdownCodeBlockRenderer | null;
   renderLink?: MarkdownLinkRenderer;
   components: MarkdownComponents;
   streaming: boolean;
@@ -1406,7 +1434,16 @@ const draw: { [T in Node["type"]]?: Draw<T> } = {
   ),
   thematicBreak: (node, shared) =>
     part(shared, "hr", node, {}, [], <Separator />),
-  code: (node, shared) => {
+  code: (node, shared): ReactNode => {
+    const hosted = shared.providedCode?.({
+      lang: node.lang ?? "",
+      code: node.value,
+      closed: node.position !== undefined,
+      streaming: shared.streaming,
+    });
+    if (hosted !== undefined) {
+      return hosted;
+    }
     const { code: Custom, pre: Pre } = shared.components;
     if (Custom !== undefined || Pre !== undefined) {
       const lang = node.lang ?? "";
@@ -1892,6 +1929,7 @@ export const Markdown = ({
   style,
 }: MarkdownProps) => {
   const provided = use(Provided);
+  const providedCode = use(ProvidedCode);
   const [written, setWritten] = useState(streaming);
   if (streaming && !written) {
     setWritten(true);
@@ -1899,6 +1937,7 @@ export const Markdown = ({
   // Before anything the answer changes, so a finished block is handed the same as before.
   const shared: Shared = {
     provided,
+    providedCode,
     renderLink,
     components,
     streaming,

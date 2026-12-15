@@ -125,6 +125,16 @@
     "since": "2026-11-28"
   },
   {
+    "path": "src/components/markdown/index.ts",
+    "reason": "Exports MarkdownCodeBlockProvider and its types (markdown.tsx).",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/markdown/markdown.tsx",
+    "reason": "MarkdownCodeBlockProvider: a product draws some of the fenced code blocks of every Markdown inside it (a fence of its own, by its language), as MarkdownLinkProvider does for links. Its renderer is told whether the fence has closed and whether the answer is still being written, and gives undefined to leave a block to Markdown, which then draws it as before.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/components/marker.tsx",
     "reason": "Marker color=\"primary\" uses colors.progressBg so it keeps AA text contrast on dark grounds when a theme's primary action fill is a solid colour (the default theme's emerald) rather than near-white, while leaving pine and paper unchanged.",
     "since": "2026-12-14"
