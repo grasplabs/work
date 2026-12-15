@@ -6,6 +6,11 @@
  * time), never the largest value shown, so 83 / 100 fills 83% of it.
  */
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
 import { Combobox } from "@grasp-os/ui/components/combobox";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Heading } from "@grasp-os/ui/components/heading";
@@ -150,31 +155,16 @@ const styles = stylex.create({
     borderBlockStartStyle: "solid",
     borderBlockStartColor: colors.border,
   },
-  groupRow: { borderBlockStartWidth: 0 },
-  // A group's title row stays under the page's bar while its rows scroll
-  // under it, with the columns' names beside the title, so every value
-  // keeps its group (an AI estimate or the participant's own) and its
-  // column in view. Its ground is opaque and reaches the bar, so nothing
-  // shows through it. Wide, a table's cells stick, each later group's
-  // over the one before; narrow, the row sticks within its own group and
-  // the next one pushes it away.
-  stuckRow: {
-    position: { default: null, [narrow]: "sticky" },
+  // Stick the entire group header, including the space between columns.
+  // Sticky cells inside a sticky row can slide across the title on phones.
+  groupRow: {
+    borderBlockStartWidth: 0,
+    position: "sticky",
     insetBlockStart: size.appShellBar,
     zIndex: 1,
     backgroundColor: colors.sidebarCard,
-    boxShadow: { default: null, [narrow]: headLine },
+    boxShadow: headLine,
   },
-  stuckCell: {
-    position: { default: "sticky", [narrow]: null },
-    insetBlockStart: size.appShellBar,
-    zIndex: 1,
-    backgroundColor: colors.sidebarCard,
-    boxShadow: { default: headLine, [narrow]: "none" },
-  },
-  // A list (`listFrom`) is blocks at every width: its row sticks.
-  listStuckRow: { position: "sticky", boxShadow: headLine },
-  listStuckCell: { position: "static", boxShadow: "none" },
   columnHead: {
     display: { default: null, [narrow]: "block" },
     flex: "1 1 0",
@@ -613,20 +603,28 @@ export interface MatrixColumn {
  * can be measured on, so the counts differ from row to row.
  */
 export const SampleKey = ({ entries }: { entries: readonly KeyEntry[] }) => (
-  <div {...stylex.props(styles.key)}>
-    <Text size="xs" color="muted">
-      Each column counts all its interviews. Each figure counts only those it
-      can measure, named under its value:
-    </Text>
-    <dl aria-label="Why the counts differ" {...stylex.props(styles.keyList)}>
-      {entries.map(([term, meaning]) => (
-        <div key={term} {...stylex.props(styles.keyEntry)}>
-          <dt {...stylex.props(styles.keyTerm)}>{term}</dt>{" "}
-          <dd {...stylex.props(styles.keyMeaning)}>{meaning}</dd>
-        </div>
-      ))}
-    </dl>
-  </div>
+  <Collapsible variant="plain" fitContent>
+    <CollapsibleTrigger>Why the counts differ</CollapsibleTrigger>
+    <CollapsibleContent>
+      <div {...stylex.props(styles.key)}>
+        <Text size="sm" color="muted">
+          Column totals include every interview. Each figure shows how many
+          interviews contributed to it.
+        </Text>
+        <dl
+          aria-label="Why the counts differ"
+          {...stylex.props(styles.keyList)}
+        >
+          {entries.map(([term, meaning]) => (
+            <div key={term} {...stylex.props(styles.keyEntry)}>
+              <dt {...stylex.props(styles.keyTerm)}>{term}</dt>{" "}
+              <dd {...stylex.props(styles.keyMeaning)}>{meaning}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </CollapsibleContent>
+  </Collapsible>
 );
 
 /**
@@ -683,9 +681,7 @@ export const FigureMatrix = ({
                 {...stylex.props(
                   styles.matrixRow,
                   styles.groupRow,
-                  styles.stuckRow,
-                  listed && styles.listBlock,
-                  listed && styles.listStuckRow
+                  listed && styles.listBlock
                 )}
               >
                 <th
@@ -693,10 +689,8 @@ export const FigureMatrix = ({
                   colSpan={listed ? columns.length + 1 : undefined}
                   {...stylex.props(
                     styles.groupHead,
-                    styles.stuckCell,
                     listed && styles.listBlock,
-                    listed && styles.listGroupHead,
-                    listed && styles.listStuckCell
+                    listed && styles.listGroupHead
                   )}
                 >
                   <span {...stylex.props(styles.titled)}>
@@ -711,11 +705,7 @@ export const FigureMatrix = ({
                       <td
                         key={name}
                         aria-hidden
-                        {...stylex.props(
-                          styles.columnHead,
-                          styles.groupColumn,
-                          styles.stuckCell
-                        )}
+                        {...stylex.props(styles.columnHead, styles.groupColumn)}
                       >
                         {name}
                         {detail === undefined ? null : (

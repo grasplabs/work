@@ -568,10 +568,12 @@ const Delivered = ({
   outcome,
   close,
   showFailed,
+  showUnconfirmed,
 }: {
   outcome: Delivery;
   close: () => void;
   showFailed?: () => void;
+  showUnconfirmed?: () => void;
 }) => {
   const {
     sent,
@@ -627,16 +629,27 @@ const Delivered = ({
                 title={`${unconfirmed.length} ${plural(unconfirmed.length, "email", "emails")} unconfirmed`}
                 note="The interview links are ready, but the mail service didn’t confirm sending. Check with each recipient before resending. A resend replaces the previous link."
                 addresses={unconfirmed}
+                action={
+                  showUnconfirmed === undefined ? undefined : (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={showUnconfirmed}
+                    >
+                      Review unconfirmed emails
+                    </Button>
+                  )
+                }
               />
             ) : null}
             {missingReply.length > 0 ? (
               <Addresses
                 variant="warning"
-                title={`${missingReply.length} not confirmed`}
+                title={`${missingReply.length} ${plural(missingReply.length, "address", "addresses")} without a reply`}
                 note={
                   missingReply.length === 1
-                    ? "The connection dropped before Research answered, so this address may have been invited. Check the list before inviting it again."
-                    : "The connection dropped before Research answered, so these addresses may have been invited. Check the list before inviting them again."
+                    ? "We lost the connection. This address may have been invited. Check the list before inviting it again."
+                    : "We lost the connection. These addresses may have been invited. Check the list before inviting them again."
                 }
                 addresses={missingReply}
               />
@@ -967,6 +980,7 @@ export const Invite = ({
   onOpenChange,
   refresh,
   showFailed,
+  showUnconfirmed,
 }: {
   setup: InviteSetup;
   email: boolean;
@@ -975,6 +989,7 @@ export const Invite = ({
   refresh: () => void;
   /** Closes on the list's interviews whose email failed, read again. */
   showFailed?: () => void;
+  showUnconfirmed?: () => void;
 }) => {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1002,12 +1017,12 @@ export const Invite = ({
     change(false);
     refresh();
   };
-  const review =
-    showFailed === undefined
+  const review = (show: (() => void) | undefined) =>
+    show === undefined
       ? undefined
       : () => {
           change(false);
-          showFailed();
+          show();
         };
   const title = email ? "Invite by email" : "Create personal link";
   return (
@@ -1024,7 +1039,12 @@ export const Invite = ({
           <LinkLost close={done} name={outcome.name} />
         ) : null}
         {outcome?.type === "delivery" ? (
-          <Delivered close={done} outcome={outcome} showFailed={review} />
+          <Delivered
+            close={done}
+            outcome={outcome}
+            showFailed={review(showFailed)}
+            showUnconfirmed={review(showUnconfirmed)}
+          />
         ) : null}
         {outcome === null ? (
           <>

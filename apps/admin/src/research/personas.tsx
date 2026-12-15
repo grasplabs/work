@@ -1,7 +1,7 @@
 /**
  * Personas: people a participant can play, each with three variants that
  * share the same data and differ only in behavior. Every edit is a new,
- * immutable revision; archiving hides a persona from new invites and the
+ * immutable revision; archiving hides a persona from new invitations and the
  * public site but keeps every revision and the interviews that used it.
  *
  * The list reads as a directory: who each persona is, how many facts it
@@ -143,7 +143,7 @@ const Revision = ({ revision }: { revision: PersonaVersion }) => (
   </div>
 );
 
-/** Archives a persona: out of new invites and the public site, once staff confirm. */
+/** Archives a persona: out of new invitations and the public site, once staff confirm. */
 const Archive = ({
   persona,
   archived,
@@ -159,7 +159,7 @@ const Archive = ({
       </Button>
     }
     title={`Archive ${persona.name}?`}
-    description="It will no longer appear in new invites or on the public sign-up page. Existing revisions and past interviews remain available."
+    description="It will no longer appear in new invitations or on the public sign-up page. Existing revisions and past interviews remain available."
     confirm="Archive persona"
     command={{
       action: "archivePersona",
@@ -318,8 +318,8 @@ const PersonaDetail = ({
         <Alert variant="info">
           <AlertTitle>This persona is archived</AlertTitle>
           <AlertDescription>
-            It no longer appears in new invites or on the public sign-up page.
-            Existing revisions and past interviews remain available.
+            It no longer appears in new invitations or on the public sign-up
+            page. Existing revisions and past interviews remain available.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -678,7 +678,7 @@ const Directory = ({
       {keptArchived.length > 0 ? (
         <PersonaList
           title="Archived personas"
-          description="Not offered for new invites or on the public sign-up page. Their revisions and past interviews remain available."
+          description="Not offered for new invitations or on the public sign-up page. Their revisions and past interviews remain available."
           personas={keptArchived}
           rows={data.rows}
         />

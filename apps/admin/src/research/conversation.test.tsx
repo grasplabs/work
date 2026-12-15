@@ -190,7 +190,7 @@ describe("comparing interviewer versions", () => {
       { value: "1 of 2", basis: "2 corrections" },
     ]);
     expect(limitsOf(compare(rows, added), all, true)).toStrictEqual([
-      "1 interview has no timing: typed, held before timing began, or without a consented voice call.",
+      "1 interview has no voice timing (typed, older, or no voice consent).",
     ]);
   });
 
@@ -254,12 +254,12 @@ describe("comparing interviewer versions", () => {
       }),
     ];
     expect(limitsOf(compare(rows, added), all, true)).toContain(
-      "These versions met a different mix of variants. Pick one variant to compare like for like."
+      "Versions have different variant mixes — pick one variant to compare like for like."
     );
     expect(
       limitsOf(compare(rows, added), { variant: "open" }, true)
     ).not.toContain(
-      "These versions met a different mix of variants. Pick one variant to compare like for like."
+      "Versions have different variant mixes — pick one variant to compare like for like."
     );
   });
 });
@@ -362,10 +362,10 @@ describe("role play in the comparison", () => {
       rows[0],
     ]);
     expect(roleNote(rows, "all", "with Stephen v1")).toBe(
-      "1 of 4 interviews with Stephen v1 was flagged off script by the AI review and remains in these figures. Switch Role play to “Played as assigned only” to exclude it."
+      "1 of 4 interviews with Stephen v1 was flagged off script (AI) and remains included. Use Role play to exclude it."
     );
     expect(roleNote(rows, "assigned", "with Stephen v1")).toBe(
-      "Excluded 3 of 4 interviews with Stephen v1 (1 without a role review). Because interviewers can influence how participants play a role, this filter may bias these figures."
+      "Excluded 3 of 4 interviews with Stephen v1 (1 without a role review). Because interviewers can influence role play, this filter may bias figures."
     );
   });
 });
@@ -512,7 +512,7 @@ describe("the order and layout of versions on the page", () => {
     expect({ headings: headings(), caption: caption() }).toStrictEqual({
       headings: ["Measure", "Stephen v1", "Stephen v2", "Pilot 9", "Pilot 10"],
       caption:
-        "Interviewer versions in the order they were added, oldest first, then any without a record, by name.",
+        "Interviewer versions, oldest added first (unrecorded versions last, by name).",
     });
     await choose("Language", "English");
     expect(headings()).toStrictEqual([
@@ -645,7 +645,7 @@ describe("the role filter on the page", () => {
     );
     expect(headings()).toStrictEqual(["Measure", "Stephen v1", "Stephen v2"]);
     expect(document.body.textContent).toContain(
-      "1 of 2 interviews across all versions was flagged off script"
+      "1 of 2 interviews across all versions was flagged off script (AI)"
     );
     await choose("Role play", "Played as assigned only");
     expect(headings()).toStrictEqual(["Measure", "Stephen v1"]);
@@ -736,6 +736,70 @@ describe("one interview's measurements", () => {
       ["30000", "400000", "30 s, 8% of measured time"],
       ["10000", "400000", "10 s, 3% of measured time"],
     ]);
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
+  it("keeps the core recording caveat in view and folds secondary explanations into the recording disclosure", async () => {
+    const start = Date.UTC(2026, 11, 12, 10);
+    const root = await show(
+      <ConversationDetails
+        interview={interview({
+          recordingRequired: true,
+          configuration: {
+            promptVersion: "prompt 3",
+            model: "model",
+            voice: "Ruth",
+            conversationSettings: "",
+            rubricRevision: "rubric 1",
+            activeVersions: ["Stephen v1"],
+            assignmentMode: "manual",
+            recordingEnabled: true,
+            trainingAllowed: true,
+          },
+          recording: {
+            consentedAt: start,
+            clips: [
+              {
+                id: "00000000-0000-4000-8000-000000000001",
+                at: start,
+                durationMs: 12_000,
+                bytes: 1000,
+                channels: 2,
+              },
+            ],
+          },
+        })}
+      />
+    );
+    const trigger = [...document.querySelectorAll("button")].find(
+      (button) =>
+        button.textContent.trim() === "Recording terms and what’s kept"
+    );
+    const panelId = trigger?.getAttribute("aria-controls") ?? "";
+    const panel =
+      panelId === "" ? null : document.querySelector(`[id="${panelId}"]`);
+    expect({
+      summary: document.body.textContent.includes(
+        "12 s (1 clip) · required to take part · audio training allowed"
+      ),
+      caveat: document.body.textContent.includes(
+        "Audio captures only live conversation with Stephen (up to 1 hour) — check the transcript for missing moments."
+      ),
+      expanded: trigger?.getAttribute("aria-expanded"),
+      inDisclosure: panel?.textContent.includes(
+        "Clips stream on playback with no download option."
+      ),
+    }).toStrictEqual({
+      summary: true,
+      caveat: true,
+      expanded: "false",
+      inDisclosure: true,
+    });
+    await press(trigger);
+    expect(trigger?.getAttribute("aria-expanded")).toBe("true");
     await act(async () => {
       root.unmount();
       await Promise.resolve();
@@ -915,15 +979,12 @@ describe("the overview", () => {
     expect(track?.children).toHaveLength(5);
     // Each delivery apart: an unconfirmed email is neither sent nor failed.
     expect(entries("Email invitations")).toStrictEqual([
-      ["Sent", "1 of 4 (accepted by the email service)"],
-      ["Pending", "1 (Being handed to the email service)"],
-      ["Unconfirmed", "1 (May still arrive: check first)"],
-      ["Failed", "1 (Never sent)"],
-      ["Repeat invitations", "1 of 4 (address already had an invitation)"],
+      ["Sent", "1 of 4", "Accepted by the email service"],
+      ["Pending", "1", "Being handed to the email service"],
+      ["Unconfirmed", "1", "May still arrive"],
+      ["Failed", "1", "Never sent"],
+      ["Repeat invitations", "1 of 4", "To an address already invited"],
     ]);
-    expect(document.body.textContent).toContain(
-      "Filter All interviews by Email unconfirmed to check unopened invitations"
-    );
     await unmount(root);
   });
 
@@ -938,10 +999,9 @@ describe("the overview", () => {
       />
     );
     expect(entries("Email invitations")).toStrictEqual([
-      ["Sent", "1 of 1 (accepted by the email service)"],
-      ["Repeat invitations", "0 of 1 (address already had an invitation)"],
+      ["Sent", "1 of 1", "Accepted by the email service"],
+      ["Repeat invitations", "0 of 1", "To an address already invited"],
     ]);
-    expect(document.body.textContent).not.toContain("Filter All interviews");
     expect(overview()).toContain(
       "Completed150% of 2 invitations · 100% of started"
     );
@@ -989,6 +1049,12 @@ describe("the key and group rows of a matrix", () => {
     ]);
     // The heads proper are still there for a screen reader.
     expect(headings()).toStrictEqual(["Measure", "Stephen v1", "Stephen v2"]);
+    const keyToggle = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent.trim() === "Why the counts differ"
+    );
+    expect(keyToggle?.getAttribute("aria-expanded")).toBe("false");
+    await press(keyToggle);
+    expect(keyToggle?.getAttribute("aria-expanded")).toBe("true");
     expect(
       entries("Why the counts differ").map(([term]) => term)
     ).toStrictEqual([
@@ -1011,6 +1077,10 @@ describe("the key and group rows of a matrix", () => {
         rows={many.map((version) => row({ version, persona: undefined }))}
       />
     );
+    const keyToggle = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent.trim() === "Why the counts differ"
+    );
+    await press(keyToggle);
     expect(
       entries("Why the counts differ").map(([term]) => term)
     ).not.toContain("scored");

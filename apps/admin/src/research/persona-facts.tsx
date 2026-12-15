@@ -58,7 +58,7 @@ export const topicWords: Record<PersonaTopic, string> = {
   improvements: "Improvements",
 };
 
-const depthNames: Record<FactDepth, string> = {
+export const depthNames: Record<FactDepth, string> = {
   surface: "Surface",
   operational: "Operational",
   hidden: "Hidden",

@@ -253,8 +253,8 @@ export const orderWords = (
   added: readonly string[]
 ): string =>
   versions.every(({ version }) => added.includes(version))
-    ? "Interviewer versions in the order they were added, oldest first."
-    : "Interviewer versions in the order they were added, oldest first, then any without a record, by name.";
+    ? "Interviewer versions, oldest added first."
+    : "Interviewer versions, oldest added first (unrecorded versions last, by name).";
 
 export interface Cell {
   value: string;
@@ -273,9 +273,9 @@ export interface MeasureGroup {
 }
 
 const scoresAbout =
-  "Scores count only facts Stephen noted and the participant approved unchanged at read-back; check an unusual one against the transcript. Raw weighs every fact the same. Weighted counts Surface 1×, Operational 2× and Hidden 3×; older revisions have none.";
+  "Only unchanged read-back facts count; verify outliers in the transcript. Raw weighs every fact equally. Weighted counts Surface 1×, Operational 2×, and Hidden 3× (unavailable on older revisions).";
 const roleAbout =
-  "AI estimate from the transcript, for staff only: a prompt to inspect, never a judgement of the participant. Only interviews with a role review count.";
+  "AI transcript estimate for staff review, never a judgement of the participant. Counts role-reviewed interviews only.";
 
 /**
  * What each group of figures rests on, the same wherever the group shows,
@@ -284,16 +284,16 @@ const roleAbout =
  */
 export const groupAbout = {
   participation:
-    "Completed counts current interviews that started. Active time and the participant’s own rating, 1 to 5, count completed interviews only. Expired interviews remain only as anonymous statistics.",
-  discovery: `${scoresAbout} Read-back notes count everything Stephen read back for the participant to approve, persona facts or not, per completed interview: more notes is not more facts found.`,
+    "Completed counts current started interviews; expired ones remain only as anonymous statistics. Active time and participant ratings (1–5) count completed interviews only.",
+  discovery: `${scoresAbout} Read-back notes average everything Stephen read back per completed interview, persona facts or not — more notes does not mean more facts found.`,
   review:
-    "An AI review of each transcript against Stephen’s interview rubric: the AI’s grading, not the participant’s, and separate from the participant’s own rating. Counts are of reviewed interviews.",
+    "AI grading of transcripts against Stephen’s rubric — separate from the participant’s own rating. Counts reviewed interviews only.",
   sample:
-    "Completed counts current interviews that started; expired ones remain only as anonymous statistics. Audio leaves out pauses and muted time and is deleted with the interview; check its training permission before using it. Small groups vary a lot by chance.",
+    "Completed counts current started interviews; expired ones remain only as anonymous statistics. Audio excludes pauses and muted time, deletes with the interview, and requires checking training permission before use. Small groups vary a lot by chance.",
   outcomes: (persona: boolean) =>
-    `${persona ? `${scoresAbout} ` : ""}The participant’s own rating, 1 to 5, and like active time counts completed interviews only. Corrections are facts the participant edited, removed or added at read-back.`,
+    `${persona ? `${scoresAbout} ` : ""}Participant ratings (1–5) and active time count completed interviews only. Corrections are read-back facts the participant edited, removed, or added.`,
   timing:
-    "Estimated in the participant’s browser while they spoke, never from audio, so noise and delays shift it. Response gap is the pause before Stephen replies. Interviewer share counts only time one side spoke alone. Interruptions, the participant starting while Stephen spoke, are a rough signal. Screen size is the browser’s width, not the device.",
+    "Rough browser estimates taken while speaking (not from audio), shifted by noise and latency. Missing for typed, older, or non-voice interviews. Response gap is the pause before Stephen replies; interviewer share counts solo speech only; interruptions are a rough signal; screen size reflects browser width, not hardware.",
 } as const;
 
 /** The AI review's figures: the AI's grading, never the participant's. */
@@ -315,24 +315,19 @@ export const sampleKey = ({
   persona: boolean;
   timing: boolean;
 }): KeyEntry[] => [
-  ["started", "the participant began the interview"],
-  ["completed", "finished: active time and read-back notes count only these"],
-  ["timed", "completed, with active time measured"],
-  ["rated", "completed and rated 1 to 5 by the participant: their own view"],
+  ["started", "participant began the interview"],
+  ["completed", "finished (used for active time and read-back notes)"],
+  ["timed", "completed with active time measured"],
+  ["rated", "completed with a participant rating (1–5)"],
   ...(persona
-    ? [["scored", "completed and scored on the persona facts found"] as const]
+    ? [["scored", "completed and scored on persona facts"] as const]
     : []),
   [
     "reviewed",
-    "graded by the AI from the transcript: rows marked AI are its estimates, not the participant’s",
+    "AI-graded from the transcript (separate from participant ratings)",
   ],
   ...(timing
-    ? [
-        [
-          "measured",
-          "voice interviews the participant’s browser timed",
-        ] as const,
-      ]
+    ? [["measured", "voice interviews timed in the browser"] as const]
     : []),
 ];
 
@@ -487,7 +482,7 @@ export const roleRows: { title: string; about: string; measures: Figure[] }[] =
   [
     {
       title: "Role play (AI estimate)",
-      about: `${roleAbout} “Played as assigned only” keeps interviews whose style and facts both matched; a different style or a contradiction marks one off script.`,
+      about: `${roleAbout} “Played as assigned only” keeps interviews where both style and facts matched; a different style or contradiction marks one off script.`,
       measures: [
         [
           adherenceWords.consistent,
@@ -503,7 +498,7 @@ export const roleRows: { title: string; about: string; measures: Figure[] }[] =
     },
     {
       title: "How facts surfaced (AI estimate)",
-      about: `${roleAbout} Each share is of all facts found in reviewed interviews, by how each first came up.`,
+      about: `${roleAbout} Share of all found facts by how each first came up.`,
       measures: reveals.map((reveal): Figure => [
         revealWords[reveal],
         ({ roles: { reviewed, revealed, found } }) => {
@@ -521,7 +516,7 @@ export const roleRows: { title: string; about: string; measures: Figure[] }[] =
     },
     {
       title: "Interviewer notes (AI estimate)",
-      about: `${roleAbout} Stephen’s notes are checked against the participant’s words; uncertain ones are left out of the share.`,
+      about: `${roleAbout} Checks Stephen’s notes against what the participant said; uncertain notes are excluded from the percentage.`,
       measures: [
         [
           "Supported by transcript",
@@ -576,12 +571,12 @@ export const roleNote = (
     ).length;
     return left.length === 0
       ? null
-      : `Excluded ${left.length} ${of}${unreviewed === 0 ? "" : ` (${unreviewed} without a role review)`}. Because interviewers can influence how participants play a role, this filter may bias these figures.`;
+      : `Excluded ${left.length} ${of}${unreviewed === 0 ? "" : ` (${unreviewed} without a role review)`}. Because interviewers can influence role play, this filter may bias figures.`;
   }
   const off = persona.filter((row) => rolePlayOf(row) === "off").length;
   return off === 0
     ? null
-    : `${off} ${of} ${plural(off, "was", "were")} flagged off script by the AI review and ${plural(off, "remains", "remain")} in these figures. Switch Role play to “Played as assigned only” to exclude ${plural(off, "it", "them")}.`;
+    : `${off} ${of} ${plural(off, "was", "were")} flagged off script (AI) and ${plural(off, "remains", "remain")} included. Use Role play to exclude ${plural(off, "it", "them")}.`;
 };
 
 const notMeasured: Cell = { value: "Not measured" };
@@ -754,12 +749,12 @@ export const limitsOf = (
   return [
     ...(unmeasured > 0
       ? [
-          `${unmeasured} ${plural(unmeasured, "interview has", "interviews have")} no timing: typed, held before timing began, or without a consented voice call.`,
+          `${unmeasured} ${plural(unmeasured, "interview has", "interviews have")} no voice timing (typed, older, or no voice consent).`,
         ]
       : []),
     ...(persona && filters.variant === anyValue && mixes.size > 1
       ? [
-          "These versions met a different mix of variants. Pick one variant to compare like for like.",
+          "Versions have different variant mixes — pick one variant to compare like for like.",
         ]
       : []),
   ];

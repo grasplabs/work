@@ -193,16 +193,11 @@ const inactiveAssignment = (
   return null;
 };
 
-type ResendOutcome =
-  | { type: "unconfirmed" }
-  | { type: "error"; message: string };
-
 /**
  * Sends an email invitation again, while nobody has used it yet. The
  * service refuses once the link was opened, revoked or expired, and while
- * what sending needs is missing, which this says before staff try. When
- * an earlier send was unconfirmed or is still pending, asks staff to
- * confirm before sending a new link that invalidates the earlier one.
+ * what sending needs is missing. Confirm every replacement, even after
+ * a failure, because an older link can still be valid.
  */
 export const Resend = ({
   interview,
@@ -210,12 +205,15 @@ export const Resend = ({
   sending,
 }: DetailProps & { sending: Sending | null }) => {
   const [seen, setSeen] = useState(interview);
-  const [outcome, setOutcome] = useState<ResendOutcome | null>(null);
+  // A later refusal says nothing about an earlier send with a lost reply.
+  const [unresolved, setUnresolved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   if (seen !== interview) {
     setSeen(interview);
-    setOutcome(null);
+    setError(null);
+    setUnresolved(false);
     setConfirming(false);
   }
   if (interview.status !== "invited" || interview.email === undefined) {
@@ -223,68 +221,49 @@ export const Resend = ({
   }
   const inactive = inactiveAssignment(sending, interview);
   const blocked = inactive ?? resendBlock(sending);
-  const unconfirmed =
-    interview.delivery === "unconfirmed" || outcome?.type === "unconfirmed";
-  const needsConfirm = unconfirmed || interview.delivery === "pending";
-  const sendOnce = async (): Promise<"done" | "unconfirmed" | "error"> => {
-    setOutcome(null);
+  const unconfirmed = interview.delivery === "unconfirmed" || unresolved;
+  const sendOnce = async () => {
+    setError(null);
     if (Date.now() >= interview.expiresAt) {
-      setOutcome({
-        type: "error",
-        message: "This invitation expired. Create a new invitation instead.",
-      });
-      return "error";
+      setError("This invitation expired. Create a new invitation instead.");
+      return;
     }
     setBusy(true);
     const result = await sendLab({ action: "resend", id: interview.id });
     setBusy(false);
     if (result.type === "unconfirmed") {
-      setOutcome({ type: "unconfirmed" });
-      return "unconfirmed";
+      setUnresolved(true);
+      return;
     }
     if (result.type === "error") {
-      setOutcome({ type: "error", message: result.message });
-      return "error";
+      setError(result.message);
+      return;
     }
     if (result.type !== "done") {
-      setOutcome({
-        type: "error",
-        message:
-          "Couldn’t resend the invitation. Refresh and check its status.",
-      });
-      return "error";
+      setError("Couldn’t resend the invitation. Refresh and check its status.");
+      return;
     }
+    setUnresolved(false);
     refresh();
-    return "done";
-  };
-  const sendDirect = async () => {
-    const status = await sendOnce();
-    if (status !== "done") {
-      throw new Error("Check invitation status");
-    }
   };
   const openConfirm = () => {
     if (Date.now() >= interview.expiresAt) {
-      setOutcome({
-        type: "error",
-        message: "This invitation expired. Create a new invitation instead.",
-      });
+      setError("This invitation expired. Create a new invitation instead.");
       return;
     }
     setConfirming(true);
   };
-  const confirmDescription = unconfirmed
-    ? `The mail service didn’t confirm sending the earlier email to ${interview.email}, so it may still have arrived. Resending sends a new link and invalidates the earlier one. Only continue after checking with the recipient.`
-    : `The earlier email to ${interview.email} may still be on its way. Resending sends a new link and invalidates the earlier one. Refresh first or check with the recipient before continuing.`;
+  const confirmDescription =
+    unconfirmed || interview.delivery === "pending"
+      ? `The earlier email may still arrive. Check with ${interview.email} first. Sending a new link makes the earlier one stop working.`
+      : `Send a new link to ${interview.email}? Any earlier link will stop working.`;
   return (
     <>
       <Button
         size="sm"
         variant="outline"
         disabled={blocked !== null}
-        onClick={needsConfirm ? openConfirm : sendDirect}
-        successText="Sent"
-        errorText="Check status"
+        onClick={openConfirm}
       >
         Resend invitation
       </Button>
@@ -339,7 +318,7 @@ export const Resend = ({
           </AlertDescription>
         </Alert>
       )}
-      {outcome?.type === "unconfirmed" ? (
+      {unresolved ? (
         <Alert variant="warning">
           <AlertTitle>Resend not confirmed</AlertTitle>
           <AlertDescription>
@@ -349,24 +328,17 @@ export const Resend = ({
             earlier link.
           </AlertDescription>
           <AlertAction>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                setOutcome(null);
-                refresh();
-              }}
-            >
+            <Button size="xs" variant="outline" onClick={refresh}>
               Refresh status
             </Button>
           </AlertAction>
         </Alert>
       ) : null}
-      {outcome?.type === "error" ? (
+      {error === null ? null : (
         <Alert variant="destructive">
-          <AlertTitle>{outcome.message}</AlertTitle>
+          <AlertTitle>{error}</AlertTitle>
         </Alert>
-      ) : null}
+      )}
     </>
   );
 };

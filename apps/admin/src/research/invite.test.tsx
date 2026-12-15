@@ -129,9 +129,10 @@ const research =
   };
 
 const openInterviews = async (
-  manageInterview: (command: LabCommand) => LabResult
+  manageInterview: (command: LabCommand) => LabResult,
+  path = "/research/interviews"
 ) =>
-  await openAdmin("/research/interviews", {
+  await openAdmin(path, {
     manageInterview,
     readInterviews: () => manageInterview({ action: "list" }),
   });
@@ -346,7 +347,7 @@ describe("Inviting by email", () => {
     await choose("Persona", "Ines (revision 1)");
     await press("Send invitations");
     const unconfirmed = outcomes().find((text) =>
-      text.includes("1 not confirmed")
+      text.includes("1 address without a reply")
     );
     const refused = outcomes().find((text) => text.includes("2 not invited"));
     expect({
@@ -390,7 +391,7 @@ describe("Inviting by email", () => {
       title: dialogText().includes("Invitations not confirmed"),
       unconfirmed: outcomes().some(
         (text) =>
-          text.includes("2 not confirmed") &&
+          text.includes("2 addresses without a reply") &&
           text.includes("a@acme.test") &&
           text.includes("b@acme.test")
       ),
@@ -494,6 +495,65 @@ describe("Creating a personal link", () => {
   });
 });
 
+// One of each: an email that failed, one unconfirmed, one sent and
+// underway, and one opened since though its email was unconfirmed.
+const failed: LabRow = {
+  ...row,
+  id: "a1000000-0000-4000-8000-000000000011",
+  name: "Fay",
+  email: "fay@acme.test",
+  status: "invited",
+  completedAt: null,
+  delivery: "failed",
+};
+const unsure: LabRow = {
+  ...failed,
+  id: "a1000000-0000-4000-8000-000000000012",
+  name: "Uma",
+  email: "uma@acme.test",
+  delivery: "unconfirmed",
+};
+const underway: LabRow = {
+  ...failed,
+  id: "a1000000-0000-4000-8000-000000000013",
+  name: "Sol",
+  email: "sol@acme.test",
+  status: "started",
+  delivery: "sent",
+  returning: true,
+};
+const arrived: LabRow = {
+  ...unsure,
+  id: "a1000000-0000-4000-8000-000000000014",
+  name: "Ola",
+  email: "ola@acme.test",
+  status: "opened",
+};
+const everyone = research({ rows: [failed, unsure, underway, arrived] });
+const names = (main: string) =>
+  ["Fay", "Uma", "Sol", "Ola"].filter((name) => main.includes(name));
+const follow = async (words: string) => {
+  const link = [...document.querySelectorAll("main a")].find(
+    (each) => each.textContent === words
+  );
+  if (!(link instanceof HTMLElement)) {
+    throw new TypeError(`Missing link: ${words}`);
+  }
+  await act(() => {
+    link.click();
+  });
+  await settle();
+};
+const emailOutcomes = () =>
+  [
+    ...document.querySelectorAll('dl[aria-label="Email invitations"] > div'),
+  ].map((entry) => [...entry.children].map((part) => part.textContent));
+
+const folded = () =>
+  [...document.querySelectorAll('ul[aria-label="Filters on"] li')].map(
+    (item) => item.textContent
+  );
+
 describe("The interview list", () => {
   it("finds unconfirmed mail without including invitations already opened", async () => {
     const pending: LabRow = {
@@ -577,5 +637,85 @@ describe("The interview list", () => {
       ownWork: false,
       filters: "Filters1",
     });
+  });
+
+  it("links the overview's emails to check and interviews underway to just those, and Back returns to the overview", async () => {
+    const page = await openInterviews(everyone, "/research");
+    // Unconfirmed counts both; only the one still unopened needs a check.
+    expect(emailOutcomes()).toStrictEqual([
+      ["Sent", "1 of 4", "Accepted by the email service"],
+      ["Unconfirmed", "2", "May still arrive", "Show 1 unopened"],
+      ["Failed", "1", "Never sent", "Show 1 to resend"],
+      ["Repeat invitations", "1 of 4", "To an address already invited"],
+    ]);
+    expect(page.main()).not.toContain("Filter All interviews");
+    await follow("Show 1 unopened");
+    expect({
+      search: page.router.state.location.searchStr,
+      shown: names(page.main()),
+    }).toStrictEqual({
+      search: "?stage=email-unconfirmed",
+      shown: ["Uma"],
+    });
+    await act(() => {
+      page.router.history.back();
+    });
+    await settle();
+    expect(page.router.state.location.pathname).toBe("/research");
+    await follow("Show 1 to resend");
+    const toResend = names(page.main());
+    await act(() => {
+      page.router.history.back();
+    });
+    await settle();
+    await follow("View 1 in progress");
+    expect({ toResend, underway: names(page.main()) }).toStrictEqual({
+      toResend: ["Fay"],
+      underway: ["Sol"],
+    });
+  });
+
+  it("keeps a linked stage in sight while the filters are folded, and drops it from the address once the list changes", async () => {
+    const page = await openInterviews(
+      everyone,
+      "/research/interviews?stage=email-failed"
+    );
+    expect({
+      shown: names(page.main()),
+      folded: folded(),
+    }).toStrictEqual({ shown: ["Fay"], folded: ["Email failed"] });
+    // Opened and closed by Back, an interview leaves the list as it was.
+    const open = document.querySelector('main a[aria-label="Open Fay"]');
+    if (!(open instanceof HTMLElement)) {
+      throw new TypeError("Missing Fay's interview");
+    }
+    await act(() => {
+      open.click();
+    });
+    await settle();
+    await act(() => {
+      page.router.history.back();
+    });
+    await settle();
+    expect(names(page.main())).toStrictEqual(["Fay"]);
+    await press("Clear filters");
+    expect({
+      search: page.router.state.location.searchStr,
+      shown: names(page.main()),
+      folded: folded(),
+    }).toStrictEqual({
+      search: "",
+      shown: ["Fay", "Uma", "Sol", "Ola"],
+      folded: [],
+    });
+    // Anything but a known stage code opens the whole list.
+    const unknown = await openInterviews(
+      everyone,
+      "/research/interviews?stage=fay%40acme.test"
+    );
+    expect({
+      shown: names(unknown.main()),
+      folded: folded(),
+    }).toStrictEqual({ shown: ["Fay", "Uma", "Sol", "Ola"], folded: [] });
   });
 });

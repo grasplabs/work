@@ -783,12 +783,17 @@ describe("personas", () => {
       focused: true,
       tab: "Facts · 8",
     });
+    await menu("Options for Responsibilities fact 1", "Remove fact");
+    await press("Undo");
+    const restored = field("Responsibilities fact 1").value;
     await press("Undo");
     expect({
+      restored,
       back: field("Responsibilities fact 1").value,
       focused: document.activeElement === field("Responsibilities fact 1"),
       undo: named("button", "Undo"),
     }).toStrictEqual({
+      restored: "Signs off journal entries",
       back: "Owns the close calendar",
       focused: true,
       undo: undefined,

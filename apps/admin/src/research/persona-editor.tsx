@@ -20,7 +20,6 @@
  */
 import {
   factDepths,
-  factWeights,
   maxPersonaFacts,
   topicDepths,
   personaInputSchema,
@@ -110,6 +109,7 @@ import { Choice } from "./choice.tsx";
 import { requestLab } from "./manage.ts";
 import {
   depthHints,
+  depthNames,
   depthWords,
   FactSearchStatus,
   FactTools,
@@ -146,7 +146,7 @@ const styles = stylex.create({
       [media.pointerCoarse]: size.tapTarget,
     },
   },
-  // The depth in words where there is room, its weight alone on a phone.
+  // Keep the name visible on phones. The menu also shows its weight.
   wide: { display: { default: "inline", [media.maxSm]: "none" } },
   narrow: { display: { default: "none", [media.maxSm]: "inline" } },
   depth: {
@@ -413,7 +413,7 @@ const FactLine = ({
                     {depthWords(guide.depth)}
                   </span>
                   <span {...stylex.props(styles.narrow)}>
-                    {`${factWeights[guide.depth]}×`}
+                    {depthNames[guide.depth]}
                   </span>
                 </span>
               )}
@@ -546,8 +546,9 @@ export const PersonaEditor = ({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [rows, setRows] = useState<FactRow[]>([]);
   const [part, setPart] = useState<Part>("profile");
-  // The last fact removed, until put back, another goes or the dialog closes.
-  const [removed, setRemoved] = useState<Removed | null>(null);
+  // Restore in reverse order so each saved index matches the remaining rows.
+  const [removals, setRemovals] = useState<Removed[]>([]);
+  const removed = removals.at(-1);
   // Anything changed since the dialog opened: then only Cancel and the close button close it.
   const [dirty, setDirty] = useState(false);
   const search = useFactSearch();
@@ -570,7 +571,7 @@ export const PersonaEditor = ({
         const start = rowsOf(persona);
         setRows(start);
         setPart("profile");
-        setRemoved(null);
+        setRemovals([]);
         setDirty(false);
         search.reset(openedFor(start));
       }
@@ -614,7 +615,9 @@ export const PersonaEditor = ({
     const kept = row.text.trim() !== "";
     flushSync(() => {
       changeRows((current) => current.filter((each) => each.key !== row.key));
-      setRemoved(kept ? { row, index, section } : null);
+      if (kept) {
+        setRemovals((current) => [...current, { row, index, section }]);
+      }
     });
     const target = section === "none" ? "facts-tab" : `add-${section}`;
     focusOn(kept ? "undo" : target);
@@ -627,7 +630,7 @@ export const PersonaEditor = ({
         row,
         ...current.slice(index),
       ]);
-      setRemoved(null);
+      setRemovals((current) => current.slice(0, -1));
       search.keep(row.key);
       setOpened((current) => [...new Set([...current, section])]);
     });

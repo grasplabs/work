@@ -21,12 +21,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
+import { Heading } from "@grasp-os/ui/components/heading";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { EmptyPart, PagePart, PartNote } from "../admin/page-part.tsx";
 import { formatDate, formatPercent, plural } from "../admin/words.ts";
@@ -51,9 +54,11 @@ import {
 } from "./comparison.ts";
 import type { Cell, Figure, MeasureGroup } from "./comparison.ts";
 import { ConversationComparison } from "./conversation.tsx";
+import type { LinkedStage } from "./interviews.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
 import { ResearchLoad, ResearchPage } from "./page.tsx";
 import {
+  AboutFigures,
   ChoiceField,
   ComboboxField,
   FigureGroup,
@@ -88,7 +93,46 @@ const styles = stylex.create({
   groups: { display: "grid", gap: space["5"] },
   persona: { display: "grid", gap: space["2"] },
   notes: { display: "grid", gap: space["2"] },
-  emails: { display: "grid", gap: space["2"], maxWidth: "32rem" },
+  // Email outcomes as the stages' legend draws them: a name, a count,
+  // what it means, and a link where there is something to do.
+  emails: { display: "grid", gap: space["3"], minWidth: 0 },
+  titled: {
+    display: "flex",
+    alignItems: "center",
+    columnGap: space["1"],
+    minWidth: 0,
+  },
+  outcomes: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))",
+    gap: space["4"],
+    margin: 0,
+  },
+  outcome: { display: "grid", alignContent: "start", gap: space["1"] },
+  outcomeTerm: {
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
+  },
+  outcomeValue: {
+    margin: 0,
+    fontSize: font.textLg,
+    lineHeight: font.textLgLine,
+    fontWeight: font.weightMedium,
+    fontVariantNumeric: "tabular-nums",
+    color: colors.foreground,
+  },
+  outcomeDetail: {
+    margin: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+  },
+  outcomeLink: {
+    margin: 0,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+  },
   // Each variant's name, then its cue: a column of names on a wide card,
   // the cue under its name on a phone.
   cues: {
@@ -119,53 +163,109 @@ const styles = stylex.create({
 // ---- Overview ------------------------------------------------------------
 
 const emailAbout =
-  "Sent means the email service accepted the message. We can’t tell whether it reached the inbox. An unconfirmed email may still arrive. Check with the recipient before resending. Repeat invitations count each invite to an address that already had an unexpired invitation on file.";
+  "Sent means the email service accepted the message; we can’t tell whether it reached the inbox. An unconfirmed email may still arrive, so check with the recipient before resending. A repeat invitation went to an address that already had an unexpired invitation: each one counts, so one person can count more than once.";
 
 /**
- * How the email invitations went, in one list: sent of all of them, then
- * only the outcomes that need a look, and how many went to an address
- * that already had an invitation.
+ * A link to All interviews showing just one stage, given by the page, so
+ * the overview also draws outside a router: the element to draw as a
+ * link, holding `words`.
+ */
+export type StageLink = (stage: LinkedStage, words: string) => ReactElement;
+
+/** One email outcome: its name, its count, what it means, where to act. */
+interface EmailOutcome {
+  term: string;
+  value: string;
+  detail: string;
+  link?: ReactNode;
+}
+
+/**
+ * How the email invitations went, laid out as the stages above: sent of
+ * all of them, then only the outcomes that need a look, each with a link
+ * to the invitations still to check or resend, then how many invitations
+ * went to an address already invited.
  */
 const EmailOutcomes = ({
+  rows,
   counts,
+  stageLink,
 }: {
+  rows: readonly LabRow[];
   counts: ReturnType<typeof statusCounts>;
+  stageLink: StageLink | undefined;
 }) => {
   const { emailed } = counts;
-  const outcomes = [
-    ["Pending", counts.pending, "Being handed to the email service"],
-    ["Unconfirmed", counts.unconfirmed, "May still arrive: check first"],
-    ["Failed", counts.failed, "Never sent"],
-  ] as const;
+  // Only invitations still unopened: one opened since needs nothing.
+  const toCheck = rows.filter(unconfirmedEmail).length;
+  const toResend = rows.filter(failedEmail).length;
+  const linkTo = (stage: LinkedStage, count: number, words: string) =>
+    stageLink === undefined || count === 0 ? undefined : (
+      <TextLink asChild variant="plain">
+        {stageLink(stage, `Show ${count} ${words}`)}
+      </TextLink>
+    );
+  const outcomes: EmailOutcome[] = [
+    {
+      term: "Sent",
+      value: `${counts.sent} of ${emailed}`,
+      detail: "Accepted by the email service",
+    },
+    ...(counts.pending === 0
+      ? []
+      : [
+          {
+            term: "Pending",
+            value: String(counts.pending),
+            detail: "Being handed to the email service",
+          },
+        ]),
+    ...(counts.unconfirmed === 0
+      ? []
+      : [
+          {
+            term: "Unconfirmed",
+            value: String(counts.unconfirmed),
+            detail: "May still arrive",
+            link: linkTo("email-unconfirmed", toCheck, "unopened"),
+          },
+        ]),
+    ...(counts.failed === 0
+      ? []
+      : [
+          {
+            term: "Failed",
+            value: String(counts.failed),
+            detail: "Never sent",
+            link: linkTo("email-failed", toResend, "to resend"),
+          },
+        ]),
+    {
+      term: "Repeat invitations",
+      value: `${counts.returning} of ${emailed}`,
+      detail: "To an address already invited",
+    },
+  ];
   return (
     <div {...stylex.props(styles.emails)}>
-      <FigureGroup
-        title="Email invitations"
-        about={emailAbout}
-        label="Email invitations"
-        figures={[
-          [
-            "Sent",
-            {
-              value: `${counts.sent} of ${emailed}`,
-              basis: "accepted by the email service",
-            },
-          ],
-          ...outcomes
-            .filter(([, count]) => count > 0)
-            .map(
-              ([term, count, basis]) =>
-                [term, { value: String(count), basis }] as const
-            ),
-          [
-            "Repeat invitations",
-            {
-              value: `${counts.returning} of ${emailed}`,
-              basis: "address already had an invitation",
-            },
-          ],
-        ]}
-      />
+      <div {...stylex.props(styles.titled)}>
+        <Heading level={4} size="2xs">
+          Email invitations
+        </Heading>
+        <AboutFigures title="Email invitations" about={emailAbout} />
+      </div>
+      <dl aria-label="Email invitations" {...stylex.props(styles.outcomes)}>
+        {outcomes.map(({ term, value, detail, link }) => (
+          <div key={term} {...stylex.props(styles.outcome)}>
+            <dt {...stylex.props(styles.outcomeTerm)}>{term}</dt>
+            <dd {...stylex.props(styles.outcomeValue)}>{value}</dd>
+            <dd {...stylex.props(styles.outcomeDetail)}>{detail}</dd>
+            {link === undefined ? null : (
+              <dd {...stylex.props(styles.outcomeLink)}>{link}</dd>
+            )}
+          </div>
+        ))}
+      </dl>
     </div>
   );
 };
@@ -175,20 +275,20 @@ const EmailOutcomes = ({
  * each stage an invitation can be in, furthest along first, in the
  * interview list's words, so the stages add up to all invitations. Then
  * the email invitations, when there are any: how each went, and how many
- * went to an address that already had one (repeat invitations).
+ * went to an address that already had one (repeat invitations). With
+ * `stageLink`, a way into the interviews in progress and to the emails
+ * that need a look.
  */
 export const Overview = ({
   rows,
   expired,
+  stageLink,
 }: {
   rows: readonly LabRow[];
   expired: number;
+  stageLink?: StageLink;
 }) => {
   const counts = statusCounts(rows);
-  const followUp = [
-    ...(rows.some(failedEmail) ? ["Email failed"] : []),
-    ...(rows.some(unconfirmedEmail) ? ["Email unconfirmed"] : []),
-  ];
   const total = rows.length;
   const linked = total - counts.emailed;
   const started = counts.started + counts.completed;
@@ -206,6 +306,13 @@ export const Overview = ({
     <PagePart
       title="Overview"
       description="How many invitations led to a completed interview, and where the rest stand."
+      action={
+        stageLink === undefined || counts.started === 0 ? undefined : (
+          <Button asChild variant="outline" size="sm">
+            {stageLink("started", `View ${counts.started} in progress`)}
+          </Button>
+        )
+      }
     >
       <StatGroup aria-label="Interview overview" columns={3}>
         <Stat
@@ -254,10 +361,9 @@ export const Overview = ({
           ]}
         />
       )}
-      {counts.emailed === 0 ? null : <EmailOutcomes counts={counts} />}
-      {followUp.length > 0 ? (
-        <PartNote>{`Filter All interviews by ${followUp.join(" or ")} to check unopened invitations.`}</PartNote>
-      ) : null}
+      {counts.emailed === 0 ? null : (
+        <EmailOutcomes rows={rows} counts={counts} stageLink={stageLink} />
+      )}
       {rows.some((row) => row.awaitingChoice) || expired > 0 ? (
         <div {...stylex.props(styles.notes)}>
           {rows.some((row) => row.awaitingChoice) ? (
@@ -599,6 +705,13 @@ export const Results = ({
   );
 };
 
+/** All interviews, showing just `stage`. */
+const interviewsAt: StageLink = (stage, words) => (
+  <Link to="/research/interviews" search={{ stage }}>
+    {words}
+  </Link>
+);
+
 export const ResultsPage = ({ loaded }: { loaded: Loaded }) => (
   <ResearchLoad loaded={loaded} title="Interviews">
     {(data) => {
@@ -609,7 +722,11 @@ export const ResultsPage = ({ loaded }: { loaded: Loaded }) => (
           description="See how interviews are going and compare versions of Stephen."
           paused={data.settings.paused}
         >
-          <Overview rows={data.rows} expired={data.benchmarks.length} />
+          <Overview
+            rows={data.rows}
+            expired={data.benchmarks.length}
+            stageLink={interviewsAt}
+          />
           <Results data={data} outcomes={outcomes} />
           <ConversationComparison
             rows={outcomes}

@@ -3,9 +3,11 @@
  * searchable and filtered by stage, persona and version, with the two
  * ways to invite: by email, or by a personal link staff share themselves.
  * One interview opens in place, by its id in the address. The filters
- * live in the route's own React state, never the address, storage or
- * history (a search holds names and addresses), so opening an interview
- * and coming back by its crumb or Back finds the list as it was left.
+ * live in the route's own React state, never storage or history (a search
+ * holds names and addresses), so opening an interview and coming back by
+ * its crumb or Back finds the list as it was left. The address names at
+ * most a stage, one of a fixed few, for a link from the results: the list
+ * opens on it, and once the list is changed the address drops it.
  */
 import type { LabResult, LabRow } from "@grasp-os/shared/interview-lab";
 import {
@@ -150,6 +152,19 @@ const styles = stylex.create({
   stageMenu: {
     display: { default: "none", [NARROW]: "block" },
     gridColumn: "1 / -1",
+  },
+  // Narrow and folded, the filters that are on, by name, under the
+  // Filters button; wide, the toggles and menus show them.
+  narrowing: {
+    display: { default: "none", [NARROW]: "flex" },
+    gridColumn: "1 / -1",
+    gridRow: { default: null, [NARROW]: 3 },
+    flexWrap: "wrap",
+    gap: space["1"],
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
   },
   count: {
     marginInlineStart: space["1"],
@@ -437,8 +452,19 @@ const interviewLink = (row: LabRow, look: RowLook, name: string) => (
   />
 );
 
-const unconfirmed = "unconfirmed";
-const undelivered = "undelivered";
+/**
+ * The stages a link can open the list on (`?stage=`): those the results
+ * point to. Only these codes, never a name, address or search.
+ */
+export const linkedStages = [
+  "started",
+  "email-failed",
+  "email-unconfirmed",
+] as const;
+export type LinkedStage = (typeof linkedStages)[number];
+
+const undelivered: LinkedStage = "email-failed";
+const unconfirmed: LinkedStage = "email-unconfirmed";
 /** The stage filter of interviews whose role play went off script. */
 const offScriptStage = "off-script";
 
@@ -501,6 +527,21 @@ const matchesOthers = (row: LabRow, filters: Filters) => {
   );
 };
 
+/** A stage filter's name, as its toggle says it. */
+const stageWords = (stage: string): string => {
+  if (stage === undelivered) {
+    return "Email failed";
+  }
+  if (stage === unconfirmed) {
+    return "Email unconfirmed";
+  }
+  if (stage === offScriptStage) {
+    return "Off script";
+  }
+  const status = statuses.find((each) => each === stage);
+  return status === undefined ? "All" : statusWords(status);
+};
+
 const filtered = (filters: Filters) =>
   filters.query.trim() !== "" ||
   filters.version !== anyValue ||
@@ -529,23 +570,22 @@ const Stages = ({
   const uncertain = rows.filter(unconfirmedEmail).length;
   const offScripts = rows.filter((row) => rolePlayOf(row) === "off").length;
   const options = [
-    { value: anyValue, label: "All", count: rows.length },
+    { value: anyValue, count: rows.length },
     ...statuses.map((status) => ({
       value: status,
-      label: statusWords(status),
       count: rows.filter((row) => row.status === status).length,
     })),
     // Shown only while there is something to fix, or while it is chosen.
     ...(failed > 0 || stage === undelivered
-      ? [{ value: undelivered, label: "Email failed", count: failed }]
+      ? [{ value: undelivered, count: failed }]
       : []),
     ...(uncertain > 0 || stage === unconfirmed
-      ? [{ value: unconfirmed, label: "Email unconfirmed", count: uncertain }]
+      ? [{ value: unconfirmed, count: uncertain }]
       : []),
     ...(offScripts > 0 || stage === offScriptStage
-      ? [{ value: offScriptStage, label: "Off script", count: offScripts }]
+      ? [{ value: offScriptStage, count: offScripts }]
       : []),
-  ];
+  ].map((option) => ({ ...option, label: stageWords(option.value) }));
   return menu ? (
     <span {...stylex.props(styles.stageMenu)}>
       <Choice
@@ -603,7 +643,7 @@ const availabilityOf = (data: ResearchData) => {
 type Availability = ReturnType<typeof availabilityOf>;
 
 /**
- * Why an invite can't be sent, once, under the header: a pause says so in
+ * Why an invitation can't be sent, once, under the header: a pause says so in
  * the page's own alert, so this names only what else is missing.
  */
 const InviteNotice = ({
@@ -617,9 +657,9 @@ const InviteNotice = ({
   if (link.length > 0) {
     return (
       <Alert variant="warning">
-        <AlertTitle>Invites unavailable</AlertTitle>
+        <AlertTitle>Invitations unavailable</AlertTitle>
         <AlertDescription>
-          {`Personal links need ${needsWords(link)}.${email.length > link.length ? ` Email invites need ${needsWords(email)}.` : ""} `}
+          {`Personal links need ${needsWords(link)}.${email.length > link.length ? ` Email invitations need ${needsWords(email)}.` : ""} `}
           <Link to="/research/settings">Settings</Link> shows what to set up.
         </AlertDescription>
       </Alert>
@@ -629,9 +669,9 @@ const InviteNotice = ({
   if (email.length > 0 && !paused) {
     return (
       <Alert>
-        <AlertTitle>Email invites unavailable</AlertTitle>
+        <AlertTitle>Email invitations unavailable</AlertTitle>
         <AlertDescription>
-          {`Email invites need ${needsWords(email)}. Create a personal link instead and share it yourself, or `}
+          {`Email invitations need ${needsWords(email)}. Create a personal link instead and share it yourself, or `}
           <Link to="/research/settings">set it up in Settings</Link>.
         </AlertDescription>
       </Alert>
@@ -685,10 +725,19 @@ const Directory = ({
   ];
   const others = rows.filter((row) => matchesOthers(row, filters));
   const shown = others.filter((row) => inStage(row, filters.stage));
-  // How many of the filters under the Filters button narrow the list.
-  const narrowed = [filters.persona, filters.version, filters.stage].filter(
-    (value) => value !== anyValue
-  ).length;
+  // The filters under the Filters button that narrow the list, by name:
+  // narrow and folded, they stay in sight under it.
+  const narrowing = [
+    ...(filters.stage === anyValue ? [] : [stageWords(filters.stage)]),
+    ...(filters.persona === anyValue
+      ? []
+      : [
+          personaItems.find(({ value }) => value === filters.persona)?.label ??
+            "Persona no longer listed",
+        ]),
+    ...(filters.version === anyValue ? [] : [filters.version]),
+  ];
+  const narrowed = narrowing.length;
   const failed = rows.filter(failedEmail).length;
   const setup = {
     versions,
@@ -888,6 +937,20 @@ const Directory = ({
                       change({ stage });
                     }}
                   />
+                  {filtersOpen || narrowed === 0 ? null : (
+                    <ul
+                      aria-label="Filters on"
+                      {...stylex.props(styles.narrowing)}
+                    >
+                      {narrowing.map((words) => (
+                        <li key={words}>
+                          <Badge variant="secondary" size="sm">
+                            {words}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <span {...stylex.props(styles.shown)} aria-live="polite">
                     <Text size="sm" color="muted" as="span">
                       {`${shown.length} of ${rows.length} shown`}
@@ -934,6 +997,10 @@ const Directory = ({
         refresh={done}
         showFailed={() => {
           setFilters({ ...all, stage: undelivered });
+          refresh();
+        }}
+        showUnconfirmed={() => {
+          setFilters({ ...all, stage: unconfirmed });
           refresh();
         }}
       />
@@ -1031,9 +1098,35 @@ const InterviewRead = ({
 
 // The route's component stays mounted while one interview opens in it and
 // closes again (the router keeps its state through a load), so the
-// filters live here, above the list and the interview both.
-export const Interviews = ({ loaded }: { loaded: InterviewsLoaded }) => {
-  const [filters, setFilters] = useState(all);
+// filters live here, above the list and the interview both. A stage the
+// address names (`stage`, from a link on the results) sets them to just
+// that stage; any change to them clears it from the address (`clearStage`),
+// so Back, a reload or a crumb never shows a stage the list no longer has.
+export const Interviews = ({
+  loaded,
+  stage,
+  clearStage,
+}: {
+  loaded: InterviewsLoaded;
+  stage?: LinkedStage;
+  clearStage?: () => void;
+}) => {
+  const [filters, setFilters] = useState<Filters>(
+    stage === undefined ? all : { ...all, stage }
+  );
+  const [named, setNamed] = useState(stage);
+  if (named !== stage) {
+    setNamed(stage);
+    if (stage !== undefined) {
+      setFilters({ ...all, stage });
+    }
+  }
+  const changeFilters: Dispatch<SetStateAction<Filters>> = (next) => {
+    setFilters(next);
+    if (stage !== undefined) {
+      clearStage?.();
+    }
+  };
   if (loaded.type === "preload") {
     return <PageLoading />;
   }
@@ -1044,7 +1137,7 @@ export const Interviews = ({ loaded }: { loaded: InterviewsLoaded }) => {
           data={data}
           refresh={refresh}
           filters={filters}
-          setFilters={setFilters}
+          setFilters={changeFilters}
         />
       )}
     </ResearchLoad>

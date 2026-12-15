@@ -132,7 +132,7 @@ const ArchiveVersion = ({
       </Button>
     }
     title={`Archive ${version.label}?`}
-    description="This version will stop being offered for new invites and public sign-ups (closing public sign-ups if it’s the last active version selected). Existing invites still work, and all interviews and results stay intact. Version labels can’t be reused."
+    description="This version will stop being offered for new invitations and public sign-ups (closing public sign-ups if it’s the last active version selected). Existing invitations still work, and all interviews and results stay intact. Version labels can’t be reused."
     confirm="Archive version"
     command={{ action: "archiveVersion", label: version.label }}
     done={archived}
@@ -266,6 +266,24 @@ const AgentSummary = ({ agent }: { agent: AgentPrivacy }) => {
   );
 };
 
+const agentOptions = (agents: Directory["agents"]) => {
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const agent of agents) {
+    if (names.has(agent.name)) {
+      duplicates.add(agent.name);
+    }
+    names.add(agent.name);
+  }
+  return agents.map((agent) => ({
+    value: agent.agentId,
+    label: duplicates.has(agent.name)
+      ? `${agent.name} (${agent.agentId})`
+      : agent.name,
+    keywords: [agent.agentId],
+  }));
+};
+
 const AgentPicker = ({
   directory,
   selection,
@@ -280,21 +298,6 @@ const AgentPicker = ({
   loadMore: () => void;
 }) => {
   const { agents } = directory;
-  const names = new Set<string>();
-  const duplicates = new Set<string>();
-  for (const agent of agents) {
-    if (names.has(agent.name)) {
-      duplicates.add(agent.name);
-    }
-    names.add(agent.name);
-  }
-  const items = agents.map((agent) => ({
-    value: agent.agentId,
-    label: duplicates.has(agent.name)
-      ? `${agent.name} (${agent.agentId})`
-      : agent.name,
-    keywords: [agent.agentId],
-  }));
   const selected =
     selection !== null &&
     agents.some((agent) => agent.agentId === selection.agentId)
@@ -316,7 +319,7 @@ const AgentPicker = ({
           <FieldLabel>ElevenLabs agent</FieldLabel>
           <Combobox
             name="agentId"
-            items={items}
+            items={agentOptions(agents)}
             value={selected}
             disabled={busy}
             placeholder="Choose an agent"
@@ -332,6 +335,12 @@ const AgentPicker = ({
                 : "No matching agents loaded yet. Load more agents below."}
             </ComboboxEmpty>
           </Combobox>
+          {selection === null && (
+            <FieldDescription>
+              Grasp checks the agent’s privacy settings before you can add it.
+              To change settings later, add a new version.
+            </FieldDescription>
+          )}
         </Field>
       )}
       {directory.loading && (
@@ -534,8 +543,7 @@ const AddVersion = ({
         <DialogHeader>
           <DialogTitle>Add interviewer version</DialogTitle>
           <DialogDescription>
-            Select a dedicated ElevenLabs agent. Grasp verifies its privacy
-            settings automatically. To change settings later, add a new version.
+            Choose an ElevenLabs agent dedicated to interviews.
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -600,8 +608,8 @@ const AddVersion = ({
                   />
                   {labelProblem === null ? (
                     <FieldDescription>
-                      Shown in invites and results. Pick a unique label with no
-                      private details (for example, “Stephen v1”).
+                      Shown in invitations and results. Pick a unique label with
+                      no private details (for example, “Stephen v1”).
                     </FieldDescription>
                   ) : (
                     <FieldError>{labelProblem}</FieldError>
@@ -651,7 +659,7 @@ export const InterviewerVersions = ({
     <PagePart
       id={versionsPart}
       title="Interviewer versions"
-      description="Verified ElevenLabs agents for new invites and sign-ups. Adding or archiving takes effect immediately."
+      description="Verified ElevenLabs agents for new invitations and sign-ups. Adding or archiving takes effect immediately."
       action={
         active.length === 0 ? null : (
           <AddVersion taken={versions} added={changed} />

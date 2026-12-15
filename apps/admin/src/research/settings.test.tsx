@@ -194,7 +194,7 @@ describe("Research settings", () => {
     }).toStrictEqual({ state: true, voice: true, audio: false, email: true });
   });
 
-  it("calls personal links ready without email sending, and says email invites need it", async () => {
+  it("calls personal links ready without email sending, and says email invitations need it", async () => {
     await openSettings({
       enrollmentConfigured: false,
       setup: { voice: true, audio: true, email: false, verification: true },
@@ -202,7 +202,7 @@ describe("Research settings", () => {
     expect({
       ready: goal("Personal links").includes("Ready"),
       line: goal("Personal links").includes("Create links in All interviews."),
-      email: goal("Personal links").includes("For email invites"),
+      email: goal("Personal links").includes("For email invitations"),
     }).toStrictEqual({ ready: true, line: true, email: true });
   });
 
@@ -307,7 +307,7 @@ describe("Research settings", () => {
       scope: page
         .main()
         .includes(
-          "Shared across public sign-ups, staff email invites, and resends. Resets at midnight UTC."
+          "Shared across public sign-ups, staff email invitations, and resends. Resets at midnight UTC."
         ),
       status: goal("Public sign-ups").includes(
         "Shared limit of 75 emails a day (resets at midnight UTC)."
@@ -530,7 +530,9 @@ describe("Research settings", () => {
         .includes("Deleted 1,825 days from invite, about 5 years."),
       range: page
         .main()
-        .includes("personal invites can set any limit from 1 to 1,825 days."),
+        .includes(
+          "personal invitations can set any limit from 1 to 1,825 days."
+        ),
       days: days instanceof HTMLInputElement ? days.value : null,
     }).toStrictEqual({
       initial: "Keep interviews and audio for: 5 years (1,825 days, default)",

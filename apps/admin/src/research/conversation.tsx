@@ -100,7 +100,13 @@ const styles = stylex.create({
     gap: space["3"],
   },
   measured: { display: "grid", gap: space["4"] },
-  list: { margin: 0, paddingInlineStart: space["5"] },
+  notes: { display: "grid", gap: space["2"] },
+  list: {
+    display: "grid",
+    gap: space["1"],
+    margin: 0,
+    paddingInlineStart: space["4"],
+  },
 });
 
 // The filters that narrow a group, as they are before anyone narrows it.
@@ -171,7 +177,7 @@ export const ConversationComparison = ({
   return (
     <PagePart
       title="Compare interviewer versions"
-      description="Every interviewer version side by side, within one persona revision or own work."
+      description="Side-by-side results within one persona revision or own work."
     >
       <div {...stylex.props(styles.filters)}>
         <ComboboxField
@@ -280,13 +286,17 @@ export const ConversationComparison = ({
       </div>
       {limits.length === 0 ? null : (
         <Alert variant="info">
-          <AlertTitle>Read these figures with care</AlertTitle>
+          <AlertTitle>Read with care</AlertTitle>
           <AlertDescription>
-            <ul {...stylex.props(styles.list)}>
-              {limits.map((limit) => (
-                <li key={limit}>{limit}</li>
-              ))}
-            </ul>
+            {limits.length === 1 ? (
+              limits[0]
+            ) : (
+              <ul {...stylex.props(styles.list)}>
+                {limits.map((limit) => (
+                  <li key={limit}>{limit}</li>
+                ))}
+              </ul>
+            )}
           </AlertDescription>
         </Alert>
       )}
@@ -511,7 +521,7 @@ const recordingNote = (
       return "The participant declined optional audio recording under an earlier notice. No audio is kept.";
     }
     case "awaiting": {
-      return "New interviews require consent to audio recording and to Stephen being trained on that audio. The participant hasn’t agreed to the current notice yet, so no audio is kept.";
+      return "The participant hasn’t agreed to the current notice yet (recording and Stephen audio training required), so no audio is kept.";
     }
     case "removed": {
       return recording.required
@@ -524,19 +534,22 @@ const recordingNote = (
   }
 };
 
-// Never promise the audio holds the whole conversation: say where it can't.
+// Never promise the audio holds the whole conversation: keep the core caveat in view
+// and place the secondary details inside the recording disclosure.
 const whenRecorded =
-  "Audio captures only live conversation with Stephen — never the sound check, guide, pauses, or time after leaving. Muting excludes the participant’s mic. Dropped connections or failed uploads leave gaps, and at most 1 hour of audio is stored, so check the transcript for missing moments.";
+  "Audio captures only live conversation with Stephen (up to 1 hour) — check the transcript for missing moments.";
+const recordingGaps =
+  "Excludes the sound check, guide, pauses, and time after leaving. Muting excludes the participant’s mic; dropped connections or failed uploads leave gaps.";
 
 const unfinished =
-  "Interview in progress. Audio includes only clips uploaded so far; final clips may still be arriving.";
+  "Interview in progress. Only clips uploaded so far appear here; final clips may still be arriving.";
 const endedEarly =
-  "This interview ended before completion. Audio includes only clips uploaded before the link was revoked.";
+  "Interview ended early. Only clips uploaded before the link was revoked appear here.";
 
 // The player is the only way in: clips are read as they play and let go
 // after (playback.tsx), so say so without promising more than that.
 const privacy =
-  "Private to Grasp staff for research and quality review. Clips load only as you play them; there’s no download option.";
+  "Private to Grasp staff for research and quality review. Clips stream on playback with no download option.";
 
 const keptItems = (
   interview: LabDetail,
@@ -609,6 +622,7 @@ const recordingStyles = stylex.create({
     gap: space["6"],
     minWidth: 0,
   },
+  details: { display: "grid", gap: space["3"] },
 });
 
 /**
@@ -632,7 +646,11 @@ export const InterviewRecording = ({
   const recording = recordingOf(interview);
   if (recording.kind !== "kept") {
     return (
-      <PagePart id="recording" title="Recording" description={privacy}>
+      <PagePart
+        id="recording"
+        title="Recording"
+        description="Private to Grasp staff."
+      >
         <PartNote>{recordingNote(recording)}</PartNote>
         {children}
       </PagePart>
@@ -653,53 +671,60 @@ export const InterviewRecording = ({
       description={[
         clips.length === 0
           ? "No audio yet"
-          : `${duration(total)} of audio in ${clips.length} ${plural(clips.length, "clip", "clips")}`,
+          : `${duration(total)} (${clips.length} ${plural(clips.length, "clip", "clips")})`,
         recording.required ? "required to take part" : "optional opt-in",
         trainingAllowed(interview)
           ? "audio training allowed"
           : "audio training not allowed",
       ].join(" · ")}
     >
-      <PartNote>{privacy}</PartNote>
       {interview.completedAt === null ? (
         <PartNote>
           {interview.status === "revoked" ? endedEarly : unfinished}
         </PartNote>
       ) : null}
       <div {...stylex.props(recordingStyles.review)}>
-        {clips.length === 0 ? (
-          <PartNote>{`No audio clips saved yet. ${whenRecorded}`}</PartNote>
-        ) : (
-          <>
-            <RecordingPlayer
-              key={`${interview.id}-${clips.length}-${last}`}
-              session={session}
-              read={readFromResearch(interview.id, ask)}
-              marks={marks}
-              onPlayer={onPlayer}
-            />
-            <PartNote>{whenRecorded}</PartNote>
-          </>
+        {clips.length === 0 ? null : (
+          <RecordingPlayer
+            key={`${interview.id}-${clips.length}-${last}`}
+            session={session}
+            read={readFromResearch(interview.id, ask)}
+            marks={marks}
+            onPlayer={onPlayer}
+          />
         )}
-        <Accordion>
-          <AccordionItem value="recording">
-            <AccordionTrigger>Recording terms and what’s kept</AccordionTrigger>
-            <AccordionContent>
-              <div {...stylex.props(styles.measured)}>
-                <KeyValueList
-                  orientation="horizontal"
-                  divided
-                  items={keptItems(interview, recording)}
-                />
-                {clips.length === 0 ? null : (
-                  <PartNote>
-                    {`Clips play end to end. Lines are timestamped when saved and clips use the participant’s device time, so playing from a line starts about ${leadMs / 1000} seconds before it was saved.`}
-                  </PartNote>
-                )}
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-        </Accordion>
+        <div {...stylex.props(recordingStyles.details)}>
+          <PartNote>
+            {clips.length === 0
+              ? `No audio clips saved yet. ${whenRecorded}`
+              : whenRecorded}
+          </PartNote>
+          <Accordion>
+            <AccordionItem value="recording">
+              <AccordionTrigger>
+                Recording terms and what’s kept
+              </AccordionTrigger>
+              <AccordionContent>
+                <div {...stylex.props(styles.measured)}>
+                  <KeyValueList
+                    orientation="horizontal"
+                    divided
+                    items={keptItems(interview, recording)}
+                  />
+                  <div {...stylex.props(styles.notes)}>
+                    <PartNote>{privacy}</PartNote>
+                    <PartNote>{recordingGaps}</PartNote>
+                    {clips.length === 0 ? null : (
+                      <PartNote>
+                        {`Clips play end to end. Playing from a transcript line starts about ${leadMs / 1000} seconds before it was saved because lines use save time and clips use device time.`}
+                      </PartNote>
+                    )}
+                  </div>
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </div>
         {children}
       </div>
     </PagePart>
@@ -720,12 +745,12 @@ export const ConversationMeasures = ({
     <PagePart
       id="timing"
       title="Conversation timing (browser estimate)"
-      description="Estimated in the participant’s browser while speaking, not from the recording."
+      description="Estimated in the browser while speaking, not from the recording."
     >
       {interview.metrics === undefined ? (
         <PartNote>
-          Not measured. Available only for consented voice interviews held after
-          timing measurement began.
+          Not measured. Only available for consented voice interviews after
+          timing began.
         </PartNote>
       ) : (
         <Accordion>
@@ -742,9 +767,8 @@ export const ConversationMeasures = ({
                   items={metricItems(interview.metrics)}
                 />
                 <PartNote>
-                  Rough browser estimates — background noise and detector
-                  latency shift them, and reconnects combine into the same
-                  totals.
+                  Rough browser estimates; noise and detector latency shift
+                  them, and reconnects add to the same totals.
                 </PartNote>
               </div>
             </AccordionContent>
@@ -755,7 +779,7 @@ export const ConversationMeasures = ({
     <PagePart
       id="version"
       title="Version and allowed uses"
-      description="Configuration snapshot and consent terms for this interview."
+      description="Configuration snapshot and consent terms."
     >
       <Accordion>
         <AccordionItem value="version">
@@ -770,11 +794,10 @@ export const ConversationMeasures = ({
                 items={configurationItems(interview, recordingOf(interview))}
               />
               <PartNote>
-                New participants must agree to recording and audio training for
-                Stephen. Earlier agreements still apply. Participants can stop
-                future training without ending the interview. Removing audio,
-                revoking the link or deleting the interview also ends
-                permission.
+                New interviews require recording and Stephen training consent;
+                earlier terms still apply. Participants can stop future training
+                without ending the interview; removing audio, revoking the link,
+                or deleting the interview also ends permission.
               </PartNote>
             </div>
           </AccordionContent>

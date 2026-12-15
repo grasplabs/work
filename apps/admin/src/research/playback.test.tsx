@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ConversationMeasures } from "./conversation.tsx";
-import { ListenAndRead } from "./detail.tsx";
+import { ListenAndRead, Timeline } from "./detail.tsx";
 import { marksOf, sessionOf, wavOf } from "./recording.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -281,7 +281,7 @@ const look = (lab: { asked: string[] }) => ({
     [...document.querySelectorAll("button")]
       .map((element) => element.getAttribute("aria-label") ?? "")
       .find((label) => label.endsWith(" recording")) ?? "",
-  time: /\d+:\d\d \/ \d+:\d\d/u.exec(text())?.[0] ?? "",
+  time: /(?:\d+:)?\d+:\d\d \/ (?:\d+:)?\d+:\d\d/u.exec(text())?.[0] ?? "",
   /** The transcript line marked as heard, and the player's words for it. */
   heard: document.querySelector('[aria-current="true"]')?.id ?? "",
   says: /Line \d+ · (?:Participant|Stephen)/u.exec(text())?.[0] ?? "",
@@ -440,6 +440,54 @@ describe("playing an interview's recording", () => {
       await Promise.resolve();
     });
     expect(held()).toStrictEqual([]);
+  });
+
+  it("plays a line from past the hour, its number and time kept together", async () => {
+    browser();
+    const lab = research();
+    // One clip of an hour and a minute: line 2 was saved 1:00:33 in.
+    const root = await show(
+      interview({
+        lineTimes: [start + 4000, start + 3_633_000],
+        recording: {
+          consentedAt: start - 30_000,
+          clips: [clip(0, { durationMs: 3_660_000 })],
+        },
+      }),
+      lab.ask
+    );
+    // Each line's own words for its number and time, and where it plays
+    // from: each in one element, never broken into pieces.
+    const heads = [...document.querySelectorAll('[id^="line-"] span')]
+      .filter((element) => element.children.length === 0)
+      .map((element) => element.textContent)
+      .filter((words) => /^(?:Line \d|\d+:\d\d)/u.test(words));
+    await press("Play from 10 seconds before line 2 was saved");
+    await lab.answer();
+    expect({
+      heads,
+      ...look(lab),
+      at: media.at(-1)?.currentTime,
+    }).toStrictEqual({
+      heads: [
+        "Line 1 · 10:00:04 UTC",
+        "0:00",
+        "Line 2 · 11:00:33 UTC",
+        "1:00:23",
+      ],
+      asked: [0],
+      held: 1,
+      let: 0,
+      control: "Pause recording",
+      time: "1:00:23 / 1:01:00",
+      heard: "line-1",
+      says: "Line 2 · Participant",
+      at: 3623,
+    });
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
   });
 
   it("reads a clip ahead that failed once it plays, and ahead again after a seek back", async () => {
@@ -625,5 +673,93 @@ describe("playing an interview's recording", () => {
       });
     }
     expect(shown).toStrictEqual([true, true, true, true]);
+  });
+});
+
+describe("an interview's timeline", () => {
+  afterEach(forget);
+
+  it("marks as current only the stage that waits now, and says what each still waits for", async () => {
+    const base = interview();
+    const cases = [
+      interview({
+        status: "invited",
+        consentAt: null,
+        completedAt: null,
+        awaitingChoice: true,
+      }),
+      interview({
+        status: "opened",
+        consentAt: null,
+        completedAt: null,
+        awaitingChoice: true,
+      }),
+      interview({ status: "opened", consentAt: null, completedAt: null }),
+      interview({ status: "started", completedAt: null }),
+      base,
+      interview({ status: "revoked", consentAt: null, completedAt: null }),
+      interview({ status: "revoked", completedAt: null }),
+    ];
+    const seen: string[][] = [];
+    for (const detail of cases) {
+      const container = document.createElement("div");
+      document.body.replaceChildren(container);
+      const root = createRoot(container);
+      // oxlint-disable-next-line no-await-in-loop -- one timeline at a time
+      await act(async () => {
+        root.render(<Timeline interview={detail} />);
+        await Promise.resolve();
+      });
+      seen.push(
+        [...document.querySelectorAll("li")].map(
+          (step) =>
+            `${step.getAttribute("aria-current") === "step" ? "> " : ""}${step.textContent}`
+        )
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one timeline at a time
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
+      });
+    }
+    expect(seen).toStrictEqual([
+      // Not opened: the invitation waits; consent is never shown as reached.
+      [
+        "> Invitation, current step12 Dec 2026, 09:59 UTC · Link not opened yet",
+        "Consent, not startedNot agreed yet",
+        "Interview, not startedNot started yet",
+      ],
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "> Consent, current stepLink opened. Hasn’t chosen their language and role yet.",
+        "Interview, not startedNot started yet",
+      ],
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "> Consent, current stepLink opened. Hasn’t agreed yet.",
+        "Interview, not startedNot started yet",
+      ],
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "Consent, done12 Dec 2026, 09:59 UTC",
+        "> Interview, current stepIn progress",
+      ],
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "Consent, done12 Dec 2026, 09:59 UTC",
+        "Interview, doneCompleted 12 Dec 2026, 10:01 UTC",
+      ],
+      // Revoked: it stops at the first stage it never reached.
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "Consent, failedLink revoked",
+        "Interview, not startedNot reached",
+      ],
+      [
+        "Invitation, done12 Dec 2026, 09:59 UTC",
+        "Consent, done12 Dec 2026, 09:59 UTC",
+        "Interview, failedLink revoked",
+      ],
+    ]);
   });
 });

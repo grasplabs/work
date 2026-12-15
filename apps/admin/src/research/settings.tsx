@@ -34,7 +34,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
@@ -268,18 +267,22 @@ const Goal = ({
   <Card variant="outline" size="sm">
     <CardHeader>
       <CardTitle>{title}</CardTitle>
-      {line === undefined ? null : <CardDescription>{line}</CardDescription>}
       <CardAction>
         <Badge dot variant={badgeOf[state]}>
           {words}
         </Badge>
       </CardAction>
     </CardHeader>
-    {steps.length === 0 ? null : (
-      <CardContent>
+    <CardContent>
+      {line === undefined ? null : (
+        <Text size="sm" color="muted">
+          {line}
+        </Text>
+      )}
+      {steps.length === 0 ? null : (
         <Checklist label={`${title}: to do`} steps={steps} />
-      </CardContent>
-    )}
+      )}
+    </CardContent>
   </Card>
 );
 
@@ -291,7 +294,7 @@ const allInterviews = (
   </Link>
 );
 
-/** Personal links and email invites, from the saved settings and this environment's setup. */
+/** Personal links and email invitations, from the saved settings and this environment's setup. */
 const LinksGoal = ({
   saved,
   data,
@@ -327,7 +330,7 @@ const LinksGoal = ({
     optional.push({
       id: "email",
       label: "Email sending missing",
-      optional: "For email invites",
+      optional: "For email invitations",
       detail: inEnvironment,
     });
   }
@@ -375,7 +378,7 @@ const LinksGoal = ({
       words="Ready"
       line={
         setup.email ? (
-          <>Create links or send email invites in {allInterviews}.</>
+          <>Create links or send email invitations in {allInterviews}.</>
         ) : (
           <>Create links in {allInterviews}.</>
         )
@@ -585,7 +588,7 @@ const Availability = ({ settings, base, saved, change }: Form) => (
         <FieldContent>
           <FieldLabel>Pause interviews</FieldLabel>
           <FieldDescription>
-            Stops new invites, resends, sign-ups, and joining. Started
+            Stops new invitations, resends, sign-ups, and joining. Started
             interviews still save, and results stay available.
           </FieldDescription>
           {settings.paused === saved.paused ? null : (
@@ -829,8 +832,8 @@ const PublicSignUps = ({ data, ...form }: Form & { data: ResearchSetup }) => {
             {limitProblem === null ? (
               <FieldDescription>
                 {settings.dailyLimit === saved.dailyLimit
-                  ? "Shared across public sign-ups, staff email invites, and resends. Resets at midnight UTC."
-                  : `Shared across public sign-ups, staff email invites, and resends. Resets at midnight UTC. Now: ${whole(saved.dailyLimit)} a day.`}
+                  ? "Shared across public sign-ups, staff email invitations, and resends. Resets at midnight UTC."
+                  : `Shared across public sign-ups, staff email invitations, and resends. Resets at midnight UTC. Now: ${whole(saved.dailyLimit)} a day.`}
               </FieldDescription>
             ) : (
               <FieldError>{limitProblem}</FieldError>
@@ -862,7 +865,7 @@ const expiries = (
           {`Contact details (email, name, personal message, and own-work profile) are deleted within ${whole(labContactRetentionDays)} days of invitation.`}
         </li>
         <li>
-          {`Unaccepted invites expire within ${whole(labInviteDays)} days.`}
+          {`Unaccepted invitations expire within ${whole(labInviteDays)} days.`}
         </li>
         <li>
           When a completed interview reaches its deletion date, Grasp keeps
@@ -913,7 +916,7 @@ const retentionWords = (days: number): string | null => {
 
 /**
  * How long new interviews are kept by default: a usual period, or a custom
- * number of days. Personal invites can set their own within the range.
+ * number of days. Personal invitations can set their own within the range.
  */
 const Retention = ({ settings, base, saved, change }: Form) => {
   const days = settings.retentionDays;
@@ -935,7 +938,7 @@ const Retention = ({ settings, base, saved, change }: Form) => {
             <FieldLabel>Keep interviews and audio for</FieldLabel>
             <FieldDescription>
               <span {...stylex.props(styles.figure)}>
-                {`${deadline === null ? "" : `${deadline} `}Default for new invites and public sign-ups; personal invites can set any limit from 1 to ${whole(labRetentionDays)} days.${days === saved.retentionDays ? "" : ` Now: ${whole(saved.retentionDays)} ${plural(saved.retentionDays, "day", "days")}.`}`}
+                {`${deadline === null ? "" : `${deadline} `}Default for new invitations and public sign-ups; personal invitations can set any limit from 1 to ${whole(labRetentionDays)} days.${days === saved.retentionDays ? "" : ` Now: ${whole(saved.retentionDays)} ${plural(saved.retentionDays, "day", "days")}.`}`}
               </span>
             </FieldDescription>
           </FieldContent>

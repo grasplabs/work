@@ -4,8 +4,8 @@
  * feedback, the persona's results and the reviews, the persona fact lists
  * folded under their counts), staff notes, the recording with the
  * transcript under it (its player stays in view, each line with audio
- * plays from there and the line heard is marked), and reference folded at
- * the end: read-back notes, timing, the version, the persona, details and
+ * plays from there and the line heard is marked), and more about the
+ * interview folded at the end: read-back notes, timing, the version, the persona, details and
  * who read it. What can't be undone (revoking the link, deleting the
  * interview) waits in the Manage menu by the title. Beside it on a wide
  * screen, in view as the page scrolls: where to go on the page and the
@@ -194,12 +194,33 @@ const styles = stylex.create({
     },
     scrollMarginTop: space["6"],
   },
+  // A line's head: who spoke and when on the start side, its controls on
+  // one row at the end, so every line, either speaker's, reads the same at
+  // any width and its controls stand in one column down the transcript.
   speaker: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto",
+    alignItems: "center",
+    columnGap: space["3"],
+  },
+  // On phones, give long UTC times the full row below the speaker and controls.
+  who: {
+    display: { default: "flex", [media.maxSm]: "contents" },
+    alignItems: "baseline",
+    columnGap: space["2"],
+    minWidth: 0,
+  },
+  stamp: { gridColumn: { default: "auto", [media.maxSm]: "1 / -1" } },
+  controls: {
+    gridColumn: 2,
+    gridRow: 1,
     display: "flex",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["2"],
+    justifyContent: "end",
+    gap: space["1"],
   },
+  // Times up to 99:59 take the same room, so the play marks line up.
+  time: { minWidth: "5ch", textAlign: "end" },
   note: {
     display: "grid",
     gap: space["1"],
@@ -413,20 +434,22 @@ const Transcript = ({
                 )}
               >
                 <div {...stylex.props(styles.speaker)}>
-                  <div {...stylex.props(styles.row)}>
+                  <div {...stylex.props(styles.who)}>
                     <Text size="sm" weight="medium" color="default">
                       {line.from === "person" ? "Participant" : "Stephen"}
                     </Text>
-                    <Text size="xs" color="muted">
-                      <span {...stylex.props(styles.figure)}>
-                        {`Line ${index + 1}`}
-                        {time === null || time === undefined
-                          ? ""
-                          : ` · ${new Date(time).toISOString().slice(11, 19)} UTC`}
-                      </span>
-                    </Text>
+                    <div {...stylex.props(styles.stamp)}>
+                      <Text size="xs" color="muted">
+                        <span {...stylex.props(styles.figure)}>
+                          {`Line ${index + 1}`}
+                          {time === null || time === undefined
+                            ? ""
+                            : ` · ${new Date(time).toISOString().slice(11, 19)} UTC`}
+                        </span>
+                      </Text>
+                    </div>
                   </div>
-                  <div {...stylex.props(styles.row)}>
+                  <div {...stylex.props(styles.controls)}>
                     {at === undefined || player === null ? null : (
                       <Button
                         variant="ghost"
@@ -438,7 +461,7 @@ const Transcript = ({
                         }}
                       >
                         <Icon icon={PlayIcon} />
-                        <span {...stylex.props(styles.figure)}>
+                        <span {...stylex.props(styles.figure, styles.time)}>
                           {clock(at)}
                         </span>
                       </Button>
@@ -865,42 +888,61 @@ const Standing = ({
   </Card>
 );
 
-// The way through an interview: invited, agreed, completed, each with when.
-// A revoked link stops it at the step it had reached.
+// The way through an interview, each stage by its name: the invitation,
+// the participant's consent, the interview itself. The current stage is the
+// one that waits now (an unopened link waits at its invitation, an opened
+// one at consent), so a stage never reads as current before it is reached;
+// once completed, every stage is done. A revoked link stops at the first
+// stage it never reached.
 const timelineOf = (
   interview: LabDetail
 ): { steps: StepperStep[]; at: number } => {
   const { status, consentAt, completedAt } = interview;
-  const reached = [true, consentAt !== null, completedAt !== null];
-  const at = reached.lastIndexOf(true) + 1;
-  let agreed = "Not yet";
-  if (consentAt !== null) {
-    agreed = utc(consentAt);
-  } else if (status === "opened") {
-    agreed =
-      interview.awaitingChoice === true
-        ? `Opened the link, hasn’t chosen ${pendingChoice(interview)} yet`
-        : "Opened the link, not agreed yet";
-  }
-  let completed = "Not yet";
+  const revoked = status === "revoked";
+  let at = 0;
   if (completedAt !== null) {
-    completed = utc(completedAt);
+    at = 3;
+  } else if (consentAt !== null) {
+    at = 2;
+  } else if (status === "opened" || revoked) {
+    at = 1;
+  }
+  const invited = utc(interview.createdAt);
+  let consent = "Not agreed yet";
+  if (consentAt !== null) {
+    consent = utc(consentAt);
+  } else if (status === "opened") {
+    consent =
+      interview.awaitingChoice === true
+        ? `Link opened. Hasn’t chosen ${pendingChoice(interview)} yet.`
+        : "Link opened. Hasn’t agreed yet.";
+  }
+  let held = "Not started yet";
+  if (completedAt !== null) {
+    held = `Completed ${utc(completedAt)}`;
   } else if (status === "started") {
-    completed = "In progress";
+    held = "In progress";
   }
-  const steps: StepperStep[] = [
-    { label: "Invited", description: utc(interview.createdAt) },
-    { label: "Agreed to take part", description: agreed },
-    { label: "Completed", description: completed },
+  const stages: StepperStep[] = [
+    {
+      label: "Invitation",
+      description: at === 0 ? `${invited} · Link not opened yet` : invited,
+    },
+    { label: "Consent", description: consent },
+    { label: "Interview", description: held },
   ];
-  const stopped = steps[at];
-  if (status === "revoked" && stopped !== undefined) {
-    steps[at] = { ...stopped, status: "error", description: "Link revoked" };
-  }
+  const steps = stages.map((step, index): StepperStep => {
+    if (!revoked || index < at) {
+      return step;
+    }
+    return index === at
+      ? { ...step, status: "error", description: "Link revoked" }
+      : { ...step, description: "Not reached" };
+  });
   return { steps, at };
 };
 
-const Timeline = ({ interview }: { interview: LabDetail }) => {
+export const Timeline = ({ interview }: { interview: LabDetail }) => {
   const { steps, at } = timelineOf(interview);
   let expiryNote = `Interview and any audio deleted by ${utc(interview.expiresAt)}`;
   if (interview.consentAt === null) {
@@ -937,7 +979,7 @@ const whoItems = (interview: LabDetail): KeyValueItem[] => {
             {
               id: "role",
               label: "Role",
-              value: "Not chosen yet: their own work or a persona",
+              value: "Not chosen yet (own work or a persona)",
               group: "who",
             },
           ]
@@ -1016,7 +1058,7 @@ const Details = ({ interview }: { interview: LabDetail }) => (
     <Accordion>
       <AccordionItem value="details">
         <AccordionTrigger>
-          Who took part, language, version and build
+          Show role, language, version and build
         </AccordionTrigger>
         <AccordionContent>
           <KeyValueList
@@ -1100,7 +1142,7 @@ const destinationsOf = (interview: LabDetail): Destination[] => {
   const assessment = completed ? assessmentPartOf(interview) : null;
   const results = "Results";
   const review = "Listen and read";
-  const reference = "Reference";
+  const reference = "More about this interview";
   const parts: (Destination | false)[] = [
     completed && {
       id: "feedback",
