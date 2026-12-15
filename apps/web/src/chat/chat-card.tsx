@@ -13,15 +13,14 @@ import type { ReactNode } from "react";
 import { useGliding } from "./gliding.ts";
 
 // The one card of the chat's thread: a change to approve, an email to
-// send, a connection or packages to allow, a plan. White, very round, with
-// a soft lift; its head a mark in a disc and what it is, its answers at
-// its foot. It changes in place: its height glides as what it shows does.
+// send, a connection or packages to allow, a plan. White, very round, one
+// hairline round it; its head a mark and what it is, its answers at its
+// foot. It changes in place: its height glides as what it shows does.
 
 const arrive = stylex.keyframes({
   from: { opacity: 0, transform: `translateY(${space["2"]})` },
   to: { opacity: 1, transform: "none" },
 });
-const appear = stylex.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 
 const styles = stylex.create({
   card: {
@@ -33,7 +32,7 @@ const styles = stylex.create({
     borderColor: "currentColor",
     borderRadius: space["6"],
     backgroundColor: colors.card,
-    boxShadow: shadow.md,
+    boxShadow: shadow.sm,
     color: colors.foreground,
     fontFamily: font.sans,
     animationName: { default: arrive, [media.reducedMotion]: "none" },
@@ -41,36 +40,29 @@ const styles = stylex.create({
     animationTimingFunction: duration.ease,
   },
   narrow: { maxWidth: size.confirmationWidth },
-  // Its parts one under another, each across its whole width; new ones come
-  // into view where they stand.
+  // Its parts one under another, each across its whole width.
   inside: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
     gap: space["3"],
     minWidth: 0,
     padding: space["4"],
-    animationName: { default: appear, [media.reducedMotion]: "none" },
-    animationDuration: duration.ui,
-    animationTimingFunction: duration.ease,
   },
-  insideRow: { paddingBlock: space["3"] },
-  // Its answers: the no and what else there is at the start, the yes at
-  // the end, on every line the foot wraps to.
+  // Its answers: the yes first, the no and what else there is at the end.
   foot: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    justifyContent: "flex-end",
     gap: space["2"],
     marginBlockStart: space["1"],
   },
-  // Its words start where the card's do: a quiet button has no edge to see.
-  footStart: {
+  // Its words end where the card's do: a quiet button has no edge to see.
+  footEnd: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    marginInlineStart: `calc(-1 * ${space["3"]})`,
-    marginInlineEnd: "auto",
+    marginInlineStart: "auto",
+    marginInlineEnd: `calc(-1 * ${space["2"]})`,
   },
   head: {
     display: "flex",
@@ -83,7 +75,6 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
   },
   headWords: { minWidth: 0 },
-  headEnd: { display: "flex", flexShrink: 0, marginInlineStart: "auto" },
   disc: {
     display: "inline-grid",
     placeItems: "center",
@@ -91,47 +82,54 @@ const styles = stylex.create({
     width: size.avatarSm,
     height: size.avatarSm,
     borderRadius: "50%",
-    backgroundColor: colors.infoSubtle,
-    color: colors.info,
+    backgroundColor: colors.accent,
+    color: colors.mutedForeground,
   },
 });
 
+/** The card's own frame, with nothing in it but `children`. */
+export const CardShell = ({
+  label,
+  narrow = false,
+  ref,
+  children,
+}: {
+  /** What it is to a screen reader, where its words don't make it a group by themselves. */
+  label?: string;
+  narrow?: boolean;
+  ref?: React.Ref<HTMLDivElement>;
+  children: ReactNode;
+}) => (
+  <div
+    data-slot="chat-card"
+    ref={ref}
+    {...(label === undefined ? {} : { role: "group", "aria-label": label })}
+    {...stylex.props(styles.card, narrow && styles.narrow)}
+  >
+    {children}
+  </div>
+);
+
 /**
  * The card. `shows`: what it shows now, in a word that changes when that
- * does (waiting, approved, its details open): its height then glides to
- * the new one. `label`: what it is to a screen reader, where its words
- * don't make it a group by themselves. `row`: one line of it alone (a
- * change already decided), so less room above and below.
+ * does (waits, made): its height then glides to the new one.
  */
 export const ChatCard = ({
   shows = "",
   label,
   narrow = false,
-  row = false,
   children,
 }: {
   shows?: string;
   label?: string;
   narrow?: boolean;
-  row?: boolean;
   children: ReactNode;
 }) => {
   const card = useGliding<HTMLDivElement>(shows, "height");
   return (
-    <div
-      data-slot="chat-card"
-      ref={card}
-      {...(label === undefined ? {} : { role: "group", "aria-label": label })}
-      {...stylex.props(styles.card, narrow && styles.narrow)}
-    >
-      <div
-        // A new one for each thing it is: fades in, its details opening don't.
-        key={row ? "row" : "whole"}
-        {...stylex.props(styles.inside, row && styles.insideRow)}
-      >
-        {children}
-      </div>
-    </div>
+    <CardShell label={label} narrow={narrow} ref={card}>
+      <div {...stylex.props(styles.inside)}>{children}</div>
+    </CardShell>
   );
 };
 
@@ -142,35 +140,32 @@ export const CardDisc = ({ children }: { children: ReactNode }) => (
   </span>
 );
 
-/** The card's head: its mark, what it is, and what stands at its end. */
+/** The card's head: its mark, and what it is. */
 export const CardHead = ({
   mark,
   children,
-  end,
 }: {
   mark: ReactNode;
   children: ReactNode;
-  end?: ReactNode;
 }) => (
   <div {...stylex.props(styles.head)}>
     {mark}
     <span {...stylex.props(styles.headWords)}>{children}</span>
-    {end === undefined ? null : (
-      <span {...stylex.props(styles.headEnd)}>{end}</span>
-    )}
   </div>
 );
 
-/** The card's answers: `start` quiet at the start, the yes at the end. */
+/** The card's answers: the yes first, `end` quiet at the end. */
 export const CardFoot = ({
-  start,
+  end,
   children,
 }: {
-  start: ReactNode;
+  end?: ReactNode;
   children: ReactNode;
 }) => (
   <div {...stylex.props(styles.foot)}>
-    <div {...stylex.props(styles.footStart)}>{start}</div>
     {children}
+    {end === undefined ? null : (
+      <div {...stylex.props(styles.footEnd)}>{end}</div>
+    )}
   </div>
 );

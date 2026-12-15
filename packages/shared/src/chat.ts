@@ -1608,7 +1608,7 @@ export interface ChatHeldStep {
 /** What a held call is named by on its card (`ChatHeldStep`), as connect's record has it. */
 export type HeldCallNamed = Pick<
   HeldCall,
-  "action" | "connectionId" | "connectionName" | "title"
+  "action" | "connectionId" | "connectionName" | "makes" | "title"
 >;
 
 /** The person's decision on one held call of a step (`ChatsApi.decide`). */

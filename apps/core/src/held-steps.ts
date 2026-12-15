@@ -236,7 +236,8 @@ export const heldStateOf = async (
     }
     throw error;
   }
-  const { state, action, connectionId, connectionName, title, reason } = held;
+  const { state, action, connectionId, connectionName, title, makes, reason } =
+    held;
   return {
     state,
     named: {
@@ -244,6 +245,7 @@ export const heldStateOf = async (
       connectionId,
       connectionName,
       ...(title === undefined ? {} : { title }),
+      ...(makes === undefined ? {} : { makes }),
     },
     ...(state === "failed" && reason !== undefined ? { reason } : {}),
   };

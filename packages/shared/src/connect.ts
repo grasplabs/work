@@ -2638,7 +2638,7 @@ export type HeldCallRequest = z.input<typeof heldCallRequestSchema>;
  * it no longer waits, so it says what was decided however it is read
  * again: the connection's name (`PendingAction.connectionName`), its
  * tool's own title (`ActionDescription.title`, the same for every call
- * of it), and, for one that ended so, why it failed (an error's code).
+ * of it) and what its calls make, and, for one that ended so, why it failed (an error's code).
  */
 export interface HeldCall {
   connectionId: string;
@@ -2648,6 +2648,8 @@ export interface HeldCall {
   action: string;
   /** Its tool's own title, where its tool describes itself. */
   title?: string;
+  /** What its tool's calls make, where the tool says so (`ActionShows`). */
+  makes?: ActionShows["kind"];
   idempotencyKey: string;
   state: HeldOutcome["state"];
   /** For one that `failed`: why, as an error's code. */

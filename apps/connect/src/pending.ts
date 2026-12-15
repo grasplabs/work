@@ -39,8 +39,8 @@ import {
   shownAttachment,
 } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentEntry } from "@grasp-os/shared/connector-attachments";
+import { editedInput } from "@grasp-os/shared/held-edits";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
-import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -386,26 +386,6 @@ export const decidedCallOf = (row: Row): DecidedCall => {
 };
 
 /**
- * `input` with the text at `path` now `text`: `undefined` when it holds no
- * text there, or only through a list, so an edit never adds a value nor
- * changes what kind one is.
- */
-const withText = (
-  input: Json | undefined,
-  [name, ...rest]: readonly string[],
-  text: string
-): Json | undefined => {
-  if (name === undefined) {
-    return typeof input === "string" ? text : undefined;
-  }
-  if (!isRecord(input) || !Object.hasOwn(input, name)) {
-    return undefined;
-  }
-  const changed = withText(input[name], rest, text);
-  return changed === undefined ? undefined : { ...input, [name]: changed };
-};
-
-/**
  * The held action `row` with the texts its person changed on its card
  * (`edits`) in its input, and that input's own hash: the one its call is
  * claimed, sent and recorded under. Only a chat's own: an App's call keeps
@@ -420,10 +400,7 @@ export const editedBy = async (
   if (edits === undefined) {
     return row;
   }
-  let input: Json | undefined = callOf(row).input;
-  for (const { path, text } of edits) {
-    input = withText(input, path, text);
-  }
+  const input = editedInput(row.input, edits);
   if (
     input === undefined ||
     row.binding !== null ||
@@ -432,10 +409,10 @@ export const editedBy = async (
   ) {
     throw connectErrors.create("connect.invalid");
   }
+  const edited = { ...row, input };
   return {
-    ...row,
-    input: JSON.stringify(input),
-    inputHash: await hashCall(row.resource, input),
+    ...edited,
+    inputHash: await hashCall(row.resource, callOf(edited).input),
   };
 };
 
@@ -1331,14 +1308,14 @@ export const heldStateOf = (
 
 /**
  * What a held call's card names it by, whatever became of it: its
- * connection's name, and its tool's own title where its tool describes
- * itself (`describedBy`).
+ * connection's name, and its tool's own title and what its calls make
+ * where its tool describes itself (`describedBy`).
  */
 const shownCallOf = async (
   env: Env,
   action: string,
   connection: ShownConnection
-): Promise<Pick<HeldCall, "connectionName" | "title">> => {
+): Promise<Pick<HeldCall, "connectionName" | "makes" | "title">> => {
   const [connectionName, describe] = await Promise.all([
     nameOf(env, connection),
     describedBy(manifestsFor(env), action, connection),
@@ -1346,6 +1323,7 @@ const shownCallOf = async (
   return {
     connectionName,
     ...(describe === undefined ? {} : { title: describe.title }),
+    ...(describe?.shows === undefined ? {} : { makes: describe.shows.kind }),
   };
 };
 

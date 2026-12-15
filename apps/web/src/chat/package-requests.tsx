@@ -177,7 +177,7 @@ const PackageRequest = ({
       </Text>
       <FailureLine>{failure}</FailureLine>
       <CardFoot
-        start={
+        end={
           <DecisionButton
             disabled={busy}
             label={t`Deny the packages for ${subject}`}

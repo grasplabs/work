@@ -1,34 +1,36 @@
 import type { InputWithheld } from "@grasp-os/shared/connect";
+import type { HeldEdits } from "@grasp-os/shared/held-edits";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Link } from "@grasp-os/ui/components/link";
-import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  CircleCheckIcon,
-  ChevronDownIcon,
-  ClockIcon,
-  Icon,
-  ShieldAlertIcon,
-  XIcon,
-} from "@grasp-os/ui/lib/icons";
+import { ChevronDownIcon, Icon, ShieldAlertIcon } from "@grasp-os/ui/lib/icons";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import type { Makes } from "../connections/products.ts";
 import { formatDate, formatList, formatTime } from "../format.ts";
-import { CardFoot } from "./chat-card.tsx";
 import type { HeldDraft } from "./held-drafts.ts";
 import { cutItems, cutOf } from "./held-summary.ts";
 import type { Summary, SummaryValue } from "./held-summary.ts";
 import { ExactText } from "./held-writes.tsx";
 
-// The parts of the approval card (approval-card.tsx) a call's row and its
-// draft (draft-card.tsx) share: what a call is as the card shows it, how
-// it stands, the warning, Details and its values.
+// What a held call is as the chat's card shows it (`CardCall`), and the
+// parts its head (call-head.tsx) and its body (call-body.tsx) are made
+// of: how it stands, when it ends, the warning, its values by their names,
+// and exactly what it sends.
 
 const styles = stylex.create({
   // The one warning: a mark on the line's first row, and its words.
@@ -52,25 +54,10 @@ const styles = stylex.create({
   // A value as the input holds it, its lines too, never hyphenated: a
   // hyphen the page put in would read as the input's.
   value: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", hyphens: "none" },
-  // How a decided call stands.
-  status: {
-    [iconVars.size]: size.iconSm,
-    [iconVars.stroke]: size.iconStroke,
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space["1"],
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    fontWeight: font.weightNormal,
-    color: colors.mutedForeground,
-    whiteSpace: "nowrap",
-  },
-  done: { display: "inline-flex", color: colors.success },
   items: { margin: 0, padding: 0, listStyleType: "none" },
-  // The values in Details: each name in a column as wide as the widest,
-  // its value beside it, down to a phone's card; only narrower than that
-  // each name over its value.
+  // A call's values: each name in one quiet column, what it holds beside
+  // it, and what its row has at its end; only on a card too narrow for two
+  // columns each name over its value.
   facts: {
     display: "grid",
     gridTemplateColumns: {
@@ -78,7 +65,6 @@ const styles = stylex.create({
       "@container (width < 16rem)": "minmax(0, 1fr)",
     },
     columnGap: space["4"],
-    rowGap: space["2"],
     margin: 0,
     fontFamily: font.sans,
     fontSize: font.textSm,
@@ -87,17 +73,42 @@ const styles = stylex.create({
   fact: {
     display: { default: "contents", "@container (width < 16rem)": "grid" },
   },
-  label: { margin: 0, color: colors.mutedForeground, overflowWrap: "anywhere" },
-  factValue: { margin: 0, minWidth: 0, color: colors.foreground },
+  label: {
+    margin: 0,
+    paddingBlock: space["1"],
+    color: colors.mutedForeground,
+    overflowWrap: "anywhere",
+  },
+  factValue: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: space["2"],
+    margin: 0,
+    minWidth: 0,
+    paddingBlock: space["1"],
+    color: colors.foreground,
+  },
+  factWords: { flexGrow: 1, minWidth: 0 },
+  // What a row has at its end (its copy) shows as the row is pointed at or
+  // reached, and always where nothing hovers; it takes no line of its own.
+  factEnd: {
+    display: "flex",
+    flexShrink: 0,
+    marginBlock: `calc((${font.textSmLine} - ${size.controlXs}) / 2)`,
+    opacity: {
+      default: 1,
+      [media.hover]: {
+        default: 0,
+        [stylex.when.ancestor(":hover")]: 1,
+        [stylex.when.ancestor(":focus-within")]: 1,
+      },
+    },
+    transitionProperty: "opacity",
+    transitionDuration: duration.hover,
+  },
   quiet: { color: colors.mutedForeground },
   more: { marginInlineStart: space["1"] },
-  // Details: across its call, laid out by its own width.
-  details: {
-    display: "grid",
-    gap: space["3"],
-    minWidth: 0,
-    containerType: "inline-size",
-  },
+  details: { display: "grid", gap: space["2"], minWidth: 0 },
   technical: {
     fontFamily: font.mono,
     fontSize: font.textXs,
@@ -106,11 +117,14 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     hyphens: "none",
   },
+  status: { display: "inline-flex", borderRadius: radius.full },
   chevron: {
     display: "inline-flex",
     verticalAlign: "middle",
     transitionProperty: "rotate",
-    rotate: { default: "0deg" },
+    transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
+    transitionTimingFunction: duration.ease,
+    rotate: "0deg",
   },
   open: { rotate: "180deg" },
 });
@@ -151,6 +165,8 @@ export interface CardCall {
   where: { name: string; provider: string; logo: string | null };
   /** What it does, in a sentence. */
   what: string;
+  /** What it makes, when its tool says so: the same for every call of it. */
+  makes?: Makes;
   /**
    * How its controls name it, when its sentence alone doesn't tell it from
    * another call of its card (approval-card.tsx); else its sentence.
@@ -172,6 +188,12 @@ export interface CardCall {
   summary?: Summary;
   /** The thing it makes, when its tool says it makes one (held-drafts.ts). */
   draft?: HeldDraft;
+  /**
+   * Whether its person may change its texts before they approve it
+   * (`HeldEdits`): connect takes them for a step's own write, never for a
+   * visit; a write to an App and a start run as they were asked for.
+   */
+  editable?: boolean;
   /** Exactly what it sends, laid out to read; none while withheld. */
   exact?: string;
   /** The tool's own name for it, for whoever reads Details. */
@@ -188,10 +210,11 @@ export interface CardCall {
 /** How a call's controls name it, for a screen reader and a voice command. */
 export const nameOf = (call: CardCall): string => call.name ?? call.what;
 
-/** The person's answer to one call. */
+/** The person's answer to one call: approved, with the texts they changed. */
 export interface CallDecision {
   id: string;
   approve: boolean;
+  edits?: HeldEdits;
 }
 
 /** Days from today, in the page's time zone, to `at`'s day. */
@@ -337,7 +360,7 @@ const ListValue = ({
 };
 
 /** One value of a summary, as the input holds it; a nested one said by what it holds. */
-const RowValue = ({
+export const RowValue = ({
   value,
   onExpand,
 }: {
@@ -369,17 +392,26 @@ const RowValue = ({
   );
 };
 
+/** One value by its name: what it holds, and what its row has at its end. */
+export interface Fact {
+  id: string;
+  label: string;
+  value: ReactNode;
+  end?: ReactNode;
+}
+
 /** Names, each with its value beside it, a description list a screen reader hears name by name. */
-export const Facts = ({
-  items,
-}: {
-  items: readonly { id: string; label: string; value: ReactNode }[];
-}) => (
+export const Facts = ({ items }: { items: readonly Fact[] }) => (
   <dl {...stylex.props(styles.facts)}>
-    {items.map(({ id, label, value }) => (
+    {items.map(({ id, label, value, end }) => (
       <div key={id} {...stylex.props(styles.fact)}>
         <dt {...stylex.props(styles.label)}>{label}</dt>
-        <dd {...stylex.props(styles.factValue)}>{value}</dd>
+        <dd {...stylex.props(styles.factValue, stylex.defaultMarker())}>
+          <div {...stylex.props(styles.factWords)}>{value}</div>
+          {end === undefined ? null : (
+            <span {...stylex.props(styles.factEnd)}>{end}</span>
+          )}
+        </dd>
       </div>
     ))}
   </dl>
@@ -420,46 +452,65 @@ export const SummaryList = ({
   );
 };
 
-/**
- * How a decided call stands: a mark and a quiet word, focusable (`id`) so focus
- * can go there once the button pressed goes (approval-card.tsx).
- */
-export const Status = ({
-  state,
-  name,
-  id,
-}: {
-  state: CallState;
-  name: string;
-  id: string;
-}) => {
+/** The words a call's button says, by what it makes. */
+export const useMake = (makes: Makes | undefined): string => {
   const { t } = useLingui();
-  let words = t`Approved`;
-  let mark: ReactNode = (
-    <span {...stylex.props(styles.done)}>
-      <Icon icon={CircleCheckIcon} />
-    </span>
-  );
-  if (state.is === "running") {
-    words = t`In progress`;
-    mark = <Spinner />;
-  } else if (state.is === "declined") {
-    words = t({ message: "Declined", context: "how a held call stands" });
-    mark = <Icon icon={XIcon} />;
-  } else if (state.is === "expired") {
-    words = t`Expired`;
-    mark = <Icon icon={ClockIcon} />;
-  } else if (state.is === "ended") {
-    words = t`Not done`;
-    mark = null;
-  } else if (state.is === "unknown") {
-    // Whether it was made, its line says.
-    words = t`Outcome unknown`;
-    mark = null;
-  } else if (state.is === "decided") {
-    words = t`Decided`;
-    mark = null;
+  if (makes === "email") {
+    return t`Send`;
   }
+  if (makes === "event") {
+    return t`Create event`;
+  }
+  return makes === "task" ? t`Add task` : t`Approve`;
+};
+
+/** How a call that was carried out stands, by what it made. */
+const useDone = (makes: Makes | undefined): string => {
+  const { t } = useLingui();
+  if (makes === "email") {
+    return t({ message: "Sent", context: "how a held call stands" });
+  }
+  if (makes === "event") {
+    return t({ message: "Created", context: "how a held call stands" });
+  }
+  return makes === "task"
+    ? t({ message: "Added", context: "how a held call stands" })
+    : t({ message: "Done", context: "how a held call stands" });
+};
+
+/** How a decided call stands, in a word. */
+const useStanding = ({ state: { is }, makes }: CardCall): string => {
+  const { t } = useLingui();
+  const done = useDone(makes);
+  const words: Record<CallState["is"], string> = {
+    waiting: t`Waiting`,
+    approved: t`Approved`,
+    running: t`In progress`,
+    done,
+    declined: t({ message: "Declined", context: "how a held call stands" }),
+    expired: t`Expired`,
+    ended: t`Not done`,
+    // Whether it was made, its line says.
+    unknown: t`Outcome unknown`,
+    decided: t`Decided`,
+  };
+  return words[is];
+};
+
+/** The look of the pill that says how a call stands; quiet but for these. */
+const looks: Partial<Record<CallState["is"], "success" | "warning">> = {
+  done: "success",
+  unknown: "warning",
+};
+
+/**
+ * How a decided call stands, in one pill, focusable (`id`) so focus can go
+ * there once the button pressed goes (approval-card.tsx).
+ */
+export const Status = ({ call, id }: { call: CardCall; id: string }) => {
+  const { t } = useLingui();
+  const words = useStanding(call);
+  const name = nameOf(call);
   return (
     <output
       aria-label={t`${name}: ${words}`}
@@ -467,8 +518,12 @@ export const Status = ({
       tabIndex={-1}
       {...stylex.props(styles.status, focusRingText)}
     >
-      {mark}
-      {words}
+      <Badge
+        loading={call.state.is === "running"}
+        variant={looks[call.state.is] ?? "default"}
+      >
+        {words}
+      </Badge>
     </output>
   );
 };
@@ -512,119 +567,23 @@ export const DetailsToggle = ({
   );
 };
 
-/** Exactly what a call sends, and its values in words when its row shows none. */
+/** Exactly what a call sends, and its tool's own name for it. */
 export const DetailsPanel = ({
-  call,
-  id,
-  values,
+  exact,
+  technical,
 }: {
-  call: CardCall;
-  id: string;
-  /** Whether to show its values in words too. */
-  values: boolean;
+  exact: string;
+  technical: string;
 }) => {
   const { t } = useLingui();
   return (
-    <div id={id} {...stylex.props(styles.details)}>
-      {values && call.summary !== undefined ? (
-        <SummaryList summary={call.summary} />
-      ) : null}
-      {call.exact === undefined ? null : (
-        <>
-          <Text color="muted" size="xs">
-            {t`Exactly what Grasp sends`}
-            {" · "}
-            <span {...stylex.props(styles.technical)}>{call.technical}</span>
-          </Text>
-          <ExactText
-            bounded
-            input={call.exact}
-            name={t`Exactly what Grasp sends`}
-          />
-        </>
-      )}
+    <div {...stylex.props(styles.details)}>
+      <Text as="p" color="muted" size="xs">
+        {t`Exactly what Grasp sends`}
+        {" · "}
+        <span {...stylex.props(styles.technical)}>{technical}</span>
+      </Text>
+      <ExactText bounded input={exact} name={t`Exactly what Grasp sends`} />
     </div>
-  );
-};
-
-/**
- * Decline and Approve for one call, as its card's foot: Decline and
- * what opens its details (`details`) at the start; at the end, when it
- * ends unanswered (`ends`, ISO 8601) if given, and Approve, by the words
- * of what it makes (`make`: Send, Create event) when given. Both always
- * stand, in the same places: while its input is withheld Approve is out
- * of use, described by why (`heldId`), so neither moves under the pointer
- * once the input shows; while the chat's answers pause (`pausedBy`, the
- * line that says so), neither can be pressed.
- */
-export const Answers = ({
-  call,
-  onDecide,
-  heldId,
-  pausedBy,
-  make,
-  ends,
-  details,
-}: {
-  call: CardCall;
-  onDecide: (decisions: CallDecision[]) => void;
-  heldId?: string;
-  pausedBy: string | undefined;
-  make?: string;
-  ends?: string;
-  details: ReactNode;
-}) => {
-  const { t } = useLingui();
-  const what = nameOf(call);
-  const held = call.withheld !== undefined;
-  const paused = pausedBy !== undefined;
-  const why = [held ? heldId : undefined, pausedBy].filter(
-    (id) => id !== undefined
-  );
-  return (
-    <CardFoot
-      start={
-        <>
-          <Button
-            aria-describedby={pausedBy}
-            aria-label={t`Decline: ${what}`}
-            disabled={paused}
-            focusableWhenDisabled={paused}
-            onClick={() => {
-              if (!paused) {
-                onDecide([{ id: call.id, approve: false }]);
-              }
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            {t`Decline`}
-          </Button>
-          {details}
-        </>
-      }
-    >
-      {ends === undefined ? null : (
-        <Text as="span" color="muted" size="sm">
-          <EndsAt at={ends} />
-        </Text>
-      )}
-      <Button
-        aria-describedby={why.length === 0 ? undefined : why.join(" ")}
-        aria-label={
-          make === undefined ? t`Approve: ${what}` : t`${make}: ${what}`
-        }
-        disabled={held || paused}
-        focusableWhenDisabled={held || paused}
-        onClick={() => {
-          if (!held && !paused) {
-            onDecide([{ id: call.id, approve: true }]);
-          }
-        }}
-        size="sm"
-      >
-        {make ?? t`Approve`}
-      </Button>
-    </CardFoot>
   );
 };

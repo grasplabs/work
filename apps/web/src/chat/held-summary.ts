@@ -52,6 +52,14 @@ interface SummaryRow {
   key: string;
   label: string | null;
   value: SummaryValue;
+  /**
+   * Where the input holds it, when it is words its person may change on
+   * the card (`HeldEdits`): shown exactly as it is, and more than one
+   * word, as a title or a description is. A code, a name a system gave or
+   * an address is one word, and changing it would point the call at
+   * something else.
+   */
+  place?: readonly string[];
 }
 
 /** A held call's summary: its rows, and how many more the exact input holds. */
@@ -139,6 +147,16 @@ const describedValue = (value: string | string[]): SummaryValue | undefined => {
     : { kind: "list", items: value.map(shownVisibly) };
 };
 
+/** The row's `place`, when `held`, the input's value at `key`, is words the row shows as they are. */
+const placeOf = (
+  key: string,
+  held: unknown,
+  value: SummaryValue
+): Pick<SummaryRow, "place"> =>
+  value.kind === "text" && value.text === held && /\S\s+\S/u.test(value.text)
+    ? { place: [key] }
+    : {};
+
 /** The input as JSON reads it, or the text itself when it isn't JSON. */
 const parsed = (input: string): unknown => {
   try {
@@ -175,7 +193,12 @@ export const summaryOf = (
     all.push(
       value === undefined
         ? undefined
-        : { key: field.input, label: shownVisibly(field.label), value }
+        : {
+            key: field.input,
+            label: shownVisibly(field.label),
+            value,
+            ...placeOf(field.input, held[field.input], value),
+          }
     );
   }
   if (isRecord(whole)) {
@@ -187,7 +210,12 @@ export const summaryOf = (
       all.push(
         shown === undefined
           ? undefined
-          : { key, label: labelOf(key), value: shown }
+          : {
+              key,
+              label: labelOf(key),
+              value: shown,
+              ...placeOf(key, value, shown),
+            }
       );
     }
   } else if (description === undefined) {
@@ -222,12 +250,12 @@ export const cutOf = (text: string): { start: string; cut: boolean } => {
   return { start: (whole === "" ? start : whole).trimEnd(), cut: true };
 };
 
-/** Longest value a call's row says on its second line. */
+/** Longest value a call's card says on its one line. */
 const tellingLength = 80;
 
 /**
- * The one value that says most of a call at a glance, for its row's
- * second line: its first row that is a short text on one line, or a short
+ * The one value that says most of a call at a glance, for its card's one
+ * line: its first row that is a short text on one line, or a short
  * list of such texts; none when no row is.
  */
 export const tellingOf = (

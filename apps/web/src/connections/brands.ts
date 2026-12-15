@@ -14,6 +14,7 @@ import {
   NotionLogo,
   OpenAiLogo,
   OpenRouterLogo,
+  OutlookLogo,
   SentryLogo,
 } from "./brand-logos.ts";
 
@@ -40,6 +41,7 @@ export const brands = {
   ...suites,
   gmail: { logo: GmailLogo, name: "Gmail" },
   "google-calendar": { logo: GoogleCalendarLogo, name: "Google Calendar" },
+  outlook: { logo: OutlookLogo, name: "Outlook" },
   linear: { logo: LinearLogo, name: "Linear" },
   notion: { logo: NotionLogo, name: "Notion" },
   sentry: { logo: SentryLogo, name: "Sentry" },

@@ -18,6 +18,7 @@ import { withQuote } from "../chat/quote.ts";
 import { ChatSources } from "../chat/sources.tsx";
 import { ChatThread } from "../chat/thread.tsx";
 import { useWaitingForYou } from "../chat/waiting-for-you.tsx";
+import * as cards from "./cards.tsx";
 import * as data from "./fixtures.ts";
 import { ask, reply, result, tool, when, writing } from "./fixtures.ts";
 import { PlayedChat } from "./play.tsx";
@@ -589,55 +590,138 @@ const groups: { name: string; bare?: boolean; states: State[] }[] = [
     name: "When it needs your OK",
     states: [
       s(
-        "One change",
-        <Thread messages={[q, done]} waits={data.held([data.issue])} />
-      ),
-      s(
-        "Several at once",
-        <Thread
-          messages={[q, done]}
-          waits={data.held([data.issue, data.email, data.event])}
-        />
-      ),
-      s(
         "An email to send",
-        <Thread messages={[q, done]} waits={data.held([data.email])} />
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.email]} />
+        </div>
+      ),
+      s(
+        "An email to several people",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.toMany]} />
+        </div>
+      ),
+      s(
+        "An email through Outlook",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.outlook]} />
+        </div>
+      ),
+      s(
+        "An issue to make",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.issue]} />
+        </div>
       ),
       s(
         "An event to make",
-        <Thread messages={[q, done]} waits={data.held([data.event])} />
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.event]} />
+        </div>
       ),
       s(
-        "Being sent",
-        <Thread
-          messages={[q, done]}
-          waits={data.held([data.issue], "sending")}
-        />
+        "A task to add",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.task]} />
+        </div>
       ),
       s(
-        "Done",
-        <Thread messages={[q, done]} waits={data.held([data.issue], "done")} />
-      ),
-      s(
-        "Declined",
-        <Thread
-          messages={[q, done]}
-          waits={data.held([data.issue], "declined")}
-        />
-      ),
-      s(
-        "Outcome unknown",
-        <Thread
-          messages={[q, done]}
-          waits={data.held([data.issue], "unknown")}
-        />
+        "Several at once",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards
+            calls={[cards.email, cards.issue, cards.event, cards.task]}
+          />
+        </div>
       ),
       s(
         "A change in an app",
-        <Thread
-          messages={[q, done]}
-          waits={data.waits({ kind: "appWrite", item: data.note })}
-        />
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.appWrite]} />
+        </div>
+      ),
+      s(
+        "A workflow to start",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.start]} />
+        </div>
+      ),
+      s(
+        "A web page to open",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.visit]} />
+        </div>
+      ),
+      s(
+        "Several, one with a warning",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.email, cards.appWrite, cards.start]} />
+        </div>
+      ),
+      s(
+        "Being sent",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards
+            calls={[cards.standing(cards.email, { is: "running" })]}
+          />
+        </div>
+      ),
+      s(
+        "Sent",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.standing(cards.email, { is: "done" })]} />
+        </div>
+      ),
+      s(
+        "Created",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards calls={[cards.standing(cards.issue, { is: "done" })]} />
+        </div>
+      ),
+      s(
+        "Declined",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards
+            calls={[cards.standing(cards.issue, { is: "declined" })]}
+          />
+        </div>
+      ),
+      s(
+        "Outcome unknown",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards
+            calls={[cards.standing(cards.email, { is: "unknown" })]}
+          />
+        </div>
+      ),
+      s(
+        "It didn't go through",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards
+            calls={[
+              cards.standing(
+                cards.email,
+                { is: "waiting" },
+                { failure: "Gmail can't be reached right now. Try again." }
+              ),
+            ]}
+          />
+        </div>
+      ),
+      s(
+        "Its details are withheld",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards
+            calls={[{ ...cards.bare(cards.email), withheld: "revoked" }]}
+          />
+        </div>
+      ),
+      s(
+        "Sent, after a reload",
+        <div {...stylex.props(styles.padded)}>
+          <cards.Cards
+            calls={[cards.bare(cards.standing(cards.email, { is: "done" }))]}
+          />
+        </div>
       ),
       s(
         "Use a connection",

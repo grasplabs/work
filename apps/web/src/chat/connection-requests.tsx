@@ -123,7 +123,7 @@ const ConnectionRequest = ({
       <FailureLine>{failure}</FailureLine>
       {/* Named for what each decides, so several requests read apart. */}
       <CardFoot
-        start={
+        end={
           <DecisionButton
             disabled={busy}
             label={t`Deny ${name}`}
