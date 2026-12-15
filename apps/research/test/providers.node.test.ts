@@ -190,7 +190,13 @@ describe("lab providers", () => {
       agent: { prompt: { llm: "gpt-4o-mini", prompt: "Private prompt" } },
       tts: { voice_id: "voice_1" },
     },
-    platform_settings: { privacy: { record_voice: false, retention_days: 30 } },
+    platform_settings: {
+      privacy: {
+        delete_transcript_and_pii: true,
+        record_voice: false,
+        retention_days: 30,
+      },
+    },
   };
   const inspect = { action: "inspectAgent", agentId: agent.agent_id } as const;
 
@@ -206,6 +212,7 @@ describe("lab providers", () => {
         conversationSettings: agent.version_id,
         providerRecordingOff: true,
         providerRetentionDays: 30,
+        deleteTranscriptAndPii: true,
         zeroRetentionMode: false,
       },
     });
@@ -338,6 +345,15 @@ describe("lab providers", () => {
     },
     { ...agent, conversation_config: { tts: agent.conversation_config.tts } },
     { ...agent, platform_settings: {} },
+    {
+      ...agent,
+      platform_settings: {
+        privacy: {
+          ...agent.platform_settings.privacy,
+          delete_transcript_and_pii: "true",
+        },
+      },
+    },
     {
       ...agent,
       platform_settings: { ...agent.platform_settings, archived: true },

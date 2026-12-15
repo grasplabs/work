@@ -332,6 +332,7 @@ const agentSchema = z.object({
   platform_settings: z.object({
     archived: z.boolean().optional(),
     privacy: z.object({
+      delete_transcript_and_pii: z.boolean().optional(),
       record_voice: z.boolean().optional(),
       retention_days: z.int().min(-1).optional(),
       zero_retention_mode: z.boolean().optional(),
@@ -379,6 +380,7 @@ const agentDetails = async (
       voice,
       promptVersion: version ?? (await fingerprint(config.agent.prompt)),
       conversationSettings: version ?? (await fingerprint(config)),
+      deleteTranscriptAndPii: privacy.delete_transcript_and_pii === true,
       providerRecordingOff: privacy.record_voice === false,
       providerRetentionDays: privacy.retention_days ?? null,
       zeroRetentionMode: privacy.zero_retention_mode === true,

@@ -774,7 +774,6 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     if (
       !matchesVersion(verified, version.agentId, version) ||
-      !version.providerRecordingOff ||
       read.agent.zeroRetentionMode !== (command.zeroRetentionMode ?? false) ||
       verified.providerRetentionDays !== version.providerRetentionDays
     ) {
@@ -800,6 +799,7 @@ export class InterviewLab extends DurableObject<Settings> {
         if (!this.#versions.add(command.version, staff, now)) {
           return {
             type: "error",
+            code: "label_taken",
             message:
               "A version already has this label. Give the new configuration a label of its own.",
           };

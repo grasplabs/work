@@ -24,7 +24,11 @@ export const researchAgents = (url: URL) => {
         tts: { voice_id: "voice-1" },
       },
       platform_settings: {
-        privacy: { record_voice: false, retention_days: 7 },
+        privacy: {
+          delete_transcript_and_pii: true,
+          record_voice: false,
+          retention_days: 7,
+        },
       },
     });
   }

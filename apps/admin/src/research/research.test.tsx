@@ -151,6 +151,7 @@ const verifiedAgent = {
   conversationSettings: "settings-2",
   providerRecordingOff: true,
   providerRetentionDays: 7,
+  deleteTranscriptAndPii: true,
   zeroRetentionMode: false,
 };
 
@@ -1429,6 +1430,13 @@ describe("Research", () => {
           return { type: "agent", agent: verifiedAgent };
         }
         if (command.action === "addVersion") {
+          if (command.version.label === "Stephen v2") {
+            return {
+              type: "error",
+              code: "label_taken",
+              message: "Another member of staff just used this label.",
+            };
+          }
           added.push(command);
           versions.push({
             ...command.version,
@@ -1458,6 +1466,9 @@ describe("Research", () => {
     const suggested = document.querySelector<HTMLInputElement>(
       field("label")
     )?.value;
+    await press("Add version");
+    const conflict =
+      addDisabled() === true && page.text().includes("already in use");
     await press("Agent details");
     const voice = page.text().includes("voice-2");
     await type(field("label"), "Stephen v1");
@@ -1465,12 +1476,14 @@ describe("Research", () => {
       empty,
       initial,
       suggested,
+      conflict,
       voice,
       reused: addDisabled(),
     }).toStrictEqual({
       empty: true,
       initial: true,
       suggested: "Stephen v2",
+      conflict: true,
       voice: true,
       reused: true,
     });

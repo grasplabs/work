@@ -1,4 +1,4 @@
-/** Interviewer versions keep the configuration Research verified when staff added them. */
+/** Interviewer versions keep the configuration recorded when staff added them. */
 import {
   agentPrivacyProblem,
   agentRetentionDays,
@@ -314,6 +314,7 @@ const AddVersion = ({
   const [directory, setDirectory] = useState<Directory | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [label, setLabel] = useState("");
+  const [takenLabel, setTakenLabel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
 
@@ -404,7 +405,7 @@ const AddVersion = ({
       ? agentVersionInput(name, selection.agent)
       : null;
   let labelProblem = null;
-  if (taken.some((item) => item.label === name)) {
+  if (takenLabel === name || taken.some((item) => item.label === name)) {
     labelProblem = "This label is already in use or archived. Choose another.";
   } else if (
     version &&
@@ -427,6 +428,10 @@ const AddVersion = ({
     });
     saving.current = false;
     setBusy(false);
+    if (result.type === "error" && result.code === "label_taken") {
+      setTakenLabel(name);
+      return;
+    }
     if (result.type !== "done") {
       setSelection({
         agentId: version.agentId,

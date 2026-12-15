@@ -1,24 +1,32 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineProject } from "vite-plus";
 
+const scheduledDeletion = (days: number) => ({
+  record_voice: false,
+  delete_transcript_and_pii: true,
+  retention_days: days,
+});
+
 // The outbound service recognizes only the study's test agents.
 const agentPrivacy: Record<string, object | number> = {
-  agent_saved: { record_voice: false, retention_days: 0 },
-  agent_test: { record_voice: false, retention_days: 30 },
-  agent_week: { record_voice: false, retention_days: 7 },
+  agent_saved: scheduledDeletion(0),
+  agent_test: scheduledDeletion(30),
+  agent_week: scheduledDeletion(7),
   agent_zero: { record_voice: true, zero_retention_mode: true },
-  agent_recorded: { record_voice: true, retention_days: 0 },
-  agent_forever: { record_voice: false, retention_days: -1 },
-  agent_ninety: { record_voice: false, retention_days: 90 },
+  agent_recorded: { ...scheduledDeletion(0), record_voice: true },
+  agent_forever: scheduledDeletion(-1),
+  agent_ninety: scheduledDeletion(90),
   agent_scoped: 403,
   agent_denied: 401,
   agent_missing: 404,
   agent_outage: 503,
   agent_busy: 429,
   agent_redirect: 302,
-  agent_incomplete: { record_voice: false },
-  agent_default: { retention_days: 0 },
-  agent_invalid: { record_voice: false, retention_days: 0.1 },
+  agent_unset: { record_voice: false, retention_days: 0 },
+  agent_disabled: { ...scheduledDeletion(0), delete_transcript_and_pii: false },
+  agent_incomplete: { record_voice: false, delete_transcript_and_pii: true },
+  agent_default: { retention_days: 0, delete_transcript_and_pii: true },
+  agent_invalid: scheduledDeletion(0.1),
 };
 const agentAnswer = (agentId: string) => {
   const privacy = agentPrivacy[agentId] ?? 404;

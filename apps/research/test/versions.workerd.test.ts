@@ -4,8 +4,9 @@ import type {
   LabInvite,
 } from "@grasp-os/shared/interview-lab";
 import {
-  labCommandSchema,
+  agentPrivacyProblem,
   agentVersionInput,
+  labCommandSchema,
 } from "@grasp-os/shared/interview-lab";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -99,6 +100,7 @@ describe("interviewer versions", () => {
     await expect(add(pilot)).resolves.toStrictEqual({ type: "done" });
     await expect(add(pilot)).resolves.toMatchObject({
       type: "error",
+      code: "label_taken",
     });
     const created = await store().manage("staff", { action: "create", invite });
     if (created.type !== "created") {
@@ -285,6 +287,28 @@ describe("interviewer versions", () => {
     const { versions } = await research();
     expect(versions).toStrictEqual([]);
   });
+
+  it.each(["agent_unset", "agent_disabled"])(
+    "requires transcript and PII deletion when inspecting and saving %s",
+    async (agentId) => {
+      const result = await store().manage("a@grasp.test", {
+        action: "inspectAgent",
+        agentId,
+      });
+      if (result.type !== "agent") {
+        throw new Error("Expected an agent");
+      }
+      const problem = agentPrivacyProblem(result.agent);
+      expect(problem).toContain("Delete Transcript and Derived Fields (PII)");
+      expect(agentVersionInput(pilot.label, result.agent)).toBeNull();
+      await expect(add({ ...pilot, agentId })).resolves.toStrictEqual({
+        type: "error",
+        message: problem,
+      });
+      const { versions } = await research();
+      expect(versions).toStrictEqual([]);
+    }
+  );
 
   it("refuses an agent ElevenLabs records, keeps too long or doesn't know, saying what to change", async () => {
     const refused = await Promise.all(

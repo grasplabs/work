@@ -231,12 +231,14 @@ export interface AgentPrivacy {
   conversationSettings: string;
   providerRecordingOff: boolean;
   providerRetentionDays: number | null;
+  deleteTranscriptAndPii: boolean;
   zeroRetentionMode: boolean;
 }
 
 /**
  * The days ElevenLabs keeps the agent's conversations, if a version may
- * use it: zero retention mode, or voice recording off and at most 30 days.
+ * use it: zero retention mode, or voice recording off and deletion of
+ * transcripts and derived personal data within 30 days.
  */
 export const agentRetentionDays = (agent: AgentPrivacy): number | null => {
   if (agent.zeroRetentionMode) {
@@ -244,6 +246,7 @@ export const agentRetentionDays = (agent: AgentPrivacy): number | null => {
   }
   const days = agent.providerRetentionDays;
   return agent.providerRecordingOff &&
+    agent.deleteTranscriptAndPii &&
     days !== null &&
     Number.isInteger(days) &&
     days >= 0 &&
@@ -262,6 +265,9 @@ export const agentPrivacyProblem = (agent: AgentPrivacy): string | null => {
   }
   if (!agent.providerRecordingOff) {
     return "ElevenLabs records this agent’s conversations. Turn off voice recording in the agent’s privacy settings in ElevenLabs first.";
+  }
+  if (!agent.deleteTranscriptAndPii) {
+    return "In ElevenLabs, open the agent’s data retention settings and turn on “Delete Transcript and Derived Fields (PII)”. Then check again.";
   }
   const days = agent.providerRetentionDays;
   if (days === null) {
@@ -534,7 +540,7 @@ export type LabResult =
   | { type: "created"; id: string; url: string }
   | { type: "detail"; interview: LabDetail }
   | { type: "done" }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; code?: "label_taken" };
 
 /**
  * A participant's interview as their link opens it: the session, and the
