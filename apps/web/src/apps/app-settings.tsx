@@ -968,6 +968,7 @@ const SectionLink = ({
       search={(held) => ({
         chat: held.chat,
         env: held.env,
+        width: held.width,
         view: "settings",
         section,
       })}

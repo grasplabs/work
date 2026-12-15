@@ -104,7 +104,9 @@ const styles = stylex.create({
   },
   // The stage: the frame's card, as the frame draws it (app-frame.tsx,
   // own-card.stylex.ts), with what the workspace shows on it. Its edge is
-  // a border, inside its box, so nothing on it ever covers the line.
+  // a border, inside its box, so nothing on it ever covers the line. In
+  // forced colours the card's own edge stays (the system draws it), round
+  // the bar and the stage, as on any page, so the stage draws none.
   stage: {
     display: "flex",
     flexDirection: "column",
@@ -114,9 +116,12 @@ const styles = stylex.create({
     minWidth: 0,
     overflow: "hidden",
     backgroundColor: ownCard.ground,
-    borderWidth: { default: 0, [media.lg]: size.hairline },
+    borderWidth: {
+      default: 0,
+      [media.lg]: { default: size.hairline, [media.forcedColors]: 0 },
+    },
     borderStyle: "solid",
-    borderColor: { default: ownCard.edge, [media.forcedColors]: "CanvasText" },
+    borderColor: ownCard.edge,
     borderRadius: { default: 0, [media.lg]: radius.md },
     cornerShape: radius.shape,
   },

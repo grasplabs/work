@@ -131,15 +131,16 @@ const styles = stylex.create({
       [media.lg]: { default: null, [OWN_CARD]: "transparent" },
     },
   },
-  // Lent, the card stands out by its unseen edge, so the edge the page
-  // draws inside it falls where the card's own would be, to the pixel.
-  // Beside the chat's panels its end stays where it is (`card`).
+  // Lent, the card stands out by its unseen edge on every side, so the
+  // edge the page draws inside it falls where the card's own would be, to
+  // the pixel. Beside the chat's panels its end meets their handle as ever
+  // (`card`).
   ownCardRoom: {
     marginBlock: {
       default: null,
       [media.lg]: { default: null, [OWN_CARD]: ownCardMargin },
     },
-    marginInlineStart: {
+    marginInline: {
       default: null,
       [media.lg]: { default: null, [OWN_CARD]: ownCardMargin },
     },

@@ -2756,7 +2756,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("goes between Preview, Code, Data and General from the bar's start, keeping the width asked, General with a tab for each of the App's settings' sections", async () => {
+  it("goes between Preview, Code, Data and General from the bar's start, keeping the width asked, General with a tab for each of the App's settings' sections, which keep it too", async () => {
     socketsTo(new PreviewingCore(undefined, deskOfVersion1));
     const { router } = await opened(
       fakeApps({ currentVersion: 1 }).apps,
@@ -2801,11 +2801,11 @@ describe(AppWorkspace, () => {
         search: "?width=tablet&view=settings",
         views: ["Preview", "Code", "Data", "General*"],
         sections: [
-          "General* /apps/invoice-desk?view=settings&section=general",
-          "Sharing /apps/invoice-desk?view=settings&section=sharing",
-          "History /apps/invoice-desk?view=settings&section=history",
-          "Connections /apps/invoice-desk?view=settings&section=connections",
-          "Webhooks /apps/invoice-desk?view=settings&section=webhooks",
+          "General* /apps/invoice-desk?width=tablet&view=settings&section=general",
+          "Sharing /apps/invoice-desk?width=tablet&view=settings&section=sharing",
+          "History /apps/invoice-desk?width=tablet&view=settings&section=history",
+          "Connections /apps/invoice-desk?width=tablet&view=settings&section=connections",
+          "Webhooks /apps/invoice-desk?width=tablet&view=settings&section=webhooks",
         ],
       },
       preview: {

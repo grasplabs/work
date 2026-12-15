@@ -14,9 +14,8 @@ import { SiteHeader } from "./site-header.tsx";
 //
 // An App's bar (`ItemBar`, the site's own, site-header.tsx) holds its
 // preview's controls, Share and Publish. A canvas has none: what a bar
-// would hold floats over its corners (canvas-bar.tsx). Neither repeats what
-// the sidebar shows: the way back and the name are drawn only where it
-// doesn't.
+// would hold floats over its corners (canvas-bar.tsx), which draws the way
+// back and the name only where the sidebar doesn't show them.
 
 // The shell's width, which its bar's parts give way to, narrowest last.
 // Named "bar" for the container queries of what pages put in it (`@container bar`).
@@ -75,7 +74,6 @@ const styles = stylex.create({
 export const ItemBar = ({
   back,
   name,
-  inSidebar,
   title,
   lead,
   state,
@@ -87,8 +85,6 @@ export const ItemBar = ({
   back: LinkedCrumb;
   /** The page's heading, for a screen reader. */
   name: string;
-  /** Whether the sidebar, while in sight, shows the item's own level: its way back and its name. */
-  inSidebar?: boolean;
   /** The item's name after the way back, where nothing else shows it. */
   title?: string;
   /** What stands at the bar's start in place of the way back and the name: an App's views. */
@@ -116,7 +112,6 @@ export const ItemBar = ({
       actions={actions}
       back={back}
       center={middle}
-      inSidebar={inSidebar}
       lead={lead}
       seamless={seamless}
       status={status}

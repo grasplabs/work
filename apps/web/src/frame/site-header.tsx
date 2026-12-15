@@ -257,7 +257,6 @@ const barProps = ({
  */
 export const SiteHeader = ({
   back,
-  inSidebar = false,
   title,
   lead,
   actions,
@@ -267,8 +266,6 @@ export const SiteHeader = ({
   seamless = false,
 }: {
   back: LinkedCrumb;
-  /** Whether the sidebar, while in sight, shows the page's own level: its way back and its name. */
-  inSidebar?: boolean;
   /** The page's name, after the way back. */
   title?: string;
   /** What stands at the bar's start in place of the way back and the name: an App's views. */
@@ -312,8 +309,7 @@ export const SiteHeader = ({
           <SidebarTrigger />
         </span>
         <div {...stylex.props(styles.where)}>
-          {lead ??
-            (inSidebar && !away ? null : <WayBack back={back} title={title} />)}
+          {lead ?? <WayBack back={back} title={title} />}
           {trailing}
           {startStatus}
         </div>
