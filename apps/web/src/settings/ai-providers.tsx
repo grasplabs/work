@@ -24,6 +24,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
 import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
 import {
@@ -51,7 +56,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemDetail,
   ItemGroup,
   ItemMedia,
   ItemTitle,
@@ -66,14 +70,15 @@ import {
   XIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n as active } from "@lingui/core";
 import type { I18n, MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { failureMessage } from "../chat/failure.ts";
@@ -100,18 +105,20 @@ import { useSaveWords } from "./workspace-name.tsx";
 // compact card per topic, rows inside, every control on one edge and as
 // wide as the others. The organization's own AI provider keys (core's
 // `aiProviders`, @grasp-os/shared/ai-providers), which pay for its model
-// calls: each a row with its mark, its name, its key as dots and its last
-// four, how its calls go, and Test, one tiny call that says Works or why
-// not. Its key is replaced or deleted in a small dialog. Another provider is
+// calls: each a row with its mark, its name over its key as dots and its
+// last four, how its calls go, and Manage, where its key is tested,
+// replaced or deleted in a small dialog. Another provider is
 // added in the library's Add connection sheet, its key tested as it is
 // added (an endpoint's once a model it serves is named). A key is pasted
 // once into a password field, goes straight to core and on to connect,
-// which seals it, and is never back on the page. Then the default model
-// and its fallbacks, the providers' main models first, and the model for
-// small tasks such as a chat's title: Automatic, the cheapest of the
-// default's provider, or one an admin chose, said with a warning while
-// it can't be used and Automatic's runs instead. Its admins change it,
-// Grasp staff among them. While nothing is
+// which seals it, and is never back on the page. Then the one choice most
+// organizations make: the main model (core's default model), the providers'
+// featured ones first. What else decides where a call goes is folded away
+// under Advanced routing, its line saying how it stands: the fallbacks, in
+// order, and the model for small tasks such as a chat's title: Automatic,
+// the cheapest of the main model's provider, or one an admin chose, said
+// with a warning, the fold open, while it can't be used and Automatic's
+// runs instead. Its admins change it, Grasp staff among them. While nothing is
 // connected and nothing answers, the Providers card is where the first
 // provider is connected: the library's Connect a service block, the
 // providers as tiles, an OpenAI-compatible endpoint on one quiet line under
@@ -196,6 +203,26 @@ const styles = stylex.create({
     listStyle: "none",
   },
   fallback: { display: "flex", alignItems: "center", gap: space["1"] },
+  // The fold is a row of the card: a hairline over it, as over any other.
+  routing: {
+    borderTopWidth: size.hairline,
+    borderTopStyle: "solid",
+    borderTopColor: colors.border,
+  },
+  // Its words on the rows' own start edge, its chevron on their end edge.
+  routingTrigger: {
+    marginBlock: space["2"],
+    marginInline: `calc(${space.tableCellInline} - ${size.collapsiblePadding})`,
+  },
+  routingWords: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    columnGap: space["4"],
+    // Clear of the chevron after them.
+    paddingInlineEnd: space["2"],
+  },
 });
 
 type Change = (session: Session) => Promise<unknown>;
@@ -514,7 +541,7 @@ const KeyDialog = ({
   );
 };
 
-/** One connected provider, on one line: its mark, its name and its key's last four, how its calls go, and Manage. */
+/** One connected provider: its mark, its name over its key's last four, how its calls go, and Manage. */
 const ProviderRow = ({
   provider,
   testModel,
@@ -538,7 +565,7 @@ const ProviderRow = ({
   const status = statusOf(provider.status);
   const testFailure =
     test.error instanceof Error ? test.error.message : undefined;
-  // A second line only where something is wrong.
+  // A line of its own only where something is wrong.
   const trouble =
     testFailure === undefined ? status.why : t`Test failed: ${testFailure}`;
   return (
@@ -549,10 +576,8 @@ const ProviderRow = ({
         </ItemMedia>
       ) : null}
       <ItemContent>
-        <ItemTitle>
-          {label}
-          <ItemDetail>{`•••• ${last}`}</ItemDetail>
-        </ItemTitle>
+        <ItemTitle>{label}</ItemTitle>
+        <ItemDescription>{`•••• ${last}`}</ItemDescription>
         {trouble === undefined ? null : (
           <ItemDescription>{trouble}</ItemDescription>
         )}
@@ -826,10 +851,10 @@ const Fallbacks = ({
   };
   return (
     <FactRow
-      help={t`Used in this order when the default's provider is down`}
-      label={t`Fallbacks`}
+      help={t`Used in this order when the main model's provider is down`}
+      label={t`Fallback models`}
     >
-      <ol aria-label={t`Fallbacks`} {...stylex.props(styles.list)}>
+      <ol aria-label={t`Fallback models`} {...stylex.props(styles.list)}>
         {fallbacks.map((model, at) => {
           const name = nameOf(model, providers);
           return (
@@ -935,11 +960,11 @@ const SmallModel = ({
   const modelName = nameOf(automatic, providers);
   const automaticName =
     automatic === defaultModel
-      ? t`Automatic: same as the default model`
+      ? t`Automatic: same as the main model`
       : t`Automatic: ${modelName}`;
   const unusable =
     small.chosen !== null && !small.usable ? small.chosen : undefined;
-  const label = t`Model for small tasks`;
+  const label = t`Small-task model`;
   const help = t`Used for chat titles and other short background text`;
   return (
     <>
@@ -1009,7 +1034,219 @@ const SmallModel = ({
   );
 };
 
-/** The default model and its fallbacks, in order, saved as they are chosen, and the model for small tasks. */
+/** The model chosen for small tasks can't be used now, so Automatic's is: never on Grasp's AI, whose one model they go to. */
+const smallUnusable = (
+  small: AiSmallModelListed,
+  onGrasp: string | undefined
+) =>
+  onGrasp === undefined &&
+  small.automatic !== null &&
+  small.chosen !== null &&
+  !small.usable;
+
+/**
+ * How Advanced routing stands, in a few words, said while it is folded:
+ * Automatic while nothing in it was changed, else its fallbacks and the
+ * model for small tasks.
+ */
+const useRoutingSummary = () => {
+  const { t } = useLingui();
+  return ({
+    fallbacks,
+    smallModel,
+    unusable,
+  }: {
+    fallbacks: number;
+    /** The model small tasks go to, by name; none for Automatic. */
+    smallModel: string | undefined;
+    /** The model chosen for them can't be used now. */
+    unusable: boolean;
+  }): string => {
+    if (unusable) {
+      return t`Small-task model unavailable`;
+    }
+    if (smallModel !== undefined) {
+      return t`${plural(fallbacks, {
+        0: `${smallModel} for small tasks`,
+        one: `# fallback · ${smallModel} for small tasks`,
+        other: `# fallbacks · ${smallModel} for small tasks`,
+      })}`;
+    }
+    return t`${plural(fallbacks, {
+      0: "Automatic",
+      one: "# fallback · Automatic small tasks",
+      other: "# fallbacks · Automatic small tasks",
+    })}`;
+  };
+};
+
+/**
+ * What else decides where a call goes, folded under one row that says how
+ * it stands. Open from the start, and opened as it happens, while the model
+ * chosen for small tasks can't be used (`attention`), so the warning inside
+ * is seen; never folded by itself, so fixing that doesn't shut it.
+ */
+const RoutingFold = ({
+  summary,
+  attention,
+  children,
+}: {
+  summary: string;
+  attention: boolean;
+  children: ReactNode;
+}) => {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(attention);
+  const [was, setWas] = useState(attention);
+  if (was !== attention) {
+    setWas(attention);
+    if (attention) {
+      setOpen(true);
+    }
+  }
+  return (
+    <div {...stylex.props(styles.routing)}>
+      <Collapsible onOpenChange={setOpen} open={open}>
+        <CollapsibleTrigger style={styles.routingTrigger}>
+          <span {...stylex.props(styles.routingWords)}>
+            {t`Advanced routing`}{" "}
+            {open ? null : (
+              <Text as="span" color="muted" size="sm">
+                {summary}
+              </Text>
+            )}
+          </span>
+        </CollapsibleTrigger>
+        <CollapsibleContent asChild>
+          <div>
+            <FieldGroup>{children}</FieldGroup>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  );
+};
+
+/** Advanced routing: the fallbacks, in order, and the model for small tasks; nothing while there is neither to show. */
+const Routing = ({
+  providers,
+  offered,
+  onGrasp,
+  choice,
+  named,
+  small,
+  frozen,
+  editable,
+  onChooseFallbacks,
+  onChooseSmall,
+}: {
+  providers: readonly AiProviderListed[];
+  offered: AiProvidersListing["offered"];
+  /** Grasp's AI's model while the organization runs on it. */
+  onGrasp: string | undefined;
+  choice: AiModelChoiceNow | null;
+  /** The custom endpoint's models named so far. */
+  named: readonly string[];
+  small: AiSmallModelListed;
+  /** The fallbacks can't change now: a save runs, or there is no main model to save them with. */
+  frozen: boolean;
+  editable: boolean;
+  onChooseFallbacks: (next: string[]) => void;
+  onChooseSmall: (model: string | null) => Promise<boolean>;
+}) => {
+  const { t } = useLingui();
+  const summaryOf = useRoutingSummary();
+  const fallbacks = choice?.fallbacks ?? [];
+  const addable =
+    editable && choice !== null && fallbacks.length < fallbacksMax;
+  if (!addable && fallbacks.length === 0 && small.automatic === null) {
+    return null;
+  }
+  const unusable = smallUnusable(small, onGrasp);
+  const chosenSmall =
+    small.chosen === null ? undefined : nameOf(small.chosen, offered);
+  return (
+    <RoutingFold
+      attention={unusable}
+      summary={summaryOf({
+        fallbacks: fallbacks.length,
+        smallModel: onGrasp ?? chosenSmall,
+        unusable,
+      })}
+    >
+      {fallbacks.length === 0 ? null : (
+        <Fallbacks
+          editable={editable}
+          fallbacks={fallbacks}
+          frozen={frozen}
+          onChange={onChooseFallbacks}
+          providers={providers}
+        />
+      )}
+      {addable ? (
+        <SettingRow
+          help={t`For when the main model's provider is down`}
+          label={t`Add a fallback`}
+        >
+          <Combobox
+            disabled={frozen}
+            items={modelItems(
+              providers,
+              named,
+              chosenOf(choice),
+              t`Recommended`
+            )}
+            style={styles.control}
+            onValueChange={(model) => {
+              if (model !== null && model !== "") {
+                onChooseFallbacks([...fallbacks, model]);
+              }
+            }}
+            placeholder={t`Search models`}
+            size="sm"
+            value={null}
+          >
+            <ComboboxEmpty>{t`No model has that name`}</ComboboxEmpty>
+          </Combobox>
+        </SettingRow>
+      ) : null}
+      <SmallModel
+        automatic={small.automatic}
+        defaultModel={choice?.defaultModel ?? null}
+        editable={editable}
+        named={named}
+        offered={offered}
+        onChoose={onChooseSmall}
+        onGrasp={onGrasp}
+        providers={providers}
+        small={small}
+      />
+    </RoutingFold>
+  );
+};
+
+/**
+ * What the main model is for. That small tasks go to a cheaper one by
+ * themselves is said only while it is so: not on Grasp's AI, not when an
+ * admin chose their model, nor when Automatic's is the main model itself.
+ */
+const useMainHelp = (
+  small: AiSmallModelListed,
+  defaultModel: string | null,
+  onGrasp: string | undefined
+): string => {
+  const { t } = useLingui();
+  const onItsOwn =
+    onGrasp === undefined &&
+    (small.chosen === null || !small.usable) &&
+    small.automatic !== null &&
+    small.automatic !== defaultModel;
+  return onItsOwn
+    ? t`Used for chats, apps, and workflows. Small background tasks automatically use the fastest low-cost model.`
+    : t`Used for chats, apps, and workflows.`;
+};
+
+/** The main model, saved as it is chosen, over Advanced routing. */
 const Models = ({
   providers,
   offered,
@@ -1060,8 +1297,7 @@ const Models = ({
       save({ defaultModel, fallbacks: next });
     }
   };
-  const frozen = status === "saving" || defaultModel === null;
-  const recommended = t`Recommended`;
+  const help = useMainHelp(small, defaultModel, onGrasp);
   let defaultName = t`None: its provider was removed.`;
   if (choice === null) {
     defaultName = t`None yet`;
@@ -1082,8 +1318,8 @@ const Models = ({
         ) : null}
         {editable ? (
           <SettingRow
-            help={t`What chat, agents and workflows run on`}
-            label={t`Default model`}
+            help={help}
+            label={t`Main model`}
             onRetry={() => {
               if (last !== undefined) {
                 save(last);
@@ -1094,7 +1330,7 @@ const Models = ({
           >
             <Combobox
               disabled={status === "saving"}
-              items={modelItems(providers, named, [], recommended)}
+              items={modelItems(providers, named, [], t`Recommended`)}
               style={styles.control}
               onValueChange={(model) => {
                 if (model !== null && model !== "") {
@@ -1112,60 +1348,26 @@ const Models = ({
             </Combobox>
           </SettingRow>
         ) : (
-          <ReadOnlyRow
-            help={t`What chat, agents and workflows run on`}
-            label={t`Default model`}
-            value={defaultName}
-          />
+          <ReadOnlyRow help={help} label={t`Main model`} value={defaultName} />
         )}
         {choice !== null && defaultModel === null && editable ? (
           <RowAlert variant="warning">
-            {t`The default model's provider was removed. Choose a new default.`}
+            {t`The main model's provider was removed. Choose a new main model.`}
           </RowAlert>
         ) : null}
-        {fallbacks.length === 0 ? null : (
-          <Fallbacks
-            editable={editable}
-            fallbacks={fallbacks}
-            frozen={frozen}
-            onChange={chooseFallbacks}
-            providers={providers}
-          />
-        )}
-        {editable && choice !== null && fallbacks.length < fallbacksMax ? (
-          <SettingRow
-            help={t`For when the default's provider is down`}
-            label={t`Add a fallback`}
-          >
-            <Combobox
-              disabled={frozen}
-              items={modelItems(providers, named, chosen, recommended)}
-              style={styles.control}
-              onValueChange={(model) => {
-                if (model !== null && model !== "") {
-                  chooseFallbacks([...fallbacks, model]);
-                }
-              }}
-              placeholder={t`Search models`}
-              size="sm"
-              value={null}
-            >
-              <ComboboxEmpty>{t`No model has that name`}</ComboboxEmpty>
-            </Combobox>
-          </SettingRow>
-        ) : null}
-        <SmallModel
-          automatic={small.automatic}
-          defaultModel={defaultModel}
-          editable={editable}
-          named={named}
-          offered={offered}
-          onChoose={onChooseSmall}
-          onGrasp={onGrasp}
-          providers={providers}
-          small={small}
-        />
       </FieldGroup>
+      <Routing
+        choice={choice}
+        editable={editable}
+        frozen={status === "saving" || defaultModel === null}
+        named={named}
+        offered={offered}
+        onChooseFallbacks={chooseFallbacks}
+        onChooseSmall={onChooseSmall}
+        onGrasp={onGrasp}
+        providers={providers}
+        small={small}
+      />
     </SettingsGroup>
   );
 };

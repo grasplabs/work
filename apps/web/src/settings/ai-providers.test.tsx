@@ -442,6 +442,30 @@ const confirmation = async (): Promise<HTMLElement> =>
     return yes;
   });
 
+/** Advanced routing's row: the button that folds it, named by it and, while folded, how it stands. */
+const routing = (): { row: HTMLButtonElement; open: boolean; says: string } => {
+  const name = "Advanced routing";
+  const row = [...document.querySelectorAll("button")].find((each) =>
+    wordsOf(each).startsWith(name)
+  );
+  if (row === undefined) {
+    throw new TypeError(`No ${name}`);
+  }
+  return {
+    row,
+    open: row.getAttribute("aria-expanded") === "true",
+    says: wordsOf(row).slice(name.length).trim(),
+  };
+};
+
+/** Opens Advanced routing, where the fallbacks and the small-task model are. */
+const openRouting = async (): Promise<void> => {
+  const { row, open } = routing();
+  if (!open) {
+    await press(row);
+  }
+};
+
 /** Opens `label`'s Manage dialog, where its key is tested, replaced and deleted. */
 const manage = async (label: string): Promise<void> => {
   await press(button(`Manage ${label}`));
@@ -863,13 +887,14 @@ describe("Settings › AI providers", () => {
     }).toStrictEqual({ working: true, failing: true, unused: true });
   });
 
-  it("chooses the default model, then orders its fallbacks", async () => {
+  it("chooses the main model, then orders its fallbacks", async () => {
     const { api, asked } = fakeAiProviders({
       connected: [{ provider: "openai" }],
     });
     await shown(api);
 
-    await pick("Default model", "GPT-5.4");
+    await pick("Main model", "GPT-5.4");
+    await openRouting();
     await pick("Add a fallback", "GPT-4.1");
     await pick("Add a fallback", "GPT-5 mini");
     await press(button("Move GPT-5 mini up"));
@@ -901,8 +926,77 @@ describe("Settings › AI providers", () => {
       ],
     ]);
     expect(
-      document.querySelector('ol[aria-label="Fallbacks"]')?.textContent
+      document.querySelector('ol[aria-label="Fallback models"]')?.textContent
     ).toContain("GPT-5 mini");
+  });
+
+  it("folds the fallbacks and the small-task model under one row, which says how they stand, and says small tasks go to a cheaper model only while they do", async () => {
+    const cheaper = "Small background tasks automatically use";
+    const standing = async (
+      setup: Parameters<typeof fakeAiProviders>[0]
+    ): Promise<{ open: boolean; says: string; cheaper: boolean }> => {
+      const { api } = fakeAiProviders({
+        connected: [{ provider: "openai" }],
+        ...setup,
+      });
+      await shown(api);
+      const { open, says } = routing();
+      const said = { open, says, cheaper: text().includes(cheaper) };
+      act(() => {
+        root?.unmount();
+      });
+      document.body.replaceChildren();
+      return said;
+    };
+    const defaultModel = "openai/gpt-5.4";
+
+    expect([
+      await standing({ choice: { defaultModel, fallbacks: [] } }),
+      await standing({
+        choice: { defaultModel, fallbacks: ["openai/gpt-4.1"] },
+      }),
+      await standing({
+        choice: { defaultModel, fallbacks: ["openai/gpt-4.1"] },
+        small: "openai/gpt-4.1",
+      }),
+      // Automatic's is the main model itself.
+      await standing({
+        choice: { defaultModel: "openai/gpt-5-mini", fallbacks: [] },
+      }),
+    ]).toStrictEqual([
+      { open: false, says: "Automatic", cheaper: true },
+      {
+        open: false,
+        says: "1 fallback · Automatic small tasks",
+        cheaper: true,
+      },
+      {
+        open: false,
+        says: "1 fallback · GPT-4.1 for small tasks",
+        cheaper: false,
+      },
+      { open: false, says: "Automatic", cheaper: false },
+    ]);
+  });
+
+  it("opens Advanced routing on a small-task model that can't be used, says so once folded, and leaves it open once another is chosen", async () => {
+    const { api } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      choice: { defaultModel: "openai/gpt-5.4", fallbacks: [] },
+      small: "anthropic/claude-haiku-4-5",
+    });
+    await shown(api);
+    const atFirst = routing().open;
+    await press(routing().row);
+    const folded = routing().says;
+    await openRouting();
+    await pick("Small-task model", "GPT-4.1");
+
+    expect({ atFirst, folded, afterwards: routing().open }).toStrictEqual({
+      atFirst: true,
+      folded: "Small-task model unavailable",
+      afterwards: true,
+    });
   });
 
   it("chooses the model for small tasks: Automatic, named by the model it goes to, or one of the connected providers'; one that can't be used stays shown, with a warning", async () => {
@@ -911,12 +1005,13 @@ describe("Settings › AI providers", () => {
       choice: { defaultModel: "openai/gpt-5.4", fallbacks: [] },
     });
     await shown(api);
-    const automatic = shownIn(choice("Model for small tasks"));
+    await openRouting();
+    const automatic = shownIn(choice("Small-task model"));
 
-    await pick("Model for small tasks", "Claude Haiku 4.5");
-    const chosen = shownIn(choice("Model for small tasks"));
-    await pick("Model for small tasks", "Automatic: GPT-5 mini");
-    await pick("Model for small tasks", "Claude Haiku 4.5");
+    await pick("Small-task model", "Claude Haiku 4.5");
+    const chosen = shownIn(choice("Small-task model"));
+    await pick("Small-task model", "Automatic: GPT-5 mini");
+    await pick("Small-task model", "Claude Haiku 4.5");
     const warnedWhileUsable = text().includes("isn't available anymore");
     await deleteKey("Anthropic");
 
@@ -924,7 +1019,7 @@ describe("Settings › AI providers", () => {
       automatic,
       chosen,
       warnedWhileUsable,
-      afterRemoval: shownIn(choice("Model for small tasks")),
+      afterRemoval: shownIn(choice("Small-task model")),
       warned: text().includes(
         "The model you chose for small tasks isn't available anymore, so Automatic is used."
       ),
@@ -951,7 +1046,7 @@ describe("Settings › AI providers", () => {
     });
     await shown(unusable.api, false);
     const readOnly = {
-      shown: textField("Model for small tasks").value,
+      shown: textField("Small-task model").value,
       warned: text().includes(
         "The model you chose for small tasks isn't available anymore"
       ),
@@ -968,7 +1063,7 @@ describe("Settings › AI providers", () => {
     });
     await onGrasp.api.setSource("grasp");
     await shown(onGrasp.api);
-    const field = textField("Model for small tasks");
+    const field = textField("Small-task model");
 
     expect({
       readOnly,
@@ -1043,17 +1138,18 @@ describe("Settings › AI providers", () => {
     await shown(api);
     const remove = deleteKey;
 
+    await openRouting();
     // A fallback's provider removed: a later change sends none of its models.
     await remove("Mistral AI");
     await pick("Add a fallback", "GPT-5 mini");
     // The default's provider removed: the fallbacks wait for a new default.
     await remove("Anthropic");
     const waiting = {
-      defaultModel: shownIn(choice("Default model")),
+      defaultModel: shownIn(choice("Main model")),
       canRemoveFallback: !button("Remove GPT-4.1 from the fallbacks").disabled,
-      asksForDefault: text().includes("Choose a new default"),
+      asksForDefault: text().includes("Choose a new main model"),
     };
-    await pick("Default model", "GPT-5.4");
+    await pick("Main model", "GPT-5.4");
 
     expect(waiting).toStrictEqual({
       defaultModel: "",
@@ -1092,7 +1188,7 @@ describe("Settings › AI providers", () => {
     // Any change here reads the providers again.
     await testKey("OpenAI-compatible endpoint");
 
-    const picked = choice("Default model");
+    const picked = choice("Main model");
     const shownNow = shownIn(picked);
     const offered = await optionsOf(picked);
     expect({
@@ -1192,12 +1288,10 @@ describe("Settings › AI providers", () => {
     expect(
       document.querySelectorAll("input:not([readonly]), select")
     ).toHaveLength(0);
-    // Only the info marks that say more: nothing that manages, tests or changes.
-    expect(
-      [...document.querySelectorAll("button")].filter(
-        (each) => each.getAttribute("aria-label") !== "More about this setting"
-      )
-    ).toHaveLength(0);
+    // Only the fold, which shows more: nothing that manages, tests or changes.
+    expect([...document.querySelectorAll("button")]).toStrictEqual([
+      routing().row,
+    ]);
   });
 });
 
@@ -1281,7 +1375,7 @@ describe("Settings › AI and spend, as its route puts it together", () => {
 
     expect({
       providers: page.includes("Providers"),
-      models: page.includes("Default model"),
+      models: page.includes("Main model"),
       spent: page.includes("Spent this month"),
     }).toStrictEqual({ providers: true, models: true, spent: true });
   });

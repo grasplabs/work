@@ -6,7 +6,6 @@ import type {
 } from "@grasp-os/shared/models";
 import {
   ChartArea,
-  ChartBarList,
   ChartContainer,
   ChartGrid,
   ChartTooltip,
@@ -14,15 +13,29 @@ import {
   ChartYAxis,
 } from "@grasp-os/ui/components/chart";
 import { Stat } from "@grasp-os/ui/components/stat";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@grasp-os/ui/components/table";
 import { Text } from "@grasp-os/ui/components/text";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n as active } from "@lingui/core";
 import type { I18n } from "@lingui/core";
 import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { formatDollars } from "../format.ts";
+import { formatDollars, formatShare } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -32,19 +45,53 @@ import { RowAlert, SettingsGroup } from "./section.tsx";
 
 // Settings › AI and spend, its last card: what the models cost this month
 // on the organization's keys (core's `models.spend()` and the Apps' model
-// bindings from `models.settings()`), as Grasp UI's spend card draws it
-// (examples/chart/spend-card.tsx). The month's total as the key figure,
+// bindings from `models.settings()`). The month's total as the key figure,
 // with where it ends at this pace; the month so far as one area, day by
-// day; then where it went, chat, each workflow and each App, as a list of bars. Read-only:
-// nothing in Grasp limits what an organization spends on its own keys.
+// day; then the breakdown, where it went (chat, each workflow and each
+// App), ranked: what each cost and its share of the month, a thin line
+// under its name showing it against the first. Read-only: nothing in Grasp
+// limits what an organization spends on its own keys.
 
 const styles = stylex.create({
-  body: {
+  // The figure and the chart, at the inset of the rows under them.
+  summary: {
     display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
     gap: space["4"],
+    paddingBlock: space["4"],
+    paddingInline: space.tableCellInline,
   },
   chart: { width: "100%" },
+  // The name takes the room the figures leave, and gives way on a phone, so
+  // the figures stay in view.
+  name: { width: "100%", minWidth: "6rem" },
+  bar: {
+    display: "block",
+    height: 3,
+    marginBlockStart: space["2"],
+    borderRadius: radius.full,
+    backgroundColor: {
+      default: colors.chart1,
+      [media.forcedColors]: "CanvasText",
+    },
+  },
+  // As long as its part of the largest; the smallest still a mark.
+  length: (part: number) => ({
+    width: `max(3px, ${String(part * 100)}%)`,
+  }),
+  notes: {
+    display: "grid",
+    gap: space["1"],
+    paddingBlock: space["3"],
+    paddingInline: space.tableCellInline,
+    borderTopWidth: size.hairline,
+    borderTopStyle: "solid",
+    borderTopColor: colors.border,
+  },
 });
+
+/** The chart's height: lower than its width asks for, as the figure over it says the total. */
+const chartHeight = 200;
 
 /** The value axis's width: room for its longest label, "$0.075" (Grasp UI's spend card). */
 const axisWidth = 56;
@@ -62,6 +109,10 @@ const axisDollars = (value: string | number): string => {
     maximumFractionDigits: amount < 1 ? 3 : 1,
   }).format(amount);
 };
+
+/** The days named under the chart: the first, then one a week. */
+const weekly = (points: readonly { day: string }[]): string[] =>
+  points.filter((_, at) => at % 7 === 0).map(({ day }) => day);
 
 /** A workflow's name, with its App's for an App's workflow. */
 const workflowName = (of: SpendingWorkflow, i18n: I18n): string => {
@@ -83,6 +134,13 @@ const centMin = 0.005;
 /** Less than this many dollars is nothing left over: sums of floats round. */
 const leftOverMin = 0.0001;
 
+/** One place the month's spend went. */
+interface SpendRow {
+  key: string;
+  name: string;
+  spend: number;
+}
+
 /**
  * Where the month's spend went: chat, each workflow, each App, and, where
  * those lists are whole, the rest under `names.other` (the Brain, whatever
@@ -93,14 +151,16 @@ const whereItWent = (
   settings: ModelSettings | undefined,
   i18n: I18n,
   names: { chat: string; other: string }
-): { name: string; spend: number }[] => {
+): SpendRow[] => {
   const rows = [
-    { name: names.chat, spend: spend.chat },
+    { key: "chat", name: names.chat, spend: spend.chat },
     ...spend.workflows.map((workflow) => ({
+      key: `workflow/${workflow.appId ?? ""}/${workflow.workflowId}`,
       name: workflowName(workflow, i18n),
       spend: workflow.amount,
     })),
     ...(settings?.bindings.listed ?? []).map((binding) => ({
+      key: `app/${binding.appId}/${binding.alias}`,
       name: binding.appName,
       spend: binding.thisMonth,
     })),
@@ -112,7 +172,7 @@ const whereItWent = (
   return [
     ...rows,
     ...(whole && left > leftOverMin
-      ? [{ name: names.other, spend: left }]
+      ? [{ key: "other", name: names.other, spend: left }]
       : []),
   ]
     .filter((row) => row.spend > 0)
@@ -161,9 +221,10 @@ const SpendSummary = ({ spend }: { spend: ModelMonthSpend }) => {
   const end = monthEnd(spend.total, spend.month, now);
   const ending = end === null ? null : formatDollars(end);
   const total = formatDollars(spend.total);
+  const points = runningTotal(spend.days, spend.month, i18n.locale);
   return (
-    <>
-      {/* Bare: the figure at the card's start edge, as Grasp UI's spend card. */}
+    <div {...stylex.props(styles.summary)}>
+      {/* Bare: the figure at the card's start edge. */}
       {/* Nothing spent yet: the figure says it, with no pace to tell. */}
       <Stat
         change={
@@ -175,24 +236,78 @@ const SpendSummary = ({ spend }: { spend: ModelMonthSpend }) => {
         unstyled
         value={total}
       />
-      {spend.total < centMin ? null : (
+      {/* One day is a dot, not a line: the figure says it better. */}
+      {spend.total < centMin || points.length < 2 ? null : (
         <ChartContainer
           aria-label={t`Spend so far this month, day by day`}
           config={{ spend: { label: t`Spend` } }}
-          data={runningTotal(spend.days, spend.month, i18n.locale)}
+          data={points}
+          height={chartHeight}
           style={styles.chart}
           summary={t`${total} so far this month.`}
           xKey="day"
           xLabel={t`Day`}
         >
           <ChartGrid />
-          <ChartXAxis />
+          <ChartXAxis ticks={weekly(points)} />
           <ChartYAxis valueFormatter={axisDollars} width={axisWidth} />
           <ChartArea dataKey="spend" />
           <ChartTooltip valueFormatter={formatDollars} />
         </ChartContainer>
       )}
-    </>
+    </div>
+  );
+};
+
+/** Where the month's spend went, the most first: its place, its name over a thin line, its cost and its share. */
+const Breakdown = ({
+  rows,
+  total,
+}: {
+  /** Ranked already, each more than nothing. */
+  rows: readonly SpendRow[];
+  /** The month's whole spend, which each share is of. */
+  total: number;
+}) => {
+  const { t } = useLingui();
+  const most = rows[0]?.spend ?? 0;
+  return (
+    <Table aria-label={t`Where it went this month`} density="comfortable">
+      <TableHeader>
+        <TableRow>
+          <TableHead>#</TableHead>
+          <TableHead>{t`Breakdown`}</TableHead>
+          <TableHead align="end">{t`Cost`}</TableHead>
+          <TableHead align="end">
+            {t({ message: "Share", context: "a part of the month's spend" })}
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row, at) => (
+          <TableRow key={row.key}>
+            <TableCell>
+              <Text as="span" color="muted" size="sm">
+                {at + 1}
+              </Text>
+            </TableCell>
+            <TableCell rowHeader style={styles.name}>
+              {row.name}
+              <span
+                aria-hidden="true"
+                {...stylex.props(styles.bar, styles.length(row.spend / most))}
+              />
+            </TableCell>
+            <TableCell align="end">{formatDollars(row.spend)}</TableCell>
+            <TableCell align="end">
+              <Text as="span" color="muted" size="sm">
+                {formatShare(row.spend / total)}
+              </Text>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 };
 
@@ -218,7 +333,7 @@ export const SpendCard = ({
     chat: t`Chat`,
     other: t`Other`,
   });
-  const top = rows[0]?.name ?? "";
+  const moreApps = bound?.bindings.more === true;
   // An App's binding whose target can't be read serves nothing: worth a look.
   const unreadable = (bound?.bindings.listed ?? []).filter(
     ({ model }) => model === null
@@ -229,28 +344,27 @@ export const SpendCard = ({
       ? undefined
       : (notLoadedText(settings, i18n) ?? "");
   return (
-    <SettingsGroup title={t`Spend`}>
-      <div {...stylex.props(styles.body)}>
+    <SettingsGroup flush title={t`Spend`}>
+      <div>
         <SpendSummary spend={month} />
         {month.total < centMin ? null : (
           <>
-            <ChartBarList
-              aria-label={t`Where it went this month`}
-              config={{ spend: { label: t`This month` } }}
-              data={rows}
-              nameKey="name"
-              valueFormatter={formatDollars}
-              summary={t`${top} spent the most this month.`}
-            />
-            {month.more ? (
-              <Text size="xs" color="muted">
-                {t`More workflows spent less.`}
-              </Text>
-            ) : null}
-            {bound?.bindings.more === true ? (
-              <Text size="xs" color="muted">
-                {t`More Apps have models of their own.`}
-              </Text>
+            {rows.length === 0 ? null : (
+              <Breakdown rows={rows} total={month.total} />
+            )}
+            {month.more || moreApps ? (
+              <div {...stylex.props(styles.notes)}>
+                {month.more ? (
+                  <Text size="xs" color="muted">
+                    {t`More workflows spent less.`}
+                  </Text>
+                ) : null}
+                {moreApps ? (
+                  <Text size="xs" color="muted">
+                    {t`More Apps have models of their own.`}
+                  </Text>
+                ) : null}
+              </div>
             ) : null}
           </>
         )}
