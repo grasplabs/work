@@ -15,7 +15,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { formatDate } from "../format.ts";
 import { UiWords } from "../frame/ui-words.tsx";
 import { progressNow } from "./kept.ts";
-import { LabInterview, LabRevoked, LabWelcome } from "./lab.tsx";
+import {
+  LabInterview,
+  LabRevoked,
+  LabVoiceConsent,
+  LabWelcome,
+} from "./lab.tsx";
 import type { LabRecordingHost } from "./lab.tsx";
 import { doneNow } from "./loop.ts";
 import { freshProgress } from "./progress.ts";
@@ -84,6 +89,7 @@ const render = async (
   extra: {
     persona?: PersonaBrief;
     results?: string;
+    agree?: () => Promise<null>;
     participating?: boolean;
     recording?: {
       host: LabRecordingHost;
@@ -103,22 +109,24 @@ const render = async (
     root.render(
       <I18nProvider i18n={i18n}>
         <UiWords>
-          <LabInterview
-            api={api}
-            locale="en"
-            expiresAt={expiresAt}
-            persona={extra.persona}
-            renderResults={
-              results === undefined ? undefined : () => <p>{results}</p>
-            }
-            participating={extra.participating}
-            recordingHost={recording?.host}
-            recordingAvailable={
-              recording !== undefined && recording.available !== false
-            }
-            recordingRequired={recording?.required}
-            recordingConsent={recording?.consent}
-          />
+          <LabVoiceConsent api={api} agree={extra.agree}>
+            <LabInterview
+              api={api}
+              locale="en"
+              expiresAt={expiresAt}
+              persona={extra.persona}
+              renderResults={
+                results === undefined ? undefined : () => <p>{results}</p>
+              }
+              participating={extra.participating}
+              recordingHost={recording?.host}
+              recordingAvailable={
+                recording !== undefined && recording.available !== false
+              }
+              recordingRequired={recording?.required}
+              recordingConsent={recording?.consent}
+            />
+          </LabVoiceConsent>
           <RecorderProbe />
         </UiWords>
       </I18nProvider>
@@ -666,6 +674,68 @@ describe("lab participation", () => {
     show(true);
     await press("Opening your conversation");
     expect(onOpen).toHaveBeenCalledOnce();
+  });
+
+  it("waits for voice consent before opening a returning participant’s interview", async () => {
+    noNetwork();
+    const mic = browserMic({ given: true });
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+    });
+    const pending = Promise.withResolvers<null>();
+    const agree = vi
+      .fn<() => Promise<null>>()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockReturnValueOnce(pending.promise);
+    const host = recordingHost();
+    await render(api, {
+      participating: true,
+      agree,
+      recording: { host, consent: true },
+    });
+    expect(document.body.textContent).toMatch(
+      /ElevenLabs.*United States.*transcript data.*30 days.*recordings stay in the EU.*earlier choices/su
+    );
+    const label = "I agree and want to continue";
+    expect(agree).not.toHaveBeenCalled();
+    await press(label);
+    expect(document.body.textContent).toContain(
+      "We couldn’t save your agreement"
+    );
+    await press(label);
+    await press(label);
+    expect({
+      attempts: agree.mock.calls.length,
+      asked,
+      microphone: mic.mock.calls.length,
+    }).toStrictEqual({ attempts: 2, asked: [], microphone: 0 });
+    await act(async () => {
+      pending.resolve(null);
+      await pending.promise;
+    });
+    expect({
+      actions: asked.map(({ method }) => method),
+      ready: document.body.textContent.includes("recorder:ready"),
+      participationChanges: host.participate.mock.calls.length,
+    }).toStrictEqual({
+      actions: ["open"],
+      ready: true,
+      participationChanges: 0,
+    });
+  });
+
+  it("confirms withdrawal and deletion without requiring agreement to US voice processing", async () => {
+    const { api, asked } = fakeInterview({
+      delete: async () => await Promise.resolve({ deleted: true }),
+    });
+    const agree = vi.fn<() => Promise<null>>();
+    await render(api, { participating: true, agree });
+    await press("Withdraw and delete my interview");
+    expect(asked).toStrictEqual([]);
+    await press("Delete it");
+    expect(document.body.textContent).toContain("have been deleted");
+    expect(asked.map(({ method }) => method)).toStrictEqual(["delete"]);
+    expect(agree).not.toHaveBeenCalled();
   });
 
   it("lets whoever reopens a closed interview withdraw and hides actions afterwards", async () => {

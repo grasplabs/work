@@ -23,6 +23,7 @@ import { chooseLocale } from "../../web/src/i18n.ts";
 import {
   LabInterview,
   LabRevoked,
+  LabVoiceConsent,
   LabWelcome,
 } from "../../web/src/interview/lab.tsx";
 import type { LabRecordingHost } from "../../web/src/interview/lab.tsx";
@@ -280,20 +281,29 @@ export const InterviewVisit = ({
   return (
     <>
       <div hidden={report !== null}>
-        <LabInterview
+        <LabVoiceConsent
           api={api}
-          recordingHost={recording}
-          {...session}
-          renderResults={() => (
-            <ResultsSummary
-              load={transport.results}
-              persona={session.persona}
-              onReport={(assessment) => {
-                setReport({ assessment, at: Date.now() });
-              }}
-            />
-          )}
-        />
+          agree={
+            session.needsVoiceConsent
+              ? transport.agreeVoiceProcessing
+              : undefined
+          }
+        >
+          <LabInterview
+            api={api}
+            recordingHost={recording}
+            {...session}
+            renderResults={() => (
+              <ResultsSummary
+                load={transport.results}
+                persona={session.persona}
+                onReport={(assessment) => {
+                  setReport({ assessment, at: Date.now() });
+                }}
+              />
+            )}
+          />
+        </LabVoiceConsent>
       </div>
       {report === null ? null : (
         <Report

@@ -20,6 +20,8 @@ export interface StudyInterview {
   // Staff can find a participant by name while the live interviewer sees only the role.
   participantName?: string;
   recordingConsent?: number;
+  // Separate US processing agreement for participants on notices 6–11.
+  voiceProcessingConsentAt?: number;
   recordedMs?: number;
   finalUpload?: { pass: string; until: number };
   metrics?: LabRow["metrics"];
@@ -60,11 +62,14 @@ const termsOf = (record: StudyInterview): LabTerms => {
   const agreed = (terms: LabTerms) =>
     record.notice === labNoticeFor(record.personaVersion, terms);
   if (record.state.consentAt !== null) {
-    if (agreed("optional")) {
-      return "optional";
-    }
-    if (agreed("recorded")) {
-      return "recorded";
+    for (const terms of [
+      "optional",
+      "recorded",
+      "previousBenchmarked",
+    ] as const) {
+      if (agreed(terms)) {
+        return terms;
+      }
     }
   }
   return "benchmarked";
@@ -79,7 +84,17 @@ export const noticeFor = (record: StudyInterview) =>
 /** Only the participants who agreed to it leave anonymous statistics behind. */
 export const retainsAnonymousStats = (record: StudyInterview) =>
   record.state.consentAt !== null &&
-  record.notice === labNoticeFor(record.personaVersion, "benchmarked");
+  (record.notice ===
+    labNoticeFor(record.personaVersion, "previousBenchmarked") ||
+    record.notice === labNoticeFor(record.personaVersion, "benchmarked"));
+
+export const participating = (record: StudyInterview) =>
+  record.state.consentAt !== null && record.notice === noticeFor(record);
+
+export const needsVoiceConsent = (record: StudyInterview) =>
+  participating(record) &&
+  termsOf(record) !== "benchmarked" &&
+  record.voiceProcessingConsentAt === undefined;
 
 /** A required recording taken back ends the interview: nothing of it changes after. */
 export const withdrawn = (record: StudyInterview) =>

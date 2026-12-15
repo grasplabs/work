@@ -26,6 +26,7 @@ import {
 } from "./interview.ts";
 import type { Browser } from "./interview.ts";
 
+const voiceAgreement = { action: "agreeVoiceProcessing", input: 1 };
 const labNotice = labNoticeFor(undefined, "benchmarked");
 const closeCall = async (browser: Browser) => {
   const pass = await join(browser);
@@ -236,24 +237,36 @@ const readInterview = async (id: string) => {
   }
   return result.interview;
 };
-/** An interview agreed to under `notice`, as if it was the current notice then, with a call recorded. */
-const agreed = async (notice = labNotice) => {
-  const browser = await claim();
-  await success(
-    await post(browser, "interview", {
-      action: "participate",
-      record: true,
-      input: labNotice,
-    })
+const storedRecord = async ({ id }: Browser) =>
+  await runInDurableObject(env.LAB.getByName("research"), (_, ctx) =>
+    storedInterview(ctx, id)
   );
+
+const setPreviousNotice = async ({ id }: Browser, notice: number) => {
   await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
-    const record = storedInterview(ctx, browser.id);
+    const record = storedInterview(ctx, id);
     if (!record) {
       throw new Error("Missing interview");
     }
     storeInterview(ctx, { ...record, notice });
   });
+};
+
+/** A call recorded when the given notice was current. */
+const agreed = async (notice = labNotice) => {
+  const role = notice % 2 === 1 ? await startRole() : undefined;
+  const browser = role?.browser ?? (await claim());
+  if (!role) {
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        record: true,
+        input: labNotice,
+      })
+    );
+  }
   await recordCall(browser);
+  await setPreviousNotice(browser, notice);
   return browser;
 };
 const complete = async (browser: Browser) =>
@@ -1134,14 +1147,15 @@ describe("Grasp Research sessions", () => {
   });
 
   it.each([
-    ["agent_recorded", false],
-    ["agent_forever", false],
-    ["agent_archived", false],
-    ["agent_outage", false],
-    ["agent_saved", true],
+    ["agent_recorded", "research.agent_privacy"],
+    ["agent_forever", "research.agent_privacy"],
+    ["agent_archived", "research.agent_unavailable"],
+    ["agent_outage", "research.agent_unavailable"],
+    ["agent_saved", null],
   ] as const)(
     "checks current privacy before issuing a token for previously attested %s",
-    async (agentId, allowed) => {
+    async (agentId, failure) => {
+      const allowed = failure === null;
       // Model a manual attestation before the interview pins the saved version.
       await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
         state.storage.sql.exec(
@@ -1152,8 +1166,15 @@ describe("Grasp Research sessions", () => {
       });
       const { browser } = await startRole();
       const provider = vi.spyOn(globalThis, "fetch");
+      const log = vi.spyOn(console, "error");
       try {
         const response = await post(browser, "interview", openVoice);
+        expect(
+          log.mock.calls.filter(
+            ([code]) =>
+              typeof code === "string" && code.startsWith("research.agent_")
+          )
+        ).toStrictEqual(allowed ? [] : [[failure]]);
         const inspect = `https://api.elevenlabs.io/v1/convai/agents/${agentId}`;
         expect(response.ok).toBe(allowed);
         await expect(response.json()).resolves.toMatchObject(
@@ -1170,6 +1191,50 @@ describe("Grasp Research sessions", () => {
                 `https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=${agentId}`,
               ]
             : [inspect]
+        );
+      } finally {
+        log.mockRestore();
+        provider.mockRestore();
+      }
+    }
+  );
+
+  it.each(["second tab", "recording withdrawal"])(
+    "rechecks the call when a %s intervenes during agent inspection",
+    async (interruption) => {
+      const { browser } = await startRole();
+      const request = globalThis.fetch;
+      let interrupted: unknown;
+      const secondTab = interruption === "second tab";
+      const provider = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementationOnce(async (input, init) => {
+          const response = await post(
+            browser,
+            "interview",
+            secondTab ? openVoice : { action: "removeRecording" }
+          );
+          interrupted = await response.json();
+          return await request(input, init);
+        });
+      try {
+        const first = await post(browser, "interview", openVoice);
+        expect(interrupted).toStrictEqual(
+          secondTab ? { code: "interview.voice_elsewhere" } : { removed: true }
+        );
+        expect(first.ok).toBe(secondTab);
+        await expect(first.json()).resolves.toMatchObject(
+          secondTab
+            ? { conversationToken: "test-conversation" }
+            : { code: "interview.voice_not_started" }
+        );
+        const inspect = "/v1/convai/agents/agent_test";
+        expect(
+          provider.mock.calls.map(
+            ([url]) => new URL(new Request(url).url).pathname
+          )
+        ).toStrictEqual(
+          secondTab ? [inspect, "/v1/convai/conversation/token"] : [inspect]
         );
       } finally {
         provider.mockRestore();
@@ -1503,6 +1568,7 @@ describe("Grasp Research sessions", () => {
       await success(
         await post(own, "interview", { action: "save", input: save })
       );
+      await setPreviousNotice(own, 10);
       const { browser: role } = await startRole(365);
       vi.setSystemTime(start + 30 * day - 1);
       await expect(readInterview(own.id)).resolves.toMatchObject({
@@ -1667,9 +1733,17 @@ describe("Grasp Research sessions", () => {
       await success(
         await post(own, "interview", { action: "save", input: save })
       );
+      await setPreviousNotice(own, 10);
       const { browser: role } = await startRole(365);
       vi.setSystemTime(start + 30 * day);
       await runDurableObjectAlarm(env.LAB.getByName("research"));
+      await expect(
+        success(await post(own, "session", {}))
+      ).resolves.not.toHaveProperty("needsVoiceConsent");
+      await refused(
+        await post(own, "interview", voiceAgreement),
+        "interview.ended"
+      );
       await refused(await post(own, "interview", openVoice), "interview.ended");
       await expect(
         success(await post(own, "interview", { action: "open" }))
@@ -1769,32 +1843,130 @@ describe("Grasp Research sessions", () => {
     await expect(research()).resolves.toMatchObject({ benchmarks: [] });
   });
 
-  it.each([
-    ["required recording", labNoticeFor(undefined, "recorded"), true],
-    ["optional recording", labNoticeFor(undefined, "optional"), false],
-  ])(
-    "keeps an interview agreed to under the earlier %s notice on its terms, without asking again",
-    async (_, notice, recordingRequired) => {
+  it.each([6, 7, 8, 9, 10, 11])(
+    "requires a separate US voice agreement while preserving notice %i",
+    async (notice) => {
       const browser = await agreed(notice);
+      const original = await storedRecord(browser);
       await expect(
         success(await post(browser, "session", {}))
       ).resolves.toMatchObject({
         participating: true,
-        recordingRequired,
+        recordingRequired: notice >= 8,
         recordingConsent: true,
+        recorded: true,
+        needsVoiceConsent: true,
       });
+      const participation = {
+        action: "participate",
+        input: notice,
+        record: true,
+      };
+      await success(await post(browser, "interview", participation));
+      await refused(
+        await post(browser, "interview", {
+          ...participation,
+          input: notice % 2 === 1 ? 13 : 12,
+        }),
+        "interview.notice_changed"
+      );
+      await refused(
+        await post(browser, "interview", { ...voiceAgreement, input: 2 }),
+        "interview.invalid"
+      );
+      await refused(
+        await post({ ...browser, cookie: "" }, "interview", voiceAgreement)
+      );
+      await refused(
+        await post(browser, "interview", openVoice),
+        "interview.voice_not_started"
+      );
+      await success(await post(browser, "interview", voiceAgreement));
+      const accepted = await storedRecord(browser);
+      if (!accepted) {
+        throw new Error("Missing interview");
+      }
+      const { voiceProcessingConsentAt, ...unchanged } = accepted;
+      expect(voiceProcessingConsentAt).toBeTypeOf("number");
+      expect(unchanged).toStrictEqual(original);
+      await success(await post(browser, "interview", voiceAgreement));
+      await expect(storedRecord(browser)).resolves.toStrictEqual(accepted);
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.not.toHaveProperty("needsVoiceConsent");
+      await closeCall(browser);
+    }
+  );
+
+  it.each([6, 7, 8, 9, 10, 11])(
+    "preserves recording and statistics terms on completion under notice %i",
+    async (notice) => {
+      const browser = await agreed(notice);
       await complete(browser);
       await expect(readInterview(browser.id)).resolves.toMatchObject({
         status: "completed",
-        recordingRequired,
+        recordingRequired: notice >= 8,
       });
       await expireAll();
-      await expect(research()).resolves.toMatchObject({ benchmarks: [] });
+      const { benchmarks } = await research();
+      expect(benchmarks).toHaveLength(notice >= 10 ? 1 : 0);
       await expect(manage({ action: "list" })).resolves.toMatchObject({
         rows: [],
       });
     }
   );
+
+  it.each(["completed", "withdrawn", "revoked"])(
+    "keeps a %s earlier interview closed to voice",
+    async (status) => {
+      const browser = await agreed(10);
+      if (status === "completed") {
+        await complete(browser);
+        await success(await post(browser, "results", {}));
+      } else if (status === "withdrawn") {
+        await success(
+          await post(browser, "interview", { action: "removeRecording" })
+        );
+      } else {
+        await manage({ action: "revoke", id: browser.id });
+      }
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.not.toHaveProperty("needsVoiceConsent");
+      await refused(await post(browser, "interview", voiceAgreement));
+      await refused(await post(browser, "interview", openVoice));
+      await success(await post(browser, "interview", { action: "withdraw" }));
+      await refused(await post(browser, "session", {}));
+    }
+  );
+
+  it("requires the current disclosure for an invitation opened without consent", async () => {
+    const browser = await claim();
+    await setPreviousNotice(browser, 10);
+    await refused(
+      await post(browser, "interview", voiceAgreement),
+      "interview.not_participating"
+    );
+    await refused(
+      await post(browser, "interview", {
+        action: "participate",
+        input: 10,
+        record: true,
+      }),
+      "interview.notice_changed"
+    );
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: 12,
+        record: true,
+      })
+    );
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.not.toHaveProperty("needsVoiceConsent");
+    await closeCall(browser);
+  });
 
   it("queues a review on completion and expires access before the erasure alarm", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });

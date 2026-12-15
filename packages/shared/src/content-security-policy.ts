@@ -113,12 +113,13 @@ const interviewVoiceEuSources = [
  */
 export const interviewDirectives = (
   origin: string,
-  usual: readonly AiProviderId[]
+  route: readonly AiProviderId[] | "us"
 ): Record<string, string> => ({
   ...frontendDirectives(origin),
   "connect-src": [
     "'self'",
-    ...(platformHostOf("elevenlabs", usual) === "api.eu.residency.elevenlabs.io"
+    ...(route !== "us" &&
+    platformHostOf("elevenlabs", route) === "api.eu.residency.elevenlabs.io"
       ? interviewVoiceEuSources
       : interviewVoiceSources),
   ].join(" "),

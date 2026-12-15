@@ -30,6 +30,7 @@ export type Claimed =
   | (ResearchInvite & {
       persona?: PersonaBrief;
       recordingRequired: boolean;
+      needsVoiceConsent?: true;
       revoked?: undefined;
     })
   | { locale: ResearchInvite["locale"]; revoked: true };
@@ -199,6 +200,11 @@ export const labTransport = (
         "/api/session",
         /^[\w-]{43}$/u.test(token) ? { token } : {}
       ),
+    agreeVoiceProcessing: async () =>
+      await post<null>("/api/interview", {
+        action: "agreeVoiceProcessing",
+        input: 1,
+      }),
     call,
     /** Opens a live call, renewed every `voiceRenewMs` until it is closed or the page goes. */
     openVoice: async (open: VoiceOpen) => {

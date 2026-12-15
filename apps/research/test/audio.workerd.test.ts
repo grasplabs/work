@@ -53,6 +53,14 @@ const begin = async (record = true) => {
         previous.state.consentAt = Date.now();
         storeInterview(ctx, previous);
       }));
+  if (!record) {
+    await success(
+      await post(browser, "interview", {
+        action: "agreeVoiceProcessing",
+        input: 1,
+      })
+    );
+  }
   return {
     ...browser,
     pass: await join(browser),

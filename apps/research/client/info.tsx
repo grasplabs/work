@@ -65,7 +65,10 @@ const Privacy = () => {
       <Section title={t`During the interview`}>
         <Prose>
           <Text>
-            {t`Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them.`}
+            {t`Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. ElevenLabs processes your voice in the United States and may keep transcript data there for up to 30 days. Mistral reviews the transcript and may keep it for up to 30 days. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them.`}
+          </Text>
+          <Text>
+            {t`ElevenLabs’ data processing terms describe safeguards for transfers to the United States, including the European Commission’s standard contractual clauses. For details of the safeguards that apply to your interview or a copy of them, write to info@joingrasp.com.`}
           </Text>
           <Text>
             {t`Grasp researchers can read your transcript, facts and feedback as you go. For fictional roles, only researchers can see estimates of how the role was played. They never use these estimates to judge you. Nothing goes to your employer or to any company’s Grasp.`}
@@ -103,7 +106,7 @@ const Privacy = () => {
             {t`You can delete your interview at any time from your private link, recordings and all, or by writing to info@joingrasp.com. That withdraws your consent, and no statistics are kept. Backups may keep a copy for up to 30 days after deletion.`}
           </Text>
           <Text>
-            {t`If you agreed to your interview before these terms, it is kept as you were told then, and no statistics are kept of it.`}
+            {t`If you agreed to an earlier version of these terms, the original rules for keeping your interview and anonymous statistics still apply.`}
           </Text>
         </Prose>
       </Section>

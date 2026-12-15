@@ -4682,6 +4682,10 @@ msgstr "Before"
 msgid "Before each meeting, tell me who is coming and what is still open."
 msgstr "Before each meeting, tell me who is coming and what is still open."
 
+#: src/interview/lab.tsx
+msgid "Before you continue your interview"
+msgstr "Before you continue your interview"
+
 #: src/apps/data-model-changes.tsx
 msgid "Before you make this change"
 msgstr "Before you make this change"
@@ -8529,6 +8533,14 @@ msgstr "Editing a workflow"
 msgid "ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Grasp records the conversation and stores the recording in the EU with Cloudflare. Grasp researchers read and listen to your interview to improve the interviewer, never to train AI models, and nothing goes to your employer. If you play a fictional person, an AI review may also estimate how the role was played, for researchers only. You can withdraw at any time from your private link: that ends your interview and deletes its recordings. You can also delete your whole interview. Read the full <0>privacy page</0>."
 msgstr "ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Grasp records the conversation and stores the recording in the EU with Cloudflare. Grasp researchers read and listen to your interview to improve the interviewer, never to train AI models, and nothing goes to your employer. If you play a fictional person, an AI review may also estimate how the role was played, for researchers only. You can withdraw at any time from your private link: that ends your interview and deletes its recordings. You can also delete your whole interview. Read the full <0>privacy page</0>."
 
+#: src/interview/lab.tsx
+msgid "ElevenLabs will process your voice in the United States and may keep transcript data there for up to 30 days. Grasp’s recordings stay in the EU. Your earlier choices still apply."
+msgstr "ElevenLabs will process your voice in the United States and may keep transcript data there for up to 30 days. Grasp’s recordings stay in the EU. Your earlier choices still apply."
+
+#: ../research/client/info.tsx
+msgid "ElevenLabs’ data processing terms describe safeguards for transfers to the United States, including the European Commission’s standard contractual clauses. For details of the safeguards that apply to your interview or a copy of them, write to info@joingrasp.com."
+msgstr "ElevenLabs’ data processing terms describe safeguards for transfers to the United States, including the European Commission’s standard contractual clauses. For details of the safeguards that apply to your interview or a copy of them, write to info@joingrasp.com."
+
 #: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
 #: src/routes/_shell.settings.profile.tsx
@@ -11403,6 +11415,10 @@ msgctxt "kind of app"
 msgid "HR"
 msgstr "HR"
 
+#: src/interview/lab.tsx
+msgid "I agree and want to continue"
+msgstr "I agree and want to continue"
+
 #: src/interview/research.tsx
 msgid "I agree that my conversation is recorded"
 msgstr "I agree that my conversation is recorded"
@@ -11543,12 +11559,12 @@ msgid "If it lasts, switch provider."
 msgstr "If it lasts, switch provider."
 
 #: ../research/client/info.tsx
-msgid "If you agreed to your interview before recording became part of taking part, your choice stands: Grasp records only if you turned recording on, and stopping it deletes the recordings while your interview goes on."
-msgstr "If you agreed to your interview before recording became part of taking part, your choice stands: Grasp records only if you turned recording on, and stopping it deletes the recordings while your interview goes on."
+msgid "If you agreed to an earlier version of these terms, the original rules for keeping your interview and anonymous statistics still apply."
+msgstr "If you agreed to an earlier version of these terms, the original rules for keeping your interview and anonymous statistics still apply."
 
 #: ../research/client/info.tsx
-msgid "If you agreed to your interview before these terms, it is kept as you were told then, and no statistics are kept of it."
-msgstr "If you agreed to your interview before these terms, it is kept as you were told then, and no statistics are kept of it."
+msgid "If you agreed to your interview before recording became part of taking part, your choice stands: Grasp records only if you turned recording on, and stopping it deletes the recordings while your interview goes on."
+msgstr "If you agreed to your interview before recording became part of taking part, your choice stands: Grasp records only if you turned recording on, and stopping it deletes the recordings while your interview goes on."
 
 #: ../research/client/info.tsx
 msgid "If you lose access to your link, or want your interview deleted, write to info@joingrasp.com."
@@ -21622,8 +21638,8 @@ msgid "Taking part is by invitation at the moment. If you were invited, open the
 msgstr "Taking part is by invitation at the moment. If you were invited, open the private link from your email."
 
 #: ../research/client/info.tsx
-msgid "Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
-msgstr "Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
+msgid "Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. ElevenLabs processes your voice in the United States and may keep transcript data there for up to 30 days. Mistral reviews the transcript and may keep it for up to 30 days. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
+msgstr "Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. ElevenLabs processes your voice in the United States and may keep transcript data there for up to 30 days. Mistral reviews the transcript and may keep it for up to 30 days. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
 
 #: ../research/client/info.tsx
 msgid "Taking part means being recorded: you confirm it with its own tick box before the interview starts. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
@@ -26205,6 +26221,10 @@ msgstr "Ways to begin"
 msgid "We couldn’t find a close match. Check your notes below or say you don’t know."
 msgstr "We couldn’t find a close match. Check your notes below or say you don’t know."
 
+#: src/interview/lab.tsx
+msgid "We couldn’t save your agreement. Check your connection and try again."
+msgstr "We couldn’t save your agreement. Check your connection and try again."
+
 #: src/error-words.ts
 msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."
 msgstr "We have no email address to remind you at. Your interview stays open: come back when it suits you."
@@ -27301,6 +27321,10 @@ msgstr "With what they bring"
 #: src/interview/lab.tsx
 msgid "Withdraw"
 msgstr "Withdraw"
+
+#: src/interview/lab.tsx
+msgid "Withdraw and delete my interview"
+msgstr "Withdraw and delete my interview"
 
 #: src/interview/closed.tsx
 msgid "Withdraw instead"
