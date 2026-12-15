@@ -881,6 +881,24 @@ const plannedUpdate = (after: ChatUpdate["messages"] = []): ChatUpdate => ({
   worked: [],
 });
 
+/** The plan, full size over the preview, while open. */
+const planView = (): HTMLElement | null =>
+  document.querySelector('section[aria-label="Plan"]');
+
+/**
+ * Presses Review on the plan's card and waits for the plan over the
+ * preview, which loads on its own (lazy).
+ */
+const reviewed = async (): Promise<void> => {
+  await press(button("Review"));
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(planView()?.querySelector("h1")).toBeTruthy();
+  });
+};
+
 /** The plan's card in the chat, titled `title`. */
 const cardOf = (title: string): HTMLElement | null =>
   document.querySelector(`section[aria-label="Plan: ${title}"]`);
@@ -907,10 +925,6 @@ const planShown = async (
   });
   await settled();
 };
-
-/** The plan, full size over the preview, while open. */
-const planView = (): HTMLElement | null =>
-  document.querySelector('section[aria-label="Plan"]');
 
 /** Whether the App's chat takes a question: its box, in a chat not closed. */
 const askable = (): boolean =>
@@ -2838,7 +2852,7 @@ describe(AppWorkspace, () => {
       plan: planView() !== null,
       toggle: button("Plan").getAttribute("aria-pressed"),
     };
-    await press(button("Review"));
+    await reviewed();
     const view = planView();
     const reviewing = {
       title: view?.querySelector("h1")?.textContent,
@@ -2874,7 +2888,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
     await planShown(send);
-    await press(button("Review"));
+    await reviewed();
     const words = [...(planView()?.querySelectorAll("p") ?? [])].find(
       (each) => each.textContent === "Overdue invoices, oldest first."
     );
@@ -2948,7 +2962,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
     await planShown(send);
-    await press(button("Review"));
+    await reviewed();
     const approve = planView()?.querySelector("header")?.lastElementChild;
     if (!(approve instanceof HTMLButtonElement)) {
       throw new TypeError("No Approve over the preview");
