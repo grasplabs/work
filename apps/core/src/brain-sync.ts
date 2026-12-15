@@ -4869,7 +4869,10 @@ export const syncPersonalHomeDelta = async (
  * new or changed personal mail/calendar items during `brain.sync`, so the
  * dedicated `home.auto_refresh` clock task refreshes their Home brief on its
  * own lease without stalling `brain.sync` or dropping mail arriving during
- * the 5-minute cooldown. Strictly non-fatal.
+ * the 5-minute cooldown. On conflict, `due_at` stays untouched (preserving
+ * FIFO queue order and any active cooldown/busy reschedule) while `marked_at`
+ * advances so mail arriving mid-refresh prevents the finishing run from
+ * deleting the row. Strictly non-fatal.
  */
 const markHomeBriefsDue = async (
   db: Database,
@@ -4881,11 +4884,11 @@ const markHomeBriefsDue = async (
   const now = Date.now();
   try {
     await db.run(
-      sql`INSERT INTO ${homeBriefDue} (user_id, due_at)
-        SELECT value, ${now} FROM json_each(${JSON.stringify([...people])})
+      sql`INSERT INTO ${homeBriefDue} (user_id, due_at, marked_at)
+        SELECT value, ${now}, ${now} FROM json_each(${JSON.stringify([...people])})
         WHERE EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = value)
           AND NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = value)
-        ON CONFLICT (user_id) DO UPDATE SET due_at = max(due_at, excluded.due_at)`
+        ON CONFLICT (user_id) DO UPDATE SET marked_at = max(marked_at, excluded.marked_at)`
     );
   } catch (error) {
     log.warn("home.mark_due_failed", errorFields(error));

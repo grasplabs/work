@@ -3510,8 +3510,10 @@ export const homeItemState = sqliteTable(
  * People whose personal mail or calendar received new/changed items during
  * `brain.sync` and are queued for a debounced background Home brief refresh
  * by the dedicated `home.auto_refresh` clock task (`home-brief.ts`). Holds
- * only the user's ID and when their next refresh may run (`due_at`), never
- * mail or brief content. Deleted once processed or when the person is
+ * only the user's ID, when their next refresh may run (`due_at`, preserving
+ * FIFO order unless rescheduled for cooldown/busy), and when their latest
+ * sync mark landed (`marked_at`, so mail arriving mid-refresh is never
+ * deleted on completion). Deleted once processed or when the person is
  * removed or erased.
  */
 export const homeBriefDue = sqliteTable(
@@ -3521,6 +3523,7 @@ export const homeBriefDue = sqliteTable(
       .primaryKey()
       .references(() => users.id, { onDelete: "cascade" }),
     dueAt: timestamp("due_at").notNull(),
+    markedAt: timestamp("marked_at").notNull(),
   },
   (table) => [index("idx_home_brief_due_at").on(table.dueAt)]
 );

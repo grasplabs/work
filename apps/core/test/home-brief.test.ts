@@ -441,6 +441,100 @@ const erasuresUnreadAround = (
   };
 };
 
+const syncOneMail = async (
+  connectionId: string,
+  ownerUserId: string,
+  toAddr: string,
+  sourceId: string,
+  seq: number,
+  msgId: string,
+  subject: string,
+  thread: string
+) => {
+  const sentAt = new Date(Date.now() - (100 - seq) * 1000);
+  const about = message({
+    at: sentAt,
+    thread,
+    from: "client@partner.test",
+    to: [toAddr],
+    subject,
+    sent: false,
+  });
+  let offered = [
+    {
+      id: crypto.randomUUID(),
+      createdAt: Date.now(),
+      triggered: false,
+      event: JSON.stringify({
+        id: `evt-fifo-${msgId}`,
+        connection: connectionId,
+        owner: ownerUserId,
+        action: "gmail_list",
+        type: "google-workspace/gmail",
+        payload: {
+          sequence: seq,
+          part: 1,
+          parts: 1,
+          stream: "changes",
+          more: false,
+          complete: false,
+          source: sourceId,
+          records: [
+            {
+              id: msgId,
+              kind: "mail",
+              title: subject,
+              partOf: null,
+              version: `v${seq}`,
+              changedAt: sentAt.toISOString(),
+              changedBy: null,
+              readers: [],
+            },
+          ],
+          deleted: [],
+        },
+      }),
+    },
+  ];
+  await runSync({
+    ...env,
+    CONNECT: new Proxy(env.CONNECT, {
+      get: (target, name): unknown => {
+        if (name === "syncBrainSources") {
+          return () => ({ picks: [], listed: [], held: [] });
+        }
+        if (name === "takeBrainPages") {
+          return () => offered;
+        }
+        if (name === "ackBrainPages") {
+          return () => {
+            offered = [];
+          };
+        }
+        if (name === "readSyncContent") {
+          return () => ({
+            contents: [
+              {
+                id: msgId,
+                about,
+                content: {
+                  type: "text",
+                  text: `From: Client <client@partner.test>\nTo: ${toAddr}\nSubject: ${subject}\n\nPlease reply on ${subject}.`,
+                },
+              },
+            ],
+            notHeld: [],
+          });
+        }
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    }),
+  });
+};
+
 describe("a person's Home brief", slow, () => {
   it("lists today's and tomorrow's meetings by the organization's day, booked long ago or not, marks an invitation to answer, and asks no model for them", async () => {
     const me = await signedInApi(idp, "user");
@@ -4243,6 +4337,152 @@ describe("a person's Home brief", slow, () => {
       eventAboutCount: 0,
       sharedOwnAboutCount: 0,
       sharedStoreAboutCount: 0,
+    });
+  });
+
+  it("keeps FIFO queue position when an active inbox receives repeated mail and preserves rows marked mid-refresh", async () => {
+    const userA = await signedInApi(idp, "user");
+    const userB = await signedInApi(idp, "user");
+    const addrA = "fifo-a@acme.test";
+    const addrB = "fifo-b@acme.test";
+    const gmailA = await gmailConnection(userA.userId, addrA);
+    const gmailB = await gmailConnection(userB.userId, addrB);
+    await choosing(userA, [gmailA]);
+    await choosing(userB, [gmailB]);
+
+    let bumpMidRefresh = false;
+    await briefing(async (requests) => {
+      if (bumpMidRefresh) {
+        bumpMidRefresh = false;
+        await env.DB.prepare(
+          "UPDATE home_brief_due SET marked_at = marked_at + 1000 WHERE user_id = ?"
+        )
+          .bind(userA.userId)
+          .run();
+      }
+      const { threads } = dataOf(requests.at(-1));
+      return answering({
+        threads: threads.map(({ subject }, index) => ({
+          thread: index + 1,
+          title: `Reply on ${subject}`,
+          summary: `Follow up on ${subject}.`,
+        })),
+      });
+    });
+
+    const sourceA = crypto.randomUUID();
+    const sourceB = crypto.randomUUID();
+
+    // User A is marked first (t1 = base - 20s), then User B (t2 = base - 10s).
+    const base = Date.now();
+    const t1 = base - 20_000;
+    const t2 = base - 10_000;
+    await syncOneMail(
+      gmailA,
+      userA.userId,
+      addrA,
+      sourceA,
+      1,
+      "fifo-a-1",
+      "A mail one",
+      "thr-fifo-a-1"
+    );
+    await env.DB.prepare(
+      "UPDATE home_brief_due SET due_at = ?, marked_at = ? WHERE user_id = ?"
+    )
+      .bind(t1, t1, userA.userId)
+      .run();
+
+    await syncOneMail(
+      gmailB,
+      userB.userId,
+      addrB,
+      sourceB,
+      1,
+      "fifo-b-1",
+      "B mail one",
+      "thr-fifo-b-1"
+    );
+    await env.DB.prepare(
+      "UPDATE home_brief_due SET due_at = ?, marked_at = ? WHERE user_id = ?"
+    )
+      .bind(t2, t2, userB.userId)
+      .run();
+
+    // User A receives a second email later (t3 > t2): `due_at` must stay at `t1`
+    // while `marked_at` advances past `t2`.
+    await syncOneMail(
+      gmailA,
+      userA.userId,
+      addrA,
+      sourceA,
+      2,
+      "fifo-a-2",
+      "A mail two",
+      "thr-fifo-a-2"
+    );
+    const rowAAfterSecondMail = await env.DB.prepare(
+      "SELECT due_at AS dueAt, marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
+    )
+      .bind(userA.userId)
+      .first<{ dueAt: number; markedAt: number }>();
+
+    // Tick 1 (capped to 1 brief): User A drains ahead of User B; a mid-refresh
+    // mark keeps User A's row from being deleted.
+    bumpMidRefresh = true;
+    const tick1 = new Date();
+    await drainDueHomeBriefs(env, tick1, 1);
+    const [briefAAfterTick1, briefBAfterTick1, rowAAfterTick1] =
+      await Promise.all([
+        userA.api.home.brief(),
+        userB.api.home.brief(),
+        env.DB.prepare(
+          "SELECT due_at AS dueAt, marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
+        )
+          .bind(userA.userId)
+          .first<{ dueAt: number; markedAt: number }>(),
+      ]);
+
+    // Tick 2 (capped to 1 brief): User A hits cooldown and reschedules without
+    // consuming the brief slot, so User B drains in the same tick.
+    await drainDueHomeBriefs(env, new Date(tick1.getTime() + 1000), 1);
+    const [briefBAfterTick2, rowAAfterTick2, rowBAfterTick2] =
+      await Promise.all([
+        userB.api.home.brief(),
+        env.DB.prepare(
+          "SELECT due_at AS dueAt FROM home_brief_due WHERE user_id = ?"
+        )
+          .bind(userA.userId)
+          .first<{ dueAt: number }>(),
+        env.DB.prepare(
+          "SELECT due_at AS dueAt FROM home_brief_due WHERE user_id = ?"
+        )
+          .bind(userB.userId)
+          .first<{ dueAt: number }>(),
+      ]);
+
+    expect({
+      keptOldestDueAt: rowAAfterSecondMail?.dueAt === t1,
+      advancedMarkedAt: (rowAAfterSecondMail?.markedAt ?? 0) > t2,
+      userARefreshedFirst:
+        briefAAfterTick1.brief?.entries.map(({ text }) => text) ?? [],
+      userBStillWaitingAfterTick1: briefBAfterTick1.brief === null,
+      userARowKeptOnMidRefreshMark: rowAAfterTick1 !== null,
+      userBRefreshedOnTick2:
+        briefBAfterTick2.brief?.entries.map(({ text }) => text) ?? [],
+      userARescheduledPastCooldown:
+        (rowAAfterTick2?.dueAt ?? 0) >=
+        tick1.getTime() + homeBriefAutoMinIntervalMs,
+      userBRowDeletedAfterTick2: rowBAfterTick2 === null,
+    }).toStrictEqual({
+      keptOldestDueAt: true,
+      advancedMarkedAt: true,
+      userARefreshedFirst: ["Reply on A mail two", "Reply on A mail one"],
+      userBStillWaitingAfterTick1: true,
+      userARowKeptOnMidRefreshMark: true,
+      userBRefreshedOnTick2: ["Reply on B mail one"],
+      userARescheduledPastCooldown: true,
+      userBRowDeletedAfterTick2: true,
     });
   });
 });

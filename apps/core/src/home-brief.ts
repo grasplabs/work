@@ -226,21 +226,6 @@ const briefReads = {
   mailPages: 40,
 } as const;
 
-/**
- * Worst-case subrequests of one brief + surrounding RPC/D1 work, derived
- * directly from `briefReads` and `shortlistMax` (matching the accounting
- * comment above): reader/owners/settings/days (~20) + `ownConnections` +
- * `eventPages` + `eventTexts` + `mailPages` + `shortlistMax` + model call
- * (~15) + workspace/D1 writes (~10).
- */
-const maxSubrequestsPerBrief =
-  45 +
-  briefReads.ownConnections +
-  briefReads.eventPages +
-  briefReads.eventTexts +
-  briefReads.mailPages +
-  shortlistMax;
-
 /** What a brief may still read (`briefReads`), taken as it reads. */
 type Budget = { -readonly [Read in keyof typeof briefReads]: number };
 
@@ -2223,14 +2208,15 @@ export const makeHomeBrief = async (
   usable: ReadonlyMap<string, BriefUsableConnection>,
   now: Date,
   previous: HomeBrief | null = null,
-  cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision> = new Map()
+  cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision> = new Map(),
+  resolvedModelId?: string
 ): Promise<MadeHomeBrief> => {
   // The brief's one model call is a small one (`models(env).small`: the
   // organization's model for small tasks, `smallModelOf`), which has a
   // model exactly when the organization has any. So none is made while it
   // has none, whatever there is to brief on, and nothing is read first:
   // the rule `HomeBriefView.canMake` shows.
-  const modelId = await activeSmallModel(env);
+  const modelId = resolvedModelId ?? (await activeSmallModel(env));
   if (modelId === undefined) {
     throw modelErrors.create("model.no_provider");
   }
@@ -2528,10 +2514,12 @@ export type AutoRefreshOutcome =
 export const autoRefreshHomeBrief = async (
   env: Env,
   personId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  resolvedModelId?: string
 ): Promise<AutoRefreshOutcome> => {
   try {
-    if ((await activeSmallModel(env)) === undefined) {
+    const modelId = resolvedModelId ?? (await activeSmallModel(env));
+    if (modelId === undefined) {
       return { status: "ineligible" };
     }
     if (!(await standing(env, personId))) {
@@ -2575,7 +2563,8 @@ export const autoRefreshHomeBrief = async (
         usable,
         now,
         priorBrief.brief,
-        cachedMap
+        cachedMap,
+        modelId
       );
       published = await own.publishHomeBrief(
         personId,
@@ -2609,27 +2598,37 @@ export const autoRefreshHomeBrief = async (
   }
 };
 
-/** Per-tick subrequest budget for `home.auto_refresh`, well under Cloudflare's 1,000 limit. */
-const autoRefreshTickBudget = 600;
-/** Conservative subrequest charge for an ineligible/cooldown/busy check. */
-const autoRefreshCheckCost = 5;
-/** Most due users read per `home.auto_refresh` minute tick. */
+/**
+ * Most full Home briefs refreshed in a single `home.auto_refresh` minute tick.
+ * Sized for wall-time safety inside `clockLeaseMs` and model-cost pacing (each
+ * brief takes up to `briefTimeoutMs` and ~160 subrequests worst-case, a small
+ * share of Cloudflare's 10,000 Workers Paid default / 1,000,000 admin-configured
+ * limit — see `shared-reads.ts`).
+ */
+const autoRefreshBriefsPerTick = 8;
+/** Most due rows inspected per tick so ineligible/cooldown skips do not starve ready users. */
 const autoRefreshBatchMax = 25;
 
 /**
- * Clock task `home.auto_refresh`: drains due rows from `home_brief_due`
- * bounded by `autoRefreshTickBudget` and `maxSubrequestsPerBrief`. Users in
- * their 5-minute cooldown or with a brief already running are rescheduled in
- * place (`due_at = max(due_at, retryAt)`) so mail arriving during cooldown is
- * never dropped.
+ * Clock task `home.auto_refresh`: drains due rows from `home_brief_due` in
+ * FIFO order (`due_at ASC`), bounded to `maxBriefs` full brief refreshes per
+ * minute tick. Users in their 5-minute cooldown or with a brief already running
+ * are rescheduled in place (`due_at = max(due_at, retryAt)`) so mail arriving
+ * during cooldown is never dropped; completed rows are deleted conditionally on
+ * `marked_at <= row.markedAt` so mail arriving mid-refresh stays queued without
+ * ever pushing an already-queued user to the back of the line.
  */
 export const drainDueHomeBriefs = async (
   env: Env,
-  now: Date = new Date()
+  now: Date = new Date(),
+  maxBriefs: number = autoRefreshBriefsPerTick
 ): Promise<void> => {
   const db = drizzle(env.DB);
   const due = await db
-    .select({ userId: homeBriefDue.userId, dueAt: homeBriefDue.dueAt })
+    .select({
+      userId: homeBriefDue.userId,
+      markedAt: homeBriefDue.markedAt,
+    })
     .from(homeBriefDue)
     .where(lte(homeBriefDue.dueAt, now))
     .orderBy(asc(homeBriefDue.dueAt))
@@ -2637,19 +2636,21 @@ export const drainDueHomeBriefs = async (
   if (due.length === 0) {
     return;
   }
-  if ((await activeSmallModel(env)) === undefined) {
+  const modelId = await activeSmallModel(env);
+  if (modelId === undefined) {
     return;
   }
-  let budgetLeft = autoRefreshTickBudget;
-  for (const { userId, dueAt } of due) {
-    if (budgetLeft < maxSubrequestsPerBrief) {
-      log.info("home.auto_refresh_budget_deferred", {
+  let briefsRun = 0;
+  for (const { userId, markedAt } of due) {
+    if (briefsRun >= maxBriefs) {
+      log.info("home.auto_refresh_tick_capped", {
         pending: due.length,
+        briefsRun,
       });
       return;
     }
-    // oxlint-disable-next-line no-await-in-loop -- one person at a time within tick budget
-    const outcome = await autoRefreshHomeBrief(env, userId, now);
+    // oxlint-disable-next-line no-await-in-loop -- one person at a time within tick bound
+    const outcome = await autoRefreshHomeBrief(env, userId, now, modelId);
     if (outcome.status === "reschedule") {
       // oxlint-disable-next-line no-await-in-loop -- preserve queued refresh until cooldown/claim clears
       await db
@@ -2658,22 +2659,20 @@ export const drainDueHomeBriefs = async (
           dueAt: sql`max(${homeBriefDue.dueAt}, ${outcome.retryAt})`,
         })
         .where(eq(homeBriefDue.userId, userId));
-      budgetLeft = Math.max(0, budgetLeft - autoRefreshCheckCost);
     } else {
-      // Only remove the row if no newer mail moved `due_at` forward while this run ran.
+      // Only remove the row if no newer mail updated `marked_at` while this run ran.
       // oxlint-disable-next-line no-await-in-loop -- one person at a time
       await db
         .delete(homeBriefDue)
         .where(
-          and(eq(homeBriefDue.userId, userId), lte(homeBriefDue.dueAt, dueAt))
+          and(
+            eq(homeBriefDue.userId, userId),
+            lte(homeBriefDue.markedAt, markedAt)
+          )
         );
-      budgetLeft = Math.max(
-        0,
-        budgetLeft -
-          (outcome.status === "ineligible"
-            ? autoRefreshCheckCost
-            : maxSubrequestsPerBrief)
-      );
+      if (outcome.status !== "ineligible") {
+        briefsRun += 1;
+      }
     }
   }
 };
