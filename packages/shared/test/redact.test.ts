@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  jsonMaxDepth,
-  jsonTextsInTexts,
-  redact,
-  redactJson,
-} from "../src/redact.ts";
+import { jsonMaxDepth, jsonTextsInTexts, redact } from "../src/redact.ts";
 import { redact as redactBefore } from "./redact-before.ts";
 
 // Credentials in what an outside system or code wrote, redacted before it
@@ -502,18 +497,6 @@ describe("redacting JSON text by its values", () => {
         { b: "password: [redacted]\nCookie: [redacted]" },
       ],
     });
-  });
-
-  it("redacts a text of JSON by its values for joining, and leaves any other text for the pass over the whole", () => {
-    expect(
-      [
-        JSON.stringify({ body: `password: x\nCookie: sid=${sessionId}` }),
-        "Authorization: Bearer",
-      ].map(redactJson)
-    ).toStrictEqual([
-      '{"body":"password: [redacted]\\nCookie: [redacted]"}',
-      "Authorization: Bearer",
-    ]);
   });
 
   it("never throws: what JSON's grammar refuses is text, and JSON too deep to read is redacted whole", () => {

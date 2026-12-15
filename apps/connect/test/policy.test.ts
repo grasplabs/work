@@ -3,16 +3,11 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { McpServerTool, McpTool } from "../src/mcp.ts";
-import {
-  checkResourceScope,
-  composioTool,
-  hasSideEffect,
-} from "../src/policy.ts";
+import type { McpTool } from "../src/mcp.ts";
+import { checkResourceScope, hasSideEffect } from "../src/policy.ts";
 
-// What connect takes a tool to be, as pure logic: a native connector's
-// tool as its manifest declares it, a Composio server's as the admin's
-// rule for it says, whatever the server declares.
+// What connect takes a tool to be, as pure logic: a tool as it is
+// declared to connect.
 
 const readMailbox: McpTool = {
   name: "mail.read",
@@ -36,12 +31,6 @@ const scope = (
   }
 };
 
-/** A Composio server's tool, as connect reads it: no hints at all. */
-const serverTool: McpServerTool = {
-  name: "mail.read",
-  inputProperties: ["mailbox", "query", "sharedMailbox"],
-};
-
 describe("a tool", () => {
   it("is a read only when declared read-only", () => {
     const write = { ...readMailbox, readOnly: false };
@@ -49,25 +38,6 @@ describe("a tool", () => {
       hasSideEffect(readMailbox, false),
       hasSideEffect(write, false),
     ]).toStrictEqual([false, true]);
-  });
-
-  it("on a Composio server is what the admin's rule says", () => {
-    const byName = composioTool(serverTool, {
-      read: false,
-      class: "change-company",
-      resource: undefined,
-    });
-    const asRead = composioTool(serverTool, {
-      read: true,
-      class: "read-company",
-      resource: "sharedMailbox",
-    });
-    expect([
-      hasSideEffect(byName, false),
-      byName.resourceField,
-      hasSideEffect(asRead, false),
-      asRead.resourceField,
-    ]).toStrictEqual([true, undefined, false, "sharedMailbox"]);
   });
 
   it("is a side effect when a read of it visits a web address", () => {
@@ -218,29 +188,6 @@ describe("a call for one resource", () => {
     expect(refused).toStrictEqual(
       tools.map(() => "connect.resource_out_of_scope")
     );
-  });
-
-  it("is refused on a Composio tool whose rule names no resource", () => {
-    const tool = composioTool(serverTool, {
-      read: true,
-      resource: undefined,
-      class: "read-company",
-    });
-    expect(scope({ mailbox: resource }, tool)).toBe(
-      "connect.resource_out_of_scope"
-    );
-  });
-
-  it("goes through on a Composio tool held by the property its rule names", () => {
-    const tool = composioTool(serverTool, {
-      read: true,
-      resource: "mailbox",
-      class: "read-company",
-    });
-    expect([
-      scope({ mailbox: resource }, tool),
-      scope({ mailbox: "ceo@acme.test" }, tool),
-    ]).toStrictEqual(["ok", "connect.resource_out_of_scope"]);
   });
 
   it("isn't restricted when the capability covers the whole connection", () => {

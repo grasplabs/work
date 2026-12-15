@@ -411,8 +411,7 @@ const shownOf = (
 
 /**
  * The section's connection and block view for `integration`, a connector's
- * or a suite's; undefined for any other (a Composio connection keeps its
- * own choices).
+ * or a suite's.
  */
 export const useConnectionTools = ({
   integration,
@@ -425,7 +424,7 @@ export const useConnectionTools = ({
   /** Its tools as its admin blocks them; none for anyone else. */
   blockable: Loaded<ConnectorToolView[]> | undefined;
   audiences: PageAudiences;
-}): ConnectionTools | undefined => {
+}): ConnectionTools => {
   const { t } = useLingui();
   const core = useCore();
   const labelOf = useConnectionLabel(integration);
@@ -468,9 +467,6 @@ export const useConnectionTools = ({
       left.abort();
     };
   }, [core, reading]);
-  if (integration.source !== "connector" && integration.source !== "native") {
-    return undefined;
-  }
   // A change, then what core has now, never a copy of it. One made while
   // another is on its way waits for it and the read after it, then goes:
   // the choices stay open meanwhile, and none is lost. Each is a choice

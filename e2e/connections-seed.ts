@@ -1,10 +1,10 @@
 /**
- * Connections for end-to-end tests. Connecting one goes to Microsoft or
- * Composio, which a local stack can't reach, and its dev server can't point
+ * Connections for end-to-end tests. Connecting one goes to Microsoft,
+ * which a local stack can't reach, and its dev server can't point
  * connect's calls out at a fake, so this writes what a finished connection
  * leaves behind straight into connect's local database: the connection
  * rows only, with no tokens, which nothing here uses. The flows themselves,
- * through a fake Entra and Composio, are core's tests
+ * through a fake Entra, are core's tests
  * (apps/core/test/connections.test.ts). Written in one write once the
  * connections scene's people are signed in, for each attempt; tests only
  * look theirs up.
@@ -136,12 +136,7 @@ export interface SeededConnections {
   expired: SeededConnection;
   /** A shared Microsoft 365 mailbox, which the admin connected. */
   mailbox: SeededConnection;
-  /** A Composio toolkit, HubSpot, which the admin connected with consent. */
-  toolkit: SeededConnection;
 }
-
-/** The tools the admin allowed on the seeded toolkit. */
-export const seededTools = ["HUBSPOT_LIST_CONTACTS"];
 
 /** How `seedConnections` hands the connections to the test workers. */
 const seededVariable = "E2E_CONNECTIONS";
@@ -152,7 +147,6 @@ const value = (text: string | null): string =>
 
 interface Row {
   connection: SeededConnection;
-  provider: string;
   scope: "personal" | "shared";
   owner: string | null;
   status: "active" | "needs_reauth";
@@ -161,31 +155,23 @@ interface Row {
 
 /** A finished connection's row, as connect writes it. */
 const insert = (
-  { connection, provider, scope, owner, status, connectedBy }: Row,
+  { connection, scope, owner, status, connectedBy }: Row,
   now: number
-): string => {
-  const composio = provider === "hubspot";
-  const server = composio
-    ? `https://backend.composio.dev/v3/mcp/${connection.id}?user_id=e2e`
-    : "microsoft-365";
-  return `INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_id, account_name, connected_by, composio_auth, tools, created_at, updated_at) VALUES (${[
+): string =>
+  `INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_id, account_name, connected_by, created_at, updated_at) VALUES (${[
     quoted(connection.id),
-    quoted(provider),
+    quoted("microsoft"),
     quoted(scope),
     value(owner),
     quoted(status),
-    quoted(composio ? "composio" : "native"),
-    quoted(server),
+    quoted("native"),
+    quoted("microsoft-365"),
     quoted(`account-${connection.id}`),
     quoted(connection.account),
     quoted(connectedBy),
-    // Signed in with Composio's app: its consent is the sign-in's.
-    value(composio ? "managed" : null),
-    value(composio ? JSON.stringify(seededTools) : null),
     String(now),
     String(now),
   ].join(", ")})`;
-};
 
 /** A new connection's ID, with its account. */
 const newConnection = (account: string): SeededConnection => ({
@@ -224,10 +210,8 @@ export const seedConnections = async (
     mine: newConnection(`mine-${tag}@acme.test`),
     expired: newConnection(`expired-${tag}@acme.test`),
     mailbox: newConnection(`mailbox-${tag}@acme.test`),
-    toolkit: newConnection(`hubspot-${tag}`),
   };
   const personal = {
-    provider: "microsoft",
     scope: "personal",
     owner: user.userId,
     connectedBy: user.userId,
@@ -241,8 +225,7 @@ export const seedConnections = async (
   const rows: Row[] = [
     { ...personal, connection: connections.mine, status: "active" },
     { ...personal, connection: connections.expired, status: "needs_reauth" },
-    { ...shared, connection: connections.mailbox, provider: "microsoft" },
-    { ...shared, connection: connections.toolkit, provider: "hubspot" },
+    { ...shared, connection: connections.mailbox },
   ];
   const now = Date.now();
   await execute(rows.map((row) => insert(row, now)).join("; "));

@@ -700,18 +700,10 @@ describe("Home", () => {
     const behind = row("behind", {
       rollout: { failed: null, retried: null, behind: 2, channelStopped: null },
     });
-    const rows = [
-      row("unread"),
-      row("stopped"),
-      row("again"),
-      failed,
-      behind,
-      row("fine"),
-    ];
+    const rows = [row("unread"), row("again"), failed, behind, row("fine")];
     const connectors: Record<string, AdminSummary["connectors"]> = {
       unread: null,
-      stopped: { works: 2, again: 0, stopped: 1 },
-      again: { works: 1, again: 2, stopped: 0 },
+      again: { works: 1, again: 2 },
     };
     const { container } = await openAdmin("/", {
       fetchClientGrid: rows,
@@ -719,7 +711,7 @@ describe("Home", () => {
         summaryWith(client, open, {
           connectors: Object.hasOwn(connectors, client.id)
             ? (connectors[client.id] ?? null)
-            : { works: 1, again: 0, stopped: 0 },
+            : { works: 1, again: 0 },
           // One week counted: the release that counts them is a week old.
           activity: used({ people: [7] }),
         })
@@ -740,7 +732,6 @@ describe("Home", () => {
     }).toStrictEqual({
       health: [
         "Connectors not read",
-        "1 connector stopped",
         "2 connectors wait for a sign-in",
         "Last deploy failed",
         "2 releases behind",

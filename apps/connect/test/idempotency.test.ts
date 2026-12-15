@@ -1,18 +1,19 @@
-import { connectErrors } from "@grasp-os/shared/connect";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { fakeComposioServer } from "./composio-api.ts";
 import {
   addConnection,
   agentFor,
   appFor,
   callAs,
   capabilityFor,
+  choose,
   outcome,
   serverUrl,
+  staleToolList,
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
+import { fakeMcpServer } from "./mcp-server.ts";
 import { claimedAgo } from "./tool-calls.ts";
 
 // A side effect happens once per idempotency key, however often the call is
@@ -21,98 +22,61 @@ import { claimedAgo } from "./tool-calls.ts";
 // connection and input.
 
 let sent = 0;
-/** What `mail.relay` answers its next calls with: an error, or its result. */
-let forwardError: Record<string, unknown> | undefined;
-/** An error `mail.relay` answers with as a text block, in its place. */
-let forwardText: string | undefined;
-/** Whether that error carries an image after its text block. */
-let forwardImage = false;
 /** Holds `mail.archive` until the test lets it finish. */
 let archiveDone: Promise<unknown> = Promise.resolve();
 
-const server = fakeComposioServer(
-  serverUrl,
-  [
-    {
-      name: "mail.send",
-      run: ({ to }) => {
-        sent += 1;
-        return { output: { messageId: `sent-${sent}`, to } };
-      },
+const server = fakeMcpServer(serverUrl, [
+  {
+    name: "mail.send",
+    run: ({ to }) => {
+      sent += 1;
+      return { output: { messageId: `sent-${sent}`, to } };
     },
-    {
-      name: "mail.relay",
-      readOnly: true,
-      run: () => {
-        if (forwardText !== undefined) {
-          return {
-            output: {},
-            content: [
-              { type: "text", text: forwardText },
-              ...(forwardImage
-                ? [
-                    {
-                      type: "image" as const,
-                      data: "aGVsbG8=",
-                      mimeType: "image/png",
-                    },
-                  ]
-                : []),
-            ],
-            isError: true,
-          };
-        }
-        return forwardError === undefined
-          ? { output: { forwarded: true } }
-          : { output: forwardError, isError: true };
-      },
+  },
+  {
+    name: "mail.bounce",
+    // Says it did nothing, as only a native connector is believed.
+    run: () => ({
+      output: { error: "Rate limited" },
+      isError: true,
+      notPerformed: true,
+    }),
+  },
+  {
+    name: "mail.unsure",
+    // Says it can't tell whether it acted.
+    run: () => ({
+      output: { error: "Gateway timeout" },
+      isError: true,
+      outcomeUnknown: true,
+    }),
+  },
+  {
+    name: "mail.mixed",
+    // Says both: that it did nothing, and that its outcome is unknown.
+    run: () => ({
+      output: { error: "Unsure" },
+      isError: true,
+      notPerformed: true,
+      outcomeUnknown: true,
+    }),
+  },
+  {
+    name: "mail.archive",
+    run: async () => {
+      await archiveDone;
+      return { output: { archived: true } };
     },
-    {
-      name: "mail.bounce",
-      // Says it did nothing, as only a native connector is believed.
-      run: () => ({
-        output: { error: "Rate limited" },
-        isError: true,
-        notPerformed: true,
-      }),
-    },
-    {
-      name: "mail.unsure",
-      // Says it can't tell whether it acted.
-      run: () => ({
-        output: { error: "Gateway timeout" },
-        isError: true,
-        outcomeUnknown: true,
-      }),
-    },
-    {
-      name: "mail.mixed",
-      // Says both: that it did nothing, and that its outcome is unknown.
-      run: () => ({
-        output: { error: "Unsure" },
-        isError: true,
-        notPerformed: true,
-        outcomeUnknown: true,
-      }),
-    },
-    {
-      name: "mail.archive",
-      run: async () => {
-        await archiveDone;
-        return { output: { archived: true } };
-      },
-    },
-    {
-      name: "mail.draft",
-      run: () => ({ output: { draftId: "draft-1" } }),
-    },
-    {
-      name: "mail.export",
-      run: () => ({ output: { text: "x".repeat(200 * 1024) } }),
-    },
-  ],
-  "mail"
-);
+  },
+  {
+    name: "mail.draft",
+    run: () => ({ output: { draftId: "draft-1" } }),
+  },
+  {
+    name: "mail.export",
+    run: () => ({ output: { text: "x".repeat(200 * 1024) } }),
+  },
+]);
 
 const anna = agentFor("user-anna");
 
@@ -147,6 +111,7 @@ describe("a side effect", () => {
   it("replayed with the same capability returns the first result", async () => {
     const connectionId = await addConnection();
     const call = send(connectionId, "run-1:send");
+    await choose(connectionId, call.action, "write");
     const capability = await capabilityFor(anna, call);
     const first = await exports.default.call({ ...call, capability });
     const replayed = await exports.default.call({ ...call, capability });
@@ -271,6 +236,7 @@ describe("a side effect", () => {
     const call = send(connectionId, "run-1:send");
     // A key or session the server refuses is refused on the look at its
     // tools, before connect takes the call's key.
+    await staleToolList(connectionId);
     server.refuseList = true;
     await expect(outcome(callAs(anna, call))).resolves.toBe(
       "connect.server_unavailable"
@@ -320,7 +286,8 @@ describe("a side effect", () => {
       idempotencyKey: "run-1:bounce",
     };
     // A tool we don't review could say so after acting: its word frees no
-    // key, and its error, like any of a Composio tool's, is unknown.
+    // key, and its error, like any side effect's on a connector's server, is
+    // unknown.
     await expect(outcome(callAs(anna, call))).resolves.toBe(
       "connect.outcome_unknown"
     );
@@ -429,209 +396,6 @@ describe("a side effect", () => {
       vi.useRealTimers();
     }
     expect(server.ran).toHaveLength(2);
-  });
-
-  // Composio's answer carries no provider status of its own: a provider's
-  // 5xx or timeout after it acted reads like a refusal of the input, and a
-  // status a toolkit puts in its data proves nothing.
-  it.each([
-    ["a provider's server error", { error: "502 Bad Gateway" }],
-    ["a timeout", { error: "The request timed out" }],
-    ["a dropped connection", { error: "Connection reset by peer" }],
-    [
-      "a refusal it says the provider gave",
-      { successful: false, error: "Invalid recipient", data: { status: 400 } },
-    ],
-    ["nothing it can read", { unexpected: true }],
-  ])(
-    "that a Composio tool answered with %s is of unknown outcome, never sent again",
-    async (_kind, error) => {
-      const connectionId = await addConnection();
-      const call = {
-        connectionId,
-        action: "mail.relay",
-        input: {},
-        idempotencyKey: "run-1:forward",
-      };
-      forwardError = error;
-      try {
-        await expect(outcome(callAs(anna, call))).resolves.toBe(
-          "connect.outcome_unknown"
-        );
-        // Even once it would go through, the key stays spent.
-        forwardError = undefined;
-        const requestsBefore = server.requests;
-        await expect(outcome(callAs(anna, call))).resolves.toBe(
-          "connect.outcome_unknown"
-        );
-        expect(server.requests).toBe(requestsBefore);
-      } finally {
-        forwardError = undefined;
-      }
-      expect(server.ran).toHaveLength(1);
-    }
-  );
-
-  it("on a Composio tool the admin marked read-only keeps its error as the failure, on the read path", async () => {
-    const connectionId = await addConnection({
-      tools: JSON.stringify([{ name: "mail.relay", read: true }]),
-    });
-    const call = {
-      connectionId,
-      action: "mail.relay",
-      input: {},
-      idempotencyKey: "run-1:forward",
-    };
-    forwardError = { error: "Not found" };
-    try {
-      const failed = await callAs(anna, call).catch((error: unknown) => error);
-      expect({
-        code: connectErrors.codeOf(failed),
-        details:
-          failed instanceof Error && "details" in failed
-            ? failed.details
-            : undefined,
-      }).toStrictEqual({
-        code: "connect.action_failed",
-        details: { output: JSON.stringify({ error: "Not found" }) },
-      });
-    } finally {
-      forwardError = undefined;
-    }
-    // A read keeps no answer under a key: it can't have acted, so it runs.
-    await expect(outcome(callAs(anna, call))).resolves.toBe("ok");
-    expect(server.ran).toHaveLength(2);
-  });
-
-  it("whose Composio tool answered with an error logs what it said, redacted and cut short, for the call", async () => {
-    const connectionId = await addConnection();
-    const call = {
-      connectionId,
-      action: "mail.relay",
-      input: {},
-      idempotencyKey: "run-1:forward",
-    };
-    const secret = "Bearer abcdefghijklmnopqrstuvwxyz0123456789";
-    forwardError = {
-      error: `Upstream refused: Authorization: ${secret}`,
-      detail: "x".repeat(5000),
-    };
-    const warn = vi.spyOn(console, "warn");
-    try {
-      await expect(outcome(callAs(anna, call))).resolves.toBe(
-        "connect.outcome_unknown"
-      );
-    } finally {
-      forwardError = undefined;
-    }
-    const logged = warn.mock.calls
-      .map(([entry]: unknown[]) => entry)
-      .find(
-        (entry): entry is Record<string, unknown> =>
-          typeof entry === "object" &&
-          entry !== null &&
-          "event" in entry &&
-          entry.event === "connect.composio_error_unknown"
-      );
-    const text = typeof logged?.error === "string" ? logged.error : "";
-    expect({
-      callId: typeof logged?.callId,
-      action: logged?.action,
-      said: text.includes("Upstream refused"),
-      redacted: !text.includes("abcdefghijklmnop"),
-      bounded: text.length <= 501,
-    }).toStrictEqual({
-      callId: "string",
-      action: "mail.relay",
-      said: true,
-      redacted: true,
-      bounded: true,
-    });
-  });
-
-  // A text block's JSON is quoted once more in the output connect keeps
-  // (`\"password\"`): what is logged is redacted as the server sent it.
-  it.each([
-    ["a password", JSON.stringify({ password: "hunter2" }), "hunter2"],
-    [
-      "an access token",
-      JSON.stringify({ access_token: "ya29.a0AfH6SMBxyz" }),
-      "ya29.a0AfH6SMBxyz",
-    ],
-    [
-      "a bearer token",
-      "Request failed: Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123",
-      "abcdefghijklmnopqrstuvwxyz0123",
-    ],
-  ])(
-    "whose Composio tool answered with %s in a text block logs it redacted",
-    async (_kind, text, secret) => {
-      const connectionId = await addConnection();
-      const warn = vi.spyOn(console, "warn");
-      forwardText = text;
-      try {
-        await expect(
-          outcome(
-            callAs(anna, {
-              connectionId,
-              action: "mail.relay",
-              input: {},
-              idempotencyKey: "run-1:forward",
-            })
-          )
-        ).resolves.toBe("connect.outcome_unknown");
-      } finally {
-        forwardText = undefined;
-      }
-      const logged = warn.mock.calls
-        .map(([entry]: unknown[]) => entry)
-        .find(
-          (entry): entry is Record<string, unknown> =>
-            typeof entry === "object" &&
-            entry !== null &&
-            "event" in entry &&
-            entry.event === "connect.composio_error_unknown"
-        );
-      expect({
-        logged: typeof logged?.error,
-        leaked: JSON.stringify(logged).includes(secret),
-        redacted: JSON.stringify(logged).includes("[redacted]"),
-      }).toStrictEqual({ logged: "string", leaked: false, redacted: true });
-    }
-  );
-
-  it("whose Composio tool answered with text and an image logs the text, redacted, and notes the image", async () => {
-    const connectionId = await addConnection();
-    const warn = vi.spyOn(console, "warn");
-    forwardText = "Upload refused: password=hunter2 for ann";
-    forwardImage = true;
-    try {
-      await expect(
-        outcome(
-          callAs(anna, {
-            connectionId,
-            action: "mail.relay",
-            input: {},
-            idempotencyKey: "run-1:forward",
-          })
-        )
-      ).resolves.toBe("connect.outcome_unknown");
-    } finally {
-      forwardText = undefined;
-      forwardImage = false;
-    }
-    const logged = warn.mock.calls
-      .map(([entry]: unknown[]) => entry)
-      .find(
-        (entry): entry is Record<string, unknown> =>
-          typeof entry === "object" &&
-          entry !== null &&
-          "event" in entry &&
-          entry.event === "connect.composio_error_unknown"
-      );
-    expect(logged?.error).toBe(
-      "Upload refused: password=[redacted] for ann\n(content other than text)"
-    );
   });
 
   it("running at the same time as a repeat runs once", async () => {

@@ -299,7 +299,7 @@ describe("a place pressed again on the sources step", () => {
     // Acme Wiki, asked for under "Something else" and connected for everyone since.
     const wiki: ListedConnection = {
       id: "wiki",
-      source: "composio",
+      source: "connector",
       provider: "acme-wiki",
       name: "Acme Wiki",
       scope: "shared",
@@ -413,7 +413,6 @@ const offeredConnector = (
   categories: [],
   toolCount: null,
   logo: null,
-  description: null,
   group: "Other",
   auth: "managed",
   offered: true,

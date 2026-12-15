@@ -19,8 +19,8 @@ import { connectionsOfPermissions } from "./workflows/step-apps.ts";
 // What the company connected, and what its workflows and chats still need,
 // for Grasp's admin (admin-snapshot.ts): staff read it to know whom to
 // reach out to, about which app. Connect says what is connected and
-// whether it works (`organizationConnections`), never with a token, a
-// server's URL or anything Composio knows an account by; core adds what
+// whether it works (`organizationConnections`), never with a token or a
+// server's URL; core adds what
 // its workflows bind and its chats asked for. What it must not let out,
 // besides what connect keeps back: whose a personal connection is (they
 // are counted by app), and anything a chat's agent said or whose chat it
@@ -35,16 +35,8 @@ interface App {
 /** How a listed connection stands, as Grasp's admin says it. */
 const stateOf = ({
   status,
-  composio,
-}: OrganizationConnection): AdminConnection["state"] => {
-  if (status === "needs_reauth") {
-    return "again";
-  }
-  if (composio === "stopped" || composio === "unread") {
-    return composio;
-  }
-  return "works";
-};
+}: OrganizationConnection): AdminConnection["state"] =>
+  status === "needs_reauth" ? "again" : "works";
 
 /** The names of the members `ids` names, while they are members. */
 const namesOf = async (
@@ -142,10 +134,7 @@ const needOf = (
   if (hidden.has(entryKey(connection.source, connection.provider))) {
     return "hidden";
   }
-  return connection.status === "needs_reauth" ||
-    connection.composio === "stopped"
-    ? "stopped"
-    : undefined;
+  return connection.status === "needs_reauth" ? "stopped" : undefined;
 };
 
 /**
@@ -217,7 +206,6 @@ export const adminIntegrationsOf = async (
           : (names.get(connection.connectedBy) ?? null),
       connectedAt: connection.createdAt,
       account: connection.accountName,
-      tools: connection.tools,
     })),
     personal: personalOf(listed),
     needed,

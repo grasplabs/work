@@ -91,8 +91,12 @@ export const listIntegrations = async (
       note({ source, id: provider }, "permission");
     }
   }
-  for (const entry of added) {
-    note(entry, "added");
+  // A row of a source the catalog no longer has names no entry.
+  for (const row of added) {
+    const entry = catalogEntryRefSchema.safeParse(row);
+    if (entry.success) {
+      note(entry.data, "added");
+    }
   }
   return [...byKey.entries()]
     .toSorted(([one], [other]) => (one < other ? -1 : 1))

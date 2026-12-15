@@ -62,8 +62,8 @@ import { staffAccessOn } from "./staff-access.ts";
 //   too. It names people and their emails, and the switch is the
 //   company's one way to say no.
 // - A credential of the company's leaving through it: what it connected
-//   comes from connect without tokens, server URLs or anything Composio
-//   knows an account by (admin-integrations.ts), and of personal
+//   comes from connect without tokens or server URLs
+//   (admin-integrations.ts), and of personal
 //   connections and chats' requests only counts by app. How Stephen
 //   fared in the chat apps is counts too (channels/signals.ts): never who
 //   wrote or what.

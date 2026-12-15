@@ -203,13 +203,7 @@ export const needWhere = (
 });
 
 /** A system a section's figures come from. */
-export type OrgSource =
-  | "core"
-  | "admin"
-  | "attio"
-  | "stripe"
-  | "composio"
-  | "cloudflare";
+export type OrgSource = "core" | "admin" | "attio" | "stripe" | "cloudflare";
 
 /** Each source by name, as a section's line says it. */
 export const sourceNames: Record<OrgSource, string> = {
@@ -217,7 +211,6 @@ export const sourceNames: Record<OrgSource, string> = {
   admin: "this admin",
   attio: "Attio",
   stripe: "Stripe",
-  composio: "Composio",
   cloudflare: "Cloudflare",
 };
 
@@ -269,7 +262,7 @@ export const originsOf = (
         read: works,
       },
       {
-        source: "composio",
+        source: "core",
         what: "What its workflows still need connected",
         read: integrations,
       },
@@ -279,12 +272,7 @@ export const originsOf = (
     integrations: [
       {
         source: "core",
-        what: "What the company connected",
-        read: integrations,
-      },
-      {
-        source: "composio",
-        what: "What its workflows still need connected",
+        what: "What the company connected, and what its workflows still need connected",
         read: integrations,
       },
     ],

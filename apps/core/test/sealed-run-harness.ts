@@ -114,7 +114,7 @@ export const serving: Env = {
       name === "connectorContract"
         ? async (): Promise<ConnectorContract> =>
             await Promise.resolve({
-              contract: "composio.mail@1",
+              contract: "connector.mail@1",
               actions: {
                 send: {
                   tool: "mail.send",
@@ -335,7 +335,7 @@ export const sealedWorkflow = async (extra: readonly unknown[] = []) => {
     { type: "workflow", id: workflow.id },
     {
       alias: "mail",
-      target: { kind: "connector", permissionId, contract: "composio.mail@1" },
+      target: { kind: "connector", permissionId, contract: "connector.mail@1" },
       reviewed: { version: 1 },
     }
   );

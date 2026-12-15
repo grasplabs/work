@@ -127,13 +127,10 @@ export const adminSummarySchema = z.object({
     z.array(z.object({ kind: coreNeedKind, count: z.int().min(1) }))
   ),
   /**
-   * The company's shared connections by how they stand: working, waiting
-   * for someone to sign in again, stopped at Composio. Null when connect
-   * didn't answer.
+   * The company's shared connections by how they stand: working, or
+   * waiting for someone to sign in again. Null when connect didn't answer.
    */
-  connectors: z
-    .object({ works: count, again: count, stopped: count })
-    .nullable(),
+  connectors: z.object({ works: count, again: count }).nullable(),
   /**
    * Whether the company lets Grasp's staff in (core's staff-access.ts).
    * Off, its admins turned Grasp staff access off: Grasp's admin then gets

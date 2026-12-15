@@ -71,7 +71,7 @@ import { ingressOf } from "./workflows/run-inboxes.ts";
 //   approval is).
 // - A long or slow read: a connector's candidates are the contracts
 //   connect lists for each of the subject's own connection grants (a
-//   Composio one read from its server), each checked before it is
+//   connector's read from its server), each checked before it is
 //   offered. So they are offered on one subject's own read alone, never
 //   across subjects, where connectors list without offers. What the
 //   organization allows (its models, its event sources) is read once per

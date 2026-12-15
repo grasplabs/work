@@ -58,12 +58,7 @@ import type {
   PendingAction,
   StartConnection,
   ConnectWithKey,
-  StartToolkitConnection,
   ToolClass,
-  ToolkitKeyField,
-  ToolkitKeyFieldsRequest,
-  ConnectToolkitWithKey,
-  ChangeToolkitTools,
   UnknownOutcome,
   UnknownOutcomeListing,
 } from "@grasp-os/shared/connect";
@@ -129,13 +124,6 @@ import {
   withdrawConnectorVersion,
 } from "./client-connectors.ts";
 import { clock } from "./clock.ts";
-import {
-  finishToolkitFlow,
-  changeToolkitTools,
-  connectToolkitWithKey,
-  startToolkitConnection,
-  toolkitKeyFields,
-} from "./composio-connections.ts";
 import { connectionOwners, personalAccounts } from "./connections.ts";
 import { connectorAt } from "./connector-providers.ts";
 import {
@@ -497,9 +485,7 @@ export default class Connect
   async finishConnection(
     request: FinishConnection
   ): Promise<{ connectionId: string; returnTo: string }> {
-    const finished =
-      (await finishToolkitFlow(this.env, request)) ??
-      (await finishConnection(this.env, request));
+    const finished = await finishConnection(this.env, request);
     await keepToolList(this.env, finished.connectionId);
     return finished;
   }
@@ -635,36 +621,6 @@ export default class Connect
 
   async flowReturn(request: FlowReturn): Promise<string | undefined> {
     return await flowReturn(this.env, request);
-  }
-
-  // Connecting a Composio toolkit (src/composio-connections.ts), for an
-  // admin who consented; `finishConnection` finishes it.
-
-  async startToolkitConnection(
-    request: StartToolkitConnection
-  ): Promise<{ url: string }> {
-    return await startToolkitConnection(this.env, request);
-  }
-
-  // Connecting one that takes a key, with what the admin typed: no flow,
-  // nothing kept of the key (src/composio-connections.ts).
-
-  async toolkitKeyFields(
-    request: ToolkitKeyFieldsRequest
-  ): Promise<ToolkitKeyField[]> {
-    return await toolkitKeyFields(this.env, request);
-  }
-
-  async connectToolkitWithKey(
-    request: ConnectToolkitWithKey
-  ): Promise<{ connectionId: string }> {
-    return await connectToolkitWithKey(this.env, request);
-  }
-
-  async changeToolkitTools(
-    request: ChangeToolkitTools
-  ): Promise<{ tools: string[] }> {
-    return await changeToolkitTools(this.env, request);
   }
 
   // The npm registry (src/npm.ts): a package's metadata, its advisories

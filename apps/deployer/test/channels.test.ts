@@ -689,12 +689,12 @@ describe("release channels", () => {
     });
 
     const upToDate = await leave(windowed.clientId, release, noon);
-    // Deploy platform copied a new Composio key into the store: a leaked
+    // Deploy platform copied a new OpenAI key into the store: a leaked
     // one revoked can't wait for the evening.
     await setStoreSecret(
-      env.COMPOSIO_API_KEY,
-      "COMPOSIO_API_KEY",
-      "composio-key-rotated"
+      env.OPENAI_API_KEY,
+      "OPENAI_API_KEY",
+      "grasp-openai-key-rotated"
     );
     const setup = await getClientSetup(env, windowed.clientId, noon);
     const granted = await leave(windowed.clientId, release, noon);

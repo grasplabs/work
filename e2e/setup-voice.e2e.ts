@@ -135,7 +135,7 @@ test("the admin connects SharePoint and notes Confluence", async ({
         .getByRole("listitem")
         .filter({ hasText: /SharePoint\s*, connected/u })
     ).toBeVisible();
-    // Confluence goes through Composio, which this stack doesn't reach: noted.
+    // Confluence has no connector in this release: noted.
     await places.getByRole("button", { name: "Confluence" }).click();
     await expect(
       places.getByRole("button", { name: /^Confluence\s*, noted$/u })

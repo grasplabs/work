@@ -45,7 +45,7 @@ const crm: ViewedApp = {
 
 const hubspot = {
   id: "connection-1",
-  source: "composio",
+  source: "connector",
   provider: "hubspot",
   // Connect's name for it, which the page shows where the catalog has none.
   name: "HubSpot",
@@ -127,7 +127,7 @@ const fakeCore = ({
       },
       catalogTools: async (source: string, id: string) => {
         await Promise.resolve();
-        expect([source, id]).toStrictEqual(["composio", "hubspot"]);
+        expect([source, id]).toStrictEqual(["connector", "hubspot"]);
         return hubspot.tools.map((name) => ({
           name,
           description: null,
@@ -300,7 +300,11 @@ describe("Asking for access for an App, for its builders", () => {
     expect({ before, tools, suggested, asked, listed: listed() }).toStrictEqual(
       {
         before: [],
-        tools: ["HUBSPOT_LIST_DEALS", "HUBSPOT_CREATE_DEAL"],
+        tools: [
+          "HUBSPOT_LIST_DEALS",
+          "HUBSPOT_CREATE_DEAL",
+          "HUBSPOT_DELETE_DEAL",
+        ],
         suggested: "HUBSPOT_SALES_ACME_TEST",
         asked: [
           {

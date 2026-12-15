@@ -188,7 +188,7 @@ describe("the admin summary", () => {
         { kind: "transcript", count: 1 },
         { kind: "agreement", count: 2 },
       ],
-      connectors: { works: 0, again: 0, stopped: 0 },
+      connectors: { works: 0, again: 0 },
       asked: 0,
       runDays: 30,
       ran: false,

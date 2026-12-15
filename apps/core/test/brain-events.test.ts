@@ -166,7 +166,7 @@ const call = (
   actor: { type: "agent", agentId: "agent", onBehalfOf: personId },
   action: "connection.call",
   target: { type: "connection", id: "conn-1" },
-  // What connect names a toolkit's call by: its toolkit and tool, no item.
+  // What connect names a connector's call by: its connector and tool, no item.
   provenance: ["crm/deals.update"],
   detail: {
     outcome: "ok",

@@ -1930,20 +1930,17 @@ describe(SourcesPage, () => {
       {
         name: "Gmail",
         status: "connected",
-        via: "direct",
         matches: [],
         keepsReads: true,
       },
       {
         name: "Microsoft 365",
         status: "connected",
-        via: "direct",
         matches: [],
       },
       {
         name: "HubSpot",
         status: "connected",
-        via: "composio",
         matches: [],
         activityGap: true,
       },

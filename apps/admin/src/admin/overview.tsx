@@ -445,7 +445,8 @@ const connectorCounts = (
     all: connected.length,
     stopped: count("stopped"),
     again: count("again"),
-    // Composio couldn't be asked about these now.
+    // `stopped` and `unread` come only from a core of a release before
+    // Composio was removed, until it is updated.
     unread: count("unread"),
   };
 };

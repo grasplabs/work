@@ -79,9 +79,8 @@ const card = keptWord("grasp.home.connect-more", "shown");
 /**
  * The apps to offer: those this person can connect and the company hasn't,
  * first the ones recommended to them, then the best known. None until the
- * person's own work account works; never an app a suite covers (Outlook's
- * toolkit beside Microsoft 365), and each app once, by its name: the first
- * in the catalog's order, so a connector before a Composio toolkit.
+ * person's own work account works; never an app a suite covers, and each
+ * app once, by its name: the first in the catalog's order.
  */
 const moreOf = (
   entries: OfferedCatalog["entries"],

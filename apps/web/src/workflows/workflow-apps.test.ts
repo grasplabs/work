@@ -23,7 +23,6 @@ const entry = (id: string, name: string): Entry => ({
   categories: [],
   toolCount: 3,
   logo: null,
-  description: null,
   group: "Other",
   auth: "managed",
   offered: true,

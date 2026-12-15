@@ -11,7 +11,7 @@ import type { Integration } from "../connections/integrations.ts";
 export interface SetupConnector {
   /** `<source>:<id>`, unique across catalog sources. */
   key: string;
-  /** Provider or toolkit id, handed to `ProviderMark`. */
+  /** Provider or connector id, handed to `ProviderMark`. */
   id: string;
   /** Product name as people know it. */
   name: string;

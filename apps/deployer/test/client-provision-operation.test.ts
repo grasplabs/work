@@ -173,8 +173,8 @@ describe("provisioning a placed client", () => {
       await operationOf(clientId),
     ]);
     expect(
-      [live?.secrets.get("ROUTER_SECRET") ?? "", "composio"].filter((value) =>
-        recorded.includes(value)
+      [live?.secrets.get("ROUTER_SECRET") ?? "", "grasp-openai-key"].filter(
+        (value) => recorded.includes(value)
       )
     ).toStrictEqual([]);
   });

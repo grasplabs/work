@@ -785,14 +785,12 @@ describe("threat model", () => {
     expect({
       // No connector in the release carries its record.
       unknown: await start("no-such-app"),
-      composio: await start("composio"),
       // A suite is pinned to the organization's tenant: none, none.
       suite: await start("microsoft"),
       // An app has no tenant to choose.
       withTenant: await start("sample-oauth", "evil.test"),
     }).toStrictEqual({
       unknown: "connection.provider_unavailable",
-      composio: "connection.invalid",
       suite: "connection.provider_unavailable",
       withTenant: "ok",
     });

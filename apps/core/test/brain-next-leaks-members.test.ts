@@ -43,14 +43,12 @@ teamsWatched();
 interface HoldersProduced {
   ownUploadMarker: string;
   captureMarker: string;
-  toolkitCaptureMarker: string;
   runCaptureMarker: string;
   runMarker: string;
   askedMarker: string;
   answerMarker: string;
   ownUpload: SourceRef;
   captureId: SourceRef;
-  toolkitCaptureId: SourceRef;
   runCaptureId: SourceRef;
   runSource: SourceRef;
   turnSource: SourceRef;
@@ -67,9 +65,8 @@ const holdersOwnProduced = (world: HoldersProduced) => {
   const forbidden = {
     "the holder's upload for only them": world.ownUploadMarker,
     "what the holder's agent fetched through a connection": world.captureMarker,
-    "what the holder's agent fetched through a toolkit":
-      world.toolkitCaptureMarker,
-    "what the holder's run fetched through a toolkit": world.runCaptureMarker,
+    "what the holder's run fetched through a connection":
+      world.runCaptureMarker,
     "the holder's run": world.runMarker,
     "a question in the holder's chat": world.askedMarker,
     "an answer in the holder's chat": world.answerMarker,
@@ -80,7 +77,6 @@ const holdersOwnProduced = (world: HoldersProduced) => {
     sources: [
       world.ownUpload,
       world.captureId,
-      world.toolkitCaptureId,
       world.runCaptureId,
       world.runSource,
       world.turnSource,

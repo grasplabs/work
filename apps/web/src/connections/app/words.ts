@@ -97,8 +97,6 @@ export interface AppIntegrationWords {
   postureOffBlockNote: string;
   postureOffNote: string;
   recommended: string;
-  /** Where a connection keeps at least one tool: why Off isn't offered. */
-  keepsOne: string;
   /** A service's mode, on its menu: its reads and asked changes, or its reads alone. */
   modeAsk: string;
   modeRead: string;
@@ -240,7 +238,6 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     postureOffBlockNote: t`Blocked across every connection in your company.`,
     postureOffNote: t`Grasp can't use this account.`,
     recommended: t`Recommended`,
-    keepsOne: t`Disconnect to stop Grasp using this account.`,
     modeAsk: t({ message: "Reads & asks", context: "what Grasp may do" }),
     modeRead: t({ message: "Reads only", context: "what Grasp may do" }),
     modeAskOff: (count) =>

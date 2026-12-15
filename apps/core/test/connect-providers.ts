@@ -3,8 +3,7 @@
  * of its own, set as connect's outbound service in vite.config.ts, so the
  * real connect runs unchanged behind core. Entra ID's token endpoint checks
  * PKCE and Grasp's client secret as Entra does, and issues tokens for the
- * account the code names; Composio's API answers as test/composio-api.ts
- * says; a mail provider's MCP server answers as
+ * account the code names; a mail provider's MCP server answers as
  * test/mail-server.ts says; Microsoft Graph's delta queries answer as
  * connect's test/graph-events-fake.ts says, with mail tests post to
  * `graphControlUrl`. Imported by vite.config.ts (Node) and the tests
@@ -21,7 +20,6 @@ import { osvFake } from "../../connect/test/osv-fake.ts";
 import { acmeTenant, clients } from "../../connect/test/provider-config.ts";
 import { aiProvidersFake, unplannedHeader } from "./ai-providers-fake.ts";
 import { botConnectorFake } from "./bot-connector-fake.ts";
-import { composioApiScript, composioLogoScript } from "./composio-api.ts";
 import { driveSyncControlUrl, driveSyncFake } from "./drive-sync-fake.ts";
 import {
   linearConsentUrl,
@@ -454,8 +452,6 @@ export const tokensFor = (subject: string): string[] => [
 
 export const connectProvidersScript = `
 ${mailServerScript}
-${composioApiScript}
-${composioLogoScript}
 ${logoDevScript}
 const base64Url = (bytes) =>
   btoa(String.fromCharCode(...bytes))
@@ -927,19 +923,13 @@ const handler = {
       }
       return searchDirectGroups(request, url);
     }
-    if (url.hostname === "backend.composio.dev" && url.pathname.startsWith("/api/v3.1/")) {
-      return await composioApi(request, url);
-    }
-    if (url.hostname === "logos.composio.dev") {
-      return composioLogo(url);
-    }
     if (url.hostname === "api.logo.dev" || url.hostname === "img.logo.dev") {
       return logoDev(request, url);
     }
     if (iconSites.includes(url.hostname)) {
       return iconSite(url);
     }
-    if (url.hostname === "backend.composio.dev" || url.hostname === "mail-control.test") {
+    if (url.hostname === "mail-control.test") {
       return await mailServer(request, url);
     }
     if (url.origin === ${JSON.stringify(appServerOrigin)}) {

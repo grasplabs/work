@@ -96,8 +96,6 @@ interface Connectable {
   label: string;
   source: Integration["source"];
   provider: string;
-  /** A Composio connection's offered tools; none listed for a native one. */
-  offered: readonly string[] | undefined;
 }
 
 /** What the dialog reads to ask from. */
@@ -145,7 +143,6 @@ const readAskable = async (session: Session): Promise<Askable> => {
           label: connectionName(integration.name, connection.accountName),
           source: connection.source,
           provider: connection.provider,
-          offered: connection.offeredTools,
         }))
   );
   return { connections };
@@ -241,10 +238,7 @@ const ToolChoice = ({
       />
     );
   }
-  const { offered } = connection;
-  const choices = tools.data.filter(
-    ({ name }) => offered === undefined || offered.includes(name)
-  );
+  const choices = tools.data;
   const full = chosen.length >= permissionMaxActions;
   return (
     <Field>

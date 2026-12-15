@@ -116,11 +116,10 @@ describe("what a connection ends on", () => {
   it("says one for the company is theirs to open up", async () => {
     await returned(
       connection({
-        source: "composio",
+        source: "connector",
         provider: "hubspot",
         scope: "shared",
         ownerUserId: null,
-        tools: ["HUBSPOT_LIST_CONTACTS"],
       }),
       { app: "HubSpot" }
     );
@@ -173,9 +172,9 @@ const shared = (
   });
 
 describe("whether a connection connected its app again", () => {
-  it("is again only beside a stopped connection of the same account, or of a toolkit that names none", () => {
+  it("is again only beside a stopped connection of the same account, or of a connector that names none", () => {
     const made = shared("new", "active", "ada@example.com");
-    const toolkit = { source: "composio", provider: "hubspot" } as const;
+    const unnamed = { source: "connector", provider: "hubspot" } as const;
     expect({
       sameAccount: returnedOf(
         [made, shared("old", "needs_reauth", "ada@example.com")],
@@ -196,10 +195,10 @@ describe("whether a connection connected its app again", () => {
         ],
         "new"
       ).again,
-      toolkit: returnedOf(
+      unnamed: returnedOf(
         [
-          shared("new", "active", null, toolkit),
-          shared("old", "needs_reauth", null, toolkit),
+          shared("new", "active", null, unnamed),
+          shared("old", "needs_reauth", null, unnamed),
         ],
         "new"
       ).again,
@@ -207,7 +206,7 @@ describe("whether a connection connected its app again", () => {
       sameAccount: true,
       anotherAccount: false,
       personalStopped: false,
-      toolkit: true,
+      unnamed: true,
     });
   });
 });

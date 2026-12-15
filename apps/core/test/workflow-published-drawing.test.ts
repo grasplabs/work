@@ -303,15 +303,11 @@ const appOf = ({ connector }: { connector: string }) => ({
 });
 
 describe("a step's app in a workflow's drawing", () => {
-  const hubspotApp = {
-    kind: "connection",
-    source: "composio",
-    id: "hubspot",
-  } as const;
-
   it("names the catalog app an admin approved a connection of, never the connection, and no longer once the approval, the permission or the connection goes", async () => {
     const by = await connectingAdmin(idp);
-    const hubspot = await connectHubspot(by);
+    const connected = await connectHubspot(by);
+    const hubspot = connected.id;
+    const hubspotApp = appOf(connected);
     // The account's name, as the provider would tell it: what must not
     // leave with the drawing.
     const account = `Sales ${unique()}`;
@@ -458,7 +454,9 @@ describe("a step's app in a workflow's drawing", () => {
 
   it("names the app of a run's version in its trace while its approval holds", async () => {
     const by = await connectingAdmin(idp);
-    const hubspot = await connectHubspot(by);
+    const connected = await connectHubspot(by);
+    const hubspot = connected.id;
+    const hubspotApp = appOf(connected);
     // The call sits in a branch no run takes: the run ends at once.
     const workflow = await crmWorkflow(by, hubspot, {
       aliases: ["crm"],

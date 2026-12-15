@@ -53,7 +53,7 @@ export interface ParsedConnectorContract {
   contract: string;
   source: CatalogSource;
   provider: string;
-  /** Tool family prefix for native contracts (e.g. `gmail.users.messages`); null for Composio/MCP connectors. */
+  /** Tool family prefix for native contracts (e.g. `gmail.users.messages`); null for MCP connectors. */
   family: string | null;
   /** Catalog or brand ID for `<ProviderMark>`. */
   iconId: string;
@@ -101,7 +101,7 @@ const contractPattern = /^(?<body>[^@]+)@(?<major>[1-9]\d*)$/u;
 
 /**
  * Parses a generated connector contract ID (`google-workspace.gmail.users.messages@1`,
- * `microsoft-365.mail.messages@1`, `composio.<toolkit>@1`, `connector.<id>@1`,
+ * `microsoft-365.mail.messages@1`, `connector.<id>@1`,
  * or another native `<server>.<family>@1`). Returns null for non-generated
  * contract IDs such as workflow catalog contracts (`crm/contacts`).
  */
@@ -122,17 +122,6 @@ export const parseConnectorContract = (
   }
   const head = body.slice(0, dot);
   const rest = body.slice(dot + 1);
-  if (head === "composio") {
-    return {
-      contract,
-      source: "composio",
-      provider: rest,
-      family: null,
-      iconId: rest,
-      label: humanizeSlug(rest),
-      integrationKey: integrationKey("composio", rest),
-    };
-  }
   if (head === "connector") {
     return {
       contract,
@@ -191,8 +180,8 @@ export const connectorDisplay = (
 /**
  * Exact connector tool names required by `actions` under `parsed`, matching
  * `generatedContracts` in `@grasp-os/runtime/connector`: native contracts
- * prefix each action with `${family}.`, while Composio and MCP connectors
- * use action names directly.
+ * prefix each action with `${family}.`, while MCP connectors use action
+ * names directly.
  */
 export const toolNamesForContract = (
   parsed: ParsedConnectorContract,

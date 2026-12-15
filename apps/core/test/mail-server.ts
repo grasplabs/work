@@ -1,6 +1,6 @@
 /**
- * A mail provider's MCP server behind a Composio connection, as the connect
- * Worker reaches it in core's tests: part of the `connect-providers` Worker
+ * A company app's MCP server, as the connect Worker reaches it in core's
+ * tests: part of the `connect-providers` Worker
  * (test/connect-providers.ts), so the real connect runs unchanged behind
  * core. It has two tools: `mail.send`, and `mail.search`, a read (which
  * the server doesn't say: only the admin's allowlist does), also listed
@@ -10,21 +10,13 @@
  * search. Each server (by the name in its URL)
  * answers its next calls as a test plans them, and holds a search whose
  * query starts with `hold` until the test lets it go. A test can give a
- * server other tools instead (`ToolkitServer`), as a Composio toolkit's
- * server lists them, and change them between requests. Each server is
- * reached at Composio's address, or at one of its own
- * (`appServerUrl`), where a connector added by its URL reaches it. That
- * one speaks MCP 2026-07-28 too: it keeps no session, so a request
+ * server other tools instead (`ToolServer`), as another app's server
+ * lists them, and change them between requests. Each server is reached at
+ * an address of its own (`appServerUrl`), where a connector added by its
+ * URL reaches it. It speaks MCP 2026-07-28 too: it keeps no session, so a request
  * without `initialize` before it is answered alike. Imported by
  * vite.config.ts (Node) and the tests (workerd), so it only holds data.
  */
-
-/**
- * A server's URL, as its connection stores it: the MCP endpoint of
- * Composio's session `name` (its `composio_session_id`).
- */
-export const mailServerUrl = (name: string): string =>
-  `https://backend.composio.dev/api/v3/tool_router/session/${name}/mcp`;
 
 /**
  * Where the same servers are at an address of their own, as a company
@@ -65,7 +57,7 @@ export type MailAnswer = "sent" | "unavailable" | "invalid" | "slow" | "lost";
  * result by its name (`answers`, an MCP tool result). Every call that
  * reached one of them is recorded.
  */
-export interface ToolkitServer {
+export interface ToolServer {
   list?: unknown[];
   answers?: Record<string, unknown>;
 }

@@ -22,9 +22,7 @@ import {
   blockConnectorToolsSchema,
   catalogLogoPath,
   catalogSourceSchema,
-  composioReasonSchema,
   appProviderSchema,
-  composioToolkitSchema,
   connectErrors,
   connectionErrors,
   connectionOwnersMax,
@@ -36,7 +34,6 @@ import {
   connectionToolChoicesRequestSchema,
   connectorToolsRequestSchema,
   suiteToolsRequestSchema,
-  connectVersionSchema,
   releaseNameSchema,
   returnPathMaxLength,
 } from "@grasp-os/shared/connect";
@@ -47,7 +44,6 @@ import type {
   CatalogSource,
   ConnectionScope,
   CatalogTool,
-  ComposioToolRule,
   ConsentAsked,
   ConnectionOwner,
   ConnectionPerson,
@@ -58,17 +54,14 @@ import type {
   ListedConnection,
   RevocationToDo,
   OfferedCatalog,
-  AppPointerSetting,
   SharedMailboxSetting,
   SharedSyncPlaces,
   ConnectionAudienceSetting,
   ToolClassSetting,
-  ToolkitKeyField,
 } from "@grasp-os/shared/connect";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
-import { identifierMaxLength } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { platformChangeSchema } from "@grasp-os/shared/platform-change";
@@ -113,7 +106,6 @@ import {
   makeAgentWake,
   setAgentWakePaused,
 } from "./agent-wakes.ts";
-import { pointApp, readAppPointers } from "./app-pointers.ts";
 import {
   auditedBatch,
   keepAuditEvent,
@@ -180,75 +172,6 @@ const connectorBuildSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), code: z.string() }),
   z.object({ ok: z.literal(false), refusals: z.array(z.string()) }),
 ]);
-
-/** What the frontend sends to connect a toolkit, checked as `returnTo` is. */
-const connectToolkitRequestSchema = z.object({
-  returnTo: z.string().default("/"),
-});
-/** The value of `key` in a coded error's `details`, as it crossed RPC. */
-const detailOfError = (error: unknown, key: string): unknown => {
-  if (typeof error !== "object" || error === null || !("details" in error)) {
-    return undefined;
-  }
-  const { details } = error;
-  return typeof details === "object" && details !== null && key in details
-    ? Reflect.get(details, key)
-    : undefined;
-};
-
-/**
- * What a failed flow names for support, beside its code: the release
- * this deployment runs (core's `PLATFORM_CHANGE`), and, from a Composio
- * refusal, why it was refused and which version of connect refused it.
- * Each only as its fixed form has it, never secret: a word of a set, a
- * release's name, eight hex digits.
- */
-const supportOf = (
-  env: Env,
-  error: unknown
-): { reason?: string; version?: string; release?: string } => {
-  const release = releaseNameSchema.safeParse(
-    deploymentConfig(
-      platformChangeSchema,
-      "PLATFORM_CHANGE",
-      env.PLATFORM_CHANGE
-    )?.release
-  );
-  const reason = composioReasonSchema.safeParse(detailOfError(error, "reason"));
-  const version = connectVersionSchema.safeParse(
-    detailOfError(error, "version")
-  );
-  return {
-    ...(reason.success ? { reason: reason.data } : {}),
-    ...(version.success ? { version: version.data } : {}),
-    ...(release.success ? { release: release.data } : {}),
-  };
-};
-
-/**
- * Connect's refusal `error` of a start, with what it names for support
- * (`supportOf`) as its details, for the page that started it to show:
- * any other error as it is.
- */
-const withSupport = (env: Env, error: unknown): unknown => {
-  const code = connectionErrors.codeOf(error);
-  if (code === undefined) {
-    return error;
-  }
-  const issues = detailOfError(error, "issues");
-  return connectionErrors.create(code, {
-    ...(Array.isArray(issues) &&
-    issues.every((issue) => typeof issue === "string")
-      ? { issues }
-      : {}),
-    ...supportOf(env, error),
-  });
-};
-
-type ConnectToolkitRequest = Parameters<ConnectionsApi["connectToolkit"]>[0];
-type ConnectToolkitWithKeyRequest = Parameters<
-  ConnectionsApi["connectToolkitWithKey"]
->[0];
 
 /**
  * What the frontend sends to start: checked here, as it came over the
@@ -494,11 +417,6 @@ const offerSchema = z.discriminatedUnion("source", [
     offered: z.boolean(),
   }),
   z.strictObject({
-    source: z.literal("composio"),
-    id: composioToolkitSchema,
-    offered: z.boolean(),
-  }),
-  z.strictObject({
     source: z.literal("connector"),
     id: connectorIdSchema,
     offered: z.boolean(),
@@ -517,7 +435,13 @@ export const hiddenEntries = async (env: Env): Promise<Set<string>> => {
       id: hiddenConnectors.connectorId,
     })
     .from(hiddenConnectors);
-  return new Set(rows.map(({ source, id }) => entryKey(source, id)));
+  // A row of a source the catalog no longer has hides no entry.
+  return new Set(
+    rows.flatMap(({ source, id }) => {
+      const known = catalogSourceSchema.safeParse(source);
+      return known.success ? [entryKey(known.data, id)] : [];
+    })
+  );
 };
 
 /**
@@ -685,27 +609,6 @@ const requireOffered = async (
 };
 
 /**
- * Refuses to hide the Composio toolkit `slug` unless Composio lists it: a
- * misspelled slug would otherwise be hidden without a word, while the
- * toolkit meant stays offered. While Composio isn't listed, hiding is
- * refused as unavailable. Offering one again needs no
- * check, so an entry hidden before Composio dropped it can always be let
- * go.
- */
-const requireListedToolkit = async (env: Env, slug: string): Promise<void> => {
-  const catalog = await env.CONNECT.catalog();
-  if (catalog.composio !== "listed") {
-    throw connectionErrors.create("connection.provider_unavailable");
-  }
-  const listed = catalog.entries.some(
-    ({ source, id }) => source === "composio" && id === slug
-  );
-  if (!listed) {
-    throw connectionErrors.create("connection.invalid");
-  }
-};
-
-/**
  * A signed-in person's `connections`. Every call checks the session
  * first; connect checks the rest: who may connect
  * or disconnect what.
@@ -764,126 +667,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       // What a sign-in asked by class asks for (a suite's, or a connector's
       // that declares its rights); connect asks the rest for all they declare.
       ...(await consentAsked(this.#env)),
-    });
-  }
-
-  /**
-   * Connecting a Composio toolkit, for an admin who consented; connect
-   * checks the rest (the role, the toolkit, the tools, the consent).
-   */
-  async connectToolkit(
-    request: ConnectToolkitRequest
-  ): Promise<{ url: string }> {
-    const person = await this.#person();
-    const parsed = connectToolkitRequestSchema.safeParse(request);
-    const config = signInConfig(this.#env);
-    if (config === undefined) {
-      throw connectionErrors.create("connection.provider_unavailable");
-    }
-    const back = parsed.success
-      ? onOrigin(config.origin, parsed.data.returnTo)
-      : undefined;
-    if (back === undefined) {
-      throw connectionErrors.create("connection.invalid");
-    }
-    const { toolkit, tools, consent } = request;
-    // Connect refuses a toolkit that isn't one; a hidden one is refused here.
-    const slug = composioToolkitSchema.safeParse(toolkit);
-    if (slug.success) {
-      // A toolkit is always a shared connection.
-      await requireOffered(this.#env, person, {
-        source: "composio",
-        id: slug.data,
-        scope: "shared",
-      });
-    }
-    try {
-      return await this.#env.CONNECT.startToolkitConnection({
-        person,
-        toolkit,
-        tools,
-        consent,
-        origin: config.origin,
-        returnTo: `${back.pathname}${back.search}`,
-      });
-    } catch (error) {
-      throw withSupport(this.#env, error);
-    }
-  }
-
-  /**
-   * What an admin types to connect a toolkit with a key, as Composio
-   * describes it: connect checks the role and the toolkit.
-   */
-  async keyFields(toolkit: string): Promise<ToolkitKeyField[]> {
-    const person = await this.#person();
-    return await this.#env.CONNECT.toolkitKeyFields({ person, toolkit });
-  }
-
-  /**
-   * Connecting a toolkit with a key the admin typed: core passes it on to
-   * connect and keeps nothing of it, as connect does on to Composio; connect
-   * checks the rest (the role, the toolkit, the fields, the tools, the
-   * consent). The answer is the page to send the browser to, as a sign-in's
-   * is the provider's.
-   */
-  async connectToolkitWithKey(
-    request: ConnectToolkitWithKeyRequest
-  ): Promise<{ url: string }> {
-    const person = await this.#person();
-    const parsed = connectToolkitRequestSchema.safeParse(request);
-    const config = signInConfig(this.#env);
-    if (config === undefined) {
-      throw connectionErrors.create("connection.provider_unavailable");
-    }
-    const back = parsed.success
-      ? onOrigin(config.origin, parsed.data.returnTo)
-      : undefined;
-    if (back === undefined) {
-      throw connectionErrors.create("connection.invalid");
-    }
-    const { toolkit, tools, consent, values } = request;
-    const slug = composioToolkitSchema.safeParse(toolkit);
-    if (slug.success) {
-      await requireOffered(this.#env, person, {
-        source: "composio",
-        id: slug.data,
-        scope: "shared",
-      });
-    }
-    let connectionId: string;
-    try {
-      ({ connectionId } = await this.#env.CONNECT.connectToolkitWithKey({
-        person,
-        toolkit,
-        tools,
-        consent,
-        values,
-        origin: config.origin,
-      }));
-    } catch (error) {
-      throw withSupport(this.#env, error);
-    }
-    back.searchParams.set("connection", connectionId);
-    return { url: back.href };
-  }
-
-  /**
-   * Changes which tools a shared Composio connection allows, as the
-   * signed-in person: connect checks the rest (the role, the connection,
-   * the tools), and audits it (GRA-993).
-   */
-  async changeTools(request: {
-    connectionId: string;
-    tools: (string | ComposioToolRule)[];
-    expected: (string | ComposioToolRule)[];
-  }): Promise<{ tools: string[] }> {
-    const person = await this.#person();
-    return await this.#env.CONNECT.changeToolkitTools({
-      person,
-      connectionId: request.connectionId,
-      tools: request.tools,
-      expected: request.expected,
     });
   }
 
@@ -1295,10 +1078,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         throw connectionErrors.create("connection.invalid");
       }
       const entry = parsed.data;
-      if (entry.source === "composio" && !entry.offered) {
-        await requireListedToolkit(this.#env, entry.id);
-      }
-      // Hidden only while the catalog lists it, as a toolkit is: a suite
+      // Hidden only while the catalog lists it: a suite
       // without asking connect, so an admin can hide one while connect
       // can't load its connector. Offered again whatever the catalog
       // says, so an app it stopped listing isn't hidden for ever.
@@ -1359,19 +1139,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   async setToolClass(toolClass: unknown, audience: unknown): Promise<void> {
     await withPerson(this.#check, async (identity) => {
       await setToolClass(this.#env, identity, toolClass, audience);
-    });
-  }
-
-  async appPointers(): Promise<AppPointerSetting[]> {
-    return await withPerson(this.#check, async (identity) => {
-      requireAdmin(identity);
-      return await readAppPointers(this.#env);
-    });
-  }
-
-  async pointApp(request: unknown): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await pointApp(this.#env, identity, request);
     });
   }
 
@@ -1768,22 +1535,21 @@ const askedAgainSince = async (
   );
 };
 
-/** What a failed flow's redirect names for support, as its query has it. */
-const supportParams = (env: Env, error: unknown): [string, string][] => {
-  const { reason, version, release } = supportOf(env, error);
-  const named: [string, string | undefined][] = [
-    ["connectionReason", reason],
-    ["connectionVersion", version],
-    ["connectionRelease", release],
-  ];
-  return named.flatMap(([name, value]) =>
-    value === undefined ? [] : [[name, value]]
+/**
+ * What a failed flow's redirect names for support, as its query has it:
+ * the release this deployment runs (core's `PLATFORM_CHANGE`), as its
+ * fixed form has it, never secret.
+ */
+const supportParams = (env: Env): [string, string][] => {
+  const release = releaseNameSchema.safeParse(
+    deploymentConfig(
+      platformChangeSchema,
+      "PLATFORM_CHANGE",
+      env.PLATFORM_CHANGE
+    )?.release
   );
+  return release.success ? [["connectionRelease", release.data]] : [];
 };
-
-/** A hint on Composio's redirect, or `undefined` when empty or over `max`. */
-const composioHint = (value: string | null, max: number): string | undefined =>
-  value === null || value === "" || value.length > max ? undefined : value;
 
 /**
  * The provider's redirect back, on the client's origin. The session cookie
@@ -1812,7 +1578,7 @@ export const handleConnectionCallback = async (
   // What it names for support (`supportParams`) only once the person
   // signed in is known: anyone may open this URL, and the release a
   // deployment runs is not for anyone.
-  const failed = (code: string, signedIn?: { error: unknown }): Response => {
+  const failed = (code: string, signedIn = false): Response => {
     const started =
       startedFrom === undefined
         ? undefined
@@ -1823,8 +1589,7 @@ export const handleConnectionCallback = async (
         : integrationsPage;
     back.searchParams.delete("connection");
     back.searchParams.set("connectionError", code);
-    const support =
-      signedIn === undefined ? [] : supportParams(env, signedIn.error);
+    const support = signedIn ? supportParams(env) : [];
     for (const [name, value] of support) {
       back.searchParams.set(name, value);
     }
@@ -1865,14 +1630,6 @@ export const handleConnectionCallback = async (
       // Which authorization server answered (RFC 9207), for connect to
       // check against the one the sign-in started at.
       iss: params.get("iss") ?? undefined,
-      // What Composio appends to the callback it was given: hints, which
-      // connect checks against the flow and Composio itself. Left out
-      // when empty, or an ID too long to be one, never failing the flow.
-      status: composioHint(params.get("status"), 64),
-      connectedAccountId: composioHint(
-        params.get("connected_account_id"),
-        identifierMaxLength
-      ),
       ...asked,
     });
     askedAgain = await askedAgainSince(
@@ -1890,7 +1647,7 @@ export const handleConnectionCallback = async (
       await env.CONNECT.personalAccounts(identity.userId)
     );
   } catch (error) {
-    return failed(errorCodeOf(error), { error });
+    return failed(errorCodeOf(error), true);
   }
   // Stored, then asked again for what was turned on since: what the
   // person must do now is give the consent again.

@@ -367,7 +367,12 @@ describe("the documents' connection", () => {
         resource: admin.email,
       })
     );
-    const suite = await addConnection();
+    const suite = await addConnection({
+      provider: "microsoft",
+      serverKind: "native",
+      server: "microsoft-365",
+      tenant: acmeTenant,
+    });
     const directory = await addConnection({
       provider: "microsoft-directory",
       serverKind: "native",

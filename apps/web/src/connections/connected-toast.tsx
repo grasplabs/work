@@ -11,14 +11,14 @@ import { takesPlaceOf } from "./connection-list.tsx";
 // corner rather than a dialog to close: that the app is connected (again,
 // where it took the place of one of its connections that stopped working,
 // `returnedOf`), and who may use it. What Grasp may do there, the company
-// network and a toolkit's tools stay on the app's own page.
+// network and its tools stay on the app's own page.
 
 /**
  * What a flow came back with, from what the page lists, never from the
  * address alone: the connection named `id`, only where it is listed and
  * works (anyone can put an ID in a link), and whether it connected the app
- * again: it took the place of one that stopped working (`takesPlaceOf`, a
- * Composio toolkit connected again, app-actions.tsx). Another account
+ * again: it took the place of one that stopped working (`takesPlaceOf`).
+ * Another account
  * beside one that stopped is not "again".
  */
 export const returnedOf = (

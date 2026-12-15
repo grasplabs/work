@@ -49,23 +49,8 @@ import { recordEventIf, recordEvents } from "./audit.ts";
 import { suiteRecord } from "./bundled-connectors.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
-import {
-  abandonToolkitFlow,
-  composioAccountStates,
-  disconnectCleanup,
-  dropToolkitFlowsOf,
-  revokeAtComposio,
-  takeToolkitFlow,
-  toolkitFlowReturnOf,
-} from "./composio-connections.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
-import {
-  allowedToolNames,
-  offeredToolNames,
-  pastAddressesAfter,
-  readToolNames,
-  toolResourcesOf,
-} from "./connections.ts";
+import { pastAddressesAfter } from "./connections.ts";
 import { manifestFor } from "./connector-lookup.ts";
 import {
   builtIn,
@@ -499,11 +484,10 @@ export const flowReturn = async (
     })
     .from(oauthFlows)
     .where(eq(oauthFlows.stateHash, stateHash));
-  const found = flow ?? (await toolkitFlowReturnOf(env, stateHash));
-  return found !== undefined &&
-    found.userId === person.userId &&
-    found.expiresAt.getTime() > Date.now()
-    ? found.returnTo
+  return flow !== undefined &&
+    flow.userId === person.userId &&
+    flow.expiresAt.getTime() > Date.now()
+    ? flow.returnTo
     : undefined;
 };
 
@@ -520,11 +504,6 @@ export const abandonFlow = async (env: Env, state: unknown): Promise<void> => {
   const flow = await takeFlow(env, parsed.data);
   if (flow !== undefined) {
     await doneWith(env, flow);
-    return;
-  }
-  const toolkitFlow = await takeToolkitFlow(env, await sha256Hex(parsed.data));
-  if (toolkitFlow !== undefined) {
-    await abandonToolkitFlow(env, toolkitFlow);
   }
 };
 
@@ -1179,15 +1158,7 @@ const stop = async (
   detail: Record<string, AuditDetailValue> = {}
 ): Promise<{ revoked: boolean; stopped: boolean }> => {
   const db = drizzle(env.DB);
-  // A Composio connection is stopped first, with its cleanup recorded in
-  // the same transaction, and deleted at Composio only after: calls stop
-  // whatever becomes of that deletion, and the clock retries it
-  // (src/composio-connections.ts). An OAuth grant is revoked first, as ever.
-  const composio = connection.serverKind === "composio";
-  const cleanupId = crypto.randomUUID();
-  const revokeOutcome = composio
-    ? "nothing"
-    : await revokeAtProvider(env, connection);
+  const revokeOutcome = await revokeAtProvider(env, connection);
   const revokedGrant = revokeOutcome === "revoked";
   const owed = revokeOutcome === "failed";
   // Recorded only by the disconnect that stops it, if two run at once.
@@ -1202,13 +1173,11 @@ const stop = async (
       provider: connection.provider,
       scope: connection.scope,
       outcome: "ok",
-      ...(composio
-        ? { tokenHolder: "composio" }
-        : { revoked: revokedGrant, ...(owed ? { revokePending: true } : {}) }),
+      revoked: revokedGrant,
+      ...(owed ? { revokePending: true } : {}),
     }),
     { from: connections, where: stillConnected },
     [
-      ...(composio ? [disconnectCleanup(db, cleanupId, stillConnected)] : []),
       db
         .update(connections)
         .set({
@@ -1290,11 +1259,7 @@ const stop = async (
     "connection.disconnected",
     person
   );
-  const revoked =
-    composio && stopped
-      ? await revokeAtComposio(env, cleanupId, connection)
-      : revokedGrant;
-  return { revoked, stopped };
+  return { revoked: revokedGrant, stopped };
 };
 
 /** Why a new directory connection's first read failed: `undefined` when it read. */
@@ -2098,24 +2063,16 @@ export const listConnections = async (
       ...(row.companyNetwork !== null && {
         companyNetwork: row.companyNetwork,
       }),
-      ...(row.serverKind === "composio" && {
-        ...(row.composioAuth !== null && { composioAuth: row.composioAuth }),
-        tools: allowedToolNames(row),
-        offeredTools: offeredToolNames(row),
-        readTools: readToolNames(row),
-        toolResources: toolResourcesOf(row),
-      }),
     }))
   );
 };
 
 /**
  * Every connection that isn't disconnected, for core's staff-only admin
- * snapshot (`ConnectApi.organizationConnections`), with Composio's word on
- * each Composio account. What a staff member may read of each, and no
- * more: never a token, the server's URL (a Composio one names its
- * session), nor anything Composio knows it by; of a personal one, not
- * whose it is or which account, only that someone connected their own.
+ * snapshot (`ConnectApi.organizationConnections`). What a staff member
+ * may read of each, and no more: never a token or the server's URL; of a
+ * personal one, not whose it is or which account, only that someone
+ * connected their own.
  */
 export const organizationConnections = async (
   env: Env
@@ -2125,17 +2082,12 @@ export const organizationConnections = async (
     .from(connections)
     .where(ne(connections.status, "disconnected"))
     .orderBy(desc(connections.createdAt));
-  const composio = await composioAccountStates(
-    env,
-    rows.filter(({ serverKind }) => serverKind === "composio")
-  );
   return rows.flatMap((row) => {
     // Filtered above; the column's type doesn't know it.
     if (row.status === "disconnected") {
       return [];
     }
     const shared = row.scope === "shared";
-    const isComposio = row.serverKind === "composio";
     return [
       {
         id: row.id,
@@ -2143,11 +2095,9 @@ export const organizationConnections = async (
         provider: row.provider,
         scope: row.scope,
         status: row.status,
-        composio: isComposio ? (composio.get(row.id) ?? "unread") : null,
         connectedBy: shared ? row.connectedBy : null,
         accountName: shared ? row.accountName : null,
         createdAt: row.createdAt.toISOString(),
-        tools: shared && isComposio ? allowedToolNames(row) : null,
       },
     ];
   });
@@ -2245,7 +2195,6 @@ export const disconnectPersonal = async (
   // and a full list of owners is that many on its own.
   const owners = sql`(SELECT value FROM json_each(${JSON.stringify(ownerUserIds)}))`;
   await db.delete(oauthFlows).where(sql`${oauthFlows.userId} IN ${owners}`);
-  await dropToolkitFlowsOf(env, ownerUserIds);
   const owned = await db
     .select()
     .from(connections)

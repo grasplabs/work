@@ -3,7 +3,6 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { fakeComposioServer } from "./composio-api.ts";
 import {
   addConnection,
   agentFor,
@@ -11,52 +10,49 @@ import {
   auditEvents,
   callAs,
   capabilityFor,
+  mailConnector,
   outcome,
   serverUrl,
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
+import { fakeMcpServer } from "./mcp-server.ts";
 
 // Every call to connect is in the audit log: who made it and for whom, on
-// which connection, which action, which resources it read, and how it
-// ended. Refused calls too. Identifiers only: never the input or output.
+// which connection, which action, what it read (on a connector's server,
+// known by its connector and tool: audit-reads.test.ts has a native
+// connector's items), and how it ended. Refused calls too. Identifiers
+// only: never the input or output.
 
-/** Graph-sized message IDs, more than one audit event holds. */
-const manyMessages = Array.from(
-  { length: 250 },
-  (_, index) =>
-    `AAMkAGI2TG93AAA-${String(index).padStart(3, "0")}-${"x".repeat(100)}`
-);
-
-const server = fakeComposioServer(
-  serverUrl,
-  [
-    {
-      name: "mail.list",
-      readOnly: true,
-      run: ({ many }) => {
-        const messages = many === true ? manyMessages : ["message-1"];
-        return {
-          output: { subject: "Quarterly numbers, confidential" },
-          provenance: messages,
-        };
-      },
-    },
-    {
-      name: "mail.open",
-      readOnly: true,
-      run: () => ({
-        output: { error: "The message is too large to open" },
-        provenance: ["message-9"],
-        isError: true,
-      }),
-    },
-    {
-      name: "mail.send",
-      run: () => ({ output: { messageId: "sent-1" } }),
-    },
-  ],
-  "mail"
-);
+const server = fakeMcpServer(serverUrl, [
+  {
+    name: "mail.read",
+    readOnly: true,
+    run: () => ({
+      output: { subject: "Quarterly numbers, confidential" },
+      provenance: ["message-1"],
+    }),
+  },
+  {
+    name: "mail.get",
+    readOnly: true,
+    run: () => ({
+      output: { error: "The message is too large to open" },
+      provenance: ["message-9"],
+      isError: true,
+    }),
+  },
+  {
+    name: "mail.send",
+    run: () => ({ output: { messageId: "sent-1" } }),
+  },
+  {
+    name: "mail.reply",
+    run: () => ({
+      output: { error: "The message is too large to reply to" },
+      isError: true,
+    }),
+  },
+]);
 
 const audit = auditEvents();
 
@@ -77,46 +73,71 @@ const write = (
   idempotencyKey: crypto.randomUUID(),
 });
 
-/** The migration that removes HTTP connections, as D1 applies it. */
-const httpRemoval = (): string[] => {
+/** The migration that removes Composio, as D1 applies it. */
+const composioRemoval = (): string[] => {
   const removal = z
     .array(z.object({ name: z.string(), queries: z.array(z.string()) }))
     .parse(Reflect.get(env, "CONNECT_MIGRATIONS"))
-    .find(({ name }) => name.includes("_http_connections_removed"));
+    .find(({ name }) => name.includes("_composio_removed"));
   if (removal === undefined) {
-    throw new Error("No migration removes the HTTP connections");
+    throw new Error("No migration removes Composio");
   }
   return removal.queries;
 };
 
 /**
- * Connect's registry as a release before HTTP connections were removed
- * left it: their table, as migration 0028 made it, holding `http` (each
- * an HTTP connection with its sealed credential), and on the first: a
- * call held for its person and one whose day ended, which only declines
- * as expired; a call of unknown outcome, one still out, and one that
- * ended.
+ * Connect's registry as a release before Composio was removed left it:
+ * its columns on connections, the index naming one, and its tables, as
+ * the migrations up to 0063 made them, with `composio` (each a Composio
+ * connection, the last disconnected) and on the first: a call held for
+ * its person and one whose day ended, which only declines as expired; a
+ * call of unknown outcome, one still out, and one that ended; its kept
+ * tool choice, and a tool list sent to Composio.
  */
-const withHttpConnections = async (http: readonly string[]) => {
+const withComposioConnections = async (composio: readonly string[]) => {
   const now = Date.now();
   await env.DB.batch([
-    env.DB.prepare(
-      "CREATE TABLE `http_connections` (`connection_id` text PRIMARY KEY NOT NULL, `name` text NOT NULL, `origin` text NOT NULL, `path_prefixes` text NOT NULL, `methods` text NOT NULL, `credential_header` text NOT NULL, `credential_kind` text NOT NULL, `sealed` text, `created_at` integer NOT NULL, FOREIGN KEY (`connection_id`) REFERENCES `connections`(`id`) ON UPDATE no action ON DELETE no action)"
+    ...[
+      "`composio_server_id` text",
+      "`composio_session_id` text",
+      "`composio_auth_config_id` text",
+      "`composio_auth` text",
+      "`tools` text",
+      "`tools_sent_seq` integer DEFAULT 0 NOT NULL",
+      "`tools_settled_seq` integer DEFAULT 0 NOT NULL",
+      "`tools_sync_failures` integer DEFAULT 0 NOT NULL",
+      "`tools_sync_retry_at` integer",
+    ].map((column) =>
+      env.DB.prepare(`ALTER TABLE \`connections\` ADD COLUMN ${column}`)
     ),
-    ...http.flatMap((id) => [
+    env.DB.prepare(
+      'CREATE UNIQUE INDEX `connections_key_toolkit_idx` ON `connections` (`provider`) WHERE "connections"."composio_auth" = \'key\' AND "connections"."status" <> \'disconnected\''
+    ),
+    env.DB.prepare(
+      "CREATE TABLE `composio_flows` (`state_hash` text PRIMARY KEY NOT NULL, `flow_id` text NOT NULL, `user_id` text NOT NULL, `toolkit` text NOT NULL, `auth_config_id` text NOT NULL, `connected_account_id` text NOT NULL, `tools` text NOT NULL, `return_to` text NOT NULL, `expires_at` integer NOT NULL, `composio_user_id` text)"
+    ),
+    env.DB.prepare(
+      "CREATE TABLE `composio_cleanups` (`id` text PRIMARY KEY NOT NULL, `server_id` text, `connected_account_id` text, `auth_config_id` text, `session_id` text, `marker` text, `attempts` integer DEFAULT 0 NOT NULL, `retry_at` integer NOT NULL, `created_at` integer NOT NULL)"
+    ),
+    env.DB.prepare(
+      "CREATE TABLE `composio_tool_sends` (`connection_id` text NOT NULL, `seq` integer NOT NULL, `sent_at` integer NOT NULL, PRIMARY KEY(`connection_id`, `seq`))"
+    ),
+    ...composio.map((id, index) =>
       env.DB.prepare(
-        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'http', 'shared', NULL, 'active', 'http', 'https://api.billing.example', ?, ?)"
-      ).bind(id, now, now),
-      env.DB.prepare(
-        "INSERT INTO http_connections (connection_id, name, origin, path_prefixes, methods, credential_header, credential_kind, sealed, created_at) VALUES (?, 'Billing API', 'https://api.billing.example', '[\"/v1\"]', '[\"GET\"]', 'x-api-key', 'header', 'sealed-credential', ?)"
-      ).bind(id, now),
-    ]),
+        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, composio_session_id, composio_auth, tools, created_at, updated_at) VALUES (?, 'hubspot', 'shared', NULL, ?, 'composio', 'https://backend.composio.dev/tool_router/trs_1/mcp', 'trs_1', 'managed', '[\"HUBSPOT_LIST_CONTACTS\"]', ?, ?)"
+      ).bind(
+        id,
+        index === composio.length - 1 ? "disconnected" : "active",
+        now,
+        now
+      )
+    ),
     ...[null, now - 1000].map((endsAt, index) =>
       env.DB.prepare(
-        "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, context, created_at, ends_at) VALUES (?, 'app', 'app-billing', 'user-anna', 'interactive', ?, 'send', ?, '{}', ?, '{}', ?, ?)"
+        "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, context, created_at, ends_at) VALUES (?, 'app', 'app-crm', 'user-anna', 'interactive', ?, 'HUBSPOT_CREATE_CONTACT', ?, '{}', ?, '{}', ?, ?)"
       ).bind(
         crypto.randomUUID(),
-        http[0],
+        composio[0],
         `held-${index}`,
         "0".repeat(64),
         now,
@@ -125,18 +146,27 @@ const withHttpConnections = async (http: readonly string[]) => {
     ),
     ...["unknown", "running", "done"].map((state) =>
       env.DB.prepare(
-        "INSERT INTO idempotent_calls (subject_type, subject_id, on_behalf_of, connection_id, action, idempotency_key, input_hash, state, created_at) VALUES ('app', 'app-billing', 'user-anna', ?, 'send', ?, ?, ?, ?)"
-      ).bind(http[0], `call-${state}`, "0".repeat(64), state, now)
+        "INSERT INTO idempotent_calls (subject_type, subject_id, on_behalf_of, connection_id, action, idempotency_key, input_hash, state, created_at) VALUES ('app', 'app-crm', 'user-anna', ?, 'HUBSPOT_CREATE_CONTACT', ?, ?, ?, ?)"
+      ).bind(composio[0], `call-${state}`, "0".repeat(64), state, now)
     ),
+    env.DB.prepare(
+      "INSERT INTO connection_tool_choices (connection_id, tool, choice, chosen_by, chosen_at) VALUES (?, 'HUBSPOT_LIST_CONTACTS', 'read', 'user-admin', ?)"
+    ).bind(composio[0], now),
+    env.DB.prepare(
+      "INSERT INTO composio_tool_sends (connection_id, seq, sent_at) VALUES (?, 1, ?)"
+    ).bind(composio[0], now),
+    env.DB.prepare(
+      "INSERT INTO composio_cleanups (id, session_id, retry_at, created_at) VALUES ('cleanup-1', 'trs_0', ?, ?)"
+    ).bind(now, now),
   ]);
 };
 
 describe("the audit log", () => {
-  it("records a call with who made it, for whom, in which system, and what it read", async () => {
+  it("records a call with who made it, for whom, in which system, and what it read there", async () => {
     const connectionId = await addConnection();
     await callAs(
       anna,
-      write(connectionId, "mail.list", { query: "secret project" })
+      write(connectionId, "mail.read", { query: "secret project" })
     );
     const audited = await audit.events();
     expect(audited).toHaveLength(1);
@@ -145,14 +175,15 @@ describe("the audit log", () => {
       actor: { type: "agent", agentId: "agent-chat", onBehalfOf: "user-anna" },
       action: "connection.call",
       target: { type: "connection", id: connectionId },
-      provenance: ["message-1"],
+      // Not what its server says it read: its connector and tool.
+      provenance: [`${mailConnector}/mail.read`],
       detail: {
-        action: "mail.list",
+        action: "mail.read",
         // The connector, never which connection: the system it was in.
-        provider: "mail",
+        provider: mailConnector,
         onBehalfOf: "user-anna",
         mode: "workflow",
-        sideEffect: true,
+        sideEffect: false,
         outcome: "ok",
         provenanceCount: 1,
       },
@@ -165,7 +196,7 @@ describe("the audit log", () => {
 
   it("records the App version that made a call, and takes no App's capability without one", async () => {
     const connectionId = await addConnection();
-    const call = write(connectionId, "mail.list");
+    const call = write(connectionId, "mail.read");
     await callAs({ ...appFor("user-anna"), appVersion: 3 }, call);
     // The version decides access (core's authorize): a capability for an
     // App without one isn't even signed.
@@ -179,40 +210,9 @@ describe("the audit log", () => {
     ).toMatchObject([
       {
         actor: { type: "app", appId: "app-crm" },
-        detail: { action: "mail.list", appVersion: 3 },
+        detail: { action: "mail.read", appVersion: 3 },
       },
     ]);
-  });
-
-  it("records every resource a large read touched", async () => {
-    const connectionId = await addConnection();
-    await callAs(
-      appFor("user-anna"),
-      write(connectionId, "mail.list", { many: true })
-    );
-    const audited = await audit.events();
-    const [first, ...rest] = audited;
-    expect(first).toMatchObject({
-      actor: { type: "app", appId: "app-crm", part: "server" },
-      action: "connection.call",
-      detail: { mode: "workflow", provenanceCount: manyMessages.length },
-    });
-    expect(rest.length).toBeGreaterThan(0);
-    for (const event of rest) {
-      expect(event).toMatchObject({
-        action: "connection.call.provenance",
-        requestId: first?.requestId,
-        target: first?.target,
-      });
-    }
-    // In the order they were stored, which is the order core takes them in.
-    expect(audited.flatMap((event) => event.provenance)).toStrictEqual(
-      manyMessages
-    );
-    const taken = await exports.default.takeAuditEvents();
-    expect(taken.map(({ id }) => id)).toStrictEqual(
-      audited.map(({ id }) => id)
-    );
   });
 
   it("records a side effect and each repeat answered from its result", async () => {
@@ -314,15 +314,13 @@ describe("the audit log", () => {
   });
 
   it("names a side effect's receipt, the same for its repeat and another's for another key, and none for a read, a keyless call or read-only work", async () => {
-    // `mail.list` marked read by the admin: no side effect, so no receipt.
-    const connectionId = await addConnection({
-      tools: JSON.stringify([{ name: "mail.list", read: true }, "mail.send"]),
-    });
+    // `mail.read` only reads: no side effect, so no receipt.
+    const connectionId = await addConnection();
     const send = write(connectionId, "mail.send");
     await callAs(anna, send);
     await callAs(anna, send);
     await callAs(anna, write(connectionId, "mail.send"));
-    await callAs(anna, write(connectionId, "mail.list"));
+    await callAs(anna, write(connectionId, "mail.read"));
     const { idempotencyKey: _key, ...keyless } = send;
     await outcome(callAs(anna, keyless));
     await outcome(
@@ -347,7 +345,7 @@ describe("the audit log", () => {
       repeat: true,
       other: true,
       rest: [
-        { action: "mail.list", receipt: undefined },
+        { action: "mail.read", receipt: undefined },
         { action: "mail.send", receipt: undefined },
         { action: "mail.send", receipt: undefined },
       ],
@@ -357,25 +355,24 @@ describe("the audit log", () => {
   });
 
   it("records what a failed call touched", async () => {
-    // A read: a Composio side effect's error is unknown (below).
-    const connectionId = await addConnection({
-      tools: JSON.stringify([{ name: "mail.open", read: true }]),
-    });
+    // A read: a side effect's error on a connector's server is unknown
+    // (below).
+    const connectionId = await addConnection();
     await expect(
-      outcome(callAs(anna, write(connectionId, "mail.open")))
+      outcome(callAs(anna, write(connectionId, "mail.get")))
     ).resolves.toBe("connect.action_failed");
     const audited = await audit.events();
     expect(audited).toMatchObject([
       {
-        provenance: ["message-9"],
+        provenance: [`${mailConnector}/mail.get`],
         detail: { outcome: "failed", reason: "connect.action_failed" },
       },
     ]);
   });
 
-  it("records a Composio side effect's error, and each repeat, as unknown", async () => {
+  it("records a side effect's error on a connector's server, and each repeat, as unknown", async () => {
     const connectionId = await addConnection();
-    const call = write(connectionId, "mail.open");
+    const call = write(connectionId, "mail.reply");
     await expect(outcome(callAs(anna, call))).resolves.toBe(
       "connect.outcome_unknown"
     );
@@ -384,7 +381,7 @@ describe("the audit log", () => {
     );
     const audited = await audit.events();
     // What the tool said stays out of the log of record.
-    expect(JSON.stringify(audited)).not.toContain("too large to open");
+    expect(JSON.stringify(audited)).not.toContain("too large to reply");
     expect(audited.map(({ detail }) => detail)).toMatchObject([
       {
         sideEffect: true,
@@ -404,12 +401,13 @@ describe("the audit log", () => {
   it("records a call whose answer couldn't be stored as unknown, and spends its key", async () => {
     const connectionId = await addConnection();
     const call = write(connectionId, "mail.send");
-    // The database refuses the batch that stores the answer with its event.
+    // The database refuses the batch that stores the answer with its
+    // event: the first once the tool ran.
     const batch = env.DB.batch.bind(env.DB);
-    let batches = 0;
+    let refused = false;
     vi.spyOn(env.DB, "batch").mockImplementation(async (statements) => {
-      batches += 1;
-      if (batches === 2) {
+      if (!refused && server.ran.length > 0) {
+        refused = true;
         throw new Error("D1 is unavailable");
       }
       return await batch(statements);
@@ -430,8 +428,8 @@ describe("the audit log", () => {
 
   it("keeps its events until core acknowledges them, and removes only those", async () => {
     const connectionId = await addConnection();
-    await callAs(anna, write(connectionId, "mail.list"));
-    await callAs(anna, write(connectionId, "mail.list"));
+    await callAs(anna, write(connectionId, "mail.read"));
+    await callAs(anna, write(connectionId, "mail.read"));
     const taken = await exports.default.takeAuditEvents();
     const ids = taken.map(({ id }) => id);
     expect(ids).toHaveLength(2);
@@ -452,9 +450,9 @@ describe("the audit log", () => {
 
   it("takes the events but those core holds, in order, and refuses held ones that are no event IDs", async () => {
     const connectionId = await addConnection();
-    await callAs(anna, write(connectionId, "mail.list"));
-    await callAs(anna, write(connectionId, "mail.list"));
-    await callAs(anna, write(connectionId, "mail.list"));
+    await callAs(anna, write(connectionId, "mail.read"));
+    await callAs(anna, write(connectionId, "mail.read"));
+    await callAs(anna, write(connectionId, "mail.read"));
     const all = await exports.default.takeAuditEvents();
     const [first, middle, last] = all;
     const passed = await exports.default.takeAuditEvents([
@@ -472,9 +470,9 @@ describe("the audit log", () => {
 
   it("moves events core rejects out of the outbox, with why, as it acknowledges the rest", async () => {
     const connectionId = await addConnection();
-    await callAs(anna, write(connectionId, "mail.list"));
-    await callAs(anna, write(connectionId, "mail.list"));
-    await callAs(anna, write(connectionId, "mail.list"));
+    await callAs(anna, write(connectionId, "mail.read"));
+    await callAs(anna, write(connectionId, "mail.read"));
+    await callAs(anna, write(connectionId, "mail.read"));
     const [appended, refused, conflicting] =
       await exports.default.takeAuditEvents();
 
@@ -606,56 +604,74 @@ describe("the audit log", () => {
     expect(server.ran).toHaveLength(2);
   });
 
-  it("records the release that removed HTTP connections once, with how many went and the calls held or of unknown outcome on them, however often it is applied", async () => {
+  it("records the release that removed Composio once, with how many of its connections were still connected and the calls held or of unknown outcome on them, keeping every other connection, applied whole after being cut off", async () => {
     const kept = await addConnection();
-    const http = [
+    const keptChoice = await env.DB.prepare(
+      "INSERT INTO connection_tool_choices (connection_id, tool, choice, chosen_by, chosen_at) VALUES (?, 'mail.read', 'read', 'user-admin', ?)"
+    )
+      .bind(kept, Date.now())
+      .run();
+    const composio = [
+      `connection-${crypto.randomUUID()}`,
       `connection-${crypto.randomUUID()}`,
       `connection-${crypto.randomUUID()}`,
     ];
-    await withHttpConnections(http);
-    const queries = httpRemoval();
+    await withComposioConnections(composio);
+    const queries = composioRemoval();
     // A batch is one transaction. The admin sends the migration as one
     // query, which D1 doesn't promise to apply whole, and applies it again
-    // from the start when it was cut off: here, after its first statement,
-    // and then once more after it was applied whole.
+    // from the start when it was cut off: here, after its first
+    // statement, then before its first dropped column, then whole.
+    const drops = queries.findIndex((query) => query.includes("DROP COLUMN"));
     await env.DB.batch(
       queries.slice(0, 1).map((query) => env.DB.prepare(query))
     );
-    await env.DB.batch(queries.map((query) => env.DB.prepare(query)));
+    await env.DB.batch(
+      queries.slice(0, drops).map((query) => env.DB.prepare(query))
+    );
     await env.DB.batch(queries.map((query) => env.DB.prepare(query)));
     const { results } = await env.DB.prepare(
-      "SELECT id FROM connections WHERE id IN (?, ?, ?)"
+      "SELECT id FROM connections WHERE id IN (?, ?, ?, ?)"
     )
-      .bind(kept, ...http)
+      .bind(kept, ...composio)
       .all<{ id: string }>();
-    const keptOf = await env.DB.prepare(
-      "SELECT (SELECT count(*) FROM pending_actions WHERE connection_id IN (?1, ?2)) + (SELECT count(*) FROM idempotent_calls WHERE connection_id IN (?1, ?2)) + (SELECT count(*) FROM sqlite_master WHERE name = 'http_connections') AS n"
+    const leftOf = await env.DB.prepare(
+      "SELECT (SELECT count(*) FROM pending_actions WHERE connection_id IN (?1, ?2, ?3)) + (SELECT count(*) FROM idempotent_calls WHERE connection_id IN (?1, ?2, ?3)) + (SELECT count(*) FROM connection_tool_choices WHERE connection_id IN (?1, ?2, ?3)) + (SELECT count(*) FROM sqlite_master WHERE name LIKE 'composio%' OR name = 'connections_key_toolkit_idx') + (SELECT count(*) FROM pragma_table_info('connections') WHERE name LIKE 'composio%' OR name LIKE 'tools%') AS n"
     )
-      .bind(...http)
+      .bind(...composio)
+      .first<number>("n");
+    const keptChoices = await env.DB.prepare(
+      "SELECT count(*) AS n FROM connection_tool_choices WHERE connection_id = ?"
+    )
+      .bind(kept)
       .first<number>("n");
     const drained = await exports.default.takeAuditEvents();
 
     expect({
+      keptChoice: keptChoice.success,
       events: drained.map(({ event }) => {
         const parsed = auditEventSchema.parse(JSON.parse(event));
         return { ...parsed, id: typeof parsed.id, at: typeof parsed.at };
       }),
       left: results.map(({ id }) => id),
-      keptOf,
+      leftOf,
+      keptChoices,
     }).toStrictEqual({
+      keptChoice: true,
       events: [
         {
           id: "string",
           at: "string",
           source: "connect",
           actor: { type: "system" },
-          action: "connection.http_removed",
+          action: "connection.toolkits_removed",
           provenance: [],
           detail: { connections: 2, heldActions: 1, unknownCalls: 2 },
         },
       ],
       left: [kept],
-      keptOf: 0,
+      leftOf: 0,
+      keptChoices: 1,
     });
   });
 });

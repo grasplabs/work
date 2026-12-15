@@ -34,12 +34,10 @@ export type SourceReads =
   | "customers"
   | "subscriptions"
   | "invoices"
-  | "connections"
-  | "toolkits"
   | "digest";
 
 export interface AdminSource {
-  id: "grasp" | "console" | "attio" | "stripe" | "composio";
+  id: "grasp" | "console" | "attio" | "stripe";
   /** Grasp's own systems, or another company's. */
   ours: boolean;
   /** Connected and read now, or still to connect. */
@@ -101,17 +99,6 @@ export const ADMIN_SOURCES: readonly AdminSource[] = [
     direction: "in",
     reads: ["customers", "subscriptions", "invoices"],
     feeds: ["invoices", "contract", "portfolio"],
-    tools: [],
-  },
-  {
-    // What each company connected through Composio, and what its workflows still ask for.
-    id: "composio",
-    ours: false,
-    state: "planned",
-    order: 4,
-    direction: "in",
-    reads: ["connections", "toolkits"],
-    feeds: ["integrations", "workflows"],
     tools: [],
   },
 ];

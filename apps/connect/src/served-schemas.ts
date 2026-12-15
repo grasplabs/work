@@ -2,7 +2,7 @@ import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
 // A schema an outside MCP server lists for a tool, as an App's contract
-// serves it (composio-contracts.ts, mcp-connectors.ts): untrusted, so its
+// serves it (mcp-connectors.ts): untrusted, so its
 // depth is checked without recursion before anything reads it; it is
 // served only up to `maxSchemaDepth` and `maxSchemaBytes`; a `pattern`
 // anywhere leaves it out, as core would run the server's regular

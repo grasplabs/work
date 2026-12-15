@@ -70,17 +70,18 @@ await Promise.all([
   ListRoute.options.component?.preload?.(),
 ]);
 
+/** HubSpot, which only an admin connects, for the whole company. */
 const entry: OfferedCatalog["entries"][number] = {
-  source: "composio",
+  source: "connector",
   id: "hubspot",
   name: "HubSpot",
   categories: ["CRM"],
   toolCount: 1,
   logo: null,
-  description: "A CRM.",
   group: "Other",
   auth: "managed",
   offered: true,
+  sharedOnly: true,
 };
 
 /** Microsoft 365, Grasp's own connector: an admin signs in again to its shared mailboxes. */
@@ -93,7 +94,6 @@ const microsoft: OfferedCatalog["entries"][number] = {
   categories: ["Productivity"],
   toolCount: 0,
   logo: null,
-  description: null,
   group: "Other",
   auth: "managed",
   offered: true,
@@ -107,7 +107,6 @@ const linear: OfferedCatalog["entries"][number] = {
   categories: [],
   toolCount: null,
   logo: null,
-  description: null,
   group: "Other",
   auth: "managed",
   offered: true,
@@ -245,10 +244,10 @@ const ownLinear: ListedConnection = {
   createdAt: "2026-10-01T00:00:00.000Z",
 };
 
-/** HubSpot's shared connection that stopped working: a Composio one names no account. */
+/** HubSpot's shared connection that stopped working, naming no account. */
 const stopped: ListedConnection = {
   id: "c-stopped",
-  source: "composio",
+  source: "connector",
   provider: "hubspot",
   name: "hubspot",
   scope: "shared",
@@ -258,8 +257,6 @@ const stopped: ListedConnection = {
   connectedByName: "Ada",
   accountName: null,
   createdAt: "2026-10-01T00:00:00.000Z",
-  tools: ["HUBSPOT_LIST_CONTACTS"],
-  readTools: ["HUBSPOT_LIST_CONTACTS"],
 };
 
 /** The one the admin just made beside it, which works. */
@@ -269,6 +266,19 @@ const made: ListedConnection = {
   status: "active",
   createdAt: "2026-11-23T00:00:00.000Z",
 };
+
+/**
+ * HubSpot at an address of the company's own: a stopped connection of it
+ * can't be signed in to again, so another takes its place.
+ */
+const atOwnAddress: OfferedCatalog["entries"][number] = {
+  ...entry,
+  source: "native",
+  auth: "key",
+  hosts: [{ template: "{company}.hubspot.test", under: "hubspot.test" }],
+};
+const stoppedThere: ListedConnection = { ...stopped, source: "native" };
+const madeThere: ListedConnection = { ...made, source: "native" };
 
 /** A shared Microsoft mailbox, `account`, as `status` says. */
 const mailbox = (
@@ -366,7 +376,6 @@ const coreOf = (
   catalog: () => Promise<OfferedCatalog> = async () =>
     await Promise.resolve({
       entries: [entry, microsoft, linear],
-      composio: "listed",
     })
 ) => {
   const known = {
@@ -829,7 +838,6 @@ const kindsCatalog = async (): Promise<OfferedCatalog> =>
       entryOf("pipedrive", "Pipedrive", "CRM"),
       entryOf("dropbox", "Dropbox", "Files and documents"),
     ],
-    composio: "listed",
   });
 /** The runs of connectors, by their titles
 : not the access to remove by hand. */
@@ -862,11 +870,11 @@ const link = (text: string): HTMLElement | undefined =>
     (each) => each.textContent.trim() === text
   );
 
-/** The catalog that lists `entries`, Composio's among them. */
+/** The catalog that lists `entries`. */
 const catalogOf =
   (...entries: OfferedCatalog["entries"]) =>
   async (): Promise<OfferedCatalog> =>
-    await Promise.resolve({ entries, composio: "listed" as const });
+    await Promise.resolve({ entries });
 
 /**
  * Whether `who` (a member, unless said) reads in the page's head at
@@ -900,8 +908,9 @@ describe("the Connectors pages, back from a sign-in", () => {
       person(),
       async () => {
         await Promise.resolve();
+        // A refusal the page has no words of its own for.
         throw Object.assign(new Error("The catalog can't be read."), {
-          code: "connection.catalog_unavailable",
+          code: "connection.catalog_unread",
         });
       }
     );
@@ -929,11 +938,11 @@ describe("the Connectors pages, back from a sign-in", () => {
 
     expect({
       nobodyConnected: await adminConnectsSaid(
-        "/connectors/composio:hubspot",
+        "/connectors/connector:hubspot",
         []
       ),
       itsSettings: await adminConnectsSaid(
-        "/connectors/composio:hubspot?tab=settings",
+        "/connectors/connector:hubspot?tab=settings",
         []
       ),
       sharedOneLapsed: await adminConnectsSaid(
@@ -973,13 +982,13 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({
       admin: [
         await adminConnectsSaid(
-          "/connectors/composio:hubspot",
+          "/connectors/connector:hubspot",
           [],
           undefined,
           admin
         ),
         await adminConnectsSaid(
-          "/connectors/composio:hubspot?tab=settings",
+          "/connectors/connector:hubspot?tab=settings",
           [],
           undefined,
           admin
@@ -989,25 +998,19 @@ describe("the Connectors pages, back from a sign-in", () => {
       ],
       // Hidden from the company: no one can connect it.
       hidden: await adminConnectsSaid(
-        "/connectors/composio:hubspot",
+        "/connectors/connector:hubspot",
         [],
         catalogOf({ ...entry, offered: false }, microsoft, linear)
-      ),
-      // Grasp still has to set it up.
-      ownAuth: await adminConnectsSaid(
-        linearAt,
-        [],
-        catalogOf(entry, microsoft, { ...linear, auth: "own" })
       ),
       // The catalog doesn't list it any more: nobody can connect it again.
       unlisted: [
         await adminConnectsSaid(
-          "/connectors/composio:hubspot",
+          "/connectors/connector:hubspot",
           [stopped],
           catalogOf(microsoft, linear)
         ),
         await adminConnectsSaid(
-          "/connectors/composio:hubspot?tab=settings",
+          "/connectors/connector:hubspot?tab=settings",
           [stopped],
           catalogOf(microsoft, linear)
         ),
@@ -1015,7 +1018,6 @@ describe("the Connectors pages, back from a sign-in", () => {
     }).toStrictEqual({
       admin: [never, never, never, never],
       hidden: never,
-      ownAuth: never,
       unlisted: [never, never],
     });
   });
@@ -1111,8 +1113,10 @@ describe("the Connectors pages, back from a sign-in", () => {
 
   it("disconnects nothing back from a sign-in that made a new connection beside a stopped one, and says it is connected again", async () => {
     const disconnected = await shown(
-      "/connectors/composio:hubspot?connection=c-new&tab=settings",
-      [made, stopped]
+      "/connectors/native:hubspot?connection=c-new&tab=settings",
+      [madeThere, stoppedThere],
+      person(),
+      catalogOf(atOwnAddress)
     );
     const page = {
       title: toastTitle(),
@@ -1122,7 +1126,12 @@ describe("the Connectors pages, back from a sign-in", () => {
     };
     unmounted();
     // Sent back to the list instead: the same.
-    const listed = await shown("/connectors?connection=c-new", [made, stopped]);
+    const listed = await shown(
+      "/connectors?connection=c-new",
+      [madeThere, stoppedThere],
+      person(),
+      catalogOf(atOwnAddress)
+    );
 
     expect({
       disconnected,
@@ -1154,9 +1163,10 @@ describe("the Connectors pages, back from a sign-in", () => {
       );
     unmounted();
     // Cancelled: the browser comes back to the page as it left it.
-    const cancelled = await shown("/connectors/composio:hubspot?tab=settings", [
-      stopped,
-    ]);
+    const cancelled = await shown(
+      "/connectors/connector:hubspot?tab=settings",
+      [stopped]
+    );
 
     expect({
       refused,
@@ -1178,7 +1188,7 @@ describe("the Connectors pages, back from a sign-in", () => {
 
   it("shows an admin what core named for support under a refusal, only in its fixed form, and nobody else", async () => {
     const named =
-      "/connectors?connectionError=connection.provider_refused&connectionReason=session%3Ahttp_403&connectionRelease=26.11.900&connectionVersion=1a2b3c4d";
+      "/connectors?connectionError=connection.provider_refused&connectionRelease=26.11.900";
     await shown(named, [stopped]);
     const admin = document.querySelector(
       '[role="alert"] [data-release]'
@@ -1186,23 +1196,20 @@ describe("the Connectors pages, back from a sign-in", () => {
     unmounted();
     // Anyone can put anything in a link: what isn't in its form isn't shown.
     await shown(
-      "/connectors?connectionError=connection.provider_refused&connectionReason=see%20evil.example&connectionRelease=call-support.evil.example&connectionVersion=not-hex",
+      "/connectors?connectionError=connection.provider_refused&connectionRelease=call-support.evil.example",
       [stopped]
     );
     const said = document.querySelector('[role="alert"]')?.textContent ?? "";
     const crafted = {
-      dashes: said.includes("Details for support: – (release –, connect –)"),
-      echoed: ["evil", "call-support", "not-hex"].some((text) =>
-        said.includes(text)
-      ),
+      dashes: said.includes("Details for support: release –"),
+      echoed: ["evil", "call-support"].some((text) => said.includes(text)),
     };
     unmounted();
     await shown(named, [stopped], person({ role: "user" }));
     const user = document.body.textContent.includes("Details for support");
 
     expect({ admin, crafted, user }).toStrictEqual({
-      admin:
-        "Details for support: session:http_403 (release 26.11.900, connect 1a2b3c4d)",
+      admin: "Details for support: release 26.11.900",
       crafted: { dashes: true, echoed: false },
       user: false,
     });
@@ -1235,13 +1242,13 @@ describe("the Connectors pages, back from a sign-in", () => {
 
   it("disconnects nothing from a crafted link naming a connection, with or without the old again", async () => {
     const named = await shown(
-      "/connectors/composio:hubspot?connection=c-new&again=1&tab=settings",
+      "/connectors/connector:hubspot?connection=c-new&again=1&tab=settings",
       [made, stopped]
     );
     unmounted();
     // The stopped one's own ID: no success toast for a connection that doesn't work.
     const stoppedId = await shown(
-      "/connectors/composio:hubspot?connection=c-stopped&tab=settings",
+      "/connectors/connector:hubspot?connection=c-stopped&tab=settings",
       [made, stopped]
     );
 
@@ -1253,16 +1260,19 @@ describe("the Connectors pages, back from a sign-in", () => {
   });
 
   it("says a stopped row can go only beside a connection that works, and only to whoever may disconnect it", async () => {
-    await shown("/connectors/composio:hubspot?tab=settings", [made, stopped]);
+    const page = "/connectors/native:hubspot?tab=settings";
+    const catalog = catalogOf(atOwnAddress);
+    await shown(page, [madeThere, stoppedThere], person(), catalog);
     const admin = rows().map((each) => each.includes(notice));
     unmounted();
-    await shown("/connectors/composio:hubspot?tab=settings", [stopped]);
+    await shown(page, [stoppedThere], person(), catalog);
     const alone = document.body.textContent.includes(notice);
     unmounted();
     await shown(
-      "/connectors/composio:hubspot?tab=settings",
-      [made, stopped],
-      person({ role: "user" })
+      page,
+      [madeThere, stoppedThere],
+      person({ role: "user" }),
+      catalog
     );
     const member = {
       notice: document.body.textContent.includes(notice),
@@ -1279,8 +1289,10 @@ describe("the Connectors pages, back from a sign-in", () => {
 
   it("opens the Disconnect question from the stopped row's notice, which says what goes, and disconnects only once confirmed", async () => {
     const disconnected = await shown(
-      "/connectors/composio:hubspot?tab=settings",
-      [made, stopped]
+      "/connectors/native:hubspot?tab=settings",
+      [madeThere, stoppedThere],
+      person(),
+      catalogOf(atOwnAddress)
     );
     await press(button("Disconnect it"));
     const question = document.querySelector('[role="alertdialog"]');
@@ -1668,7 +1680,6 @@ describe("the Connectors pages, back from a sign-in", () => {
               ],
             },
           ],
-          composio: "listed",
         })
     );
 
@@ -2047,7 +2058,7 @@ describe("the Connectors pages, back from a sign-in", () => {
   });
 
   it("shows an app's overview without its settings, which Settings opens on their own, with the way back to the overview", async () => {
-    await shown("/connectors/composio:hubspot?connection=c-new", [made]);
+    await shown("/connectors/connector:hubspot?connection=c-new", [made]);
     const overview = { ...view(), toast: toastTitle() };
     await press(link("Settings"));
     const settings = view();
@@ -2057,7 +2068,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({ overview, settings, back }).toStrictEqual({
       overview: {
         headings: ["HubSpot"],
-        under: "Composio·Other",
+        under: "Custom MCP server·Other",
         accounts: 0,
         tools: false,
         hero: true,
@@ -2072,7 +2083,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       },
       back: {
         headings: ["HubSpot"],
-        under: "Composio·Other",
+        under: "Custom MCP server·Other",
         accounts: 0,
         tools: false,
         hero: true,

@@ -2675,18 +2675,11 @@ interface BoundWorkflowDecision {
 
 interface ConnectorCatalog {}
 
-type ComposioContract = `composio.${string}@1`;
+type ConnectorContract = Extract<keyof ConnectorCatalog, string>;
 
-type ConnectorContract = Extract<keyof ConnectorCatalog, string> | ComposioContract;
+type ConnectorAction<Contract extends ConnectorContract> = Extract<keyof ConnectorCatalog[Contract], string>;
 
-type ConnectorAction<Contract extends ConnectorContract> = Contract extends keyof ConnectorCatalog ? Extract<keyof ConnectorCatalog[Contract], string> : string;
-
-interface ComposioCall {
-  readonly input: Readonly<Record<string, JsonValue>>;
-  readonly output: JsonValue;
-}
-
-type ContractAction<Contract, Action> = Contract extends keyof ConnectorCatalog ? Action extends keyof ConnectorCatalog[Contract] ? ConnectorCatalog[Contract][Action] : never : Contract extends ComposioContract ? ComposioCall : never;
+type ContractAction<Contract, Action> = Contract extends keyof ConnectorCatalog ? Action extends keyof ConnectorCatalog[Contract] ? ConnectorCatalog[Contract][Action] : never : never;
 
 type ActionBindingKind = "model" | "connectors" | "brain";
 
@@ -3083,7 +3076,7 @@ interface BrainCalls {
 }
 
 type BrainClient<Operations extends readonly BrainOperation[]> = BrainMembersOf<BrainCalls, Operations[number]>;
-export type { AccessMode, ActionBindingKind, AiClient, AnyBinding, AnyFunctionReference, AnyWorkflowDecisionReference, AnyWorkflowReference, App, AppBinding, AppBindings, AppConfig, AppErrorPayload, ArraySchema, BrainBinding, BrainCard, BrainClient, BrainEntity, BrainFound, BrainMemory, BrainOperation, BrainPack, BrainPackItem, BrainRecall, BrainRemember, BrainSkill, BrainSkillText, BrowserBinding, ComposioCall, ComposioContract, ConnectionClient, ConnectorAction, ConnectorBinding, ConnectorContract, DecisionContextOf, DecisionOutputOf, DecisionValueOf, ErrorCategory, EventDataOf, FileValue, FilesBinding, FilesOperation, FilesReference, FunctionArgs, FunctionReference, FunctionReferenceFromExport, FunctionReturn, Id, IndexDefinition, IndexField, Infer, InferInput, JsonValue, LinksBinding, LinksReference, Migration, MigrationContext, MigrationDefinition, ModelBinding, MoneyValue, NumberSchema, ObjectInput, ObjectOutput, ObjectSchema, PageOptions, PeopleDirectory, PeoplePage, Person, ProgressOf, ReferenceKind, ReferenceVisibility, RowRole, RowRule, RowRules, RunHandle, ScheduleValue, SchemaDefinition, SimpleSchema, StringSchema, TableAccess, TableDefinition, TeamRef, User, ValueDefinitionCode, ValueDescriptor, ValueIssue, ValueIssueCode, ValueResult, ValueSchema, ValueShape, WorkflowArgsOf, WorkflowBinding, WorkflowConfig, WorkflowDecisionDetail, WorkflowDecisionInboxItem, WorkflowDecisionReference, WorkflowDecisionWait, WorkflowDecisionsOf, WorkflowEngineWait, WorkflowEventReference, WorkflowEventWait, WorkflowEventsOf, WorkflowQueryPage, WorkflowReference, WorkflowReturnOf, WorkflowWait, WorkflowWaitOf };
+export type { AccessMode, ActionBindingKind, AiClient, AnyBinding, AnyFunctionReference, AnyWorkflowDecisionReference, AnyWorkflowReference, App, AppBinding, AppBindings, AppConfig, AppErrorPayload, ArraySchema, BrainBinding, BrainCard, BrainClient, BrainEntity, BrainFound, BrainMemory, BrainOperation, BrainPack, BrainPackItem, BrainRecall, BrainRemember, BrainSkill, BrainSkillText, BrowserBinding, ConnectionClient, ConnectorAction, ConnectorBinding, ConnectorContract, DecisionContextOf, DecisionOutputOf, DecisionValueOf, ErrorCategory, EventDataOf, FileValue, FilesBinding, FilesOperation, FilesReference, FunctionArgs, FunctionReference, FunctionReferenceFromExport, FunctionReturn, Id, IndexDefinition, IndexField, Infer, InferInput, JsonValue, LinksBinding, LinksReference, Migration, MigrationContext, MigrationDefinition, ModelBinding, MoneyValue, NumberSchema, ObjectInput, ObjectOutput, ObjectSchema, PageOptions, PeopleDirectory, PeoplePage, Person, ProgressOf, ReferenceKind, ReferenceVisibility, RowRole, RowRule, RowRules, RunHandle, ScheduleValue, SchemaDefinition, SimpleSchema, StringSchema, TableAccess, TableDefinition, TeamRef, User, ValueDefinitionCode, ValueDescriptor, ValueIssue, ValueIssueCode, ValueResult, ValueSchema, ValueShape, WorkflowArgsOf, WorkflowBinding, WorkflowConfig, WorkflowDecisionDetail, WorkflowDecisionInboxItem, WorkflowDecisionReference, WorkflowDecisionWait, WorkflowDecisionsOf, WorkflowEngineWait, WorkflowEventReference, WorkflowEventWait, WorkflowEventsOf, WorkflowQueryPage, WorkflowReference, WorkflowReturnOf, WorkflowWait, WorkflowWaitOf };
 ```
 
 ## `@grasp-os/sdk/react` (`@grasp-os/sdk/src/react.d.ts`)

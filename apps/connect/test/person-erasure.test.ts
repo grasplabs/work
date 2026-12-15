@@ -8,7 +8,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { keptChange } from "../src/changes.ts";
 import {
   callChanges,
-  composioCleanups,
   connections,
   connectionTokens,
   connectorEvents,
@@ -31,7 +30,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 // Erasing a person in connect (GRA-903, GRA-1183), from its threat model:
 // - a grant of theirs left live at its provider behind an erasure: a live
 //   connection (a sign-in that finished after they were removed) whose
-//   revoke fails, or a Composio deletion still outstanding;
+//   revoke fails;
 // - their provider's data left in what calls through their connections
 //   returned;
 // - someone else's touched: another person's connection, or a call made
@@ -281,40 +280,6 @@ describe("erasing a person in connect", () => {
     });
   });
 
-  it("refuses while Composio's deletion of one of their connections is outstanding", async () => {
-    const person = someone();
-    const { connectionId } = await liveConnection(person);
-    await exports.default.disconnectPersonal({
-      person: null,
-      ownerUserIds: [person.userId],
-    });
-    const db = drizzle(env.DB);
-    const sessionId = `trs_${crypto.randomUUID()}`;
-    await db
-      .update(connections)
-      .set({ composioSessionId: sessionId })
-      .where(eq(connections.id, connectionId));
-    const cleanupId = crypto.randomUUID();
-    await db.insert(composioCleanups).values({
-      id: cleanupId,
-      sessionId,
-      attempts: 0,
-      retryAt: new Date(),
-      createdAt: new Date(),
-    });
-
-    const refused = await outcome(erase(person));
-    const meanwhile = await keptOf(connectionId);
-    await db.delete(composioCleanups).where(eq(composioCleanups.id, cleanupId));
-    const finished = await erase(person);
-
-    expect({ refused, named: meanwhile.named, finished }).toStrictEqual({
-      refused: "connection.erase_pending",
-      named: true,
-      finished: { connections: 1 },
-    });
-  });
-
   it("leaves everyone else's as it was: another person's connection, and a call made for them through the company's shared connection", async () => {
     const person = someone();
     const other = someone();
@@ -536,7 +501,7 @@ describe("erasing a person in connect", () => {
    * way may reach after their erasure began, each with what of theirs it
    * would leave: in flight as the erasure's mark lands, it leaves nothing.
    * (A read of their mailbox: events.test.ts; a held action on a shared
-   * connection: pending.test.ts; a Composio flow: composio-connections.test.ts.)
+   * connection: pending.test.ts.)
    */
   const inFlight: {
     writer: string;

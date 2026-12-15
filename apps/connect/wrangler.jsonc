@@ -38,9 +38,7 @@
   // MICROSOFT_DOCUMENTS_CLIENT_ID and _SECRET and GOOGLE_DOCUMENTS_CLIENT_ID
   // and _SECRET for the documents' own apps (src/providers.ts), and APP_OAUTH_CLIENTS, Grasp's OAuth apps at every
   // app, the suites' included, as JSON by provider. While one is unset, connecting that
-  // provider is refused. So is COMPOSIO_API_KEY, Grasp's key for the client's Composio
-  // project (src/composio.ts): while it is unset, nothing of Composio is
-  // offered or reached. So is LOGO_DEV_SECRET_KEY, Grasp's logo.dev key
+  // provider is refused. So is LOGO_DEV_SECRET_KEY, Grasp's logo.dev key
   // (src/logo-dev.ts): while it is unset, connectors made from a URL have
   // only the icon their server's domain serves. So are TEAMS_BOT_ID, TEAMS_BOT_TENANT_ID and
   // TEAMS_BOT_SECRET, the client's own Teams bot, and SLACK_BOT_TOKEN, its
@@ -73,10 +71,9 @@
     },
   ],
   // The client's clock for connect: its cleanup and rotation on its own
-  // alarm (src/clock.ts), as no cron can run them: drops OAuth and Composio
-  // flows nobody finished, deletes at Composio what earlier tries couldn't,
-  // and seals what a rotated key sealed again. And each sync source's index
-  // (src/sync-index.ts): the ids and hashes of what core has of it, and
+  // alarm (src/clock.ts), as no cron can run them: drops OAuth flows
+  // nobody finished, and seals what a rotated key sealed again. And each
+  // sync source's index (src/sync-index.ts): the ids and hashes of what core has of it, and
   // where its streams read on from. And the writes of each run of a native
   // connector's code that can write, one object per run
   // (src/call-writes.ts), so its egress lets out at most one write per

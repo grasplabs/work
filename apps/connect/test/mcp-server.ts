@@ -1,10 +1,10 @@
 /**
- * A stand-in for an MCP server behind a connection, such as a Composio
- * toolkit's: the outside system connect calls. It is a real MCP server (the
- * official SDK's, over Streamable HTTP) at its own URL, answering connect's
- * outbound requests, so connect runs unchanged. Tests choose its tools,
- * what they return, and how the network between them fails, and read back
- * which tools actually ran.
+ * A stand-in for an MCP server behind a connection, such as a connector
+ * made from its URL: the outside system connect calls. It is a real MCP
+ * server (the official SDK's, over Streamable HTTP) at its own URL,
+ * answering connect's outbound requests, so connect runs unchanged. Tests
+ * choose its tools, what they return, and how the network between them
+ * fails, and read back which tools actually ran.
  */
 import {
   notPerformedMetaKey,
@@ -15,7 +15,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { testComposioKey } from "./provider-config.ts";
+import { testServerKey } from "./provider-config.ts";
 
 export interface FakeTool {
   name: string;
@@ -91,11 +91,15 @@ const rpcError = (body: unknown, code: number): Response =>
 
 /**
  * The response with `padding` tiny events in front, each in a chunk of its
- * own, as a chatty server streams them.
+ * own, as a chatty server streams them. A refusal, which is JSON, goes back
+ * as it is.
  */
 const padded = (response: Response, padding: number): Response => {
   const { body } = response;
-  if (padding === 0 || body === null) {
+  const isStream =
+    response.headers.get("content-type")?.startsWith("text/event-stream") ===
+    true;
+  if (padding === 0 || body === null || !isStream) {
     return response;
   }
   const encoder = new TextEncoder();
@@ -261,7 +265,7 @@ export const mcpServerWith = (
     ran: Ran[];
     /** Every request connect sent to it. */
     requests: number;
-    /** Requests that came without connect's Composio key. */
+    /** Requests that came without the connection's key. */
     unkeyed: number;
     /** How the next tool call fares; back to `ok` after it. */
     network: Network;
@@ -302,7 +306,7 @@ export const mcpServerWith = (
 
   const answer = async (request: Request): Promise<Response> => {
     state.requests += 1;
-    if (request.headers.get("x-api-key") !== testComposioKey) {
+    if (request.headers.get("x-api-key") !== testServerKey) {
       state.unkeyed += 1;
     }
     const body: unknown = await request.clone().json();

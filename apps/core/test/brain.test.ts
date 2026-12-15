@@ -196,13 +196,12 @@ const shareDocument = async (
   });
 };
 
-/** HubSpot, the catalog's one toolkit, as the brain lists it. */
-const hubspotAs = (status: string) => ({
-  name: "HubSpot",
+/** Linear, a built-in serving its vendor's MCP server, as the brain lists it. */
+const linearAs = (status: string) => ({
+  name: "Linear",
   status,
-  via: "composio",
-  matches: ["HubSpot"],
-  // A toolkit's connection can't tell Grasp what changed in it.
+  matches: ["Linear"],
+  // A connector's connection can't tell Grasp what changed in it.
   ...(status === "connected" ? { activityGap: true } : {}),
 });
 
@@ -213,7 +212,7 @@ const nativeConnected = async (
   const { connections } = await person.api.brain.read();
   return (
     connections
-      // Earlier tests' shared connections (mail, HubSpot) aside.
+      // Earlier tests' shared connections (mail, Linear) aside.
       .filter(
         ({ name, status }) =>
           status === "connected" &&
@@ -329,7 +328,6 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
     // the brain keeps both.
     await bringInKickoff({ pain: "Clients wait weeks for their numbers." });
     await admin.api.onboarding.confirmRoster(await teamsMade(roster));
-    // Named apart from the catalog's own toolkit "mail", which stays available.
     await appConnection([], ["mail.send"], { name: "Mailbox" });
 
     const workspace = await admin.api.brain.read();
@@ -425,7 +423,6 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         {
           name: "Mailbox",
           status: "connected",
-          via: "composio",
           matches: ["Mailbox"],
           activityGap: true,
         },
@@ -911,33 +908,37 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
   it("keeps a connection to an entry an admin hid, by its catalog name, and offers the entry no more", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
-    const hubspot = async () => {
+    const linear = async () => {
       const { connections } = await member.api.brain.read();
       return connections.filter(({ matches }) =>
-        matches.some((each) => each.toLowerCase() === "hubspot")
+        matches.some((each) => each.toLowerCase() === "linear")
       );
     };
-    const offered = await hubspot();
+    const offered = await linear();
 
-    await admin.api.connections.setOffered("composio", "hubspot", false);
-    const hidden = await hubspot();
+    await admin.api.connections.setOffered("connector", "linear", false);
+    const hidden = await linear();
 
-    // A shared HubSpot connection, as connect keeps one, made before it was hidden.
-    // A Composio catalog entry's: stays until the Composio path is removed.
+    // A shared Linear connection, as connect keeps one, made before it was hidden.
+    const id = `connection-${crypto.randomUUID()}`;
     const now = Date.now();
     await connectDb()
       .prepare(
-        "INSERT INTO connections (id, provider, scope, status, server_kind, server, composio_session_id, tools, created_at, updated_at) VALUES (?, 'hubspot', 'shared', 'active', 'composio', 'https://hubspot.invalid/mcp', 'trs_fixture', '[]', ?, ?)"
+        "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, 'linear', 'shared', 'active', 'connector', 'https://mcp.linear.app/mcp', ?, ?)"
       )
-      .bind(`connection-${crypto.randomUUID()}`, now, now)
+      .bind(id, now, now)
       .run();
-    const connected = await hubspot();
-    await admin.api.connections.setOffered("composio", "hubspot", true);
+    const connected = await linear();
+    await admin.api.connections.setOffered("connector", "linear", true);
+    await connectDb()
+      .prepare("DELETE FROM connections WHERE id = ?")
+      .bind(id)
+      .run();
 
     expect({ offered, hidden, connected }).toStrictEqual({
-      offered: [hubspotAs("available")],
+      offered: [linearAs("available")],
       hidden: [],
-      connected: [hubspotAs("connected")],
+      connected: [linearAs("connected")],
     });
   });
 

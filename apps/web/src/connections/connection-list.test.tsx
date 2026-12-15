@@ -1,9 +1,5 @@
 // @vitest-environment happy-dom
-import {
-  composioConsentText,
-  composioKeyConsentText,
-  connectionErrors,
-} from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connect";
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { syncErrors } from "@grasp-os/shared/sync";
@@ -71,7 +67,7 @@ const person: Identity = {
 
 const connection = (change: Partial<ListedConnection>): ListedConnection => ({
   id: "c1",
-  source: "composio",
+  source: "connector",
   provider: "notes",
   name: "notes",
   scope: "personal",
@@ -85,13 +81,12 @@ const connection = (change: Partial<ListedConnection>): ListedConnection => ({
 });
 
 const integrationOf = (connections: ListedConnection[]): Integration => ({
-  key: "composio:notes",
-  source: "composio",
+  key: "connector:notes",
+  source: "connector",
   id: "notes",
   name: "Notes",
   categories: [],
   group: "Other",
-  description: null,
   auth: undefined,
   logo: null,
   toolCount: undefined,
@@ -273,50 +268,6 @@ describe("a connection whose access ran out", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(
       "Its access ran out, and someone who manages connections has to connect it again."
     );
-  });
-});
-
-const quoted = async (
-  composioAuth?: ListedConnection["composioAuth"]
-): Promise<string[]> => {
-  await showing(connection(composioAuth === undefined ? {} : { composioAuth }));
-  // The consent is folded under who gave it: opened to read it.
-  const fold = [...document.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("consented to this before connecting it")
-  );
-  await act(async () => {
-    fold?.click();
-    await Promise.resolve();
-  });
-  const quotes = [...document.querySelectorAll("blockquote")].map(
-    (quote) => quote.textContent ?? ""
-  );
-  act(() => {
-    root?.unmount();
-  });
-  document.body.replaceChildren();
-  return quotes;
-};
-
-describe("a Composio connection's consent", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-  });
-
-  it("quotes the consent for how it was made, and none where that wasn't recorded", async () => {
-    expect({
-      key: await quoted("key"),
-      managed: await quoted("managed"),
-      unrecorded: await quoted(),
-    }).toStrictEqual({
-      key: [composioKeyConsentText],
-      managed: [composioConsentText],
-      unrecorded: [],
-    });
   });
 });
 

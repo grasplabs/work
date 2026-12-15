@@ -127,7 +127,7 @@ Two design systems, one on each side of an App page's frame.
 - Dutch and Spanish use the informal form ("je", "tú") in a businesslike tone. A few older strings still use "u" or "usted": fix them when you touch them.
 - JSX text in `<Trans>`; attributes and strings with `t` from `useLingui()`; outside components `msg`, read with `i18n._()` when rendering, never at module load.
 - Whole sentences only, never glued fragments. Counts go through `plural`; lists through `formatList` (`apps/web/src/format.ts`). Name placeholders after what they hold (`{date}`, not `{0}`).
-- Not translated: product and company names, people's names, what someone typed, core's own error messages, and text whose exact words are recorded (the Composio consent).
+- Not translated: product and company names, people's names, what someone typed, core's own error messages, and text whose exact words are recorded.
 - What a person reads for a core error code is the page's, keyed by the code in `apps/web/src/error-words.ts` (read through its `failureText` or `codeText`); core's English stays for the API and the agent, and shows only for a code with no words there.
 - The admin (`apps/admin`, Grasp's staff, English only) has no Lingui: for a code of a family in `packages/shared` it shows that family's English (`family.create(code).message`), never a copy of its own; the admin's own codes keep their words beside the action that answers them.
 - `packages/shared/src/deployer/` is the contract between the admin and the deployer: the interface of the deployer's `Deployer` entrypoint, the codes both sides record, and the words both show for them (an alert and a screen say the same), so those words live there rather than beside one side's action.
@@ -137,7 +137,7 @@ Two design systems, one on each side of an App page's frame.
 
 Test what the code does, at real boundaries, never how it does it.
 
-- **Integration tests in workerd are the default.** Go in through public interfaces: a Worker request, an RPC call, a Durable Object, a workflow run. Mock only outside systems (model providers, Microsoft Graph, Composio), never our own modules.
+- **Integration tests in workerd are the default.** Go in through public interfaces: a Worker request, an RPC call, a Durable Object, a workflow run. Mock only outside systems (model providers, Microsoft Graph, a connector's MCP server), never our own modules.
 - **Playwright for critical user journeys only**, with a trace as the artifact. **Unit tests only for pure logic**, in Node: in a package whose tests run in workerd (all but connect, for now), a file that needs nothing of workerd is named `*.node.test.ts` and runs in the root's `scripts` project; a new such package is added to that project's include in the root `vite.config.ts`. One whose subject is how the runtime behaves (streams, `fetch` and `Response`, cancellation) stays in workerd.
 - **Security-critical code starts from its threat model**: write the ways it can fail, attacks included, first.
 - **Durability is tested by breaking things**: kill a run mid-step, restart, replay, retry with the same idempotency key. Concurrency and recovery claims need a deterministic race or integration test through the real path.

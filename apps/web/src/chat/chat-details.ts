@@ -22,8 +22,8 @@ export interface ChatNames {
 
 /**
  * How long the names wait on the catalog, well inside the read's own few
- * seconds (`timeoutMs`): an uncached catalog waits on Composio, which can
- * take longer, and the connection list names every source without it.
+ * seconds (`timeoutMs`): an uncached catalog can take longer, and the
+ * connection list names every source without it.
  */
 export const catalogWaitMs = 2000;
 

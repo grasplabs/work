@@ -1,9 +1,8 @@
-import { composioConsentText } from "@grasp-os/shared/connect";
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { callGate } from "./call-gate.ts";
-import { seededConnections, seededTools } from "./connections-seed.ts";
+import { seededConnections } from "./connections-seed.ts";
 import type { SeededConnection } from "./connections-seed.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
@@ -13,10 +12,8 @@ import { toastSaying } from "./said.ts";
 // its integration's page, a row each with where it stands, signs in again
 // to one whose access ran out and disconnects one from its own row; an
 // admin sees which Apps hold a permission for a shared connection and
-// revokes it there, and reads a Composio connection's consent. The
-// connections are what finished flows leave behind
-// (e2e/connections-seed.ts): the flows through Entra and Composio are
-// core's tests.
+// revokes it there. The connections are what finished flows leave behind
+// (e2e/connections-seed.ts): the flows through Entra are core's tests.
 
 /** The row for `connection` among the accounts on its integration's page. */
 const rowOf = (page: Page, { account }: SeededConnection): Locator =>
@@ -255,11 +252,11 @@ test("a person reaches their account on a connector's page while the catalog or 
   catalogGate.release();
 });
 
-test("an admin sees which Apps can use a shared connection, revokes a permission there, and reads a Composio connection's consent", async ({
+test("an admin sees which Apps can use a shared connection and revokes a permission there", async ({
   pageOf,
 }) => {
   const { admin } = peopleIn("connections");
-  const { mailbox, toolkit } = seededConnections();
+  const { mailbox } = seededConnections();
   const appName = `Mail triage ${crypto.randomUUID()}`;
   const { core, api } = apiOf(admin);
   let appId: string;
@@ -320,27 +317,4 @@ test("an admin sees which Apps can use a shared connection, revokes a permission
   await expect(holder).toHaveCount(0);
   // Nothing holds one now: its card says nothing of holders.
   await expect(holders).toHaveCount(0);
-
-  // Composio holds this one's tokens: who consented, to what, for which
-  // tools. The test stack lists no Composio toolkits, so its ID stands in
-  // for its name. Its one account is disconnected from its row; the head
-  // has nothing else to manage, so no Manage menu.
-  await page.goto("/connectors/composio:hubspot?tab=settings");
-  const consent = accessOf(page, "hubspot", toolkit);
-  await consent
-    .getByRole("button", { name: /consented to this before connecting it$/u })
-    .click();
-  await expect(consent.getByText(composioConsentText)).toBeVisible();
-  await expect(consent).toContainText(
-    `Tools allowed: ${seededTools.join(", ")}`
-  );
-  await expect(
-    rowOf(page, toolkit).getByRole("button", {
-      name: `Disconnect hubspot (${toolkit.account})`,
-    })
-  ).toBeVisible();
-  await page.getByRole("link", { name: "Back to hubspot" }).click();
-  await expect(
-    page.getByRole("button", { name: "Manage", exact: true })
-  ).toHaveCount(0);
 });

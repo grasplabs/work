@@ -73,6 +73,13 @@ const looseMutation = server.mutation as (declaration: unknown) => unknown;
 // SAFETY: as above.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
 const looseAction = server.action as (declaration: unknown) => unknown;
+// SAFETY: as above: a connector made from a URL has no contract of the
+// release's catalog, so its declaration isn't typed.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+const looseConnector = binding.connector as (
+  alias: string,
+  config: { contract: string; actions: string[] }
+) => ReturnType<typeof binding.connector>;
 // SAFETY: as above.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
 const LooseAppError = AppError as new (
@@ -627,8 +634,9 @@ describe("the App's bindings in a function's context", () => {
   });
 
   test("each declared action is a member that sends its declared name, and nothing else is a member", async () => {
-    const tools = binding.connector("tools", {
-      contract: "composio.tools@1",
+    // A server's tools, as a connector made from a URL lists them.
+    const tools = looseConnector("tools", {
+      contract: "connector.tools@1",
       actions: ["send-mail", "LIST_ROWS"],
     });
     const reach = server.action({
@@ -742,8 +750,8 @@ describe("the App's bindings in a function's context", () => {
   test("a connection can't list two actions with one member", () => {
     expect(
       refusal(() =>
-        binding.connector("tools", {
-          contract: "composio.tools@1",
+        looseConnector("tools", {
+          contract: "connector.tools@1",
           actions: ["send-mail", "sendMail"],
         })
       )
@@ -754,8 +762,8 @@ describe("the App's bindings in a function's context", () => {
     const refused = ["then", "toJSON", "toString", "valueOf", "to-JSON"].map(
       (action) =>
         refusal(() =>
-          binding.connector("tools", {
-            contract: "composio.tools@1",
+          looseConnector("tools", {
+            contract: "connector.tools@1",
             actions: [action],
           })
         ).includes("run it unasked")

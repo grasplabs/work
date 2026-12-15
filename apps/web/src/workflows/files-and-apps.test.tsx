@@ -39,7 +39,7 @@ const workflow = "workflow-quotes";
 const crmTarget: BindingTarget = {
   kind: "connector",
   permissionId: "permission-crm",
-  contract: "composio.hubspot@1",
+  contract: "connector.hubspot@1",
 };
 
 /** What version 2 declares that waits, before anything is approved. */
@@ -54,7 +54,7 @@ const waiting: PendingBindings["bindings"] = [
     alias: "crm",
     kind: "connector",
     contractId: "crm-contacts",
-    offered: [{ target: crmTarget, label: "HUBSPOT: composio.hubspot@1" }],
+    offered: [{ target: crmTarget, label: "HUBSPOT: connector.hubspot@1" }],
   },
 ];
 
@@ -92,7 +92,7 @@ const versionTwo: WorkflowResourceVersion = {
 const crmApproval = (id: string): ListedBindingApproval => ({
   id,
   subject: { type: "workflow", id: workflow },
-  label: "HUBSPOT: composio.hubspot@1",
+  label: "HUBSPOT: connector.hubspot@1",
   alias: "crm",
   kind: "connector",
   contractId: "crm-contacts",
@@ -598,7 +598,7 @@ describe("a workflow's What it may use dialog", () => {
         crm: [
           "crm",
           "connector: crm-contacts",
-          "HUBSPOT: composio.hubspot@1",
+          "HUBSPOT: connector.hubspot@1",
           `Approved by Grace Hopper on ${formatDateTime("2026-11-04T09:00:00.000Z")}`,
           "Revoke",
         ],
@@ -644,7 +644,7 @@ describe("a workflow's What it may use dialog", () => {
       crm: [
         "crm",
         "connector: crm-contacts",
-        "HUBSPOT: composio.hubspot@1",
+        "HUBSPOT: connector.hubspot@1",
         `Approved by Grace Hopper on ${formatDateTime("2026-11-04T09:00:00.000Z")}`,
       ],
       revoke: 0,

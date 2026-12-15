@@ -31,8 +31,8 @@ export const clients = {
   },
 } as const;
 
-/** Grasp's key for Composio, as set on connect in the tests. */
-export const testComposioKey = "test-composio-key";
+/** The key the tests' connections to an MCP server hold for it. */
+export const testServerKey = "test-server-key";
 
 /**
  * The client's own Teams bot, as set on connect in the tests: its Entra

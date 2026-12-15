@@ -422,7 +422,7 @@ interface ReachableTool {
  * marked `ask`: never a shared one, which its audience alone opens.
  * Of the connection named `only` alone, when given. Each only as the gate
  * every call goes through lets it (`toolsClassedOn`: its choice on its
- * connection, or a Composio app's admin's list): what `list` counts and
+ * connection): what `list` counts and
  * tool search ranks, never a
  * tool the person can't use. A connection that isn't active (one that
  * needs someone to sign in again) has none to call.
@@ -474,7 +474,7 @@ const reachableTools = async (
     ]),
   ]);
   const owners = new Map(found.map((owner) => [owner.id, owner] as const));
-  const on = await toolsClassedOn(env, chatAuthority(scope), owners, all);
+  const on = await toolsClassedOn(env, owners, all);
   const tools = all.flatMap((tool): ReachableTool[] => {
     const owner = owners.get(tool.connectionId);
     const toolClass =
@@ -515,21 +515,13 @@ const accountsToldBy = (
     account === null ? [] : [{ connectionId, told: "account" }]
   );
 
-/** The connections whose tools connect describes (`connectionTools`). */
-const describedSources: ReadonlySet<string> = new Set([
-  "native",
-  "connector",
-  "composio",
-]);
-
 /**
  * `tools` as search ranks and describes them, each with what connect
  * says of it (`connectionTools`): a native tool's description and
  * schemas from its connector's manifest, a connector's from its server's
- * list, a Composio one's from its session's list, asked once for each
- * connection, in full for `actions`. Another connection's tools (an HTTP
- * one's) have their names alone, and so does a search's of
- * one connect can't answer for now; `describe` fails then, rather than
+ * list, asked once for each connection, in full for `actions`. A search's
+ * tools of a connection connect can't answer for now have their names
+ * alone; `describe` fails then, rather than
  * show a tool without its types, and leaves out one connect no longer
  * lists.
  */
@@ -542,9 +534,7 @@ const searchable = async (
   const ids = [
     ...new Set(
       tools
-        .filter(({ connectionId }) =>
-          describedSources.has(owners.get(connectionId)?.source ?? "")
-        )
+        .filter(({ connectionId }) => owners.has(connectionId))
         .map(({ connectionId }) => connectionId)
     ),
   ];

@@ -42,7 +42,7 @@ export interface AiClient {
  * What `ctx.connections.<alias>` is: each declared action as a member of
  * its own (`MemberName`), taking that action's arguments and answering
  * its answer, as the contract's catalog entry types them
- * (`ConnectorCatalog`; any JSON for a Composio tool). Connect checks both
+ * (`ConnectorCatalog`). Connect checks both
  * against the contract the binding serves. An action the binding
  * doesn't declare isn't a member.
  */

@@ -56,7 +56,6 @@ const entry = (
   categories: ["chat"],
   toolCount: 3,
   logo: null,
-  description: `${name}, in a sentence.`,
   group: "Chat",
   auth: "managed",
   offered: true,
@@ -128,8 +127,9 @@ const opened = async (
     [
       entry("microsoft", "Microsoft 365"),
       entry("google", "Google Workspace"),
-      entry("acme-crm", "Acme CRM", "composio"),
-      entry("ledger", "Ledger", "composio"),
+      // Only an admin connects it, for everyone.
+      { ...entry("acme-crm", "Acme CRM", "connector"), sharedOnly: true },
+      entry("ledger", "Ledger", "connector"),
       ...more,
     ],
     connections
@@ -342,11 +342,11 @@ describe("the Connectors overview", () => {
       connection("google", { id: "c-g-shared", status: "needs_reauth" }),
     ]);
     expect(rowsOf(host, "Apps").map((row) => heard(row))).toStrictEqual([
-      // A suite says what it is for in the page's own words.
+      // One of Grasp's own says what it is for; any other, its category.
       "Microsoft 365Needs youOutlook email, calendar, and OneDrive files",
       "Google WorkspaceNeeds sign-inGmail, Google Calendar, and Drive files",
-      "Acme CRMAcme CRM, in a sentence",
-      "LedgerLedger, in a sentence",
+      "Acme CRMchat",
+      "Ledgerchat",
     ]);
   });
 
@@ -354,7 +354,7 @@ describe("the Connectors overview", () => {
     // An app at the company's own name under the vendor's, which takes a
     // key: its owner disconnects it and connects it again.
     const books: Entry = {
-      ...entry("books", "Books", "composio"),
+      ...entry("books", "Books", "connector"),
       source: "native",
       auth: "key",
       hosts: [{ template: "{company}.books.test", under: "books.test" }],
@@ -386,7 +386,7 @@ describe("the Connectors overview", () => {
     }).toStrictEqual({
       google:
         "Google WorkspaceWaiting for an adminGmail, Google Calendar, and Drive files",
-      books: "BooksConnect againBooks, in a sentence",
+      books: "BooksConnect againchat",
     });
   });
 
@@ -406,7 +406,7 @@ describe("the Connectors overview", () => {
     await expect(
       pressed(router, rowOf(host, "Apps", "Acme")?.querySelector("a"))
     ).resolves.toStrictEqual({
-      path: "/connectors/composio%3Aacme-crm",
+      path: "/connectors/connector%3Aacme-crm",
       app: null,
     });
   });
@@ -427,7 +427,9 @@ describe("the Connectors overview", () => {
   it("shows a kind's first rows, then one line naming what follows that opens the kind whole", async () => {
     const names = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
     const integrations = integrationsOf(
-      names.map((name) => entry(name.toLowerCase(), `App ${name}`, "composio")),
+      names.map((name) =>
+        entry(name.toLowerCase(), `App ${name}`, "connector")
+      ),
       []
     );
     const rootRoute = createRootRoute({ component: Outlet });
@@ -475,7 +477,7 @@ describe("the Connectors overview", () => {
 
   it("mutes a connector not offered instead of labelling it, explains why on focus and hover, and still opens its page", async () => {
     const notion: Entry = {
-      ...entry("notion", "Notion", "composio"),
+      ...entry("notion", "Notion", "connector"),
       offered: false,
     };
     const memberTip =
@@ -507,7 +509,7 @@ describe("the Connectors overview", () => {
         afterBlur: undefined,
         onHover: { tooltip: memberTip, description: memberTip },
       },
-      nav: { path: "/connectors/composio%3Anotion", app: null },
+      nav: { path: "/connectors/connector%3Anotion", app: null },
     });
 
     act(() => {
@@ -540,13 +542,13 @@ describe("the Connectors overview", () => {
         afterBlur: undefined,
         onHover: { tooltip: adminTip, description: adminTip },
       },
-      nav: { path: "/connectors/composio%3Anotion", app: null },
+      nav: { path: "/connectors/connector%3Anotion", app: null },
     });
   });
 
   it("keeps a connected connector active when it is no longer offered, and mutes an unoffered IntegrationItem with the same tooltip", async () => {
     const notion: Entry = {
-      ...entry("notion", "Notion", "composio"),
+      ...entry("notion", "Notion", "connector"),
       auth: "key",
       offered: false,
     };
@@ -554,7 +556,7 @@ describe("the Connectors overview", () => {
       [notion],
       [
         connection("notion", {
-          source: "composio",
+          source: "connector",
           suite: undefined,
         }),
       ]
@@ -643,7 +645,7 @@ describe("the Connectors overview", () => {
         afterBlur: undefined,
         onHover: { tooltip: memberTip, description: memberTip },
       },
-      itemNav: { path: "/connectors/composio%3Anotion", app: null },
+      itemNav: { path: "/connectors/connector%3Anotion", app: null },
       blankDescription: null,
     });
   });

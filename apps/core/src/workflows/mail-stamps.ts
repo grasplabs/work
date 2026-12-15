@@ -59,7 +59,7 @@ import { envelopeVouched } from "./authentication-results.ts";
 //   and recommends SPF. A domain with no SPF record, or one past SPF's 10
 //   DNS lookups (a `permerror`, as a company that adds many outside
 //   senders gets), has its runs' mail to their own email triggers start
-//   new roots, as mail through a Composio toolkit does: such a loop goes
+//   new roots, as mail through a connector made from a URL does: such a loop goes
 //   on at each trigger's hourly limit (`triggeredRunsPerHour`, runs.ts),
 //   never stopped by its lineage's.
 // - A copy of it sent on by a recipient, its From forged, to a mailbox
@@ -106,8 +106,8 @@ import { envelopeVouched } from "./authentication-results.ts";
 // - Another client's mail: a stamp is only this deployment's record.
 //
 // What it doesn't see, each a root still, bounded by each workflow's
-// hourly limit (runs.ts): mail through a Composio toolkit (core can't
-// tell its sends from its reads), mail a mailbox's own rules forward,
+// hourly limit (runs.ts): mail through a connector made from a URL (core
+// can't tell its sends from its reads), mail a mailbox's own rules forward,
 // mail a distribution list delivers to a watched mailbox (not a recipient
 // the call names), mail to an alias of a mailbox other than the
 // connection's own account's, a watched source naming another user's

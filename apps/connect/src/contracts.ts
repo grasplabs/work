@@ -1,7 +1,4 @@
-import {
-  generatedContracts,
-  readsMailByRules,
-} from "@grasp-os/runtime/connector";
+import { generatedContracts } from "@grasp-os/runtime/connector";
 import {
   actionShapeRequestSchema,
   connectErrors,
@@ -23,13 +20,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { nativeConnectors } from "./bundled-connectors.ts";
-import {
-  composioContract,
-  composioContractPrefix,
-  composioDescribedTools,
-  composioKeptTools,
-} from "./composio-contracts.ts";
-import { allowedToolNow } from "./connections.ts";
 import type { Connection } from "./connections.ts";
 import { manifestFor } from "./connector-lookup.ts";
 import { connections } from "./db/schema.ts";
@@ -43,23 +33,21 @@ import {
 
 // Generated connector contracts (spec 12). Which one a connection serves
 // is decided by the connection's kind, never by the name alone, so a
-// toolkit named like one of our connectors, or a connector named like
-// Composio, never serves the other's contract:
+// connector made from a URL named like one of ours never serves the
+// other's contract:
 //
 // - a native connection serves its connector's actions of one family, such
 //   as its `mail.*` tools, as `<connector>.<family>@1`, with the JSON
 //   Schemas the connector's own schemas make of each action's input and
 //   output (runtime/connector's manifest, `generatedContracts`). Read from the
 //   release's manifests alone: nothing is loaded and no token is read;
-// - a Composio connection serves `composio.<toolkit>@1`, its own toolkit's
-//   allowed tools, as its server lists them now (composio-contracts.ts);
 // - a connection to a connector made from a URL serves
 //   `connector.<connector>@1`, its server's tools as it lists them now,
 //   each with its class by the rules (mcp-connectors.ts).
 //
 // Core binds an App's connector resource to one, checks every call's input
 // and answer against it, and fingerprints it, so a change to any of it (a
-// connector release, Composio changing a tool) stops the binding until an
+// connector release, a server changing a tool) stops the binding until an
 // admin approves it again. No contract describes what the connection
 // can't do.
 
@@ -72,11 +60,7 @@ const nativeContract = async (
   const name = contract.slice(0, contract.indexOf("."));
   // Only the connection's own connector is looked up, never one the
   // contract's name alone chose.
-  if (
-    connection.serverKind !== "native" ||
-    connection.server !== name ||
-    name === composioContractPrefix
-  ) {
+  if (connection.serverKind !== "native" || connection.server !== name) {
     return undefined;
   }
   const connector = await manifestFor(env, connection.server);
@@ -107,7 +91,7 @@ const nativeContract = async (
 /**
  * The contract `request` names, as its connection serves it now; or
  * `connect.contract_not_found`, or `connect.server_unavailable` when a
- * Composio connection's server can't be reached to read it.
+ * connector's server can't be reached to read it.
  */
 export const connectorContract = async (
   env: Env,
@@ -125,12 +109,6 @@ export const connectorContract = async (
     .get();
   if (connection === undefined || connection.status === "disconnected") {
     throw connectErrors.create("connect.contract_not_found");
-  }
-  if (connection.serverKind === "composio") {
-    if (contract !== `${composioContractPrefix}.${connection.provider}@1`) {
-      throw connectErrors.create("connect.contract_not_found");
-    }
-    return await composioContract(env, connection, contract);
   }
   if (connection.serverKind === "connector") {
     if (contract !== connectorContractId(connection.server)) {
@@ -167,16 +145,10 @@ export const connectorContracts = async (
   if (connection === undefined || connection.status === "disconnected") {
     return [];
   }
-  if (connection.serverKind === "composio") {
-    return [`${composioContractPrefix}.${connection.provider}@1`];
-  }
   if (connection.serverKind === "connector") {
     return [connectorContractId(connection.server)];
   }
-  const connector =
-    connection.server === composioContractPrefix
-      ? undefined
-      : await manifestFor(env, connection.server);
+  const connector = await manifestFor(env, connection.server);
   if (
     connection.serverKind !== "native" ||
     connector?.manifest.provider !== connection.provider
@@ -239,8 +211,7 @@ const outlineOf = (schema: unknown, levels: number): unknown => {
 /**
  * A connection's tools with their descriptions and schemas: a native
  * connection's from its connector's manifest, a connector's from its
- * server's list, a Composio one's from its session's list
- * (`composioDescribedTools`).
+ * server's list.
  */
 const describedTools = async (
   env: Env,
@@ -249,12 +220,6 @@ const describedTools = async (
 ): Promise<
   { name: string; description: string; input: unknown; output: unknown }[]
 > => {
-  if (connection.serverKind === "composio") {
-    // A search reads the kept list, at once; `describe` the session now.
-    return searched === undefined
-      ? await composioDescribedTools(env, connection)
-      : await composioKeptTools(env, connection, searched);
-  }
   if (connection.serverKind === "connector") {
     const listed =
       searched === undefined
@@ -289,11 +254,9 @@ const describedTools = async (
  * full for the `actions` named, as its server lists them now
  * (`offeredTools`), else every one as a search reads it, as kept and at
  * once, a stale list read again after (`later`); never one an admin
- * blocked on its connector. A Composio connection's of those connect
- * offers, as its session lists them now for the `actions` named, else as
- * kept, at once (`composioKeptTools`). None for any other connection, or
- * one that is gone. Throws `connect.server_unavailable` when a connector's
- * or a Composio session's list can't be read for the `actions` named.
+ * blocked on its connector. None for one that is gone. Throws
+ * `connect.server_unavailable` when a connector's list can't be read for
+ * the `actions` named.
  */
 export const connectionTools = async (
   env: Env,
@@ -337,72 +300,13 @@ export const connectionTools = async (
   }));
 };
 
-/** The properties a served JSON Schema names, or `null` for none it can tell. */
-const propertiesOf = (schema: string | undefined): string[] | null => {
-  if (schema === undefined) {
-    return null;
-  }
-  const parsed: unknown = JSON.parse(schema);
-  if (typeof parsed !== "object" || parsed === null) {
-    return null;
-  }
-  const properties: unknown = Reflect.get(parsed, "properties");
-  return typeof properties === "object" && properties !== null
-    ? Object.keys(properties)
-    : [];
-};
-
-/**
- * What core needs of a Composio connection's `action`: a read only as its
- * admin allowed it, with the input its server lists now, and mail as the
- * rules read a read's name (`readsMailByRules`), as for any server's.
- */
-const composioActionShape = async (
-  env: Env,
-  connection: Connection,
-  action: string
-): Promise<ActionShape> => {
-  const { provider } = connection;
-  const rule = await allowedToolNow(env, connection, action);
-  if (rule === undefined) {
-    throw connectErrors.create("connect.action_not_found");
-  }
-  let inputs: string[] | null = null;
-  try {
-    const served = await composioContract(
-      env,
-      connection,
-      `${composioContractPrefix}.${provider}@1`
-    );
-    inputs = propertiesOf(
-      Object.hasOwn(served.actions, action)
-        ? served.actions[action]?.input
-        : undefined
-    );
-  } catch (error) {
-    // No tool of it can be served as a contract: its input is unknown.
-    if (connectErrors.codeOf(error) !== "connect.contract_not_found") {
-      throw error;
-    }
-  }
-  return {
-    readOnly: rule.read,
-    inputs,
-    provider,
-    // As a read of a server connected by its URL: by the rules.
-    ...(rule.read && readsMailByRules(action, provider)
-      ? { mail: true as const }
-      : {}),
-  };
-};
-
 /**
  * What core needs of `request`'s action before a chat's agent calls it
- * (`ActionShape`), by the same rules a call goes by: a Composio tool is a
- * read only as its admin allowed it, with the input its server lists now;
- * a native one as its manifest says. `connect.action_not_found` for an
- * action the connection doesn't allow, `connect.server_unavailable` when
- * a Composio server can't be reached to list its tools.
+ * (`ActionShape`), by the same rules a call goes by: a connector's tool as
+ * its server lists it now, a native one as its manifest says.
+ * `connect.action_not_found` for an action the connection doesn't allow,
+ * `connect.server_unavailable` when a connector's server can't be reached
+ * to list its tools.
  */
 export const actionShape = async (
   env: Env,
@@ -422,9 +326,6 @@ export const actionShape = async (
     throw connectErrors.create("connect.connection_not_found");
   }
   const { provider } = connection;
-  if (connection.serverKind === "composio") {
-    return await composioActionShape(env, connection, action);
-  }
   if (connection.serverKind === "connector") {
     return await connectorActionShape(env, connection, action);
   }
@@ -462,7 +363,7 @@ const canonicalOf = (text: string): string | undefined => {
  * its tool, and the input and output JSON Schemas its connector generates,
  * canonically equal. What lets a host catalog contract carry a schema with
  * patterns: only ones a connector reviewed in this repository makes. Read
- * from the manifests alone; a Composio tool never qualifies.
+ * from the manifests alone; a connector's made from a URL never qualifies.
  */
 export const nativeOperation = (request: unknown): NativeOperation => {
   const parsed = nativeOperationRequestSchema.safeParse(request);

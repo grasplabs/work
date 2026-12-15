@@ -152,7 +152,7 @@ export const ADMIN_TOOLS = [
     name: "apps_asked",
     title: "Apps asked for",
     description:
-      "The apps the companies asked Grasp to add that Composio does not have, once each: which companies asked for each, and when.",
+      "The apps the companies asked Grasp to add that its catalog does not have, once each: which companies asked for each, and when.",
     inputSchema: NOTHING,
     annotations: READS,
   },
@@ -168,7 +168,7 @@ export const ADMIN_TOOLS = [
     name: "sources",
     title: "Sources",
     description:
-      "The systems the admin reads (Grasp’s console, Attio, Stripe, Composio): which are connected and which are still to come.",
+      "The systems the admin reads (Grasp’s console, Attio, Stripe): which are connected and which are still to come.",
     inputSchema: NOTHING,
     annotations: READS,
   },
@@ -944,7 +944,7 @@ const ANSWERS: Record<AdminToolName, (asked: Asked) => AdminToolAnswer> = {
       text:
         sorted.length > 0
           ? sorted.map((app) => askedLine(app, views, names)).join("\n")
-          : "No company asked for an app Composio does not have.",
+          : "No company asked for an app Grasp’s catalog does not have.",
       structured: {
         apps: sorted.map((app) => ({
           id: app.id,

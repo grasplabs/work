@@ -14,14 +14,13 @@ import { find } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 
 // "Something else" on the documents step, and "Another platform" on the HR
-// step: a search over the apps Grasp connects through Integrations
-// (Composio's toolkits and Grasp's own), over the page, instead of a field
-// that opened in its tile and pushed the grid about (Ruben: "it should just
-// open a search modal from all our composio connectors"). A name the
+// step: a search over the apps Grasp connects through Integrations, over
+// the page, instead of a field that opened in its tile and pushed the grid
+// about. A name the
 // catalog doesn't hold is still asked for, as the last row, as typed.
 
 /**
- * One row an app: the catalog can hold one twice (Grasp's own and Composio's Linear), and the
+ * One row an app: the catalog can hold one twice (a built-in and one made from a URL), and the
  * search shows it once, as the one with a logo where only one has, in the first one's place.
  */
 const oncePerName = (all: readonly Integration[]): Integration[] => {

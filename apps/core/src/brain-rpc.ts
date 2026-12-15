@@ -690,16 +690,11 @@ export const organizationName = async (env: Env): Promise<string> => {
 const entryKey = (source: CatalogSource, id: string): string =>
   `${source}:${id}`;
 
-/** How Grasp connects to an entry: a native provider directly. */
-const viaOf = (source: string): Connection["via"] =>
-  source === "native" ? "direct" : "composio";
-
 /**
  * The catalog's offered entries, each connected when the person has an
  * active connection to it (their own, or a shared one), and the active
- * connections to entries an admin hid or the catalog doesn't list (a toolkit it no longer
- * lists, say). A native provider is connected directly; a toolkit through
- * Composio. A connection matches the tool names that are its name. One
+ * connections to entries an admin hid or the catalog doesn't list (a connector it no longer
+ * lists, say). A connection matches the tool names that are its name. One
  * the Brain may keep some of the person's reads from says so
  * (`keepsReads`).
  */
@@ -753,7 +748,6 @@ const connectionsOf = async (
   const offered = shown.map(({ source, id, name }): Connection => ({
     name,
     status: active.has(entryKey(source, id)) ? "connected" : "available",
-    via: viaOf(source),
     matches: [name],
     ...keepsReads(entryKey(source, id)),
     ...activityGap(entryKey(source, id)),
@@ -764,11 +758,10 @@ const connectionsOf = async (
   const unlisted = [...active]
     .filter((each) => !listedKeys.has(each))
     .map((each): Connection => {
-      const [source = "native", provider = each] = each.split(":");
+      const [, provider = each] = each.split(":");
       return {
         name: provider,
         status: "connected",
-        via: viaOf(source),
         matches: [provider],
         ...keepsReads(each),
         ...activityGap(each),

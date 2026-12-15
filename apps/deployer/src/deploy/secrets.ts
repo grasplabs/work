@@ -7,7 +7,7 @@
  * secret the admin's calls are signed from under `ADMIN_KEY`, and the
  * rest under `CLIENT_KEY`, all from Secrets Store. Everything else a
  * Worker needs is shared by every client (the OAuth apps' secrets, the
- * Composio key), and the caller passes it.
+ * logo.dev key), and the caller passes it.
  *
  * A client's own secrets that can't be derived, such as its Teams bot's,
  * are sealed in the deployer's database instead (src/deploy/sealed-secrets.ts),

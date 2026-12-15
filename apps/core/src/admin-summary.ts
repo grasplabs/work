@@ -96,8 +96,8 @@ const needsOf = (snapshot: AdminSnapshot): AdminSummary["needs"] => {
 };
 
 /**
- * The company's shared connections by how they stand, those Composio
- * couldn't be asked about now left out; null when connect didn't answer.
+ * The company's shared connections by how they stand; null when connect
+ * didn't answer.
  */
 const connectorsOf = (
   integrations: AdminSnapshot["integrations"]
@@ -105,9 +105,9 @@ const connectorsOf = (
   if (integrations === null) {
     return null;
   }
-  const counts = { works: 0, again: 0, stopped: 0 };
+  const counts = { works: 0, again: 0 };
   for (const { state } of integrations.connected) {
-    if (state !== "unread") {
+    if (state === "works" || state === "again") {
       counts[state] += 1;
     }
   }

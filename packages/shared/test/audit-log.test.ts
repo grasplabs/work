@@ -369,6 +369,7 @@ describe("audit event types", () => {
         "connector.tool.unblocked",
         "connector.version.approved",
         "connection.http_removed",
+        "connection.toolkits_removed",
         "connection.revocations.viewed",
         "connection.revoked",
       ].map((action) => typeOf(action))
@@ -376,6 +377,7 @@ describe("audit event types", () => {
       "config",
       "config",
       "config",
+      "platform_update",
       "platform_update",
       "read",
       "action",

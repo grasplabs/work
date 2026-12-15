@@ -323,7 +323,6 @@ export interface Connection {
   /** A file name in /logos, or none. */
   logo?: string;
   status: "connected" | "available";
-  via: "direct" | "composio";
   /** Tool names in workflow steps that this connection covers. */
   matches: string[];
   /**

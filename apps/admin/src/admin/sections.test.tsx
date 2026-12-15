@@ -92,7 +92,7 @@ const integrationsOf = (root: Element) => {
     notReported: headings.has("Its connections aren’t reported"),
     asked: headings.has("Asked of Grasp"),
     source: main.includes(
-      "What the company connected: the company’s own Grasp doesn’t hold it yet. What its workflows still need connected: from Composio, once it is connected."
+      "What the company connected, and what its workflows still need connected: the company’s own Grasp doesn’t hold it yet."
     ),
     toCome: main.includes("This section isn’t in the admin yet."),
   };
@@ -243,14 +243,13 @@ describe("an organization's integrations, workflows and members", () => {
     integrations: {
       connected: [
         {
-          source: "composio",
+          source: "connector",
           provider: "google_drive",
           state: "works",
           hidden: false,
           connectedBy: "Anna de Vries",
           connectedAt: daysAgo(3),
           account: null,
-          tools: ["GOOGLEDRIVE_LIST_FILES"],
         },
       ],
       personal: [
@@ -260,7 +259,7 @@ describe("an organization's integrations, workflows and members", () => {
         {
           workflow: crmSync,
           alias: "crm",
-          app: { source: "composio", provider: "hubspot" },
+          app: { source: "connector", provider: "hubspot" },
           state: "missing",
         },
         { workflow: crmSync, alias: "mail", app: null, state: "unbound" },
@@ -283,10 +282,10 @@ describe("an organization's integrations, workflows and members", () => {
 
     expect({
       drive: page.includes(`${formatDate(daysAgo(3))}, by Anna de Vries`),
-      tools: page.includes("1 tool its admin allowed"),
+      account: page.includes("Its own account"),
       microsoft: page.includes("4 people"),
       again: page.includes("1 to sign in again"),
-      // Core sends the toolkit's slug, not the catalog's name for it.
+      // Core sends the connector's ID, not the catalog's name for it.
       hubspot: page.includes("Hubspot"),
       forCrmSync: page.includes("For CRM sync"),
       notConnected: page.includes("Not connected"),
@@ -296,7 +295,7 @@ describe("an organization's integrations, workflows and members", () => {
       notReported: page.includes("doesn’t report"),
     }).toStrictEqual({
       drive: true,
-      tools: true,
+      account: true,
       microsoft: true,
       again: true,
       hubspot: true,

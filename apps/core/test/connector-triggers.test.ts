@@ -140,7 +140,7 @@ const connection = async ({
   const now = Date.now();
   await connectDb()
     .prepare(
-      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'native', ?, '[]', ?, ?, ?, ?)"
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_name, account_email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'native', ?, ?, ?, ?, ?)"
     )
     .bind(
       id,
@@ -1177,7 +1177,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const now = Date.now();
     await connectDb()
       .prepare(
-        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, 'crm', 'shared', NULL, 'active', 'native', 'crm', '[]', ?, ?, ?, ?)"
+        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_name, account_email, created_at, updated_at) VALUES (?, 'crm', 'shared', NULL, 'active', 'native', 'crm', ?, ?, ?, ?)"
       )
       .bind(crm, mailbox, mailbox, now, now)
       .run();

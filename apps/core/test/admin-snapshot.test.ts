@@ -42,7 +42,7 @@ import {
   staffPerson,
   unique,
 } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
+import { adminCallSecret, connectDb } from "./test-env.ts";
 
 // Grasp's admin's read of a client (src/admin-snapshot.ts): only Grasp's
 // staff, through the admin, read it, and what they read has no word
@@ -534,7 +534,7 @@ const snapshotNow = async () => {
 describe("what the snapshot says the company connected and still needs", () => {
   it("names a workflow bound to an app that isn't connected any more, and one binding no connection serves yet", async () => {
     const by = await connectingAdmin(idp);
-    const hubspot = await connectHubspot(by);
+    const { id: hubspot, connector } = await connectHubspot(by);
     const workflow = await crmWorkflow(by, hubspot);
 
     const connected = await snapshotNow();
@@ -562,7 +562,7 @@ describe("what the snapshot says the company connected and still needs", () => {
         {
           workflow: { id: workflow.id, name: workflow.name },
           alias: "crm",
-          app: { source: "composio", provider: "hubspot" },
+          app: { source: "connector", provider: connector },
           state: "missing",
         },
         {
@@ -577,7 +577,7 @@ describe("what the snapshot says the company connected and still needs", () => {
 
   it("says what the company connected, its people's own counted by app, and carries no token, server URL or account of theirs", async () => {
     const by = await connectingAdmin(idp);
-    const hubspot = await connectHubspot(by);
+    const { id: hubspot, connector } = await connectHubspot(by);
     // Anna connects her own mailbox.
     const anna = await signedInWithRole(idp, "user");
     const { core } = await openRpc(anna.session);
@@ -593,14 +593,18 @@ describe("what the snapshot says the company connected and still needs", () => {
       code: consentCode(authorization, acmeTenant, account),
       state: authorization.searchParams.get("state") ?? "",
     });
-    // What connect holds of HubSpot: its account at Composio.
-    const [held] = await env.CONNECT.connectionOwners([hubspot]);
+    // What connect holds of HubSpot: its account at its server.
+    const hubspotAccount = `account-${crypto.randomUUID()}`;
+    await connectDb()
+      .prepare("UPDATE connections SET account_id = ? WHERE id = ?")
+      .bind(hubspotAccount, hubspot)
+      .run();
 
     const { text, snapshot } = await snapshotNow();
 
     const { connectedAt, ...hubspotRow } =
       snapshot.integrations?.connected.find(
-        ({ provider }) => provider === "hubspot"
+        ({ provider }) => provider === connector
       ) ?? {};
     expect({
       hubspot: hubspotRow,
@@ -610,13 +614,12 @@ describe("what the snapshot says the company connected and still needs", () => {
       ),
     }).toStrictEqual({
       hubspot: {
-        source: "composio",
-        provider: "hubspot",
+        source: "connector",
+        provider: connector,
         state: "works",
         hidden: false,
         connectedBy: by.identity.name,
         account: null,
-        tools: ["HUBSPOT_LIST_CONTACTS"],
       },
       connectedToday: new Date().toISOString().slice(0, 10),
       microsoft: true,
@@ -626,9 +629,9 @@ describe("what the snapshot says the company connected and still needs", () => {
       ...tokensFor(account),
       account,
       `${account}@acme.test`,
-      // What Composio knows HubSpot's connection by, and where its server is.
-      held?.accountId ?? "no account",
-      "composio.dev",
+      // What HubSpot's server knows its connection by, and where it is.
+      hubspotAccount,
+      "company-app.example",
       "https://",
     ];
     expect(secrets.filter((secret) => text.includes(secret))).toStrictEqual([]);

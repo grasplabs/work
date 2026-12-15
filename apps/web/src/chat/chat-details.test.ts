@@ -33,19 +33,18 @@ const listed = (
   ...more,
 });
 
-// As connect names each: a suite by its catalog name, a Composio toolkit
-// by its slug, a connector by the name its admin gave it.
+// As connect names each: a suite by its catalog name, a built-in connector
+// by its provider, a connector by the name its admin gave it.
 const connections = [
   listed("outlook", "microsoft", {
     name: "Microsoft 365",
     accountName: "sanne@acme.test",
   }),
-  listed("mail", "gmail", { source: "composio" }),
+  listed("mail", "gmail", { source: "connector" }),
   listed("tracker", connector, { source: "connector", name: "Issue tracker" }),
 ];
 
 const catalog: OfferedCatalog = {
-  composio: "off",
   entries: [
     {
       source: "native",
@@ -54,19 +53,17 @@ const catalog: OfferedCatalog = {
       categories: [],
       toolCount: 3,
       logo: null,
-      description: null,
       group: "Other",
       auth: "managed",
       offered: true,
     },
     {
-      source: "composio",
+      source: "connector",
       id: "gmail",
       name: "Gmail",
       categories: [],
       toolCount: 3,
       logo: null,
-      description: null,
       group: "Other",
       auth: "managed",
       offered: true,
@@ -134,7 +131,7 @@ describe(readChatNames, () => {
     vi.useFakeTimers();
     const names = namesFrom({
       list: async () => await Promise.resolve(connections),
-      // An uncached catalog, waiting on Composio for longer than the read may.
+      // A catalog that takes longer than the read may.
       catalog: async () => await Promise.withResolvers<never>().promise,
     });
     await vi.advanceTimersByTimeAsync(catalogWaitMs);

@@ -179,17 +179,10 @@ export const capabilityClaimsSchema = z
      */
     mailboxes: z.array(z.string().min(1).max(254)).max(50).optional(),
     /**
-     * Only for a chat's agent, on a company app its company pointed it at
-     * within some of its resources (core's app-pointers.ts): its reads there
-     * may name only these. Absent is the whole app.
-     */
-    resources: z.array(identifierSchema).max(50).optional(),
-    /**
      * Only for a chat's agent on a company app: the class core let the call
      * through as (core's tool-classes.ts). Connect classes a connector's
      * tool again from its server's list as it is at the call, and refuses
-     * the call (`connect.class_changed`) when the two differ; a Composio
-     * tool's class is the one core read.
+     * the call (`connect.class_changed`) when the two differ.
      */
     toolClass: z.enum(toolClasses).optional(),
     /**
@@ -245,8 +238,6 @@ export interface CapabilityScope extends CapabilityCall {
   decision?: CapabilityDecision | undefined;
   /** Required for an agent, refused for any other: `CapabilityClaims.mailboxes`. */
   mailboxes?: readonly string[] | undefined;
-  /** Only for a chat's agent: `CapabilityClaims.resources`. */
-  resources?: readonly string[] | undefined;
   /** Only for a chat's agent: `CapabilityClaims.toolClass`. */
   toolClass?: ToolClass | undefined;
   /** The classes on for anyone: `CapabilityClaims.classesOn`. */
@@ -317,9 +308,6 @@ export const signCapability = async (
     ...(scope.mailboxes === undefined
       ? {}
       : { mailboxes: [...scope.mailboxes] }),
-    ...(scope.resources === undefined
-      ? {}
-      : { resources: [...scope.resources] }),
     ...(scope.toolClass === undefined ? {} : { toolClass: scope.toolClass }),
     classesOn: [...scope.classesOn],
   };

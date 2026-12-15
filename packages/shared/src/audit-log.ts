@@ -60,12 +60,14 @@ const typeRules: readonly {
   // A disconnected account's access revoked at its provider by connect,
   // kept for one connected again, or given up on; an admin looking at what
   // is left to remove by hand; and a release removing the retired HTTP
-  // connections.
+  // connections, and one removing the connections made through a
+  // third-party toolkit service.
   { action: "connection.revocations.viewed", type: "read" },
   { action: "connection.revoked", type: "action" },
   { action: "connection.revoke_superseded", type: "action" },
   { action: "connection.revoke_abandoned", type: "action" },
   { action: "connection.http_removed", type: "platform_update" },
+  { action: "connection.toolkits_removed", type: "platform_update" },
   // A person asking for an app the catalogue doesn't offer yet, and connect
   // erasing an erased member's own connections.
   { action: "connection.app_requested", type: "action" },
@@ -93,7 +95,8 @@ const typeRules: readonly {
   // tools may do in chats: Never, Read or Write (GRA-2383).
   { action: "connection.tool.chosen", type: "config" },
   { action: "connector.moved", type: "config" },
-  // An admin changing which tools a connected app allows (GRA-993).
+  // An admin changing which tools a connected app allows (GRA-993): no
+  // longer recorded, kept for the events already in the log.
   { action: "connection.tools", type: "config" },
   // An admin picking which places of a shared connection sync into the
   // Brain (shared drives, document libraries).
@@ -104,9 +107,10 @@ const typeRules: readonly {
   // A connection whose grant ran out given a new one, by signing in again.
   { action: "connection.reconnected", type: "config" },
   { action: "connection.disconnect", type: "config" },
-  // An admin consenting to Composio holding a connection's tokens, and
-  // the tools they marked as reads, which run unheld
-  // (`connection.consent.read_tools`).
+  // An admin consenting to a third party holding a connection's tokens,
+  // and the tools they marked as reads, which run unheld
+  // (`connection.consent.read_tools`): no longer recorded, kept for the
+  // events already in the log.
   { action: "connection.consent", type: "config" },
   // An admin changing which connectors are offered.
   { action: "connection.offer_changed", type: "config" },

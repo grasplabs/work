@@ -93,6 +93,7 @@ const stateTones: Readonly<Record<AdminConnection["state"], BadgeVariant>> = {
 
 /** Who carries a connection's actions out, in a word. */
 const throughWords: Readonly<Record<AdminConnection["source"], string>> = {
+  // A core of a release before Composio was removed still reports it.
   composio: "Composio",
   native: "Grasp",
   http: "HTTP",
@@ -122,16 +123,15 @@ const StateBadge = ({ connection }: { connection: AdminConnection }) => (
   </Badge>
 );
 
-/** Its connections in four figures: working, to sign in again, stopped, and people's own. */
+/** Its connections in three figures: working, to sign in again, and people's own. */
 const Figures = ({ integrations }: { integrations: AdminIntegrations }) => {
   const { connected, personal } = integrations;
   const works = connected.filter(({ state }) => state === "works").length;
   const again = connected.filter(({ state }) => state === "again").length;
-  const stopped = connected.filter(({ state }) => state === "stopped").length;
   const people = personal.reduce((sum, app) => sum + app.people, 0);
   const peopleAgain = personal.reduce((sum, app) => sum + app.again, 0);
   return (
-    <StatGroup aria-label="How its connections stand" columns={4}>
+    <StatGroup aria-label="How its connections stand" columns={3}>
       <Stat
         change={`of ${connected.length} the company made`}
         label="Working"
@@ -142,12 +142,6 @@ const Figures = ({ integrations }: { integrations: AdminIntegrations }) => {
         label="Need signing in again"
         value={String(again)}
         variant={again > 0 ? "warning" : "default"}
-      />
-      <Stat
-        change={stopped > 0 ? "Stopped at Composio" : ""}
-        label="Stopped"
-        value={String(stopped)}
-        variant={stopped > 0 ? "warning" : "default"}
       />
       <Stat
         change={
@@ -271,7 +265,7 @@ const PeoplesOwn = ({ integrations }: { integrations: AdminIntegrations }) =>
   );
 
 /**
- * The apps the company asked Grasp to add, as Composio's catalog doesn't
+ * The apps the company asked Grasp to add, as Grasp's catalog doesn't
  * have them: each a row to it on Apps asked for, which lists it once for
  * every company that asked.
  */
@@ -282,7 +276,7 @@ const AskedRows = ({ asked }: { asked: readonly AdminAppAsked[] }) =>
         <ItemContent>
           <ItemTitle>{app.name}</ItemTitle>
           <ItemDescription>
-            {`Asked of Grasp on ${formatDate(app.askedAt)}: Composio doesn’t have it`}
+            {`Asked of Grasp on ${formatDate(app.askedAt)}: Grasp doesn’t have it`}
           </ItemDescription>
         </ItemContent>
       </Link>

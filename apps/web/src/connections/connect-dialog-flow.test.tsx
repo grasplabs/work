@@ -1,11 +1,6 @@
 // @vitest-environment happy-dom
 import { canConnect } from "@grasp-os/shared/connect";
-import type {
-  CatalogTool,
-  ComposioToolRule,
-  ListedConnection,
-  ToolkitKeyField,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -24,11 +19,9 @@ import { ConnectDialog } from "./connect-dialog.tsx";
 import { IntegrationItem } from "./integration-item.tsx";
 import { integrationsOf } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
-import { toolWords } from "./tool-choices.ts";
 
 // The connect dialog against core's connections as the page reaches them
-// over RPC, faked: what an admin chooses for each tool of a Composio
-// toolkit is what connecting sends, a native provider says where its
+// over RPC, faked: a native provider says where its
 // sign-in page is, a connector whose server takes a key sends the key
 // typed, and an app that signs in with a login sends its fields.
 
@@ -59,39 +52,17 @@ const admin: Identity = {
   expiresAt: "2026-12-31T00:00:00.000Z",
 };
 
-const entry = (
-  source: "native" | "composio" | "connector",
-  id: string,
-  name: string
-) => ({
+const entry = (source: "native" | "connector", id: string, name: string) => ({
   source,
   id,
   name,
   categories: ["Productivity"],
   toolCount: 2,
   logo: null,
-  description: null,
   group: "Other" as const,
   auth: "managed" as const,
   offered: true,
 });
-
-const [hubspot] = integrationsOf([entry("composio", "hubspot", "HubSpot")], []);
-
-const tools: CatalogTool[] = [
-  {
-    name: "HUBSPOT_LIST_CONTACTS",
-    description: null,
-    inputs: [],
-    readOnly: true,
-  },
-  {
-    name: "HUBSPOT_CREATE_NOTE",
-    description: null,
-    inputs: [],
-    readOnly: false,
-  },
-];
 
 let root: Root | undefined;
 
@@ -150,34 +121,19 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/**
- * The dialog open on `integration`, recording the tools connecting sends;
- * `more` of core's connections beside the toolkit's.
- */
+/** The dialog open on `integration`, with `more` of core's connections. */
 const opened = async (
   integration: Integration | undefined,
   more: Record<string, unknown> = {},
   who: Identity = admin,
   /** The dialog itself, or the integration's row in a list, which opens it. */
   shown: "dialog" | "row" = "dialog"
-): Promise<(string | ComposioToolRule)[][]> => {
+): Promise<void> => {
   if (integration === undefined) {
     throw new Error("No integration");
   }
   dialog.open = true;
-  const sent: (string | ComposioToolRule)[][] = [];
-  const connections = {
-    catalogTools: async (): Promise<CatalogTool[]> =>
-      await Promise.resolve(tools),
-    connectToolkit: async (request: {
-      tools: (string | ComposioToolRule)[];
-    }): Promise<{ url: string }> => {
-      sent.push(request.tools);
-      // Refused, so the browser stays here for the test to read.
-      return await Promise.reject(new Error("Not now"));
-    },
-    ...more,
-  };
+  const connections = { ...more };
   const core = {
     withSession: async <T,>(
       action: (session: { connections: typeof connections }) => Promise<T>
@@ -208,7 +164,6 @@ const opened = async (
     await router.load();
   });
   await settled();
-  return sent;
 };
 
 const press = async (element: Element | null | undefined): Promise<void> => {
@@ -221,34 +176,6 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   });
   await settled();
 };
-
-/** The row of the tool named `name`: the innermost list item that holds it. */
-const row = (name: string): HTMLElement => {
-  const found = [...document.querySelectorAll("li")].find(
-    (each) =>
-      each.textContent?.includes(toolWords(name, "hubspot")) &&
-      each.querySelector("li") === null
-  );
-  if (found === undefined) {
-    throw new Error(`No row for ${name}`);
-  }
-  return found;
-};
-
-/** The answers, in the order the dialog lists them. */
-const answers = ["View only", "View and change", "Everything", "Choose myself"];
-
-/** The radio of the answer labelled `label`. */
-const radio = (label: string): Element | undefined =>
-  document.querySelectorAll('[data-slot="radio-group-item"]')[
-    answers.indexOf(label)
-  ];
-
-/** The toggle `choice` (Off, Read or Write) in the row of the tool named `name`. */
-const toggle = (name: string, choice: string): Element | undefined =>
-  [...row(name).querySelectorAll("button")].find(
-    (each) => each.textContent?.trim() === choice
-  );
 
 const button = (text: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
@@ -1133,116 +1060,5 @@ describe("connecting a connector reached through the company network", () => {
         returnTo: `/connectors/connector:${id}`,
       },
     ]);
-  });
-});
-
-describe("choosing what Grasp may do in a toolkit", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.innerHTML = "";
-  });
-
-  it("starts with every tool that only views on, as Read, and nothing that changes things", async () => {
-    const sent = await opened(hubspot);
-    expect(document.body.textContent).toContain("1 actions, all view only");
-    await press(button("Allow and sign in"));
-    expect(sent).toStrictEqual([
-      [{ name: "HUBSPOT_LIST_CONTACTS", read: true }],
-    ]);
-  });
-
-  it("sends a toolkit's password exactly as it was pasted, its spaces kept", async () => {
-    const [keyed] = integrationsOf(
-      [{ ...entry("composio", "acme", "Acme"), auth: "key" }],
-      []
-    );
-    const values: unknown[] = [];
-    await opened(keyed, {
-      keyFields: async (): Promise<ToolkitKeyField[]> =>
-        await Promise.resolve([
-          {
-            name: "password",
-            label: "Password",
-            description: null,
-            required: true,
-            secret: true,
-          },
-        ]),
-      connectToolkitWithKey: async (request: {
-        values: unknown;
-      }): Promise<{ url: string }> => {
-        values.push(request.values);
-        return await Promise.reject(new Error("Not now"));
-      },
-    });
-    await paste(
-      document.querySelector('input[type="password"]'),
-      spacedPassword
-    );
-    await press(button("Allow and connect"));
-    expect(values).toStrictEqual([{ password: spacedPassword }]);
-  });
-
-  it("shows what a refused start names for support under its refusal, only in its form", async () => {
-    await opened(hubspot, {
-      connectToolkit: async (): Promise<{ url: string }> =>
-        await Promise.reject(
-          Object.assign(
-            new Error(
-              "This didn't finish at the service, so nothing changed. Try again."
-            ),
-            {
-              code: "connection.provider_refused",
-              details: {
-                reason: "auth_config:http_403",
-                release: "26.11.900",
-                version: "evil.example",
-              },
-            }
-          )
-        ),
-    });
-    await press(button("Allow and sign in"));
-    expect(
-      document.querySelector('[role="alert"] [data-reason]')?.textContent
-    ).toBe(
-      "Details for support: auth_config:http_403 (release 26.11.900, connect –)"
-    );
-  });
-
-  it("turns on what changes things, as Write, in one choice", async () => {
-    const sent = await opened(hubspot);
-    await press(radio("View and change"));
-    await press(button("Allow and sign in"));
-    expect(sent).toStrictEqual([
-      [{ name: "HUBSPOT_LIST_CONTACTS", read: true }, "HUBSPOT_CREATE_NOTE"],
-    ]);
-  });
-
-  it("sends each tool as it was last set when choosing per action, and offers Read only where Composio says the tool only reads", async () => {
-    const sent = await opened(hubspot);
-    await press(radio("Choose myself"));
-    const offered = {
-      reads: toggle("HUBSPOT_LIST_CONTACTS", "Read") !== undefined,
-      changes: toggle("HUBSPOT_CREATE_NOTE", "Read") !== undefined,
-    };
-    await press(toggle("HUBSPOT_LIST_CONTACTS", "Off"));
-    await press(toggle("HUBSPOT_CREATE_NOTE", "Write"));
-    await press(button("Allow and sign in"));
-    expect({ offered, sent }).toStrictEqual({
-      offered: { reads: true, changes: false },
-      sent: [["HUBSPOT_CREATE_NOTE"]],
-    });
-  });
-
-  it("can't connect with every tool off", async () => {
-    await opened(hubspot);
-    await press(radio("Choose myself"));
-    await press(toggle("HUBSPOT_LIST_CONTACTS", "Off"));
-    expect(document.body.textContent).toContain("Nothing turned on yet");
-    expect(button("Allow and sign in")?.disabled).toBeTruthy();
   });
 });

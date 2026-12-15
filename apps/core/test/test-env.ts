@@ -42,7 +42,6 @@ export const goneFromConnect = async (connectionId: string): Promise<void> => {
     "sync_picks",
     "token_revocations",
     "given_up_revocations",
-    "composio_tool_sends",
     "connection_tokens",
   ];
   await connectDb().batch([

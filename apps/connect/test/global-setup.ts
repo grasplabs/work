@@ -57,8 +57,7 @@ declare module "vite-plus/test" {
  * serving its vendor's MCP server with a key (`sample-tracker`), three on
  * a host of each client's own (`sample-host`, a whole host given with the
  * key, `sample-books`, the company's name under the vendor's, given with
- * the key, and `sample-company`, named by the token response), one named
- * `composio`, whose contracts must never be served, `sample-unreached`
+ * the key, and `sample-company`, named by the token response), `sample-unreached`
  * (`withUnreachedTool`), an app that declares events (`sample-deals`),
  * `sample-relay` (`withRelayConnector`), the same app's connector run on
  * Microsoft's connections (`sample-suite-deals`, `withSuiteDeals`), one
@@ -455,7 +454,6 @@ const buildTestConnectors = async (): Promise<void> => {
       import.meta.dirname,
       "fixtures/sample-cookie-expiry-connector.ts"
     ),
-    path.join(import.meta.dirname, "fixtures/composio-named-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-deals/connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-places-connector.ts"),
     path.join(import.meta.dirname, "fixtures/pipedrive/connector.ts"),

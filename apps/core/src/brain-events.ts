@@ -19,7 +19,7 @@ import type { ObservedStep } from "./brain-next.ts";
 //   Never its connection: a person's own connection names that person.
 //   Never its input or its answer.
 // - No item: what a call names as read is a record for a native tool,
-//   but for a toolkit's its toolkit and tool (connect's policy.ts
+//   but for a connector's its connector and tool (connect's policy.ts
 //   `withProvenance`), which no item is. The sync's events carry items.
 // - Keyed by its audit event, so a drain that runs twice keeps it once.
 

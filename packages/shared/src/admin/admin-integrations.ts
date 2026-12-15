@@ -1,5 +1,5 @@
 /**
- * The apps the companies asked Grasp to add, as Composio's catalog doesn't have them: one per app
+ * The apps the companies asked Grasp to add, as Grasp's catalog doesn't have them: one per app
  * across every company, with which companies asked and when. Only what the admin reads of them is
  * here. Pure.
  */

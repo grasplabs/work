@@ -19,7 +19,7 @@ import type { Json } from "@grasp-os/shared/json";
 //   with such schemas only when connect confirms each operation is exactly
 //   a native action of this release (`nativeOperation`, workflow-catalog.ts),
 //   so every pattern core runs is one a connector reviewed in this
-//   repository makes. A Composio tool's listed schema never qualifies.
+//   repository makes. A server's listed schema never qualifies.
 // - A keyword read but not enforced, giving a bound that isn't there: the
 //   schema is read by the allow-list connector calls of Apps use
 //   (runtime/connector's contract-schema.ts, contract-schema-check.ts); one using any

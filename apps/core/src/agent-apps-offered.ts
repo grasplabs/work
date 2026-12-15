@@ -12,7 +12,6 @@ import { hiddenConnectors } from "./db/core/schema.ts";
 export interface OfferedApp {
   app: string;
   name: string;
-  description: string | null;
   /** The products a connector of the release reaches (`CatalogEntry.products`). */
   products?: string[];
 }
@@ -32,7 +31,7 @@ export const offeredApps = async (
   ]);
   const off = new Set(hidden.map(({ source, id }) => agentAppOf(source, id)));
   return new Map(
-    catalog.entries.flatMap(({ source, id, name, description, products }) => {
+    catalog.entries.flatMap(({ source, id, name, products }) => {
       const app = agentAppOf(source, id);
       return off.has(app)
         ? []
@@ -42,7 +41,6 @@ export const offeredApps = async (
               {
                 app,
                 name,
-                description,
                 ...(products === undefined ? {} : { products }),
               },
             ] as const,

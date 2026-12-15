@@ -1628,7 +1628,7 @@ interface Findings {
  * for them on every chat call (connect's mailboxes.ts), and an App's or a
  * workflow's to the one its permission names. And `mail` and `resource`
  * come only from the manifests of the native connectors bundled in the
- * release: an MCP server's, a URL connection's or a Composio tool has no
+ * release: an MCP server's or a URL connection's tool has no
  * resource argument (connect's mcp-connectors.ts), and is classed by
  * `classByRules`, which reads neither. `mail` is a declaration, never
  * checked against what the tool does: a native tool that called a

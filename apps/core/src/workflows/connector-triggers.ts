@@ -92,7 +92,7 @@ import type { StartFiles } from "./start-files.ts";
 //   dropped for the trigger, audited (`workflow.event.dropped`), so the
 //   backlog can't grow without end. The residual case, as for email
 //   triggers: mail through a connector that puts no stamp on it (one not
-//   native, such as Composio's) is anyone's mail, a root, so a workflow
+//   native, such as one made from a URL) is anyone's mail, a root, so a workflow
 //   mailing its own watched mailbox that way goes on at up to the hourly
 //   limit; the drop bounds only the backlog.
 // - An event a trigger settled taken as new, or one held past its day

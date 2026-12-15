@@ -7,7 +7,6 @@ import type { UserWorkspaceConfig } from "vite-plus";
 
 import { int8Model } from "../../packages/embed/test/test-model-files.ts";
 import { oxcParseTestConfig } from "../../packages/runtime/oxc-parse-test-config.ts";
-import { testComposioKey } from "../connect/test/provider-config.ts";
 import { digestModuleOf, testBlueprintsModule } from "./build-blueprints.ts";
 import { buildSteps, lastBuildStep } from "./build-steps.ts";
 import { connectBundle, connectModules } from "./test/build-connect.ts";
@@ -423,7 +422,6 @@ export const coreProject = (
                 // The directory's own Google client (connect's providers.ts).
                 GOOGLE_DIRECTORY_CLIENT_ID: googleDirectoryClient.id,
                 GOOGLE_DIRECTORY_CLIENT_SECRET: googleDirectoryClient.secret,
-                COMPOSIO_API_KEY: testComposioKey,
                 // The client's Teams bot, which Entra and the Bot Connector
                 // in test/connect-providers.ts know.
                 TEAMS_BOT_ID: teamsBot.id,
@@ -454,7 +452,7 @@ export const coreProject = (
               // Its native connectors, each loaded into an isolate of its
               // own per call (connect's src/connectors.ts), as deployed.
               workerLoaders: { LOADER: {} },
-              // Entra and Composio, as connect reaches them
+              // Entra and the other providers, as connect reaches them
               // (test/connect-providers.ts).
               outboundService: "connect-providers",
             },

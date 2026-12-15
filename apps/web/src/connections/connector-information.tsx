@@ -146,7 +146,7 @@ const useBrainSync = () => {
   };
 };
 
-/** Where it comes from: Grasp's own, a server an admin added by its address, or Composio's catalog. */
+/** Where it comes from: Grasp's own, or a server an admin added by its address. */
 const useSourceWord = () => {
   const { t } = useLingui();
   return (integration: Integration): string => {
@@ -156,14 +156,10 @@ const useSourceWord = () => {
         context: "where a connector comes from",
       });
     }
-    if (integration.source === "connector") {
-      return t({
-        message: "Custom MCP server",
-        context: "where a connector comes from",
-      });
-    }
-    // A product's name: never translated.
-    return "Composio";
+    return t({
+      message: "Custom MCP server",
+      context: "where a connector comes from",
+    });
   };
 };
 

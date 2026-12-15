@@ -240,10 +240,9 @@ describe("an app's provider record", () => {
     ).toMatchObject({ header: "authorization", prefix: "Bearer " });
   });
 
-  it("AP9: takes no admin connection's, Composio's or a URL connector's name, and an app carries its record", () => {
+  it("AP9: takes no admin connection's or a URL connector's name, and an app carries its record", () => {
     expect(
       [
-        "composio",
         "Example",
         "microsoft-directory",
         "google-documents",

@@ -19,11 +19,10 @@ const answering = (error: Error): Env => ({
   },
 });
 
-// The shared secrets a deploy gives the Workers, from Secrets Store: one
-// missing stops the deploy, but for those connect does without, so a store
-// that doesn't have one yet never stops every client's deploy. Grasp's AI
-// provider keys are among those: connect gets each the store has, core
-// never one.
+// The shared secrets a deploy gives the Workers, from Secrets Store: connect
+// does without each one the store doesn't have yet, so it never stops every
+// client's deploy, while a Worker key missing does. Grasp's AI provider keys
+// are among them: connect gets each the store has, core never one.
 
 /** Grasp's AI provider keys, as connect's secrets and the store name them. */
 const aiKeys = [
@@ -52,17 +51,14 @@ const onboardingAppsIn = (
 describe("a deploy's shared secrets", () => {
   useStoreSecrets({ deployer: "deployer-token" });
 
-  it("give connect no app OAuth clients while the store has none, and stop on any other one missing", async () => {
+  it("give connect no app OAuth clients while the store has none, and stop on a Worker key missing", async () => {
     await emptyStoreSecret(env.APP_OAUTH_CLIENTS, "APP_OAUTH_CLIENTS");
     const { shared } = await deploySecrets(env);
-    await emptyStoreSecret(env.COMPOSIO_API_KEY, "COMPOSIO_API_KEY");
+    await emptyStoreSecret(env.ROUTER_KEY, "ROUTER_KEY");
     await expect(deploySecrets(env)).rejects.toBeInstanceOf(
       MissingStoreSecretError
     );
-    expect(shared.connect).toMatchObject({
-      APP_OAUTH_CLIENTS: "{}",
-      COMPOSIO_API_KEY: "composio-key",
-    });
+    expect(shared.connect).toMatchObject({ APP_OAUTH_CLIENTS: "{}" });
   });
 
   it("stand in for app OAuth clients only when the store doesn't have them, never when it failed to answer", async () => {

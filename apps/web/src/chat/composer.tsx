@@ -729,11 +729,6 @@ const mentionTokenData = (
     if (parsed !== undefined && isBrand(parsed.id)) {
       return { icon: brands[parsed.id].logo };
     }
-    if (parsed?.source === "composio") {
-      return {
-        logo: `/api/catalog/logos/composio/${encodeURIComponent(parsed.id)}`,
-      };
-    }
   }
   return undefined;
 };

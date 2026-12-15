@@ -6,8 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { logoDomainOf } from "../src/logo-dev.ts";
 import { forgetCatalogLogos } from "../src/logos.ts";
-import { pngLogo } from "./composio-api.ts";
-import { connectWith } from "./connect.ts";
+import { connectWith, outcome } from "./connect.ts";
 import { linearMcpFake } from "./linear-mcp-fake.ts";
 import {
   addLinear,
@@ -86,6 +85,14 @@ const imagesAnswer = (answer: () => Response): void => {
   });
 };
 
+/** The smallest PNG there is: a signature and a one-pixel image. */
+const pngLogo = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+  ),
+  (char) => char.codePointAt(0) ?? 0
+);
+
 const png = () =>
   new Response(pngLogo, { headers: { "content-type": "image/png" } });
 
@@ -136,6 +143,8 @@ const redirected =
   () =>
     new Response("Redirecting...", { status, headers: { location } });
 
+const encoded = (text: string): Uint8Array => new TextEncoder().encode(text);
+
 /** A connector made from a URL, at {@link vendorServer}: its ID. */
 const added = async (): Promise<string> => {
   vendorServer.reset();
@@ -159,16 +168,9 @@ const logosOf = ({ entries }: Catalog) =>
       .map(({ id, logo }) => [id, logo])
   );
 
-/**
- * Requests that left connect for anywhere but the server added, or
- * Composio, whose toolkits the catalog lists.
- */
+/** Requests that left connect for anywhere but the server added. */
 const sentElsewhere = () =>
-  sent.filter(
-    ({ url }) =>
-      !url.startsWith(vendorServer.origin) &&
-      !url.startsWith("https://backend.composio.dev/")
-  );
+  sent.filter(({ url }) => !url.startsWith(vendorServer.origin));
 
 /** Where connect asked for a logo but at logo.dev, in order. */
 const askedOfSites = (): string[] =>
@@ -370,6 +372,42 @@ describe("a connector's logo from logo.dev", () => {
       );
     });
 
+    it("is served as each raster image type its own bytes say it is, whatever type its host sends", async () => {
+      const id = await added();
+      const byType = {
+        "image/png": pngLogo,
+        "image/jpeg": Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 0x10),
+        "image/gif": encoded("GIF89a\u0001\u0000\u0001\u0000"),
+        "image/webp": encoded("RIFF\u0000\u0000\u0000\u0000WEBPVP8 "),
+        "image/x-icon": icoLogo,
+      };
+      const served = [];
+      for (const [type, bytes] of Object.entries(byType)) {
+        forgetCatalogLogos();
+        imagesAnswer(
+          () => new Response(bytes, { headers: { "content-type": "image/*" } })
+        );
+        // oxlint-disable-next-line no-await-in-loop -- each type in turn, fetched afresh
+        const logo = await logoOf(id);
+        served.push([type, logo?.contentType ?? null]);
+      }
+      expect(served).toStrictEqual(
+        Object.keys(byType).map((type) => [type, type])
+      );
+    });
+
+    it("is kept a day, then looked up again", async () => {
+      const id = await added();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      await logoOf(id);
+      later(24 * 60 * minute - 1);
+      await logoOf(id);
+      const withinDay = lookups.length;
+      later(1);
+      await logoOf(id);
+      expect([withinDay, lookups.length]).toStrictEqual([1, 2]);
+    });
+
     it("is served only as a raster image its own bytes say it is", async () => {
       const id = await added();
       const answers = [
@@ -386,6 +424,10 @@ describe("a connector's logo from logo.dev", () => {
           new Response(new Uint8Array(300 * 1024), {
             headers: { "content-type": "image/png" },
           }),
+        // An ICO of no images, and one cut off in its directory.
+        () =>
+          new Response(Uint8Array.of(0, 0, 1, 0, 0, 0, ...new Uint8Array(16))),
+        () => new Response(Uint8Array.of(0, 0, 1, 0, 1, 0)),
         () => Response.redirect(`https://attacker.example/logo.png`, 302),
       ];
       for (const answer of answers) {
@@ -869,6 +911,24 @@ describe("a connector's logo from logo.dev", () => {
   });
 
   describe("no logo is looked up", () => {
+    it("for a request connect can't read", async () => {
+      const id = await added();
+      const requests = [
+        { source: "elsewhere", id },
+        { source: "connector", id: 7 },
+        { source: "connector", id, url: "https://attacker.example" },
+      ];
+      const ends = await Promise.all(
+        requests.map(
+          async (request) => await outcome(withKey().catalogLogo(request))
+        )
+      );
+      expect({ ends, asked: sentElsewhere() }).toStrictEqual({
+        ends: requests.map(() => "connect.invalid"),
+        asked: [],
+      });
+    });
+
     it("for a server inside the company's network, even at a public name", async () => {
       const { id } = await exports.default.addConnector(
         generatedConnector(admin(), {

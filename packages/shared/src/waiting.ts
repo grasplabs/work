@@ -299,7 +299,7 @@ export const homeItemLimits = {
  * catalog entry's mark, never by a list of vendors.
  */
 export interface HomeItemSource {
-  /** Its catalog entry's ID: a native provider, a toolkit's slug, or a connector's ID. */
+  /** Its catalog entry's ID: a native provider, or a connector's ID. */
   id: string;
   /** Its catalog entry's name, or the connection's own while the catalog lists none. */
   name: string;

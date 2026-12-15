@@ -1,5 +1,4 @@
 import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
-import { provenanceMetaKey } from "@grasp-os/runtime/connector";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
@@ -34,15 +33,17 @@ import {
   stephenGoogleUrl,
   stephenGraphUrl,
 } from "./connect-providers.ts";
-import { mockIdp } from "./idp.ts";
 import {
-  mailConnection,
-  mailWithSearch,
-  suiteToolsChosen,
-} from "./mail-connection.ts";
+  gmailConnection,
+  gmailMessage,
+  gmailRights,
+  worldHolds,
+} from "./gmail-mailbox.ts";
+import { mockIdp } from "./idp.ts";
+import { suiteToolsChosen } from "./mail-connection.ts";
 import { acmeTenant, clientOrigin, signInConfig } from "./sign-in-config.ts";
 import { openRpc, outcome, routed, signedInApi } from "./sign-in.ts";
-import { connectDb, testBinding } from "./test-env.ts";
+import { connectDb } from "./test-env.ts";
 
 // Capture (GRA-1730, src/connection-capture.ts): what a chat's agent reads
 // through its person's own connection, with a tool that reaches their own
@@ -51,10 +52,9 @@ import { connectDb, testBinding } from "./test-env.ts";
 // threat model and decisions on GRA-1730): someone else recalls what was
 // read in another's chat; a read of a shared connection, or of the
 // company's or others' things, outlives the person's access at the source;
-// a toolkit that forbids copies, a change, or a native answer naming no
-// item is kept; one tool's view of an item replaces another's; a
-// credential is stored; a failing Brain fails or holds up the agent. A
-// toolkit's whole answers (GRA-1845): connection-capture-answers.test.ts.
+// a change, or an answer naming no item is kept; one tool's view of an
+// item replaces another's; a credential is stored; a failing Brain fails
+// or holds up the agent.
 
 const idp = mockIdp();
 
@@ -140,7 +140,7 @@ const ownGmail = async (person: Person) =>
     person,
     "google",
     String(person.person.email).replace(/@.*$/u, ""),
-    "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.readonly"
+    gmailRights
   );
 
 /** `person`'s own Microsoft 365 account: its mail tools reach any mailbox. */
@@ -151,83 +151,6 @@ const ownMicrosoft = async (person: Person) =>
     String(person.person.oid),
     "openid profile email offline_access User.Read MailboxSettings.Read Mail.ReadWrite"
   );
-
-const isFetcher = (value: unknown): value is Fetcher =>
-  typeof value === "object" && value !== null && "fetch" in value;
-
-/** Sets a world in the fake Google or Graph at `controlUrl`. */
-const worldHolds = async (controlUrl: string, world: unknown) => {
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (!isFetcher(providers)) {
-    throw new TypeError("Expected the providers Worker");
-  }
-  await providers.fetch(controlUrl, {
-    method: "POST",
-    body: JSON.stringify(world),
-  });
-};
-
-/** Text as Gmail's API encodes a part's data: its UTF-8 in base64url, unpadded. */
-const base64Url = (text: string): string => {
-  let binary = "";
-  for (const byte of new TextEncoder().encode(text)) {
-    binary += String.fromCodePoint(byte);
-  }
-  return btoa(binary)
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
-};
-
-/**
- * A message as Gmail holds it (`format=full`): `subject`, and `body`, and
- * with `attachment` a text file in its part `1` too.
- */
-const gmailMessage = (
-  id: string,
-  subject: string,
-  body: string,
-  attachment?: { name: string; text: string }
-) => {
-  const headers = [
-    { name: "From", value: "Ben <ben@acme.test>" },
-    { name: "Subject", value: subject },
-    { name: "Message-ID", value: `<${id}@mail.gmail.com>` },
-  ];
-  const text = {
-    mimeType: "text/plain",
-    body: {
-      size: new TextEncoder().encode(body).byteLength,
-      data: base64Url(body),
-    },
-  };
-  return {
-    id,
-    threadId: id,
-    labelIds: ["INBOX"],
-    snippet: subject,
-    internalDate: String(Date.parse("2026-11-12T09:00:00Z")),
-    payload:
-      attachment === undefined
-        ? { ...text, headers }
-        : {
-            mimeType: "multipart/mixed",
-            headers,
-            parts: [
-              { partId: "0", ...text },
-              {
-                partId: "1",
-                filename: attachment.name,
-                mimeType: "text/plain",
-                body: {
-                  size: new TextEncoder().encode(attachment.text).byteLength,
-                  data: base64Url(attachment.text),
-                },
-              },
-            ],
-          },
-  };
-};
 
 /** Gmail's answer to gmail.users.messages.get, as connect hands it on. */
 const gmailRead = (id: string, subject: string): string =>
@@ -241,13 +164,6 @@ const gmailRead = (id: string, subject: string): string =>
     body: { contentType: "text", content: subject },
     attachments: [],
   });
-
-/** A toolkit's answer naming the messages it read. */
-const messagesRead = (messages: { id: string; subject: string }[]) => ({
-  content: [{ type: "text", text: JSON.stringify({ messages }) }],
-  structuredContent: { messages },
-  _meta: { [provenanceMetaKey]: messages.map(({ id }) => id) },
-});
 
 /**
  * What `personId` recalls for `question` by its words and exact parts,
@@ -522,31 +438,35 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
   it("keeps nothing from a shared connection with no audience, which the chat's agent can't read even granted", async () => {
     const person = await signedInApi(idp, "user");
     const [sharedMarker, witness] = [markerOf(), markerOf()];
-    const shared = await mailConnection([], mailWithSearch, {
-      provider: "mail_own",
-      audience: "nobody",
+    const shared = await gmailConnection();
+    const own = await ownGmail(person);
+    await shared.holds([
+      gmailMessage(`message-${sharedMarker}`, sharedMarker, "Shared."),
+    ]);
+    await worldHolds(stephenGoogleUrl, {
+      mailbox: own.mailbox,
+      events: [],
+      messages: [gmailMessage(`message-${witness}`, witness, "Own.")],
     });
-    const own = await mailConnection([], mailWithSearch, {
-      provider: "mail_own",
-      owner: person.userId,
-    });
-    await shared.answer(
-      "mail.search",
-      messagesRead([{ id: `message-${sharedMarker}`, subject: sharedMarker }])
-    );
-    await own.answer(
-      "mail.search",
-      messagesRead([{ id: `message-${witness}`, subject: witness }])
-    );
     const chat = await chatOf(
       person.userId,
-      step(calling("SHARED", "mail.search", { query: sharedMarker })),
+      step(
+        calling("SHARED", "gmail.users.messages.get", {
+          userId: shared.mailbox,
+          id: `message-${sharedMarker}`,
+        })
+      ),
       says("Found it."),
-      step(calling("OWN", "mail.search", { query: witness })),
+      step(
+        calling("OWN", "gmail.users.messages.get", {
+          userId: own.mailbox,
+          id: `message-${witness}`,
+        })
+      ),
       says("Found it.")
     );
-    await grant(chat, shared.id, "SHARED", ["mail.search"]);
-    await grant(chat, own.id, "OWN", ["mail.search"]);
+    await grant(chat, shared.id, "SHARED", ["gmail.users.messages.get"]);
+    await grant(chat, own.connectionId, "OWN", ["gmail.users.messages.get"]);
 
     for (const ask of ["Find shared.", "Find own."]) {
       // oxlint-disable-next-line no-await-in-loop -- one turn at a time
@@ -554,12 +474,12 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     }
     // Each capture starts as its call answers, the others' at once: once
     // the last call's is in, the earlier ones have ended.
-    const witnessed = await captures(own.id);
+    const witnessed = await captures(own.connectionId);
     const quiet = await allEvents();
 
     expect({
-      // Refused before it reached the connection.
-      shared: await shared.searched(),
+      // Refused before it reached the mailbox.
+      shared: await shared.read(),
       recalled: await recalled(person.userId, sharedMarker),
       witnessed: witnessed.map(shown),
       quiet: quiet.filter(

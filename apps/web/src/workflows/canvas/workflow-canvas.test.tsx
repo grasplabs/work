@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { catalogGroupOf, catalogLogoUrl } from "@grasp-os/shared/connect";
+import { catalogLogoUrl } from "@grasp-os/shared/connect";
 import type { CatalogEntry, CatalogSource } from "@grasp-os/shared/connect";
 import type {
   DiagramScope,
@@ -285,8 +285,7 @@ const entry = (
   categories: [],
   toolCount: null,
   logo,
-  description: null,
-  group: catalogGroupOf([]),
+  group: "Other",
   auth: "managed",
 });
 
@@ -714,17 +713,17 @@ describe("a workflow's canvas", () => {
         tasks: [
           calling("served", {
             kind: "connection",
-            source: "composio",
+            source: "connector",
             id: "gmail",
           }),
           calling("broken", {
             kind: "connection",
-            source: "composio",
+            source: "connector",
             id: "trello",
           }),
           calling("outside", {
             kind: "connection",
-            source: "composio",
+            source: "connector",
             id: "asana",
           }),
           calling("own", {
@@ -734,7 +733,7 @@ describe("a workflow's canvas", () => {
           }),
           calling("unlisted", {
             kind: "connection",
-            source: "composio",
+            source: "connector",
             id: "stripe",
           }),
           calling("unknown", null),
@@ -743,19 +742,19 @@ describe("a workflow's canvas", () => {
       },
       [
         entry(
-          "composio",
+          "connector",
           "gmail",
           "Gmail",
-          catalogLogoUrl("composio", "gmail")
+          catalogLogoUrl("connector", "gmail")
         ),
         entry(
-          "composio",
+          "connector",
           "trello",
           "Trello",
-          catalogLogoUrl("composio", "trello")
+          catalogLogoUrl("connector", "trello")
         ),
         // A logo from anywhere but core's own route is never shown.
-        entry("composio", "asana", "Asana", "https://logos.example/asana.png"),
+        entry("connector", "asana", "Asana", "https://logos.example/asana.png"),
         entry("native", "microsoft", "Microsoft 365", null),
       ]
     );
@@ -788,20 +787,20 @@ describe("a workflow's canvas", () => {
       ],
       // Until it has loaded: out of sight, the kind's icon in its place.
       loading: {
-        image: "/api/catalog/logos/composio/gmail",
+        image: "/api/catalog/logos/connector/gmail",
         imageShown: false,
         brandMark: false,
         kindIcon: true,
       },
       served: {
-        image: "/api/catalog/logos/composio/gmail",
+        image: "/api/catalog/logos/connector/gmail",
         imageShown: true,
         brandMark: false,
         kindIcon: false,
       },
       // One that doesn't load: never a broken image, the kind's icon.
       broken: {
-        image: "/api/catalog/logos/composio/trello",
+        image: "/api/catalog/logos/connector/trello",
         imageShown: false,
         brandMark: false,
         kindIcon: true,

@@ -24,7 +24,7 @@ const hosted = {
 };
 
 describe("signing in again to a connection", () => {
-  it("is for a suite's connection, an app's that signs in with a key or a login, or a connector's, never one at an address of the company's own, another native one's or a Composio connection's", () => {
+  it("is for a suite's connection, an app's that signs in with a key or a login, or a connector's, never one at an address of the company's own or another native one's", () => {
     const shown: [Shown, typeof offered | typeof typed | typeof hosted][] = [
       [suite, offered],
       [{ source: "connector", scope: "personal" }, offered],
@@ -36,13 +36,12 @@ describe("signing in again to a connection", () => {
       // takes nothing typed: a suite's read-only admin connection, or the
       // HR platform's.
       [{ source: "native", scope: "personal" }, offered],
-      [{ source: "composio", scope: "personal" }, offered],
     ];
     expect(
       shown.map(([connection, entry]) =>
         canSignInAgain(connection, entry, admin)
       )
-    ).toStrictEqual([true, true, true, false, false, false]);
+    ).toStrictEqual([true, true, true, false, false]);
   });
 
   it("waits for its entry to be offered again, or listed", () => {

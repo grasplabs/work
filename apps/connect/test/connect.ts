@@ -1,9 +1,16 @@
-import { classByRules } from "@grasp-os/runtime/connector";
 /**
  * Calls connect the way core does: with a capability core signed for
  * exactly that call. Connections are set up in connect's registry directly,
- * as the flows that create them (OAuth, Composio) would leave them.
+ * as the flows that create them (OAuth, a key) would leave them.
  */
+import {
+  mcpConnectorSource,
+  urlConnectorFields,
+} from "@grasp-os/compiler/connector-source";
+import {
+  classByRules,
+  connectorManifestSchema,
+} from "@grasp-os/runtime/connector";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { capabilityErrors, signCapability } from "@grasp-os/shared/capability";
@@ -23,85 +30,157 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import { runClockTasks } from "@grasp-os/workerflow/clock";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { clockTasks, report } from "../src/clock.ts";
+import { keyRow, serverColumns } from "../src/connector-providers.ts";
 import {
+  auditOutbox,
   connectionTokens,
   connectionToolChoices,
   connections,
+  connectorVersions,
+  connectors,
 } from "../src/db/schema.ts";
 import Connect from "../src/index.ts";
-import { keptTools } from "../src/mcp-connectors.ts";
+import { keepToolList, keptTools } from "../src/mcp-connectors.ts";
 import { classesOnByDefault } from "../src/provider-rights.ts";
+import { apiKeyExpiresAt, firstTokens } from "../src/tokens.ts";
+import { vaultFor } from "../src/vault.ts";
 import type { Account, fakeProviders } from "./oauth-provider.ts";
-import { acmeDomain, acmeTenant } from "./provider-config.ts";
+import { acmeDomain, acmeTenant, testServerKey } from "./provider-config.ts";
 
 type ConnectionRow = typeof connections.$inferInsert;
 
-/**
- * A Composio session as connect stores it for a connection: its ID, and
- * its MCP endpoint, as Composio answers it (`/tool_router/<id>/mcp`).
- */
-export const composioSession = (id = `trs_${crypto.randomUUID()}`) => ({
-  composioSessionId: id,
-  server: `https://backend.composio.dev/tool_router/${id}/mcp`,
-});
-
-/** The session behind the test connections. */
-const mailSession = composioSession("trs_mail");
-
 /** The URL of the MCP server behind the test connections. */
-export const serverUrl = mailSession.server;
+export const serverUrl = "https://mail.example/mcp";
 
 /**
- * The tools an admin allowed on the test connections: every tool the
- * tests' servers have, and nothing more.
+ * The connector the test connections are to: one an admin made from
+ * `serverUrl`, signed in to with a key in `x-api-key`.
  */
-export const allowedTools = [
-  "mail.archive",
-  "mail.bounce",
-  "mail.draft",
-  "mail.export",
-  "mail.relay",
-  "mail.list",
-  "mail.mixed",
-  "mail.open",
-  "mail.photo",
-  "mail.read",
-  "mail.search",
-  "mail.send",
-  "mail.unsure",
-];
+export const mailConnector = "mcp_6d61696c0000000000000000000000aa";
 
 /**
- * A shared connection to `serverUrl` allowing `allowedTools`, unless
- * `fields` say otherwise.
+ * Adds `mailConnector`, unless it is there, as `addConnector` leaves one:
+ * its version, with the manifest its generated code makes, and its row.
+ * Its code isn't run again for a call, so none is kept.
+ */
+const addMailConnector = async (): Promise<void> => {
+  const db = drizzle(env.DB);
+  const there = await db
+    .select({ id: connectors.id })
+    .from(connectors)
+    .where(eq(connectors.id, mailConnector))
+    .get();
+  if (there !== undefined) {
+    return;
+  }
+  const fields = urlConnectorFields(mailConnector, {
+    name: "Mail",
+    url: serverUrl,
+    auth: { kind: "header", header: "x-api-key" },
+  });
+  const version = `version-${crypto.randomUUID()}`;
+  const now = new Date();
+  await db.batch([
+    db.insert(connectorVersions).values({
+      id: version,
+      connector: mailConnector,
+      source: mcpConnectorSource(fields),
+      code: "",
+      manifest: connectorManifestSchema.parse({
+        name: mailConnector,
+        title: fields.title,
+        provider: mailConnector,
+        scopes: [],
+        hosts: [],
+        credentialHosts: [],
+        actions: {},
+        mcp: fields.mcp,
+      }),
+      provenance: { generatedBy: "platform", from: "url", compiler: "test" },
+      createdBy: "user-admin",
+      createdAt: now,
+    }),
+    db.insert(connectors).values({
+      id: mailConnector,
+      ...serverColumns(serverUrl),
+      version,
+      ...keyRow("x-api-key"),
+      createdBy: "user-admin",
+      createdAt: now,
+    }),
+  ]);
+};
+
+/**
+ * A shared connection to `mailConnector`, holding `testServerKey`, unless
+ * `fields` say otherwise, its server's tool list read and kept as
+ * connecting does (`keepToolList`), but for the event that records it: a
+ * test's events are its own. One to another server is its row alone.
  */
 export const addConnection = async (
   fields: Partial<ConnectionRow> = {}
 ): Promise<string> => {
   const id = fields.id ?? `connection-${crypto.randomUUID()}`;
   const now = new Date();
-  await drizzle(env.DB)
-    .insert(connections)
-    .values({
-      provider: "mail",
-      scope: "shared",
-      status: "active",
-      serverKind: "composio",
-      ...mailSession,
-      tools: JSON.stringify(allowedTools),
-      createdAt: now,
-      updatedAt: now,
-      ...fields,
-      id,
-    });
+  const row: ConnectionRow = {
+    provider: mailConnector,
+    scope: "shared",
+    status: "active",
+    serverKind: "connector",
+    server: mailConnector,
+    createdAt: now,
+    updatedAt: now,
+    ...fields,
+    id,
+  };
+  const db = drizzle(env.DB);
+  if (row.serverKind !== "connector" || row.server !== mailConnector) {
+    await db.insert(connections).values(row);
+    return id;
+  }
+  await addMailConnector();
+  const vault = await vaultFor(env);
+  if (vault === undefined) {
+    throw new Error("Connect's tests run with a token key");
+  }
+  await db.batch([
+    db.insert(connections).values(row),
+    db
+      .insert(connectionTokens)
+      .values(
+        await firstTokens(
+          vault,
+          id,
+          { apiKey: testServerKey, expiresAt: apiKeyExpiresAt },
+          now
+        )
+      ),
+  ]);
+  await keepToolList(env, id);
+  await db
+    .delete(auditOutbox)
+    .where(
+      sql`json_extract(${auditOutbox.event}, '$.action') = 'connector.tools.changed' AND json_extract(${auditOutbox.event}, '$.target.id') = ${id}`
+    );
   return id;
+};
+
+/**
+ * Makes the kept tool list of `connectionId` stale, so its next call reads
+ * its server's list again before anything else.
+ */
+export const staleToolList = async (connectionId: string): Promise<void> => {
+  await drizzle(env.DB)
+    .update(connections)
+    .set({ toolListFreshUntil: new Date(0) })
+    .where(eq(connections.id, connectionId));
 };
 
 /**
@@ -238,7 +317,6 @@ export type Signed = Partial<
     | "heldUntil"
     | "chatApp"
     | "mailboxes"
-    | "resources"
     | "classesOn"
   >
 >;
@@ -305,8 +383,8 @@ const naturalChoice = async (
     }
     return declared.readOnly ? "read" : "write";
   }
-  // As kept, never read from its server here: a test's own list reads
-  // stay the call's. A test of a tool not kept chooses it with `choose`.
+  // As kept when it was added. A test of a tool not kept chooses it with
+  // `choose`.
   const keptList = await keptTools(env.DB, connection.id);
   const kept = keptList.find(({ name }) => name === tool);
   if (kept === undefined) {
@@ -365,7 +443,7 @@ export const callAs = async (
 
 /**
  * Connect as a deployment with `vars` in its env instead would run it,
- * such as without its Composio key: the same Worker, through its RPC
+ * such as without its token key: the same Worker, through its RPC
  * methods.
  */
 export const connectWith = (vars: Partial<Env>): Connect =>

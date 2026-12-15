@@ -72,7 +72,6 @@ const required = [
   "ADMIN_KEY",
   "ENTRA_CLIENT_SECRET",
   "GOOGLE_CLIENT_SECRET",
-  "COMPOSIO_API_KEY",
   "RELAY_SIGNING_KEY",
 ];
 const optional = [...optionalSecrets];
@@ -200,20 +199,20 @@ describe("copying the runtime secrets into the Secrets Store", () => {
   it("writes nothing when a required secret is missing, naming every one", async () => {
     const secrets = everySecret();
     delete secrets.ROUTER_KEY;
-    secrets.COMPOSIO_API_KEY = "";
+    secrets.CLIENT_KEY = "";
 
     const outcome = await outcomeOf(copy("staging", secrets));
     expect({
       outcome: outcome.includes(
-        "Empty in the staging 1Password Environment, nothing written: ROUTER_KEY, COMPOSIO_API_KEY"
+        "Empty in the staging 1Password Environment, nothing written: ROUTER_KEY, CLIENT_KEY"
       ),
       writes,
     }).toStrictEqual({ outcome: true, writes: [] });
   });
 
   it("updates what the store has, and leaves an optional secret 1Password lacks as the store has it", async () => {
-    store.set("COMPOSIO_API_KEY_STAGING", {
-      id: "id-old-composio",
+    store.set("ENTRA_CLIENT_SECRET_STAGING", {
+      id: "id-old-entra",
       value: "old",
     });
     store.set("STRIPE_RESTRICTED_KEY_STAGING", {
@@ -226,12 +225,12 @@ describe("copying the runtime secrets into the Secrets Store", () => {
     const stdout = await copy("staging", secrets);
 
     expect({
-      composio: store.get("COMPOSIO_API_KEY_STAGING"),
+      entra: store.get("ENTRA_CLIENT_SECRET_STAGING"),
       stripe: store.get("STRIPE_RESTRICTED_KEY_STAGING"),
       stripeWritten: writes.some((write) => write.includes("STRIPE")),
       reported: stdout.includes("left as they are: STRIPE_RESTRICTED_KEY"),
     }).toStrictEqual({
-      composio: { id: "id-old-composio", value: "value-COMPOSIO_API_KEY" },
+      entra: { id: "id-old-entra", value: "value-ENTRA_CLIENT_SECRET" },
       stripe: { id: "id-old-stripe", value: "kept" },
       stripeWritten: false,
       reported: true,

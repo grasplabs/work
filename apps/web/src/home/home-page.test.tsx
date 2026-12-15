@@ -417,13 +417,16 @@ const connectors = ["Linear", "Notion"].map((name) => ({
   auth: "managed" as const,
 }));
 
-/** Toolkits only an admin connects. */
-const toolkits = ["Asana", "Basecamp", "ClickUp", "Dropbox"].map((name) => ({
-  id: name.toLowerCase(),
-  name,
-  source: "composio" as const,
-  auth: "managed" as const,
-}));
+/** Connectors only an admin connects, for everyone. */
+const adminConnectors = ["Asana", "Basecamp", "ClickUp", "Dropbox"].map(
+  (name) => ({
+    id: name.toLowerCase(),
+    name,
+    source: "connector" as const,
+    auth: "managed" as const,
+    sharedOnly: true,
+  })
+);
 
 describe("Home", () => {
   afterEach(() => {
@@ -687,13 +690,18 @@ describe("Home", () => {
       who: admin,
       accounts: [ownAccount],
       apps: [
-        ...toolkits,
+        ...adminConnectors,
         ...connectors,
-        { id: "outlook", name: "Outlook", source: "composio", auth: "managed" },
+        {
+          id: "outlook",
+          name: "Outlook",
+          source: "connector",
+          auth: "managed",
+        },
         {
           id: "figma",
           name: "Figma",
-          source: "composio",
+          source: "connector",
           auth: "managed",
           offered: false,
         },
@@ -710,14 +718,14 @@ describe("Home", () => {
       rows: [
         ["Notion", "Search and update pages, wikis, and databases"],
         ["Linear", "Track issues, cycles, and team projects"],
-        ["ClickUp", "Manage tasks, docs, and goals"],
-        ["Basecamp", "Organize projects and team discussions"],
+        ["ClickUp"],
+        ["Basecamp"],
       ],
       more: "All connectors",
     });
   });
 
-  it("offers an app listed twice under one name once, as the connector rather than Composio's toolkit", async () => {
+  it("offers an app listed twice under one name once, as the first the catalog lists", async () => {
     const provider = `mcp_${"a".repeat(32)}`;
     const { asked } = await openHome({
       items: [],
@@ -730,7 +738,7 @@ describe("Home", () => {
           source: "connector",
           auth: "managed",
         },
-        ...toolkits,
+        ...adminConnectors,
       ],
     });
     await untilMoreApps();
@@ -761,7 +769,7 @@ describe("Home", () => {
           source: "connector",
         },
       ],
-      apps: [...toolkits, ...connectors],
+      apps: [...adminConnectors, ...connectors],
     });
     await untilMoreApps();
     const offered = rowsIn(moreApps());
@@ -871,7 +879,7 @@ describe("Home", () => {
     {
       when: "nothing is left to connect",
       accounts: [ownAccount],
-      apps: toolkits,
+      apps: adminConnectors,
     },
   ])("offers no more apps while $when", async ({ accounts, apps }) => {
     const home = await openHome({

@@ -31,7 +31,6 @@ import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import {
-  appPointers,
   sharedMailboxPointers,
   teamMembers,
   toolClassSettings,
@@ -53,9 +52,7 @@ import {
 // The gate, after the connection's audience (ungranted-reads.ts): for a
 // connection to a connector or a native suite, the choice its admin or
 // owner stored for each tool, Never, Read or Write (`toolChoiceGate`,
-// GRA-2383); for a Composio app, its admin's tool list
-// (`requireComposioToolOn`), until GRA-2329 deletes Composio. The class
-// switches no longer gate a chat's call for its person: for Google
+// GRA-2383). The class switches no longer gate a chat's call for its person: for Google
 // Workspace and Microsoft 365 they still say which rights Grasp asks for
 // (`classesOn`, connect's provider-rights.ts), so a suite's tool whose
 // class is off for everyone is refused.
@@ -90,15 +87,15 @@ export const nativeClasses: ReadonlyMap<
 
 /**
  * The class connect and the release give the tool `action` of `owner`'s
- * connection: a Composio tool's from its review, a connector's by the
- * rules from its server's list, a native one's from its manifest.
+ * connection: a connector's by the rules from its server's list, a native
+ * one's from its manifest.
  * Undefined for one neither knows.
  */
 export const classOf = (
   owner: Pick<ConnectionOwner, "source" | "provider" | "toolClasses">,
   action: string
 ): ToolClass | undefined =>
-  owner.source === "composio" || owner.source === "connector"
+  owner.source === "connector"
     ? owner.toolClasses?.[action]
     : nativeClasses.get(owner.provider)?.get(action);
 
@@ -323,52 +320,12 @@ export const takesIn = async (
 };
 
 /**
- * What core signs into the capability of a call it let through: for a read
- * in a company app pointed at within some resources, those resources; for
- * a company app's tool, the class it let the call through as.
+ * What core signs into the capability of a call it let through: for a
+ * company app's tool, the class it let the call through as.
  */
 export interface ClassedCall {
-  resources?: string[];
   toolClass?: ToolClass;
 }
-
-/** The admin's pointer at the company app `connectionId`, if there is one. */
-const appPointerRow = async (env: Env, connectionId: string) =>
-  await drizzle(env.DB)
-    .select()
-    .from(appPointers)
-    .where(eq(appPointers.connectionId, connectionId))
-    .get();
-
-/**
- * The pointer at the company app `connectionId` that takes in the person
- * `userId` (app-pointers.ts), if there is one: the resources it names.
- */
-export const appPointerFor = async (
-  env: Env,
-  connectionId: string,
-  userId: string,
-  row?: typeof appPointers.$inferSelect
-): Promise<{ resources: string[] } | undefined> => {
-  const pointer = row ?? (await appPointerRow(env, connectionId));
-  const audience = pointer === undefined ? undefined : audienceOf(pointer);
-  if (
-    pointer === undefined ||
-    audience === undefined ||
-    !(await takesIn(env, audience, userId))
-  ) {
-    return undefined;
-  }
-  let resources: unknown;
-  try {
-    resources = JSON.parse(pointer.resources);
-  } catch {
-    // Unreadable: no pointer, never more than the admin chose.
-    return undefined;
-  }
-  const parsed = storedTeamsSchema.safeParse(resources);
-  return parsed.success ? { resources: parsed.data } : undefined;
-};
 
 /**
  * The class connect takes a company app's tool `action` to be
@@ -403,42 +360,6 @@ export const classOff = (): Error => {
   const error = connectErrors.create("connect.class_off");
   error.message = `${error.message} ${classOffForAgent}`;
   return error;
-};
-
-/**
- * Lets the chat's agent call a Composio app's tool for anyone the
- * connection is open to (its audience, checked where the connection is
- * reached: ungranted-reads.ts, `connectionGrants`), as the admin allowed
- * the tool: a read as Read, a change as Write, which connect holds for its
- * person to confirm. The admin's connection and tool list are the gate:
- * neither the company's class switches nor a pointer is asked, so a
- * connection made and allowed works for those it is open to. Bounded
- * still by what connect offers (`offeredClassOf`). A pointer an admin set
- * at the app before (app-pointers.ts) still narrows its reads, to whom
- * and to what it names (`connect.app_reads_limited`): never widened by
- * this.
- */
-const requireComposioToolOn = async (
-  env: Env,
-  authority: Authority,
-  owner: ConnectionOwner,
-  action: string
-): Promise<ClassedCall> => {
-  const toolClass = offeredClassOf(owner, action);
-  if (toolClass !== "read-company") {
-    return { toolClass };
-  }
-  const row = await appPointerRow(env, owner.id);
-  if (row === undefined) {
-    return { toolClass };
-  }
-  const pointer = await appPointerFor(env, owner.id, authority.onBehalfOf, row);
-  if (pointer === undefined) {
-    throw connectErrors.create("connect.app_reads_limited");
-  }
-  return pointer.resources.length === 0
-    ? { toolClass }
-    : { toolClass, resources: pointer.resources };
 };
 
 /**
@@ -514,9 +435,6 @@ export const checkedClassOf = (
  * right is on for anyone (`on`): the class switches still say which
  * rights Grasp asks the suite for (connect's provider-rights.ts), and a
  * grant without the right would fail at the provider.
- *
- * Composio's own gate (`requireComposioToolOn`) stays beside this one
- * until GRA-2329 deletes Composio.
  */
 const toolChoiceGate = (
   owner: ConnectionOwner,
@@ -558,10 +476,6 @@ const toolChoiceGate = (
   }
   return {};
 };
-
-/** Whether `owner`'s tools go by their choices (`toolChoiceGate`). */
-const chosenTools = (owner: Pick<ConnectionOwner, "source">): boolean =>
-  owner.source === "connector" || owner.source === "native";
 
 /** The choice stored for `action` in `choices`, if one is (an own one). */
 const choiceIn = (
@@ -715,14 +629,10 @@ export const setToolChoicesAs = async (
  */
 const requireToolClassOf = async (
   env: Env,
-  authority: Authority,
   owner: ConnectionOwner,
   action: string,
   onHome = false
 ): Promise<ClassedCall> => {
-  if (owner.source === "composio") {
-    return await requireComposioToolOn(env, authority, owner, action);
-  }
   const [choices, on] = await Promise.all([
     toolChoicesOf(env, [owner.id]),
     owner.source === "native" ? classesOn(env) : [],
@@ -738,9 +648,8 @@ const requireToolClassOf = async (
 
 /**
  * Refuses a call of the chat's agent the gate of its connection refuses,
- * before core signs anything for connect: a Composio app's tool by its
- * admin's list (`requireComposioToolOn`), a connector's or a suite's by
- * the choice stored for it (`toolChoiceGate`). A connection connect
+ * before core signs anything for connect: a connector's or a suite's tool
+ * by the choice stored for it (`toolChoiceGate`). A connection connect
  * doesn't know is `connect.connection_not_found`. Apps and workflows
  * aren't gated: their admins approve each binding, tool by tool. `onHome`:
  * the call is the person's own Home's (`toolChoiceGate`).
@@ -768,14 +677,13 @@ export const requireToolClassOn = async (
           toolClasses: await env.CONNECT.connectorToolClasses(owner.id),
         }
       : owner;
-  return await requireToolClassOf(env, authority, now, action, onHome);
+  return await requireToolClassOf(env, now, action, onHome);
 };
 
 /** What the gate refuses a tool with, rather than failing. */
 const gateRefusals: ReadonlySet<string> = new Set([
   "connect.class_off",
   "connect.class_unknown",
-  "connect.app_reads_limited",
   "connect.tool_off",
   "connect.tool_not_read_only",
   "connect.tool_blocked",
@@ -805,25 +713,20 @@ const refused = (error: unknown): false => {
 /**
  * Which of `tools` the gate lets the chat's agent call for its person now
  * (`requireToolClassOn`), each as `toolKey` names it: what
- * `tools.connectionsList` counts and tool search ranks. A Composio app's
- * answer rests on its connection and on the tool's class (`classOf`), so
- * it is asked once for each such pair, not for every tool of a connection
- * that has thousands. A connector's or a suite's rests on each tool's
- * choice, read once for all of them, and on which classes are on, read
- * once. `owners` hold a connector's classes as connect keeps them.
+ * `tools.connectionsList` counts and tool search ranks. Each rests on
+ * its tool's choice, read once for all of them, and on which classes are
+ * on, read once. `owners` hold a connector's classes as connect keeps them.
  */
 export const toolsClassedOn = async (
   env: Env,
-  authority: Authority,
   owners: ReadonlyMap<string, ConnectionOwner>,
   tools: readonly { connectionId: string; action: string }[]
 ): Promise<Set<string>> => {
   const chosen = [
     ...new Set(
-      tools.flatMap(({ connectionId }) => {
-        const owner = owners.get(connectionId);
-        return owner !== undefined && chosenTools(owner) ? [connectionId] : [];
-      })
+      tools.flatMap(({ connectionId }) =>
+        owners.has(connectionId) ? [connectionId] : []
+      )
     ),
   ];
   const [choices, on] = await Promise.all([
@@ -834,36 +737,23 @@ export const toolsClassedOn = async (
       ? classesOn(env)
       : [],
   ]);
-  const asked = new Map<string, Promise<boolean>>();
-  const answers = await Promise.all(
-    tools.map(async ({ connectionId, action }) => {
-      const owner = owners.get(connectionId);
-      if (owner === undefined) {
-        return false;
-      }
-      if (chosenTools(owner)) {
-        try {
-          toolChoiceGate(
-            owner,
-            action,
-            choiceIn(choices[connectionId], action),
-            on
-          );
-          return true;
-        } catch (error) {
-          return refused(error);
-        }
-      }
-      const key = `${connectionId}\n${classOf(owner, action)}`;
-      const answer =
-        asked.get(key) ??
-        requireToolClassOf(env, authority, owner, action)
-          .then(() => true)
-          .catch(refused);
-      asked.set(key, answer);
-      return await answer;
-    })
-  );
+  const answers = tools.map(({ connectionId, action }) => {
+    const owner = owners.get(connectionId);
+    if (owner === undefined) {
+      return false;
+    }
+    try {
+      toolChoiceGate(
+        owner,
+        action,
+        choiceIn(choices[connectionId], action),
+        on
+      );
+      return true;
+    } catch (error) {
+      return refused(error);
+    }
+  });
   return new Set(
     tools.flatMap((tool, index) =>
       answers[index] === true ? [toolKey(tool)] : []

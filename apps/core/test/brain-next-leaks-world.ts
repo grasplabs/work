@@ -35,7 +35,6 @@ import { selectSkillsFor } from "../src/brain-skills.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
-  answerCaptureIdOf,
   captureIdOf,
   sharedReadHashOf,
 } from "../src/connection-capture-key.ts";
@@ -212,8 +211,7 @@ const ownChat = new Set([
   "a team's skill the outsider isn't in",
   "the holder's own source",
   "what the holder's agent fetched through a connection",
-  "what the holder's agent fetched through a toolkit",
-  "what the holder's run fetched through a toolkit",
+  "what the holder's run fetched through a connection",
   "what an agent read through a shared connection for a team the outsider isn't in",
 ]);
 
@@ -314,9 +312,9 @@ const plantWorld = async () => {
     "the holder's upload for only them": markerWord(),
     "an upload for a team the outsider isn't in": markerWord(),
     "what the holder's agent fetched through a connection": markerWord(),
-    "what the holder's agent fetched through a toolkit": markerWord(),
-    "what the holder's run fetched through a toolkit": markerWord(),
-    "what a trigger's run fetched through the holder's toolkit": markerWord(),
+    "what the holder's run fetched through a connection": markerWord(),
+    "what a trigger's run fetched through the holder's connection":
+      markerWord(),
     "what an agent read through a shared connection for a team the outsider isn't in":
       markerWord(),
     "what an agent read through a shared connection with no Brain audience":
@@ -387,9 +385,8 @@ const plantWorld = async () => {
     "the holder's upload for only them": ownUploadMarker,
     "an upload for a team the outsider isn't in": teamUploadMarker,
     "what the holder's agent fetched through a connection": captureMarker,
-    "what the holder's agent fetched through a toolkit": toolkitCaptureMarker,
-    "what the holder's run fetched through a toolkit": runCaptureMarker,
-    "what a trigger's run fetched through the holder's toolkit":
+    "what the holder's run fetched through a connection": runCaptureMarker,
+    "what a trigger's run fetched through the holder's connection":
       triggerCaptureMarker,
     "what an agent read through a shared connection for a team the outsider isn't in":
       sharedReadMarker,
@@ -606,58 +603,8 @@ const plantWorld = async () => {
       capturedItem
     ),
   };
-  // Read in the holder's chat through their own toolkit connection, a
-  // read of the company's records, whose server names no item: its
-  // whole answer one source, keyed by the call (connection-capture.ts,
-  // GRA-1845), theirs alone, its connection's ID holding a marker too.
-  const toolkitConnection = `connection-${toolkitCaptureMarker}`;
-  await connectDb()
-    .prepare(
-      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, composio_session_id, tools, created_at, updated_at) VALUES (?, 'mail', 'personal', ?, 'active', 'composio', 'https://mail.test/mcp', 'trs_fixture', ?, ?, ?)"
-    )
-    .bind(
-      toolkitConnection,
-      holder,
-      JSON.stringify([{ name: "mail.search", read: true }]),
-      readAtNow,
-      readAtNow
-    )
-    .run();
-  const toolkitCall = { query: `notes ${toolkitCaptureMarker}` };
-  await captureRead(
-    env,
-    {
-      workspaceId: personalWorkspaceId(holder),
-      agentId: chatAgentId,
-      chatId: chatIdSchema.parse(crypto.randomUUID()),
-      personId: holder,
-      runId: crypto.randomUUID(),
-    },
-    toolkitConnection,
-    "mail.search",
-    toolkitCall,
-    {
-      result: {
-        output: JSON.stringify(
-          `Supplier notes ${sharedWord} ${toolkitCaptureMarker}`
-        ),
-        provenance: ["mail_own/mail.search"],
-        keep: true,
-      },
-      readAt: new Date(readAtNow),
-    }
-  );
-  const toolkitCaptureId: SourceRef = {
-    producer: "capture",
-    id: await answerCaptureIdOf(
-      toolkitConnection,
-      holder,
-      "mail.search",
-      toolkitCall
-    ),
-  };
   // Read by a workflow run the holder started, through their own
-  // toolkit connection (GRA-1828, connection-capture.ts
+  // connection (GRA-1828, connection-capture.ts
   // `captureRunRead`): kept as their agent's read is, theirs alone, its
   // connection's ID holding a marker too. Its twin, the same read by a
   // run a trigger started, acts as the workflow itself and is kept for
@@ -665,15 +612,9 @@ const plantWorld = async () => {
   const runConnection = `connection-${runCaptureMarker}`;
   await connectDb()
     .prepare(
-      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, composio_session_id, tools, created_at, updated_at) VALUES (?, 'mail', 'personal', ?, 'active', 'composio', 'https://mail.test/mcp', 'trs_fixture', ?, ?, ?)"
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'google', 'personal', ?, 'active', 'native', 'google-workspace', ?, ?)"
     )
-    .bind(
-      runConnection,
-      holder,
-      JSON.stringify([{ name: "mail.search", read: true }]),
-      readAtNow,
-      readAtNow
-    )
+    .bind(runConnection, holder, readAtNow, readAtNow)
     .run();
   const runRead = async (
     marker: string,
@@ -696,12 +637,14 @@ const plantWorld = async () => {
         deadline: Date.now() + 60_000,
       },
       runConnection,
-      "mail.search",
-      { query: `orders ${marker}` },
+      "gmail.users.messages.get",
+      { userId: `${holder}@acme.test`, id: `orders-${marker}` },
       {
         result: {
-          output: JSON.stringify(`Supplier orders ${sharedWord} ${marker}`),
-          provenance: ["mail/mail.search"],
+          output: JSON.stringify({
+            subject: `Supplier orders ${sharedWord} ${marker}`,
+          }),
+          provenance: [`orders-${marker}`],
           keep: true,
         },
         readAt: new Date(readAtNow),
@@ -712,9 +655,12 @@ const plantWorld = async () => {
   await runRead(triggerCaptureMarker, "trigger");
   const runCaptureId: SourceRef = {
     producer: "capture",
-    id: await answerCaptureIdOf(runConnection, holder, "mail.search", {
-      query: `orders ${runCaptureMarker}`,
-    }),
+    id: await captureIdOf(
+      runConnection,
+      holder,
+      "gmail.users.messages.get",
+      `orders-${runCaptureMarker}`
+    ),
   };
   // Read through a shared connection an admin opened in the Brain to a
   // team the outsider isn't in (GRA-1831), by the capture of a chat's
@@ -724,26 +670,21 @@ const plantWorld = async () => {
   // gives them nothing of it. Its twin, the same read through a shared
   // connection no audience was chosen for, is kept for nobody, the
   // holder included.
-  const sharedToolkit = async (marker: string): Promise<string> => {
+  const sharedGmail = async (marker: string): Promise<string> => {
     const id = `connection-${marker}`;
     await connectDb()
       .prepare(
-        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, composio_session_id, tools, created_at, updated_at) VALUES (?, 'mail', 'shared', NULL, 'active', 'composio', 'https://mail.test/mcp', 'trs_fixture', ?, ?, ?)"
+        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'google', 'shared', NULL, 'active', 'native', 'google-workspace', ?, ?)"
       )
-      .bind(
-        id,
-        JSON.stringify([{ name: "mail.search", read: true }]),
-        readAtNow,
-        readAtNow
-      )
+      .bind(id, readAtNow, readAtNow)
       .run();
     return id;
   };
   const sharedRead = async (
     reader: string,
     connectionId: string,
-    call: { query: string },
-    text: string
+    message: string,
+    subject: string
   ): Promise<void> => {
     await captureRead(
       env,
@@ -755,12 +696,12 @@ const plantWorld = async () => {
         runId: crypto.randomUUID(),
       },
       connectionId,
-      "mail.search",
-      call,
+      "gmail.users.messages.get",
+      { userId: "sales@acme.test", id: message },
       {
         result: {
-          output: JSON.stringify(text),
-          provenance: ["mail/mail.search"],
+          output: JSON.stringify({ subject }),
+          provenance: [message],
           keep: true,
         },
         readAt: new Date(readAtNow),
@@ -768,32 +709,33 @@ const plantWorld = async () => {
     );
   };
   const [sharedConnection, unsharedConnection] = await Promise.all([
-    sharedToolkit(sharedReadMarker),
-    sharedToolkit(unsharedReadMarker),
+    sharedGmail(sharedReadMarker),
+    sharedGmail(unsharedReadMarker),
   ]);
   const sharingAdmin = await signedInApi(idp, "admin");
   await chooseAudience(sharingAdmin.api, sharedConnection, {
     kind: "team",
     teamId: secretTeam,
   });
-  const sharedCall = { query: `pipeline ${sharedReadMarker}` };
+  const sharedMessage = `pipeline-${sharedReadMarker}`;
   await sharedRead(
     outsider,
     sharedConnection,
-    sharedCall,
+    sharedMessage,
     `Deal pipeline ${sharedWord} ${sharedReadMarker}`
   );
   await sharedRead(
     holder,
     unsharedConnection,
-    { query: `orders ${unsharedReadMarker}` },
+    `orders-${unsharedReadMarker}`,
     `Supplier orders ${sharedWord} ${unsharedReadMarker}`
   );
   const sharedReadId: SourceRef = {
     producer: "connected",
-    id: `${sharedConnection}/0/${await sharedReadHashOf("mail.search", {
-      input: sharedCall,
-    })}`,
+    id: `${sharedConnection}/0/${await sharedReadHashOf(
+      "gmail.users.messages.get",
+      sharedMessage
+    )}`,
   };
   // Copied by native sync from places an admin picked on shared
   // connections (GRA-1719), each for its place's own group, which a
@@ -810,7 +752,7 @@ const plantWorld = async () => {
   ): Promise<SourceRef> => {
     // Its ID holds no marker: everyone holds the group of a connection
     // everyone may read.
-    const connectionId = await sharedToolkit(unique().replaceAll("-", ""));
+    const connectionId = await sharedGmail(unique().replaceAll("-", ""));
     if (audience !== undefined) {
       await chooseAudience(sharingAdmin.api, connectionId, audience);
     }
@@ -1402,16 +1344,6 @@ const plantWorld = async () => {
   const holderFindsCapture = holderTexts.some((text) =>
     text.includes(captureMarker)
   );
-  // And what their toolkit's answer was kept as, by its own key.
-  const { items: toolkitItems } = await recallAs(env, holder, {
-    personal: true,
-    question: `notes ${toolkitCaptureMarker}`,
-    budget: { tokens: recallBudgetMax },
-  });
-  const holderFindsToolkitCapture = toolkitItems.some(
-    ({ source, text }) =>
-      source.id === toolkitCaptureId.id && text.includes(toolkitCaptureMarker)
-  );
   // And what their run read, by its own key; never its twin's.
   /** Whether the holder's own recall finds `marker` in `source`'s text. */
   const holderFinds = async (marker: string, source?: SourceRef) => {
@@ -1456,7 +1388,6 @@ const plantWorld = async () => {
       staleGroupMarker,
       narrowedMarker,
       captureMarker,
-      toolkitCaptureMarker,
       runCaptureMarker,
       sharedReadMarker,
       teamPlaceMarker,
@@ -1489,7 +1420,6 @@ const plantWorld = async () => {
       ownUpload,
       teamUpload,
       captureId,
-      toolkitCaptureId,
       runCaptureId,
       sharedReadId,
       teamPlaceId,
@@ -1672,8 +1602,6 @@ const plantWorld = async () => {
     narrowedMarker,
     captureMarker,
     captureId,
-    toolkitCaptureMarker,
-    toolkitCaptureId,
     runCaptureMarker,
     runCaptureId,
     triggerCaptureMarker,
@@ -1730,7 +1658,6 @@ const plantWorld = async () => {
       narrowedToHolder,
       outsiderFinds: outsiderFinds.toSorted(),
       holderFindsCapture,
-      holderFindsToolkitCapture,
       holderFindsRunCapture,
       holderFindsTriggerCapture,
       holderFindsUnsharedRead,

@@ -24,7 +24,7 @@ export const declared = {
     token: { label: "Token", type: { kind: "string" }, sensitive: true },
   },
   bindings: {
-    connectors: { mail: { contract: "composio.mail@1" } },
+    connectors: { mail: { contract: "connector.mail@1" } },
     model: { contract: "summary" },
   },
   /** What the workflow keeps between runs: what the state tests write. */

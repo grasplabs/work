@@ -40,13 +40,12 @@ import { ownerErased } from "./erased-people.ts";
 //   The error is never kept as the answer: a stored failure would tell
 //   every repeat the action failed, and code that read that as "nothing
 //   was sent" could send it again under a fresh key.
-// - A Composio tool that may act answers with an error. Composio runs it
-//   remotely and can report a provider's 5xx or timeout after the provider
-//   acted, and nothing in its answer proves the provider refused first
-//   (policy.ts `uncertainFailure`, GRA-539): every such error spends the
-//   key as unknown, an input the provider rejected outright included.
-//   Recorded answers can narrow this later; until then, when in doubt,
-//   unknown. A tool the admin marked read-only keeps its error as the
+// - A remote server's tool that may act answers with an error. The server
+//   runs it where connect can't see and can report a provider's 5xx or
+//   timeout after the provider acted, and nothing in its answer proves the
+//   provider refused first (policy.ts `uncertainFailure`, GRA-539): every
+//   such error spends the key as unknown, an input the provider rejected
+//   outright included. A tool that only reads keeps its error as the
 //   failure. What the tool said is logged (redacted, cut short) under the
 //   call's ID, for whoever looks into it; it is never replayed or audited.
 // - The provider takes the write, and its answer can't be read (not what
@@ -67,7 +66,7 @@ import { ownerErased } from "./erased-people.ts";
 //   error, may be a provider's refusal passed on after the tool acted, so
 //   once the key is claimed every failed request spends it (mcp.ts
 //   `McpError`). A key or session the server refuses costs nothing: connect
-//   lists a Composio server's tools before it claims the key, so that
+//   lists a remote server's tools before it claims the key, so that
 //   refusal comes first, with the key never taken.
 // - A call is cancelled, fenced or its permission revoked after it was
 //   sent: what it did stays recorded as it ended (done, failed or
@@ -77,8 +76,8 @@ import { ownerErased } from "./erased-people.ts";
 // Recovery (spec 14.3): a call of unknown outcome may be taken up again,
 // under its key, when its native action says how (`recovery`): `repeat`
 // sends it again, because it can't take effect twice under its effect key;
-// `find` looks its effect up by the key first. Composio and other remote
-// servers never recover, and never see an effect key. Threat model, and
+// `find` looks its effect up by the key first. Remote servers never
+// recover, and never see an effect key. Threat model, and
 // how each is closed:
 // - A recovery races the call it recovers, still out: it waits until the
 //   call's last claim is past the claim timeout (`recoveryWaitMs`); a

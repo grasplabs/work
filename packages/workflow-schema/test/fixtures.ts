@@ -45,7 +45,7 @@ export const everyStep = () => ({
   },
   bindings: {
     model: { contract: "summary" },
-    connectors: { mail: { contract: "composio.mail@1" } },
+    connectors: { mail: { contract: "connector.mail@1" } },
   },
   // What it keeps between runs: what `keeping` and its kin write.
   state: {
@@ -150,7 +150,7 @@ export const everyCall = () => ({
         functions: { "fn-create": "notes.create" },
       },
     },
-    connectors: { mail: { contract: "composio.mail@1" } },
+    connectors: { mail: { contract: "connector.mail@1" } },
   },
   steps: [
     {
@@ -199,7 +199,7 @@ export const everyOperator = () => ({
       unknown: { kind: "boolean", optional: true },
     },
   },
-  bindings: { connectors: { mail: { contract: "composio.mail@1" } } },
+  bindings: { connectors: { mail: { contract: "connector.mail@1" } } },
   steps: [
     {
       id: "later",

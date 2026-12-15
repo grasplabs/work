@@ -1,108 +1,52 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { fakeComposioServer } from "./composio-api.ts";
-import { addConnection, agentFor, callAs, composioSession } from "./connect.ts";
+import { agentFor, callAs } from "./connect.ts";
+import { connectionTo } from "./connectors-harness.ts";
 
 // What connect lets core keep of a call as sources in the Brain
-// (`ConnectResult.keep`, GRA-1730, GRA-1845). The ways it can fail, which
-// these start from: a change, a held call or a stored answer replayed
-// being kept. A toolkit's read is kept whatever its server named: core
-// keeps its whole answer, keyed by the call. An error answer never comes back as one
+// (`ConnectResult.keep`, GRA-1730). The ways it can fail, which these
+// start from: a change, a held call or a stored answer replayed being
+// kept. Never a connector's read, whose server isn't taken at its word on
+// what it read (actions.test.ts). An error answer never comes back as one
 // (`connect.action_failed`).
 
-const session = composioSession("trs_keep");
-const url = session.server;
-
-fakeComposioServer(
-  url,
-  [
-    {
-      name: "mail.read",
-      readOnly: true,
-      run: () => ({
-        output: { message: { id: "message-1", subject: "Quote" } },
-        provenance: ["message-1"],
-      }),
-    },
-    {
-      name: "mail.list",
-      readOnly: true,
-      run: () => ({ output: { messages: [] } }),
-    },
-    {
-      name: "mail.search",
-      readOnly: true,
-      run: () => ({
-        output: { messages: [{ id: "message-2" }] },
-        provenance: ["message-2"],
-      }),
-    },
-    {
-      name: "mail.send",
-      readOnly: false,
-      run: () => ({ output: { sent: true }, provenance: ["message-3"] }),
-    },
-  ],
-  "mail"
-);
-
-/** A connection to the server above, of `provider`'s toolkit. */
-const connection = async (provider = "mail") =>
-  await addConnection({
-    provider,
-    ...session,
-    tools: JSON.stringify([
-      { name: "mail.read", read: true },
-      { name: "mail.list", read: true },
-      { name: "mail.search", read: true },
-      "mail.send",
-    ]),
-  });
-
-const chat = agentFor("user-anna", "agent-chat", "interactive");
-const run = agentFor("user-anna");
-
 describe("what connect lets core keep of a call", () => {
-  it("is a toolkit's read carried out now, whether or not its server named its items", async () => {
-    const connectionId = await connection();
-
-    const [named, unnamed] = await Promise.all([
-      callAs(chat, { connectionId, action: "mail.read", input: {} }),
-      callAs(chat, { connectionId, action: "mail.list", input: {} }),
-    ]);
-
-    expect({ named: named.keep, unnamed: unnamed.keep }).toStrictEqual({
-      named: true,
-      unnamed: true,
-    });
-  });
-
-  it("is nothing of a change, carried out or replayed, nor of a call held for its person", async () => {
-    const connectionId = await connection();
+  it("is a native connector's read carried out now that named its items, and nothing of a change, carried out or replayed, nor of a call held for its person", async () => {
+    const { id: connectionId, person } = await connectionTo("sample");
+    const chat = agentFor(person.userId, "agent-chat", "interactive");
+    const run = agentFor(person.userId);
+    const mailbox = "invoices@acme.test";
+    const item = { mailbox, subject: "Payroll" };
     const send = {
       connectionId,
-      action: "mail.send",
-      input: {},
+      action: "items.send",
+      input: item,
       idempotencyKey: `run-${crypto.randomUUID()}:send`,
     };
 
+    const read = await callAs(chat, {
+      connectionId,
+      action: "items.list",
+      input: { mailbox },
+    });
     const done = await callAs(run, send);
     const replayed = await callAs(run, send);
     const held = await callAs(chat, {
       connectionId,
-      action: "mail.send",
-      input: {},
+      action: "items.send",
+      input: item,
     });
 
     expect(
-      [done, replayed, held].map(({ provenance, pending, keep }) => ({
+      [read, done, replayed, held].map(({ provenance, pending, keep }) => ({
         provenance,
         pending: pending !== undefined,
         keep,
       }))
     ).toStrictEqual([
-      { provenance: ["message-3"], pending: false, keep: undefined },
-      { provenance: ["message-3"], pending: false, keep: undefined },
+      { provenance: [`${mailbox}/item-1`], pending: false, keep: true },
+      { provenance: [], pending: false, keep: undefined },
+      { provenance: [], pending: false, keep: undefined },
       { provenance: [], pending: true, keep: undefined },
     ]);
   });

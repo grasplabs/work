@@ -25,12 +25,6 @@ interface __BaseEnv_Env {
    */
   APP_OAUTH_CLIENTS?: string;
   /**
-   * Grasp's key for the client's Composio project (src/composio.ts): lists
-   * Composio's toolkits in the catalog. Without it, nothing of Composio is
-   * offered or reached.
-   */
-  COMPOSIO_API_KEY?: string;
-  /**
    * Grasp's logo.dev secret key (`sk_…`, src/logo-dev.ts): the logos of
    * connectors made from a URL. Without it, they have the icon their
    * server's domain serves, if any.

@@ -51,7 +51,6 @@ const deployerSecrets = [
   "ROUTER_KEY",
   "CLIENT_KEY",
   "ADMIN_KEY",
-  "COMPOSIO_API_KEY",
   "APP_OAUTH_CLIENTS",
   "OPENAI_API_KEY",
   "DISCORD_ALERTS_WEBHOOK",
@@ -577,10 +576,10 @@ describe("the deployer's Worker for cf", () => {
         ...deployed,
         STORED_SECRETS: everySecret
           .split(",")
-          .filter((name) => name !== "COMPOSIO_API_KEY_STAGING")
+          .filter((name) => name !== "CLIENT_KEY_STAGING")
           .join(","),
       })
-    ).toThrow("Secrets Store doesn't have COMPOSIO_API_KEY_STAGING");
+    ).toThrow("Secrets Store doesn't have CLIENT_KEY_STAGING");
   });
 });
 

@@ -14,7 +14,7 @@ import { approveBinding } from "../src/binding-approvals.ts";
 import { recallAs } from "../src/brain-next.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import {
-  answerCaptureIdOf,
+  captureIdOf,
   sharedReadHashOf,
 } from "../src/connection-capture-key.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -24,8 +24,8 @@ import { setWorkflowParams } from "../src/workflow-params.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { markOutsideData } from "../src/workflows/run-evidence.ts";
 import { allEvents } from "./audit-events.ts";
+import { gmailConnection, gmailMessage } from "./gmail-mailbox.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
 import { handedOver, keptOf } from "./run-hand-overs.ts";
 import { unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
@@ -42,8 +42,7 @@ import {
 // What a workflow run reads through a connection, kept for the one person
 // it acts for (GRA-1828, src/connection-capture.ts `captureRunRead`), by
 // the chat's rules and code. Through the real engine and connect, with
-// only the toolkit's MCP server faked (test/mail-server.ts). From the
-// threat model on GRA-1828: someone else recalls a run's read; a run a
+// only Google faked (test/stephen-google-fake.ts). From the threat model on GRA-1828: someone else recalls a run's read; a run a
 // trigger started copies someone's data with nobody there; a sensitive
 // parameter reaches the Brain or its key; a run is refused for what it
 // kept itself.
@@ -56,20 +55,62 @@ const setUpTime = { timeout: 90_000 };
 /** A word nothing else holds. */
 const markerOf = (): string => `run${crypto.randomUUID().replaceAll("-", "")}`;
 
-/** What `mail.search` takes, and what it answers. */
-const searchInput = v.object({ query: v.string() });
-const searchOutput = v.object({ messages: v.array(v.string()) });
+/** The tool each workflow reads with, one message of a mailbox, and its contract. */
+const readTool = "gmail.users.messages.get";
+const gmailContract = "google-workspace.gmail.users.messages@1";
 
-/** `env`, its connect serving `mail.search` as a read of the contract's. */
-const servingSearch = (): Env => {
+/** JSON text as the value it holds. */
+const jsonOf = (text: string): unknown => {
+  const value: unknown = JSON.parse(text);
+  return value;
+};
+
+/**
+ * `owner`'s own Gmail (the company's, a shared one, without), holding the
+ * message `id` for each of `ids`, each saying `says`.
+ */
+const mailOf = async (
+  owner: string | undefined,
+  ids: readonly string[],
+  saying: string
+) => {
+  const mail = await gmailConnection(owner);
+  await mail.holds(ids.map((id) => gmailMessage(id, saying, saying)));
+  return mail;
+};
+type Mail = Awaited<ReturnType<typeof mailOf>>;
+
+/** What `readTool` takes and answers, as connect serves it through `mail`. */
+const servedRead = async (mail: Mail) => {
+  const { actions } = await env.CONNECT.connectorContract({
+    contract: gmailContract,
+    connectionId: mail.id,
+  });
+  const read = Object.values(actions).find(({ tool }) => tool === readTool);
+  if (read === undefined) {
+    throw new Error(`Expected ${readTool} in the contract`);
+  }
+  return read;
+};
+
+/** A JSON Schema, as the catalog's envelope text for it. */
+const enveloped = (schema: string): string =>
+  JSON.stringify({ format: "json", document: jsonOf(schema) });
+
+/** What `readTool` is asked here, and an answer no mailbox gives. */
+const messageAsked = v.object({ userId: v.string(), id: v.string() });
+const otherAnswer = v.object({ messages: v.array(v.string()) });
+
+/** `env`, its connect saying `readTool` answers `otherAnswer`. */
+const misdeclared = (): Env => {
   const contract: ConnectorContract = {
-    contract: "composio.mail@1",
+    contract: gmailContract,
     actions: {
-      search: {
-        tool: "mail.search",
+      read: {
+        tool: readTool,
         readOnly: true,
-        input: JSON.stringify(shapeOf(descriptorOf(searchInput))),
-        output: JSON.stringify(shapeOf(descriptorOf(searchOutput))),
+        input: JSON.stringify(shapeOf(descriptorOf(messageAsked))),
+        output: JSON.stringify(shapeOf(descriptorOf(otherAnswer))),
       },
     },
   };
@@ -85,82 +126,67 @@ const servingSearch = (): Env => {
 };
 
 /**
- * `owner`'s own connection to a toolkit of the company's mail (a shared
- * one without), its search a read the admin allowed, answering `messages`
- * as a toolkit does.
+ * A workflow of `by`'s that reads the message its input's `who` names
+ * through `mail`, approved by `admin`; with `secret`, the mailbox it reads
+ * is its parameter `mailbox` (sensitive, as every parameter not marked
+ * otherwise) set to `secret`; each attempt of its read taking at most
+ * `timeout`, if given.
  */
-const ownMail = async (owner: string | undefined, messages: string[]) => {
-  const mail = await mailConnection(
-    [],
-    [{ name: "mail.search", read: true }],
-    owner === undefined ? { audience: "nobody" } : { owner }
-  );
-  await mail.serves([
-    {
-      name: "mail.search",
-      inputSchema: {
-        type: "object",
-        properties: { query: { type: "string" } },
-      },
-    },
-  ]);
-  const answered = { messages };
-  await mail.answer("mail.search", {
-    content: [{ type: "text", text: JSON.stringify(answered) }],
-    structuredContent: answered,
-  });
-  return mail;
-};
-
-/**
- * A workflow of `by`'s that searches `connectionId`, approved by `admin`,
- * for its input's `who`, or for its parameter `token` (sensitive, as every
- * parameter not marked otherwise) set to `token`; each attempt of its
- * search taking at most `timeout`, if given.
- */
-const searching = async (
+const reading = async (
   by: Identity,
   admin: Identity,
-  connectionId: string,
+  mail: Mail,
   {
-    token,
+    secret,
     timeout,
     only,
-    status = "search.messages[0]",
+    status = 'read.snippet ?? ""',
+    misdeclares = false,
   }: {
-    token?: string;
+    secret?: string;
     timeout?: `${number} seconds`;
-    /** When its run searches, as an expression; always if not given. */
+    /** When its run reads, as an expression; always if not given. */
     only?: string;
     /** What its run's `status` ends as, as an expression. */
     status?: string;
+    /** Whether its contract asks for an answer no mailbox gives. */
+    misdeclares?: boolean;
   } = {}
 ) => {
-  const key = `mail-search-${unique()}`;
+  const key = `mail-read-${unique()}`;
+  const read = await servedRead(mail);
   await publishCatalogContract(env, admin, {
     key,
     kind: "connector",
     operations: {
-      "mail.search": {
-        input: descriptorOf(searchInput),
-        output: descriptorOf(searchOutput),
-      },
+      [readTool]: misdeclares
+        ? {
+            input: descriptorOf(messageAsked),
+            output: descriptorOf(otherAnswer),
+          }
+        : {
+            input: enveloped(read.input),
+            output: enveloped(read.output),
+            readOnly: true,
+          },
     },
   });
   const { workflow, executable } = await published(by, {
     bindings: { connectors: { mail: { contract: key } } },
     params:
-      token === undefined
+      secret === undefined
         ? {}
-        : { token: { label: "Token", type: { kind: "string" } } },
+        : { mailbox: { label: "Mailbox", type: { kind: "string" } } },
     steps: [
       {
-        id: "search",
+        id: "read",
         type: "call",
         connection: "mail",
-        action: "mail.search",
+        action: readTool,
         args: {
-          query: { $expr: token === undefined ? "args.who" : "params.token" },
+          userId:
+            secret === undefined ? mail.mailbox : { $expr: "params.mailbox" },
+          id: { $expr: "args.who" },
         },
         ...(timeout === undefined ? {} : { timeout }),
         ...(only === undefined ? {} : { if: { $expr: only } }),
@@ -168,26 +194,26 @@ const searching = async (
     ],
     status,
   });
-  if (token !== undefined) {
+  if (secret !== undefined) {
     await setWorkflowParams(env, by, workflow.id, {
-      values: { token },
+      values: { mailbox: secret },
       expectedRevision: 0,
     });
   }
   const permissionId = await granted(by, admin, {
     subject: { type: "workflow", workflowId: workflow.id },
-    object: { type: "connection", connectionId },
-    actions: ["mail.search"],
+    object: { type: "connection", connectionId: mail.id },
+    actions: [readTool],
     binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
   });
-  const serving = servingSearch();
+  const serving = misdeclares ? misdeclared() : env;
   await approveBinding(
     serving,
     admin,
     { type: "workflow", id: workflow.id },
     {
       alias: "mail",
-      target: { kind: "connector", permissionId, contract: "composio.mail@1" },
+      target: { kind: "connector", permissionId, contract: gmailContract },
       reviewed: { version: 1 },
     }
   );
@@ -297,12 +323,8 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       person("builder"),
     ]);
     const marker = markerOf();
-    const mail = await ownMail(ada.userId, [`Ada's quote ${marker}`]);
-    const { workflow, executable, serving } = await searching(
-      ada,
-      admin,
-      mail.id
-    );
+    const mail = await mailOf(ada.userId, [marker], `Ada's quote ${marker}`);
+    const { workflow, executable, serving } = await reading(ada, admin, mail);
     const runId = await startedAs(
       serving,
       { type: "person", person: ada },
@@ -312,11 +334,11 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     const run = await ended(ada, workflow.id, runId);
     const events = await captures(mail.id, 1);
     await handedOver();
-    const kept = `capture:${await answerCaptureIdOf(
+    const kept = `capture:${await captureIdOf(
       mail.id,
       ada.userId,
-      "mail.search",
-      { query: marker }
+      readTool,
+      marker
     )}`;
     expect({
       executable,
@@ -355,8 +377,8 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       person("builder"),
     ]);
     const marker = markerOf();
-    const mail = await ownMail(ada.userId, [`Ada's quote ${marker}`]);
-    const { workflow, serving } = await searching(ada, admin, mail.id, {
+    const mail = await mailOf(ada.userId, [marker], `Ada's quote ${marker}`);
+    const { workflow, serving } = await reading(ada, admin, mail, {
       timeout: "5 seconds",
     });
     // Ada's own Brain store takes nothing until the test says, then
@@ -412,12 +434,12 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       person("builder"),
     ]);
     const marker = markerOf();
-    const mail = await ownMail(ada.userId, []);
-    // Text, where the contract has `{ messages }`: the step refuses it.
-    await mail.answer("mail.search", {
-      content: [{ type: "text", text: `Ada's quote ${marker}` }],
+    const mail = await mailOf(ada.userId, [marker], `Ada's quote ${marker}`);
+    // A message, where the contract has `{ messages }`: the step refuses it.
+    const { workflow, serving } = await reading(ada, admin, mail, {
+      misdeclares: true,
+      status: "read.messages[0]",
     });
-    const { workflow, serving } = await searching(ada, admin, mail.id);
     const runId = await startedAs(
       serving,
       { type: "person", person: ada },
@@ -442,11 +464,16 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       person("builder"),
     ]);
     const [quote, byPerson, byTrigger] = [markerOf(), markerOf(), markerOf()];
-    const mail = await ownMail(ada.userId, [`Ada's quote ${quote}`]);
-    const { workflow, serving } = await searching(ada, admin, mail.id);
+    const mail = await mailOf(
+      ada.userId,
+      [byPerson, byTrigger],
+      `Ada's quote ${quote}`
+    );
+    const { workflow, serving } = await reading(ada, admin, mail);
     const trigger = await triggerOf(ada, admin, workflow.id);
     // The trigger's run first, then its twin a person started: the same
-    // read through the same connection, each its own call, so its own key.
+    // read through the same connection, each its own message, so its own
+    // key.
     const triggerRun = await startedAs(
       serving,
       { type: "trigger", triggerId: trigger.id },
@@ -463,10 +490,8 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     await ended(ada, workflow.id, personRun);
     const events = await captures(mail.id, 1);
     await handedOver();
-    const keyOf = async (query: string) =>
-      `capture:${await answerCaptureIdOf(mail.id, ada.userId, "mail.search", {
-        query,
-      })}`;
+    const keyOf = async (id: string) =>
+      `capture:${await captureIdOf(mail.id, ada.userId, readTool, id)}`;
     expect({
       triggerEnd: triggerEnd.status,
       runs: events.map(({ detail }) => detail.run),
@@ -475,7 +500,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     }).toStrictEqual({
       triggerEnd: "completed",
       runs: [personRun],
-      // Kept under the person's run's call alone, never the trigger's.
+      // Kept as what the person's run read alone, never the trigger's.
       ada: [await keyOf(byPerson)],
       // What it returned copies Ada's mail, which nothing keyed to her
       // connection holds: the Brain keeps only how it ended.
@@ -489,11 +514,10 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       person("builder"),
     ]);
     const marker = markerOf();
-    const token = `secret${markerOf()}`;
-    const mail = await ownMail(ada.userId, [`Ada's quote ${marker}`]);
-    const { workflow, serving } = await searching(ada, admin, mail.id, {
-      token,
-    });
+    const mail = await mailOf(ada.userId, [marker], `Ada's quote ${marker}`);
+    // Her address as nothing else writes it: Gmail's take any case.
+    const secret = mail.mailbox.toUpperCase();
+    const { workflow, serving } = await reading(ada, admin, mail, { secret });
     // A trigger's run first: it acts for nobody, so nothing of its call
     // through Ada's own connection is recorded, sensitive or not.
     const trigger = await triggerOf(ada, admin, workflow.id);
@@ -501,14 +525,14 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       serving,
       { type: "trigger", triggerId: trigger.id },
       workflow.id,
-      "Ada"
+      marker
     );
     await ended(ada, workflow.id, triggerRun);
     const runId = await startedAs(
       serving,
       { type: "person", person: ada },
       workflow.id,
-      "Ada"
+      marker
     );
     const end = endOf(await ended(ada, workflow.id, runId));
     const events = await captures(mail.id, 1);
@@ -517,7 +541,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       end,
       events: events.map(shown),
       ada: await recalled(ada.userId, marker),
-      inEvents: JSON.stringify(await allEvents()).includes(token),
+      inEvents: JSON.stringify(await allEvents()).includes(secret),
       handedOver: [
         await keptOf(ada.userId, triggerRun),
         await keptOf(ada.userId, runId),
@@ -553,7 +577,11 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     ]);
     const marker = markerOf();
     const [byPerson, byTrigger] = [markerOf(), markerOf()];
-    const shared = await ownMail(undefined, [`The team's quote ${marker}`]);
+    const shared = await mailOf(
+      undefined,
+      [byPerson, byTrigger],
+      `The team's quote ${marker}`
+    );
     // Everyone in the company may read what agents read through it.
     await setConnectionAudience(
       env,
@@ -563,7 +591,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       { kind: "nobody" },
       { kind: "everyone" }
     );
-    const { workflow, serving } = await searching(ada, admin, shared.id);
+    const { workflow, serving } = await reading(ada, admin, shared);
     const trigger = await triggerOf(ada, admin, workflow.id);
     const personRun = await startedAs(
       serving,
@@ -583,10 +611,8 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     await ended(ada, workflow.id, triggerRun);
     const events = await captures(shared.id, 2);
     await handedOver();
-    const keyOf = async (query: string) =>
-      `connected:${shared.id}/0/${await sharedReadHashOf("mail.search", {
-        input: { query },
-      })}`;
+    const keyOf = async (id: string) =>
+      `connected:${shared.id}/0/${await sharedReadHashOf(readTool, id)}`;
     expect({
       personEnd: personEnd.status,
       events: events.map(({ action, detail }) => [action, detail.run]),
@@ -616,8 +642,12 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     // A colleague's own connection is no run's of Ada's at all: connect
     // refuses the call (`connect.not_owner`). A shared one is the shared
     // Brain's (GRA-1831), never a person's own.
-    const shared = await ownMail(undefined, [`The team's quote ${marker}`]);
-    const { workflow, serving } = await searching(ada, admin, shared.id);
+    const shared = await mailOf(
+      undefined,
+      [marker],
+      `The team's quote ${marker}`
+    );
+    const { workflow, serving } = await reading(ada, admin, shared);
     const runId = await startedAs(
       serving,
       { type: "person", person: ada },
@@ -654,11 +684,15 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     ]);
     const marker = markerOf();
     const secret = `hunter${markerOf()}`;
-    const shared = await ownMail(undefined, [`The team's quote ${marker}`]);
-    // Its runs search only when asked to: this one isn't, and ends with
+    const shared = await mailOf(
+      undefined,
+      [marker],
+      `The team's quote ${marker}`
+    );
+    // Its runs read only when asked to: this one isn't, and ends with
     // its input, a credential in it.
-    const { workflow, serving } = await searching(ada, admin, shared.id, {
-      only: 'args.who === "search"',
+    const { workflow, serving } = await reading(ada, admin, shared, {
+      only: 'args.who === "read"',
       status: "args.who",
     });
     const runId = await startedAs(

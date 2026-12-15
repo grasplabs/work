@@ -26,7 +26,7 @@ const secrets: DeploySecrets = {
   routerKey: "router-key",
   clientKey: "client-key",
   adminKey: "admin-key",
-  shared: { connect: { COMPOSIO_API_KEY: "composio" } },
+  shared: { connect: { OPENAI_API_KEY: "grasp-openai-key" } },
 };
 
 const now = new Date(Date.UTC(2026, 8, 28, 12));
@@ -64,7 +64,7 @@ const byName = async (
 describe("a Worker's secrets", () => {
   it("are derived for the client's generation, with the shared ones it's given", async () => {
     await expect(byName("connect", 1, null)).resolves.toStrictEqual({
-      COMPOSIO_API_KEY: "composio",
+      OPENAI_API_KEY: "grasp-openai-key",
       CAPABILITY_SIGNING_KEY: await derived("capability", 1),
       TOKEN_ENCRYPTION_KEY: await derived("token-encryption", 1, "base64"),
     });
@@ -72,7 +72,7 @@ describe("a Worker's secrets", () => {
 
   it("carry the previous generation's keys for a week after a rotation, the router secret's included", async () => {
     await expect(byName("connect", 2, liveRecently)).resolves.toStrictEqual({
-      COMPOSIO_API_KEY: "composio",
+      OPENAI_API_KEY: "grasp-openai-key",
       CAPABILITY_SIGNING_KEY: await derived("capability", 2),
       CAPABILITY_SIGNING_KEY_PREVIOUS: await derived("capability", 1),
       TOKEN_ENCRYPTION_KEY: await derived("token-encryption", 2, "base64"),
@@ -106,7 +106,7 @@ describe("a Worker's secrets", () => {
 
   it("drop the previous keys once the rotation's window has closed, but connect's previous vault key", async () => {
     await expect(byName("connect", 2, liveLongAgo)).resolves.toStrictEqual({
-      COMPOSIO_API_KEY: "composio",
+      OPENAI_API_KEY: "grasp-openai-key",
       CAPABILITY_SIGNING_KEY: await derived("capability", 2),
       TOKEN_ENCRYPTION_KEY: await derived("token-encryption", 2, "base64"),
       // Tokens may still be sealed under it.

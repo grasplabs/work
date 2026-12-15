@@ -75,7 +75,7 @@ describe("migration 0347", () => {
       "connector",
       '{"kind":"connector","permissionId":"permission-crm"}',
       "declared-crm",
-      "composio.crm@1",
+      "connector.crm@1",
       "served-crm",
       "active",
       null,
@@ -201,12 +201,12 @@ describe("migration 0347", () => {
           subject_id: "app-1",
           alias: "crm",
           kind: "connector",
-          contract_id: "composio.crm@1",
+          contract_id: "connector.crm@1",
           declaration_hash: "declared-crm",
           fingerprint: "served-crm",
           // Every connector target names the contract it serves.
           target:
-            '{"kind":"connector","permissionId":"permission-crm","contract":"composio.crm@1"}',
+            '{"kind":"connector","permissionId":"permission-crm","contract":"connector.crm@1"}',
           reviewed_version: 1,
           status: "active",
           approved_by: "admin-1",
@@ -345,7 +345,7 @@ describe("migration 0347", () => {
       "INSERT INTO apps (id, name, description, owner_id, created_at, removed_at) VALUES ('removed-app', 'Old', '', 'admin-1', 1, NULL)"
     ).run();
     const appApproval = db.prepare(
-      "INSERT INTO app_resource_bindings (id, app_id, alias, kind, target, declaration_hash, contract_id, fingerprint, reviewed_version, status, approved_by, approved_at, revoked_by, revoked_at) VALUES (?, 'removed-app', ?, 'connector', ?, 'decl', 'composio.crm@1', 'fp', 1, 'revoked', 'admin-1', 10, 'admin-1', 20)"
+      "INSERT INTO app_resource_bindings (id, app_id, alias, kind, target, declaration_hash, contract_id, fingerprint, reviewed_version, status, approved_by, approved_at, revoked_by, revoked_at) VALUES (?, 'removed-app', ?, 'connector', ?, 'decl', 'connector.crm@1', 'fp', 1, 'revoked', 'admin-1', 10, 'admin-1', 20)"
     );
     appApproval.run("bad-json", "b1", "{not-json");
     appApproval.run("bad-null", "b2", "null");

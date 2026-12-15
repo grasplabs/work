@@ -54,7 +54,7 @@ export const ProviderMark = ({
   size = "sm",
   decorative = true,
 }: {
-  /** Its catalog id: a native provider (`microsoft`) or a toolkit's slug. */
+  /** Its catalog id: a native provider (`microsoft`) or a connector's id. */
   id: string;
   name: string;
   logo: string | null;

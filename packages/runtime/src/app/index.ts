@@ -35,8 +35,6 @@ export type {
 } from "./migration.ts";
 export { binding } from "./binding.ts";
 export type {
-  ComposioCall,
-  ComposioContract,
   ConnectorAction,
   ConnectorContract,
 } from "./connector-contracts.ts";

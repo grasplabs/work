@@ -71,8 +71,9 @@ import { conversation } from "./durable-objects.ts";
 // - A query of an App (`tools.appsCall`, a query) runs at once: what it is
 //   asked with can reach the App's error log (a thrown error that quotes
 //   it, as a page reports it: app-error-log.ts), which its builders and
-//   their agents read: allowed and audited (GRA-1928). A toolkit read the App makes for it in its
-//   own context isn't held for being asked from a marked chat: GRA-2220.
+//   their agents read: allowed and audited (GRA-1928). A read of a
+//   connection the App makes for it in its own context isn't held for
+//   being asked from a marked chat: GRA-2220.
 // - Building an App or a workflow writes a draft its builders read, and
 //   asking for an App's npm packages (`tools.buildResolveDependencies`)
 //   keeps a `purpose` they read: GRA-1918.

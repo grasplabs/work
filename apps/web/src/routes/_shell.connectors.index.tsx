@@ -1,9 +1,4 @@
-import {
-  composioReasonSchema,
-  connectVersionSchema,
-  releaseNameSchema,
-} from "@grasp-os/shared/connect";
-import type { ComposioReason } from "@grasp-os/shared/connect";
+import { releaseNameSchema } from "@grasp-os/shared/connect";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import { isAdmin } from "@grasp-os/shared/roles";
@@ -117,13 +112,10 @@ interface IntegrationsSearch {
   show?: Show;
   connectionError?: string;
   /**
-   * Why a Composio flow was refused, the release core runs and which
-   * version of connect refused, when core's callback named them: each
-   * only as its fixed form has it, for support.
+   * The release core runs, when core's callback named it beside a failed
+   * flow: only as its fixed form has it, for support.
    */
-  connectionReason?: ComposioReason;
   connectionRelease?: string;
-  connectionVersion?: string;
   /** A connection a flow just made, when core sent it back here. */
   connection?: string;
 }
@@ -459,27 +451,20 @@ const Returned = ({
   );
 };
 
-/** What the page must say before its tiles: a failed flow, Composio down, revokes to make. */
+/** What the page must say before its tiles: a failed flow, revokes to make. */
 const Notices = ({
   connectionError,
   support,
   integrations,
   toRevoke,
-  unlisted,
 }: {
   connectionError: string | undefined;
   /** What core's callback named for support beside the failed flow. */
-  support: Pick<
-    IntegrationsSearch,
-    "connectionReason" | "connectionRelease" | "connectionVersion"
-  >;
+  support: Pick<IntegrationsSearch, "connectionRelease">;
   integrations: readonly Integration[];
   toRevoke: Parameters<typeof RevocationsByHand>[0]["toDos"];
-  /** Composio's toolkits couldn't be listed. */
-  unlisted: boolean;
 }) => {
   const { identity } = Route.useRouteContext();
-  const { t } = useLingui();
   const navigate = useNavigate({ from: "/connectors/" });
   return (
     <>
@@ -494,9 +479,7 @@ const Notices = ({
             search: (last) => ({
               ...last,
               connectionError: undefined,
-              connectionReason: undefined,
               connectionRelease: undefined,
-              connectionVersion: undefined,
             }),
           });
         }}
@@ -508,20 +491,9 @@ const Notices = ({
         )}
         {connectionError !== undefined && isAdmin(identity.role) ? (
           <SupportDetails
-            {...supportOf({
-              reason: support.connectionReason,
-              release: support.connectionRelease,
-              version: support.connectionVersion,
-            })}
+            {...supportOf({ release: support.connectionRelease })}
           />
         ) : null}
-      </PageBanner>
-      <PageBanner
-        cause="connectors-unlisted"
-        shows={unlisted}
-        variant="warning"
-      >
-        <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
       </PageBanner>
       <RevocationsByHand
         nameOf={(provider) =>
@@ -754,16 +726,8 @@ const Integrations = () => {
   const { catalog, connections, known, requests, toRevoke, uses } =
     Route.useLoaderData();
   const { identity } = Route.useRouteContext();
-  const {
-    q,
-    group,
-    show,
-    connectionError,
-    connectionReason,
-    connectionRelease,
-    connectionVersion,
-    connection,
-  } = Route.useSearch();
+  const { q, group, show, connectionError, connectionRelease, connection } =
+    Route.useSearch();
   const { t, i18n } = useLingui();
   const listed = connections.state === "ready" ? connections.data : undefined;
   const integrations = integrationsOf(
@@ -854,13 +818,9 @@ const Integrations = () => {
           <Returned connection={connection} integrations={integrations} />
           <Notices
             connectionError={connectionError}
-            support={{ connectionReason, connectionRelease, connectionVersion }}
+            support={{ connectionRelease }}
             integrations={integrations}
             toRevoke={toRevoke}
-            unlisted={
-              catalog.state === "ready" &&
-              catalog.data.composio === "unavailable"
-            }
           />
           <PartNotLoaded page={catalog} />
           <PartNotLoaded page={connections} />
@@ -912,13 +872,8 @@ export const Route = createFileRoute("/_shell/connectors/")({
         ? search.show
         : undefined,
     connectionError: textOf(search.connectionError),
-    connectionReason: composioReasonSchema.safeParse(search.connectionReason)
-      .data,
     connectionRelease: releaseNameSchema.safeParse(
       textOf(search.connectionRelease)
-    ).data,
-    connectionVersion: connectVersionSchema.safeParse(
-      textOf(search.connectionVersion)
     ).data,
     connection: textOf(search.connection),
   }),

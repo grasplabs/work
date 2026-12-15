@@ -41,8 +41,6 @@ export type {
   BrainEntity,
   BrainMemory,
   BrowserBinding,
-  ComposioCall,
-  ComposioContract,
   ConnectionClient,
   ConnectorBinding,
   ConnectorAction,

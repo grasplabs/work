@@ -370,7 +370,7 @@ export const syncErrors = defineErrorFamily({
    * for every connection, and fixed where that client is set up, never by
    * connecting again (runtime/connector's `isServiceOff`). Grasp support
    * says what to switch on, hosted and on-prem, as for the rest of Grasp's
-   * own OAuth set-up (`connection.own_auth_required`).
+   * own OAuth set-up.
    */
   "sync.service_off":
     "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.",
