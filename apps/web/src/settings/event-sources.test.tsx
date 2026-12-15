@@ -19,10 +19,10 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { Loaded } from "../load-from-core.tsx";
-import { Route } from "../routes/_shell.settings.webhooks.tsx";
+import { Route } from "../routes/_shell.workflows.webhooks.tsx";
 import { EventSourcesSettings } from "./event-sources.tsx";
 
-// Settings › Incoming events, against core's workflowResources.sources
+// Workflows › Webhooks, against core's workflowResources.sources
 // and audit log as the page reaches them over RPC, faked: a source's URL
 // is copied from its row; a new source's secret, and a rotated one, show
 // once with how a sender signs, and never again once closed; rotating,
@@ -261,7 +261,7 @@ const choose = async (name: string, text: string): Promise<void> => {
 /** Opens the dialog for a new source. */
 const openAdd = async (): Promise<void> => {
   await act(async () => {
-    buttons("Add a source")[0]?.click();
+    buttons("Add a webhook")[0]?.click();
     await settled();
   });
 };
@@ -305,7 +305,7 @@ const submit = async (): Promise<void> => {
   });
 };
 
-describe("the Incoming events settings", () => {
+describe("the Webhooks page", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -410,7 +410,7 @@ describe("the Incoming events settings", () => {
     await press("Revoke");
     await choose("Shop system", "Delete");
     const beforeDeleting = asked.length;
-    await press("Delete the source");
+    await press("Delete the webhook");
 
     expect({ beforeDeleting, asked }).toStrictEqual({
       beforeDeleting: 1,
@@ -504,7 +504,7 @@ describe("the Incoming events settings", () => {
       askedClosed,
       askedOpened,
       refusals: opened.includes(
-        "3 deliveries refused in the last seven days: they weren't signed with this source's secret."
+        "3 deliveries refused in the last seven days: they weren't signed with this webhook's secret."
       ),
       delivery:
         opened.includes("payment.paid") &&
@@ -578,8 +578,8 @@ describe("the Incoming events settings", () => {
       beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
     });
     const pageAt = {
-      id: "/settings/webhooks",
-      path: "/settings/webhooks",
+      id: "/workflows/webhooks",
+      path: "/workflows/webhooks",
       getParentRoute: () => shell,
     };
     // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
@@ -587,7 +587,7 @@ describe("the Incoming events settings", () => {
     const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
     const router = createRouter({
       routeTree: top.addChildren([shell.addChildren([page])]),
-      history: createMemoryHistory({ initialEntries: ["/settings/webhooks"] }),
+      history: createMemoryHistory({ initialEntries: ["/workflows/webhooks"] }),
       context: { core },
     });
     await act(async () => {
@@ -606,7 +606,15 @@ describe("the Incoming events settings", () => {
       (row) => wordsOf(row)
     );
 
-    expect({ asked, rows }).toStrictEqual({
+    const title = document.querySelector("h1");
+    expect({
+      title: title === null ? undefined : wordsOf(title),
+      back: document.querySelector('a[href="/workflows"]')?.textContent,
+      asked,
+      rows,
+    }).toStrictEqual({
+      title: "Webhooks",
+      back: "Workflows",
       asked: [{ read: "sources", round: 1 }],
       rows: [
         expect.stringContaining("Starts 2 workflows"),

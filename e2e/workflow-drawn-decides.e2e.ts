@@ -24,7 +24,7 @@ import { origin } from "./stack.ts";
 // approver, who opens the decision from Home and answers on its own page,
 // confirmed in Grasp's own dialog: its link, which anyone
 // else who opens it only sees isn't for them; and the run ends with their
-// answer. Then a webhook: an admin adds a source in Settings, the builder
+// answer. Then a webhook: an admin adds a webhook in Workflows, the builder
 // starts the workflow on its events, the admin grants that request from
 // Home, and an event signed with the source's secret starts a run.
 
@@ -263,11 +263,11 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   await expect(returned).toContainText('"comment": "Paid on time."');
   await page.goBack();
 
-  // A webhook: an admin adds a source, its secret shown once.
+  // A webhook: an admin adds one, its secret shown once.
   const sourceName = `Invoices ${randomBytes(4).toString("hex")}`;
-  await asAdmin.goto("/settings/webhooks");
+  await asAdmin.goto("/workflows/webhooks");
   await asAdmin
-    .getByRole("button", { name: "Add a source" })
+    .getByRole("button", { name: "Add a webhook" })
     .first()
     .click(pageRead);
   const adding = asAdmin.getByRole("dialog");
@@ -294,10 +294,8 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   await page.getByRole("button", { name: "Add a trigger" }).click();
   const adder = page.getByRole("dialog", { name: "Add a trigger" });
   await adder.getByRole("combobox", { name: "What starts it" }).click();
-  await page
-    .getByRole("option", { name: "An event from a webhook source" })
-    .click();
-  await adder.getByRole("combobox", { name: "Source", exact: true }).click();
+  await page.getByRole("option", { name: "An event from a webhook" }).click();
+  await adder.getByRole("combobox", { name: "Webhook", exact: true }).click();
   await page.getByRole("option", { name: sourceName }).click();
   await adder.getByLabel("Event type").fill("invoice.received");
   await adder.getByRole("button", { name: "Add the trigger" }).click();

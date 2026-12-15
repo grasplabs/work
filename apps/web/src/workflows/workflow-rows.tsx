@@ -48,11 +48,11 @@ import { whenOf } from "./when-words.ts";
 // three Sections (needs you, live, paused and drafts), each a plain heading
 // over a Card of Items that open their workflow, under the pills that keep
 // one phase, each with its phase's dot of standing. The page's aside (every
-// run) stands at the end of the first heading shown, over its card's end. A row's mark is its
+// run, the webhooks) stands at the end of the first heading shown, over its card's end. A row's mark is its
 // trigger's icon in the Item's square; what it asks of the reader is a
 // status Badge at its end, inside the link and never a control of its own.
-// Every run is a page of its own (Workflows › Runs), the page header's
-// action.
+// Every run is a page of its own (Workflows › Runs), and so are the
+// webhooks (Workflows › Webhooks).
 
 /** What starts a workflow, where no time or address says it. */
 const startWords: Readonly<Record<TriggerKind, MessageDescriptor>> = {
@@ -404,7 +404,7 @@ export const WorkflowRows = ({
   aside,
 }: {
   /**
-   * The page's one quiet way elsewhere (every run): at the end of the first heading's line, over
+   * The page's quiet ways elsewhere (every run, the webhooks): at the end of the first heading's line, over
    * its card's end, whichever phase is shown; on a line of its own over the empty state.
    */
   aside: ReactNode;

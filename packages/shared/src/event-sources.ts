@@ -133,8 +133,8 @@ export const eventSourceErrors = defineErrorFamily({
   "webhook.busy":
     "A workflow this event starts has started as many runs as it may this hour, or couldn't start one now. Try again later.",
   "webhook.source_invalid":
-    "This source can't be added. Check its name and try again.",
-  "webhook.source_unavailable": "This source no longer exists.",
+    "This webhook can't be added. Check its name and try again.",
+  "webhook.source_unavailable": "This webhook no longer exists.",
   "webhook.delivery_unavailable": "This delivery is no longer kept.",
   "webhook.page_invalid": "That isn't a page of a source's deliveries.",
   "webhook.test_invalid":
