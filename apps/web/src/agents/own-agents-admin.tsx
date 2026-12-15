@@ -84,7 +84,7 @@ export const OwnAgentsCard = ({
       flush
       title={t`Personal agents`}
     >
-      <FieldGroup>
+      <FieldGroup controls="fit">
         <SettingRow
           error={failure}
           help={

@@ -43,7 +43,7 @@ export const StaffAccessSection = ({
       flush
       title={t`Grasp support access`}
     >
-      <FieldGroup>
+      <FieldGroup controls="fit">
         <SettingRow
           error={failure}
           help={
