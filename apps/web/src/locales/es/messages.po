@@ -797,6 +797,10 @@ msgstr "{fallbacks, plural, =0 {{smallModel} para tareas pequeñas} one {# model
 msgid "{fallbacks, plural, =0 {Automatic} one {# fallback · Automatic small tasks} other {# fallbacks · Automatic small tasks}}"
 msgstr "{fallbacks, plural, =0 {Automático} one {# modelo de reserva · Tareas pequeñas en automático} other {# modelos de reserva · Tareas pequeñas en automático}}"
 
+#: src/settings/ai-providers.tsx
+msgid "{fallbacks, plural, =0 {No fallbacks} one {# fallback} other {# fallbacks}}"
+msgstr "{fallbacks, plural, =0 {Sin modelos de reserva} one {# modelo de reserva} other {# modelos de reserva}}"
+
 #: src/apps/data-model-changes.tsx
 msgid "{field} in {table} needs a change in code before this can be published."
 msgstr "{field} en {table} necesita un cambio en el código antes de poder publicarse."
@@ -1666,6 +1670,10 @@ msgstr "{sources, plural, one {Trabajo que lleva mucho tiempo y podría automati
 #: src/brain/brain.ts
 msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
 msgstr "{sources, plural, one {Trabajo que lleva mucho tiempo y podría automatizarse, mencionado en # fuente, aún por ningún equipo.} other {Trabajo que lleva mucho tiempo y podría automatizarse, mencionado en # fuentes, aún por ningún equipo.}}"
+
+#: src/settings/ai-providers.tsx
+msgid "{spent} of {limit}"
+msgstr "{spent} de {limit}"
 
 #: src/agents/own-agents-admin.tsx
 msgid "{spent} this month"
@@ -2559,6 +2567,11 @@ msgstr "Acciones para la versión aún no compartida"
 msgid "Actions held for your approval"
 msgstr "Acciones en espera de tu aprobación"
 
+#: src/settings/ai-providers.tsx
+msgctxt "Grasp's AI is in use"
+msgid "Active"
+msgstr "Activa"
+
 #: src/agents/agent-activity-panel.tsx
 #: src/agents/agent-page.tsx
 #: src/brain/interviews.tsx
@@ -3129,6 +3142,10 @@ msgstr "IA y gasto"
 #: src/error-words.ts
 msgid "AI isn't set up for your company yet. An admin can set it up in Settings › AI and spend."
 msgstr "La IA todavía no está configurada en tu empresa. Un administrador puede configurarla en Ajustes › IA y gasto."
+
+#: src/settings/ai-providers.tsx
+msgid "AI providers"
+msgstr "Proveedores de IA"
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "AI spend"
@@ -3805,6 +3822,10 @@ msgstr "Aplicaciones"
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Aplicaciones y sistemas de todos los equipos"
+
+#: src/settings/ai-providers.tsx
+msgid "Approaching monthly limit"
+msgstr "Te acercas al límite mensual"
 
 #: src/brain/skills-page.tsx
 msgctxt "skills"
@@ -8833,6 +8854,14 @@ msgstr "Todo evento {action}"
 msgid "Every App opens at an address below this one"
 msgstr "Cada aplicación se abre en una dirección por debajo de esta"
 
+#: src/settings/ai-providers.tsx
+msgid "Every chat, app, and workflow in your company runs on Grasp’s AI right away, using {model}, up to {limit} a month."
+msgstr "Todos los chats, apps y flujos de trabajo de tu empresa pasan a usar de inmediato la IA de Grasp, con {model} y hasta {limit} al mes."
+
+#: src/settings/ai-providers.tsx
+msgid "Every chat, app, and workflow in your company runs on your own provider keys right away, using {model}."
+msgstr "Todos los chats, apps y flujos de trabajo de tu empresa pasan a usar de inmediato tus propias claves de proveedor, con {model}."
+
 #: src/workflows/business-process.tsx
 msgid "Every client question or complaint, from the first message until it is solved."
 msgstr "Cada pregunta o queja de un cliente, desde el primer mensaje hasta que se resuelve."
@@ -10758,6 +10787,10 @@ msgstr "Grasp, en el chat de {name}"
 #: src/activity/audit-event.tsx
 msgid "Grasp's admin"
 msgstr "La administración de Grasp"
+
+#: src/settings/ai-providers.tsx
+msgid "Grasp’s AI"
+msgstr "La IA de Grasp"
 
 #: src/settings/ai-providers.tsx
 msgid "Grasp’s AI isn’t available here any more: AI is off until you switch to your own keys."
@@ -13249,6 +13282,10 @@ msgstr "Gestionar la conexión con {tool}"
 msgid "Manage videos, channels, and playlists"
 msgstr "Gestiona vídeos, canales y listas"
 
+#: src/settings/ai-providers.tsx
+msgid "Managed by Grasp. No provider keys needed."
+msgstr "Gestionada por Grasp. No necesitas claves de proveedor."
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Manager"
@@ -13444,6 +13481,7 @@ msgstr "Modo"
 
 #: src/activity/audit-event.tsx
 #: src/agents/agent-form.tsx
+#: src/settings/ai-providers.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Model"
 msgstr "Modelo"
@@ -13474,7 +13512,6 @@ msgid "Model: picked in the chat"
 msgstr "Modelo: elegido en el chat"
 
 #: src/chat/composer.tsx
-#: src/settings/ai-providers.tsx
 msgid "Models"
 msgstr "Modelos"
 
@@ -13513,6 +13550,10 @@ msgstr "Supervisa registros, métricas y alertas"
 #: src/brain/brain.ts
 msgid "Monthly budget for AI"
 msgstr "Presupuesto mensual para IA"
+
+#: src/settings/ai-providers.tsx
+msgid "Monthly usage"
+msgstr "Uso mensual"
 
 #: src/agents/agent-look.tsx
 msgid "Moon"
@@ -13768,8 +13809,8 @@ msgid "Name"
 msgstr "Nombre"
 
 #: src/settings/ai-providers.tsx
-msgid "Name a model it serves, under Models, to test it."
-msgstr "Indica en Modelos un modelo que ofrezca para probarlo."
+msgid "Name a model it serves, under AI providers, to test it."
+msgstr "Indica en Proveedores de IA un modelo que ofrezca para probarlo."
 
 #: src/agents/agent-orb-picker.tsx
 msgid "Name and look"
@@ -14411,8 +14452,8 @@ msgid "No pages yet"
 msgstr "Aún no hay páginas"
 
 #: src/settings/ai-providers.tsx
-msgid "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
-msgstr "No hay ningún proveedor propio conectado: si cambias a tus propias claves, la IA queda desactivada hasta que añadas uno."
+msgid "No providers connected yet."
+msgstr "Todavía no hay proveedores conectados."
 
 #: src/apps/indexes-view.tsx
 msgid "No query uses it yet"
@@ -15001,6 +15042,10 @@ msgstr "Sin empezar"
 #: src/workflows/stop-run.tsx
 msgid "Not stopped"
 msgstr "No detenido"
+
+#: src/settings/ai-providers.tsx
+msgid "Not switched"
+msgstr "No se ha cambiado"
 
 #: src/connections/connector-information.tsx
 msgctxt "what the Brain keeps of an app"
@@ -21246,6 +21291,10 @@ msgstr "Cambiar a oscuro"
 msgid "Switch to Grasp’s AI"
 msgstr "Cambiar a la IA de Grasp"
 
+#: src/settings/ai-providers.tsx
+msgid "Switch to Grasp’s AI?"
+msgstr "¿Cambiar a la IA de Grasp?"
+
 #: src/frame/light-dark-button.tsx
 msgid "Switch to light"
 msgstr "Cambiar a claro"
@@ -21253,6 +21302,18 @@ msgstr "Cambiar a claro"
 #: src/settings/ai-providers.tsx
 msgid "Switch to your own keys"
 msgstr "Cambiar a tus propias claves"
+
+#: src/settings/ai-providers.tsx
+msgid "Switch to your own keys?"
+msgstr "¿Cambiar a tus propias claves?"
+
+#: src/settings/ai-providers.tsx
+msgid "Switched"
+msgstr "Cambiado"
+
+#: src/settings/ai-providers.tsx
+msgid "Switching"
+msgstr "Cambiando"
 
 #: src/activity/audit-words.ts
 msgid "Synced a connected system into the Brain"
@@ -23747,12 +23808,12 @@ msgid "This month"
 msgstr "Este mes"
 
 #: src/settings/ai-providers.tsx
-msgid "This month: {spent} of {limit}."
-msgstr "Este mes: {spent} de {limit}."
-
-#: src/settings/ai-providers.tsx
 msgid "This month’s limit of {limit} is reached: AI is stopped until next month, or until you switch to your own keys."
 msgstr "Se ha alcanzado el límite de {limit} de este mes: la IA está detenida hasta el mes que viene, o hasta que cambies a tus propias claves."
+
+#: src/settings/ai-providers.tsx
+msgid "This month’s limit of {limit} on Grasp’s AI is already reached, so AI stops for every chat, app, and workflow in your company until next month, or until you switch back."
+msgstr "El límite de {limit} de la IA de Grasp para este mes ya se ha alcanzado, así que la IA se detiene en todos los chats, apps y flujos de trabajo de tu empresa hasta el mes que viene o hasta que vuelvas a cambiar."
 
 #: src/error-words.ts
 msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
@@ -25269,12 +25330,16 @@ msgid "Used for chats, apps, and workflows."
 msgstr "Se usa para chats, apps y flujos de trabajo."
 
 #: src/settings/ai-providers.tsx
-msgid "Used for chats, apps, and workflows. Small background tasks automatically use the fastest low-cost model."
-msgstr "Se usa para chats, apps y flujos de trabajo. Las pequeñas tareas en segundo plano usan automáticamente el modelo económico más rápido."
+msgid "Used for chats, apps, and workflows. Small background tasks automatically use a low-cost model."
+msgstr "Se usa para chats, apps y flujos de trabajo. Las pequeñas tareas en segundo plano usan automáticamente un modelo económico."
 
 #: src/settings/ai-providers.tsx
 msgid "Used in this order when the main model's provider is down"
 msgstr "Se usan en este orden si el proveedor del modelo principal no responde"
+
+#: src/settings/ai-providers.tsx
+msgid "Used once you switch to your own keys."
+msgstr "Se usa cuando cambies a tus propias claves."
 
 #: src/activity/audit-words.ts
 msgid "Used something only its person can read, so what it writes for others waits for them"
@@ -27511,6 +27576,10 @@ msgstr "Todavía no tienes apps propias."
 msgid "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
 msgstr "Todavía no tienes ninguna cuenta conectada que pueda iniciar un flujo de trabajo. Conecta una en Conectores y luego vuelve aquí."
 
+#: src/settings/ai-providers.tsx
+msgid "You have no provider connected, so AI stops for every chat, app, and workflow in your company until you add one."
+msgstr "No tienes ningún proveedor conectado, así que la IA se detiene en todos los chats, apps y flujos de trabajo de tu empresa hasta que añadas uno."
+
 #: src/workflows/item-test.tsx
 msgid "You have no recent runs whose input is still kept, so there was nothing to test on."
 msgstr "No tienes ejecuciones recientes cuya entrada se conserve, así que no había nada con qué probar."
@@ -27534,6 +27603,10 @@ msgstr "Tienes demasiadas tareas en curso en esta aplicación. Espera a que term
 #: src/error-words.ts
 msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
 msgstr "Tienes demasiadas ejecuciones de prueba de este flujo de trabajo en curso. Espera a que termine una o detén una."
+
+#: src/settings/ai-providers.tsx
+msgid "You haven’t chosen a main model, so AI stops for every chat, app, and workflow in your company until you choose one."
+msgstr "No has elegido un modelo principal, así que la IA se detiene en todos los chats, apps y flujos de trabajo de tu empresa hasta que elijas uno."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
@@ -27974,6 +28047,10 @@ msgstr "Tu propia palabra"
 #: ../research/client/interview.tsx
 msgid "Your privacy"
 msgstr "Tu privacidad"
+
+#: src/settings/ai-providers.tsx
+msgid "Your provider keys stay saved, so you can switch back at any time."
+msgstr "Tus claves de proveedor se quedan guardadas, así que puedes volver cuando quieras."
 
 #: src/chat/composer.tsx
 msgid "Your question"

@@ -71,6 +71,9 @@ const fakeAiProviders = ({
   tested = { ok: true, model: "openai/gpt-5-mini" },
   platform = [],
   graspAvailable = false,
+  graspSpentUsd = 12.5,
+  switchFails = false,
+  switchHeld = Promise.resolve(),
   savedDuringTest,
   chosenAfterRead,
   readFailsAfterTest = false,
@@ -80,6 +83,12 @@ const fakeAiProviders = ({
   small?: string | null;
   /** Whether this deployment has Grasp's key for Grasp's AI. */
   graspAvailable?: boolean;
+  /** What this month came to on Grasp's AI, against its limit of $100. */
+  graspSpentUsd?: number;
+  /** Core refuses to switch whose AI it runs on. */
+  switchFails?: boolean;
+  /** What core's answer to a switch waits for. */
+  switchHeld?: Promise<unknown>;
   /** A key another admin saves for the same provider while a test runs. */
   savedDuringTest?: string;
   /** A default another admin chooses just after the page reads the choice, once a key passed its test. */
@@ -148,7 +157,11 @@ const fakeAiProviders = ({
             name: "Claude Sonnet 5.5",
           },
           whereItRuns: "Anthropic, United States",
-          month: { spentUsd: 12.5, limitUsd: 100, reached: false },
+          month: {
+            spentUsd: graspSpentUsd,
+            limitUsd: 100,
+            reached: graspSpentUsd >= 100,
+          },
         },
         providers,
         offered: organizationProviderIds.map((provider) => ({
@@ -222,6 +235,10 @@ const fakeAiProviders = ({
     setSource: async (next: AiSource): Promise<void> => {
       await Promise.resolve();
       asked.push(["source", next]);
+      await switchHeld;
+      if (switchFails) {
+        throw new Error("The switch failed.");
+      }
       source = next;
     },
     remove: async (
@@ -319,6 +336,17 @@ const wordsOf = (element: Element): string => {
 const press = async (element: HTMLElement): Promise<void> => {
   await act(async () => {
     element.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Escape, where the focus is. */
+const escape = async (): Promise<void> => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
     await Promise.resolve();
   });
   await settled();
@@ -426,6 +454,58 @@ const dialogButton = (name: string): HTMLButtonElement => {
   return found;
 };
 
+/** The question asked before a switch, while it is open: its words, and its button named `name`. */
+const question = (): {
+  says: string;
+  answer: (name: string) => HTMLElement;
+} => {
+  const dialog = document.querySelector('[role="alertdialog"]');
+  if (dialog === null) {
+    throw new TypeError("Nothing is asked");
+  }
+  return {
+    says: wordsOf(dialog),
+    answer: (name) => {
+      const found = [...dialog.querySelectorAll("button")].find(
+        (each) => wordsOf(each) === name
+      );
+      if (found === undefined) {
+        throw new TypeError(`No answer ${name}`);
+      }
+      return found;
+    },
+  };
+};
+
+/** Switches whose AI it runs on, with the button named `name`, and confirms. */
+const switchTo = async (name: string): Promise<void> => {
+  await press(button(name));
+  await press(question().answer(name));
+  // The question is gone before the next one is asked.
+  await vi.waitFor(() => {
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+};
+
+/** What is asked before a switch away from `from`, on a page set up as `setup`. */
+const warning = async (
+  setup: Parameters<typeof fakeAiProviders>[0],
+  from: AiSource
+): Promise<string> => {
+  const { api } = fakeAiProviders({ graspAvailable: true, ...setup });
+  await api.setSource(from);
+  await shown(api);
+  await press(
+    button(from === "own" ? "Switch to Grasp’s AI" : "Switch to your own keys")
+  );
+  const { says } = question();
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  return says;
+};
+
 /** What a choice shows: a combobox's text, else its words. */
 const shownIn = (control: Element): string =>
   control instanceof HTMLInputElement ? control.value : wordsOf(control);
@@ -498,6 +578,32 @@ const text = (): string =>
     document.body.textContent ?? "",
     ...[...document.querySelectorAll("input")].map((input) => input.value),
   ].join(" ");
+
+/** How Grasp's AI's card stands once the month came to `graspSpentUsd`. */
+const graspStanding = async (graspSpentUsd: number) => {
+  const { api } = fakeAiProviders({ graspAvailable: true, graspSpentUsd });
+  await api.setSource("grasp");
+  await shown(api);
+  const card = document.querySelector(
+    '[aria-label="Grasp’s AI or your own keys"]'
+  );
+  const bar = card?.querySelector('[role="meter"]');
+  const said = {
+    model: card?.textContent.includes("Claude Sonnet 5.5"),
+    named: bar ? labelledBy(bar) : null,
+    now: bar?.getAttribute("aria-valuenow"),
+    max: bar?.getAttribute("aria-valuemax"),
+    value: bar?.getAttribute("aria-valuetext"),
+    active: card?.textContent.includes("Active"),
+    near: card?.textContent.includes("Approaching monthly limit"),
+    stopped: text().includes("is reached: AI is stopped until next month"),
+  };
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  return said;
+};
 
 describe("Settings › AI providers", () => {
   afterEach(() => {
@@ -979,6 +1085,16 @@ describe("Settings › AI providers", () => {
     ]);
   });
 
+  it("says nothing of small tasks on the fold once the main model's provider is removed and no model is left for them", async () => {
+    const { api } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      choice: { defaultModel: null, fallbacks: [] },
+    });
+    await shown(api);
+
+    expect(routing().says).toBe("No fallbacks");
+  });
+
   it("opens Advanced routing on a small-task model that can't be used, says so once folded, and leaves it open once another is chosen", async () => {
     const { api } = fakeAiProviders({
       connected: [{ provider: "openai" }],
@@ -1216,33 +1332,171 @@ describe("Settings › AI providers", () => {
     expect(text()).not.toContain("Test failed");
   });
 
-  it("switches the organization's AI to Grasp's AI and back, saying what the month came to against its limit", async () => {
+  it("switches the organization's AI to Grasp's AI and back, each only once confirmed, saying what it does for everyone", async () => {
     const { api, asked } = fakeAiProviders({
       connected: [{ provider: "openai" }],
+      choice: { defaultModel: "openai/gpt-5.4", fallbacks: [] },
       graspAvailable: true,
     });
     await shown(api);
-    expect(text()).toContain("Your AI runs on your own keys");
+    // The way to switch is in the row that says which it is.
+    const card = document.querySelector(
+      '[aria-label="Grasp’s AI or your own keys"]'
+    );
+    expect(card?.contains(button("Switch to Grasp’s AI"))).toBeTruthy();
 
+    // Cancelled, nothing changes.
     await press(button("Switch to Grasp’s AI"));
+    const toGrasp = question().says;
+    await press(question().answer("Cancel"));
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    });
+    expect({
+      asked: [...asked],
+      still: text().includes("Your AI runs on your own keys"),
+    }).toStrictEqual({ asked: [], still: true });
+
+    await switchTo("Switch to Grasp’s AI");
     const onGrasp = text();
     await press(button("Switch to your own keys"));
+    const toOwn = question().says;
+    expect(asked).toStrictEqual([["source", "grasp"]]);
+    await press(question().answer("Switch to your own keys"));
 
     expect({
       asked,
-      onGrasp: [
-        onGrasp.includes("Your AI runs on Grasp’s AI"),
-        onGrasp.includes("This month: $12.50 of $100.00."),
+      toGrasp: [
+        toGrasp.includes(
+          "runs on Grasp’s AI right away, using Claude Sonnet 5.5, up to $100.00 a month."
+        ),
+        toGrasp.includes("Your provider keys stay saved"),
       ],
+      onGrasp: onGrasp.includes("Managed by Grasp."),
+      toOwn: toOwn.includes(
+        "runs on your own provider keys right away, using GPT-5.4."
+      ),
       back: text().includes("Your AI runs on your own keys"),
     }).toStrictEqual({
       asked: [
         ["source", "grasp"],
         ["source", "own"],
       ],
-      onGrasp: [true, true],
+      toGrasp: [true, true],
+      onGrasp: true,
+      toOwn: true,
       back: true,
     });
+  });
+
+  it("warns before a switch that would stop AI: no provider, no main model, or Grasp's limit reached", async () => {
+    await expect(warning({}, "grasp")).resolves.toContain(
+      "You have no provider connected, so AI stops"
+    );
+    await expect(
+      warning({ connected: [{ provider: "openai" }] }, "grasp")
+    ).resolves.toContain("You haven’t chosen a main model, so AI stops");
+    await expect(warning({ graspSpentUsd: 100 }, "own")).resolves.toContain(
+      "is already reached, so AI stops"
+    );
+  });
+
+  it("sends small tasks to Grasp's model on Grasp's AI, folded and open, even with no main model of the organization's own", async () => {
+    const { api } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      choice: { defaultModel: null, fallbacks: [] },
+      graspAvailable: true,
+    });
+    await api.setSource("grasp");
+    await shown(api);
+
+    expect({
+      folded: routing().says,
+      row: textField("Small-task model").value,
+    }).toStrictEqual({
+      folded: "Claude Sonnet 5.5 for small tasks",
+      row: "Claude Sonnet 5.5",
+    });
+  });
+
+  it("holds the question open while it switches, Cancel and Escape included, says why it is refused, and asks afresh the next time", async () => {
+    const held = Promise.withResolvers<null>();
+    const { api, asked } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      graspAvailable: true,
+      switchFails: true,
+      switchHeld: held.promise,
+    });
+    await shown(api);
+    await press(button("Switch to Grasp’s AI"));
+    const fresh = question().says;
+    await press(question().answer("Switch to Grasp’s AI"));
+    await press(question().answer("Cancel"));
+    await escape();
+    const cancels = !question().answer("Cancel").hasAttribute("disabled");
+
+    await act(async () => {
+      held.resolve(null);
+      await held.promise;
+    });
+    await settled();
+    const refused = question().says;
+    await escape();
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    });
+    await press(button("Switch to Grasp’s AI"));
+
+    expect({
+      asked,
+      cancels,
+      refused: refused.includes("The switch failed."),
+      still: text().includes("Your AI runs on your own keys"),
+      again: question().says,
+    }).toStrictEqual({
+      asked: [["source", "grasp"]],
+      cancels: false,
+      refused: true,
+      still: true,
+      again: fresh,
+    });
+  });
+
+  it("shows Grasp's AI's model and the month's use against its limit, and that it is active only while it answers", async () => {
+    const always = { model: true, named: "Monthly usage", max: "100" };
+
+    expect([
+      await graspStanding(12.5),
+      await graspStanding(80),
+      await graspStanding(104.2),
+    ]).toStrictEqual([
+      {
+        ...always,
+        now: "12.5",
+        value: "$12.50 of $100.00",
+        active: true,
+        near: false,
+        stopped: false,
+      },
+      // Near the limit, in words, not by the bar's colour alone.
+      {
+        ...always,
+        now: "80",
+        value: "$80.00 of $100.00",
+        active: true,
+        near: true,
+        stopped: false,
+      },
+      // The last call went past the limit: the bar is full, the words exact.
+      {
+        ...always,
+        now: "100",
+        value: "$104.20 of $100.00",
+        active: false,
+        near: false,
+        stopped: true,
+      },
+    ]);
   });
 
   it("asks for a provider only while nothing answers, not while it runs on Grasp's AI", async () => {
@@ -1250,25 +1504,43 @@ describe("Settings › AI providers", () => {
     await shown(api);
     const asks = () => text().includes("Use an OpenAI-compatible endpoint");
     const onOwn = asks();
-    await press(button("Switch to Grasp’s AI"));
+    await switchTo("Switch to Grasp’s AI");
 
     expect({
       onOwn,
       onGrasp: asks(),
-      whatSwitchingLeaves: text().includes(
-        "No provider of your own is connected"
-      ),
+      none: text().includes("No providers connected yet."),
     }).toStrictEqual({
       onOwn: true,
       onGrasp: false,
-      whatSwitchingLeaves: true,
+      none: true,
     });
   });
 
   it("says nothing of Grasp's AI where the deployment doesn't offer it", async () => {
     const { api } = fakeAiProviders();
     await shown(api);
-    expect(text()).not.toContain("Grasp’s AI or your own keys");
+    expect(text()).not.toContain("Your AI runs on");
+    expect(
+      document.querySelector('[aria-label="Grasp’s AI or your own keys"]')
+    ).toBeNull();
+  });
+
+  it("shows whose AI it runs on, with no way to switch, to anyone who can't", async () => {
+    const { api } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      graspAvailable: true,
+    });
+    await api.setSource("grasp");
+    await shown(api, false);
+
+    expect({
+      source: text().includes("Managed by Grasp."),
+      month: text().includes("$12.50 of $100.00"),
+      switches: [...document.querySelectorAll("button")].filter((each) =>
+        wordsOf(each).startsWith("Switch to")
+      ).length,
+    }).toStrictEqual({ source: true, month: true, switches: 0 });
   });
 
   it("shows the providers and models without a way to change them to anyone who can't", async () => {
@@ -1372,10 +1644,14 @@ describe("Settings › AI and spend, as its route puts it together", () => {
     const { api } = fakeAiProviders({ connected: [{ provider: "mistral" }] });
     await pageShown(api);
     const page = document.body.textContent;
+    // The providers and the main model, one group under one title.
+    const group = [...document.querySelectorAll("section")].find(
+      (each) => labelledBy(each) === "AI providers"
+    );
 
     expect({
-      providers: page.includes("Providers"),
-      models: page.includes("Main model"),
+      providers: group?.textContent.includes("Mistral AI"),
+      models: group?.textContent.includes("Main model"),
       spent: page.includes("Spent this month"),
     }).toStrictEqual({ providers: true, models: true, spent: true });
   });

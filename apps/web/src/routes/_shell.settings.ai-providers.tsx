@@ -42,9 +42,9 @@ const AiProvidersPage = () => {
   );
 };
 
-/** The providers, the main model over its fold, then the month's spend. */
+/** A provider, the main model and its fold on one card, then the month's spend. */
 const AiProvidersPending = () => (
-  <PageSkeletonSettings sections={[1, 2, { variant: "chart" }]} />
+  <PageSkeletonSettings sections={[3, { variant: "chart" }]} />
 );
 
 export const Route = createFileRoute("/_shell/settings/ai-providers")({
