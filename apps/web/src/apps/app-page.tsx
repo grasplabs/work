@@ -34,6 +34,7 @@ import type {
   WorkspaceView,
 } from "./app-workspace.tsx";
 import type { AppSettingsSection } from "./settings-sections.ts";
+import { UnboundResourcesBanner } from "./unbound-resources-banner.tsx";
 
 // An App at its address (/apps/$app): its workspace for who builds it
 // (app-workspace.tsx); for anyone else the live App, its current version,
@@ -55,6 +56,7 @@ const styles = stylex.create({
     minHeight: 0,
     minWidth: 0,
   },
+  strip: { flexShrink: 0 },
   place: {
     display: "flex",
     flexGrow: 1,
@@ -151,10 +153,12 @@ const NoPage = ({ archived }: { archived: boolean }) => {
 const LiveApp = ({
   app,
   back,
+  identity,
   pages,
 }: {
   app: ViewedApp;
   back: Crumb;
+  identity: Identity;
   pages: boolean;
 }) => {
   const { id, name } = app;
@@ -168,6 +172,13 @@ const LiveApp = ({
   const frame = useRef<FrameGuard>(null);
   const [status, setStatus] = useState<FrameStatus>();
   const opens = pages && !app.archived;
+  const reloadLive = (): void => {
+    dropFrame(frame.current, () => {
+      setReloads((before) => before + 1);
+      // Its current version is read again too.
+      void router.invalidate();
+    });
+  };
   return (
     <ItemShell
       bar={
@@ -182,13 +193,7 @@ const LiveApp = ({
                     { root: `/apps/${id}/full`, sub: `/apps/${id}/full` },
                     address.at ?? "/"
                   )}
-                  onReload={() => {
-                    dropFrame(frame.current, () => {
-                      setReloads((before) => before + 1);
-                      // Its current version is read again too.
-                      void router.invalidate();
-                    });
-                  }}
+                  onReload={reloadLive}
                 />
               ) : null}
               <AppSettingsLink app={id} />
@@ -203,6 +208,13 @@ const LiveApp = ({
     >
       {opens ? (
         <div {...stylex.props(styles.canvas)}>
+          <UnboundResourcesBanner
+            app={app}
+            identity={identity}
+            onConnected={reloadLive}
+            style={styles.strip}
+            within="page"
+          />
           <PageFrame
             app={id}
             name={name}
@@ -259,7 +271,7 @@ export const OpenedApp = ({
   workspace: typeof AppWorkspace | undefined;
 }) =>
   Workspace === undefined ? (
-    <LiveApp app={app} back={back} pages={pages} />
+    <LiveApp app={app} back={back} identity={identity} pages={pages} />
   ) : (
     <Workspace
       app={app}

@@ -1,5 +1,6 @@
 import { appErrors } from "@grasp-os/shared/apps";
 import type {
+  GrantReview,
   Permission,
   PermissionObject,
   PermissionSubject,
@@ -312,8 +313,10 @@ const versionChanged = msg`Another version of this App was published since this 
  * plainly. Outside components, as the React Compiler can't compile `try`.
  */
 export const grantReviewed = async (
-  permissions: Session["permissions"],
-  request: Permission,
+  permissions: {
+    grant: (id: string, reviewed: GrantReview) => PromiseLike<Permission>;
+  },
+  request: Pick<Permission, "id">,
   version: number | null
 ): Promise<Permission> => {
   try {
