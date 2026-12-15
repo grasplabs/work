@@ -213,9 +213,9 @@ const Sent = () => {
         <DialogDescription>
           {t({
             message:
-              "Grasp checks what it takes to connect it. You find it under Requested.",
+              "Grasp checks what it takes to connect it. You find it under Requested apps.",
             context:
-              "“Requested” is the name of a section on the Connectors page.",
+              "“Requested apps” is the icon button beside the search on the Connectors page.",
           })}
         </DialogDescription>
       </DialogHeader>
@@ -380,7 +380,7 @@ const RequestFlow = ({
     if (result !== undefined) {
       setSent(true);
       // The page reads its requests again, so the new one shows under
-      // Requested, where "Forwarded to our team" says to find it.
+      // Requested apps, where "Forwarded to our team" says to find it.
       await router.invalidate({ sync: true });
     }
   };

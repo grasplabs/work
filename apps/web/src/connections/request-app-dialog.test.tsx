@@ -97,7 +97,7 @@ const opened = async (): Promise<AppRequestInput[]> => {
       action: (session: { connections: typeof connections }) => Promise<T>
     ): Promise<T> => await action({ connections }),
   };
-  // The dialog beside the Requested section, both reading core as the
+  // The dialog beside the Requested apps button, both reading core as the
   // Integrations page does (its loader reads the requests on their own).
   const readRequests = async (): Promise<Loaded<AppRequest[]>> => ({
     state: "ready",
@@ -319,15 +319,29 @@ describe("requesting an app", () => {
     expect(document.body.textContent).toContain("Forwarded to our team");
   });
 
-  it("shows the request it sent under Requested", async () => {
+  it("shows the request it sent under Requested apps, with who asked and when", async () => {
     await opened();
     await type(field("request-name"), "Exact Online");
     await type(field("request-why"), "Read invoices");
     await click("Send request");
-    // The Requested list, as its rows name it.
-    const requested = document.querySelector('ul[aria-label="Requested"]');
-    expect(requested?.textContent).toContain("Exact Online");
-    expect(requested?.textContent).toContain("Read invoices");
+    const requested = document.querySelector<HTMLElement>(
+      'button[aria-label="2 requested apps"]'
+    );
+    await act(async () => {
+      requested?.click();
+      await Promise.resolve();
+    });
+    const rows = [
+      ...document.querySelectorAll(
+        'ul[aria-label="Requested apps"] [data-slot="item"]'
+      ),
+    ].map((row) => row.textContent);
+    expect(rows).toStrictEqual([
+      expect.stringMatching(
+        /Exact Online.*Asked by Sanne.*Read invoices.*Requested .*Oct/u
+      ),
+      expect.stringContaining("Twinfield"),
+    ]);
   });
 
   it("does not send a link that is not a web address", async () => {
@@ -336,5 +350,73 @@ describe("requesting an app", () => {
     await type(field("request-url"), "exact");
     expect(button("Send request")?.disabled).toBeTruthy();
     expect(sent).toStrictEqual([]);
+  });
+});
+
+const trigger = (): HTMLButtonElement | null =>
+  document.querySelector('button[aria-label="Requested apps"]');
+
+describe("the requested apps button", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  it("says why the requests didn't load, and stays open when trying again finds none", async () => {
+    const reads: Loaded<AppRequest[]>[] = [
+      { state: "refused", message: "The requests are out of reach." },
+      { state: "ready", data: [] },
+    ];
+    const rootRoute = createRootRoute({
+      loader: (): { requests: Promise<Loaded<AppRequest[]>> } => ({
+        requests: Promise.resolve(reads.shift() ?? { state: "offline" }),
+      }),
+      component: () => {
+        const { requests }: { requests: Promise<Loaded<AppRequest[]>> } =
+          rootRoute.useLoaderData();
+        return <RequestedApps requests={requests} />;
+      },
+    });
+    const router = createRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory(),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      );
+      await router.load();
+    });
+    await settled();
+
+    await act(async () => {
+      trigger()?.click();
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "The requests are out of reach."
+    );
+
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[data-slot="part-failed"] button')
+        ?.click();
+      await Promise.resolve();
+    });
+    await settled();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "No requested apps right now."
+    );
+
+    await click("Close");
+    expect(trigger()).toBeNull();
   });
 });

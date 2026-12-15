@@ -544,6 +544,10 @@ msgstr "{count, plural, one {# question still open} other {# questions still ope
 msgid "{count, plural, one {# remark on tools} other {# remarks on tools}}"
 msgstr "{count, plural, one {# remark on tools} other {# remarks on tools}}"
 
+#: src/connections/requested-apps.tsx
+msgid "{count, plural, one {# requested app} other {# requested apps}}"
+msgstr "{count, plural, one {# requested app} other {# requested apps}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# result} other {# results}}"
 msgstr "{count, plural, one {# result} other {# results}}"
@@ -5905,6 +5909,7 @@ msgstr "Cliffs"
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
+#: src/connections/requested-apps.tsx
 #: src/drafts/share-dialog.tsx
 #: src/frame/panels/head.tsx
 #: src/frame/top-error.tsx
@@ -10357,10 +10362,14 @@ msgstr "Grasp can't use that address. Enter your company's address at {named}, s
 msgid "Grasp can't use this account."
 msgstr "Grasp can't use this account."
 
+#: src/connections/requested-apps.tsx
+msgid "Grasp checks what it takes to connect each app."
+msgstr "Grasp checks what it takes to connect each app."
+
 #: src/connections/request-app-dialog.tsx
-msgctxt "“Requested” is the name of a section on the Connectors page."
-msgid "Grasp checks what it takes to connect it. You find it under Requested."
-msgstr "Grasp checks what it takes to connect it. You find it under Requested."
+msgctxt "“Requested apps” is the icon button beside the search on the Connectors page."
+msgid "Grasp checks what it takes to connect it. You find it under Requested apps."
+msgstr "Grasp checks what it takes to connect it. You find it under Requested apps."
 
 #: src/interview/lab.tsx
 msgid "Grasp closed this interview"
@@ -14447,6 +14456,10 @@ msgstr "No record of this table has that ID."
 msgid "No records yet"
 msgstr "No records yet"
 
+#: src/connections/requested-apps.tsx
+msgid "No requested apps right now."
+msgstr "No requested apps right now."
+
 #: src/frame/ui-words.tsx
 msgid "No results"
 msgstr "No results"
@@ -18119,11 +18132,6 @@ msgid "requested"
 msgstr "requested"
 
 #: src/connections/requested-apps.tsx
-msgctxt "apps someone asked for"
-msgid "Requested"
-msgstr "Requested"
-
-#: src/connections/requested-apps.tsx
 msgid "Requested {date}"
 msgstr "Requested {date}"
 
@@ -18136,6 +18144,10 @@ msgstr "Requested access to {providerLabel}"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Requested access to the Brain"
 msgstr "Requested access to the Brain"
+
+#: src/connections/requested-apps.tsx
+msgid "Requested apps"
+msgstr "Requested apps"
 
 #: src/apps/field-editor.tsx
 msgid "Required"

@@ -90,9 +90,10 @@ import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
 // Connectors: what Grasp can reach, as one calm column. Its head holds the
-// title, with the search and Request app at its end (an admin's
-// Add menu in its place: a custom MCP, or a request); under it the quiet pills that narrow it to what is
-// connected, what the company connects, or what each person connects
+// title, with the apps people asked for (an icon button that opens them,
+// requested-apps.tsx), the search and Request app at its end (an admin's
+// Add menu in its place: a custom MCP, or a request); under it the quiet
+// pills that narrow it to what is connected, what the company connects, or what each person connects
 // (`?show=`). Then what is connected (what needs someone first), the apps
 // to connect first, each saying why (recommended-apps.tsx; Ruben's
 // direction B, 20 Nov 2026), and each kind of app, a few of each, its
@@ -100,9 +101,9 @@ import type { Loaded } from "../load-from-core.tsx";
 // integrations-sidebar.tsx). Every app is one row (connector-row.tsx, the
 // skills library's): the row opens its own page, and an unconnected one's
 // + opens the connect dialog. The search narrows every app.
-// The apps people asked for and what an admin still has to revoke by hand
-// follow. Core's callback sends a flow that failed back here with
-// `connectionError=<code>`, and one that worked with `connection=<id>`.
+// What an admin still has to revoke by hand stands above. Core's callback
+// sends a flow that failed back here with `connectionError=<code>`, and one
+// that worked with `connection=<id>`.
 
 /** Which apps the pills narrow the page to: all, or one of these. */
 type Show = "connected" | "company" | "personal";
@@ -625,7 +626,6 @@ const Lists = ({
   recommended,
   uses,
   nothing,
-  requests,
 }: {
   integrations: readonly Integration[];
   identity: Identity;
@@ -635,8 +635,6 @@ const Lists = ({
   recommended: ReturnType<typeof recommendedOf>;
   uses: Promise<Loaded<ConnectionWorkflows[]>>;
   nothing: ReactNode;
-  /** What people asked for: shown on the overview alone, all connectors, nothing searched. */
-  requests: ReactNode;
 }) => {
   const narrowed = integrations.filter((integration) =>
     showing(show, integration)
@@ -680,9 +678,6 @@ const Lists = ({
         />
       )}
       {nothing}
-      {group === undefined && q === undefined && show === undefined
-        ? requests
-        : null}
     </div>
   );
 };
@@ -814,7 +809,6 @@ const Integrations = () => {
       }
       q={q}
       recommended={recommended}
-      requests={<RequestedApps requests={requests} />}
       show={group === undefined ? show : undefined}
       uses={uses}
     />
@@ -832,6 +826,8 @@ const Integrations = () => {
             style={calmPageStyles.heading}
             actions={
               <div {...stylex.props(styles.actions)}>
+                {/* Before the search, so nothing moves as it arrives. */}
+                <RequestedApps requests={requests} />
                 <Search q={q} />
                 {isAdmin(identity.role) ? (
                   <AddMenu
