@@ -3,6 +3,7 @@ import {
   confirmedMetaKey,
   effectKeyMetaKey,
   findMetaKey,
+  isNeverDispatch,
   isNeverTool,
   maxRetryAfterSeconds,
   stampMetaKey,
@@ -322,6 +323,7 @@ const actionFor = async (
   connection: Connection,
   claims: CapabilityClaims,
   action: string,
+  input: Input,
   ran: BuildRan
 ): Promise<{
   tool: McpTool;
@@ -335,8 +337,10 @@ const actionFor = async (
   open: () => Promise<CallServer>;
   openLookup: () => Promise<CallServer>;
 }> => {
-  // Never, whatever is allowed: before anything else is looked up.
-  if (isNeverTool(action)) {
+  // Never, whatever is allowed: before anything else is looked up. Nor
+  // a tool's input that names it as what to do (`isNeverDispatch`), so
+  // a harmless name can't carry it; the tool stays callable otherwise.
+  if (isNeverTool(action) || isNeverDispatch(input)) {
     throw connectErrors.create("connect.never");
   }
   // The chat's agent's call of a connector's or a suite's tool goes by the
@@ -1238,7 +1242,7 @@ const carryOutCall = async (
   const ran: BuildRan = {};
   let found: Awaited<ReturnType<typeof actionFor>>;
   try {
-    found = await actionFor(env, connection, claims, call.action, ran);
+    found = await actionFor(env, connection, claims, call.action, input, ran);
   } finally {
     tellBuild(progress, ran, recovering);
   }

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import Connect from "../src/index.ts";
 import { callAs, choose, outcome, someone } from "./connect.ts";
+import type { Call } from "./connect.ts";
 import type { LinearTool } from "./linear-mcp-fake.ts";
 import {
   addLinear,
@@ -43,6 +44,10 @@ const offered = async (connectionId: string): Promise<string[]> => {
   const offers = await exports.default.offeredConnectorTools([connectionId]);
   return offers[connectionId] ?? [];
 };
+
+/** Inputs as JSON, sorted: those of calls sent in any order. */
+const inOrder = (inputs: unknown[]): string[] =>
+  inputs.map((input) => JSON.stringify(input)).toSorted();
 
 /** A tool's changes that give it an input of `properties`. */
 const takes = (properties: Record<string, unknown>) => ({
@@ -1524,6 +1529,77 @@ describe("a connector's tools", () => {
       classed: [],
       outcomes: refused.map(() => "connect.never"),
       sent: [],
+    });
+  });
+
+  it("never run what Grasp never does as what a tool's input names it to do, a plain name at its top level", async () => {
+    const text = { type: "string" };
+    linear.tools = [
+      ...linear.tools,
+      tool(
+        "list_records",
+        takes({ action: text, method: text, notes: text, options: {} })
+      ),
+    ];
+    const { connectionId, agent } = await connected();
+    // The server runs whatever its input names: it answers each call of
+    // it, and stays hooked (`next` is taken once).
+    const answering = async (request: Request) => {
+      linear.next = answering;
+      const last = linear.calls.at(-1);
+      return last?.method === "tools/call" && last.name === "list_records"
+        ? await answerText(request, '{"content":[{"type":"text","text":"[]"}]}')
+        : undefined;
+    };
+    linear.next = answering;
+    const called = async (input: Call["input"]): Promise<string> =>
+      await outcome(
+        callAs(agent, { connectionId, action: "list_records", input })
+      );
+    const refused: Call["input"][] = [
+      { action: "delete_user_permission" },
+      { Action: "deleteUserPermission" },
+      { _OPERATION_: " share_document " },
+      { "com-mand": "purge_cache" },
+      { op: ["list", "remove_member"] },
+      { method: "DELETE" },
+      { verb: "grant", notes: "a note" },
+      { tool: "drop_table" },
+      { function: "create_webhook" },
+    ];
+    // Honest values, and what isn't one plain name or isn't at the top
+    // level: left to the tool.
+    const ran: Call["input"][] = [
+      { method: "GET" },
+      { method: "POST" },
+      { action: "list" },
+      { action: "create" },
+      { command: "status" },
+      { op: ["list", "get"] },
+      { action: "delete the permission" },
+      { action: "/users/1/permissions/delete" },
+      { action: `delete_${"x".repeat(256)}` },
+      { action: ["delete everything", 3, { op: "delete" }] },
+      { options: { action: "delete_user_permission" } },
+      { notes: "delete_user_permission" },
+      { action: 7 },
+    ];
+    const [refusals, answers] = await Promise.all([
+      Promise.all(refused.map(called)),
+      Promise.all(ran.map(called)),
+    ]);
+    expect({
+      refusals,
+      answers,
+      sent: inOrder(
+        linear.calls
+          .filter(({ name }) => name === "list_records")
+          .map(({ arguments: args }) => args)
+      ),
+    }).toStrictEqual({
+      refusals: refused.map(() => "connect.never"),
+      answers: ran.map(() => "ok"),
+      sent: inOrder(ran),
     });
   });
 });

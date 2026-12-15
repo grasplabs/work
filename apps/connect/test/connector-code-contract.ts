@@ -79,12 +79,12 @@ export const connectorCodeContract = (
     it("sends only the method and path its action declares", async () => {
       const connection = await connected();
       const attempts = [
-        { url: `https://${sampleHost}/v1/probe/ok`, method: "PUT" },
-        { url: `https://${sampleHost}/v1/probe/ok`, method: "DELETE" },
+        { url: `https://${sampleHost}/v1/probe/ok`, httpMethod: "PUT" },
+        { url: `https://${sampleHost}/v1/probe/ok`, httpMethod: "DELETE" },
         // Another action's route.
         {
           url: `https://${sampleHost}/v1/mailboxes/ceo%40acme.test/items`,
-          method: "POST",
+          httpMethod: "POST",
         },
         { url: `https://${sampleHost}/v1/probe/ok/more` },
         { url: `https://${sampleHost}/v1/probe/` },
@@ -220,7 +220,7 @@ export const connectorCodeContract = (
         connection,
         {
           url: `https://${sampleHost}/v1/probe/ok`,
-          method: "POST",
+          httpMethod: "POST",
           headers: [
             ["x-http-method-override", "DELETE"],
             ["x-http-method", "DELETE"],
@@ -386,7 +386,10 @@ export const connectorCodeContract = (
       );
       await probe(
         connection,
-        { url: `https://${sampleHost}/v1/probe/ok`, method: "INVOICE-4200" },
+        {
+          url: `https://${sampleHost}/v1/probe/ok`,
+          httpMethod: "INVOICE-4200",
+        },
         {},
         code.call
       );

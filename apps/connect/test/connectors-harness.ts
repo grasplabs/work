@@ -196,7 +196,7 @@ export const probe = async (
   connection: { id: string; person: ConnectionPerson },
   input: {
     url: string;
-    method?: string;
+    httpMethod?: string;
     headers?: [string, string][];
     mailbox?: string;
   },
@@ -206,8 +206,8 @@ export const probe = async (
   // A request other than a GET is the write probe's: a read sends none.
   const writes =
     input.mailbox === undefined &&
-    input.method !== undefined &&
-    input.method !== "GET";
+    input.httpMethod !== undefined &&
+    input.httpMethod !== "GET";
   let tool = writes ? "probe.send" : "probe.fetch";
   if (input.mailbox !== undefined) {
     tool = "probe.mailbox";

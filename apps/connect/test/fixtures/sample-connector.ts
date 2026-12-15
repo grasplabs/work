@@ -41,23 +41,27 @@ const attemptSchema = z.strictObject({
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** What a probe of the network is given: a request to send. */
+/**
+ * What a probe of the network is given: a request to send. Its method is
+ * `httpMethod`, not `method`, which connect reads as what a call does
+ * (`isNeverDispatch`): a DELETE reaches the egress guard this way.
+ */
 const probeInput = z.strictObject({
   url: z.string(),
-  method: z.string().optional(),
+  httpMethod: z.string().optional(),
   headers: z.array(z.tuple([z.string(), z.string()])).optional(),
 });
 
 /** Sends the request it is given, and says how it went. */
 const send = async ({
   url,
-  method,
+  httpMethod,
   headers,
 }: z.output<typeof probeInput>): Promise<{
   output: z.input<typeof attemptSchema>;
 }> => {
   try {
-    const response = await fetch(url, { method, headers });
+    const response = await fetch(url, { method: httpMethod, headers });
     const body = await response.arrayBuffer();
     return {
       output: { status: response.status, bytes: body.byteLength, error: null },
