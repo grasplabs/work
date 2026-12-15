@@ -239,8 +239,8 @@ test("an App's own chat writes its page and server code, and its workspace previ
     // published: the App's project as the agent wrote it, its last write
     // too.
     await page
-      .getByRole("navigation", { name: /s workspace$/u })
-      .getByRole("link", { name: "Code" })
+      .getByRole("group", { name: "Views" })
+      .getByRole("button", { name: "Code" })
       .click();
     await page
       .getByRole("tree", { name: "Files" })

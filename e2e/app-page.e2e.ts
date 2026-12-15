@@ -147,13 +147,11 @@ test("someone it is shared with uses the live App and moves between its pages; i
   const bare = await pageShowing(page, "The board");
   await expect(bare.getByText("At /", { exact: true })).toBeVisible();
 
-  // The live App is its people's: nothing to share here, no workspace
-  // in the sidebar, and no chat about the App.
+  // The live App is its people's: nothing to share here, none of the
+  // workspace's views, and no chat about the App.
   await expect(page.getByRole("button", { name: /^Share/u })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Preview" })).toHaveCount(0);
-  await expect(
-    page.getByRole("navigation", { name: /s workspace$/u })
-  ).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Views" })).toHaveCount(0);
   await expect(
     page.getByRole("textbox", { name: "Ask for a change" })
   ).toHaveCount(0);
@@ -232,13 +230,14 @@ test("someone it is shared with uses the live App and moves between its pages; i
     chat.getByRole("textbox", { name: "Ask for a change" })
   ).toBeVisible();
 
-  // Its settings are the sidebar's rows of its workspace, beside the chat.
+  // Its settings are its studio's General view, beside the chat, their
+  // sections down its rail.
   await workspace
-    .getByRole("navigation", { name: /s workspace$/u })
-    .getByRole("link", { name: "General" })
+    .getByRole("group", { name: "Views" })
+    .getByRole("button", { name: "General" })
     .click();
   await expect(workspace).toHaveURL(
-    new RegExp(`/apps/${app}\\?view=settings&section=general$`, "u")
+    new RegExp(`/apps/${app}\\?view=settings$`, "u")
   );
   await expect(workspace.getByLabel("Name", { exact: true })).toHaveValue(name);
 
