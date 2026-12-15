@@ -38,7 +38,7 @@ import {
   storedManifest,
 } from "./connector-providers.ts";
 import { connectors, connectorVersions } from "./db/schema.ts";
-import { logoDevKey, logoDomainOf } from "./logo-dev.ts";
+import { logoDomainOf } from "./logo-dev.ts";
 import { appProvider } from "./providers.ts";
 
 // The catalog: what an admin can connect. The native providers come from
@@ -527,11 +527,10 @@ export const lastListedToolkits = async (
  * `prepareBuiltIn`). Its tools are listed only to a connection, so none
  * are counted here. None carries a description: the web words the built-ins
  * in each of its languages, by their ids. A built-in has no logo, as the
- * web draws its mark; one made from a URL has logo.dev's for its server's
- * domain while connect has logo.dev's key (src/logo-dev.ts).
+ * web draws its mark; one made from a URL has its server's domain's, where
+ * that is a public one (src/logo-dev.ts).
  */
 const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
-  const logos = logoDevKey(env) !== undefined;
   // A built-in's row is its state, with no version: listed as the built-in.
   const rows = await drizzle(env.DB)
     .select({
@@ -582,7 +581,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       ...shownAs(shown),
       toolCount: null,
       logo:
-        logos && !isBuiltIn && logoDomainOf(mcp) !== undefined
+        !isBuiltIn && logoDomainOf(mcp) !== undefined
           ? catalogLogoUrl("connector", name)
           : null,
       description: null,

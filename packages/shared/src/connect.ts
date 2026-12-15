@@ -1872,6 +1872,7 @@ export const catalogLogoTypes = [
   "image/jpeg",
   "image/gif",
   "image/webp",
+  "image/x-icon",
   "image/svg+xml",
 ] as const;
 export type CatalogLogoType = (typeof catalogLogoTypes)[number];
@@ -3557,7 +3558,8 @@ export interface ConnectApi
   /**
    * One catalog entry's logo, fetched and checked: a Composio toolkit's
    * from Composio's logo host, a connector made from a URL's from logo.dev
-   * by its server's domain. `null` when the catalog lists none for it, or
+   * by its server's domain, else the icon that domain's website serves.
+   * `null` when the catalog lists none for it, or
    * the one fetched isn't an image connect serves (`catalogLogoTypes`,
    * size-capped) or doesn't come.
    */

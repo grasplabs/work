@@ -729,6 +729,53 @@ describe("changing what Grasp may do in a connected app", () => {
     );
   });
 
+  it("draws the logo core serves for a connector made from a URL in its head and each question, and its first letter where it doesn't load", async () => {
+    const logo = "/api/catalog/logos/connector/mcp_granola";
+    await shown(
+      {
+        ...connection,
+        source: "connector",
+        provider: "mcp_granola",
+        name: "Granola",
+      },
+      {
+        app: {
+          ...entry,
+          source: "connector",
+          id: "mcp_granola",
+          name: "Granola",
+          categories: [],
+          toolCount: null,
+          description: null,
+          logo,
+        },
+        view: "overview",
+      }
+    );
+    const page = document.querySelector('[data-slot="app-page"]');
+    const served = () =>
+      [...(page?.querySelectorAll("img") ?? [])].map((image) =>
+        image.getAttribute("src")
+      );
+    const letters = () =>
+      page?.querySelectorAll('[data-slot="brand-icon"][data-fallback]').length;
+    // The head's, and one for each of the three questions.
+    expect({ served: served(), letters: letters() }).toStrictEqual({
+      served: [logo, logo, logo, logo],
+      letters: 0,
+    });
+    await act(async () => {
+      for (const image of page?.querySelectorAll("img") ?? []) {
+        image.dispatchEvent(new Event("error"));
+      }
+      await Promise.resolve();
+    });
+    expect({ served: served(), letters: letters() }).toStrictEqual({
+      served: [],
+      letters: 4,
+    });
+  });
+
   it("leaves signing in again and disconnecting to the account's row, not to the head's Manage menu", async () => {
     const lapsed: ListedConnection = {
       id: "connection-1",

@@ -18,8 +18,8 @@ OPENROUTER_API_KEY=
 # PLATFORM_AI_USUAL_HOSTS=elevenlabs here and in core's .dev.vars.
 ELEVENLABS_API_KEY=
 # Optional: Grasp's logo.dev secret key (`sk_…`, src/logo-dev.ts), for the
-# logos of connectors made from a URL. Unset, they're drawn by their first
-# letter.
+# logos of connectors made from a URL. Unset, they have the icon their
+# server's domain serves, else their first letter.
 LOGO_DEV_SECRET_KEY=
 # Optional: the onboarding's own OAuth apps at Google and Microsoft, the
 # directory's for its staff import and the documents' for picking files in
