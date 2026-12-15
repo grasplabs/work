@@ -599,7 +599,12 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
   });
 };
 
-/** The catalog, as `ConnectApi.catalog` describes it. */
+/**
+ * The catalog, as `ConnectApi.catalog` describes it. A toolkit of an app
+ * this release connects to itself, by the same ID (`linear`), is left
+ * out: the app is listed once, as the release's own. Composio's own list
+ * (`listedToolkits`) keeps it, for the connections already made to it.
+ */
 export const catalog = async (env: Env): Promise<Catalog> => {
   const own = [...(await nativeEntries(env)), ...(await connectorEntries(env))];
   const key = composioKey(env);
@@ -608,8 +613,14 @@ export const catalog = async (env: Env): Promise<Catalog> => {
   }
   try {
     const toolkits = await listedToolkits(key);
+    const ownIds = new Set(own.map(({ id }) => id));
     return {
-      entries: [...own, ...toolkits.map(({ entry }) => entry)],
+      entries: [
+        ...own,
+        ...toolkits
+          .map(({ entry }) => entry)
+          .filter(({ id }) => !ownIds.has(id)),
+      ],
       composio: "listed",
     };
   } catch (error) {

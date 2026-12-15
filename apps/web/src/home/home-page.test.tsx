@@ -717,6 +717,38 @@ describe("Home", () => {
     });
   });
 
+  it("offers an app listed twice under one name once, as the connector rather than Composio's toolkit", async () => {
+    const provider = `mcp_${"a".repeat(32)}`;
+    const { asked } = await openHome({
+      items: [],
+      who: admin,
+      accounts: [ownAccount],
+      apps: [
+        {
+          id: provider,
+          name: "Click Up",
+          source: "connector",
+          auth: "managed",
+        },
+        ...toolkits,
+      ],
+    });
+    await untilMoreApps();
+    const offered = rowsIn(moreApps()).map(([name]) => name);
+    await press(buttonIn(document, "Connect Click Up"));
+    await press(buttonIn(document, "Sign in to Click Up"));
+    expect({ offered, starts: asked.starts }).toStrictEqual({
+      offered: ["Basecamp", "Click Up", "Asana", "Dropbox"],
+      starts: [
+        {
+          provider,
+          scope: "personal",
+          returnTo: `/connectors/connector:${provider}`,
+        },
+      ],
+    });
+  });
+
   it("offers a member only apps they can connect, never one connected already, and connects the chosen one in its own dialog", async () => {
     const { asked } = await openHome({
       items: [],

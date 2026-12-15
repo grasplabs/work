@@ -19,7 +19,7 @@ const withLogin = new URL("https://logos.composio.dev/api/with_login");
 withLogin.username = "someone";
 const toolkits: FakeToolkit[] = [
   { slug: "hubspot", name: "HubSpot", tools: [tool] },
-  { slug: "linear", name: "Linear", tools: [tool] },
+  { slug: "asana", name: "Asana", tools: [tool] },
   // Logos Composio's list places elsewhere, or not at all.
   {
     slug: "elsewhere",
@@ -106,7 +106,7 @@ describe("a catalog entry's logo", () => {
       "connector:sample-tracker": null,
       "connector:sample-chat": null,
       "composio:hubspot": catalogLogoUrl("composio", "hubspot"),
-      "composio:linear": catalogLogoUrl("composio", "linear"),
+      "composio:asana": catalogLogoUrl("composio", "asana"),
       // Not on Composio's logo host over https, or no address at all.
       "composio:elsewhere": null,
       "composio:plain_http": null,
@@ -129,7 +129,7 @@ describe("a catalog entry's logo", () => {
   it("goes by what its bytes are, not the type Composio sends", async () => {
     hubspotAnswers(svg, "text/html");
     composio.logos.set(
-      "linear",
+      "asana",
       () =>
         new Response("<html><script>alert(1)</script></html>", {
           headers: { "content-type": "image/svg+xml" },
@@ -139,7 +139,7 @@ describe("a catalog entry's logo", () => {
       contentType: "image/svg+xml",
       bytes: encoded(svg),
     });
-    await expect(logoOf("linear")).resolves.toBeNull();
+    await expect(logoOf("asana")).resolves.toBeNull();
   });
 
   it("serves each image type by its signature", async () => {
@@ -259,17 +259,17 @@ describe("a catalog entry's logo", () => {
   });
 
   it("is kept, a refused one too, for a day", async () => {
-    composio.logos.set("linear", () => new Response("<html>"));
+    composio.logos.set("asana", () => new Response("<html>"));
     await logoOf("hubspot");
-    await logoOf("linear");
+    await logoOf("asana");
     await expect(logoOf("hubspot")).resolves.toMatchObject({
       contentType: "image/png",
     });
-    await expect(logoOf("linear")).resolves.toBeNull();
+    await expect(logoOf("asana")).resolves.toBeNull();
     // Each fetched once.
     expect(composio.logoRequests.map(({ path }) => path)).toStrictEqual([
       "/api/hubspot",
-      "/api/linear",
+      "/api/asana",
     ]);
     // A day on, each is fetched again.
     const now = Date.now();
@@ -284,7 +284,7 @@ describe("a catalog entry's logo", () => {
     // Past the ten minutes the catalog keeps Composio's list for.
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60 * 1000);
-    await Promise.all([logoOf("hubspot"), logoOf("linear")]);
+    await Promise.all([logoOf("hubspot"), logoOf("asana")]);
     expect(composio.requests).toHaveLength(listed);
   });
 
