@@ -1,11 +1,13 @@
 /**
- * Every interview, searchable and filtered by version, persona and status,
- * with the two ways to invite: by email, or by a personal link staff share
- * themselves. One interview opens in place, by its id in the address.
+ * Every interview, newest first: where each one stands at a glance, then
+ * searchable and filtered by stage, persona and version, with the two
+ * ways to invite: by email, or by a personal link staff share themselves.
+ * One interview opens in place, by its id in the address.
  */
 import type { LabResult, LabRow } from "@grasp-os/shared/interview-lab";
 import {
   Alert,
+  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
@@ -23,8 +25,13 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@grasp-os/ui/components/native-select";
+import { Text } from "@grasp-os/ui/components/text";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@grasp-os/ui/components/toggle-group";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -32,15 +39,16 @@ import { useState } from "react";
 import { DataRows } from "../admin/data-rows.tsx";
 import type { DataColumn, RowLook } from "../admin/data-rows.tsx";
 import { PageLoading } from "../admin/failure.tsx";
-import { PagePart, PartNote } from "../admin/page-part.tsx";
+import { EmptyPart, PagePart } from "../admin/page-part.tsx";
 import { AdminPage } from "../admin/page.tsx";
-import { duration, formatDate } from "../admin/words.ts";
+import { formatDate, plural } from "../admin/words.ts";
 import { InterviewDetail } from "./detail.tsx";
 import { Invite } from "./invite.tsx";
 import { loadResearch, useRefresh } from "./load.ts";
 import type { Loaded, ResearchData } from "./load.ts";
 import { requestLab } from "./manage.ts";
 import { ResearchLoad, ResearchPage, researchCrumb } from "./page.tsx";
+import { clock } from "./recording.ts";
 import { Delivery, Status, statusWords } from "./status.tsx";
 import {
   anyValue,
@@ -51,15 +59,49 @@ import {
 } from "./words.ts";
 
 const styles = stylex.create({
-  filters: {
+  part: { display: "grid", gap: space["4"], minWidth: 0 },
+  toolbar: {
     display: "grid",
     gridTemplateColumns: {
-      default: "minmax(0, 2fr) repeat(3, minmax(0, 1fr))",
+      default: "minmax(0, 2fr) repeat(2, minmax(0, 1fr))",
       "@media (width < 56rem)": "minmax(0, 1fr)",
     },
     gap: space["2"],
   },
-  delivery: { display: "flex", flexWrap: "wrap", gap: space["1"] },
+  stages: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
+  },
+  count: {
+    marginInlineStart: space["1"],
+    color: colors.mutedForeground,
+    fontVariantNumeric: "tabular-nums",
+  },
+  shown: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    fontVariantNumeric: "tabular-nums",
+  },
+  inline: {
+    display: "inline-flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["1"],
+  },
+  figure: { fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
+  quiet: { color: colors.mutedForeground },
+  score: { display: "inline-grid", rowGap: 0 },
+  weighted: {
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+  },
   actions: { display: "flex", flexWrap: "wrap", gap: space["2"] },
 });
 
@@ -68,28 +110,35 @@ const personaOf = (row: LabRow) =>
     ? "Own work"
     : `${row.personaName ?? "Persona"} · ${variantWords[row.persona.variant].label}`;
 
-// Whether recording is required or was opted in to, and how much audio is
-// kept: a length, never a promise that it holds the whole conversation.
-const recordingOf = (row: LabRow): string => {
-  // Not yet agreed to, an interview is offered on the recorded terms.
-  const terms =
-    (row.recordingRequired ??
-    (row.status === "invited" || row.status === "opened"))
-      ? "Required"
-      : "Optional";
-  if (row.status === "invited" || row.status === "opened") {
-    return terms;
+const notAgreed = (row: LabRow) =>
+  row.status === "invited" || row.status === "opened";
+
+// How much audio the interview kept, as the player writes a length: never
+// a promise that it holds the whole conversation. Recording is required to
+// take part, so only an earlier opt-in is marked.
+const audioOf = (row: LabRow): string => {
+  // Agreed to before recording was required, a row may not say: optional.
+  const optional = row.recordingRequired !== true;
+  if (notAgreed(row)) {
+    return "Not started";
   }
   if (row.recordedMs === undefined) {
-    return `${terms} · no audio kept`;
+    return "None kept";
   }
   if (row.recordedMs > 0) {
-    return `${terms} · ${duration(row.recordedMs)} of audio`;
+    return optional
+      ? `${clock(row.recordedMs)} · opt-in`
+      : clock(row.recordedMs);
   }
-  return row.status === "started"
-    ? `${terms} · no audio yet`
-    : `${terms} · no audio`;
+  return row.status === "started" ? "None yet" : "None";
 };
+
+const failedEmail = (row: LabRow) =>
+  row.delivery === "failed" && row.status !== "revoked";
+
+const Quiet = ({ children }: { children: string }) => (
+  <span {...stylex.props(styles.quiet)}>{children}</span>
+);
 
 // Off-script interviews stay in every figure; the flag says which they are.
 const columns: DataColumn<LabRow>[] = [
@@ -98,7 +147,7 @@ const columns: DataColumn<LabRow>[] = [
     head: "Persona",
     cell: (row) =>
       rolePlayOf(row) === "off" ? (
-        <span {...stylex.props(styles.delivery)}>
+        <span {...stylex.props(styles.inline)}>
           {personaOf(row)}
           <Badge variant="warning" size="sm">
             Off script
@@ -109,44 +158,71 @@ const columns: DataColumn<LabRow>[] = [
       ),
     wrap: true,
   },
-  { id: "version", head: "Version", cell: (row) => row.version, wrap: true },
+  { id: "version", head: "Version", cell: (row) => row.version },
   {
     id: "status",
     head: "Status",
     cell: (row) => (
-      <span {...stylex.props(styles.delivery)}>
+      <span {...stylex.props(styles.inline)}>
         <Status status={row.status} />
-        <Delivery row={row} />
+        {/* Only an email still on its way, or one that bounced, needs a word. */}
+        {row.delivery === "pending" || failedEmail(row) ? (
+          <Delivery row={row} />
+        ) : null}
       </span>
     ),
   },
   {
     id: "recording",
-    head: "Recording",
-    cell: recordingOf,
-    wrap: true,
+    head: "Audio",
+    cell: (row) => {
+      const audio = audioOf(row);
+      return row.recordedMs !== undefined && row.recordedMs > 0 ? (
+        <span {...stylex.props(styles.figure)}>{audio}</span>
+      ) : (
+        <Quiet>{audio}</Quiet>
+      );
+    },
   },
   {
     id: "invited",
     head: "Invited",
-    cell: (row) => formatDate(new Date(row.createdAt).toISOString()),
+    cell: (row) => (
+      <span {...stylex.props(styles.figure)}>
+        {formatDate(new Date(row.createdAt).toISOString())}
+      </span>
+    ),
   },
   {
     id: "score",
     head: "Score",
     cell: (row) => {
       if (row.score === undefined) {
-        return "No score";
+        return <Quiet>No score</Quiet>;
       }
-      return row.weightedScore === undefined
-        ? `${row.score} / 100`
-        : `${row.score} / 100 · ${row.weightedScore} weighted`;
+      // The raw score leads; the weighted one, where the revision has
+      // fact depths, stands quietly under it.
+      return (
+        <span {...stylex.props(styles.score)}>
+          <span {...stylex.props(styles.figure)}>{`${row.score} / 100`}</span>
+          {row.weightedScore === undefined ? null : (
+            <span
+              {...stylex.props(styles.weighted)}
+            >{`${row.weightedScore} weighted`}</span>
+          )}
+        </span>
+      );
     },
   },
   {
     id: "rating",
     head: "Rating",
-    cell: (row) => (row.rating === null ? "Unrated" : `${row.rating} / 5`),
+    cell: (row) =>
+      row.rating === null ? (
+        <Quiet>Unrated</Quiet>
+      ) : (
+        <span {...stylex.props(styles.figure)}>{`${row.rating} / 5`}</span>
+      ),
   },
 ];
 
@@ -159,20 +235,40 @@ const interviewLink = (row: LabRow, look: RowLook) => (
   />
 );
 
+/** The stage filter of an email that bounced: the one stage that needs staff. */
+const undelivered = "undelivered";
+
 interface Filters {
   query: string;
   version: string;
   persona: string;
-  status: string;
+  /** A status, `undelivered`, or every one. */
+  stage: string;
 }
 const all: Filters = {
   query: "",
   version: anyValue,
   persona: anyValue,
-  status: anyValue,
+  stage: anyValue,
 };
 
-const matches = (row: LabRow, filters: Filters) => {
+const statuses: LabRow["status"][] = [
+  "invited",
+  "opened",
+  "started",
+  "completed",
+  "revoked",
+];
+
+const inStage = (row: LabRow, stage: string) => {
+  if (stage === anyValue) {
+    return true;
+  }
+  return stage === undelivered ? failedEmail(row) : row.status === stage;
+};
+
+// Everything but the stage: the stages count what the other filters leave.
+const matchesOthers = (row: LabRow, filters: Filters) => {
   const query = filters.query.trim().toLowerCase();
   const persona =
     filters.persona === anyValue ||
@@ -182,7 +278,6 @@ const matches = (row: LabRow, filters: Filters) => {
   return (
     persona &&
     (filters.version === anyValue || row.version === filters.version) &&
-    (filters.status === anyValue || row.status === filters.status) &&
     [
       row.name,
       row.company,
@@ -196,13 +291,57 @@ const matches = (row: LabRow, filters: Filters) => {
   );
 };
 
-const statuses: LabRow["status"][] = [
-  "invited",
-  "opened",
-  "started",
-  "completed",
-  "revoked",
-];
+const filtered = (filters: Filters) =>
+  filters.query.trim() !== "" ||
+  filters.version !== anyValue ||
+  filters.persona !== anyValue ||
+  filters.stage !== anyValue;
+
+/** The stages as one row of toggles, each with how many interviews it holds. */
+const Stages = ({
+  rows,
+  stage,
+  onChange,
+}: {
+  rows: readonly LabRow[];
+  stage: string;
+  onChange: (stage: string) => void;
+}) => {
+  const failed = rows.filter(failedEmail).length;
+  const options = [
+    { value: anyValue, label: "All", count: rows.length },
+    ...statuses.map((status) => ({
+      value: status,
+      label: statusWords(status),
+      count: rows.filter((row) => row.status === status).length,
+    })),
+    // Shown only while there is something to fix, or while it is chosen.
+    ...(failed > 0 || stage === undelivered
+      ? [{ value: undelivered, label: "Email failed", count: failed }]
+      : []),
+  ];
+  return (
+    <ToggleGroup
+      aria-label="Filter by stage"
+      size="sm"
+      value={[stage]}
+      onValueChange={(next) => {
+        // A press on the pressed one keeps it: one is always chosen.
+        const [picked] = next;
+        if (picked !== undefined) {
+          onChange(picked);
+        }
+      }}
+    >
+      {options.map(({ value, label, count }) => (
+        <ToggleGroupItem key={value} value={value}>
+          {label}
+          <span {...stylex.props(styles.count)}>{count}</span>
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+};
 
 const Directory = ({
   data,
@@ -212,12 +351,15 @@ const Directory = ({
   refresh: () => void;
 }) => {
   const [filters, setFilters] = useState(all);
-  const { rows, versions, settings } = data;
+  const { versions, settings } = data;
+  const rows = data.rows.toSorted((a, b) => b.createdAt - a.createdAt);
   const personas = personasOf(data.personas);
   const options = [
     ...new Set([...versions, ...rows.map((row) => row.version)]),
   ];
-  const shown = rows.filter((row) => matches(row, filters));
+  const others = rows.filter((row) => matchesOthers(row, filters));
+  const shown = others.filter((row) => inStage(row, filters.stage));
+  const failed = rows.filter(failedEmail).length;
   const setup = {
     versions,
     personas: personas
@@ -229,6 +371,9 @@ const Directory = ({
   const change = (next: Partial<Filters>) => {
     setFilters({ ...filters, ...next });
   };
+  const clear = () => {
+    setFilters(all);
+  };
   const done = () => {
     setFilters(all);
     refresh();
@@ -236,7 +381,7 @@ const Directory = ({
   return (
     <ResearchPage
       title="Interviews"
-      description="Invite participants, follow each interview and review what it found."
+      description="Invite people, follow each interview and review what it found."
       paused={settings.paused}
       action={
         <div {...stylex.props(styles.actions)}>
@@ -261,15 +406,16 @@ const Directory = ({
             <EmptyMedia illustration="nothing" />
             <EmptyTitle>No interviews yet</EmptyTitle>
             <EmptyDescription>
-              Invite someone by email or create a personal link. Their
-              interview, feedback and results will appear here.
+              Invite someone by email, or create a personal link to share
+              yourself. Each interview, its feedback and its results appear
+              here.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
         <PagePart
           title="All interviews"
-          description={`${shown.length} of ${rows.length} shown`}
+          description="Newest first. Open one to read its transcript, hear its recording and review its results."
           action={
             <Button
               aria-label="Refresh interviews"
@@ -281,90 +427,110 @@ const Directory = ({
             </Button>
           }
         >
-          <div {...stylex.props(styles.filters)}>
-            <Input
-              type="search"
-              aria-label="Search interviews"
-              placeholder="Search by name, email, company or team"
-              value={filters.query}
-              onChange={(event) => {
-                change({ query: event.target.value });
-              }}
-            />
-            <NativeSelect
-              aria-label="Filter by persona"
-              value={filters.persona}
-              onChange={(event) => {
-                change({ persona: event.target.value });
-              }}
-            >
-              <NativeSelectOption value={anyValue}>
-                All personas
-              </NativeSelectOption>
-              <NativeSelectOption value={ownWork}>Own work</NativeSelectOption>
-              {personas.map(({ current }) => (
-                <NativeSelectOption key={current.id} value={current.id}>
-                  {current.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            <NativeSelect
-              aria-label="Filter by version"
-              value={filters.version}
-              onChange={(event) => {
-                change({ version: event.target.value });
-              }}
-            >
-              <NativeSelectOption value={anyValue}>
-                All versions
-              </NativeSelectOption>
-              {options.map((version) => (
-                <NativeSelectOption key={version} value={version}>
-                  {version}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            <NativeSelect
-              aria-label="Filter by status"
-              value={filters.status}
-              onChange={(event) => {
-                change({ status: event.target.value });
-              }}
-            >
-              <NativeSelectOption value={anyValue}>
-                All statuses
-              </NativeSelectOption>
-              {statuses.map((status) => (
-                <NativeSelectOption key={status} value={status}>
-                  {statusWords(status)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </div>
-          {shown.length === 0 ? (
-            <PartNote>
-              No matching interviews.{" "}
-              <Button
-                variant="link"
-                size="sm"
-                onClick={() => {
-                  setFilters(all);
+          <div {...stylex.props(styles.part)}>
+            {failed > 0 && filters.stage !== undelivered ? (
+              <Alert variant="destructive">
+                <AlertTitle>
+                  {`${failed} ${plural(failed, "invitation", "invitations")} couldn’t be delivered`}
+                </AlertTitle>
+                <AlertDescription>
+                  Open each one to check the address and send it again.
+                </AlertDescription>
+                <AlertAction>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      setFilters({ ...all, stage: undelivered });
+                    }}
+                  >
+                    Show them
+                  </Button>
+                </AlertAction>
+              </Alert>
+            ) : null}
+            <div {...stylex.props(styles.toolbar)}>
+              <Input
+                type="search"
+                aria-label="Search interviews"
+                placeholder="Search by name, email, company or team"
+                value={filters.query}
+                onChange={(event) => {
+                  change({ query: event.target.value });
+                }}
+              />
+              <NativeSelect
+                aria-label="Filter by persona"
+                value={filters.persona}
+                onChange={(event) => {
+                  change({ persona: event.target.value });
                 }}
               >
-                Clear filters
-              </Button>
-            </PartNote>
-          ) : (
-            <DataRows
-              label="Interviews"
-              rows={shown}
-              columns={columns}
-              nameHead="Participant"
-              rowKey={(row) => row.id}
-              name={(row) => row.name}
-              link={interviewLink}
-            />
-          )}
+                <NativeSelectOption value={anyValue}>
+                  All personas
+                </NativeSelectOption>
+                <NativeSelectOption value={ownWork}>
+                  Own work
+                </NativeSelectOption>
+                {personas.map(({ current }) => (
+                  <NativeSelectOption key={current.id} value={current.id}>
+                    {current.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <NativeSelect
+                aria-label="Filter by version"
+                value={filters.version}
+                onChange={(event) => {
+                  change({ version: event.target.value });
+                }}
+              >
+                <NativeSelectOption value={anyValue}>
+                  All versions
+                </NativeSelectOption>
+                {options.map((version) => (
+                  <NativeSelectOption key={version} value={version}>
+                    {version}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
+            <div {...stylex.props(styles.stages)}>
+              <Stages
+                rows={others}
+                stage={filters.stage}
+                onChange={(stage) => {
+                  change({ stage });
+                }}
+              />
+              <span {...stylex.props(styles.shown)} aria-live="polite">
+                <Text size="sm" color="muted" as="span">
+                  {`${shown.length} of ${rows.length} shown`}
+                </Text>
+                {filtered(filters) ? (
+                  <Button variant="ghost" size="sm" onClick={clear}>
+                    Clear filters
+                  </Button>
+                ) : null}
+              </span>
+            </div>
+            {shown.length === 0 ? (
+              <EmptyPart>
+                No interviews match these filters. Clear them to see every
+                interview.
+              </EmptyPart>
+            ) : (
+              <DataRows
+                label="Interviews"
+                rows={shown}
+                columns={columns}
+                nameHead="Participant"
+                rowKey={(row) => row.id}
+                name={(row) => row.name}
+                link={interviewLink}
+              />
+            )}
+          </div>
         </PagePart>
       )}
     </ResearchPage>

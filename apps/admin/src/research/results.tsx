@@ -1,13 +1,16 @@
 /**
- * Research's results: where every invite stands, then the results of one
- * persona revision with one interviewer version, side by side for its
- * three variants. Results are never combined across revisions or versions:
- * the person picks exactly one of each.
+ * Research's results, in the order staff ask: where every invite stands,
+ * then how one persona revision went with one interviewer version, its
+ * three variants side by side, then every version compared. Results are
+ * never combined across revisions or versions: the person picks exactly
+ * one of each, and every figure says how many interviews it rests on.
  */
 import type { LabRow, PersonaVariant } from "@grasp-os/shared/interview-lab";
 import { personaVariants } from "@grasp-os/shared/interview-lab";
+import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -20,7 +23,7 @@ import {
 } from "@grasp-os/ui/components/native-select";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -29,7 +32,6 @@ import { EmptyPart, PagePart, PartNote } from "../admin/page-part.tsx";
 import { formatDate, formatPercent, plural } from "../admin/words.ts";
 import {
   activeTimeFigure,
-  cellText,
   completedFigure,
   expiredFigure,
   flaggedFigure,
@@ -42,10 +44,11 @@ import {
   weightedFigure,
   wellFigure,
 } from "./comparison.ts";
-import type { Figure } from "./comparison.ts";
+import type { Cell, Figure } from "./comparison.ts";
 import { ConversationComparison } from "./conversation.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
 import { ResearchLoad, ResearchPage } from "./page.tsx";
+import { FigureGroup, ScoreChart } from "./result-parts.tsx";
 import { outcomesOf, statusCounts, summarize } from "./summary.ts";
 import type { Outcome, Summary } from "./summary.ts";
 import {
@@ -53,9 +56,11 @@ import {
   estimateNote,
   kindWords,
   ownWork,
+  ownWorkLabel,
   personasOf,
   playedAsAssigned,
   revisionLabel,
+  shortRevisionLabel,
   usedRevision,
   variantWords,
 } from "./words.ts";
@@ -63,9 +68,9 @@ import {
 const styles = stylex.create({
   pickers: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))",
     gap: space["4"],
-    maxWidth: "52rem",
+    maxWidth: "56rem",
   },
   matrix: {
     display: "grid",
@@ -77,34 +82,80 @@ const styles = stylex.create({
     alignItems: "stretch",
   },
   single: { maxWidth: "32rem" },
-  figures: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
-    columnGap: space["4"],
-    rowGap: space["3"],
-    margin: 0,
-  },
-  term: {
-    color: colors.mutedForeground,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-  },
-  value: {
-    margin: 0,
-    textAlign: "end",
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    fontVariantNumeric: "tabular-nums",
-    color: colors.foreground,
-  },
-  pair: { display: "contents" },
-  groups: { display: "grid", gap: space["4"] },
-  group: { display: "grid", gap: space["2"] },
+  groups: { display: "grid", gap: space["5"] },
   persona: { display: "grid", gap: space["1"] },
+  notes: { display: "grid", gap: space["2"] },
 });
 
-// The figures the comparison shows too, in its words, then what only the
-// variant matrix shows: how each review dimension went and the facts found.
+// ---- Overview ------------------------------------------------------------
+
+/**
+ * Every current invite, by where it stands now, in the order an invite
+ * moves: each row counts once. Then how email invitations arrived and who
+ * came back.
+ */
+const Overview = ({
+  rows,
+  expired,
+}: {
+  rows: readonly LabRow[];
+  expired: number;
+}) => {
+  const counts = statusCounts(rows);
+  const linked = rows.length - counts.emailed;
+  return (
+    <PagePart
+      title="Overview"
+      description="All current invitations across email and personal links."
+    >
+      <StatGroup aria-label="Interview overview" columns={3}>
+        <Stat
+          label="Invites"
+          value={String(rows.length)}
+          change={`${counts.emailed} emailed · ${linked} personal ${plural(linked, "link", "links")}`}
+        />
+        <Stat
+          label="Not started"
+          value={String(counts.invited + counts.opened)}
+          change={`${counts.opened} opened link`}
+        />
+        <Stat label="In progress" value={String(counts.started)} />
+        <Stat
+          label="Completed"
+          value={String(counts.completed)}
+          change={
+            rows.length === 0
+              ? "No invites yet"
+              : `${formatPercent(counts.completed / rows.length)} of invites`
+          }
+        />
+        <Stat
+          label="Emails delivered"
+          value={String(counts.sent)}
+          change={
+            counts.emailed === 0
+              ? "No email invites"
+              : `${counts.failed} failed · ${counts.pending} pending`
+          }
+          variant={counts.failed > 0 ? "warning" : "default"}
+        />
+        <Stat
+          label="Returning participants"
+          value={String(counts.returning)}
+          change={`${counts.revoked} ${plural(counts.revoked, "link", "links")} revoked`}
+        />
+      </StatGroup>
+      {expired === 0 ? null : (
+        <PartNote>
+          {`Scores, reviews, and measurements below also include ${expired} expired completed ${plural(expired, "interview", "interviews")} kept only as anonymous statistics. Completion rates count only current interviews that started.`}
+        </PartNote>
+      )}
+    </PagePart>
+  );
+};
+
+// ---- One group's figures ------------------------------------------------
+
 const goodFigure = (
   label: string,
   dimension: keyof Summary["good"]
@@ -112,50 +163,56 @@ const goodFigure = (
   label,
   ({ good, reviewed }) => outOf(good[dimension], reviewed, "No reviews"),
 ];
-const figuresOf = (
+const factsFigure: Figure = [
+  "Facts per interview",
+  ({ facts }) => ({ value: facts === null ? "None yet" : facts.toFixed(1) }),
+];
+
+// The figures the comparison shows too, in its words, grouped by the
+// question each answers, then what only the variant matrix shows: how each
+// review dimension went and the facts found.
+const sectionsOf = (
   summary: Summary,
   showWeighted: boolean
-): [string, string][] =>
-  [
-    completedFigure,
-    ...(summary.archived === 0 ? [] : [expiredFigure]),
-    scoreFigure,
-    ...(showWeighted ? [weightedFigure] : []),
-    ratingFigure,
-    wellFigure,
-    goodFigure("Good coverage", "coverage"),
-    goodFigure("Good flow", "flow"),
-    goodFigure("Good understanding", "understanding"),
-    [
-      "Facts per interview",
-      ({ facts }) => ({
-        value: facts === null ? "None yet" : facts.toFixed(1),
-      }),
-    ] satisfies Figure,
-    activeTimeFigure,
-    flaggedFigure,
-  ].map(([label, cell]) => [label, cellText(cell(summary))]);
+): { title: string; figures: Figure[] }[] => [
+  {
+    title: "Participation",
+    figures: [
+      completedFigure,
+      ...(summary.archived === 0 ? [] : [expiredFigure]),
+      activeTimeFigure,
+      ratingFigure,
+    ],
+  },
+  {
+    title: "Discovery",
+    figures: [
+      scoreFigure,
+      ...(showWeighted ? [weightedFigure] : []),
+      factsFigure,
+    ],
+  },
+  {
+    title: "Interview review",
+    figures: [
+      wellFigure,
+      goodFigure("Good coverage", "coverage"),
+      goodFigure("Good flow", "flow"),
+      goodFigure("Good understanding", "understanding"),
+      flaggedFigure,
+    ],
+  },
+];
 
-const FigureList = ({
-  figures,
-  label,
-}: {
-  figures: readonly [string, string][];
-  label: string;
-}) => (
-  <dl aria-label={label} {...stylex.props(styles.figures)}>
-    {figures.map(([term, value]) => (
-      <div key={term} {...stylex.props(styles.pair)}>
-        <dt {...stylex.props(styles.term)}>{term}</dt>
-        <dd {...stylex.props(styles.value)}>{value}</dd>
-      </div>
-    ))}
-  </dl>
-);
+const cellsOf = (
+  figures: readonly Figure[],
+  summary: Summary
+): (readonly [string, Cell])[] =>
+  figures.map(([label, cell]) => [label, cell(summary)] as const);
 
-// A persona's figures go on with the role-play estimates, each under its
-// own heading; own work has no role to play. Whether a figure shows is the
-// group's choice, so every column of the matrix lists the same ones.
+// A persona's figures go on with the role-play estimates; own work has no
+// role to play. Whether a figure shows is the group's choice, so every
+// column of the matrix lists the same ones in the same place.
 const Figures = ({
   rows,
   label,
@@ -170,37 +227,39 @@ const Figures = ({
   const summary = summarize(rows);
   return (
     <div {...stylex.props(styles.groups)}>
-      <FigureList figures={figuresOf(summary, showWeighted)} label={label} />
+      {sectionsOf(summary, showWeighted).map(({ title, figures }) => (
+        <FigureGroup
+          key={title}
+          title={title}
+          label={`${label}, ${title}`}
+          figures={cellsOf(figures, summary)}
+        />
+      ))}
       {showRoleReview
         ? roleRows.map(({ title, measures }) => (
-            <div key={title} {...stylex.props(styles.group)}>
-              <Text size="sm" weight="medium">
-                {title}
-              </Text>
-              <FigureList
-                label={`${label}, ${title}`}
-                figures={measures.map(([term, cell]) => [
-                  term,
-                  cellText(cell(summary)),
-                ])}
-              />
-            </div>
+            <FigureGroup
+              key={title}
+              title={title}
+              label={`${label}, ${title}`}
+              figures={cellsOf(measures, summary)}
+            />
           ))
         : null}
     </div>
   );
 };
 
+const interviewCount = (count: number) =>
+  `${count} ${plural(count, "interview", "interviews")}`;
+
 const VariantColumn = ({
   variant,
   rows,
-  revision,
   showRoleReview,
   showWeighted,
 }: {
   variant: PersonaVariant;
   rows: readonly Outcome[];
-  revision: number;
   showRoleReview: boolean;
   showWeighted: boolean;
 }) => {
@@ -211,9 +270,13 @@ const VariantColumn = ({
         <CardHeader>
           <CardTitle>{label}</CardTitle>
           <CardDescription>{cue}</CardDescription>
+          <CardAction>
+            <Badge variant="secondary" size="sm">
+              {interviewCount(rows.length)}
+            </Badge>
+          </CardAction>
         </CardHeader>
         <CardContent>
-          <PartNote>{`Same persona data, revision ${revision}`}</PartNote>
           <Figures
             rows={rows}
             label={`${label} results`}
@@ -226,49 +289,7 @@ const VariantColumn = ({
   );
 };
 
-const statusOverview = (rows: readonly LabRow[]) => {
-  const counts = statusCounts(rows);
-  const linked = rows.length - counts.emailed;
-  return (
-    <StatGroup aria-label="Where interviews stand" columns={3}>
-      <Stat
-        label="Invites"
-        value={String(rows.length)}
-        change={`${counts.emailed} by email · ${linked} by personal link`}
-      />
-      <Stat
-        label="Not started"
-        value={String(counts.invited + counts.opened)}
-        change={`${counts.opened} opened the link`}
-      />
-      <Stat label="In progress" value={String(counts.started)} />
-      <Stat
-        label="Completed"
-        value={String(counts.completed)}
-        change={
-          rows.length === 0
-            ? "No invites yet"
-            : `${formatPercent(counts.completed / rows.length)} of invites`
-        }
-      />
-      <Stat
-        label="Emails delivered"
-        value={String(counts.sent)}
-        change={
-          counts.emailed === 0
-            ? "No email invitations"
-            : `${counts.failed} failed · ${counts.pending} pending`
-        }
-        variant={counts.failed > 0 ? "warning" : "default"}
-      />
-      <Stat
-        label="Returning participants"
-        value={String(counts.returning)}
-        change={`${counts.revoked} ${plural(counts.revoked, "link", "links")} revoked`}
-      />
-    </StatGroup>
-  );
-};
+// ---- Results by variant -------------------------------------------------
 
 // Start from the latest interview's persona revision and version, so the
 // page opens on the results people are most likely looking for.
@@ -319,171 +340,168 @@ export const Results = ({
     ? used.filter((row) => playsRole(row, role))
     : used;
   const note = roleNote(used, role);
+  const byVariant = personaVariants.map((variant) => ({
+    variant,
+    rows: played.filter((row) => row.persona?.variant === variant),
+  }));
   return (
-    <>
-      <PagePart
-        title="Where interviews stand"
-        description="Every current invite, by email or personal link."
-      >
-        {statusOverview(data.rows)}
-        {data.benchmarks.length === 0 ? null : (
-          <PartNote>
-            {`The scores, reviews and measurements below also count ${data.benchmarks.length} completed ${plural(data.benchmarks.length, "interview", "interviews")} that expired, kept only as anonymous statistics. Completion rates count only current interviews that started.`}
-          </PartNote>
-        )}
-      </PagePart>
-      <PagePart
-        title="Results by variant"
-        description="Choose one persona revision and one interviewer version. Results are never combined across revisions or versions."
-      >
-        <div {...stylex.props(styles.pickers)}>
+    <PagePart
+      title="Results by variant"
+      description="Pick one persona revision and one interviewer version. Figures are never combined across revisions or versions."
+    >
+      <div {...stylex.props(styles.pickers)}>
+        <Field>
+          <FieldLabel>Persona revision</FieldLabel>
+          <NativeSelect
+            name="results-persona"
+            value={persona}
+            onChange={(event) => {
+              setPersona(event.target.value);
+              setRole(anyValue);
+            }}
+          >
+            {personasOf(data.personas).flatMap(({ history }) =>
+              history.map((option) => (
+                <NativeSelectOption
+                  key={`${option.id}:${option.version}`}
+                  value={`${option.id}:${option.version}`}
+                >
+                  {`${shortRevisionLabel(option)}${option.archived ? " (archived)" : ""}`}
+                </NativeSelectOption>
+              ))
+            )}
+            <NativeSelectOption value={ownWork}>
+              {ownWorkLabel}
+            </NativeSelectOption>
+          </NativeSelect>
+        </Field>
+        <Field>
+          <FieldLabel>Interviewer version</FieldLabel>
+          <NativeSelect
+            name="results-version"
+            value={version}
+            disabled={start.versions.length === 0}
+            onChange={(event) => {
+              setVersion(event.target.value);
+              setRole(anyValue);
+            }}
+          >
+            {start.versions.map((option) => (
+              <NativeSelectOption key={option} value={option}>
+                {option}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+        {showRoleReview ? (
           <Field>
-            <FieldLabel>Persona revision</FieldLabel>
+            <FieldLabel>Role play</FieldLabel>
             <NativeSelect
-              name="results-persona"
-              value={persona}
+              name="results-role"
+              value={role}
               onChange={(event) => {
-                setPersona(event.target.value);
-                setRole(anyValue);
+                setRole(event.target.value);
               }}
             >
-              {personasOf(data.personas).flatMap(({ history }) =>
-                history.map((option) => (
-                  <NativeSelectOption
-                    key={`${option.id}:${option.version}`}
-                    value={`${option.id}:${option.version}`}
-                  >
-                    {`${revisionLabel(option)}${option.archived ? " (archived)" : ""}`}
-                  </NativeSelectOption>
-                ))
-              )}
-              <NativeSelectOption value={ownWork}>
-                No persona: participants’ own work
+              <NativeSelectOption value={anyValue}>
+                All interviews
+              </NativeSelectOption>
+              <NativeSelectOption value={playedAsAssigned}>
+                Played as assigned only
               </NativeSelectOption>
             </NativeSelect>
           </Field>
-          <Field>
-            <FieldLabel>Interviewer version</FieldLabel>
-            <NativeSelect
-              name="results-version"
-              value={version}
-              disabled={start.versions.length === 0}
-              onChange={(event) => {
-                setVersion(event.target.value);
-                setRole(anyValue);
-              }}
-            >
-              {start.versions.map((option) => (
-                <NativeSelectOption key={option} value={option}>
-                  {option}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-          {showRoleReview ? (
-            <Field>
-              <FieldLabel>Role play</FieldLabel>
-              <NativeSelect
-                name="results-role"
-                value={role}
-                onChange={(event) => {
-                  setRole(event.target.value);
-                }}
-              >
-                <NativeSelectOption value={anyValue}>
-                  All interviews
-                </NativeSelectOption>
-                <NativeSelectOption value={playedAsAssigned}>
-                  Played as assigned only
-                </NativeSelectOption>
-              </NativeSelect>
-            </Field>
-          ) : null}
-        </div>
-        {revision === undefined ? (
-          <Card asChild variant="outline">
-            <section
-              aria-label="Own work results"
-              {...stylex.props(styles.single)}
-            >
-              <CardHeader>
-                <CardTitle>Own work</CardTitle>
-                <CardDescription>
-                  Participants talk about their own work, without a persona.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Figures
-                  rows={forVersion.filter((row) => row.persona === undefined)}
-                  label="Own work results"
-                  showRoleReview={false}
-                  showWeighted={false}
-                />
-              </CardContent>
-            </section>
+        ) : null}
+      </div>
+      {revision === undefined ? (
+        <Card asChild>
+          <section
+            aria-label="Own work results"
+            {...stylex.props(styles.single)}
+          >
+            <CardHeader>
+              <CardTitle>Own work</CardTitle>
+              <CardDescription>
+                Participants talk about their real work, with no assigned
+                persona.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Figures
+                rows={forVersion.filter((row) => row.persona === undefined)}
+                label="Own work results"
+                showRoleReview={false}
+                showWeighted={false}
+              />
+            </CardContent>
+          </section>
+        </Card>
+      ) : (
+        <>
+          <Card variant="outline" size="sm">
+            <CardHeader>
+              <CardTitle>{revisionLabel(revision)}</CardTitle>
+              <CardDescription>
+                All three variants share this exact persona data. Only the
+                participant’s speaking style changes.
+              </CardDescription>
+              <CardAction>
+                <Link to="/research/personas" search={{ persona: revision.id }}>
+                  View persona
+                </Link>
+              </CardAction>
+            </CardHeader>
+            <CardContent>
+              <div {...stylex.props(styles.persona)}>
+                <Text size="sm">
+                  {[
+                    revision.title,
+                    revision.company,
+                    revision.team,
+                    kindWords[revision.kind],
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+                <PartNote>
+                  {`${revision.facts.length} ${plural(revision.facts.length, "fact", "facts")} · created ${formatDate(new Date(revision.createdAt).toISOString())}${revision.archived ? " · archived" : ""}`}
+                </PartNote>
+              </div>
+            </CardContent>
           </Card>
-        ) : (
-          <>
-            <Card variant="outline">
-              <CardHeader>
-                <CardTitle>{revisionLabel(revision)}</CardTitle>
-                <CardDescription>
-                  Every column uses this revision’s data. Only the behavior
-                  differs.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div {...stylex.props(styles.persona)}>
-                  <Text size="sm">
-                    {[
-                      revision.title,
-                      revision.company,
-                      revision.team,
-                      kindWords[revision.kind],
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Text>
-                  <PartNote>
-                    {`${revision.facts.length} ${plural(revision.facts.length, "fact", "facts")} · created ${formatDate(new Date(revision.createdAt).toISOString())}${revision.archived ? " · archived" : ""} · `}
-                    <Link
-                      to="/research/personas"
-                      search={{ persona: revision.id }}
-                    >
-                      View persona
-                    </Link>
-                  </PartNote>
-                </div>
-              </CardContent>
-            </Card>
-            {used.length === 0 ? (
-              <EmptyPart>
-                {`No interviews with ${revisionLabel(revision)} and ${version || "this version"} yet.`}
-              </EmptyPart>
-            ) : null}
-            <div {...stylex.props(styles.matrix)}>
-              {personaVariants.map((variant) => (
-                <VariantColumn
-                  key={variant}
-                  variant={variant}
-                  revision={revision.version}
-                  showRoleReview={showRoleReview}
-                  showWeighted={showWeighted}
-                  rows={played.filter(
-                    (row) => row.persona?.variant === variant
-                  )}
-                />
-              ))}
+          {used.length === 0 ? (
+            <EmptyPart>
+              {`No interviews for ${revisionLabel(revision)} with ${version || "this version"} yet.`}
+            </EmptyPart>
+          ) : (
+            <ScoreChart
+              label="Average raw score by variant"
+              bars={byVariant.map(({ variant, rows }) => {
+                const { score, scored } = summarize(rows);
+                return { name: variantWords[variant].label, score, scored };
+              })}
+            />
+          )}
+          <div {...stylex.props(styles.matrix)}>
+            {byVariant.map(({ variant, rows }) => (
+              <VariantColumn
+                key={variant}
+                variant={variant}
+                showRoleReview={showRoleReview}
+                showWeighted={showWeighted}
+                rows={rows}
+              />
+            ))}
+          </div>
+          {showRoleReview ? (
+            <div {...stylex.props(styles.notes)}>
+              {note === null ? null : <PartNote>{note}</PartNote>}
+              <PartNote>{estimateNote}</PartNote>
             </div>
-            {showRoleReview ? (
-              <PartNote>
-                {note === null ? estimateNote : `${note} ${estimateNote}`}
-              </PartNote>
-            ) : null}
-          </>
-        )}
-      </PagePart>
-    </>
+          ) : null}
+        </>
+      )}
+    </PagePart>
   );
 };
 
@@ -494,9 +512,10 @@ export const ResultsPage = ({ loaded }: { loaded: Loaded }) => (
       return (
         <ResearchPage
           title="Interviews"
-          description="How each interviewer version handles the same persona when they are open, reserved or distracted."
+          description="Compare how interviewer versions perform across personas, behavior variants, and live conversations."
           paused={data.settings.paused}
         >
+          <Overview rows={data.rows} expired={data.benchmarks.length} />
           <Results data={data} outcomes={outcomes} />
           <ConversationComparison rows={outcomes} />
         </ResearchPage>

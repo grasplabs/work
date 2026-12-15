@@ -65,7 +65,7 @@ const itemsOf = (
       value:
         checked === 0
           ? uncheckedNotes(review.uncertain)
-          : `${review.supported} of ${notes(checked)} (${formatPercent(review.supported / checked)})${review.uncertain === 0 ? "" : `, ${review.uncertain} uncertain left out`}`,
+          : `${review.supported} of ${notes(checked)} (${formatPercent(review.supported / checked)})${review.uncertain === 0 ? "" : `, ${review.uncertain} uncertain excluded`}`,
       group: "notes",
     },
     {

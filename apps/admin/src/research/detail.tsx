@@ -1,3 +1,10 @@
+/**
+ * One interview for staff: where it stands and what can be done with it
+ * first, then what it found (the participant's feedback, the persona's
+ * results and the reviews), its recording and measurements, and the
+ * transcript with staff notes. Beside it: the timeline, the persona it was
+ * pinned to, notes on the whole interview, its details and who read it.
+ */
 import type { LabDetail } from "@grasp-os/shared/interview-lab";
 import {
   Accordion,
@@ -8,6 +15,7 @@ import {
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { Card } from "@grasp-os/ui/components/card";
 import {
   Item,
   ItemContent,
@@ -15,10 +23,19 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { KeyValueList } from "@grasp-os/ui/components/key-value";
+import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
+import {
+  Meter,
+  MeterLabel,
+  MeterValue,
+} from "@grasp-os/ui/components/progress";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
+import { Stepper } from "@grasp-os/ui/components/stepper";
+import type { StepperStep } from "@grasp-os/ui/components/stepper";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
-import { colors, space, radius } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -43,12 +60,41 @@ import { Delivery, Status } from "./status.tsx";
 import { kindWords, languages, revisionLabel, variantWords } from "./words.ts";
 
 const styles = stylex.create({
-  controls: {
+  layout: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      [media.xl]: "minmax(0, 1fr) minmax(18rem, 22rem)",
+    },
+    alignItems: "start",
+    columnGap: space["12"],
+    rowGap: space["10"],
+  },
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["10"],
+    minWidth: 0,
+  },
+  aside: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["8"],
+    minWidth: 0,
+  },
+  band: {
     display: "flex",
     flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: space["4"],
+  },
+  standing: {
+    display: "grid",
     gap: space["2"],
+    minWidth: 0,
+    flexBasis: "24rem",
+    flexGrow: 1,
   },
   row: {
     display: "flex",
@@ -57,6 +103,11 @@ const styles = stylex.create({
     gap: space["2"],
   },
   stack: { display: "grid", gap: space["3"], minWidth: 0 },
+  lists: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
+    gap: space["6"],
+  },
   line: {
     display: "grid",
     gap: space["1"],
@@ -64,6 +115,9 @@ const styles = stylex.create({
     borderRadius: radius.md,
     scrollMarginBlock: space["6"],
     outlineColor: colors.ring,
+    outlineOffset: 2,
+    outlineWidth: 2,
+    outlineStyle: { default: "none", ":focus": "solid" },
   },
   participant: { backgroundColor: colors.muted },
   speaker: {
@@ -81,12 +135,22 @@ const styles = stylex.create({
     borderInlineStartStyle: "solid",
     marginBlockStart: space["2"],
   },
+  suggestion: { borderInlineStartColor: colors.mint },
+  finding: {
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0, 1fr)",
+    alignItems: "baseline",
+    gap: space["3"],
+  },
+  figure: { fontVariantNumeric: "tabular-nums" },
   words: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
 });
 
+const utc = (at: number) => `${formatTime(new Date(at))} UTC`;
+
 const reviewStates = {
   pending: "The review is in progress. Refresh to check again.",
-  unavailable: "No automated review available.",
+  unavailable: "No automated review is available for this interview.",
   failed:
     "The automated review failed. Run it again to get grades and suggestions.",
   ready: "No grades available.",
@@ -96,6 +160,13 @@ const tones = {
   mixed: "warning",
   poor: "destructive",
 } as const;
+const gradeWords = { good: "Good", mixed: "Mixed", poor: "Poor" } as const;
+const dimensions = [
+  ["coverage", "Coverage"],
+  ["flow", "Flow"],
+  ["understanding", "Understanding"],
+] as const;
+
 const jumpTo = (index: number) => {
   const line = document.querySelector<HTMLElement>(`#line-${index}`);
   line?.focus();
@@ -116,9 +187,12 @@ const QualityReview = ({ interview, refresh }: DetailProps) => {
   };
   return (
     <PagePart
-      title="Quality review"
+      id="quality-review"
+      title="Interviewer quality review"
       description={
-        interview.grader === null ? undefined : `Graded by ${interview.grader}`
+        interview.grader === null
+          ? "An automated review of how Stephen interviewed, for staff only."
+          : `An automated review of how Stephen interviewed, graded by ${interview.grader}.`
       }
       action={
         reviewStatus === "failed" || reviewStatus === "unavailable" ? (
@@ -131,27 +205,24 @@ const QualityReview = ({ interview, refresh }: DetailProps) => {
       {review === null ? (
         <PartNote>
           {interview.completedAt === null
-            ? "The review starts when the interview is complete."
+            ? "The review starts once the interview is complete."
             : reviewStates[reviewStatus]}
         </PartNote>
       ) : (
         <>
           <div {...stylex.props(styles.row)}>
-            {(["coverage", "flow", "understanding"] as const).map(
-              (dimension) => (
-                <Badge
-                  key={dimension}
-                  variant={tones[review[dimension]]}
-                >{`${dimension.charAt(0).toUpperCase()}${dimension.slice(1)} · ${review[dimension]}`}</Badge>
-              )
-            )}
+            {dimensions.map(([dimension, label]) => (
+              <Badge key={dimension} variant={tones[review[dimension]]}>
+                {`${label}: ${gradeWords[review[dimension]]}`}
+              </Badge>
+            ))}
           </div>
           <PartNote>
             {review.problems.length === 0
               ? "No problems flagged."
-              : formatList(
+              : `Flagged: ${formatList(
                   review.problems.map((problem) => reviewProblemWords[problem])
-                )}
+                )}.`}
           </PartNote>
         </>
       )}
@@ -160,18 +231,28 @@ const QualityReview = ({ interview, refresh }: DetailProps) => {
           <AlertTitle>{error}</AlertTitle>
         </Alert>
       )}
-      {findings.map(({ line, suggestion }) => (
-        <div key={`${line}-${suggestion}`} {...stylex.props(styles.row)}>
-          <Button
-            variant="outline"
-            size="xs"
-            onClick={() => {
-              jumpTo(line);
-            }}
-          >{`Line ${line + 1}`}</Button>
-          <Text size="sm">{suggestion}</Text>
+      {findings.length === 0 ? null : (
+        <div {...stylex.props(styles.stack)}>
+          <Text size="sm" weight="medium">
+            {`${findings.length} ${plural(findings.length, "suggestion", "suggestions")} on the transcript`}
+          </Text>
+          {findings.map(({ line, suggestion }) => (
+            <div
+              key={`${line}-${suggestion}`}
+              {...stylex.props(styles.finding)}
+            >
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  jumpTo(line);
+                }}
+              >{`Line ${line + 1}`}</Button>
+              <Text size="sm">{suggestion}</Text>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
     </PagePart>
   );
 };
@@ -182,10 +263,11 @@ const Notes = ({ notes }: { notes: LabDetail["notes"] }) =>
       key={`${note.author}-${note.at}-${position}`}
       {...stylex.props(styles.note)}
     >
-      <Text
-        size="xs"
-        color="muted"
-      >{`${note.author} · ${formatTime(new Date(note.at))} UTC`}</Text>
+      <Text size="xs" color="muted">
+        <span {...stylex.props(styles.figure)}>
+          {`${note.author} · ${utc(note.at)}`}
+        </span>
+      </Text>
       <Text size="sm">
         <span {...stylex.props(styles.words)}>{note.text}</span>
       </Text>
@@ -195,6 +277,10 @@ const Notes = ({ notes }: { notes: LabDetail["notes"] }) =>
 const Transcript = ({ interview, refresh }: DetailProps) => {
   const lines = interview.progress?.lines ?? [];
   const notes = Map.groupBy(interview.notes, (note) => note.line);
+  const suggestions = Map.groupBy(
+    interview.findings,
+    (finding) => finding.line
+  );
   const turns = lines.map((line, index) => ({
     line,
     index,
@@ -202,8 +288,13 @@ const Transcript = ({ interview, refresh }: DetailProps) => {
   }));
   return (
     <PagePart
+      id="transcript"
       title="Transcript"
-      description="Select the comment icon beside a line to leave a private note."
+      description={
+        lines.length === 0
+          ? undefined
+          : `${lines.length} ${plural(lines.length, "line", "lines")}. Use the note button beside a line to leave a note only staff can read.`
+      }
     >
       {lines.length === 0 ? (
         <PartNote>No conversation yet.</PartNote>
@@ -225,17 +316,19 @@ const Transcript = ({ interview, refresh }: DetailProps) => {
                     {line.from === "person" ? interview.name : "Stephen"}
                   </Text>
                   <Text size="xs" color="muted">
-                    {`Line ${index + 1}`}
-                    {time === null || time === undefined
-                      ? ""
-                      : ` · ${new Date(time).toISOString().slice(11, 19)} UTC`}
+                    <span {...stylex.props(styles.figure)}>
+                      {`Line ${index + 1}`}
+                      {time === null || time === undefined
+                        ? ""
+                        : ` · ${new Date(time).toISOString().slice(11, 19)} UTC`}
+                    </span>
                   </Text>
                 </div>
                 {line.removed ? null : (
                   <AddNote id={interview.id} line={index} refresh={refresh} />
                 )}
               </div>
-              <Text>
+              <Text color={line.removed ? "muted" : "default"}>
                 <span {...stylex.props(styles.words)}>
                   {line.removed ? "Line removed" : line.text}
                 </span>
@@ -243,6 +336,17 @@ const Transcript = ({ interview, refresh }: DetailProps) => {
               {line.file === undefined ? null : (
                 <PartNote>{line.file}</PartNote>
               )}
+              {(suggestions.get(index) ?? []).map(({ suggestion }) => (
+                <div
+                  key={suggestion}
+                  {...stylex.props(styles.note, styles.suggestion)}
+                >
+                  <Text size="xs" color="muted">
+                    Review suggestion
+                  </Text>
+                  <Text size="sm">{suggestion}</Text>
+                </div>
+              ))}
               <Notes notes={notes.get(index) ?? []} />
             </div>
           ))}
@@ -252,66 +356,48 @@ const Transcript = ({ interview, refresh }: DetailProps) => {
   );
 };
 
-const interviewContext = (interview: LabDetail) =>
-  [
-    kindWords[interview.kind],
-    languages[interview.locale],
-    interview.team,
-    interview.title,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
 const Facts = ({ interview }: { interview: LabDetail }) => {
   const facts = interview.progress?.facts ?? [];
   return (
-    <Accordion multiple>
-      <AccordionItem value="facts">
-        <AccordionTrigger>{`Facts and corrections · ${interview.facts} ${plural(interview.facts, "fact", "facts")} · ${interview.corrections} ${plural(interview.corrections, "correction", "corrections")}`}</AccordionTrigger>
-        <AccordionContent>
-          {facts.length === 0 ? (
-            <PartNote>No facts recorded yet.</PartNote>
-          ) : (
-            <ItemGroup separated>
-              {facts.map((fact) => (
-                <Item key={fact.id} size="sm">
-                  <ItemContent>
-                    <ItemTitle>{fact.out ? "Removed" : fact.text}</ItemTitle>
-                    <ItemDescription>
-                      {[
-                        fact.tag,
-                        fact.pin === undefined ? "" : "Added in read-back",
-                        !fact.out &&
-                        fact.pin === undefined &&
-                        interview.corrected.includes(fact.id)
-                          ? "Corrected"
-                          : "",
-                        fact.agreed ? "Confirmed" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </ItemDescription>
-                  </ItemContent>
-                </Item>
-              ))}
-            </ItemGroup>
-          )}
-        </AccordionContent>
-      </AccordionItem>
-      <AccordionItem value="details">
-        <AccordionTrigger>Interview details</AccordionTrigger>
-        <AccordionContent>
-          <PartNote>{interviewContext(interview)}</PartNote>
-
-          <PartNote>
-            {interview.consentAt === null
-              ? "No consent recorded"
-              : `Consent given ${formatTime(new Date(interview.consentAt))} UTC`}
-          </PartNote>
-          <PartNote>{`Build ${interview.build} · Agent ${interview.agent}`}</PartNote>
-        </AccordionContent>
-      </AccordionItem>
-    </Accordion>
+    <PagePart
+      title="Facts and corrections"
+      description={`${interview.facts} ${plural(interview.facts, "fact", "facts")} noted · ${interview.corrections} ${plural(interview.corrections, "correction", "corrections")} by the participant during read-back.`}
+    >
+      {facts.length === 0 ? (
+        <PartNote>No facts recorded yet.</PartNote>
+      ) : (
+        <Accordion multiple>
+          <AccordionItem value="facts">
+            <AccordionTrigger>{`Show ${facts.length} ${plural(facts.length, "fact", "facts")}`}</AccordionTrigger>
+            <AccordionContent>
+              <ItemGroup separated>
+                {facts.map((fact) => (
+                  <Item key={fact.id} size="sm">
+                    <ItemContent>
+                      <ItemTitle>{fact.out ? "Removed" : fact.text}</ItemTitle>
+                      <ItemDescription>
+                        {[
+                          fact.tag,
+                          fact.pin === undefined ? "" : "Added in read-back",
+                          !fact.out &&
+                          fact.pin === undefined &&
+                          interview.corrected.includes(fact.id)
+                            ? "Corrected"
+                            : "",
+                          fact.agreed ? "Confirmed" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </ItemDescription>
+                    </ItemContent>
+                  </Item>
+                ))}
+              </ItemGroup>
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
+      )}
+    </PagePart>
   );
 };
 
@@ -397,10 +483,11 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
     assessment.weightedScore !== undefined ||
     (interview.personaVersion !== undefined &&
       guidesOf(interview.personaVersion) !== null);
+  const found = assessment.discovered.length;
+  const total = found + assessment.missed.length;
   const lists = [
     ["Discovered", assessment.discovered, "Nothing discovered."],
     ["Missed", assessment.missed, "Nothing missed."],
-    ["Suggestions", assessment.suggestions, "No suggestions."],
   ] as const;
   return (
     <PagePart
@@ -434,32 +521,242 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
                 change="Deeper facts count more"
               />
             ) : null}
-            <Stat
-              label="Discovered"
-              value={String(assessment.discovered.length)}
-            />
+            <Stat label="Discovered" value={String(found)} />
             <Stat label="Missed" value={String(assessment.missed.length)} />
           </StatGroup>
-          {lists.map(([title, items, none]) => (
-            <div key={title} {...stylex.props(styles.stack)}>
-              <Text size="sm" weight="medium">
-                {title}
-              </Text>
-              {items.length === 0 ? (
-                <PartNote>{none}</PartNote>
-              ) : (
-                <FactList facts={items} />
-              )}
-            </div>
-          ))}
+          {total === 0 ? null : (
+            <Meter
+              value={found}
+              max={total}
+              getAriaValueText={() => `${found} of ${total} facts discovered`}
+            >
+              <MeterLabel>Persona facts discovered</MeterLabel>
+              <MeterValue>{() => `${found} of ${total}`}</MeterValue>
+            </Meter>
+          )}
+          <div {...stylex.props(styles.lists)}>
+            {lists.map(([title, items, none]) => (
+              <div key={title} {...stylex.props(styles.stack)}>
+                <Text size="sm" weight="medium">
+                  {`${title} · ${items.length}`}
+                </Text>
+                {items.length === 0 ? (
+                  <PartNote>{none}</PartNote>
+                ) : (
+                  <FactList facts={items} />
+                )}
+              </div>
+            ))}
+          </div>
+          <div {...stylex.props(styles.stack)}>
+            <Text size="sm" weight="medium">
+              Suggestions
+            </Text>
+            {assessment.suggestions.length === 0 ? (
+              <PartNote>No suggestions.</PartNote>
+            ) : (
+              <FactList facts={assessment.suggestions} />
+            )}
+          </div>
         </>
       )}
     </PagePart>
   );
 };
 
+/** Where the interview stands, in one sentence, and when it goes. */
+const standingOf = (interview: LabDetail): string => {
+  const { name, status, delivery, email, consentAt } = interview;
+  const ends =
+    consentAt === null
+      ? `The link works until ${utc(interview.expiresAt)}. Unless ${name} agrees to take part by then, the invitation is deleted.`
+      : `The interview and any audio are deleted on ${utc(interview.expiresAt)}.`;
+  switch (status) {
+    case "revoked": {
+      return `The link is revoked: ${name} can no longer open it. What was recorded stays readable for staff. ${ends}`;
+    }
+    case "invited": {
+      if (email === undefined) {
+        return `Personal link created. Waiting for ${name} to open it. ${ends}`;
+      }
+      if (delivery === "failed") {
+        return `The invitation email couldn’t be delivered. Check the address, then send it again. ${ends}`;
+      }
+      return delivery === "pending"
+        ? `The invitation email is on its way. ${ends}`
+        : `Invitation sent. Waiting for ${name} to open it. ${ends}`;
+    }
+    case "opened": {
+      return `${name} opened the link but hasn’t started yet. ${ends}`;
+    }
+    case "started": {
+      return `The interview is in progress. ${ends}`;
+    }
+    case "completed": {
+      return interview.completedAt === null
+        ? ends
+        : `Completed on ${utc(interview.completedAt)}. ${ends}`;
+    }
+    default: {
+      return status satisfies never;
+    }
+  }
+};
+
+/** What can be done with the interview now, and where it stands. */
+const Standing = ({ interview, refresh }: DetailProps) => (
+  <Card variant="outline" padding="lg">
+    <div {...stylex.props(styles.band)}>
+      <div {...stylex.props(styles.standing)}>
+        <div {...stylex.props(styles.row)}>
+          <Status status={interview.status} />
+          {/* Once the link is opened, the email evidently arrived. */}
+          {interview.status === "invited" || interview.delivery === "failed" ? (
+            <Delivery row={interview} />
+          ) : null}
+        </div>
+        <Text size="sm" color="secondary">
+          <span {...stylex.props(styles.figure)}>{standingOf(interview)}</span>
+        </Text>
+      </div>
+      <div {...stylex.props(styles.row)}>
+        {interview.email !== undefined && interview.status === "invited" ? (
+          <Resend interview={interview} refresh={refresh} />
+        ) : null}
+        {interview.status === "revoked" ? null : (
+          <RevokeLink interview={interview} refresh={refresh} />
+        )}
+        <DeleteInterview interview={interview} />
+      </div>
+    </div>
+  </Card>
+);
+
+// The way through an interview: invited, agreed, completed, each with when.
+// A revoked link stops it at the step it had reached.
+const timelineOf = (
+  interview: LabDetail
+): { steps: StepperStep[]; at: number } => {
+  const { status, consentAt, completedAt } = interview;
+  const reached = [true, consentAt !== null, completedAt !== null];
+  const at = reached.lastIndexOf(true) + 1;
+  let agreed = "Not yet";
+  if (consentAt !== null) {
+    agreed = utc(consentAt);
+  } else if (status === "opened") {
+    agreed = "Opened the link, not agreed yet";
+  }
+  let completed = "Not yet";
+  if (completedAt !== null) {
+    completed = utc(completedAt);
+  } else if (status === "started") {
+    completed = "In progress";
+  }
+  const steps: StepperStep[] = [
+    { label: "Invited", description: utc(interview.createdAt) },
+    { label: "Agreed to take part", description: agreed },
+    { label: "Completed", description: completed },
+  ];
+  const stopped = steps[at];
+  if (status === "revoked" && stopped !== undefined) {
+    steps[at] = { ...stopped, status: "error", description: "Link revoked" };
+  }
+  return { steps, at };
+};
+
+const Timeline = ({ interview }: { interview: LabDetail }) => {
+  const { steps, at } = timelineOf(interview);
+  return (
+    <PagePart title="Timeline">
+      <Stepper
+        aria-label="Where this interview stands"
+        orientation="vertical"
+        steps={steps}
+        value={at}
+      />
+      <PartNote>
+        <span {...stylex.props(styles.figure)}>
+          {interview.consentAt === null
+            ? `Link expires ${utc(interview.expiresAt)}`
+            : `Interview and any audio deleted by ${utc(interview.expiresAt)}`}
+        </span>
+      </PartNote>
+    </PagePart>
+  );
+};
+
+const detailItems = (interview: LabDetail): KeyValueItem[] =>
+  [
+    {
+      id: "focus",
+      label: "Interview focus",
+      value: kindWords[interview.kind],
+      group: "who",
+    },
+    { id: "company", label: "Company", value: interview.company, group: "who" },
+    { id: "team", label: "Team", value: interview.team, group: "who" },
+    { id: "title", label: "Job title", value: interview.title, group: "who" },
+    {
+      id: "language",
+      label: "Language",
+      value: languages[interview.locale],
+      group: "how",
+    },
+    {
+      id: "version",
+      label: "Interviewer version",
+      value: interview.version,
+      group: "how",
+    },
+    {
+      id: "consent",
+      label: "Consent given",
+      value:
+        interview.consentAt === null ? "Not yet" : utc(interview.consentAt),
+      group: "how",
+    },
+    {
+      id: "build",
+      label: "Build",
+      value: interview.build,
+      group: "run",
+      mono: true,
+    },
+    {
+      id: "agent",
+      label: "Agent",
+      value: interview.agent,
+      group: "run",
+      mono: true,
+    },
+  ].filter((item) => item.value !== "");
+
+const Summary = ({ interview }: { interview: LabDetail }) => (
+  <StatGroup aria-label="Interview summary" columns={4}>
+    <Stat
+      label="Facts"
+      value={String(interview.facts)}
+      change={`${interview.corrections} ${plural(interview.corrections, "correction", "corrections")}`}
+    />
+    <Stat
+      label="Active time"
+      value={
+        interview.durationMs === 0
+          ? "Not timed"
+          : duration(interview.durationMs)
+      }
+    />
+    <Stat label="Participant turns" value={String(interview.turns)} />
+    <Stat
+      label="Rating"
+      value={interview.rating === null ? "Unrated" : `${interview.rating} / 5`}
+    />
+  </StatGroup>
+);
+
 export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
   const notes = interview.notes.filter((note) => note.line === null);
+  const agreed = interview.consentAt !== null;
   return (
     <AdminPage
       title={interview.name}
@@ -467,12 +764,7 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
         researchCrumb,
         { label: "All interviews", to: "/research/interviews" },
       ]}
-      description={[
-        interview.email,
-        interview.company,
-        interview.version,
-        "Private to Grasp staff",
-      ]
+      description={[interview.email, interview.company, interview.version]
         .filter(Boolean)
         .join(" · ")}
       action={
@@ -486,105 +778,106 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
         </Button>
       }
     >
-      <div {...stylex.props(styles.controls)}>
-        <div {...stylex.props(styles.row)}>
-          <Status status={interview.status} />
-          <Delivery row={interview} />
-          <PartNote>{`Invited ${formatTime(new Date(interview.createdAt))} UTC · Expires ${formatTime(new Date(interview.expiresAt))} UTC`}</PartNote>
-        </div>
-        <div {...stylex.props(styles.row)}>
-          {interview.email !== undefined && interview.status === "invited" ? (
-            <Resend interview={interview} refresh={refresh} />
-          ) : null}
-          {interview.status === "revoked" ? null : (
-            <RevokeLink interview={interview} refresh={refresh} />
-          )}
-          <DeleteInterview interview={interview} />
-        </div>
-      </div>
-      <Assignment interview={interview} />
-      {interview.consentAt === null ? (
-        <PagePart title="Invitation" description={interviewContext(interview)}>
-          <PartNote>
-            {interview.status === "revoked"
-              ? "This link no longer works."
-              : "The transcript will appear here once the participant agrees, including to audio recording, and starts the interview."}
-          </PartNote>
-        </PagePart>
-      ) : (
-        <>
-          <StatGroup aria-label="Interview summary" columns={4}>
-            <Stat
-              label="Facts"
-              value={String(interview.facts)}
-              change={`${interview.corrections} ${plural(interview.corrections, "correction", "corrections")}`}
-            />
-            <Stat
-              label="Active time"
-              value={
-                interview.durationMs === 0
-                  ? "Not timed"
-                  : duration(interview.durationMs)
-              }
-            />
-            <Stat label="Participant turns" value={String(interview.turns)} />
-            <Stat
-              label="Rating"
-              value={
-                interview.rating === null
-                  ? "Unrated"
-                  : `${interview.rating} / 5`
-              }
-            />
-          </StatGroup>
-          <ConversationDetails interview={interview} />
-          {interview.completedAt === null ? null : (
+      <div {...stylex.props(styles.layout)}>
+        <div {...stylex.props(styles.column)}>
+          <Standing interview={interview} refresh={refresh} />
+          {agreed ? (
             <>
-              <PagePart title="Participant feedback">
-                {interview.feedback === null ? (
-                  <PartNote>No written feedback.</PartNote>
-                ) : (
-                  <Text>
-                    <span {...stylex.props(styles.words)}>
-                      {interview.feedback}
-                    </span>
-                  </Text>
-                )}
-              </PagePart>
-              <AssessmentPart interview={interview} />
-              <RoleReviewPart interview={interview} />
-              <QualityReview interview={interview} refresh={refresh} />
+              <Summary interview={interview} />
+              {interview.completedAt === null ? null : (
+                <>
+                  <PagePart title="Participant feedback">
+                    {interview.feedback === null ? (
+                      <PartNote>No written feedback.</PartNote>
+                    ) : (
+                      <Text>
+                        <span {...stylex.props(styles.words)}>
+                          {interview.feedback}
+                        </span>
+                      </Text>
+                    )}
+                  </PagePart>
+                  <AssessmentPart interview={interview} />
+                  <RoleReviewPart interview={interview} />
+                  <QualityReview interview={interview} refresh={refresh} />
+                </>
+              )}
+              <ConversationDetails interview={interview} />
+              <Facts interview={interview} />
+              <Transcript interview={interview} refresh={refresh} />
             </>
-          )}
-          <Facts interview={interview} />
-          <PagePart
-            title="Staff notes"
-            action={<AddNote id={interview.id} line={null} refresh={refresh} />}
-          >
-            {notes.length === 0 ? (
+          ) : (
+            <PagePart title="Interview">
               <PartNote>
-                Leave a note about the whole interview. Line notes appear in the
-                transcript.
+                {interview.status === "revoked"
+                  ? "This link no longer works, and nothing was recorded."
+                  : "The transcript, recording and results appear here once the participant agrees to take part, including audio recording, and starts the interview."}
               </PartNote>
+            </PagePart>
+          )}
+        </div>
+        <aside
+          aria-label="About this interview"
+          {...stylex.props(styles.aside)}
+        >
+          <Timeline interview={interview} />
+          <Assignment interview={interview} />
+          {agreed ? (
+            <PagePart
+              title="Staff notes"
+              description="Only Grasp staff can read these."
+              action={
+                <AddNote id={interview.id} line={null} refresh={refresh} />
+              }
+            >
+              {notes.length === 0 ? (
+                <PartNote>
+                  Leave a note about the whole interview. Notes on one line
+                  appear in the transcript.
+                </PartNote>
+              ) : (
+                <Notes notes={notes} />
+              )}
+            </PagePart>
+          ) : null}
+          <PagePart title="Details">
+            <KeyValueList
+              orientation="horizontal"
+              divided
+              items={detailItems(interview)}
+            />
+          </PagePart>
+          <PagePart
+            title="Staff access"
+            description="Private to Grasp staff. Each time staff open this interview, it’s recorded here."
+          >
+            {interview.access.length === 0 ? (
+              <PartNote>No staff access recorded in the past 30 days.</PartNote>
             ) : (
-              <Notes notes={notes} />
+              <>
+                <PartNote>Latest 10 actions in the past 30 days.</PartNote>
+                <ItemGroup separated>
+                  {interview.access.map(({ at, staff, action }, position) => (
+                    <Item
+                      key={`${at}-${staff}-${action}-${position}`}
+                      size="sm"
+                    >
+                      <ItemContent>
+                        <ItemTitle>{`${staff} · ${action}`}</ItemTitle>
+                        <ItemDescription>
+                          <span {...stylex.props(styles.figure)}>
+                            {utc(at)}
+                          </span>
+                        </ItemDescription>
+                      </ItemContent>
+                    </Item>
+                  ))}
+                </ItemGroup>
+              </>
             )}
           </PagePart>
-          <Transcript interview={interview} refresh={refresh} />
-        </>
-      )}
-      {interview.access.length > 0 ? (
-        <PagePart
-          title="Recent staff access"
-          description="Latest 10 actions in the past 30 days."
-        >
-          {interview.access.map(({ at, staff, action }, position) => (
-            <PartNote
-              key={`${at}-${staff}-${action}-${position}`}
-            >{`${formatTime(new Date(at))} UTC · ${staff} · ${action}`}</PartNote>
-          ))}
-        </PagePart>
-      ) : null}
+        </aside>
+      </div>
     </AdminPage>
   );
 };

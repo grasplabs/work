@@ -487,24 +487,24 @@ describe("Interviews", () => {
     await choose('select[name="results-version"]', "Stephen v1");
     expect(
       missing(page.main(), [
-        "Every column uses this revision’s data",
-        "Same persona data, revision 1",
+        "All three variants share this exact persona data",
+        "Ines · rev 1",
       ])
     ).toStrictEqual([]);
-    expect(matrix("Average raw score")).toStrictEqual({
+    expect(matrix("Raw score")).toStrictEqual({
       Open: "80 / 100 (1 scored)",
       Reserved: "40 / 100 (1 scored)",
       Distracted: "No scores yet",
     });
     await choose('select[name="results-persona"]', `${personaId}:2`);
-    expect(matrix("Average raw score")).toStrictEqual({
+    expect(matrix("Raw score")).toStrictEqual({
       Open: "10 / 100 (1 scored)",
       Reserved: "No scores yet",
       Distracted: "No scores yet",
     });
     await choose('select[name="results-persona"]', `${personaId}:1`);
     await choose('select[name="results-version"]', "Stephen v2");
-    expect(matrix("Average raw score")).toStrictEqual({
+    expect(matrix("Raw score")).toStrictEqual({
       Open: "99 / 100 (1 scored)",
       Reserved: "No scores yet",
       Distracted: "No scores yet",
@@ -551,9 +551,9 @@ describe("Interviews", () => {
     await choose('select[name="results-persona"]', `${personaId}:1`);
     await choose('select[name="results-version"]', "Stephen v1");
     expect({
-      score: matrix("Average raw score"),
+      score: matrix("Raw score"),
       completed: matrix("Completed"),
-      expired: matrix("Expired, kept as statistics"),
+      expired: matrix("Expired (anonymous stats)"),
       rating: matrix("Participant rating"),
     }).toStrictEqual({
       score: {
@@ -579,13 +579,12 @@ describe("Interviews", () => {
     });
     expect(
       missing(page.main(), [
-        "also count 2 completed interviews that expired, kept only as anonymous statistics. Completion rates count only current interviews that started.",
+        "also include 2 expired completed interviews kept only as anonymous statistics. Completion rates count only current interviews that started.",
         "German",
       ])
     ).toStrictEqual([]);
     expect(
-      document.querySelector('[aria-label="Where interviews stand"]')
-        ?.textContent
+      document.querySelector('[aria-label="Interview overview"]')?.textContent
     ).toContain("Invites1");
     expect(document.querySelector('option[value="2026-11"]')).not.toBeNull();
     await openResearch("/research/interviews", { manageInterview });
@@ -621,11 +620,11 @@ describe("Interviews", () => {
     await choose('select[name="results-version"]', "Stephen v1");
     expect({
       completed: ownFigure("Completed"),
-      expired: ownFigure("Expired, kept as statistics"),
-      score: ownFigure("Average raw score"),
+      expired: ownFigure("Expired (anonymous stats)"),
+      score: ownFigure("Raw score"),
       compared: measure("Completed"),
-      comparedExpired: measure("Expired, kept as statistics"),
-      corrected: measure("Participant corrected facts"),
+      comparedExpired: measure("Expired (anonymous stats)"),
+      corrected: measure("Facts corrected by participant"),
       nan: page.main().includes("NaN"),
     }).toStrictEqual({
       completed: "6 of 10 (started, current)",
@@ -667,13 +666,13 @@ describe("Interviews", () => {
         .map((link) => link.getAttribute("href") ?? "")
         .filter((href) => href === "" || href.includes("undefined")),
       completed: matrix("Completed"),
-      score: matrix("Average raw score").Open,
+      score: matrix("Raw score").Open,
       stand: document
-        .querySelector('[aria-label="Where interviews stand"]')
+        .querySelector('[aria-label="Interview overview"]')
         ?.textContent?.includes("No invites yet"),
       missing: missing(page.main(), [
-        "also count 1 completed interview that expired",
-        "Interviewer versions compared",
+        "also include 1 expired completed interview",
+        "Compare interviewer versions",
       ]),
     }).toMatchObject({
       nan: false,
@@ -707,11 +706,14 @@ describe("Interviews", () => {
         })(command),
     });
     expect(
-      missing(page.main(), ["Revision 1", "results show the raw score only"])
+      missing(page.main(), [
+        "Revision 1",
+        "results for this revision show raw scores only",
+      ])
     ).toStrictEqual([]);
     await press("Edit persona");
     expect(
-      missing(page.text(), ["Saving creates revision 2", "Without topic · 2"])
+      missing(page.text(), ["Saving creates revision 2", "Needs a topic · 2"])
     ).toStrictEqual([]);
     await type(
       factRow("Approves every refund").fact,
@@ -720,12 +722,14 @@ describe("Interviews", () => {
     await press("Responsibilities");
     await press("Add fact");
     await type(factRow("").fact, "Reports to the CFO");
-    await press("Save new revision");
-    expect(page.text()).toContain("Choose a topic for each fact without one.");
+    await press("Save revision 2");
+    expect(page.text()).toContain(
+      "Choose a topic for every fact under “Needs a topic”."
+    );
     await factRow("Reports to the CFO").remove();
     // A fact left blank is not saved, so it needs no topic.
     await press("Add fact");
-    await press("Save new revision");
+    await press("Save revision 2");
     expect(saved).toStrictEqual([
       {
         action: "savePersona",
@@ -767,13 +771,13 @@ describe("Interviews", () => {
     await press("Edit persona");
     await choose(factRow("Closes the books on day five").topic, "workflow");
     await choose(factRow("Approves every refund").topic, "exceptions");
-    expect(page.text()).not.toContain("Without topic");
+    expect(page.text()).not.toContain("Needs a topic");
     await choose(factRow("Approves every refund").depth, "operational");
     await press("Add fact");
     await type(factRow("").fact, "Reports to the CFO");
     await choose(factRow("Reports to the CFO").depth, "hidden");
     await factRow("Closes the books on day five").remove();
-    await press("Save new revision");
+    await press("Save revision 2");
     expect(saved).toMatchObject([
       {
         persona: {
@@ -796,10 +800,10 @@ describe("Interviews", () => {
     expect(
       missing(page.text(), ["Responsibilities · 1", "Exceptions · 1"])
     ).toStrictEqual([]);
-    expect(page.text()).not.toContain("Without topic");
+    expect(page.text()).not.toContain("Needs a topic");
   });
 
-  it("removes a persona only after confirmation and keeps it listed as removed", async () => {
+  it("archives a persona only after confirmation and keeps it listed as archived", async () => {
     let personas = [revisionOne];
     const archived: LabCommand[] = [];
     const page = await openResearch(`/research/personas?persona=${personaId}`, {
@@ -813,15 +817,15 @@ describe("Interviews", () => {
           return null;
         })(command),
     });
-    await press("Remove persona");
+    await press("Archive persona");
     await press("Cancel");
     expect(archived).toStrictEqual([]);
-    await press("Remove persona");
-    await press("Remove persona");
+    await press("Archive persona");
+    await press("Archive persona");
     expect(archived).toStrictEqual([
       { action: "archivePersona", id: personaId, version: 1 },
     ]);
-    expect(page.main()).toContain("Removed");
+    expect(page.main()).toContain("Archived");
     expect(page.main()).not.toContain("Edit persona");
   });
 
@@ -955,7 +959,7 @@ describe("Interviews", () => {
     expect(page.main()).not.toContain("Maya");
   });
 
-  it("says per interview whether recording is required and how much audio it kept", async () => {
+  it("distinguishes audio duration, earlier recording terms and current interview stages", async () => {
     await openResearch("/research/interviews", {
       manageInterview: research({
         rows: [
@@ -998,11 +1002,11 @@ describe("Interviews", () => {
     expect(
       ["Ana", "Ben", "Cas", "Dee", "Eli"].map(recordingCell)
     ).toStrictEqual([
-      "Required · 9 min of audio",
-      "Optional · no audio kept",
-      "Required · no audio yet",
-      "Required",
-      "Required",
+      "9:00",
+      "None kept",
+      "None yet",
+      "Not started",
+      "Not started",
     ]);
   });
 
@@ -1186,8 +1190,8 @@ describe("Interviews", () => {
     });
     expect(
       missing(page.main(), [
-        "Enrollment closed",
-        "Configure email, Turnstile and audio storage",
+        "Sign-ups closed",
+        "Configure email, Turnstile, and audio storage",
       ])
     ).toStrictEqual([]);
   });
@@ -1202,7 +1206,7 @@ describe("Interviews", () => {
         },
       }),
     });
-    expect(page.main()).toContain("Enrollment closed");
+    expect(page.main()).toContain("Sign-ups closed");
     const version = document.querySelector('[role="checkbox"]');
     if (!(version instanceof HTMLElement)) {
       throw new TypeError("Missing version");
@@ -1210,7 +1214,7 @@ describe("Interviews", () => {
     await act(() => {
       version.click();
     });
-    expect(page.main()).toContain("Enrollment open");
+    expect(page.main()).toContain("Sign-ups open");
   });
 
   it("keeps public enrollment off by default and saves settings against what was read", async () => {
@@ -1225,7 +1229,10 @@ describe("Interviews", () => {
       }),
     });
     expect(
-      missing(page.main(), ["Enrollment closed", "Public enrollment is off."])
+      missing(page.main(), [
+        "Sign-ups closed",
+        "Public sign-ups are turned off.",
+      ])
     ).toStrictEqual([]);
     const [, enrollment] = document.querySelectorAll('[role="switch"]');
     const version = document.querySelector('[role="checkbox"]');
@@ -1239,7 +1246,7 @@ describe("Interviews", () => {
       enrollment.click();
       version.click();
     });
-    expect(page.main()).toContain("Enrollment open");
+    expect(page.main()).toContain("Sign-ups open");
     await press("Save settings");
     expect(saved).toStrictEqual([
       {
@@ -1348,14 +1355,14 @@ describe("Interviews", () => {
     await until(() => reads === 2);
     await choose(agentSelect, "agent_test");
     await until(
-      () => reads === 3 && page.text().includes("Retention is set to 7 days")
+      () => reads === 3 && page.text().includes("retention is set to 7 days")
     );
     first.resolve({
       type: "agent",
       agent: { ...verifiedAgent, providerRetentionDays: 30 },
     });
     await settle();
-    expect(page.text()).toContain("Retention is set to 7 days");
+    expect(page.text()).toContain("retention is set to 7 days");
     expect(selectOf(agentSelect).value).toBe("agent_test");
   });
 
@@ -1405,7 +1412,9 @@ describe("Interviews", () => {
       disabled: addDisabled(),
     };
     await press("Check again");
-    expect(page.text()).toContain("Zero retention mode is on.");
+    expect(page.text()).toContain(
+      "Zero retention mode is enabled in ElevenLabs."
+    );
     expect(blocked).toStrictEqual({ recording: true, disabled: true });
     await press("Add version");
     expect({
@@ -1479,7 +1488,7 @@ describe("Interviews", () => {
     )?.value;
     await press("Add version");
     const conflict =
-      addDisabled() === true && page.text().includes("already in use");
+      addDisabled() === true && page.text().includes("already used");
     await press("Agent details");
     const voice = page.text().includes("voice-2");
     await type(field("label"), "Stephen v1");
@@ -1567,7 +1576,7 @@ describe("Interviews", () => {
     });
     await press("Archive Stephen v1");
     expect(page.text()).toContain(
-      "Invites already sent with it still work, and every interview and result it has stays."
+      "Existing invites still work, and all interviews and results stay intact."
     );
     await press("Cancel");
     expect(archived).toStrictEqual([]);
@@ -1626,10 +1635,10 @@ describe("Interviews", () => {
     });
     expect(
       missing(
-        document.querySelector('[aria-label="Where interviews stand"]')
+        document.querySelector('[aria-label="Interview overview"]')
           ?.textContent ?? "",
         [
-          "2 by email · 2 by personal link",
+          "2 emailed · 2 personal links",
           "Emails delivered1",
           "1 failed · 0 pending",
           "Returning participants1",
@@ -1787,7 +1796,7 @@ describe("Interviews", () => {
     await type(factRow("").fact, "Closes the books on day five");
     await press("Create persona");
     expect(page.text()).toContain(
-      "Enter a background of up to 4,000 characters."
+      "Enter a background (up to 4,000 characters)."
     );
     expect(page.text()).not.toContain("Enter a name");
     expect(saved).toStrictEqual([]);

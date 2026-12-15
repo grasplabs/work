@@ -11,14 +11,26 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import {
+  Field,
+  FieldDescription,
+  FieldLabel,
+} from "@grasp-os/ui/components/field";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Icon, MessageSquareIcon } from "@grasp-os/ui/lib/icons";
+import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ConfirmDialog } from "./confirm-dialog.tsx";
 import { requestLab } from "./manage.ts";
+
+const styles = stylex.create({
+  figure: { fontVariantNumeric: "tabular-nums" },
+});
+
+/** The longest note Research keeps. */
+const noteLength = 2000;
 
 export interface DetailProps {
   interview: LabDetail;
@@ -34,7 +46,7 @@ export const RevokeLink = ({ interview, refresh }: DetailProps) => (
       </Button>
     }
     title={`Revoke the link for ${interview.name}?`}
-    description="The participant will lose access immediately. Staff can still read the interview until it is deleted."
+    description={`${interview.name} can no longer open the link, starting now. Staff can still read what was recorded until the interview is deleted.`}
     confirm="Revoke link"
     command={{ action: "revoke", id: interview.id }}
     done={refresh}
@@ -54,7 +66,7 @@ export const DeleteInterview = ({
         </Button>
       }
       title={`Delete the interview with ${interview.name}?`}
-      description="This permanently removes the link, transcript, facts, feedback, review and staff notes. This can’t be undone."
+      description="This permanently deletes the link, transcript, audio, facts, feedback, reviews and staff notes. It can’t be undone."
       confirm="Delete interview"
       command={{ action: "delete", id: interview.id }}
       done={async () => {
@@ -160,7 +172,9 @@ export const AddNote = ({
               : `Add note to line ${line + 1}`}
           </DialogTitle>
           <DialogDescription>
-            Only Grasp staff can read this note.
+            {line === null
+              ? "About the whole interview. Only Grasp staff can read it."
+              : "Shown under the line in the transcript. Only Grasp staff can read it."}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -168,13 +182,18 @@ export const AddNote = ({
             <FieldLabel>Note</FieldLabel>
             <Textarea
               rows={4}
-              maxLength={2000}
+              maxLength={noteLength}
               value={text}
               disabled={busy}
               onChange={(event) => {
                 setText(event.target.value);
               }}
             />
+            <FieldDescription>
+              <span {...stylex.props(styles.figure)}>
+                {`${text.length} of ${noteLength} characters`}
+              </span>
+            </FieldDescription>
           </Field>
           {error === null ? null : (
             <Alert variant="destructive">

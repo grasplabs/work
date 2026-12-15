@@ -41,6 +41,21 @@ const metrics = (change: Partial<ResearchMetrics> = {}): ResearchMetrics => ({
   microphoneFailures: 0,
   ...change,
 });
+/** The figure a caption names, and each meter in it as its name, reading and scale. */
+const figure = (title: string) =>
+  [...document.querySelectorAll("figure")].find(
+    (each) =>
+      each.querySelector("figcaption")?.textContent.includes(title) === true
+  );
+const meters = (title: string) =>
+  [...(figure(title)?.querySelectorAll('[role="meter"]') ?? [])].map(
+    (meter) => [
+      meter.getAttribute("aria-valuenow"),
+      meter.getAttribute("aria-valuemax"),
+      meter.getAttribute("aria-valuetext"),
+    ]
+  );
+const chart = () => figure("Average raw score by version")?.textContent ?? "";
 let next = 0;
 const row = (change: Partial<LabRow> = {}): LabRow => {
   next += 1;
@@ -159,8 +174,8 @@ describe("comparing interviewer versions", () => {
     expect(
       [
         "Interruptions",
-        "Connection or microphone problems",
-        "Participant corrected facts",
+        "Connection or mic issues",
+        "Facts corrected by participant",
       ].map((label) => cellsOf(rows, label)?.[0])
     ).toStrictEqual([
       { value: "3.0 per 10 min", basis: "2 measured" },
@@ -168,7 +183,7 @@ describe("comparing interviewer versions", () => {
       { value: "1 of 2", basis: "2 corrections" },
     ]);
     expect(limitsOf(compare(rows), all, true)).toStrictEqual([
-      "1 interview has no conversation measurements: typed interviews, interviews before measuring began, and those without a voice attempt the participant agreed to.",
+      "1 interview has no timing measurements (typed interviews, sessions before measuring began, or visits without a consented voice call).",
     ]);
   });
 
@@ -204,10 +219,10 @@ describe("comparing interviewer versions", () => {
       }),
     ];
     expect(limitsOf(compare(rows), all, true)).toContain(
-      "The versions met a different mix of variants. Choose one variant to compare like for like."
+      "These versions met a different mix of variants. Filter to one variant to compare like for like."
     );
     expect(limitsOf(compare(rows), { variant: "open" }, true)).not.toContain(
-      "The versions met a different mix of variants. Choose one variant to compare like for like."
+      "These versions met a different mix of variants. Filter to one variant to compare like for like."
     );
   });
 });
@@ -235,14 +250,14 @@ describe("role play in the comparison", () => {
     ];
     expect(
       [
-        "Average raw score",
+        "Raw score",
         "Weighted score",
         "Matched style",
         "Stayed in role",
         "Volunteered",
         "On follow-up",
         "Unclassified",
-        "Supported by the participant",
+        "Supported by transcript",
         "Possibly unsupported",
       ].map((label) => cellsOf(rows, label))
     ).toStrictEqual([
@@ -252,7 +267,7 @@ describe("role play in the comparison", () => {
       ],
       [{ value: "40 / 100", basis: "2 scored" }, { value: "Not weighted" }],
       [
-        { value: "1 of 2", basis: "1 played differently" },
+        { value: "1 of 2", basis: "1 different style" },
         { value: "No role reviews" },
       ],
       [{ value: "2 of 2", basis: "" }, { value: "No role reviews" }],
@@ -260,7 +275,7 @@ describe("role play in the comparison", () => {
       [{ value: "38%", basis: "3 of 8" }, { value: "No role reviews" }],
       [{ value: "13%", basis: "1 of 8" }, { value: "No role reviews" }],
       [
-        { value: "80%", basis: "4 of 5 notes, 2 uncertain left out" },
+        { value: "80%", basis: "4 of 5 notes, 2 uncertain excluded" },
         { value: "No role reviews" },
       ],
       [
@@ -276,7 +291,7 @@ describe("role play in the comparison", () => {
     ).toStrictEqual([
       "Sample",
       "Outcomes",
-      "Conversation, estimated",
+      "Conversation timing (browser estimate)",
       "Quality",
     ]);
   });
@@ -285,7 +300,7 @@ describe("role play in the comparison", () => {
     const rows = [row({ score: 65 })];
     expect(cellsOf(rows, "Weighted score")).toBeUndefined();
     expect(cellsOf(rows, "Matched style")).toBeUndefined();
-    expect(cellsOf(rows, "Average raw score")).toBeDefined();
+    expect(cellsOf(rows, "Raw score")).toBeDefined();
   });
 
   it("leaves own work alone and shows no warning when roles match", () => {
@@ -308,10 +323,10 @@ describe("role play in the comparison", () => {
       rows[0],
     ]);
     expect(roleNote(rows, "all")).toBe(
-      "1 interview was off script according to the AI review. It stays in these figures. Choose “Played as assigned only” to leave it out."
+      "1 interview was flagged off script by the AI review and remains in these figures. Switch Role play to “Played as assigned only” to exclude it."
     );
     expect(roleNote(rows, "assigned")).toBe(
-      "Filtering for interviews played as assigned left 3 of 4 out, 1 of them without a role review. Interviewers can influence how people play a role, so this filter can bias comparisons."
+      "Excluded 3 of 4 interviews (1 without a role review). Because interviewers can influence how participants play a role, this filter may bias version comparisons."
     );
   });
 });
@@ -355,7 +370,82 @@ describe("the comparison on the page", () => {
     });
     expect(headings()).toContain("Stephen v1");
     expect(headings()).toContain("Stephen v2");
-    expect(document.body.textContent).toContain("Ada · revision 2");
+    expect(document.body.textContent).toContain("Ada · rev 2");
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+});
+
+describe("the score chart and filters on the page", () => {
+  it("draws a meter out of 100 only for scored versions, naming what each rests on, and clears filters back to every interview", async () => {
+    const root = await show(
+      <ConversationComparison
+        rows={[
+          row({ score: 80 }),
+          row({ score: 60, locale: "nl" }),
+          row({ version: "Stephen v2", score: 40 }),
+          row({ version: "Stephen v3" }),
+        ]}
+      />
+    );
+    // A fixed scale: 70 fills 70% of its track, not all of it as the highest;
+    // Stephen v3, with no scores, has no meter rather than one at zero.
+    expect({
+      missing: [
+        "Stephen v1 · 2 scored",
+        "70 / 100",
+        "Stephen v2 · 1 scored",
+        "40 / 100",
+        "No scores yet for Stephen v3.",
+      ].filter((words) => !chart().includes(words)),
+      meters: meters("Average raw score by version"),
+    }).toStrictEqual({
+      missing: [],
+      meters: [
+        ["70", "100", "70 / 100 over 2 interviews"],
+        ["40", "100", "40 / 100 over 1 interview"],
+      ],
+    });
+    const language = [...document.querySelectorAll("select")].find((select) =>
+      [...select.options].some((option) => option.value === "nl")
+    );
+    await act(async () => {
+      if (language !== undefined) {
+        language.value = "nl";
+        language.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    // One version left: nothing to compare, so no chart.
+    expect({
+      headings: headings(),
+      sample: document.body.textContent.includes("1 of 4 interviews"),
+      chart: chart(),
+    }).toStrictEqual({
+      headings: ["Measure", "Stephen v1"],
+      sample: true,
+      chart: "",
+    });
+    const clear = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Clear filters"
+    );
+    await act(async () => {
+      clear?.click();
+      await Promise.resolve();
+    });
+    expect(headings()).toStrictEqual([
+      "Measure",
+      "Stephen v1",
+      "Stephen v2",
+      "Stephen v3",
+    ]);
+    expect(
+      [...document.querySelectorAll("button")].some(
+        (button) => button.textContent === "Clear filters"
+      )
+    ).toBeFalsy();
     await act(async () => {
       root.unmount();
       await Promise.resolve();
@@ -377,7 +467,9 @@ describe("the role filter on the page", () => {
       />
     );
     expect(headings()).toStrictEqual(["Measure", "Stephen v1", "Stephen v2"]);
-    expect(document.body.textContent).toContain("1 interview was off script");
+    expect(document.body.textContent).toContain(
+      "1 interview was flagged off script"
+    );
     const role = [...document.querySelectorAll("select")].find((select) =>
       [...select.options].some((option) => option.value === "assigned")
     );
@@ -389,9 +481,7 @@ describe("the role filter on the page", () => {
       await Promise.resolve();
     });
     expect(headings()).toStrictEqual(["Measure", "Stephen v1"]);
-    expect(document.body.textContent).toContain(
-      "Filtering for interviews played as assigned left 1 of 2 out."
-    );
+    expect(document.body.textContent).toContain("Excluded 1 of 2 interviews.");
     await act(async () => {
       root.unmount();
       await Promise.resolve();
@@ -455,6 +545,33 @@ describe("one interview's measurements", () => {
     });
   });
 
+  it("shows who spoke for how long, as a share of all measured time", async () => {
+    const root = await show(
+      <ConversationDetails interview={interview({ metrics: metrics() })} />
+    );
+    const speaking = figure("Speaking time")?.textContent ?? "";
+    expect(
+      [
+        "Participant speaking",
+        "4 min (60%)",
+        "Stephen speaking",
+        "2 min (30%)",
+        "measured, the participant spoke 60% of the time and Stephen 30%.",
+      ].filter((words) => !speaking.includes(words))
+    ).toStrictEqual([]);
+    // Every track is all measured time, so each share fills its own part of it.
+    expect(meters("Speaking time")).toStrictEqual([
+      ["240000", "400000", "4 min, 60% of measured time"],
+      ["120000", "400000", "2 min, 30% of measured time"],
+      ["30000", "400000", "30 s, 8% of measured time"],
+      ["10000", "400000", "10 s, 3% of measured time"],
+    ]);
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
   it("says what an older interview never recorded", async () => {
     const root = await show(<ConversationDetails interview={interview({})} />);
     const text = document.body.textContent;
@@ -488,13 +605,13 @@ describe("one interview's role play", () => {
     expect(
       [
         "Role play, AI estimate",
-        "never as a judgment of the participant",
+        "never to judge a participant",
         "Off script",
         "Manner, assigned reserved",
         "Matched style",
-        "Contradicted the persona",
+        "Contradicted persona",
         "2 volunteered, 1 on first question, and 1 on follow-up",
-        "3 of 4 notes (75%), 1 uncertain left out",
+        "3 of 4 notes (75%), 1 uncertain excluded",
         "1 note: check against the transcript",
       ].filter((words) => !text.includes(words))
     ).toStrictEqual([]);
@@ -537,10 +654,10 @@ describe("one interview's role play", () => {
     const root = await show(
       <RoleReviewPart interview={interview({ roleReview })} />
     );
-    const value = "None checked, 3 uncertain left out";
+    const value = "None checked (3 uncertain excluded)";
     expect(document.body.textContent).toContain(value);
     expect(
-      cellsOf([row({ roleReview })], "Supported by the participant")
+      cellsOf([row({ roleReview })], "Supported by transcript")
     ).toStrictEqual([{ value }]);
     await act(async () => {
       root.unmount();

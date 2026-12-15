@@ -35,7 +35,10 @@ import {
 import {
   Field,
   FieldDescription,
+  FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import {
@@ -49,12 +52,13 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { plural } from "../admin/words.ts";
+import { formatDate, formatList, plural } from "../admin/words.ts";
 import { requestLab } from "./manage.ts";
 import { kindWords, languages, textOf, variantWords } from "./words.ts";
 
 const styles = stylex.create({
-  form: { display: "grid", gap: space["5"] },
+  form: { display: "grid", gap: space["6"] },
+  figure: { fontVariantNumeric: "tabular-nums" },
   pair: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
@@ -120,6 +124,25 @@ const inviteOf = (
       };
 };
 
+const day = 86_400_000;
+
+/** A whole number of days from now, as the admin writes a day. */
+const daysFrom = (now: number, days: number) =>
+  formatDate(new Date(now + days * day).toISOString());
+
+/** How the addresses typed are spread over the variants: "2 open, 1 reserved". */
+const spreadWords = (count: number) =>
+  formatList(
+    personaVariants.flatMap((variant, place) => {
+      const each = Math.floor(
+        (count + personaVariants.length - 1 - place) / personaVariants.length
+      );
+      return each === 0
+        ? []
+        : [`${each} ${variantWords[variant].label.toLowerCase()}`];
+    })
+  );
+
 const InviteFields = ({
   setup,
   email,
@@ -128,138 +151,226 @@ const InviteFields = ({
   email: boolean;
 }) => {
   const [persona, setPersona] = useState("");
+  const [variant, setVariant] = useState(email ? spread : "open");
+  const [emails, setEmails] = useState("");
+  const [days, setDays] = useState<number | null>(setup.retentionDays);
+  // oxlint-disable-next-line react/hook-use-state -- the moment the form opened, never set
+  const [now] = useState(() => Date.now());
   const chosen = setup.personas.find((option) => option.id === persona);
+  const count = addressesOf(emails).length;
+  const kept =
+    days !== null && days >= 1 && days <= labRetentionDays ? days : null;
+  const variantNote = () => {
+    if (variant !== spread) {
+      return variantWords[
+        personaVariants.find((option) => option === variant) ?? "open"
+      ].cue;
+    }
+    return count > 0 && count <= emailBatch
+      ? `The addresses take the variants in turn: ${spreadWords(count)}.`
+      : "The addresses take the variants in turn, so each gets as many.";
+  };
+  const addressNote = () => {
+    if (count === 0) {
+      return `One address per line, up to ${emailBatch}. Each person gets their own private link.`;
+    }
+    if (count > emailBatch) {
+      return `${count} addresses: send at most ${emailBatch} at once.`;
+    }
+    if (chosen === undefined && count > 1) {
+      return `${count} addresses. Without a persona, invite one person at a time, or choose a persona.`;
+    }
+    return `${count} ${plural(count, "address", "addresses")}, each with their own private link.`;
+  };
   return (
     <>
-      {email ? (
-        <Field>
-          <FieldLabel>Email addresses</FieldLabel>
-          <Textarea name="emails" rows={3} required />
-          <FieldDescription>
-            {`One address per line, up to ${emailBatch}. Each person gets their own private link.`}
-          </FieldDescription>
-        </Field>
-      ) : null}
-      <div {...stylex.props(styles.pair)}>
-        <Field>
-          <FieldLabel>Persona</FieldLabel>
-          <NativeSelect
-            name="persona"
-            value={persona}
-            onChange={(event) => {
-              setPersona(event.target.value);
-            }}
-          >
-            <NativeSelectOption value="">
-              None: their own work
-            </NativeSelectOption>
-            {setup.personas.map((option) => (
-              <NativeSelectOption key={option.id} value={option.id}>
-                {`${option.name} (revision ${option.version})`}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        {chosen === undefined ? null : (
-          <Field>
-            <FieldLabel>Variant</FieldLabel>
-            <NativeSelect name="variant" defaultValue={email ? spread : "open"}>
-              {email ? (
-                <NativeSelectOption value={spread}>
-                  Spread across all three
+      <FieldSet>
+        <FieldLegend>{email ? "Who to invite" : "Who it’s for"}</FieldLegend>
+        <FieldGroup>
+          {email ? (
+            <Field>
+              <FieldLabel>Email addresses</FieldLabel>
+              <Textarea
+                name="emails"
+                rows={3}
+                required
+                value={emails}
+                onChange={(event) => {
+                  setEmails(event.target.value);
+                }}
+              />
+              <FieldDescription>
+                <span {...stylex.props(styles.figure)}>{addressNote()}</span>
+              </FieldDescription>
+            </Field>
+          ) : null}
+          {email && chosen !== undefined ? null : (
+            <Field>
+              <FieldLabel>Participant name</FieldLabel>
+              <Input name="name" required maxLength={80} />
+              <FieldDescription>
+                {email
+                  ? "Used in the invitation and to find the interview here."
+                  : "Only staff see it; it helps you find the interview here."}
+              </FieldDescription>
+            </Field>
+          )}
+        </FieldGroup>
+      </FieldSet>
+      <FieldSet>
+        <FieldLegend>What they talk about</FieldLegend>
+        <FieldGroup>
+          <div {...stylex.props(styles.pair)}>
+            <Field>
+              <FieldLabel>Persona</FieldLabel>
+              <NativeSelect
+                name="persona"
+                value={persona}
+                onChange={(event) => {
+                  setPersona(event.target.value);
+                }}
+              >
+                <NativeSelectOption value="">
+                  None: their own work
                 </NativeSelectOption>
-              ) : null}
-              {personaVariants.map((variant) => (
-                <NativeSelectOption key={variant} value={variant}>
-                  {variantWords[variant].label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-        )}
-      </div>
-      {chosen === undefined ? null : (
-        <FieldDescription>
-          {`${[chosen.title, chosen.company, chosen.team].filter(Boolean).join(" · ")}. The participant plays this persona; the interviewer sees only its name, role and company.`}
-        </FieldDescription>
-      )}
-      {email && chosen !== undefined ? null : (
-        <Field>
-          <FieldLabel>Participant name</FieldLabel>
-          <Input name="name" required maxLength={80} />
-        </Field>
-      )}
-      {chosen === undefined ? (
-        <div {...stylex.props(styles.pair)}>
+                {setup.personas.map((option) => (
+                  <NativeSelectOption key={option.id} value={option.id}>
+                    {`${option.name} (revision ${option.version})`}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            {chosen === undefined ? null : (
+              <Field>
+                <FieldLabel>Variant</FieldLabel>
+                <NativeSelect
+                  name="variant"
+                  value={variant}
+                  onChange={(event) => {
+                    setVariant(event.target.value);
+                  }}
+                >
+                  {email ? (
+                    <NativeSelectOption value={spread}>
+                      Spread across all three
+                    </NativeSelectOption>
+                  ) : null}
+                  {personaVariants.map((option) => (
+                    <NativeSelectOption key={option} value={option}>
+                      {variantWords[option].label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
+          </div>
+          {chosen === undefined ? (
+            <FieldDescription>
+              Without a persona, the participant talks about their own work.
+            </FieldDescription>
+          ) : (
+            <FieldDescription>
+              {`${[chosen.title, chosen.company, chosen.team].filter(Boolean).join(" · ")}. The participant plays this persona; the interviewer sees only its name, role and company. `}
+              {variantNote()}
+            </FieldDescription>
+          )}
+          {chosen === undefined ? (
+            <div {...stylex.props(styles.pair)}>
+              <Field>
+                <FieldLabel>Company</FieldLabel>
+                <Input name="company" maxLength={80} />
+              </Field>
+              <Field>
+                <FieldLabel>Team</FieldLabel>
+                <Input name="team" maxLength={80} />
+              </Field>
+              <Field>
+                <FieldLabel>Job title</FieldLabel>
+                <Input name="title" maxLength={80} />
+              </Field>
+              <Field>
+                <FieldLabel>Interview focus</FieldLabel>
+                <NativeSelect name="kind" defaultValue="own">
+                  <NativeSelectOption value="own">
+                    {kindWords.own}
+                  </NativeSelectOption>
+                  <NativeSelectOption value="lead">
+                    {kindWords.lead}
+                  </NativeSelectOption>
+                </NativeSelect>
+              </Field>
+            </div>
+          ) : null}
+        </FieldGroup>
+      </FieldSet>
+      <FieldSet>
+        <FieldLegend>Interview</FieldLegend>
+        <FieldGroup>
+          <div {...stylex.props(styles.pair)}>
+            <Field>
+              <FieldLabel>Language</FieldLabel>
+              <NativeSelect name="locale" defaultValue="en">
+                {interviewLocales.map((locale) => (
+                  <NativeSelectOption key={locale} value={locale}>
+                    {languages[locale]}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field>
+              <FieldLabel>Interviewer version</FieldLabel>
+              <NativeSelect name="version" defaultValue={setup.versions[0]}>
+                {setup.versions.map((version) => (
+                  <NativeSelectOption key={version} value={version}>
+                    {version}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+          </div>
+          {email ? (
+            <Field>
+              <FieldLabel>Personal message (optional)</FieldLabel>
+              <Textarea name="message" rows={3} maxLength={2000} />
+              <FieldDescription>
+                Shown as plain text above the invitation.
+              </FieldDescription>
+            </Field>
+          ) : null}
+        </FieldGroup>
+      </FieldSet>
+      <FieldSet>
+        <FieldLegend>Privacy</FieldLegend>
+        <FieldGroup>
           <Field>
-            <FieldLabel>Company</FieldLabel>
-            <Input name="company" maxLength={80} />
+            <FieldLabel>Keep the interview for</FieldLabel>
+            <NumberField
+              min={1}
+              max={labRetentionDays}
+              required
+              name="retentionDays"
+              suffix="days"
+              defaultValue={setup.retentionDays}
+              onValueChange={setDays}
+            />
+            <FieldDescription>
+              <span {...stylex.props(styles.figure)}>
+                {kept === null
+                  ? `From 1 to ${labRetentionDays} days, counted from today. Choose the shortest period that works.`
+                  : `The interview and its audio are deleted on ${daysFrom(now, kept)}. If they haven’t agreed to take part by ${daysFrom(now, Math.min(labInviteDays, kept))}, the link stops working and the invitation is deleted then. Choose the shortest period that works.`}
+              </span>
+            </FieldDescription>
           </Field>
-          <Field>
-            <FieldLabel>Team</FieldLabel>
-            <Input name="team" maxLength={80} />
-          </Field>
-          <Field>
-            <FieldLabel>Job title</FieldLabel>
-            <Input name="title" maxLength={80} />
-          </Field>
-          <Field>
-            <FieldLabel>Interview focus</FieldLabel>
-            <NativeSelect name="kind" defaultValue="own">
-              <NativeSelectOption value="own">
-                {kindWords.own}
-              </NativeSelectOption>
-              <NativeSelectOption value="lead">
-                {kindWords.lead}
-              </NativeSelectOption>
-            </NativeSelect>
-          </Field>
-        </div>
-      ) : null}
-      <div {...stylex.props(styles.pair)}>
-        <Field>
-          <FieldLabel>Language</FieldLabel>
-          <NativeSelect name="locale" defaultValue="en">
-            {interviewLocales.map((locale) => (
-              <NativeSelectOption key={locale} value={locale}>
-                {languages[locale]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field>
-          <FieldLabel>Interviewer version</FieldLabel>
-          <NativeSelect name="version" defaultValue={setup.versions[0]}>
-            {setup.versions.map((version) => (
-              <NativeSelectOption key={version} value={version}>
-                {version}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-      </div>
-      {email ? (
-        <Field>
-          <FieldLabel>Personal message (optional)</FieldLabel>
-          <Textarea name="message" rows={3} maxLength={2000} />
-          <FieldDescription>
-            Shown as plain text above the invitation.
-          </FieldDescription>
-        </Field>
-      ) : null}
-      <Field>
-        <FieldLabel>Keep interview for (days)</FieldLabel>
-        <NumberField
-          min={1}
-          max={labRetentionDays}
-          required
-          name="retentionDays"
-          defaultValue={setup.retentionDays}
-        />
-        <FieldDescription>
-          {`This covers the interview and audio from today. Choose the shortest period that works. Without consent, the invite expires within ${labInviteDays} days.`}
-        </FieldDescription>
-      </Field>
+          <Alert>
+            <AlertTitle>Recording is required to take part</AlertTitle>
+            <AlertDescription>
+              Grasp staff can listen for research and quality review. Training
+              Stephen on the audio needs the participant’s separate permission,
+              which is optional.
+            </AlertDescription>
+          </Alert>
+        </FieldGroup>
+      </FieldSet>
     </>
   );
 };
@@ -280,8 +391,9 @@ const PersonalLink = ({ url, close }: { url: string; close: () => void }) => {
       <DialogHeader>
         <DialogTitle>Personal link ready</DialogTitle>
         <DialogDescription>
-          Copy this link before closing. You won’t see it again. Share it only
-          with the participant.
+          Copy it now: for security, it’s shown only once. Anyone with the link
+          can open this interview, so share it privately and only with the
+          participant.
         </DialogDescription>
       </DialogHeader>
       <DialogBody>
@@ -535,8 +647,8 @@ export const Invite = ({
               <DialogTitle>{title}</DialogTitle>
               <DialogDescription>
                 {email
-                  ? "Send each person a private invitation to the voice interview. Recording is required. Permission to train Stephen on the audio is optional."
-                  : "Create a link you share yourself. Only the name is required. Recording is required. Permission to train Stephen on the audio is optional."}
+                  ? "Each person gets an email with their own private link to a voice interview with Stephen."
+                  : "Create a private link to a voice interview with Stephen, for one person. You share it yourself. Only the name is required."}
               </DialogDescription>
             </DialogHeader>
             <form

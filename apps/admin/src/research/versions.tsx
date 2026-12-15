@@ -1,4 +1,10 @@
-/** Interviewer versions keep the configuration recorded when staff added them. */
+/**
+ * Interviewer versions: the ElevenLabs agents participants talk to, each
+ * kept with the configuration recorded when staff added it, so results
+ * stay comparable. Adding one is three steps in a dialog: choose the
+ * agent, let Grasp check its privacy settings with ElevenLabs, then give
+ * it a public label. Nothing is stored until the check passes.
+ */
 import {
   agentPrivacyProblem,
   agentRetentionDays,
@@ -18,6 +24,7 @@ import {
 } from "@grasp-os/ui/components/accordion";
 import {
   Alert,
+  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
@@ -32,6 +39,11 @@ import {
   CardTitle,
 } from "@grasp-os/ui/components/card";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
+import {
   Dialog,
   DialogBody,
   DialogContent,
@@ -41,6 +53,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@grasp-os/ui/components/empty";
 import {
   Field,
   FieldDescription,
@@ -53,7 +73,16 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@grasp-os/ui/components/native-select";
-import { ArchiveIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+import { Stepper } from "@grasp-os/ui/components/stepper";
+import type { StepperStep } from "@grasp-os/ui/components/stepper";
+import { Text } from "@grasp-os/ui/components/text";
+import {
+  ArchiveIcon,
+  AudioWaveformIcon,
+  Icon,
+  LockIcon,
+  PlusIcon,
+} from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
@@ -67,15 +96,20 @@ const styles = stylex.create({
   list: { display: "grid", gap: space["3"] },
   card: { display: "grid", gap: space["3"] },
   form: { display: "grid", gap: space["5"] },
-  badges: { display: "flex", flexWrap: "wrap", gap: space["1"] },
+  badges: { display: "flex", flexWrap: "wrap", gap: space["2"] },
+  details: { paddingBlockStart: space["2"] },
+  start: { justifySelf: "start" },
 });
+
+/** Where Settings' readiness leads to add a version: this part of the page. */
+export const versionsPart = "interviewer-versions";
 
 /** Recording and retention as stored for this version. */
 const privacyOf = ({
   providerRetentionDays: days,
 }: Pick<InterviewerVersion, "providerRetentionDays">): string =>
   days === 0
-    ? "Provider recording off · 0-day retention setting"
+    ? "Provider recording off · 0-day retention"
     : `Provider recording off · ≤ ${days}d retention`;
 
 const dateOf = (at: number) => formatDate(new Date(at).toISOString());
@@ -85,7 +119,7 @@ const dateOf = (at: number) => formatDate(new Date(at).toISOString());
 const addedWords = ({ createdAt, createdBy }: InterviewerVersion) =>
   createdBy.includes("@")
     ? `Added ${dateOf(createdAt)} by ${createdBy}`
-    : `Imported ${dateOf(createdAt)} from the earlier configuration`;
+    : `Imported ${dateOf(createdAt)} from earlier configuration`;
 
 const ArchiveVersion = ({
   version,
@@ -102,7 +136,7 @@ const ArchiveVersion = ({
       </Button>
     }
     title={`Archive ${version.label}?`}
-    description="It can no longer be used for new invites or public sign-ups, and public sign-ups stop giving it out (closing sign-ups if it was the last enabled version). Invites already sent with it still work, and every interview and result it has stays. A label is never reused."
+    description="This version will stop being offered for new invites and public sign-ups (closing public sign-ups if it’s the last active version selected). Existing invites still work, and all interviews and results stay intact. Version labels can’t be reused."
     confirm="Archive version"
     command={{ action: "archiveVersion", label: version.label }}
     done={archived}
@@ -141,6 +175,7 @@ const AgentDetails = ({
   />
 );
 
+/** One version: its label, who added it, its state and privacy, its configuration on request. */
 const VersionCard = ({
   version,
   changed,
@@ -171,9 +206,18 @@ const VersionCard = ({
               <Badge dot variant={archivedAt === null ? "success" : "default"}>
                 {archivedAt === null ? "Active" : "Archived"}
               </Badge>
-              <Badge variant="outline">{privacyOf(version)}</Badge>
+              <Badge variant="outline" icon={LockIcon}>
+                {privacyOf(version)}
+              </Badge>
             </div>
-            <AgentDetails agent={version} />
+            <Collapsible variant="plain" fitContent>
+              <CollapsibleTrigger>Agent details</CollapsibleTrigger>
+              <CollapsibleContent>
+                <div {...stylex.props(styles.details)}>
+                  <AgentDetails agent={version} />
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
           </div>
         </CardContent>
       </section>
@@ -212,18 +256,18 @@ const AgentSummary = ({ agent }: { agent: AgentPrivacy }) => {
         <AlertTitle>Privacy settings verified</AlertTitle>
         <AlertDescription>
           {agent.zeroRetentionMode
-            ? "Zero retention mode is on."
-            : `Voice recording is off. Retention is set to ${days} ${plural(days, "day", "days")}.`}
+            ? "Zero retention mode is enabled in ElevenLabs."
+            : `Provider voice recording is off and data retention is set to ${days} ${plural(days, "day", "days")}.`}
         </AlertDescription>
       </Alert>
-      <Accordion>
-        <AccordionItem value="details">
-          <AccordionTrigger>Agent details</AccordionTrigger>
-          <AccordionContent>
+      <Collapsible variant="plain" fitContent>
+        <CollapsibleTrigger>Agent details</CollapsibleTrigger>
+        <CollapsibleContent>
+          <div {...stylex.props(styles.details)}>
             <AgentDetails agent={agent} />
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 };
@@ -257,7 +301,7 @@ const AgentPicker = ({
   const error =
     directory.error ??
     (empty
-      ? "No interview agents found. Create a dedicated agent in ElevenLabs, then try again."
+      ? "No eligible agents found. Create a dedicated Research agent in ElevenLabs, then try again."
       : null);
   return (
     <>
@@ -283,11 +327,17 @@ const AgentPicker = ({
           </NativeSelect>
         </Field>
       )}
-      {directory.loading && <output>Loading ElevenLabs agents…</output>}
+      {directory.loading && (
+        <Text as="span" size="sm" color="muted">
+          <output>Loading ElevenLabs agents…</output>
+        </Text>
+      )}
       {!directory.loading && agents.length === 0 && error === null && (
-        <output>
-          No eligible agents on this page. Load more to keep looking.
-        </output>
+        <Text as="span" size="sm" color="muted">
+          <output>
+            No eligible agents on this page. Load more to keep looking.
+          </output>
+        </Text>
       )}
       {error !== null && (
         <Alert variant="destructive">
@@ -299,8 +349,10 @@ const AgentPicker = ({
           <Button
             type="button"
             variant="outline"
+            size="sm"
             disabled={busy}
             onClick={loadMore}
+            style={styles.start}
           >
             {error === null ? "Load more agents" : "Retry loading agents"}
           </Button>
@@ -309,12 +361,41 @@ const AgentPicker = ({
   );
 };
 
+/** Where adding a version is: choosing the agent, checking it, then naming it. */
+const AddSteps = ({ selection }: { selection: Selection | null }) => {
+  let step = 0;
+  if (selection?.status === "ready") {
+    step = 2;
+  } else if (selection !== null) {
+    step = 1;
+  }
+  const steps: StepperStep[] = [
+    { label: "Choose agent" },
+    {
+      label: "Check privacy",
+      status: selection?.status === "failed" ? "error" : undefined,
+    },
+    { label: "Name it" },
+  ];
+  return (
+    <Stepper
+      aria-label="Adding a version"
+      steps={steps}
+      value={step}
+      loading={selection?.status === "reading"}
+    />
+  );
+};
+
 const AddVersion = ({
   taken,
   added,
+  prominent = false,
 }: {
   taken: readonly InterviewerVersion[];
   added: () => void;
+  /** The page's first step: the full-size button, where nothing else is there yet. */
+  prominent?: boolean;
 }) => {
   const [directory, setDirectory] = useState<Directory | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -411,12 +492,13 @@ const AddVersion = ({
       : null;
   let labelProblem = null;
   if (takenLabel === name || taken.some((item) => item.label === name)) {
-    labelProblem = "This label is already in use or archived. Choose another.";
+    labelProblem =
+      "This label is already used or archived. Choose a different one.";
   } else if (
     version &&
     !interviewerVersionInputSchema.shape.label.safeParse(name).success
   ) {
-    labelProblem = "Enter a public label of up to 64 characters.";
+    labelProblem = "Enter a label of up to 64 characters.";
   }
   const submit = async () => {
     if (saving.current || !version || labelProblem !== null) {
@@ -459,17 +541,17 @@ const AddVersion = ({
       onOpenChange={openDialog}
     >
       <DialogTrigger asChild>
-        <Button size="sm">
+        <Button size={prominent ? "default" : "sm"}>
           <Icon icon={PlusIcon} />
           Add version
         </Button>
       </DialogTrigger>
       <DialogContent showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>Add an interviewer version</DialogTitle>
+          <DialogTitle>Add interviewer version</DialogTitle>
           <DialogDescription>
-            Choose an ElevenLabs agent. Grasp checks its privacy settings. To
-            use different settings later, add a new version.
+            Select a dedicated ElevenLabs agent. Grasp verifies its privacy
+            settings automatically. To change settings later, add a new version.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -481,6 +563,7 @@ const AddVersion = ({
         >
           <DialogBody>
             <div {...stylex.props(styles.form)}>
+              <AddSteps selection={selection} />
               {directory && (
                 <AgentPicker
                   directory={directory}
@@ -495,23 +578,27 @@ const AddVersion = ({
                 />
               )}
               {selection?.status === "reading" && (
-                <output>Checking privacy settings…</output>
+                <Text as="span" size="sm" color="muted">
+                  <output>Checking privacy settings…</output>
+                </Text>
               )}
               {selection?.status === "failed" && (
-                <>
-                  <Alert variant="destructive">
-                    <AlertTitle>{selection.message}</AlertTitle>
-                  </Alert>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      void inspect(selection.agentId);
-                    }}
-                  >
-                    Check again
-                  </Button>
-                </>
+                <Alert variant="destructive">
+                  <AlertTitle>This agent can’t be added yet</AlertTitle>
+                  <AlertDescription>{selection.message}</AlertDescription>
+                  <AlertAction>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => {
+                        void inspect(selection.agentId);
+                      }}
+                    >
+                      Check again
+                    </Button>
+                  </AlertAction>
+                </Alert>
               )}
               {selection?.status === "ready" && (
                 <>
@@ -529,8 +616,8 @@ const AddVersion = ({
                     />
                     {labelProblem === null ? (
                       <FieldDescription>
-                        Shown on invites and results. Choose a unique label
-                        without private details.
+                        Shown in invites and results. Pick a unique label with
+                        no private details (for example, “Stephen v1”).
                       </FieldDescription>
                     ) : (
                       <FieldError>{labelProblem}</FieldError>
@@ -578,17 +665,30 @@ export const InterviewerVersions = ({
   const archived = versions.filter(({ archivedAt }) => archivedAt !== null);
   return (
     <PagePart
+      id={versionsPart}
       title="Interviewer versions"
-      description="The ElevenLabs agents participants talk to. Invites and public sign-ups use only active versions."
-      action={<AddVersion taken={versions} added={changed} />}
+      description="Verified ElevenLabs agents that participants talk to. New invites and public sign-ups use active versions only."
+      action={
+        active.length === 0 ? null : (
+          <AddVersion taken={versions} added={changed} />
+        )
+      }
     >
       {active.length === 0 ? (
-        <Alert variant="warning">
-          <AlertTitle>No active interviewer version</AlertTitle>
-          <AlertDescription>
-            Add one before inviting participants or opening public sign-ups.
-          </AlertDescription>
-        </Alert>
+        <Empty align="start" size="sm">
+          <EmptyHeader>
+            <EmptyMedia icon={AudioWaveformIcon} />
+            <EmptyTitle>No active interviewer version</EmptyTitle>
+            <EmptyDescription>
+              Add a verified version before inviting participants or opening
+              public sign-ups. Grasp checks the agent’s privacy settings for
+              you.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <AddVersion taken={versions} added={changed} prominent />
+          </EmptyContent>
+        </Empty>
       ) : (
         <div {...stylex.props(styles.list)}>
           {active.map((version) => (

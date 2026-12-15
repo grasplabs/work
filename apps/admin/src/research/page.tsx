@@ -82,8 +82,9 @@ export const ResearchPage = ({
         <Alert variant="warning">
           <AlertTitle>Interviews are paused</AlertTitle>
           <AlertDescription>
-            Resume interviews in Settings to let people join, enroll or receive
-            invitations. Finished interviews and results stay available.
+            Participants can’t join, sign up, or receive invitations right now.
+            Completed interviews and results remain available. Resume interviews
+            in <Link to="/research/settings">Settings</Link>.
           </AlertDescription>
         </Alert>
       ) : null}

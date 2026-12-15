@@ -17,8 +17,14 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Slider } from "@grasp-os/ui/components/slider";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, PauseIcon, PlayIcon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  GoBackward10Icon,
+  GoForward10Icon,
+  Icon,
+  PauseIcon,
+  PlayIcon,
+} from "@grasp-os/ui/lib/icons";
+import { colors, media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
@@ -370,18 +376,61 @@ export class RecordingPlayback {
 }
 
 const styles = stylex.create({
+  player: {
+    display: "grid",
+    gap: space["4"],
+    minWidth: 0,
+    padding: space["4"],
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
   bar: {
     display: "flex",
+    flexWrap: { default: "nowrap", [media.maxSm]: "wrap" },
     alignItems: "center",
-    gap: space["3"],
+    gap: space["2"],
     minWidth: 0,
+    fontVariantNumeric: "tabular-nums",
   },
-  timeline: { flexGrow: 1, minWidth: 0 },
-  stack: { display: "grid", gap: space["3"], minWidth: 0 },
-  marks: { display: "flex", flexWrap: "wrap", gap: space["2"] },
+  // On a phone the timeline takes a row of its own, under the buttons.
+  timeline: {
+    flexGrow: 1,
+    flexBasis: { default: "auto", [media.maxSm]: "100%" },
+    minWidth: 0,
+    marginInline: space["2"],
+  },
+  time: { flexShrink: 0, marginInlineStart: space["1"] },
+  stack: { display: "grid", gap: space["2"], minWidth: 0 },
+  marks: {
+    display: "grid",
+    fontVariantNumeric: "tabular-nums",
+    gap: space["1"],
+    maxHeight: "18rem",
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  mark: {
+    display: "grid",
+    gridTemplateColumns: "3.5rem minmax(0, 1fr)",
+    alignItems: "baseline",
+    gap: space["3"],
+    paddingBlock: space["1"],
+    paddingInline: space["2"],
+    borderRadius: radius.md,
+  },
+  current: { backgroundColor: colors.muted },
 });
 
 const seconds = (ms: number) => Math.floor(ms / 1000);
+
+/** How far the skip buttons move, in ms. */
+const skipMs = 10_000;
 
 /** A transcript line the player can go to, with who said it. */
 export interface Mark extends LineMark {
@@ -389,9 +438,10 @@ export interface Mark extends LineMark {
 }
 
 /**
- * The recording's controls: play or pause, the time and a timeline to
- * seek on, then the transcript lines to hear from. Give it a `key` of its
- * clips: a new recording is a new player.
+ * The recording's controls: play or pause, skip back and on, the time and
+ * a timeline to seek on, then the transcript lines to hear from, the one
+ * playing marked. Give it a `key` of its clips: a new recording is a new
+ * player.
  */
 export const RecordingPlayer = ({
   session,
@@ -420,11 +470,19 @@ export const RecordingPlayer = ({
   const total = seconds(session.total);
   const shown = scrub ?? seconds(state.position);
   const label = state.playing ? "Pause recording" : "Play recording";
+  // The line heard now: the last one whose place has been reached.
+  const playing =
+    state.position > 0 || state.playing
+      ? marks.findLast((mark) => mark.at <= state.position)?.line
+      : undefined;
+  const skip = (by: number) => {
+    player.seek(Math.min(Math.max(0, state.position + by), session.total));
+  };
   return (
-    <div {...stylex.props(styles.stack)}>
+    <div {...stylex.props(styles.player)}>
       <div {...stylex.props(styles.bar)}>
         <Button
-          variant="ghost"
+          variant="default"
           size="icon-sm"
           aria-label={state.loading ? "Loading recording" : label}
           aria-busy={state.loading || undefined}
@@ -438,10 +496,31 @@ export const RecordingPlayer = ({
             <Icon icon={state.playing ? PauseIcon : PlayIcon} />
           )}
         </Button>
-        <Text
-          size="sm"
-          color="muted"
-        >{`${clock(shown * 1000)} / ${clock(session.total)}`}</Text>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Back ${skipMs / 1000} seconds`}
+          disabled={state.position <= 0}
+          onClick={() => {
+            skip(-skipMs);
+          }}
+        >
+          <Icon icon={GoBackward10Icon} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Forward ${skipMs / 1000} seconds`}
+          disabled={state.position >= session.total}
+          onClick={() => {
+            skip(skipMs);
+          }}
+        >
+          <Icon icon={GoForward10Icon} />
+        </Button>
+        <Text size="sm" color="muted" as="span" style={styles.time}>
+          {`${clock(shown * 1000)} / ${clock(session.total)}`}
+        </Text>
         <Slider
           thumbLabels={["Place in recording"]}
           min={0}
@@ -473,20 +552,36 @@ export const RecordingPlayer = ({
           <Text size="sm" weight="medium">
             Hear a transcript line
           </Text>
-          <div {...stylex.props(styles.marks)}>
+          <ul
+            {...stylex.props(styles.marks)}
+            aria-label="Transcript lines with audio"
+          >
             {marks.map((mark) => (
-              <Button
+              <li
                 key={mark.line}
-                variant="outline"
-                size="xs"
-                aria-label={`Play from ${leadMs / 1000} seconds before line ${mark.line + 1} was saved`}
-                onClick={() => {
-                  player.seek(mark.at);
-                  player.play();
-                }}
-              >{`Line ${mark.line + 1} · ${mark.speaker} · ${clock(mark.at)}`}</Button>
+                aria-current={mark.line === playing ? "true" : undefined}
+                {...stylex.props(
+                  styles.mark,
+                  mark.line === playing && styles.current
+                )}
+              >
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label={`Play from ${leadMs / 1000} seconds before line ${mark.line + 1} was saved`}
+                  onClick={() => {
+                    player.seek(mark.at);
+                    player.play();
+                  }}
+                >
+                  {clock(mark.at)}
+                </Button>
+                <Text size="sm" as="span">
+                  {`Line ${mark.line + 1} · ${mark.speaker}`}
+                </Text>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
     </div>

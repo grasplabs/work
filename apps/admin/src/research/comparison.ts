@@ -27,11 +27,12 @@ import {
   consistencyWords,
   languages,
   ownWork,
+  ownWorkLabel,
   playedAsAssigned,
   revealWords,
   reveals,
-  revisionLabel,
   rolePlayOf,
+  shortRevisionLabel,
   uncheckedNotes,
   variantWords,
 } from "./words.ts";
@@ -68,8 +69,8 @@ export const groupsOf = (rows: readonly Outcome[]): Group[] =>
         at: latest?.createdAt ?? 0,
         label:
           persona === undefined
-            ? "Own work, no persona"
-            : revisionLabel({
+            ? ownWorkLabel
+            : shortRevisionLabel({
                 name: latest?.personaName ?? "Unnamed persona",
                 version: persona.version,
               }),
@@ -263,7 +264,7 @@ const outOf100 = (score: number | null, scored: number, none: string): Cell =>
 export type Figure = readonly [label: string, cell: (summary: Summary) => Cell];
 
 /** Expired interviews, apart from the completion rate they never count toward. */
-export const expiredLabel = "Expired, kept as statistics";
+export const expiredLabel = "Expired (anonymous stats)";
 
 /**
  * Completed of started, both counted from the same current interviews
@@ -288,7 +289,7 @@ export const expiredFigure: Figure = [
   ({ archived }) => ({ value: `${archived} completed` }),
 ];
 export const scoreFigure: Figure = [
-  "Average raw score",
+  "Raw score",
   ({ score, scored }) => outOf100(score, scored, "No scores yet"),
 ];
 /** The weighted score: deeper facts count more. Older revisions have none. */
@@ -313,14 +314,14 @@ export const activeTimeFigure: Figure = [
   ({ durationMs }) =>
     durationMs === null
       ? { value: "Not timed" }
-      : { value: duration(durationMs), basis: "average, completed" },
+      : { value: duration(durationMs), basis: "avg, completed" },
 ];
 export const wellFigure: Figure = [
-  "Review went well",
+  "Rated well overall",
   ({ well, reviewed }) => outOf(well, reviewed, "No reviews"),
 ];
 export const flaggedFigure: Figure = [
-  "Most flagged",
+  "Top flagged issue",
   ({ problems: [top], reviewed }) =>
     top === undefined
       ? { value: reviewed === 0 ? "No reviews" : "Nothing flagged" }
@@ -355,7 +356,7 @@ const fitsCell = (
  */
 export const roleRows: { title: string; measures: Figure[] }[] = [
   {
-    title: "Role play, AI estimate",
+    title: "Role play (AI estimate)",
     measures: [
       [
         adherenceWords.consistent,
@@ -370,7 +371,7 @@ export const roleRows: { title: string; measures: Figure[] }[] = [
     ],
   },
   {
-    title: "How found facts first came up, AI estimate",
+    title: "How facts surfaced (AI estimate)",
     measures: reveals.map((reveal): Figure => [
       revealWords[reveal],
       ({ roles: { reviewed, revealed, found } }) => {
@@ -387,10 +388,10 @@ export const roleRows: { title: string; measures: Figure[] }[] = [
     ]),
   },
   {
-    title: "Interviewer’s notes, AI estimate",
+    title: "Interviewer notes (AI estimate)",
     measures: [
       [
-        "Supported by the participant",
+        "Supported by transcript",
         ({ roles }) => {
           const checked = roles.supported + roles.unsupported;
           if (roles.reviewed === 0) {
@@ -400,7 +401,7 @@ export const roleRows: { title: string; measures: Figure[] }[] = [
             ? { value: uncheckedNotes(roles.uncertain) }
             : {
                 value: formatPercent(roles.supported / checked),
-                basis: `${roles.supported} of ${checked} ${plural(checked, "note", "notes")}${roles.uncertain === 0 ? "" : `, ${roles.uncertain} uncertain left out`}`,
+                basis: `${roles.supported} of ${checked} ${plural(checked, "note", "notes")}${roles.uncertain === 0 ? "" : `, ${roles.uncertain} uncertain excluded`}`,
               };
         },
       ],
@@ -438,12 +439,12 @@ export const roleNote = (
     ).length;
     return left.length === 0
       ? null
-      : `Filtering for interviews played as assigned left ${left.length} of ${persona.length} out${unreviewed === 0 ? "" : `, ${unreviewed} of them without a role review`}. Interviewers can influence how people play a role, so this filter can bias comparisons.`;
+      : `Excluded ${left.length} of ${persona.length} ${plural(persona.length, "interview", "interviews")}${unreviewed === 0 ? "" : ` (${unreviewed} without a role review)`}. Because interviewers can influence how participants play a role, this filter may bias version comparisons.`;
   }
   const off = persona.filter((row) => rolePlayOf(row) === "off").length;
   return off === 0
     ? null
-    : `${off} ${plural(off, "interview was", "interviews were")} off script according to the AI review. ${plural(off, "It stays", "They stay")} in these figures. Choose “Played as assigned only” to leave ${plural(off, "it", "them")} out.`;
+    : `${off} ${plural(off, "interview was", "interviews were")} flagged off script by the AI review and ${plural(off, "remains", "remain")} in these figures. Switch Role play to “Played as assigned only” to exclude ${plural(off, "it", "them")}.`;
 };
 
 const notMeasured: Cell = { value: "Not measured" };
@@ -494,7 +495,7 @@ export const measuresOf = (
         ...(versions.some(({ summary }) => summary.archived > 0)
           ? [of(expiredFigure)]
           : []),
-        row("Conversation measured", (figures) => ({
+        row("Voice timing measured", (figures) => ({
           value: `${figures.measured} of ${figures.interviews}`,
           basis:
             figures.measured === 0
@@ -522,7 +523,7 @@ export const measuresOf = (
       ],
     },
     {
-      title: "Conversation, estimated",
+      title: "Conversation timing (browser estimate)",
       measures: [
         row("Response gap", (figures) =>
           figures.responseGapMs === null
@@ -545,7 +546,7 @@ export const measuresOf = (
             figures,
             figures.overlapShare === null
               ? null
-              : `${formatPercent(figures.overlapShare)} of the time`
+              : `${formatPercent(figures.overlapShare)} of time`
           )
         ),
         row("Interruptions", (figures) =>
@@ -556,7 +557,7 @@ export const measuresOf = (
               : `${figures.interruptionsPer10Min.toFixed(1)} per 10 min`
           )
         ),
-        row("Connection or microphone problems", (figures) =>
+        row("Connection or mic issues", (figures) =>
           figures.measured === 0
             ? notMeasured
             : { value: `${figures.troubled} of ${figures.measured}` }
@@ -566,7 +567,7 @@ export const measuresOf = (
     {
       title: "Quality",
       measures: [
-        row("Participant corrected facts", (figures) =>
+        row("Facts corrected by participant", (figures) =>
           figures.summary.finished === 0
             ? { value: "None completed" }
             : {
@@ -614,12 +615,12 @@ export const limitsOf = (
   return [
     ...(unmeasured > 0
       ? [
-          `${unmeasured} ${plural(unmeasured, "interview has", "interviews have")} no conversation measurements: typed interviews, interviews before measuring began, and those without a voice attempt the participant agreed to.`,
+          `${unmeasured} ${plural(unmeasured, "interview has", "interviews have")} no timing measurements (typed interviews, sessions before measuring began, or visits without a consented voice call).`,
         ]
       : []),
     ...(persona && filters.variant === anyValue && mixes.size > 1
       ? [
-          "The versions met a different mix of variants. Choose one variant to compare like for like.",
+          "These versions met a different mix of variants. Filter to one variant to compare like for like.",
         ]
       : []),
   ];
