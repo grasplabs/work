@@ -35,6 +35,8 @@ const brandTints: Readonly<Record<string, string>> = {
   notion: "#1f5e3b",
   sentry: "#6c5fc7",
   canva: "#00c4cc",
+  blitz: "#0055fe",
+  lemlist: "#316bff",
   hubspot: "#ff7a59",
 };
 

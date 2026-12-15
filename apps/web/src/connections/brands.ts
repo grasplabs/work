@@ -3,11 +3,14 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 
 import {
   AnthropicLogo,
+  AttioLogo,
+  BlitzLogo,
   CanvaLogo,
   GmailLogo,
   GoogleCalendarLogo,
   GoogleLogo,
   HubSpotLogo,
+  LemlistLogo,
   LinearLogo,
   MicrosoftLogo,
   MistralLogo,
@@ -43,6 +46,9 @@ export const brands = {
   notion: { logo: NotionLogo, name: "Notion" },
   sentry: { logo: SentryLogo, name: "Sentry" },
   canva: { logo: CanvaLogo, name: "Canva" },
+  attio: { logo: AttioLogo, name: "Attio" },
+  blitz: { logo: BlitzLogo, name: "Blitz API" },
+  lemlist: { logo: LemlistLogo, name: "lemlist" },
   hubspot: { logo: HubSpotLogo, name: "HubSpot" },
 } as const;
 

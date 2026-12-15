@@ -180,12 +180,36 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     ).toStrictEqual(
       [
         {
+          id: "attio",
+          name: "Attio",
+          group: "CRM",
+          categories: ["CRM"],
+        },
+        {
+          id: "blitz",
+          name: "Blitz API",
+          group: "CRM",
+          categories: ["Sales intelligence"],
+        },
+        {
           id: "canva",
           name: "Canva",
           group: "Design and media",
           categories: ["Design"],
           // Registered by each company at Canva: none yet.
           companyClient: "needed",
+        },
+        {
+          id: "granola",
+          name: "Granola",
+          group: "Files and documents",
+          categories: ["Meeting notes"],
+        },
+        {
+          id: "lemlist",
+          name: "lemlist",
+          group: "CRM",
+          categories: ["Sales engagement"],
         },
         {
           id: "linear",

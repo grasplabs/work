@@ -204,7 +204,11 @@ describe("a connector's logo from logo.dev", () => {
     it("names its logo on the deployment's own origin, with logo.dev's key or without, and the built-ins none", async () => {
       const id = await added();
       const logos = {
+        attio: null,
+        blitz: null,
         canva: null,
+        granola: null,
+        lemlist: null,
         linear: null,
         notion: null,
         sentry: null,
