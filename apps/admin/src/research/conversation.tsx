@@ -150,30 +150,33 @@ export const ConversationComparison = ({
     setFilters((current) => ({ ...current, ...change }));
   };
   const inGroup = rows.filter((row) => groupOf(row) === group.key);
-  const showRoleReview = inGroup.some((row) => row.roleReview !== undefined);
-  const shown = matching(rows, {
+  const showRoleReview =
+    group.persona && inGroup.some((row) => row.roleReview !== undefined);
+  const effective: Filters = {
     ...filters,
     group: group.key,
+    variant: group.persona ? filters.variant : anyValue,
     role: showRoleReview ? filters.role : anyValue,
-  });
+  };
+  const shown = matching(rows, effective);
   const versions = compare(shown, added);
   const role = showRoleReview
     ? roleNote(
-        matching(rows, { ...filters, group: group.key, role: anyValue }),
+        matching(rows, { ...effective, role: anyValue }),
         filters.role,
         "across all versions"
       )
     : null;
   const limits = [
-    ...limitsOf(versions, filters, group.persona),
+    ...limitsOf(versions, effective, group.persona),
     ...(role === null ? [] : [role]),
   ];
   const narrowed = [
-    filters.variant,
-    filters.locale,
-    filters.device,
-    filters.month,
-    filters.role,
+    effective.variant,
+    effective.locale,
+    effective.device,
+    effective.month,
+    effective.role,
   ].some((value) => value !== anyValue);
   return (
     <PagePart
@@ -522,11 +525,11 @@ const recordingNote = (
       return "The participant declined optional audio recording under an earlier notice. No audio is kept.";
     }
     case "awaiting": {
-      return "The participant hasn’t agreed to the current notice yet (recording and Stephen audio training required), so no audio is kept.";
+      return "The participant hasn’t agreed to the current notice yet (recording and Stephen audio training required). No audio is kept.";
     }
     case "removed": {
       return recording.required
-        ? "The participant stopped recording, which ended the interview. All audio is deleted; the transcript stays until deletion or expiry."
+        ? "The participant stopped recording, which ended the interview. All audio is deleted, and the transcript stays until deletion or expiry."
         : "The participant removed the recording. All audio is deleted and nothing more is recorded.";
     }
     default: {
@@ -540,23 +543,23 @@ const recordingNote = (
 const whenRecorded =
   "Audio captures only live conversation with Stephen (up to 1 hour) — check the transcript for missing moments.";
 const recordingGaps =
-  "Excludes the sound check, guide, pauses, and time after leaving. Muting excludes the participant’s mic; dropped connections or failed uploads leave gaps.";
+  "Excludes the sound check, guide, pauses, muted participant mic, and time after leaving. Dropped connections or failed uploads leave gaps.";
 
 const unfinished =
-  "Interview in progress. Only clips uploaded so far appear here; final clips may still be arriving.";
+  "Interview in progress. Only clips uploaded so far appear here. Final clips may still arrive.";
 const endedEarly =
   "Interview ended early. Only clips uploaded before the link was revoked appear here.";
 
 // The player is the only way in: clips are read as they play and let go
 // after (playback.tsx), so say so without promising more than that.
 const privacy =
-  "Private to Grasp staff for research and quality review. Clips stream on playback with no download option.";
+  "For Grasp staff research and quality review only. Clips stream on playback with no download option.";
 
 const keptItems = (
   interview: LabDetail,
   recording: Extract<RecordingState, { kind: "kept" }>
 ): KeyValueItem[] => {
-  const { clips, total } = recording.session;
+  const { clips } = recording.session;
   const near = linesNearAudio(
     recording.session,
     interview.lineTimes,
@@ -576,14 +579,6 @@ const keptItems = (
       recording.required ? "Agreed" : "Opted in",
       `${formatTime(new Date(recording.consentedAt))} UTC`,
       "consent"
-    ),
-    item(
-      "kept",
-      "Audio kept",
-      clips.length === 0
-        ? "None yet"
-        : `${clock(total)} (${clips.length} ${plural(clips.length, "clip", "clips")})`,
-      "audio"
     ),
     item(
       "time",
@@ -610,7 +605,6 @@ const keptItems = (
       `With interview, by ${formatTime(new Date(interview.expiresAt))} UTC`,
       "uses"
     ),
-    trainingPermission(interview),
   ];
 };
 
@@ -647,11 +641,7 @@ export const InterviewRecording = ({
   const recording = recordingOf(interview);
   if (recording.kind !== "kept") {
     return (
-      <PagePart
-        id="recording"
-        title="Recording"
-        description="Private to Grasp staff."
-      >
+      <PagePart id="recording" title="Recording">
         <PartNote>{recordingNote(recording)}</PartNote>
         {children}
       </PagePart>
@@ -714,12 +704,11 @@ export const InterviewRecording = ({
                   />
                   <div {...stylex.props(styles.notes)}>
                     <PartNote>{privacy}</PartNote>
-                    <PartNote>{recordingGaps}</PartNote>
-                    {clips.length === 0 ? null : (
-                      <PartNote>
-                        {`Clips play end to end. Playing from a transcript line starts about ${leadMs / 1000} seconds before it was saved because lines use save time and clips use device time.`}
-                      </PartNote>
-                    )}
+                    <PartNote>
+                      {clips.length === 0
+                        ? recordingGaps
+                        : `${recordingGaps} Clips play end to end. Playing from a transcript line starts about ${leadMs / 1000} seconds before it was saved (device time vs. save time).`}
+                    </PartNote>
                   </div>
                 </div>
               </AccordionContent>
@@ -750,8 +739,8 @@ export const ConversationMeasures = ({
     >
       {interview.metrics === undefined ? (
         <PartNote>
-          Not measured. Only available for consented voice interviews after
-          timing began.
+          Not measured. Available only for consented voice interviews after
+          timing began. Typed and older interviews have no timing.
         </PartNote>
       ) : (
         <Accordion>
@@ -795,11 +784,11 @@ export const ConversationMeasures = ({
                 items={configurationItems(interview, recordingOf(interview))}
               />
               <PartNote>
-                New participants must agree to recording and to Grasp using the
-                audio to train Stephen. Earlier agreements keep their original
-                terms. Participants can stop future training and continue the
-                interview. Removing audio, revoking the link or deleting the
-                interview also ends training permission.
+                Current interviews require recording and Stephen audio training.
+                Earlier agreements keep their original terms. Participants can
+                stop future training without ending the interview. Removing
+                audio, revoking the link, or deleting the interview also ends
+                training permission.
               </PartNote>
             </div>
           </AccordionContent>

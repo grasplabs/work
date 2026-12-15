@@ -109,7 +109,6 @@ import { Choice } from "./choice.tsx";
 import { requestLab } from "./manage.ts";
 import {
   depthHints,
-  depthNames,
   depthWords,
   FactSearchStatus,
   FactTools,
@@ -128,8 +127,8 @@ const styles = stylex.create({
   },
   panel: { display: "grid", gap: space["3"] },
   facts: { display: "grid", gap: space["2"] },
-  // The fact's words take the line; its one button at the end, level with
-  // their first line. A fact still without a topic says so under its words.
+  // On a phone, let the words use the full line. The topic and options
+  // then share a second line, so an unfiled fact still has one action row.
   fact: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr) auto",
@@ -137,8 +136,9 @@ const styles = stylex.create({
     columnGap: space["1"],
     rowGap: space["1"],
   },
-  // As high as the field's first line, so the button sits beside it.
+  words: { gridColumn: { default: "1", "@media (width < 28rem)": "1 / -1" } },
   end: {
+    gridColumn: "2",
     display: "flex",
     alignItems: "center",
     minHeight: {
@@ -146,25 +146,16 @@ const styles = stylex.create({
       [media.pointerCoarse]: size.tapTarget,
     },
   },
-  // Keep the menu label and a touch target without taking a third of a phone row.
-  factMenu: {
-    display: { default: "contents", [media.maxSm]: "flex" },
-    flexDirection: "column",
-    alignItems: "center",
-  },
-  // Keep the name visible on phones. The menu also shows its weight.
-  wide: { display: { default: "inline", [media.maxSm]: "none" } },
-  narrow: { display: { default: "none", [media.maxSm]: "inline" } },
   depth: {
-    minWidth: { default: "6.25rem", [media.maxSm]: "4.25rem" },
-    textAlign: { default: "end", [media.maxSm]: "center" },
+    minWidth: { default: "6.25rem", "@media (width < 28rem)": "auto" },
+    textAlign: "end",
     color: colors.mutedForeground,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     fontVariantNumeric: "tabular-nums",
     whiteSpace: "nowrap",
   },
-  pickTopic: { gridColumn: "1 / -1", justifySelf: "start" },
+  pickTopic: { gridColumn: "1", gridRow: "2", justifySelf: "start" },
   // What was removed, cut to one line, and the way to put it back.
   undo: {
     display: "flex",
@@ -384,6 +375,7 @@ const FactLine = ({
   return (
     <div {...stylex.props(styles.fact)}>
       <Textarea
+        style={styles.words}
         id={idOf(`fact-${row.key}`)}
         aria-label={capital(name)}
         rows={1}
@@ -415,19 +407,12 @@ const FactLine = ({
                   : `Options for ${name}: ${depthWords(guide.depth)}`
               }
             >
-              <span {...stylex.props(styles.factMenu)}>
-                {guide === null ? null : (
-                  <span aria-hidden="true" {...stylex.props(styles.depth)}>
-                    <span {...stylex.props(styles.wide)}>
-                      {depthWords(guide.depth)}
-                    </span>
-                    <span {...stylex.props(styles.narrow)}>
-                      {depthNames[guide.depth]}
-                    </span>
-                  </span>
-                )}
-                <Icon icon={EllipsisIcon} />
-              </span>
+              {guide === null ? null : (
+                <span aria-hidden="true" {...stylex.props(styles.depth)}>
+                  {depthWords(guide.depth)}
+                </span>
+              )}
+              <Icon icon={EllipsisIcon} />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" finalFocus={focusAfter(optionsId)}>

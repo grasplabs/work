@@ -281,7 +281,7 @@ describe("Inviting by email", () => {
       'textarea[name="emails"]',
       "a@acme.test b@acme.test c@acme.test d@acme.test e@acme.test f@acme.test g@acme.test"
     );
-    await choose("Persona", "Ines (revision 1)");
+    await choose("Persona", "Ines · revision 1");
     await press("Send invitations");
     const shown = dialogText();
     expect(
@@ -344,7 +344,7 @@ describe("Inviting by email", () => {
       'textarea[name="emails"]',
       "a@acme.test b@acme.test c@acme.test d@acme.test e@acme.test"
     );
-    await choose("Persona", "Ines (revision 1)");
+    await choose("Persona", "Ines · revision 1");
     await press("Send invitations");
     const unconfirmed = outcomes().find((text) =>
       text.includes("1 address without a reply")
@@ -434,7 +434,7 @@ describe("Inviting by email", () => {
 
   it("offers only the participant's own work while there is no persona", async () => {
     const page = await openInterviews(research({ personas: [], rows: [row] }));
-    expect(page.main()).not.toContain("All personas");
+    expect(page.main()).not.toContain("All roles");
     await press("Invite by email");
     expect({
       personaField: document.querySelector(
@@ -597,11 +597,31 @@ const listed = () => [
   ),
 ];
 
+/** The button the narrow list's menus fold under, with its words. */
+const toggle = () => {
+  const button = [
+    ...document.querySelectorAll("main button[aria-controls]"),
+  ].find((each) =>
+    /^(?:Filters|Show [0-9]+ interviews?$)/u.test(each.textContent.trim())
+  );
+  if (!(button instanceof HTMLElement)) {
+    throw new TypeError("Missing the Filters button");
+  }
+  return button;
+};
+
 /** The Filters button's words: the count of filters on, if any. */
-const filtersButton = () =>
-  [...document.querySelectorAll("main button")]
-    .find((button) => button.textContent.startsWith("Filters"))
-    ?.textContent.trim();
+const filtersButton = () => toggle().textContent.trim();
+
+/** Each card's words on a phone, by line: its name, then its lead's lines. */
+const cards = () =>
+  [...document.querySelectorAll('main [data-slot="item"]')].map((card) => [
+    card.querySelector('[data-slot="item-title"]')?.textContent,
+    ...[
+      ...(card.querySelector('[data-slot="item-description"] > span > span')
+        ?.children ?? []),
+    ].map((line) => line.textContent),
+  ]);
 
 /** An interview of `name`'s, invited at `createdAt`. */
 const interview = (id: string, name: string, createdAt: number): LabRow => ({
@@ -659,7 +679,7 @@ describe("The interview list", () => {
   });
 
   it("tells interviews of one persona apart by address and gathers those played off script under a counted filter", async () => {
-    const page = await openInterviews(
+    await openInterviews(
       research({
         rows: [
           played(
@@ -676,15 +696,58 @@ describe("The interview list", () => {
         ],
       })
     );
-    expect(page.main()).toContain("Ines (x@acme.test)");
+    // On a phone the name leads alone, its address quietly under it, and
+    // the persona isn't named twice; each link still opens by both.
+    expect({ shown: listed(), cards: cards() }).toStrictEqual({
+      shown: ["Ines (x@acme.test)", "Ines (y@acme.test)", "Maya"],
+      cards: [
+        [
+          "Ines",
+          "x@acme.test",
+          "Completed",
+          "No scoreParticipant rating 4 / 5Audio None kept",
+          "Persona · Open · Stephen v1 · Invited 1 Jan 1970",
+        ],
+        [
+          "Ines",
+          "y@acme.test",
+          "CompletedOff script",
+          "No scoreParticipant rating 4 / 5Audio None kept",
+          "Persona · Open · Stephen v1 · Invited 1 Jan 1970",
+        ],
+        [
+          "Maya",
+          "Completed",
+          "No scoreParticipant rating 4 / 5Audio None kept",
+          "Own work · Stephen v1 · Invited 1 Jan 1970",
+        ],
+      ],
+    });
+    // Narrow, the menus fold under one button that counts the filters on;
+    // open, it counts the matches it returns to, as each menu changes.
+    await press("Filters");
+    const opened = filtersButton();
     await pickIn("Filter by stage", "Off script · 1");
-    // Narrow, the filters fold under one button that counts those on.
+    expect({
+      opened,
+      open: filtersButton(),
+      expanded: toggle().getAttribute("aria-expanded"),
+    }).toStrictEqual({
+      opened: "Show 3 interviews",
+      open: "Show 1 interview",
+      expanded: "true",
+    });
+    await press("Show 1 interview");
     expect({
       shown: listed(),
       filters: filtersButton(),
+      expanded: toggle().getAttribute("aria-expanded"),
+      folded: folded(),
     }).toStrictEqual({
       shown: ["Ines (y@acme.test)"],
       filters: "Filters1",
+      expanded: "false",
+      folded: ["Off script"],
     });
   });
 
@@ -787,9 +850,9 @@ describe("The interview list", () => {
       })
     );
     const newestFirst = listed();
-    await pickIn("Sort interviews", "Oldest first");
+    await pickIn("Sort interviews", "Oldest");
     const oldestFirst = listed();
-    await pickIn("Sort interviews", "Name A to Z");
+    await pickIn("Sort interviews", "Name A–Z");
     // Opened and closed by Back, an interview leaves the order as it was.
     const open = document.querySelector('main a[aria-label="Open Cy"]');
     if (!(open instanceof HTMLElement)) {
@@ -812,7 +875,7 @@ describe("The interview list", () => {
       byName: listed(),
       sort: menu("Sort interviews").getAttribute("aria-label"),
       // Folded, the order shows apart from the filters, which it isn't.
-      sortShown: badges.includes("Name A to Z"),
+      sortShown: badges.includes("Name A–Z"),
       folded: folded(),
       filters: filtersButton(),
       clear: page.main().includes("Clear filters"),
@@ -821,7 +884,7 @@ describe("The interview list", () => {
       newestFirst: ["Bea", "Cy", "ada"],
       oldestFirst: ["ada", "Cy", "Bea"],
       byName: ["ada", "Bea", "Cy"],
-      sort: "Sort interviews: Name A to Z",
+      sort: "Sort interviews: Name A–Z",
       sortShown: true,
       folded: [],
       filters: "Filters",
@@ -837,7 +900,7 @@ describe("The interview list", () => {
       sort: menu("Sort interviews").getAttribute("aria-label"),
     }).toStrictEqual({
       shown: ["Dee", "Bea", "Cy", "ada"],
-      sort: "Sort interviews: Newest first",
+      sort: "Sort interviews: Newest",
     });
   });
 });

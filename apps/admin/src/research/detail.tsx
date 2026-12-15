@@ -30,6 +30,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import {
@@ -125,7 +129,7 @@ const styles = stylex.create({
   jumps: {
     display: { default: "flex", [media.xl]: "none" },
     flexWrap: "wrap",
-    gap: space["2"],
+    gap: space["1"],
   },
   // Sending again, and why it can't be now: at the band's end, wrapping
   // under where the interview stands when the row is short.
@@ -1152,15 +1156,16 @@ const Summary = ({ interview }: { interview: LabDetail }) => (
   </StatGroup>
 );
 
+const results = "Results";
+const review = "Listen and read";
+const reference = "More about this interview";
+
 /** The parts the page shows, in order, by the ids of their headings. */
 const destinationsOf = (interview: LabDetail): TableOfContentsItem[] => {
   const agreed = interview.consentAt !== null;
   const completed = agreed && interview.completedAt !== null;
   const persona = interview.persona !== undefined;
   const assessment = completed ? assessmentPartOf(interview) : null;
-  const results = "Results";
-  const review = "Listen and read";
-  const reference = "More about this interview";
   const parts: (TableOfContentsItem | false)[] = [
     completed && {
       id: "feedback",
@@ -1198,7 +1203,7 @@ const destinationsOf = (interview: LabDetail): TableOfContentsItem[] => {
     agreed && {
       id: "facts",
       label: factsTitle,
-      group: reference,
+      group: review,
     },
     agreed && { id: "timing", label: "Conversation timing", group: reference },
     agreed && {
@@ -1220,6 +1225,15 @@ const destinationsOf = (interview: LabDetail): TableOfContentsItem[] => {
 const isListeningSection = ({ id }: TableOfContentsItem) =>
   id === "recording" || id === "transcript";
 
+const sectionLink = ({
+  id,
+  label,
+}: Pick<TableOfContentsItem, "id" | "label">) => (
+  <DropdownMenuItem key={id} asChild>
+    <a href={`#${id}`}>{label}</a>
+  </DropdownMenuItem>
+);
+
 export const InterviewDetail = ({
   interview,
   refresh,
@@ -1231,9 +1245,21 @@ export const InterviewDetail = ({
   const notes = interview.notes.filter((note) => note.line === null);
   const agreed = interview.consentAt !== null;
   const destinations = destinationsOf(interview);
-  const more = [
-    ...destinations.filter((section) => !isListeningSection(section)),
-    { id: "timeline", label: "Timeline" },
+  const findings = destinations.filter((section) => section.group === results);
+  const menus = [
+    {
+      label: "Notes",
+      items: destinations.filter(
+        (section) => section.group === review && !isListeningSection(section)
+      ),
+    },
+    {
+      label: "Session and access",
+      items: [
+        ...destinations.filter((section) => section.group === reference),
+        { id: "timeline", label: "Timeline" },
+      ],
+    },
   ];
   return (
     <AdminPage
@@ -1274,14 +1300,14 @@ export const InterviewDetail = ({
               {...stylex.props(styles.jumps)}
             >
               {destinations.filter(isListeningSection).map(({ id, label }) => (
-                <Button key={id} asChild size="sm" variant="outline">
+                <Button key={id} asChild size="xs" variant="outline">
                   <a href={`#${id}`}>{label}</a>
                 </Button>
               ))}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
-                    size="sm"
+                    size="xs"
                     variant="outline"
                     aria-label="More sections"
                   >
@@ -1289,10 +1315,15 @@ export const InterviewDetail = ({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {more.map(({ id, label }) => (
-                    <DropdownMenuItem key={id} asChild>
-                      <a href={`#${id}`}>{label}</a>
-                    </DropdownMenuItem>
+                  {findings.map(sectionLink)}
+                  {findings.length > 0 ? <DropdownMenuSeparator /> : null}
+                  {menus.map(({ label, items }) => (
+                    <DropdownMenuSub key={label}>
+                      <DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent>
+                        {items.map(sectionLink)}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>

@@ -19,6 +19,7 @@ import {
   plural,
   reviewProblemWords,
 } from "../admin/words.ts";
+import { clock } from "./recording.ts";
 import { startedOf, summarize } from "./summary.ts";
 import type { Outcome, Summary } from "./summary.ts";
 import {
@@ -98,8 +99,8 @@ export interface Filters {
 
 /** The role filter's choices, the same on the results and the comparison. */
 export const roleItems = [
-  { value: anyValue, label: "Include off script" },
-  { value: playedAsAssigned, label: "Played as assigned only" },
+  { value: anyValue, label: "Any" },
+  { value: playedAsAssigned, label: "Played as assigned" },
 ] as const;
 
 /**
@@ -273,22 +274,22 @@ export interface MeasureGroup {
 }
 
 const scoresAbout =
-  "Only persona facts found in unchanged read-back notes count. Raw scores give each fact equal weight. Weighted scores count Surface once, Operational twice and Hidden three times. Older revisions may lack weights.";
+  "Only persona facts found in unchanged read-back notes count. Raw scores give each fact equal weight. Weighted scores count Surface once, Operational twice, and Hidden three times. Older revisions may lack weights.";
 const roleAbout =
-  "AI estimates how the participant played the role from the transcript. Only interviews with a role review count. Use this to check the interview, never to judge the participant.";
+  "AI estimates how the participant played the role from the transcript. Only reviewed persona interviews count. Use this to check the interview, never to judge the participant.";
 const completionAbout =
-  "Completion rates count current interviews that started. Expired interviews contribute only anonymous statistics.";
+  "Completion counts current interviews that started, including completed interviews whose link was later revoked. Expired completed interviews count in averages and reviews as anonymous statistics, not in completion.";
 
 export const groupAbout = {
-  participation: `${completionAbout} Active time and participant ratings (1–5) include completed interviews only.`,
-  discovery: `${scoresAbout} A read-back note can cover several facts or none. Check surprising scores against the transcript.`,
+  participation: `${completionAbout} Active time and participant ratings (1–5) count completed interviews only.`,
+  discovery: `${scoresAbout} Read-back notes count completed interviews, and one note can cover several facts or none. Check surprising scores against the transcript.`,
   review:
-    "AI grades Stephen using the transcript. Only reviewed interviews count. Participants give their own rating separately.",
-  sample: `${completionAbout} Small groups vary a lot by chance. Recording pauses during breaks. Muting silences only the participant. Audio expires with the interview. Check training permission before use.`,
+    "AI grades Stephen from the transcript. Only reviewed interviews count. Participants give their own rating separately.",
+  sample: `${completionAbout} Audio kept counts current started interviews with saved audio. Small groups vary a lot by chance. Audio excludes pauses and muted participant speech, expires with the interview, and requires checking training permission before use.`,
   outcomes: (persona: boolean) =>
-    `${persona ? `${scoresAbout} ` : ""}Participant ratings (1–5) and active time count completed interviews only. Corrections include edits, removals and additions to read-back notes.`,
+    `${persona ? `${scoresAbout} ` : ""}Participant ratings (1–5), active time, and corrections count completed interviews only, even if an unfinished interview was rated. Corrections include edits, removals, and additions to read-back notes.`,
   timing:
-    "The browser estimates these times during voice interviews. Typed interviews and some older interviews have no timing. Noise and delays can affect these estimates. Response gap measures the wait for Stephen’s reply. Stephen’s share counts time speaking alone. Interruptions are estimates. Screen size means browser width.",
+    "Estimated in the browser during voice interviews, not from audio. Typed and some older interviews have no timing, and filtering by screen size excludes them. Noise and delays can affect estimates. Response gap measures the wait for Stephen’s reply. Stephen’s share counts time speaking alone. Screen size means browser width.",
 } as const;
 
 /** The AI review's figures: the AI's grading, never the participant's. */
@@ -310,19 +311,19 @@ export const sampleKey = ({
   persona: boolean;
   timing: boolean;
 }): KeyEntry[] => [
-  ["started", "participant began the interview"],
-  ["completed", "finished (used for active time and read-back notes)"],
-  ["timed", "completed with active time measured"],
-  ["rated", "completed with a participant rating (1–5)"],
+  ["started", "current interviews that started, excluding expired"],
+  ["completed", "finished interviews, current and expired"],
+  ["timed", "completed interviews with active time recorded"],
+  ["rated", "completed interviews with a participant rating (1–5)"],
   ...(persona
-    ? [["scored", "completed and scored on persona facts"] as const]
+    ? [["scored", "completed interviews scored on persona facts"] as const]
     : []),
   [
     "reviews",
     "interviews the AI assessed from the transcript, separate from participant ratings",
   ],
   ...(timing
-    ? [["measured", "voice interviews timed in the browser"] as const]
+    ? [["measured", "voice interviews with browser timing"] as const]
     : []),
 ];
 
@@ -397,12 +398,20 @@ export const ratingFigure: Figure = [
           basis: `${rated} of ${finished} rated`,
         },
 ];
+/**
+ * Format an interview or audio duration in the same clock form as detail
+ * (`m:ss`, or `h:mm:ss` past an hour), rounding to whole seconds and keeping
+ * milliseconds for non-zero sub-second durations.
+ */
+const clockDuration = (ms: number): string =>
+  ms > 0 && ms < 1000 ? duration(ms) : clock(Math.round(ms / 1000) * 1000);
+
 export const activeTimeFigure: Figure = [
   "Average active time",
   ({ durationMs, timed }) =>
     durationMs === null
       ? { value: "Not timed" }
-      : { value: duration(durationMs), basis: `${timed} timed` },
+      : { value: clockDuration(durationMs), basis: `${timed} timed` },
 ];
 /**
  * Everything Stephen read back, persona facts or not: never the facts
@@ -482,7 +491,7 @@ export const roleRows: { title: string; about: string; measures: Figure[] }[] =
   [
     {
       title: "Role play (AI estimate)",
-      about: `${roleAbout} “Played as assigned only” keeps interviews where both style and facts matched; a different style or contradiction marks one off script.`,
+      about: `${roleAbout} “Played as assigned” keeps only reviewed interviews where the AI estimates both style and facts matched. Off-script, mixed, unclear, and unreviewed interviews are excluded.`,
       measures: [
         [
           adherenceWords.consistent,
@@ -516,7 +525,7 @@ export const roleRows: { title: string; about: string; measures: Figure[] }[] =
     },
     {
       title: "Interviewer notes (AI estimate)",
-      about: `${roleAbout} Checks Stephen’s notes against what the participant said; uncertain notes are excluded from the percentage.`,
+      about: `${roleAbout} Checks Stephen’s notes against what the participant said. Uncertain notes are excluded from the percentage.`,
       measures: [
         [
           "Supported by transcript",
@@ -566,17 +575,25 @@ export const roleNote = (
   const of = `of ${persona.length} ${plural(persona.length, "interview", "interviews")} ${scope}`;
   if (role === playedAsAssigned) {
     const left = persona.filter((row) => rolePlayOf(row) !== "assigned");
+    if (left.length === 0) {
+      return null;
+    }
+    const off = left.filter((row) => rolePlayOf(row) === "off").length;
+    const unsure = left.filter((row) => rolePlayOf(row) === "unsure").length;
     const unreviewed = left.filter(
       (row) => rolePlayOf(row) === "unreviewed"
     ).length;
-    return left.length === 0
-      ? null
-      : `Excluded ${left.length} ${of}${unreviewed === 0 ? "" : ` (${unreviewed} without a role review)`}. Because interviewers can influence role play, this filter may bias figures.`;
+    const reasons = formatList([
+      ...(off > 0 ? [`${off} off script`] : []),
+      ...(unsure > 0 ? [`${unsure} mixed or unclear`] : []),
+      ...(unreviewed > 0 ? [`${unreviewed} without a role review`] : []),
+    ]);
+    return `Excluded ${left.length} ${of} (${reasons}). Because interviewers can influence role play, this filter may bias figures.`;
   }
   const off = persona.filter((row) => rolePlayOf(row) === "off").length;
   return off === 0
     ? null
-    : `${off} ${of} ${plural(off, "was", "were")} flagged off script (AI) and ${plural(off, "remains", "remain")} included. Use Role play to exclude ${plural(off, "it", "them")}.`;
+    : `${off} ${of} ${plural(off, "was", "were")} flagged off script (AI) and ${plural(off, "remains", "remain")} included. Set Role play to “Played as assigned” to keep only interviews the AI estimates were played as assigned.`;
 };
 
 const notMeasured: Cell = { value: "Not measured" };
@@ -637,12 +654,16 @@ export const measuresOf = (
         })),
         row("Audio kept", ({ recorded, recordedMs, summary }) => {
           const kept = outOf(recorded, summary.started, "None started");
-          return recorded === 0
-            ? kept
-            : {
-                ...kept,
-                basis: `${duration(recordedMs)} of audio`,
-              };
+          if (summary.started === 0) {
+            return kept;
+          }
+          return {
+            ...kept,
+            basis:
+              recorded === 0
+                ? "started"
+                : `started · ${clockDuration(recordedMs)} total`,
+          };
         }),
       ],
     },
@@ -708,7 +729,10 @@ export const measuresOf = (
         row("Connection or mic issues", (figures) =>
           figures.measured === 0
             ? notMeasured
-            : { value: `${figures.troubled} of ${figures.measured}` }
+            : {
+                value: `${figures.troubled} of ${figures.measured}`,
+                basis: "measured",
+              }
         ),
       ],
     },

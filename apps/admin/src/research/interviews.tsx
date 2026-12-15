@@ -74,10 +74,18 @@ import {
   variantWords,
 } from "./words.ts";
 
-// Where the four menus, stage, persona, version and order, would no longer
+// Where the four menus, stage, order, persona and version, would no longer
 // sit side by side with their words whole, the list is narrow: they fold
 // under one Filters button.
 const NARROW = "@container (width < 48rem)";
+// Measured on the menus' own box (filters). Stage beside order where the
+// longest stage, "Email unconfirmed", fits beside "Newest": on a
+// 390px phone, not a 320px one. Persona beside version from a 320px phone
+// up: a persona's name too long for half of it ends in an ellipsis, never
+// cut mid-letter, and the menu and its name give it whole.
+const STAGE_BESIDE_ORDER = "@container (21rem <= width < 40rem)";
+const EVEN = "@container (width >= 40rem)";
+const PERSONA_BESIDE_VERSION = "@container (width >= 17rem)";
 
 const styles = stylex.create({
   // The two ways to invite, side by side at every width.
@@ -120,22 +128,47 @@ const styles = stylex.create({
     justifySelf: "start",
     alignSelf: "start",
   },
-  // The menus across the toolbar: wide, all in one row; narrow, under the
-  // Filters button while open, side by side where two fit with their words
-  // whole, else one under another.
+  // The menus in two groups: what stage and in which order, then whose
+  // and which version. Wide, the two side by side, all four in one row;
+  // narrow, under the Filters button while open, one group under the
+  // other, a little apart, each two menus abreast where their words fit,
+  // so a phone shows the matches under them.
   filters: {
     display: { default: "grid", [NARROW]: "none" },
     gridColumn: "1 / -1",
     gridRow: { default: 2, [NARROW]: 3 },
-    gridAutoFlow: { default: "column", [NARROW]: "row" },
-    gridAutoColumns: "minmax(0, 1fr)",
     gridTemplateColumns: {
-      default: null,
-      [NARROW]: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
+      default: "repeat(2, minmax(0, 1fr))",
+      [NARROW]: "minmax(0, 1fr)",
     },
-    gap: space["2"],
+    columnGap: space["2"],
+    rowGap: space["3"],
+    minWidth: 0,
+    containerType: "inline-size",
   },
   filtersOpen: { display: "grid" },
+  group: {
+    display: "grid",
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: space["2"],
+    minWidth: 0,
+  },
+  stageAndOrder: {
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      [STAGE_BESIDE_ORDER]: "minmax(0, 1fr) minmax(7.5rem, 37%)",
+      [EVEN]: "repeat(2, minmax(0, 1fr))",
+    },
+  },
+  personaAndVersion: {
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      [PERSONA_BESIDE_VERSION]: "repeat(2, minmax(0, 1fr))",
+    },
+  },
   // Narrow and folded, the filters that are on, by name, and an order
   // other than newest first, under the Filters button; wide, the menus
   // show them.
@@ -192,9 +225,20 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
+  // A participant's address, where another has the same name: quiet and
+  // small, under the name, whole, broken anywhere rather than cut.
+  address: {
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightNormal,
+    overflowWrap: "anywhere",
+  },
+  // In the table, on a line of its own under the name.
+  addressBelow: { display: "block" },
   // An interview on a card, below 84rem where the table stacks, in as few
-  // lines as its words allow: its stage and persona, then the facts it
-  // has, each its quiet label before its value.
+  // lines as its words allow, read top down: where it stands, what it
+  // gave where it gave anything, then quietly whose and when.
   summary: {
     display: "grid",
     justifySelf: "stretch",
@@ -217,6 +261,7 @@ const styles = stylex.create({
     minWidth: 0,
   },
   value: { color: colors.foreground, fontVariantNumeric: "tabular-nums" },
+  context: { color: colors.mutedForeground, minWidth: 0 },
 });
 
 /**
@@ -314,7 +359,7 @@ const ratingCell = (row: LabRow) =>
     <span {...stylex.props(styles.figure)}>{`${row.rating} / 5`}</span>
   );
 
-// A card draws its facts itself (Summary), as a grid: none of DataRows'.
+// A card draws its facts itself (cardSummary), as a grid: none of DataRows'.
 const onCard = () => null;
 
 // Off-script interviews stay in every figure; the flag says which they are.
@@ -396,56 +441,87 @@ const cardAudio = (row: LabRow) => {
 };
 
 /**
- * An interview on a phone or a narrow window, under its name: its stage
- * and persona on one line, then the facts it has on the next, each with
- * its label, so a phone shows a few interviews at once.
+ * Whose interview and when, on one quiet line: the persona (its variant
+ * alone where the participant goes by the persona's own name, as a staff
+ * test does), the version and the day of the invitation.
  */
-const Summary = ({ row }: { row: LabRow }) => (
-  <span {...stylex.props(styles.summary)}>
-    <span {...stylex.props(styles.line)}>
-      {standing(row)}
-      {offScript(row)}
-      {row.persona === undefined && row.awaitingChoice !== true ? (
-        <span {...stylex.props(styles.value)}>{personaOf(row)}</span>
-      ) : (
-        <CardFact label="Persona">{personaOf(row)}</CardFact>
-      )}
-    </span>
-    <span {...stylex.props(styles.facts)}>
-      {cardScore(row)}
-      {row.rating === null ? null : (
-        <CardFact label="Participant rating">{`${row.rating} / 5`}</CardFact>
-      )}
-      {cardAudio(row)}
-      <CardFact label="Version">{row.version}</CardFact>
-      <CardFact label="Invited">
-        {formatDate(new Date(row.createdAt).toISOString())}
-      </CardFact>
-    </span>
-  </span>
-);
-
-const summaryOf = (row: LabRow) => <Summary row={row} />;
+const contextOf = (row: LabRow) =>
+  [
+    row.persona !== undefined && row.personaName === row.name
+      ? `Persona · ${variantWords[row.persona.variant].label}`
+      : personaOf(row),
+    row.version,
+    `Invited ${formatDate(new Date(row.createdAt).toISOString())}`,
+  ].join(" · ");
 
 /**
- * Each row's name: with its address after it where another interview has
- * the same name, as every interview of one persona has the persona's.
+ * An interview on a phone or a narrow window, under its name: its address
+ * where another has the same name, then its stage, then what it gave
+ * where there is anything, then whose and when, so a phone shows several
+ * interviews at once and each reads at a glance.
  */
-const namesOf = (rows: readonly LabRow[]) => {
-  const counts = Map.groupBy(rows, (row) => row.name);
-  return (row: LabRow) =>
-    row.email !== undefined && (counts.get(row.name)?.length ?? 0) > 1
-      ? `${row.name} (${row.email})`
-      : row.name;
+const cardSummary = (row: LabRow, address: string | undefined) => {
+  const score = cardScore(row);
+  const audio = cardAudio(row);
+  const gave = score !== null || row.rating !== null || audio !== null;
+  return (
+    <span {...stylex.props(styles.summary)}>
+      {address === undefined ? null : (
+        <span {...stylex.props(styles.address)}>{address}</span>
+      )}
+      <span {...stylex.props(styles.line)}>
+        {standing(row)}
+        {offScript(row)}
+      </span>
+      {gave ? (
+        <span {...stylex.props(styles.facts)}>
+          {score}
+          {row.rating === null ? null : (
+            <CardFact label="Participant rating">{`${row.rating} / 5`}</CardFact>
+          )}
+          {audio}
+        </span>
+      ) : null}
+      <span {...stylex.props(styles.context)}>{contextOf(row)}</span>
+    </span>
+  );
 };
 
-const interviewLink = (row: LabRow, look: RowLook, name: string) => (
+/**
+ * Each row's address, where another interview has the same name, as every
+ * interview of one persona has the persona's: shown quietly under the
+ * name and part of its link's name, never in place of the name.
+ */
+const addressesOf = (rows: readonly LabRow[]) => {
+  const counts = Map.groupBy(rows, (row) => row.name);
+  return (row: LabRow) =>
+    (counts.get(row.name)?.length ?? 0) > 1 ? row.email : undefined;
+};
+
+const interviewLink = (
+  row: LabRow,
+  look: RowLook,
+  address: string | undefined
+) => (
   <Link
     {...look}
-    aria-label={`Open ${name}`}
+    aria-label={`Open ${address === undefined ? row.name : `${row.name} (${address})`}`}
     to="/research/interviews"
     search={{ interview: row.id }}
-  />
+  >
+    {/* A table's look marks its row's target: there the address stands
+        under the name. A card's lead (cardSummary) shows it instead. */}
+    {look["data-row-target"] === undefined || address === undefined ? (
+      look.children
+    ) : (
+      <>
+        {look.children}
+        <span {...stylex.props(styles.address, styles.addressBelow)}>
+          {address}
+        </span>
+      </>
+    )}
+  </Link>
 );
 
 /**
@@ -466,9 +542,9 @@ const offScriptStage = "off-script";
 
 /** The orders the list can take; newest first, unless staff choose another. */
 const sorts = [
-  { value: "newest", label: "Newest first" },
-  { value: "oldest", label: "Oldest first" },
-  { value: "name", label: "Name A to Z" },
+  { value: "newest", label: "Newest" },
+  { value: "oldest", label: "Oldest" },
+  { value: "name", label: "Name A–Z" },
 ] as const;
 type Sort = (typeof sorts)[number]["value"];
 const newest: Sort = "newest";
@@ -685,17 +761,24 @@ const emptyWords = ({ canLink, canEmail }: Availability) => {
 };
 
 const FilterSummary = ({
+  filtersOpen,
   count,
   total,
   clear,
   refresh,
 }: {
+  filtersOpen: boolean;
   count: number;
   total: number;
   clear?: () => void;
   refresh: () => void;
 }) => (
-  <span {...stylex.props(styles.shown, clear && styles.compactCount)}>
+  <span
+    {...stylex.props(
+      styles.shown,
+      (filtersOpen || clear) && styles.compactCount
+    )}
+  >
     <Text size="sm" color="muted" as="span" aria-live="polite">
       {`${count} of ${total} shown`}
     </Text>
@@ -757,6 +840,17 @@ const Folded = ({
   );
 };
 
+/**
+ * The Filters button's words while the menus are open: what closing them
+ * shows, counted as they change, the matches right under them.
+ */
+const showWords = (count: number) =>
+  `Show ${count} ${plural(count, "interview", "interviews")}`;
+
+/** The second group's name: the version alone while there is no persona. */
+const whoWords = (personas: number) =>
+  personas === 0 ? "Version" : "Persona and version";
+
 const Directory = ({
   data,
   refresh,
@@ -775,7 +869,7 @@ const Directory = ({
   const { versions, settings } = data;
   const rows = ordered(data.rows, filters.sort);
   const personas = personasOf(data.personas);
-  const nameOf = namesOf(rows);
+  const addressOf = addressesOf(rows);
   const versionItems = [
     { value: anyValue, label: "All versions" },
     ...[...new Set([...versions, ...rows.map((row) => row.version)])].map(
@@ -783,7 +877,7 @@ const Directory = ({
     ),
   ];
   const personaItems = [
-    { value: anyValue, label: "All personas" },
+    { value: anyValue, label: "All roles" },
     { value: ownWork, label: "Own work" },
     ...personas.map(({ current }) => ({
       value: current.id,
@@ -937,8 +1031,8 @@ const Directory = ({
                 }}
               >
                 <Icon icon={SlidersHorizontalIcon} />
-                {filtersOpen ? "Done" : "Filters"}
-                {narrowed === 0 ? null : (
+                {filtersOpen ? showWords(shown.length) : "Filters"}
+                {filtersOpen || narrowed === 0 ? null : (
                   <Badge variant="secondary" size="sm">
                     {narrowed}
                   </Badge>
@@ -951,53 +1045,64 @@ const Directory = ({
                   filtersOpen && styles.filtersOpen
                 )}
               >
-                <Stages
-                  rows={others}
-                  stage={filters.stage}
-                  onChange={(stage) => {
-                    change({ stage });
-                  }}
-                />
-                {/* Emptied text chooses every one again: a filter is never blank. */}
-                {personas.length === 0 ? null : (
-                  <Combobox
-                    aria-label="Filter by persona"
-                    triggerLabel="Show the personas"
-                    placeholder="Search personas"
-                    items={personaItems}
-                    value={filters.persona}
-                    onValueChange={(persona) => {
-                      change({ persona: persona ?? anyValue });
+                <fieldset
+                  aria-label="Stage and order"
+                  {...stylex.props(styles.group, styles.stageAndOrder)}
+                >
+                  <Stages
+                    rows={others}
+                    stage={filters.stage}
+                    onChange={(stage) => {
+                      change({ stage });
                     }}
                   />
-                )}
-                <Combobox
-                  aria-label="Filter by version"
-                  triggerLabel="Show the versions"
-                  placeholder="Search versions"
-                  items={versionItems}
-                  value={filters.version}
-                  onValueChange={(version) => {
-                    change({ version: version ?? anyValue });
-                  }}
-                />
-                <Choice
-                  label="Sort interviews"
-                  items={sorts}
-                  value={filters.sort}
-                  onValueChange={(sort) => {
-                    change({
-                      sort:
-                        sorts.find(({ value }) => value === sort)?.value ??
-                        newest,
-                    });
-                  }}
-                />
+                  <Choice
+                    label="Sort interviews"
+                    items={sorts}
+                    value={filters.sort}
+                    onValueChange={(sort) => {
+                      change({
+                        sort:
+                          sorts.find(({ value }) => value === sort)?.value ??
+                          newest,
+                      });
+                    }}
+                  />
+                </fieldset>
+                <fieldset
+                  aria-label={whoWords(personas.length)}
+                  {...stylex.props(styles.group, styles.personaAndVersion)}
+                >
+                  {/* Emptied text chooses every one again: a filter is never blank. */}
+                  {personas.length === 0 ? null : (
+                    <Combobox
+                      aria-label="Filter by persona"
+                      triggerLabel="Show the personas"
+                      placeholder="Search personas"
+                      items={personaItems}
+                      value={filters.persona}
+                      onValueChange={(persona) => {
+                        change({ persona: persona ?? anyValue });
+                      }}
+                    />
+                  )}
+                  <Combobox
+                    aria-label="Filter by version"
+                    triggerLabel="Show the versions"
+                    placeholder="Search versions"
+                    items={versionItems}
+                    value={filters.version}
+                    onValueChange={(version) => {
+                      change({ version: version ?? anyValue });
+                    }}
+                  />
+                </fieldset>
               </div>
               {filtersOpen ? null : (
                 <Folded narrowing={narrowing} sort={filters.sort} />
               )}
               <FilterSummary
+                filtersOpen={filtersOpen}
                 count={shown.length}
                 total={rows.length}
                 clear={filtered(filters) ? clear : undefined}
@@ -1009,13 +1114,14 @@ const Directory = ({
             ) : (
               <DataRows
                 label="Interviews"
+                cardSize="xs"
                 rows={shown}
                 columns={columns}
                 nameHead="Participant"
                 rowKey={(row) => row.id}
-                name={nameOf}
-                lead={summaryOf}
-                link={(row, look) => interviewLink(row, look, nameOf(row))}
+                name={(row) => row.name}
+                lead={(row) => cardSummary(row, addressOf(row))}
+                link={(row, look) => interviewLink(row, look, addressOf(row))}
               />
             )}
           </div>

@@ -353,7 +353,7 @@ const LinksGoal = ({
   if (needed.length > 0) {
     return (
       <Goal
-        title="Staff invitations"
+        title="Personal links and email invitations"
         state="waiting"
         words="Not ready"
         steps={[...needed, ...optional]}
@@ -363,7 +363,7 @@ const LinksGoal = ({
   if (saved.paused) {
     return (
       <Goal
-        title="Staff invitations"
+        title="Personal links and email invitations"
         state="waiting"
         words="Paused"
         line="Ready again once interviews resume."
@@ -373,7 +373,7 @@ const LinksGoal = ({
   }
   return (
     <Goal
-      title="Staff invitations"
+      title="Personal links and email invitations"
       state="ready"
       words="Ready"
       line={

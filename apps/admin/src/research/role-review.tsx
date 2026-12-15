@@ -101,7 +101,7 @@ export const RoleReviewPart = ({ interview }: { interview: LabDetail }) => {
           {interview.reviewStatus === "pending" &&
           interview.personaVersion?.factGuides
             ? "Role review is in progress. Refresh in a moment."
-            : "No role review for this interview. Excluded from role-play aggregates."}
+            : "No role review for this interview. Excluded from role-play aggregates and from “Played as assigned” results."}
         </PartNote>
       ) : (
         <>
@@ -113,8 +113,8 @@ export const RoleReviewPart = ({ interview }: { interview: LabDetail }) => {
           {rolePlayOf(interview) === "off" ? (
             <PartNote>
               Flagged off script due to a different speaking style or a
-              contradiction. Still included in overall results unless filtered
-              to “Played as assigned only”.
+              contradiction. Still included in overall results unless Role play
+              is set to “Played as assigned”.
             </PartNote>
           ) : null}
         </>

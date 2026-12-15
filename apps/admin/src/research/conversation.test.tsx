@@ -148,7 +148,7 @@ describe("comparing interviewer versions", () => {
       audio: cells("Audio kept"),
     }).toStrictEqual({
       completed: [{ value: "3 of 3", basis: "started" }],
-      audio: [{ value: "2 of 3", basis: "2 min of audio" }],
+      audio: [{ value: "2 of 3", basis: "started · 2:00 total" }],
     });
   });
 
@@ -171,8 +171,8 @@ describe("comparing interviewer versions", () => {
     ]);
     // Only interviews with audio saved count, with how much was kept.
     expect(cellsOf(rows, "Audio kept")).toStrictEqual([
-      { value: "1 of 2", basis: "9 min of audio" },
-      { value: "0 of 1" },
+      { value: "1 of 2", basis: "started · 9:00 total" },
+      { value: "0 of 1", basis: "started" },
     ]);
     expect(cellsOf(rows, "Interviewer share of speech")).toStrictEqual([
       { value: "33%", basis: "2 measured" },
@@ -186,7 +186,7 @@ describe("comparing interviewer versions", () => {
       ].map((label) => cellsOf(rows, label)?.[0])
     ).toStrictEqual([
       { value: "3.0 per 10 min", basis: "2 measured" },
-      { value: "1 of 2" },
+      { value: "1 of 2", basis: "measured" },
       { value: "1 of 2", basis: "2 corrections" },
     ]);
     expect(limitsOf(compare(rows, added), all, true)).toStrictEqual([
@@ -209,7 +209,7 @@ describe("comparing interviewer versions", () => {
     ).toStrictEqual([
       [{ value: "2 of 3", basis: "started" }],
       [{ value: "4.0 / 5", basis: "2 of 2 rated" }],
-      [{ value: "10 min", basis: "1 timed" }],
+      [{ value: "10:00", basis: "1 timed" }],
     ]);
     const reviewed = measuresOf(compare(rows, added), true).find(
       (group) => group.title === "AI review of transcripts"
@@ -220,6 +220,40 @@ describe("comparing interviewer versions", () => {
       ["Went well overall", [{ value: "No reviews" }]],
       ["Top flagged issue", [{ value: "No reviews" }]],
     ]);
+  });
+
+  it("formats average active time and total kept audio with clock notation while preserving response gap precision", () => {
+    const rows = [
+      row({
+        durationMs: 400_000,
+        recordedMs: 3_665_000,
+        metrics: metrics({ responses: 4, responseMs: 1800 }),
+      }),
+      row({
+        version: "Stephen v2",
+        durationMs: 500,
+        recordedMs: 500,
+        metrics: metrics({ responses: 2, responseMs: 3000 }),
+      }),
+    ];
+    expect({
+      active: cellsOf(rows, "Average active time"),
+      audio: cellsOf(rows, "Audio kept"),
+      gap: cellsOf(rows, "Response gap"),
+    }).toStrictEqual({
+      active: [
+        { value: "6:40", basis: "1 timed" },
+        { value: "500 ms", basis: "1 timed" },
+      ],
+      audio: [
+        { value: "1 of 1", basis: "started · 1:01:05 total" },
+        { value: "1 of 1", basis: "started · 500 ms total" },
+      ],
+      gap: [
+        { value: "450 ms", basis: "4 responses" },
+        { value: "1.5 s", basis: "2 responses" },
+      ],
+    });
   });
 
   it("keeps persona revisions and own work apart, and filters within one", () => {
@@ -365,10 +399,10 @@ describe("role play in the comparison", () => {
       rows[0],
     ]);
     expect(roleNote(rows, "all", "with Stephen v1")).toBe(
-      "1 of 4 interviews with Stephen v1 was flagged off script (AI) and remains included. Use Role play to exclude it."
+      "1 of 4 interviews with Stephen v1 was flagged off script (AI) and remains included. Set Role play to “Played as assigned” to keep only interviews the AI estimates were played as assigned."
     );
     expect(roleNote(rows, "assigned", "with Stephen v1")).toBe(
-      "Excluded 3 of 4 interviews with Stephen v1 (1 without a role review). Because interviewers can influence role play, this filter may bias figures."
+      "Excluded 3 of 4 interviews with Stephen v1 (1 off script, 1 mixed or unclear, and 1 without a role review). Because interviewers can influence role play, this filter may bias figures."
     );
   });
 });
@@ -633,7 +667,7 @@ describe("the score chart and filters on the page", () => {
 });
 
 describe("the role filter on the page", () => {
-  it("compares versions on interviews played as assigned only", async () => {
+  it("defaults to Any, compares versions on interviews played as assigned, and hides the role filter for own work", async () => {
     const root = await show(
       <ConversationComparison
         added={added}
@@ -643,18 +677,51 @@ describe("the role filter on the page", () => {
             version: "Stephen v2",
             roleReview: review({ adherence: "different" }),
           }),
+          // Even if an own-work row carries a role review, own work never offers the role filter.
+          row({
+            persona: undefined,
+            personaName: undefined,
+            version: "Stephen v3",
+            roleReview: review({ adherence: "different" }),
+          }),
         ]}
       />
     );
-    expect(headings()).toStrictEqual(["Measure", "Stephen v1", "Stephen v2"]);
-    expect(document.body.textContent).toContain(
-      "1 of 2 interviews across all versions was flagged off script (AI)"
+    const ownWorkRole = document.querySelector(
+      'button[aria-label^="Role play: "]'
     );
-    await choose("Role play", "Played as assigned only");
-    expect(headings()).toStrictEqual(["Measure", "Stephen v1"]);
-    expect(document.body.textContent).toContain(
-      "Excluded 1 of 2 interviews across all versions."
-    );
+    await pick("groups", "Ada · revision 2");
+    const before = {
+      ownWorkRole,
+      defaultLabel: document
+        .querySelector('button[aria-label^="Role play: "]')
+        ?.getAttribute("aria-label"),
+      headings: headings(),
+      warning: document.body.textContent.includes(
+        "1 of 2 interviews across all versions was flagged off script (AI)"
+      ),
+    };
+    await choose("Role play", "Played as assigned");
+    expect({
+      before,
+      after: {
+        headings: headings(),
+        excluded: document.body.textContent.includes(
+          "Excluded 1 of 2 interviews across all versions (1 off script)."
+        ),
+      },
+    }).toStrictEqual({
+      before: {
+        ownWorkRole: null,
+        defaultLabel: "Role play: Any",
+        headings: ["Measure", "Stephen v1", "Stephen v2"],
+        warning: true,
+      },
+      after: {
+        headings: ["Measure", "Stephen v1"],
+        excluded: true,
+      },
+    });
     await act(async () => {
       root.unmount();
       await Promise.resolve();

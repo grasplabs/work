@@ -603,7 +603,13 @@ export const Results = ({
           />
         ) : null}
       </div>
-      {revision === undefined ? (
+      {revision === undefined && persona !== ownWork ? (
+        <EmptyPart>
+          This persona revision is no longer listed. Choose another revision to
+          see its results.
+        </EmptyPart>
+      ) : null}
+      {persona === ownWork ? (
         <Card asChild>
           <section
             aria-label="Own work results"
@@ -623,7 +629,8 @@ export const Results = ({
             </CardContent>
           </section>
         </Card>
-      ) : (
+      ) : null}
+      {revision === undefined ? null : (
         <>
           <Card variant="outline" size="sm">
             <CardHeader>

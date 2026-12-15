@@ -187,10 +187,16 @@ describe("Research settings", () => {
       setup: { voice: false, audio: true, email: false, verification: false },
     });
     expect({
-      state: goal("Staff invitations").includes("Not ready"),
-      voice: goal("Staff invitations").includes("ElevenLabs key missing"),
-      audio: goal("Staff invitations").includes("Audio storage"),
-      email: goal("Staff invitations").includes("Email sending missing"),
+      state: goal("Personal links and email invitations").includes("Not ready"),
+      voice: goal("Personal links and email invitations").includes(
+        "ElevenLabs key missing"
+      ),
+      audio: goal("Personal links and email invitations").includes(
+        "Audio storage"
+      ),
+      email: goal("Personal links and email invitations").includes(
+        "Email sending missing"
+      ),
     }).toStrictEqual({ state: true, voice: true, audio: false, email: true });
   });
 
@@ -200,11 +206,13 @@ describe("Research settings", () => {
       setup: { voice: true, audio: true, email: false, verification: true },
     });
     expect({
-      ready: goal("Staff invitations").includes("Ready"),
-      line: goal("Staff invitations").includes(
+      ready: goal("Personal links and email invitations").includes("Ready"),
+      line: goal("Personal links and email invitations").includes(
         "Create links in All interviews."
       ),
-      email: goal("Staff invitations").includes("For email invitations"),
+      email: goal("Personal links and email invitations").includes(
+        "For email invitations"
+      ),
     }).toStrictEqual({ ready: true, line: true, email: true });
   });
 
@@ -215,7 +223,9 @@ describe("Research settings", () => {
       setup: { voice: true, audio: true, email: true, verification: false },
     });
     const turnstileOnly = {
-      linksReady: goal("Staff invitations").includes("Ready"),
+      linksReady: goal("Personal links and email invitations").includes(
+        "Ready"
+      ),
       card: goal("Public sign-ups"),
       row: signUpRow(),
     };

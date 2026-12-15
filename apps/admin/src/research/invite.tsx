@@ -60,7 +60,7 @@ import type { ReactNode } from "react";
 import { formatDate, formatList, plural, whole } from "../admin/words.ts";
 import { Choice } from "./choice.tsx";
 import { sendLab } from "./manage.ts";
-import { textOf, variantWords } from "./words.ts";
+import { revisionLabel, textOf, variantWords } from "./words.ts";
 
 const styles = stylex.create({
   // The form holds the dialog's body and footer: it shrinks with the
@@ -275,7 +275,7 @@ const InviteFields = ({
                     { value: theirChoice, label: "Participant chooses" },
                     ...setup.personas.map((option) => ({
                       value: option.id,
-                      label: `${option.name} (revision ${option.version})`,
+                      label: revisionLabel(option),
                     })),
                   ]}
                   value={persona}

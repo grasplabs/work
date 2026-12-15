@@ -582,10 +582,7 @@ describe("Interviews", () => {
       flow: "0% (0 of 1 review)",
       coverage: "100% (1 of 1 review)",
     });
-    await chooseFilter(
-      "Role play: Include off script",
-      "Played as assigned only"
-    );
+    await chooseFilter("Role play: Any", "Played as assigned");
     expect(matrix("Completed")).toStrictEqual({
       Open: "1 of 1 (started)",
       Reserved: "No interviews yet",
@@ -593,6 +590,26 @@ describe("Interviews", () => {
     });
     await choose("Persona revision", "Ines · revision 2");
     expect(document.querySelector('input[name="results-role"]')).toBeNull();
+  });
+
+  it("keeps a missing persona revision distinct from own work", async () => {
+    const page = await openResearch("/research", {
+      manageInterview: research({
+        rows: [
+          played(
+            "a1000000-0000-4000-8000-000000000001",
+            3,
+            "open",
+            "Stephen v1",
+            80
+          ),
+          row,
+        ],
+      }),
+    });
+    expect(page.main()).toContain("This persona revision is no longer listed");
+    await choose("Persona revision", "Own work (no persona)");
+    expect(page.main()).toContain("Participants talk about their real work");
   });
 
   it("compares the three variants of one persona revision with one interviewer version, never mixing results", async () => {
@@ -1001,7 +1018,7 @@ describe("Interviews", () => {
       'textarea[name="emails"]',
       "a@acme.test\nb@acme.test, c@acme.test\nd@acme.test A@acme.test"
     );
-    await choose("Persona", "Ines (revision 2)");
+    await choose("Persona", "Ines · revision 2");
     await type('textarea[name="message"]', "Thanks for helping.");
     await press("Send invitations");
     const invite = {
@@ -1175,7 +1192,7 @@ describe("Interviews", () => {
     expect(missing(page.main(), ["Maya", "Ines · Open"])).toStrictEqual([
       "Ines · Open",
     ]);
-    await choose("Filter by persona", "All personas");
+    await choose("Filter by persona", "All roles");
     await choose("Filter by version", "Stephen v2");
     expect(page.main()).not.toContain("Maya");
   });
@@ -2222,7 +2239,7 @@ describe("Interviews", () => {
       'textarea[name="emails"]',
       "a@acme.test b@acme.test c@acme.test"
     );
-    await choose("Persona", "Ines (revision 2)");
+    await choose("Persona", "Ines · revision 2");
     await press("Send invitations");
     expect(sent).toHaveLength(3);
     const unsentAddress = sent.find(
