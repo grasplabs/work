@@ -152,6 +152,7 @@ const decidedWithConnect = async (
     await (decision.decision === "approve"
       ? confirmPendingAction(env, person, id, decision.inputHash, {
           inChat: chat,
+          edits: decision.edits,
         })
       : declinePendingAction(env, person, id, { inChat: chat }));
     return { id, outcome: "decided" };

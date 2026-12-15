@@ -13,6 +13,7 @@ import { directoryProviderSchema } from "./directory.ts";
 import { placesProviderSchema } from "./document-places.ts";
 import { defineErrorFamily, isExpectedError } from "./errors.ts";
 import type { CodedError } from "./errors.ts";
+import { heldEditsSchema, inputPathSchema } from "./held-edits.ts";
 import { hrProviderSchema } from "./hr.ts";
 import {
   chatIdSchema,
@@ -2396,15 +2397,6 @@ export type ActionShows<Path extends readonly string[] = readonly string[]> =
       notes?: Path;
     };
 
-/** Most property names in one `InputPath`. */
-const maxInputPath = 16;
-
-const inputPathSchema = z
-  .array(z.string().min(1).max(128))
-  .min(1)
-  .max(maxInputPath)
-  .readonly();
-
 /** An `ActionShows`, as a manifest holds it and a card reads it. */
 export const actionShowsSchema: z.ZodType<ActionShows> = z.discriminatedUnion(
   "kind",
@@ -2567,6 +2559,11 @@ export const confirmActionSchema = z.strictObject({
   person: connectionPersonSchema,
   id: z.uuid(),
   inputHash: inputHashSchema,
+  /**
+   * The texts the person changed on its card in their own chat, put in the
+   * input `inputHash` names as it is taken: what runs is what they saw.
+   */
+  edits: heldEditsSchema.optional(),
   /**
    * The chat platform the person decided on (a press on a Teams card), as
    * core verified it: its events name it. None in Grasp's own app.

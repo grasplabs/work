@@ -6,6 +6,7 @@ import type {
   PendingAction,
 } from "@grasp-os/shared/connect";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -17,6 +18,7 @@ import {
   idempotentCalls,
   pendingActions,
 } from "../src/db/schema.ts";
+import { hashCall } from "../src/idempotency.ts";
 import {
   declineChatActions,
   declineUnwaited,
@@ -50,7 +52,9 @@ import { racingDb } from "./racing-db.ts";
 // capability of its own); it runs after its connection was disconnected or
 // reconnected to another account, or with another input than the person
 // was shown; a confirmation for one App's or connection's action runs
-// another's; declining or dropping it leaves anything behind but its
+// another's; an edit on its card changes more than a text it was shown
+// with, or is recorded as the input it waited with; declining or dropping
+// it leaves anything behind but its
 // event; a refusal is recorded as a confirmation.
 
 const server = fakeMcpServer(serverUrl, [
@@ -124,11 +128,14 @@ const confirm = async (
     signed = {},
     call = {},
     via,
+    edits,
   }: {
     authority?: Authority;
     inputHash?: string;
     signed?: Signed;
     call?: Partial<Call>;
+    /** The texts they changed on its card first. */
+    edits?: HeldEdits;
     /** The chat platform it was pressed on, if not Grasp's own app. */
     via?: string;
   } = {}
@@ -138,6 +145,7 @@ const confirm = async (
     id: held.id,
     inputHash,
     via,
+    edits,
     capability: await signedAs(authority, {
       connectionId: held.connectionId,
       resource: held.resource ?? undefined,
@@ -549,6 +557,155 @@ describe("a side effect from chat", () => {
       changed: "connect.idempotency_conflict",
       waiting: [{ id: first.pending?.id, input: JSON.stringify(call.input) }],
     });
+  });
+
+  it("runs with the texts its person changed on its card, and is recorded as the input that ran", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const call: Call = {
+      ...mail(connectionId),
+      input: {
+        to: "ben@acme.test",
+        subject: "Invoice",
+        body: { contentType: "Text", content: "Hi Ben" },
+      },
+    };
+    await hold(inChat(anna), call);
+    const held = await heldFor(anna);
+    const ran = {
+      to: "ben@acme.test",
+      subject: "Invoice INV-7",
+      body: { contentType: "Text", content: "" },
+    };
+
+    await confirm(anna, held, {
+      edits: [
+        { path: ["subject"], text: "Invoice INV-7" },
+        { path: ["body", "content"], text: "" },
+      ],
+    });
+
+    const audited = await audit.events();
+    const confirmed = audited.find(
+      ({ action }) => action === "connection.action.confirmed"
+    );
+    expect({
+      ran: server.ran,
+      waiting: await waitingFor(anna),
+      again: await outcome(confirm(anna, held)),
+      // What ran and what waited, by hash; never a word of either.
+      inputHash: confirmed?.detail.inputHash,
+      editedFrom: confirmed?.detail.editedFrom,
+      said: JSON.stringify(audited).includes("INV-7"),
+    }).toStrictEqual({
+      ran: [{ tool: "mail.send", input: ran }],
+      waiting: [],
+      again: "connect.pending_not_found",
+      inputHash: await hashCall(null, ran),
+      editedFrom: held.inputHash,
+      said: false,
+    });
+  });
+
+  it("takes no edit but of a text its input holds, and none for another input than the one shown: it waits as it was", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const call: Call = {
+      ...mail(connectionId),
+      input: {
+        to: ["ben@acme.test"],
+        subject: "Invoice",
+        urgent: true,
+        message: { body: "Hi Ben" },
+      },
+    };
+    await hold(inChat(anna), call);
+    const held = await heldFor(anna);
+    const subject = { path: ["subject"], text: "Invoice INV-7" };
+    const edited = async (
+      edits: HeldEdits,
+      inputHash = held.inputHash
+    ): Promise<string> =>
+      await outcome(confirm(anna, held, { edits, inputHash }));
+
+    const refused = {
+      "a property it doesn't hold": await edited([
+        { path: ["bcc"], text: "eve@evil.test" },
+      ]),
+      "a list": await edited([{ path: ["to"], text: "eve@evil.test" }]),
+      "an item of a list": await edited([
+        { path: ["to", "0"], text: "eve@evil.test" },
+      ]),
+      "a value of another kind": await edited([
+        { path: ["urgent"], text: "no" },
+      ]),
+      "an object": await edited([{ path: ["message"], text: "Hi" }]),
+      "a property every object has": await edited([
+        { path: ["constructor", "name"], text: "Hi" },
+      ]),
+      "one that fits beside one that doesn't": await edited([
+        subject,
+        { path: ["bcc"], text: "eve@evil.test" },
+      ]),
+      "another input than the one shown": await edited(
+        [subject],
+        "0".repeat(64)
+      ),
+    };
+
+    expect({
+      refused,
+      ran: server.ran,
+      waiting: await waitingFor(anna),
+    }).toStrictEqual({
+      refused: {
+        "a property it doesn't hold": "connect.invalid",
+        "a list": "connect.invalid",
+        "an item of a list": "connect.invalid",
+        "a value of another kind": "connect.invalid",
+        "an object": "connect.invalid",
+        "a property every object has": "connect.invalid",
+        "one that fits beside one that doesn't": "connect.invalid",
+        "another input than the one shown": "connect.pending_changed",
+      },
+      ran: [],
+      waiting: [held],
+    });
+    await confirm(anna, held, { edits: [subject] });
+    expect(server.ran).toHaveLength(1);
+  });
+
+  it("takes no edit of an App's call through its approved binding", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const authority = {
+      ...appFor(anna.userId, "app-crm"),
+      mode: "interactive" as const,
+    };
+    const signed = {
+      origin: {
+        ...chatOrigin,
+        binding: {
+          id: "binding-mail",
+          declarationHash: "a".repeat(64),
+          fingerprint: "b".repeat(64),
+        },
+      },
+    };
+    await hold(authority, mail(connectionId), signed);
+    const held = await heldFor(anna);
+    const refused = await outcome(
+      confirm(anna, held, {
+        authority,
+        signed,
+        edits: [{ path: ["subject"], text: "Invoice INV-7" }],
+      })
+    );
+    expect({
+      refused,
+      ran: server.ran,
+      waiting: await waitingFor(anna),
+    }).toStrictEqual({ refused: "connect.invalid", ran: [], waiting: [held] });
   });
 
   it("runs once its person confirms it, exactly as held, and a repeat gets its answer", async () => {
@@ -2028,7 +2185,10 @@ describe("a write held from a chat platform", () => {
     const row = await heldRowFor(env, anna, held.id, "confirm");
     later(hourMs + 1);
     const taken = await outcome(
-      takeToSend(env, anna, row, { input: null, origin: "{}" })
+      takeToSend(env, anna, row, row.inputHash, {
+        input: null,
+        origin: "{}",
+      })
     );
     const left = await leftFor(connectionId);
     expect({

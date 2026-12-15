@@ -45,11 +45,12 @@ import type { PendingWriteRow } from "./pending-write.ts";
 
 /**
  * One held call's answer, as the step's result hands it to the model:
- * what it returned; why it failed, or that its outcome is unknown, with
+ * what it returned, and that its person changed its text first, if they
+ * did (`edited`); why it failed, or that its outcome is unknown, with
  * what it said; or why it was not run.
  */
 export type HeldAnswer =
-  | { id: string; action: string; output: unknown }
+  | { id: string; action: string; output: unknown; edited?: string }
   | { id: string; action: string; error: string; output: unknown }
   | { id: string; action: string; notRun: string };
 
@@ -84,14 +85,30 @@ const unknownAnswer = (id: string, action: string): HeldAnswer => ({
   output: null,
 });
 
-/** What the step hands on of how connect ended the held call `id`. */
+/**
+ * What its agent reads of a call its person changed before they approved
+ * it: never what they wrote, which is theirs to share.
+ */
+const editedWords =
+  "the person changed its text before they approved it, so what went out differs from what you wrote: don't quote your own text as sent";
+
+/**
+ * What the step hands on of how connect ended the held call `id`, `told`
+ * what connect told the chat of it.
+ */
 const answerOf = (
   id: string,
   action: string,
-  outcome: Exclude<ConnectOutcome, { state: "waiting" | "sending" }>
+  outcome: Exclude<ConnectOutcome, { state: "waiting" | "sending" }>,
+  told: HeldOutcome | undefined
 ): HeldAnswer => {
   if (outcome.state === "done") {
-    return { id, action, output: JSON.parse(outcome.result.output) };
+    return {
+      id,
+      action,
+      output: JSON.parse(outcome.result.output),
+      ...(told === "edited" ? { edited: editedWords } : {}),
+    };
   }
   if (outcome.state === "failed") {
     return {
@@ -290,7 +307,7 @@ export const connectionAnswer = async (
   const answer =
     outcome.state === "declined"
       ? declined(id, action, told === "skipped")
-      : answerOf(id, action, outcome);
+      : answerOf(id, action, outcome, told);
   // Only what the call itself answered rests on what it read.
   const answered =
     outcome.state === "done" ||
@@ -303,6 +320,7 @@ export const connectionAnswer = async (
 /** What connect told the chat of a held call (`HeldDecided`), as it says it. */
 const toldOutcomes = [
   "confirmed",
+  "edited",
   "declined",
   "skipped",
   "expired",

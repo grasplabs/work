@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { HeldCall, HeldOutcome, PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
+import { heldEditsSchema } from "./held-edits.ts";
 import type { HeldStart } from "./held-starts.ts";
 import { lazy } from "./lazy.ts";
 import type {
@@ -1617,6 +1618,8 @@ export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
     decision: z.literal("approve"),
     /** The input they were shown, as connect hashed it. */
     inputHash: z.string().regex(/^[0-9a-f]{64}$/u),
+    /** The texts they changed on its card, which run in its place. */
+    edits: heldEditsSchema.optional(),
   }),
   z.strictObject({ id: z.uuid(), decision: z.literal("decline") }),
 ]);

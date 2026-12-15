@@ -39,6 +39,8 @@ import {
   shownAttachment,
 } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentEntry } from "@grasp-os/shared/connector-attachments";
+import type { HeldEdits } from "@grasp-os/shared/held-edits";
+import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -80,7 +82,7 @@ import {
 import type { DecidedCall } from "./decisions.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { heldDeletions } from "./held-deletions.ts";
-import { isUnknown } from "./idempotency.ts";
+import { hashCall, isUnknown } from "./idempotency.ts";
 import type { Kept } from "./idempotency.ts";
 
 // Side effects that wait for their person (threat model R7). A side
@@ -128,6 +130,14 @@ import type { Kept } from "./idempotency.ts";
 // connect checks them against the digests before it takes the action, so
 // bytes that differ (a file deleted or not the same) leave it waiting, and
 // the only bytes sent are those its person was shown.
+//
+// A chat's held action may be confirmed with texts its person changed on
+// its card (`editedBy`): they come with the confirmation, which still
+// names the input they were shown, and take its place before anything is
+// checked or taken, so the call path checks, claims, sends and records the
+// input as it runs. Nothing but a text the input already holds changes, so
+// an edit adds no property, file or recipient to a list, and one that
+// doesn't fit leaves the action waiting as it was.
 //
 // The account fence (CN15) compares the connection's provider account; a
 // Composio connection has none recorded, so it never trips there.
@@ -372,6 +382,60 @@ export const decidedCallOf = (row: Row): DecidedCall => {
             context: parsed.data,
             ...(binding === null ? {} : { binding }),
           },
+  };
+};
+
+/**
+ * `input` with the text at `path` now `text`: `undefined` when it holds no
+ * text there, or only through a list, so an edit never adds a value nor
+ * changes what kind one is.
+ */
+const withText = (
+  input: Json | undefined,
+  [name, ...rest]: readonly string[],
+  text: string
+): Json | undefined => {
+  if (name === undefined) {
+    return typeof input === "string" ? text : undefined;
+  }
+  if (!isRecord(input) || !Object.hasOwn(input, name)) {
+    return undefined;
+  }
+  const changed = withText(input[name], rest, text);
+  return changed === undefined ? undefined : { ...input, [name]: changed };
+};
+
+/**
+ * The held action `row` with the texts its person changed on its card
+ * (`edits`) in its input, and that input's own hash: the one its call is
+ * claimed, sent and recorded under. Only a chat's own: an App's call keeps
+ * the input its binding was approved for, and a held visit the addresses
+ * its card names. Refused (`connect.invalid`) when one fits no text the
+ * input holds; nothing is taken yet, so it waits as it was.
+ */
+export const editedBy = async (
+  row: HeldAction,
+  edits: HeldEdits | undefined
+): Promise<HeldAction> => {
+  if (edits === undefined) {
+    return row;
+  }
+  let input: Json | undefined = callOf(row).input;
+  for (const { path, text } of edits) {
+    input = withText(input, path, text);
+  }
+  if (
+    input === undefined ||
+    row.binding !== null ||
+    row.visits !== null ||
+    decidedCallOf(row).origin?.context.type !== "chat"
+  ) {
+    throw connectErrors.create("connect.invalid");
+  }
+  return {
+    ...row,
+    input: JSON.stringify(input),
+    inputHash: await hashCall(row.resource, input),
   };
 };
 
@@ -1014,7 +1078,9 @@ export const refuseEnded = async (
 };
 
 /**
- * Takes the held action `row` its person confirmed and claims its key as
+ * Takes the held action `row` its person confirmed, as it runs (with what
+ * they changed, `editedBy`; `shownHash` says the input it waited with), and
+ * claims its key as
  * being sent, with its event, in one batch, only while it is there, its
  * day not over (and its connection's owner isn't being erased): its row
  * goes and its key's claim comes in the same transaction (idempotency.ts
@@ -1028,6 +1094,7 @@ export const takeToSend = async (
   env: Env,
   person: ConnectionPerson,
   row: HeldAction,
+  shownHash: string,
   kept: Kept,
   via?: ChatPlatform
 ): Promise<Date | undefined> => {
@@ -1049,7 +1116,7 @@ export const takeToSend = async (
           connectionId: pendingActions.connectionId,
           action: pendingActions.action,
           idempotencyKey: pendingActions.idempotencyKey,
-          inputHash: pendingActions.inputHash,
+          inputHash: sql<string>`${row.inputHash}`.as("input_hash"),
           state: sql<"running">`'running'`.as("state"),
           output: sql<null>`NULL`.as("output"),
           provenance: sql<null>`NULL`.as("provenance"),
@@ -1097,7 +1164,11 @@ export const takeToSend = async (
       person,
       "connection.action.confirmed",
       row.connectionId,
-      detailOf(row),
+      // The input it runs with; and, where its person changed it, the one
+      // it waited with, by hash alone.
+      row.inputHash === shownHash
+        ? detailOf(row)
+        : { ...detailOf(row), editedFrom: shownHash },
       via
     ),
     { from: pendingActions, where: still, read: "before" }
