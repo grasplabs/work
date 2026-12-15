@@ -367,7 +367,6 @@ const NewWake = ({
       <DialogFooter>
         <DialogClose ref={cancel}>{t`Cancel`}</DialogClose>
         <Button
-          shape="pill"
           disabled={reason !== undefined}
           focusableWhenDisabled
           tooltip={reason}

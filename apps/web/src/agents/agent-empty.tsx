@@ -69,7 +69,6 @@ export const EmptyAgents = ({
           <Button
             disabled
             focusableWhenDisabled
-            shape="pill"
             size="lg"
             tooltip={disabledReason}
           >
@@ -91,7 +90,7 @@ export const EmptyAgents = ({
             color="muted"
             size="xs"
           >{t`Agents don't answer in chats or Teams yet.`}</Text>
-          <Button asChild size="lg" shape="pill" style={styles.full}>
+          <Button asChild size="lg" style={styles.full}>
             {/* Its Orb becomes the new agent's (styles.css `agent-new`). */}
             <Link to="/agents/new" {...pageTransitionAs("agent-new")}>
               {t`New agent`}
@@ -101,13 +100,7 @@ export const EmptyAgents = ({
       }
       secondary={
         organization ? (
-          <Button
-            asChild
-            variant="secondary"
-            shape="pill"
-            size="lg"
-            style={styles.full}
-          >
+          <Button asChild variant="secondary" size="lg" style={styles.full}>
             <Link
               to="/agents"
               search={{ tab: "organization" }}

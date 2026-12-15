@@ -235,7 +235,7 @@ export const AppsOverview = ({
               />
             </InputGroup>
             {builds ? (
-              <Button asChild shape="pill" variant="default">
+              <Button asChild variant="default">
                 <Link to="/apps/new">
                   <Icon icon={PlusIcon} />
                   {t`New app`}

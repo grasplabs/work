@@ -731,7 +731,6 @@ const AgentHeader = ({
       <div {...stylex.props(styles.actions, styles.headerActions)}>
         {changed ? (
           <Button
-            shape="pill"
             size="xs"
             disabled={reason !== undefined}
             focusableWhenDisabled
@@ -874,7 +873,6 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
           truncate
           size="sm"
           variant="outline"
-          shape="pill"
           disabled={!can}
           focusableWhenDisabled
           tooltip={can ? modelLabel : t`Saving…`}
@@ -889,7 +887,6 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
           <Button
             size="sm"
             variant="outline"
-            shape="pill"
             onClick={() => {
               show("access");
             }}
@@ -902,7 +899,6 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
           <Button
             size="sm"
             variant="outline"
-            shape="pill"
             onClick={() => {
               setPanel("apps");
             }}
@@ -914,7 +910,6 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
         <Button
           size="sm"
           variant="outline"
-          shape="pill"
           onClick={() => {
             setPanel("documents");
           }}
@@ -926,7 +921,6 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
           <Button
             size="sm"
             variant="outline"
-            shape="pill"
             onClick={() => {
               show("schedule");
             }}

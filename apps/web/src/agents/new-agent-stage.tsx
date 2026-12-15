@@ -30,13 +30,7 @@ export const StageCorner = ({
   return (
     <div {...stylex.props(newAgentStyles.corner, calmPageStyles.clearance)}>
       {onBack === undefined ? (
-        <Button
-          asChild
-          aria-label={t`Close`}
-          shape="pill"
-          size="icon-sm"
-          variant="ghost"
-        >
+        <Button asChild aria-label={t`Close`} size="icon-sm" variant="ghost">
           <Link to="/agents">
             <Icon icon={XIcon} />
           </Link>
@@ -45,7 +39,6 @@ export const StageCorner = ({
         <Button
           aria-label={t`Back`}
           onClick={onBack}
-          shape="pill"
           size="icon-sm"
           variant="ghost"
         >

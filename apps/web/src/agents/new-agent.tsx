@@ -213,7 +213,7 @@ const NewAgentStage = ({
       />
       {agent === undefined ? null : (
         <div {...stylex.props(newAgentStyles.settings, newAgentStyles.appear)}>
-          <Button asChild shape="pill" size="sm" variant="ghost">
+          <Button asChild size="sm" variant="ghost">
             <Link
               params={{ agent: agent.id }}
               to="/agents/$agent"
