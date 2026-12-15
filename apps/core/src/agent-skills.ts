@@ -49,9 +49,9 @@ import type { HeldCapabilities } from "./skill-needs.ts";
  * what `tools.connectionsList()` lists), and the actions it may call on
  * them now, each as the gate every call goes through lets it
  * (`reachableTools`: its choice on its connection), so a skill that needs
- * a tool nobody allowed is left out.
- * Holds nothing when that can't be read (connect out of reach): a skill
- * that needs anything is then left out, never given.
+ * a tool nobody allowed is left out. Holds nothing when that can't be read
+ * (connect out of reach): a skill that needs anything is then left out,
+ * never given.
  */
 export const heldBy = async (
   env: Env,

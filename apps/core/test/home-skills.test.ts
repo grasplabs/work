@@ -37,9 +37,9 @@ import { newTeam } from "./teams.ts";
 // person's adaptation reaches anyone else; a skill whose Home declaration
 // can't be read is written, then read as one that says nothing. Core's
 // tests ship fixture skills as Grasp's (#shipped-skills), so here the
-// release's skills, Home's and the others, are the company's, as a company
-// that adapted them all would have them: the listing decides the same way
-// whichever scope each comes from (brain-skills.test.ts).
+// release's Home skills are the company's, as a company that adapted all
+// three would have them: the listing decides the same way whichever scope
+// each comes from (brain-skills.test.ts).
 
 /** The release's Home skill `name`. */
 const released = (name: string): string => {
@@ -92,7 +92,7 @@ const shapeOf = async (by: Authority, held: HeldNow = holdsNothing) => {
 };
 
 describe("Home's skills for a person", { timeout: 60_000 }, () => {
-  // Every skill the release ships as the company's, and two of its own.
+  // The release's Home skills as the company's, and two of its own.
   beforeAll(async () => {
     await storeHomeSkills();
     await storeSkill(
