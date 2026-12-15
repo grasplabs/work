@@ -294,6 +294,7 @@ export const Resend = ({
             </AlertDialogCancel>
             <Button
               variant="destructive"
+              disabled={busy}
               onClick={async () => {
                 await sendOnce();
                 setConfirming(false);

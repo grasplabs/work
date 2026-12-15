@@ -644,12 +644,12 @@ describe("The interview list", () => {
     // Unconfirmed counts both; only the one still unopened needs a check.
     expect(emailOutcomes()).toStrictEqual([
       ["Sent", "1 of 4", "Accepted by the email service"],
-      ["Unconfirmed", "2", "May still arrive", "Show 1 unopened"],
-      ["Failed", "1", "Never sent", "Show 1 to resend"],
+      ["Unconfirmed", "2", "May still arrive", "Review 1 unconfirmed email"],
+      ["Failed", "1", "Never sent", "Review 1 failed email"],
       ["Repeat invitations", "1 of 4", "To an address already invited"],
     ]);
     expect(page.main()).not.toContain("Filter All interviews");
-    await follow("Show 1 unopened");
+    await follow("Review 1 unconfirmed email");
     expect({
       search: page.router.state.location.searchStr,
       shown: names(page.main()),
@@ -662,7 +662,7 @@ describe("The interview list", () => {
     });
     await settle();
     expect(page.router.state.location.pathname).toBe("/research");
-    await follow("Show 1 to resend");
+    await follow("Review 1 failed email");
     const toResend = names(page.main());
     await act(() => {
       page.router.history.back();

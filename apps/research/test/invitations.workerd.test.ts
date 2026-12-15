@@ -216,7 +216,7 @@ describe("Research invitations", () => {
     );
   });
 
-  it("sends a localized plain text link from the stage sender and tells failures from unconfirmed sends", async () => {
+  it("sends a localized plain text link from the stage sender and tells failures from unconfirmed or unanswered sends", async () => {
     const send = vi
       .fn<(message: EmailMessageBuilder) => Promise<EmailSendResult>>()
       .mockResolvedValueOnce({ messageId: "accepted" })
@@ -253,5 +253,11 @@ describe("Research invitations", () => {
       await sendInvitation({}, mail),
       send.mock.calls.length,
     ]).toStrictEqual(["sent", "unconfirmed", "unconfirmed", "failed", 3]);
+    // So may one that never answers, and staff stop waiting for it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    send.mockReturnValueOnce(Promise.withResolvers<EmailSendResult>().promise);
+    const hung = sendInvitation(sender, mail);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(hung).resolves.toBe("unconfirmed");
   });
 });

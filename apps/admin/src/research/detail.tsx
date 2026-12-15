@@ -599,12 +599,12 @@ const Assignment = ({ interview }: { interview: LabDetail }) => {
       title="Assigned persona"
       description={`${label} variant — ${cue}`}
       action={
-        <Button asChild size="sm" variant="ghost">
+        <Button asChild size="sm" variant="outline">
           <Link
             to="/research/personas"
             search={{ persona: persona.id, revision: persona.version }}
           >
-            View this revision
+            View persona
           </Link>
         </Button>
       }
@@ -845,9 +845,7 @@ const standingOf = (interview: LabDetail): string => {
       return `Interview in progress. ${ends}`;
     }
     case "completed": {
-      return completedAt === null
-        ? ends
-        : `Completed ${utc(completedAt)}. ${ends}`;
+      return ends;
     }
     default: {
       return status satisfies never;

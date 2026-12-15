@@ -1016,39 +1016,34 @@ describe("the overview", () => {
   });
 });
 
-/** Each group's title row: its title, and the column names shown beside it. */
-const groupRows = () =>
-  [...document.querySelectorAll("tbody")].map((group) => {
-    const title = group.querySelector('th[scope="rowgroup"]');
-    return [
-      title?.textContent,
-      [...(title?.parentElement?.querySelectorAll("td") ?? [])].map((cell) => [
-        cell.getAttribute("aria-hidden"),
-        cell.textContent,
-      ]),
-    ];
-  });
-
 describe("the key and group rows of a matrix", () => {
-  it("keeps each group's title beside its columns' names, and says why the counts differ", async () => {
+  it("identifies each version and its sample once across all groups, and explains the counts", async () => {
     const root = await show(
       <ConversationComparison
         added={added}
         rows={[row({ score: 80 }), row({ version: "Stephen v2" })]}
       />
     );
-    const columns = [
-      ["true", "Stephen v11 interview"],
-      ["true", "Stephen v21 interview"],
-    ];
-    expect(groupRows()).toStrictEqual([
-      ["Sample", columns],
-      ["Outcomes", columns],
-      ["AI review of transcripts", columns],
-      ["Conversation timing (browser estimate)", columns],
+    expect(
+      [...document.querySelectorAll('th[scope="rowgroup"]')].map(
+        (cell) => cell.textContent
+      )
+    ).toStrictEqual([
+      "Sample",
+      "Outcomes",
+      "AI review of transcripts",
+      "Conversation timing (browser estimate)",
     ]);
-    // The heads proper are still there for a screen reader.
-    expect(headings()).toStrictEqual(["Measure", "Stephen v1", "Stephen v2"]);
+    expect(
+      [...document.querySelectorAll("thead th")].map((cell) => [
+        cell.firstChild?.textContent,
+        cell.querySelector("span")?.textContent,
+      ])
+    ).toStrictEqual([
+      ["Measure", undefined],
+      ["Stephen v1", "1 interview"],
+      ["Stephen v2", "1 interview"],
+    ]);
     const keyToggle = [...document.querySelectorAll("button")].find(
       (button) => button.textContent.trim() === "Why the counts differ"
     );
@@ -1084,12 +1079,7 @@ describe("the key and group rows of a matrix", () => {
     expect(
       entries("Why the counts differ").map(([term]) => term)
     ).not.toContain("scored");
-    expect(groupRows().map(([, names]) => names)).toStrictEqual([
-      [],
-      [],
-      [],
-      [],
-    ]);
+    expect(headings()).toStrictEqual(["Measure", ...many]);
     expect(
       document.querySelector('th[scope="rowgroup"]')?.getAttribute("colspan")
     ).toBe("5");

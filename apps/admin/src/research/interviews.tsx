@@ -124,6 +124,7 @@ const styles = stylex.create({
     gridRow: { default: null, [NARROW]: 2 },
     gridColumn: { default: null, [NARROW]: 1 },
     justifySelf: "start",
+    alignSelf: "start",
   },
   // Wide, the filters stand in the toolbar's row as if loose; narrow,
   // across it under the search while open, side by side where two fit
@@ -171,8 +172,16 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     fontVariantNumeric: "tabular-nums",
   },
+  // Reserve a full line for the count and Clear filters on small phones.
+  compactCount: {
+    gridColumn: { default: null, [NARROW]: "1 / -1" },
+    gridRow: { default: null, [NARROW]: "auto" },
+    justifySelf: { default: null, [NARROW]: "stretch" },
+    justifyContent: "space-between",
+  },
   shown: {
     display: "flex",
+    whiteSpace: "nowrap",
     alignItems: "center",
     justifySelf: "end",
     gap: space["2"],
@@ -690,6 +699,27 @@ const emptyWords = ({ canLink, canEmail }: Availability) => {
   return canLink ? `Create a personal link to share yourself. ${shown}` : shown;
 };
 
+const FilterSummary = ({
+  count,
+  total,
+  clear,
+}: {
+  count: number;
+  total: number;
+  clear?: () => void;
+}) => (
+  <span {...stylex.props(styles.shown, clear && styles.compactCount)}>
+    <Text size="sm" color="muted" as="span" aria-live="polite">
+      {`${count} of ${total} shown`}
+    </Text>
+    {clear && (
+      <Button variant="ghost" size="sm" onClick={clear}>
+        Clear filters
+      </Button>
+    )}
+  </span>
+);
+
 const Directory = ({
   data,
   refresh,
@@ -951,16 +981,11 @@ const Directory = ({
                       ))}
                     </ul>
                   )}
-                  <span {...stylex.props(styles.shown)} aria-live="polite">
-                    <Text size="sm" color="muted" as="span">
-                      {`${shown.length} of ${rows.length} shown`}
-                    </Text>
-                    {filtered(filters) ? (
-                      <Button variant="ghost" size="sm" onClick={clear}>
-                        Clear filters
-                      </Button>
-                    ) : null}
-                  </span>
+                  <FilterSummary
+                    count={shown.length}
+                    total={rows.length}
+                    clear={filtered(filters) ? clear : undefined}
+                  />
                 </div>
               </div>
               {shown.length === 0 ? (

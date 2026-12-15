@@ -301,6 +301,9 @@ export class InterviewLab extends DurableObject<Settings> {
   readonly #versions: InterviewerVersions;
   readonly #interviews: InterviewStore;
   readonly #joining = new Set<string>();
+  // The interviews whose invitation this object is sending now. Lost on
+  // restart, when their stored `unconfirmed` shows instead.
+  readonly #sending = new Set<string>();
   #reviewing: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Settings) {
@@ -431,7 +434,7 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     return {
       type: "list",
-      ...this.#interviews.page(before, Date.now(), pageSize),
+      ...this.#interviews.page(before, Date.now(), pageSize, this.#sending),
     };
   }
 
@@ -504,7 +507,7 @@ export class InterviewLab extends DurableObject<Settings> {
       returning: mail
         ? this.#interviews.hasOpen(mail.email, createdAt)
         : undefined,
-      delivery: mail ? "pending" : undefined,
+      delivery: mail ? "unconfirmed" : undefined,
       personaVersion,
       id,
       invite,
@@ -604,9 +607,14 @@ export class InterviewLab extends DurableObject<Settings> {
     return reserved;
   }
 
-  // A link replaced for a resend goes back only when its email surely
-  // never left. One that may have arrived stays the only usable link.
-  async #send(id: string, url: string, previous?: string) {
+  // A link replaced for a resend goes back, with what became of its own
+  // email, only when the new email surely never left. One that may have
+  // arrived stays the only usable link.
+  async #send(
+    id: string,
+    url: string,
+    previous?: Pick<StudyInterview, "invitation" | "delivery">
+  ) {
     const record = this.#read(id);
     if (
       record?.email === undefined ||
@@ -615,11 +623,16 @@ export class InterviewLab extends DurableObject<Settings> {
     ) {
       return "failed";
     }
+    // A resend waits out the cooldown, far longer than a send can take,
+    // so no other send of this interview is under way.
+    this.#sending.add(id);
     const outcome = await sendInvitation(this.env, {
       email: record.email,
       message: record.message ?? "",
       locale: record.invite.locale,
       url,
+    }).finally(() => {
+      this.#sending.delete(id);
     });
     // Neither a revocation nor the erasure of its contact details while
     // the mail was under way may be undone by its outcome.
@@ -636,7 +649,8 @@ export class InterviewLab extends DurableObject<Settings> {
         previous !== undefined &&
         current.session === null
       ) {
-        current.invitation = previous;
+        current.invitation = previous.invitation;
+        current.delivery = previous.delivery;
       }
       this.#write(current);
     }
@@ -827,14 +841,23 @@ export class InterviewLab extends DurableObject<Settings> {
       };
     }
     this.#log(staff, "resend", id);
+    const previous = {
+      invitation: record.invitation,
+      delivery: record.delivery,
+    };
     record.invitation = link.invitation;
-    record.delivery = "pending";
+    record.delivery = "unconfirmed";
     this.#write(record);
     const outcome = await this.#send(
       id,
       invitationUrl(this.env, id, link.token),
-      before.invitation
+      previous
     );
+    // Revoked or deleted while under way: its link no longer opens anything.
+    const after = this.#read(id);
+    if (!after || after.revoked) {
+      return unavailable;
+    }
     if (outcome === "failed") {
       return {
         type: "error",
@@ -1051,7 +1074,12 @@ export class InterviewLab extends DurableObject<Settings> {
           .orderBy(desc(accessLog.accessedAt), desc(accessLog.id))
           .limit(10)
           .all();
-        const interview = detailOf(record, access, this.#reviewing === id);
+        const interview = detailOf(
+          record,
+          access,
+          this.#reviewing === id,
+          this.#sending.has(id)
+        );
         if (record.recordingConsent !== undefined) {
           interview.recording = {
             consentedAt: record.recordingConsent,

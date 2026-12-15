@@ -197,10 +197,14 @@ const invitations = {
 /**
  * What became of one invitation email: `sent` when the mail service
  * acknowledged it, `failed` when it never left (no mail binding), and
- * `unconfirmed` when the call threw or its answer named no message: the
- * service may have accepted it, so it may still arrive.
+ * `unconfirmed` when the call threw, timed out or its answer named no
+ * message: the service may have accepted it, so it may still arrive.
  */
 export type MailOutcome = "sent" | "failed" | "unconfirmed";
+
+// A send that hasn't answered by then may still go out, so counts as
+// unconfirmed. The longest staff wait for a batch or resend.
+const sendTimeout = 30_000;
 
 export const sendInvitation = async (
   env: Settings,
@@ -211,20 +215,29 @@ export const sendInvitation = async (
   }
   const sender = platformMailSender(stageOf(env));
   const words = invitations[mail.locale];
+  const timeout = Promise.withResolvers<null>();
+  const timer = setTimeout(timeout.resolve, sendTimeout, null);
   try {
-    const { messageId } = await env.RESEARCH_MAIL.send({
-      from: { name: "Grasp Research", email: sender.address },
-      to: mail.email,
-      subject: words.subject,
-      text: [mail.message.trim(), words.intro, mail.url, words.privacy]
-        .filter(Boolean)
-        .join("\n\n"),
-      headers: { "Content-Language": mail.locale },
-    });
-    return typeof messageId === "string" && messageId !== ""
+    // A send still under way at the timeout may yet go out. `race` also
+    // handles its later rejection.
+    const answer = await Promise.race([
+      env.RESEARCH_MAIL.send({
+        from: { name: "Grasp Research", email: sender.address },
+        to: mail.email,
+        subject: words.subject,
+        text: [mail.message.trim(), words.intro, mail.url, words.privacy]
+          .filter(Boolean)
+          .join("\n\n"),
+        headers: { "Content-Language": mail.locale },
+      }),
+      timeout.promise,
+    ]);
+    return typeof answer?.messageId === "string" && answer.messageId !== ""
       ? "sent"
       : "unconfirmed";
   } catch {
     return "unconfirmed";
+  } finally {
+    clearTimeout(timer);
   }
 };

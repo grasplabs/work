@@ -185,6 +185,25 @@ export const resultsOf = (record: StudyInterview, reviewing = false) => {
 };
 
 /**
+ * The delivery staff see. A send is stored as `unconfirmed` until its
+ * outcome is: it may arrive whether or not the object lives to hear back.
+ * It shows as `pending` only while this object is `sending` it. A stored
+ * `pending` was written by an older version.
+ */
+export const shownDelivery = (
+  delivery: LabRow["delivery"],
+  sending: boolean
+): LabRow["delivery"] => {
+  if (delivery === undefined) {
+    return undefined;
+  }
+  if (sending) {
+    return "pending";
+  }
+  return delivery === "pending" ? "unconfirmed" : delivery;
+};
+
+/**
  * The revision of `rowOf`: bump it whenever a row it makes would differ,
  * and the list makes every stored row again as it next reads it.
  */
@@ -221,12 +240,16 @@ export const rowOf = (
 export const detailOf = (
   record: StudyInterview,
   access: LabDetail["access"],
-  reviewing = false
+  reviewing = false,
+  sending = false
 ): LabDetail => {
   const assessment = resultsOf(record, reviewing);
+  const row = rowOf(record, assessment);
+  const delivery = shownDelivery(row.delivery, sending);
   return {
     access,
-    ...rowOf(record, assessment),
+    ...row,
+    ...(delivery !== undefined && { delivery }),
     personaVersion: record.personaVersion,
     assessment: assessment ?? undefined,
     build: record.build,

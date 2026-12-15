@@ -1201,6 +1201,7 @@ describe("Grasp Research sessions", () => {
 
   it("keeps a staff revocation final when an unconfirmed delivery returns", async () => {
     const messages: string[] = [];
+    const underWay: unknown[] = [];
     await runInDurableObject(env.LAB.getByName("research"), (instance) => {
       Reflect.set(instance, "env", {
         ...env,
@@ -1208,10 +1209,12 @@ describe("Grasp Research sessions", () => {
           send: async ({ text }: { text: string }) => {
             messages.push(text);
             const { id } = fromMessage(text);
-            await instance.manage("researcher@grasp.test", {
-              action: "revoke",
-              id,
-            });
+            const staff = "researcher@grasp.test";
+            underWay.push(
+              await instance.manage(staff, { action: "list" }),
+              await instance.manage(staff, { action: "read", id })
+            );
+            await instance.manage(staff, { action: "revoke", id });
             throw new Error("connection reset");
           },
         },
@@ -1234,14 +1237,123 @@ describe("Grasp Research sessions", () => {
       cooldown: [],
     });
     const browser = fromMessage(messages[0]);
+    expect(underWay).toMatchObject([
+      { rows: [{ id: browser.id, status: "invited", delivery: "pending" }] },
+      { interview: { status: "invited", delivery: "pending" } },
+    ]);
     await refused(await post(browser, "session", { token: browser.token }));
-    await expect(manage({ action: "list" })).resolves.toMatchObject({
-      rows: [{ id: browser.id, status: "revoked", delivery: "pending" }],
-    });
+    await expect(
+      Promise.all([
+        manage({ action: "list" }),
+        manage({ action: "read", id: browser.id }),
+      ])
+    ).resolves.toMatchObject([
+      {
+        rows: [{ id: browser.id, status: "revoked", delivery: "unconfirmed" }],
+      },
+      { interview: { status: "revoked", delivery: "unconfirmed" } },
+    ]);
     await expect(
       manage({ action: "resend", id: browser.id })
     ).resolves.toMatchObject({ type: "error" });
     expect(messages).toHaveLength(1);
+  });
+
+  it.each(["revoke", "delete"] as const)(
+    "reports a resend as unavailable when staff %s the interview while it is under way",
+    async (action) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const messages = await mailbox();
+        await manage({
+          action: "email",
+          invite,
+          emails: ["one@example.com"],
+          message: "",
+        });
+        const first = fromMessage(messages[0]);
+        vi.setSystemTime(Date.now() + 900_000);
+        await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+          Reflect.set(instance, "env", {
+            ...env,
+            RESEARCH_MAIL: {
+              send: async ({ text }: { text: string }) => {
+                messages.push(text);
+                await instance.manage("researcher@grasp.test", {
+                  action,
+                  id: first.id,
+                });
+                return { messageId: "accepted" };
+              },
+            },
+          });
+        });
+        await expect(
+          manage({ action: "resend", id: first.id })
+        ).resolves.toStrictEqual({
+          type: "error",
+          message: "This interview is no longer available.",
+        });
+        expect(messages).toHaveLength(2);
+        const second = fromMessage(messages[1]);
+        await refused(await post(second, "session", { token: second.token }));
+        await expect(manage({ action: "list" })).resolves.toMatchObject({
+          rows:
+            action === "revoke"
+              ? [{ id: first.id, status: "revoked", delivery: "unconfirmed" }]
+              : [],
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it("shows an invitation as unconfirmed once no running send can answer for it", async () => {
+    const messages: string[] = [];
+    await runInDurableObject(
+      env.LAB.getByName("research"),
+      (instance, state) => {
+        Reflect.set(instance, "env", {
+          ...env,
+          RESEARCH_MAIL: {
+            send: async ({ text }: { text: string }) => {
+              messages.push(text);
+              // Past the interview's write, as a real send would be.
+              await scheduler.wait(1);
+              state.abort("Simulated interruption while sending");
+            },
+          },
+        });
+      }
+    );
+    await expect(
+      manage({
+        action: "email",
+        invite,
+        emails: ["one@example.com"],
+        message: "",
+      })
+    ).rejects.toThrow("Simulated interruption while sending");
+    const { id } = fromMessage(messages[0]);
+    const unconfirmed = async () => {
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ id, delivery: "unconfirmed" }],
+      });
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        interview: { delivery: "unconfirmed" },
+      });
+    };
+    await unconfirmed();
+    // As an older version stored a send under way, list row included.
+    await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
+      const record = storedInterview(state, id);
+      if (!record) {
+        throw new Error("Missing interview");
+      }
+      storeInterview(state, { ...record, delivery: "pending" });
+    });
+    await unconfirmed();
   });
 
   it("keeps a staff deletion final when delivery completes later", async () => {

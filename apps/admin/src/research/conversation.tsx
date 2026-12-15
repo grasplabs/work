@@ -767,8 +767,8 @@ export const ConversationMeasures = ({
                   items={metricItems(interview.metrics)}
                 />
                 <PartNote>
-                  Rough browser estimates; noise and detector latency shift
-                  them, and reconnects add to the same totals.
+                  Noise and delays can affect these estimates. The totals
+                  include time after reconnecting.
                 </PartNote>
               </div>
             </AccordionContent>
@@ -794,10 +794,11 @@ export const ConversationMeasures = ({
                 items={configurationItems(interview, recordingOf(interview))}
               />
               <PartNote>
-                New interviews require recording and Stephen training consent;
-                earlier terms still apply. Participants can stop future training
-                without ending the interview; removing audio, revoking the link,
-                or deleting the interview also ends permission.
+                New participants must agree to recording and to Grasp using the
+                audio to train Stephen. Earlier agreements keep their original
+                terms. Participants can stop future training and continue the
+                interview. Removing audio, revoking the link or deleting the
+                interview also ends training permission.
               </PartNote>
             </div>
           </AccordionContent>

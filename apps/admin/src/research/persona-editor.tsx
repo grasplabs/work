@@ -150,6 +150,8 @@ const styles = stylex.create({
   wide: { display: { default: "inline", [media.maxSm]: "none" } },
   narrow: { display: { default: "none", [media.maxSm]: "inline" } },
   depth: {
+    minWidth: { default: "6.25rem", [media.maxSm]: "4.25rem" },
+    textAlign: "end",
     color: colors.mutedForeground,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,

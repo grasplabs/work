@@ -273,27 +273,22 @@ export interface MeasureGroup {
 }
 
 const scoresAbout =
-  "Only unchanged read-back facts count; verify outliers in the transcript. Raw weighs every fact equally. Weighted counts Surface 1×, Operational 2×, and Hidden 3× (unavailable on older revisions).";
+  "Only persona facts found in unchanged read-back notes count. Raw scores give each fact equal weight. Weighted scores count Surface once, Operational twice and Hidden three times. Older revisions may lack weights.";
 const roleAbout =
-  "AI transcript estimate for staff review, never a judgement of the participant. Counts role-reviewed interviews only.";
+  "AI estimates how the participant played the role from the transcript. Only interviews with a role review count. Use this to check the interview, never to judge the participant.";
+const completionAbout =
+  "Completion rates count current interviews that started. Expired interviews contribute only anonymous statistics.";
 
-/**
- * What each group of figures rests on, the same wherever the group shows,
- * so the page says it once, beside the group's title, rather than in prose
- * under every table.
- */
 export const groupAbout = {
-  participation:
-    "Completed counts current started interviews; expired ones remain only as anonymous statistics. Active time and participant ratings (1–5) count completed interviews only.",
-  discovery: `${scoresAbout} Read-back notes average everything Stephen read back per completed interview, persona facts or not — more notes does not mean more facts found.`,
+  participation: `${completionAbout} Active time and participant ratings (1–5) include completed interviews only.`,
+  discovery: `${scoresAbout} A read-back note can cover several facts or none. Check surprising scores against the transcript.`,
   review:
-    "AI grading of transcripts against Stephen’s rubric — separate from the participant’s own rating. Counts reviewed interviews only.",
-  sample:
-    "Completed counts current started interviews; expired ones remain only as anonymous statistics. Audio excludes pauses and muted time, deletes with the interview, and requires checking training permission before use. Small groups vary a lot by chance.",
+    "AI grades Stephen using the transcript. Only reviewed interviews count. Participants give their own rating separately.",
+  sample: `${completionAbout} Small groups vary a lot by chance. Recording pauses during breaks. Muting silences only the participant. Audio expires with the interview. Check training permission before use.`,
   outcomes: (persona: boolean) =>
-    `${persona ? `${scoresAbout} ` : ""}Participant ratings (1–5) and active time count completed interviews only. Corrections are read-back facts the participant edited, removed, or added.`,
+    `${persona ? `${scoresAbout} ` : ""}Participant ratings (1–5) and active time count completed interviews only. Corrections include edits, removals and additions to read-back notes.`,
   timing:
-    "Rough browser estimates taken while speaking (not from audio), shifted by noise and latency. Missing for typed, older, or non-voice interviews. Response gap is the pause before Stephen replies; interviewer share counts solo speech only; interruptions are a rough signal; screen size reflects browser width, not hardware.",
+    "The browser estimates these times during voice interviews. Noise and delays can affect them. Response gap measures the wait for Stephen’s reply. Stephen’s share counts time speaking alone. Interruptions are estimates. Screen size means browser width.",
 } as const;
 
 /** The AI review's figures: the AI's grading, never the participant's. */
@@ -369,7 +364,7 @@ export const completedFigure: Figure = [
       return { value: "None started" };
     }
     return {
-      value: archived === 0 ? "No interviews yet" : "No current invites",
+      value: archived === 0 ? "No interviews yet" : "No current invitations",
     };
   },
 ];
@@ -425,7 +420,10 @@ export const notesFigure: Figure = [
 const ofReviewed = (count: number, reviewed: number): Cell =>
   reviewed === 0
     ? { value: "No reviews" }
-    : { value: `${count} of ${reviewed}`, basis: "reviewed" };
+    : {
+        value: formatPercent(count / reviewed),
+        basis: `${count} of ${reviewed} ${plural(reviewed, "review", "reviews")}`,
+      };
 
 export const wellFigure: Figure = [
   "Went well overall",
@@ -450,7 +448,7 @@ export const flaggedFigure: Figure = [
       ? { value: reviewed === 0 ? "No reviews" : "Nothing flagged" }
       : {
           value: reviewProblemWords[top[0]],
-          basis: `${top[1]} of ${reviewed} reviews`,
+          basis: `${top[1]} of ${reviewed} ${plural(reviewed, "review", "reviews")}`,
         },
 ];
 

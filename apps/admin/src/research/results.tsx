@@ -24,6 +24,12 @@ import {
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+} from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -199,10 +205,13 @@ const EmailOutcomes = ({
   // Only invitations still unopened: one opened since needs nothing.
   const toCheck = rows.filter(unconfirmedEmail).length;
   const toResend = rows.filter(failedEmail).length;
-  const linkTo = (stage: LinkedStage, count: number, words: string) =>
+  const linkTo = (stage: LinkedStage, count: number, state: string) =>
     stageLink === undefined || count === 0 ? undefined : (
       <TextLink asChild variant="plain">
-        {stageLink(stage, `Show ${count} ${words}`)}
+        {stageLink(
+          stage,
+          `Review ${count} ${state} ${plural(count, "email", "emails")}`
+        )}
       </TextLink>
     );
   const outcomes: EmailOutcome[] = [
@@ -227,7 +236,7 @@ const EmailOutcomes = ({
             term: "Unconfirmed",
             value: String(counts.unconfirmed),
             detail: "May still arrive",
-            link: linkTo("email-unconfirmed", toCheck, "unopened"),
+            link: linkTo("email-unconfirmed", toCheck, "unconfirmed"),
           },
         ]),
     ...(counts.failed === 0
@@ -237,7 +246,7 @@ const EmailOutcomes = ({
             term: "Failed",
             value: String(counts.failed),
             detail: "Never sent",
-            link: linkTo("email-failed", toResend, "to resend"),
+            link: linkTo("email-failed", toResend, "failed"),
           },
         ]),
     {
@@ -542,8 +551,12 @@ export const Results = ({
   });
   return (
     <PagePart
-      title="Results by variant"
-      description="Pick one persona revision and one interviewer version. Figures are never combined across revisions or versions."
+      title={persona === ownWork ? "Own work results" : "Results by variant"}
+      description={
+        persona === ownWork
+          ? "See how one version performed when participants described their own work."
+          : "Compare the three ways participants played the same persona. Each version and revision is counted separately."
+      }
     >
       <div {...stylex.props(styles.pickers)}>
         <ComboboxField
@@ -666,7 +679,7 @@ export const Results = ({
           </Card>
           {note === null ? null : (
             <Alert variant="info">
-              <AlertTitle>Read these figures with care</AlertTitle>
+              <AlertTitle>Read with care</AlertTitle>
               <AlertDescription>{note}</AlertDescription>
             </Alert>
           )}
@@ -727,11 +740,21 @@ export const ResultsPage = ({ loaded }: { loaded: Loaded }) => (
             expired={data.benchmarks.length}
             stageLink={interviewsAt}
           />
-          <Results data={data} outcomes={outcomes} />
-          <ConversationComparison
-            rows={outcomes}
-            added={data.interviewers.map(({ label }) => label)}
-          />
+          <Tabs defaultValue="one" keepMounted>
+            <TabsList aria-label="Interview results">
+              <TabsTrigger value="one">One version</TabsTrigger>
+              <TabsTrigger value="compare">Compare versions</TabsTrigger>
+            </TabsList>
+            <TabsContent value="one">
+              <Results data={data} outcomes={outcomes} />
+            </TabsContent>
+            <TabsContent value="compare">
+              <ConversationComparison
+                rows={outcomes}
+                added={data.interviewers.map(({ label }) => label)}
+              />
+            </TabsContent>
+          </Tabs>
         </ResearchPage>
       );
     }}

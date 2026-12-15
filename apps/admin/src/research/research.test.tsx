@@ -573,7 +573,15 @@ describe("Interviews", () => {
       Reserved: "30 / 100 (1 scored)",
       Distracted: "No scores yet",
     });
-    expect(matrix("Matched style").Open).toBe("1 of 1 (reviewed)");
+    expect({
+      style: matrix("Matched style").Open,
+      flow: matrix("Good flow").Open,
+      coverage: matrix("Good coverage").Open,
+    }).toStrictEqual({
+      style: "1 of 1 (reviewed)",
+      flow: "0% (0 of 1 review)",
+      coverage: "100% (1 of 1 review)",
+    });
     await chooseFilter("Role play: All interviews", "Played as assigned only");
     expect(matrix("Completed")).toStrictEqual({
       Open: "1 of 1 (started)",
@@ -684,7 +692,7 @@ describe("Interviews", () => {
       },
       completed: {
         Open: "1 of 1 (started)",
-        Reserved: "No current invites",
+        Reserved: "No current invitations",
         Distracted: "No interviews yet",
       },
       expired: {
@@ -706,11 +714,19 @@ describe("Interviews", () => {
     expect(
       document.querySelector('[aria-label="Interview overview"]')?.textContent
     ).toContain("Invitations1");
+    await press("Compare versions");
     await chooseFilter("Language: All languages", "German");
     await chooseFilter("Invited in: Any month", "Nov 2026");
-    expect(
-      document.querySelector('button[aria-label="Invited in: Nov 2026"]')
-    ).not.toBeNull();
+    await press("One version");
+    const scores = matrix("Raw score");
+    await press("Compare versions");
+    expect({
+      returned: scores.Open,
+      filter: document
+        .querySelector('button[aria-label="Invited in: Nov 2026"]')
+        ?.closest('[role="tabpanel"]')
+        ?.hasAttribute("hidden"),
+    }).toStrictEqual({ returned: "60 / 100 (2 scored)", filter: false });
     await openResearch("/research/interviews", { manageInterview });
     expect(
       [...document.querySelectorAll("tbody tr")].map((each) =>
@@ -802,7 +818,7 @@ describe("Interviews", () => {
       nan: false,
       broken: [],
       completed: {
-        Open: "No current invites",
+        Open: "No current invitations",
         Reserved: "No interviews yet",
         Distracted: "No interviews yet",
       },
