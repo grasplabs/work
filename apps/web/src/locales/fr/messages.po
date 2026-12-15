@@ -3299,6 +3299,10 @@ msgstr "Montants, quantités et scores"
 msgid "Amsterdam"
 msgstr "Amsterdam"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "An account that can start a workflow needs you to sign in to it again. Sign in again under Connectors, then come back here."
+msgstr "Un compte qui peut lancer un workflow demande que vous vous y reconnectiez. Reconnectez-vous dans Connecteurs, puis revenez ici."
+
 #: src/connections/connection-list.tsx
 msgid "An admin"
 msgstr "Un admin"
@@ -13171,6 +13175,10 @@ msgstr "Marqué comme fait · {time}"
 msgid "Marked done: {title}"
 msgstr "Marqué comme fait : {title}"
 
+#: src/activity/audit-words.ts
+msgid "Marked which tools of a connected app only read"
+msgstr "A indiqué les outils d’une application connectée qui ne font que lire"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
@@ -14614,6 +14622,10 @@ msgstr "Aucune"
 #: src/activity/pending.tsx
 msgid "None live"
 msgstr "Aucune en ligne"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "None of your connected accounts can start a workflow. Connect an account of an app that can under Connectors, then come back here."
+msgstr "Aucun de vos comptes connectés ne peut lancer un workflow. Connectez dans Connecteurs un compte d’une application qui le peut, puis revenez ici."
 
 #: src/error-words.ts
 msgid "None of your connected AI providers offers this model."
@@ -25532,6 +25544,10 @@ msgstr "S'est vu refuser un import dans le Brain, ou son retrait"
 #: src/activity/audit-words.ts
 msgid "Was refused approving packages that couldn't be checked"
 msgstr "N'a pas pu approuver des paquets qui n'ont pas pu être vérifiés"
+
+#: src/activity/audit-words.ts
+msgid "Was refused confirming a held action"
+msgstr "N’a pas pu confirmer une action en attente"
 
 #: src/activity/audit-words.ts
 msgid "Was refused creating a workflow"
