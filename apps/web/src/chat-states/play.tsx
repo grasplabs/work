@@ -54,7 +54,14 @@ const styles = stylex.create({
   },
 });
 
-type Script = "short" | "long" | "questions" | "plan" | "ok" | "fails";
+type Script =
+  | "short"
+  | "long"
+  | "rounds"
+  | "questions"
+  | "plan"
+  | "ok"
+  | "fails";
 
 const scripts: { script: Script; label: string; asks: string }[] = [
   { script: "short", label: "Short answer", asks: "hi" },
@@ -62,6 +69,11 @@ const scripts: { script: Script; label: string; asks: string }[] = [
     script: "long",
     label: "Long answer",
     asks: "Why is our month-end close slow?",
+  },
+  {
+    script: "rounds",
+    label: "Looks things up",
+    asks: "Which suppliers are late?",
   },
   {
     script: "questions",
@@ -223,17 +235,20 @@ const answer = async (
     }));
   };
   const write = async (words: string): Promise<void> => {
-    // As a model streams: a few words at a time, not evenly.
+    // As a model and the network send it: lumps of any size, now and then
+    // a hiccup. The same each time, so a recording compares.
+    const lumps = [9, 31, 4, 58, 22, 7, 44, 13, 90, 5, 27, 36];
+    const pauses = [40, 70, 30, 160, 50, 90, 40, 260, 60, 110, 45, 80];
     let sent = 0;
-    while (sent < words.length && !gone()) {
-      sent = Math.min(words.length, sent + 12 + ((sent * 7) % 23));
+    for (let beat = 0; sent < words.length && !gone(); beat += 1) {
+      sent = Math.min(words.length, sent + (lumps[beat % 12] ?? 0));
       const so = words.slice(0, sent);
       change((chat) => ({
         ...chat,
         partial: writing({ text: so }),
       }));
       // oxlint-disable-next-line no-await-in-loop -- one after another is the point
-      await wait(55);
+      await wait(pauses[beat % 12] ?? 0);
     }
   };
   await wait(script === "short" ? 700 : 900);
@@ -258,6 +273,39 @@ const answer = async (
     await wait(350);
     await write(data.rich);
     end(data.rich);
+    return;
+  }
+  if (script === "rounds") {
+    // Words, then a step, then more words: one answer, told in two goes.
+    const first =
+      "Let me check last month first.\n\n- Northwind sent theirs on time\n- Contoso did not";
+    await write(first);
+    change((chat) => ({
+      ...chat,
+      partial: writing({ text: first, tools: [search] }),
+    }));
+    await wait(300);
+    change((chat) => ({
+      ...chat,
+      partial: null,
+      messages: [
+        ...chat.messages,
+        reply(last(chat) + 1, first, { at: at(), tools: [search] }),
+      ],
+    }));
+    await wait(1700);
+    change((chat) => ({
+      ...chat,
+      messages: [
+        ...chat.messages,
+        data.result(last(chat) + 1, search.callId, "Found 4 notes"),
+      ],
+    }));
+    await wait(300);
+    const second =
+      "Contoso is late for the third month in a row. Their invoices go to an address nobody reads, so I'd ask them to send everything to the finance inbox.";
+    await write(second);
+    end(second);
     return;
   }
   if (script === "questions") {
