@@ -13,13 +13,11 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { AskOrCompose } from "../chat/asked-questions.tsx";
 import { FailureLine } from "../chat/failure-line.tsx";
-import { ModelsUnavailableNotice } from "../chat/models-unavailable.tsx";
 import { PlanCard } from "../chat/plan-card.tsx";
 import { withQuote } from "../chat/quote.ts";
 import { ChatSources } from "../chat/sources.tsx";
 import { ChatThread } from "../chat/thread.tsx";
 import { useWaitingForYou } from "../chat/waiting-for-you.tsx";
-import { SourceChips, SourceLine, TableLook } from "./examples.tsx";
 import * as data from "./fixtures.ts";
 import { ask, reply, result, tool, when, writing } from "./fixtures.ts";
 import { PlayedChat } from "./play.tsx";
@@ -67,6 +65,8 @@ const styles = stylex.create({
     flexDirection: "column",
     minHeight: "6rem",
   },
+  // The box on the page itself, as it stands in a chat: no frame round it.
+  bare: { minWidth: 0, paddingBlock: space["2"] },
   padded: { paddingInline: space["4"] },
 });
 
@@ -197,57 +197,7 @@ const working = (over: Partial<ThreadProps>) => (
   <Thread messages={[q]} running {...over} />
 );
 
-const read = ["gmail", "linear"];
-
-/** Looks to choose from: A is what the chat has now. */
-const choices: { name: string; states: State[] }[] = [
-  {
-    name: "Choose: sources",
-    states: [
-      s(
-        "A. In the row of icons, opens a list",
-        <Thread
-          messages={[q, done]}
-          sources={<ChatSources names={names} sources={read} />}
-        />
-      ),
-      s(
-        "B. Small names under the answer",
-        <Thread
-          forYou={<SourceChips names={names} sources={read} />}
-          messages={[q, done]}
-        />
-      ),
-      s(
-        "C. One quiet line",
-        <Thread
-          forYou={<SourceLine names={names} sources={read} />}
-          messages={[q, done]}
-        />
-      ),
-    ],
-  },
-  {
-    name: "Choose: tables",
-    states: [
-      s("A. Round card", <Thread messages={[reply(2, data.tables.figures)]} />),
-      s(
-        "B. Open, only lines",
-        <TableLook look="lines">
-          <Thread messages={[reply(2, data.tables.figures)]} />
-        </TableLook>
-      ),
-      s(
-        "C. White rows in a soft frame",
-        <TableLook look="inset">
-          <Thread messages={[reply(2, data.tables.figures)]} />
-        </TableLook>
-      ),
-    ],
-  },
-];
-
-const groups: { name: string; states: State[] }[] = [
+const groups: { name: string; bare?: boolean; states: State[] }[] = [
   {
     name: "Time and place",
     states: [
@@ -707,6 +657,7 @@ const groups: { name: string; states: State[] }[] = [
   },
   {
     name: "The box you type in",
+    bare: true,
     states: [
       s("Empty", <Box />),
       s("With words", <Box start="Why is our month-end close slow?" />),
@@ -761,19 +712,11 @@ const groups: { name: string; states: State[] }[] = [
       s("No AI provider", <Box model="" models={[]} />),
       s(
         "Models can't be read",
-        <>
-          <Box unavailable="Grasp can't read its models right now." />
-          <div {...stylex.props(styles.padded)}>
-            <ModelsUnavailableNotice
-              onRetry={doNothing}
-              why={{
-                why: "read",
-                offline: false,
-                text: "Grasp can't read its models right now.",
-              }}
-            />
-          </div>
-        </>
+        <Box
+          models={undefined}
+          onRetry={doNothing}
+          unavailable="Grasp can't read its models right now."
+        />
       ),
     ],
   },
@@ -788,21 +731,6 @@ export const ChatStatesBoard = () => (
   <div data-board="" {...stylex.props(styles.page)}>
     <div {...stylex.props(styles.inner)}>
       <PlayedChat />
-      {choices.map(({ name, states }) => (
-        <section key={name} {...stylex.props(styles.group)}>
-          <h2 {...stylex.props(styles.heading)}>{name}</h2>
-          <div {...stylex.props(styles.grid)}>
-            {states.map((state) => (
-              <div key={state.name} {...stylex.props(styles.state)}>
-                <Text color="muted" size="sm">
-                  {state.name}
-                </Text>
-                <div {...stylex.props(styles.frame)}>{state.show}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
       {groups.map((group, at) => (
         <section
           data-group={at}
@@ -826,7 +754,13 @@ export const ChatStatesBoard = () => (
                     color="muted"
                     size="sm"
                   >{`${number}. ${state.name}`}</Text>
-                  <div {...stylex.props(styles.frame)}>{state.show}</div>
+                  <div
+                    {...stylex.props(
+                      group.bare === true ? styles.bare : styles.frame
+                    )}
+                  >
+                    {state.show}
+                  </div>
                 </div>
               );
             })}
