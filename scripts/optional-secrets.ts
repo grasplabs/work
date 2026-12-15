@@ -5,7 +5,7 @@
  * apps' OAuth clients, the directory's and the documents' own OAuth apps, Grasp's AI provider keys (until one is there, the
  * platform AI features that need it say they aren't configured yet),
  * Grasp's logo.dev key (until it is there, connectors made from a URL
- * have no logo),
+ * have only the icon their server's domain serves),
  * Stripe, Attio and the alerts' Discord webhook (apps/admin/wrangler.jsonc). A deploy before they're in the store
  * leaves them unbound, so the store alone doesn't reach the Worker.
  *

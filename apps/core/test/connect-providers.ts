@@ -936,6 +936,9 @@ const handler = {
     if (url.hostname === "api.logo.dev" || url.hostname === "img.logo.dev") {
       return logoDev(request, url);
     }
+    if (iconSites.includes(url.hostname)) {
+      return iconSite(url);
+    }
     if (url.hostname === "backend.composio.dev" || url.hostname === "mail-control.test") {
       return await mailServer(request, url);
     }

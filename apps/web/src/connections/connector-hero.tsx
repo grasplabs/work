@@ -205,17 +205,20 @@ const MiniMark = ({
 }: {
   integration: Pick<Integration, "id" | "name" | "logo">;
 }) => {
-  const [missing, setMissing] = useState(false);
-  if (integration.logo !== null && !missing) {
+  // The address that didn't load, not that one didn't: a question of the
+  // same words stays mounted from one connector's page to the next.
+  const [missing, setMissing] = useState<string>();
+  const { logo } = integration;
+  if (logo !== null && logo !== missing) {
     return (
       <span aria-hidden="true" {...stylex.props(styles.mini)}>
         <img
           alt=""
           decoding="async"
           onError={() => {
-            setMissing(true);
+            setMissing(logo);
           }}
-          src={integration.logo}
+          src={logo}
           {...stylex.props(styles.miniLogo)}
         />
       </span>

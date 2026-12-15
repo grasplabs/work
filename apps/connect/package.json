@@ -23,6 +23,7 @@
     "@grasp-os/shared": "workspace:*",
     "@grasp-os/workerflow": "workspace:*",
     "drizzle-orm": "catalog:",
+    "entities": "catalog:",
     "tldts": "catalog:",
     "zod": "catalog:"
   },

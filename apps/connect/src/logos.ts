@@ -5,20 +5,22 @@ import {
 } from "@grasp-os/shared/connect";
 import type { CatalogLogo, CatalogLogoType } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { decodeHTMLAttribute } from "entities/decode";
 import { z } from "zod";
 
 import { lastListedToolkits } from "./catalog.ts";
 import { ComposioError, composioKey, readCappedBytes } from "./composio.ts";
 import { manifestOf } from "./connector-providers.ts";
-import { logoDevKey, logoDomainOf } from "./logo-dev.ts";
+import { logoDevKey, logoDomainOf, publicDomainOf } from "./logo-dev.ts";
 
 // Catalog entries' logos. The Integrations page shows each toolkit's logo
 // from the deployment's own origin: core asks connect, and connect fetches
 // it from Composio's logo host, so the browser never calls Composio (an
 // external call outside connect, which would tell Composio who looks, and
 // which the page's policy refuses anyway). A connector made from a URL
-// has its logo from logo.dev, by its server's domain, the same way
-// (src/logo-dev.ts says why each step is as it is).
+// has its logo from logo.dev, by its server's domain, the same way, else
+// the icon that domain's website serves (src/logo-dev.ts says why each
+// step is as it is).
 //
 // Each safeguard, and why:
 // - Only the address Composio's toolkit list gives, and only on its logo
@@ -33,6 +35,9 @@ import { logoDevKey, logoDomainOf } from "./logo-dev.ts";
 // - logo.dev's: only through its API, for the domain of a connector the
 //   deployment holds, with Grasp's secret key, and downloaded only from
 //   logo.dev's image host over https, with no key and no redirect.
+// - A website's icon: only from that domain over https, at two fixed paths,
+//   else where its homepage says it is, each through at most two redirects
+//   that stay on the domain, and only as a raster image.
 // - A logo that is no image, too big, or answered with an error is none:
 //   the page draws the entry's first letter. That answer is kept as a logo
 //   is. One that didn't come (no answer in time, a 5xx, a 429; logo.dev's
@@ -206,6 +211,15 @@ export const logoTypeOf = (bytes: Uint8Array): CatalogLogoType | undefined => {
   ) {
     return "image/gif";
   }
+  // An ICO: an icon (type 1) of at least one image, and room for its
+  // header (6 bytes) and that image's directory entry (16).
+  if (
+    startsWith(bytes, [0, 0, 1, 0]) &&
+    (bytes[4] !== 0 || bytes[5] !== 0) &&
+    bytes.byteLength >= 22
+  ) {
+    return "image/x-icon";
+  }
   if (
     startsWith(bytes, ascii("RIFF")) &&
     startsWith(bytes.subarray(8), ascii("WEBP"))
@@ -282,20 +296,21 @@ const cancelBody = async (response: Response): Promise<void> => {
 };
 
 /**
- * The logo at `source`, or `null` when what its host answers isn't one
- * connect serves. Throws {@link LogoUnavailableError} when it doesn't come.
+ * What the host of `source` answers when asked for an `accept`, a redirect
+ * included. Throws {@link LogoUnavailableError} when it doesn't.
  */
-const fetchLogo = async (
+const askFor = async (
+  accept: "image/*" | "text/html",
   source: URL,
-  now: number
-): Promise<CatalogLogo | null> => {
+  signal: AbortSignal
+): Promise<Response> => {
   let response: Response;
   try {
     response = await fetch(source, {
-      headers: { accept: "image/*" },
-      // A redirect could lead anywhere: never follow.
+      headers: { accept },
+      // A redirect could lead anywhere: never followed unchecked.
       redirect: "manual",
-      signal: AbortSignal.timeout(logoTimeoutMs),
+      signal,
     });
   } catch (error) {
     throw new LogoUnavailableError("The logo host didn't answer", {
@@ -303,14 +318,37 @@ const fetchLogo = async (
     });
   }
   log.info("catalog.logo_fetched", { status: response.status });
-  if (!response.ok) {
-    await cancelBody(response);
-    if (isPassing(response.status)) {
-      throw new LogoUnavailableError(
-        `The logo host answered ${response.status}`,
-        { retryAfterMs: retryAfterMsOf(response, now) }
-      );
-    }
+  return response;
+};
+
+/**
+ * Whether `response` has what was asked for, its body left to read; that of
+ * any other is cancelled. Throws {@link LogoUnavailableError} for one that
+ * says only that it didn't come now.
+ */
+const isFound = async (response: Response, now: number): Promise<boolean> => {
+  if (response.ok) {
+    return true;
+  }
+  await cancelBody(response);
+  if (isPassing(response.status)) {
+    throw new LogoUnavailableError(
+      `The logo host answered ${response.status}`,
+      { retryAfterMs: retryAfterMsOf(response, now) }
+    );
+  }
+  return false;
+};
+
+/**
+ * The logo `response` carries, or `null` when it isn't one connect serves.
+ * Throws {@link LogoUnavailableError} when it doesn't come.
+ */
+const logoIn = async (
+  response: Response,
+  now: number
+): Promise<CatalogLogo | null> => {
+  if (!(await isFound(response, now))) {
     return null;
   }
   let bytes: Uint8Array;
@@ -331,6 +369,20 @@ const fetchLogo = async (
   }
   return { contentType, bytes };
 };
+
+/**
+ * The logo at `source`, or `null` when what its host answers isn't one
+ * connect serves: no redirect is followed. Throws
+ * {@link LogoUnavailableError} when it doesn't come.
+ */
+const fetchLogo = async (
+  source: URL,
+  now: number
+): Promise<CatalogLogo | null> =>
+  await logoIn(
+    await askFor("image/*", source, AbortSignal.timeout(logoTimeoutMs)),
+    now
+  );
 
 /**
  * The logo kept as `id` while it is fresh, else `load`'s, then kept; none
@@ -490,18 +542,382 @@ const logoDevLogo = async (
   return logo;
 };
 
+/** Where a website serves its icon unasked, the larger one first. */
+const siteIconPaths = ["/apple-touch-icon.png", "/favicon.ico"] as const;
+
 /**
- * The logo of the connector `id` names, from logo.dev by its server's
- * domain: only for one made from a URL (the release's own have the
- * product's marks), and only while connect has logo.dev's key.
+ * How long a website may take over each thing asked of it, its redirects
+ * and its bytes included. Four are asked at most (the two
+ * {@link siteIconPaths}, its homepage and the icon that declares), which
+ * together stay well within {@link loadHoldMs}.
+ */
+const siteTimeoutMs = 5000;
+
+/** Most redirects followed for each, every one checked (`siteUrlOf`). */
+const maxSiteRedirects = 2;
+
+/** Most of a homepage read, in bytes: its icons are in its head. */
+const maxPageBytes = 64 * 1024;
+
+const redirectStatuses: ReadonlySet<number> = new Set([301, 302, 307, 308]);
+
+/** The images a website's icon may be: raster ones alone. */
+const siteIconTypes: ReadonlySet<CatalogLogoType> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/x-icon",
+]);
+
+/**
+ * The address `named` is, as the website of `domain` wrote it at `base`, if
+ * connect may go there for that domain's icon: https on its default port,
+ * without credentials, at a public host of that same registrable domain.
+ */
+const siteUrlOf = (
+  named: string,
+  base: URL,
+  domain: string
+): URL | undefined => {
+  const url = URL.parse(named, base.href);
+  return url !== null &&
+    url.port === "" &&
+    url.username === "" &&
+    url.password === "" &&
+    publicDomainOf(url) === domain
+    ? url
+    : undefined;
+};
+
+/**
+ * What the website of `domain` answers at `from`, and where it answered it,
+ * after the redirects connect may follow: one it may not is the answer.
+ */
+const siteAnswer = async (
+  accept: "image/*" | "text/html",
+  from: URL,
+  domain: string
+): Promise<{ response: Response; at: URL }> => {
+  const signal = AbortSignal.timeout(siteTimeoutMs);
+  let at = from;
+  let response = await askFor(accept, at, signal);
+  for (let followed = 0; followed < maxSiteRedirects; followed += 1) {
+    const location = redirectStatuses.has(response.status)
+      ? response.headers.get("location")
+      : null;
+    const to = location === null ? undefined : siteUrlOf(location, at, domain);
+    if (to === undefined) {
+      break;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- each redirect in turn
+    await cancelBody(response);
+    at = to;
+    // oxlint-disable-next-line no-await-in-loop -- each redirect in turn
+    response = await askFor(accept, at, signal);
+  }
+  return { response, at };
+};
+
+/**
+ * The icon the website of `domain` serves at `from`, or `null` when what it
+ * answers isn't one connect serves, a redirect connect doesn't follow
+ * included. Throws {@link LogoUnavailableError} when it doesn't come.
+ */
+const siteIconAt = async (
+  from: URL,
+  domain: string,
+  now: number
+): Promise<CatalogLogo | null> => {
+  const { response } = await siteAnswer("image/*", from, domain);
+  const icon = await logoIn(response, now);
+  if (icon !== null && !siteIconTypes.has(icon.contentType)) {
+    log.warn("catalog.logo_refused", { reason: "not_a_raster_image" });
+    return null;
+  }
+  return icon;
+};
+
+/**
+ * The first `maxBytes` of `body`, which is cancelled once they are read. A
+ * body that breaks off ends there, and `onBreak` is told why.
+ */
+const firstBytes = (
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  onBreak: (error: unknown) => void
+): ReadableStream<Uint8Array> => {
+  const reader = body.getReader();
+  let left = maxBytes;
+  return new ReadableStream<Uint8Array>({
+    pull: async (controller) => {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        const part = value.subarray(0, left);
+        left -= part.byteLength;
+        controller.enqueue(part);
+        if (left === 0) {
+          controller.close();
+          await reader.cancel();
+        }
+      } catch (error) {
+        if (left === 0) {
+          // All it was to read was read: only the cancel failed.
+          log.warn("catalog.logo_cancel_failed", errorFields(error));
+          return;
+        }
+        onBreak(error);
+        controller.close();
+      }
+    },
+    cancel: async (reason) => {
+      await reader.cancel(reason);
+    },
+  });
+};
+
+/** An icon a page declares: a `link` element's attributes, as it wrote them. */
+interface DeclaredIcon {
+  /** Whether it is the one for a phone's home screen, drawn large. */
+  touch: boolean;
+  href: string;
+  sizes: string;
+  type: string;
+}
+
+/** A space-separated attribute's words, in lower case. */
+const wordsOf = (value: string): string[] =>
+  value
+    .toLowerCase()
+    .split(/[\t\n\f\r ]+/u)
+    .filter((word) => word !== "");
+
+/**
+ * Attribute `name` of `element`, its character references read (`&amp;`):
+ * HTMLRewriter gives it as the page wrote it.
+ */
+const attributeOf = (element: Element, name: string): string =>
+  decodeHTMLAttribute(element.getAttribute(name) ?? "").trim();
+
+/**
+ * The icons `page` declares in its head, within its first
+ * {@link maxPageBytes}, and the address it says its own are relative to
+ * (`base`), if any. Throws {@link LogoUnavailableError} when the page
+ * breaks off before its head ends.
+ */
+const declaredIn = async (
+  page: ReadableStream<Uint8Array>
+): Promise<{ icons: DeclaredIcon[]; base: string | undefined }> => {
+  const icons: DeclaredIcon[] = [];
+  let base: string | undefined;
+  const head: { ended: boolean; brokeOff?: { cause: unknown } } = {
+    ended: false,
+  };
+  const reader = new HTMLRewriter()
+    .on("head", {
+      element: (element) => {
+        element.onEndTag(() => {
+          head.ended = true;
+        });
+      },
+    })
+    // A page may leave its head's tags out: its body ends it as well.
+    .on("body", {
+      element: () => {
+        head.ended = true;
+      },
+    })
+    .on("base[href]", {
+      element: (element) => {
+        if (!head.ended) {
+          base ??= attributeOf(element, "href");
+        }
+      },
+    })
+    .on("link[rel][href]", {
+      element: (element) => {
+        const rel = wordsOf(attributeOf(element, "rel"));
+        const touch = rel.includes("apple-touch-icon");
+        const href = attributeOf(element, "href");
+        if (!head.ended && href !== "" && (touch || rel.includes("icon"))) {
+          icons.push({
+            touch,
+            href,
+            sizes: attributeOf(element, "sizes"),
+            type: attributeOf(element, "type").toLowerCase(),
+          });
+        }
+      },
+    })
+    .transform(
+      new Response(
+        firstBytes(page, maxPageBytes, (cause) => {
+          head.brokeOff = { cause };
+        })
+      )
+    )
+    .body?.getReader();
+  try {
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- a stream is read in order
+      const chunk = await reader?.read();
+      if (chunk === undefined || chunk.done || head.ended) {
+        break;
+      }
+    }
+  } catch (error) {
+    // Markup the parser won't take within its own memory limit.
+    head.brokeOff = { cause: error };
+  } finally {
+    // Never in place of the error that ended the read.
+    await reader?.cancel().catch((error: unknown) => {
+      log.warn("catalog.logo_cancel_failed", errorFields(error));
+    });
+  }
+  if (!head.ended && head.brokeOff !== undefined) {
+    throw new LogoUnavailableError("The website's page broke off", {
+      cause: head.brokeOff.cause,
+    });
+  }
+  return { icons, base };
+};
+
+/** The widest size `sizes` names (`32x32 180x180`), or 0 when it names none. */
+const widestOf = (sizes: string): number =>
+  Math.max(
+    0,
+    ...wordsOf(sizes).map((size) =>
+      /^\d+x\d+$/u.test(size) ? Number(size.split("x", 1)[0]) : 0
+    )
+  );
+
+/** How well an icon at `url` suits a logo: an ICO least, a touch icon best. */
+const suitsOf = ({ touch, type }: DeclaredIcon, url: URL): number => {
+  if (touch) {
+    return 2;
+  }
+  const ico =
+    type === "image/x-icon" ||
+    type === "image/vnd.microsoft.icon" ||
+    url.pathname.toLowerCase().endsWith(".ico");
+  return ico ? 0 : 1;
+};
+
+/**
+ * Where the best of the `icons` a page at `base` declares is, of those
+ * connect may ask the website of `domain` for (`siteUrlOf`, so never a
+ * `data:` address) and would serve (never one it says is an SVG).
+ */
+const bestIconOf = (
+  icons: readonly DeclaredIcon[],
+  base: URL,
+  domain: string
+): URL | undefined =>
+  icons
+    .flatMap((icon) => {
+      const url = siteUrlOf(icon.href, base, domain);
+      return url === undefined ||
+        icon.type === "image/svg+xml" ||
+        url.pathname.toLowerCase().endsWith(".svg")
+        ? []
+        : [{ url, suits: suitsOf(icon, url), width: widestOf(icon.sizes) }];
+    })
+    .toSorted((a, b) => b.suits - a.suits || b.width - a.width)[0]?.url;
+
+/** Whether `response` says it is an HTML page. */
+const isHtml = (response: Response): boolean =>
+  response.headers
+    .get("content-type")
+    ?.split(";", 1)[0]
+    ?.trim()
+    .toLowerCase() === "text/html";
+
+/**
+ * The icon the homepage of `domain` declares, or `null` when it declares
+ * none connect may ask for, or that one isn't one it serves. Throws
+ * {@link LogoUnavailableError} when the page or the icon doesn't come.
+ */
+const declaredSiteIcon = async (
+  domain: string,
+  now: number
+): Promise<CatalogLogo | null> => {
+  const { response, at } = await siteAnswer(
+    "text/html",
+    new URL(`https://${domain}/`),
+    domain
+  );
+  if (!(await isFound(response, now))) {
+    return null;
+  }
+  const page: ReadableStream<Uint8Array> | null = response.body;
+  if (!isHtml(response) || page === null) {
+    await cancelBody(response);
+    return null;
+  }
+  const { icons, base } = await declaredIn(page);
+  const icon = bestIconOf(
+    icons,
+    (base === undefined ? null : URL.parse(base, at.href)) ?? at,
+    domain
+  );
+  return icon === undefined ? null : await siteIconAt(icon, domain, now);
+};
+
+/**
+ * The icon the website of `domain` serves: at the paths websites serve one
+ * at, else where its homepage says; or `null` when it has none connect
+ * serves. Throws {@link LogoUnavailableError} when none came and one of
+ * its places didn't answer now.
+ */
+const siteIcon = async (
+  domain: string,
+  now: number
+): Promise<CatalogLogo | null> => {
+  const places = [
+    ...siteIconPaths.map(
+      (path) => async () =>
+        await siteIconAt(new URL(path, `https://${domain}`), domain, now)
+    ),
+    async () => await declaredSiteIcon(domain, now),
+  ];
+  let unavailable: LogoUnavailableError | undefined;
+  for (const place of places) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- the next only without this one
+      const icon = await place();
+      if (icon !== null) {
+        return icon;
+      }
+    } catch (error) {
+      if (!(error instanceof LogoUnavailableError)) {
+        throw error;
+      }
+      unavailable = error;
+    }
+  }
+  if (unavailable !== undefined) {
+    throw unavailable;
+  }
+  return null;
+};
+
+/**
+ * The logo of the connector `id` names, by its server's domain: only for
+ * one made from a URL (the release's own have the product's marks). It is
+ * logo.dev's while connect has its key, else, or where logo.dev has none
+ * now, the icon the domain's website serves. Each of the two is kept,
+ * cooled and held on its own, so logo.dev's rules hold whatever the
+ * website answers.
  */
 const connectorLogo = async (
   env: Env,
   id: string,
   now: number
 ): Promise<CatalogLogo | null> => {
-  const key = logoDevKey(env);
-  if (key === undefined || !urlConnectorIdSchema.safeParse(id).success) {
+  if (!urlConnectorIdSchema.safeParse(id).success) {
     return null;
   }
   const manifest = await manifestOf(env.DB, id);
@@ -510,10 +926,33 @@ const connectorLogo = async (
   if (domain === undefined) {
     return null;
   }
+  const key = logoDevKey(env);
+  if (key !== undefined) {
+    const lookup = `logo.dev:${domain}`;
+    if ((held.get(lookup) ?? 0) > now) {
+      // Another request is asking logo.dev, and goes on to the website.
+      return null;
+    }
+    try {
+      const logo = await cachedLogo(
+        lookup,
+        now,
+        async () => await logoDevLogo(key, domain, now)
+      );
+      if (logo !== null) {
+        return logo;
+      }
+    } catch (error) {
+      if (!(error instanceof LogoUnavailableError)) {
+        throw error;
+      }
+      log.warn("catalog.logo_unavailable", errorFields(error));
+    }
+  }
   return await cachedLogo(
-    `logo.dev:${domain}`,
+    `site:${domain}`,
     now,
-    async () => await logoDevLogo(key, domain, now)
+    async () => await siteIcon(domain, now)
   );
 };
 

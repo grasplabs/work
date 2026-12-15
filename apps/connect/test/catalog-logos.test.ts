@@ -148,6 +148,8 @@ describe("a catalog entry's logo", () => {
       "image/jpeg": Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 0x10),
       "image/gif": encoded("GIF89a\u0001\u0000\u0001\u0000"),
       "image/webp": encoded("RIFF\u0000\u0000\u0000\u0000WEBPVP8 "),
+      // One image: the header, and that image's directory entry.
+      "image/x-icon": Uint8Array.of(0, 0, 1, 0, 1, 0, ...new Uint8Array(16)),
       // After a byte-order mark, white space and a comment.
       "image/svg+xml": Uint8Array.of(
         ...byteOrderMark,
@@ -172,6 +174,9 @@ describe("a catalog entry's logo", () => {
       encoded('{"error":"not found"}'),
       encoded("<!DOCTYPE html><html><body><svg></svg></body></html>"),
       encoded("BM\u0000\u0000"),
+      // An ICO of no images, and one cut off in its directory.
+      Uint8Array.of(0, 0, 1, 0, 0, 0, ...new Uint8Array(16)),
+      Uint8Array.of(0, 0, 1, 0, 1, 0),
       // Not UTF-8.
       Uint8Array.of(0x3c, 0x73, 0x76, 0x67, 0x20, 0xff, 0x3e),
       new Uint8Array(0),

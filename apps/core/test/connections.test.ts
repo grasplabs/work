@@ -16,7 +16,13 @@ import { allEvents } from "./audit-events.ts";
 import { acmeCrmKey, hubspotLogo } from "./composio-api.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { logoDevDomain, logoDevPng } from "./logo-dev-fake.ts";
+import {
+  logoDevDomain,
+  logoDevPng,
+  noLogoDomain,
+  siteIconDomain,
+  siteIconIco,
+} from "./logo-dev-fake.ts";
 import { addedConnector } from "./mail-connection.ts";
 import { acmeTenant, clientOrigin, otherTenant } from "./sign-in-config.ts";
 import {
@@ -713,7 +719,32 @@ describe("the catalog", () => {
     expect(policy).toContain("sandbox");
   });
 
-  it("serves no logo of a connector hidden from someone, nor of one logo.dev has none for", async () => {
+  it("serves the icon of its server's website where logo.dev has none", async () => {
+    const id = await addedConnector(
+      "site-icon",
+      "Site icon",
+      `https://mcp.${siteIconDomain}/mcp`
+    );
+    const { session } = await person();
+    const response = await routed(`/api/catalog/logos/connector/${id}`, {
+      headers: { cookie: session },
+    });
+    const body = new Uint8Array(await response.arrayBuffer());
+    await removeConnectors([id]);
+    expect({
+      status: response.status,
+      type: response.headers.get("content-type"),
+      sniffing: response.headers.get("x-content-type-options"),
+      body: btoa(String.fromCodePoint(...body)),
+    }).toStrictEqual({
+      status: 200,
+      type: "image/x-icon",
+      sniffing: "nosniff",
+      body: siteIconIco,
+    });
+  });
+
+  it("serves no logo of a connector hidden from someone, nor of one neither logo.dev nor its website has one for", async () => {
     const hidden = await addedConnector(
       "vendor-logos-hidden",
       "Hidden vendor",
@@ -722,7 +753,7 @@ describe("the catalog", () => {
     const unknown = await addedConnector(
       "unknown-vendor",
       "Unknown vendor",
-      "https://mcp.unknown-vendor.com/mcp"
+      `https://mcp.${noLogoDomain}/mcp`
     );
     const admin = await person("admin");
     const member = await person();

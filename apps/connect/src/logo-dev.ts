@@ -8,12 +8,14 @@ import {
 import { parse } from "tldts";
 
 // The logos of connectors an admin made from an MCP server's URL, from
-// logo.dev by the company domain of the server's host. Grasp draws its
+// logo.dev by the company domain of the server's host, else the icon that
+// domain's own website serves. Grasp draws its
 // own connectors' marks itself and Composio serves its toolkits'; a
 // connector made from a URL had only its first letter. Connect alone asks
 // logo.dev, with Grasp's secret key, and core serves the picture from the
 // deployment's own origin (`ConnectApi.catalogLogo`, src/logos.ts), so no
-// browser calls logo.dev and the page's policy stays shut to it.
+// browser calls logo.dev or the website, and the page's policy stays shut
+// to both.
 //
 // logo.dev's own rules decide the path (logo.dev/docs, December 2026):
 // a server that hands logos on to its users gets each through logo.dev's
@@ -41,6 +43,26 @@ import { parse } from "tldts";
 //   Public Suffix List's ICANN section: never the host itself, its path or
 //   its query (`logoDomainOf`). That domain, of each URL-made connector's
 //   server, is all of the deployment that reaches logo.dev.
+// - The website's icon leads connect somewhere else (SSRF). Connect asks
+//   only `https://<domain>`, the domain derived as for logo.dev and held to
+//   the metadata rule itself too (`mcp.metadata.goog` is under a metadata
+//   service's own name): for two fixed paths, then for its homepage, and
+//   for one icon that page declares. It follows at most two redirects for
+//   each, as a site's bare domain often leads to its `www`. A redirect and
+//   a declared icon are the website's word, so each goes only to https on
+//   its default port, without credentials, at a host of that same
+//   registrable domain that passes the same rules (`publicDomainOf`): any
+//   other is never asked, a CDN's included. A public name that DNS answers
+//   with a private address can't be told here: the network connect's
+//   requests go out on reaches public addresses only (src/mcp-discovery.ts).
+// - The homepage is hostile, or huge. Only its first 64 KB are read, and no
+//   further than its head; the runtime's own streaming HTML parser reads
+//   them (`HTMLRewriter`), runs nothing and builds no tree. Nothing of the
+//   page is kept, logged or shown: only its `link` and `base` elements are
+//   looked at, for the address of one icon.
+// - The website learns who looks. It is asked with nothing of the person
+//   or the connector: no cookie, key, referrer or part of the server's URL
+//   but the domain; and no more often than logo.dev is.
 // - A host that names no company's public domain leaks or wastes a lookup:
 //   a server inside the company's network, an IP address, a private-use or
 //   single-label name (`.local`, `.internal`), a cloud metadata name, a
@@ -65,18 +87,21 @@ import { parse } from "tldts";
 //   cap and checked for its shape. The picture is read to the logo cap and
 //   served only as the type its own bytes say, and only as a raster image:
 //   it is asked for as PNG, and an SVG, which can carry script, is never
-//   served from here. The isolate keeps no more logo bytes than its budget.
+//   served from here. A website's icon goes by the same rules: a PNG, JPEG,
+//   WebP or ICO by its own bytes, or none, so never an SVG, nor the page
+//   many sites answer any path with. The isolate keeps no more logo bytes
+//   than its budget.
 // - One domain's logo is served for another (cache poisoning). The cache
-//   is keyed by the domain connect derived itself, holds only what
-//   logo.dev answered for it, and is connect's own per isolate: each
-//   client's connect is a Worker of its own.
+//   is keyed by the domain connect derived itself and by which of the two
+//   it asked, holds only what that one answered for it, and is connect's
+//   own per isolate: each client's connect is a Worker of its own.
 // - The key leaks. It goes only to logo.dev's API, in a header; never to
 //   the image host, never into a log, an error or the catalog. Logs carry
 //   statuses and reasons alone, never the domain or the signed download
 //   address.
 // - logo.dev has no logo, isn't reachable, or the deployment has no key:
-//   the entry has no logo (`CatalogEntry.logo` null without a key) or core
-//   answers 404, and the page draws the connector as before.
+//   the website is asked for its icon. Where it has none either, core
+//   answers 404, and the page draws the connector's first letter.
 
 /** Grasp's logo.dev secret key, or `undefined` while it is unset. */
 export const logoDevKey = (env: Env): string | undefined =>
@@ -85,22 +110,14 @@ export const logoDevKey = (env: Env): string | undefined =>
     : env.LOGO_DEV_SECRET_KEY;
 
 /**
- * The domain logo.dev is asked for the logo of the server `mcp` names: the
- * registrable domain of its URL's host by the Public Suffix List's ICANN
- * section (`acme-mna.mcp.vendor.com` is `vendor.com`), so no subdomain,
- * which may name a tenant or an internal project, leaves the deployment.
- * None for a server inside the company's network, one not on https, an IP
- * address, a private, metadata or address-carrying name
- * (`@grasp-os/shared/private-hosts`, one rule for every host connect
- * reaches), a malformed name (an empty label) or one under no public
- * suffix.
+ * The registrable domain of `url`'s host by the Public Suffix List's ICANN
+ * section. None for a URL not on https, an IP address, a private, metadata
+ * or address-carrying name (`@grasp-os/shared/private-hosts`, one rule for
+ * every host connect reaches), a malformed name (an empty label), one under
+ * no public suffix, or one under a metadata service's own domain.
  */
-export const logoDomainOf = (mcp: McpManifest): string | undefined => {
-  if (mcp.network === "company") {
-    return undefined;
-  }
-  const url = URL.parse(mcp.url);
-  if (url === null || url.protocol !== "https:") {
+export const publicDomainOf = (url: URL): string | undefined => {
+  if (url.protocol !== "https:") {
     return undefined;
   }
   const host = url.hostname.endsWith(".")
@@ -119,5 +136,24 @@ export const logoDomainOf = (mcp: McpManifest): string | undefined => {
     allowPrivateDomains: false,
     extractHostname: false,
   });
-  return isIcann === true && domain !== null ? domain : undefined;
+  return isIcann === true && domain !== null && !isMetadataHost(domain)
+    ? domain
+    : undefined;
+};
+
+/**
+ * The domain logo.dev is asked for the logo of the server `mcp` names, and
+ * whose website is asked for its icon: the
+ * registrable domain of its URL's host by the Public Suffix List's ICANN
+ * section (`acme-mna.mcp.vendor.com` is `vendor.com`), so no subdomain,
+ * which may name a tenant or an internal project, leaves the deployment.
+ * None for a server inside the company's network, or at a host without a
+ * public domain ({@link publicDomainOf}).
+ */
+export const logoDomainOf = (mcp: McpManifest): string | undefined => {
+  if (mcp.network === "company") {
+    return undefined;
+  }
+  const url = URL.parse(mcp.url);
+  return url === null ? undefined : publicDomainOf(url);
 };

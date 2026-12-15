@@ -32,8 +32,8 @@ interface __BaseEnv_Env {
   COMPOSIO_API_KEY?: string;
   /**
    * Grasp's logo.dev secret key (`sk_…`, src/logo-dev.ts): the logos of
-   * connectors made from a URL. Without it, they have none and the page
-   * draws their first letter.
+   * connectors made from a URL. Without it, they have the icon their
+   * server's domain serves, if any.
    */
   LOGO_DEV_SECRET_KEY?: string;
   /**
