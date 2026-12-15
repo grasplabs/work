@@ -5,10 +5,6 @@ import type {
   AppChanges,
   ViewedApp,
 } from "@grasp-os/shared/apps";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
@@ -78,6 +74,7 @@ import { buildsApp, sharesApp } from "./app-role.ts";
 import { ArchiveDialog, StatusNote, useStatusMove } from "./app-status.tsx";
 import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
 import { AppWorkflows } from "./app-workflows.tsx";
+import { catalogOrNone, connectionsOrEmpty } from "./binding-connect.ts";
 import { SaveAsBlueprint } from "./blueprints.tsx";
 import { ResourceBindings } from "./resource-bindings.tsx";
 import type { ResourcesPage } from "./resource-bindings.tsx";
@@ -756,21 +753,6 @@ const AppSharing = ({
 
 // --- Connections ---------------------------------------------------------
 
-/** The catalog's entries, or null when it can't be read in time. */
-const catalogOrNone = async (
-  session: Session
-): Promise<OfferedCatalog["entries"] | null> => {
-  try {
-    const { entries } = await withTimeout(
-      session.connections.catalog(),
-      timeoutMs / 2
-    );
-    return entries;
-  } catch {
-    return null;
-  }
-};
-
 /**
  * The integrations the App uses: those of the connections it asked to use
  * or may use now (its permissions), each with only those connections, so
@@ -812,17 +794,6 @@ const readDeclared = async (session: Session, app: string) => {
     catalogOrNone(session),
   ]);
   return { integrations, catalog };
-};
-
-/** The viewer's connections, or empty when they can't be read in time. */
-const connectionsOrEmpty = async (
-  session: Session
-): Promise<ListedConnection[]> => {
-  try {
-    return await withTimeout(session.connections.list(), timeoutMs / 2);
-  } catch {
-    return [];
-  }
 };
 
 /** The App's declared resources and their approvals, the teams to name them by, and for an admin what waits. */

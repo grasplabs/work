@@ -2,6 +2,7 @@ import type {
   BindingApproval,
   BindingApprovalInput,
   BindingSubject,
+  DeclaredResource,
 } from "@grasp-os/shared/binding-approvals";
 import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
 import type {
@@ -17,10 +18,13 @@ import type {
   PermissionSubjectInput,
 } from "@grasp-os/shared/permissions";
 
+import { grantReviewed } from "../activity/pending.tsx";
 import { brands, isBrand } from "../connections/brands.ts";
 import { integrationKey } from "../connections/integrations.ts";
+import { timeoutMs, withTimeout } from "../core.ts";
+import type { Session } from "../core.ts";
 
-// Resolving an App's declared connector and Brain bindings in one click:
+// Resolving an app's declared connector and Brain bindings in one click:
 // parsing a generated connector contract into the catalog provider it
 // comes from and the exact tool names its actions need (matching connect's
 // contracts.ts and runtime/connector's manifest.ts), picking a safe
@@ -223,6 +227,41 @@ export const eligibleConnections = (
       return other.createdAt.localeCompare(one.createdAt);
     });
 
+/** Whether a declared Brain resource only reads (no `remember` or `forget` writes). */
+export const isReadOnlyBrainResource = (
+  resource: Pick<DeclaredResource, "kind" | "operations">
+): boolean =>
+  resource.kind === "brain" &&
+  !resource.operations.some(
+    (operation) => operation === "remember" || operation === "forget"
+  );
+
+/** The viewer's connections, or empty when they can't be read in time. */
+export const connectionsOrEmpty = async (
+  session: Session
+): Promise<ListedConnection[]> => {
+  try {
+    return await withTimeout(session.connections.list(), timeoutMs / 2);
+  } catch {
+    return [];
+  }
+};
+
+/** The catalog's entries, or null when it can't be read in time. */
+export const catalogOrNone = async (
+  session: Session
+): Promise<CatalogEntry[] | null> => {
+  try {
+    const { entries } = await withTimeout(
+      session.connections.catalog(),
+      timeoutMs / 2
+    );
+    return entries;
+  } catch {
+    return null;
+  }
+};
+
 const nonName = /[^A-Z0-9_]+/gu;
 const nameEnds = /^_+|_+$/gu;
 const leadingDigits = /^[0-9_]+/u;
@@ -261,33 +300,58 @@ export const nextBindingName = (
       return candidate;
     }
   }
-  return `ACCESS_${Date.now()}`;
+  throw new Error(`No available binding name for ${alias}`);
+};
+
+/** Whether `held` contains exactly the tool names in `declared` (no extra tools). */
+const hasExactTools = (
+  held: readonly string[],
+  declared: readonly string[]
+): boolean => {
+  const heldSet = new Set(held);
+  const declaredSet = new Set(declared);
+  return (
+    heldSet.size === declaredSet.size &&
+    [...declaredSet].every((tool) => heldSet.has(tool))
+  );
 };
 
 /**
- * Finds an existing non-chat permission on `connectionId` covering every tool
- * in `toolNames`, preferring an active permission over a requested one.
+ * Finds an existing non-chat permission on `connectionId` covering `toolNames`.
+ * Active permissions may be a superset of `toolNames`; requested permissions
+ * must match `toolNames` exactly so one-click never grants undeclared tools.
  */
 export const findMatchingConnectorPermission = (
   existing: readonly Permission[],
   connectionId: string,
   toolNames: readonly string[]
 ): Permission | undefined => {
-  const matches = existing.filter(
+  const sameConnection = existing.filter(
     (permission) =>
-      (permission.status === "active" || permission.status === "requested") &&
       permission.chat === null &&
       permission.object.type === "connection" &&
       permission.object.connectionId === connectionId &&
-      permission.object.resource === undefined &&
+      permission.object.resource === undefined
+  );
+  const active = sameConnection.find(
+    (permission) =>
+      permission.status === "active" &&
       toolNames.every((tool) => permission.actions.includes(tool))
   );
-  return matches.find(({ status }) => status === "active") ?? matches[0];
+  if (active !== undefined) {
+    return active;
+  }
+  return sameConnection.find(
+    (permission) =>
+      permission.status === "requested" &&
+      hasExactTools(permission.actions, toolNames)
+  );
 };
 
 /**
- * Finds an existing non-chat permission to read the Brain, preferring an active
- * company-wide permission over a requested one.
+ * Finds an existing non-chat company-wide permission to read the Brain
+ * (never a team-scoped grant, which would narrow who can use the app),
+ * preferring an active permission over a requested one.
  */
 export const findMatchingBrainPermission = (
   existing: readonly Permission[]
@@ -297,18 +361,10 @@ export const findMatchingBrainPermission = (
       (permission.status === "active" || permission.status === "requested") &&
       permission.chat === null &&
       permission.object.type === "platform" &&
+      permission.object.teams === undefined &&
       permission.actions.includes("brain")
   );
-  return (
-    matches.find(
-      ({ status, object }) =>
-        status === "active" &&
-        object.type === "platform" &&
-        object.teams === undefined
-    ) ??
-    matches.find(({ status }) => status === "active") ??
-    matches[0]
-  );
+  return matches.find(({ status }) => status === "active") ?? matches[0];
 };
 
 /** Parameters for 1-click admin Grant & Bind of a connector resource. */
@@ -323,8 +379,8 @@ export interface ConnectConnectorParams {
 
 /**
  * 1-click Admin Grant & Bind for a connector resource: reuses a matching
- * permission or requests one, grants it if still requested, and approves the
- * App's binding for `version`.
+ * active or exact-scope requested permission or requests one, grants it via
+ * `grantReviewed` if still requested, and approves the app's binding for `version`.
  */
 export const connectConnectorResource = async (
   session: BindingConnectSession,
@@ -355,7 +411,7 @@ export const connectConnectorResource = async (
     });
   }
   if (permission.status !== "active") {
-    permission = await session.permissions.grant(permission.id, { version });
+    permission = await grantReviewed(session.permissions, permission, version);
   }
   const approval = await session.bindingApprovals.approve(
     { type: "app", id: appId },
@@ -381,7 +437,8 @@ export interface ConnectBrainParams {
 
 /**
  * 1-click Admin Grant & Bind for a Brain resource: reuses or requests a
- * company Brain read permission, grants it if needed, and approves the binding.
+ * company-wide Brain read permission, grants it via `grantReviewed` if needed,
+ * and approves the binding.
  */
 export const connectBrainResource = async (
   session: BindingConnectSession,
@@ -400,7 +457,7 @@ export const connectBrainResource = async (
     });
   }
   if (permission.status !== "active") {
-    permission = await session.permissions.grant(permission.id, { version });
+    permission = await grantReviewed(session.permissions, permission, version);
   }
   const approval = await session.bindingApprovals.approve(
     { type: "app", id: appId },
@@ -459,7 +516,7 @@ export const requestConnectorResource = async (
 };
 
 /**
- * 1-click Non-Admin Builder request for a Brain resource: requests company
+ * 1-click Non-Admin Builder request for a Brain resource: requests company-wide
  * Brain read access unless one already exists.
  */
 export const requestBrainResource = async (

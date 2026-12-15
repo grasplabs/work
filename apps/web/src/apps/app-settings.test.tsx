@@ -555,7 +555,7 @@ describe(AppSettings, () => {
     expect({
       general,
       resources: resources?.textContent.includes(
-        "This App can't use this until access is approved."
+        "This app can't use this until access is approved."
       ),
       ai: resources?.querySelector("h4")?.textContent,
     }).toStrictEqual({ general: true, resources: true, ai: "ai" });

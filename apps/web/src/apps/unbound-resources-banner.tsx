@@ -20,21 +20,22 @@ import { toast } from "@grasp-os/ui/components/toast";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
 import { timeoutMs, withTimeout } from "../core.ts";
 import type { Session } from "../core.ts";
 import { formatList } from "../format.ts";
 import { decidesRequests } from "../inbox/waiting.ts";
 import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { buildsApp } from "./app-role.ts";
 import {
+  catalogOrNone,
   connectBrainResource,
   connectConnectorResource,
+  connectionsOrEmpty,
   connectorDisplay,
   eligibleConnections,
+  isReadOnlyBrainResource,
   parseConnectorContract,
   requestBrainResource,
   requestConnectorResource,
@@ -43,18 +44,23 @@ import type {
   ConnectorDisplay,
   ParsedConnectorContract,
 } from "./binding-connect.ts";
+import { useCoreRead } from "./use-core-read.ts";
 
-// Actionable banner shown over a published App's frame for org admins and
-// builders whenever one or more declared resources aren't served yet:
-// names what's missing in plain words, lets an admin grant & connect in
-// one click (reloading the App frame immediately on success), or jump
-// straight to Connections settings when multiple choices need review.
+// Actionable banner shown over a published app's frame for org admins and
+// builders whenever declared resources need attention (`unbound`,
+// `grant_lost`, or `contract_changed`; never `unchecked`):
+// - `unbound` / `grant_lost`: offers 1-click connect when there is a single
+//   unambiguous safe target (a single shared connection, a read-only Brain
+//   binding, or a single offered AI model) and reloads the frame on success;
+// - `contract_changed`, personal-only connections, Brain write declarations,
+//   or multiple choices: sends the reviewer straight to Connections settings
+//   so they inspect the change or scope warning explicitly.
 
 type CatalogEntry = OfferedCatalog["entries"][number];
 
 interface UnboundState {
   version: number;
-  missing: DeclaredResource[];
+  unserved: DeclaredResource[];
   connections: ListedConnection[];
   catalog: CatalogEntry[] | null;
   pending: PendingBindings[];
@@ -62,36 +68,20 @@ interface UnboundState {
 
 interface SingleResolution {
   only: DeclaredResource | undefined;
+  /** True only when `only` is `unbound` or `grant_lost` (never `contract_changed`). */
+  canQuickConnect: boolean;
   parsed: ParsedConnectorContract | null;
   display: ConnectorDisplay | null;
   eligible: ListedConnection[];
-  singleConnection: ListedConnection | undefined;
+  /** Non-undefined ONLY when there is a single eligible SHARED connection. */
+  singleSharedConnection: ListedConnection | undefined;
   singleModelOffer: BindingOffer | undefined;
 }
 
-const readConnectionsOrEmpty = async (
-  session: Session
-): Promise<ListedConnection[]> => {
-  try {
-    return await withTimeout(session.connections.list(), timeoutMs / 2);
-  } catch {
-    return [];
-  }
-};
-
-const readCatalogOrNull = async (
-  session: Session
-): Promise<CatalogEntry[] | null> => {
-  try {
-    const { entries } = await withTimeout(
-      session.connections.catalog(),
-      timeoutMs / 2
-    );
-    return entries;
-  } catch {
-    return null;
-  }
-};
+const isActionablyUnserved = (resource: DeclaredResource): boolean =>
+  resource.state === "unbound" ||
+  resource.state === "grant_lost" ||
+  resource.state === "contract_changed";
 
 const readPendingOrEmpty = async (
   session: Session,
@@ -107,53 +97,54 @@ const readPendingOrEmpty = async (
   }
 };
 
-/** Non-fatal read of an App's unbound resources and what can resolve them. */
-const loadUnboundResources = async (
-  core: CoreConnection,
+/** Non-fatal read of an app's unserved resources and what can resolve them. */
+const readUnboundResources = async (
+  session: Session,
   appId: string,
-  decides: boolean,
-  signal: AbortSignal
+  decides: boolean
 ): Promise<UnboundState | null> => {
   try {
-    return await core.withSession(async (session) => {
-      const review = await withTimeout(
-        session.bindingApprovals.review(appId),
-        timeoutMs
-      );
-      const missing = review.resources.filter(
-        (resource) => resource.state !== "served"
-      );
-      if (review.version === null || missing.length === 0) {
-        return null;
-      }
-      const [connections, catalog, pending] = await Promise.all([
-        readConnectionsOrEmpty(session),
-        readCatalogOrNull(session),
-        decides ? readPendingOrEmpty(session, appId) : Promise.resolve([]),
-      ]);
-      return {
-        version: review.version,
-        missing,
-        connections,
-        catalog,
-        pending,
-      };
-    }, signal);
+    const review = await withTimeout(
+      session.bindingApprovals.review(appId),
+      timeoutMs
+    );
+    const unserved = review.resources.filter(isActionablyUnserved);
+    if (review.version === null || unserved.length === 0) {
+      return null;
+    }
+    const [connections, catalog, pending] = await Promise.all([
+      connectionsOrEmpty(session),
+      catalogOrNone(session),
+      decides ? readPendingOrEmpty(session, appId) : Promise.resolve([]),
+    ]);
+    return {
+      version: review.version,
+      unserved,
+      connections,
+      catalog,
+      pending,
+    };
   } catch {
     return null;
   }
 };
 
 const resolveSingle = (state: UnboundState): SingleResolution => {
-  const { missing, connections, catalog, pending } = state;
-  const only = missing.length === 1 ? missing[0] : undefined;
+  const { unserved, connections, catalog, pending } = state;
+  const only = unserved.length === 1 ? unserved[0] : undefined;
+  const canQuickConnect =
+    only !== undefined &&
+    (only.state === "unbound" || only.state === "grant_lost");
   const parsed =
     only?.kind === "connector" ? parseConnectorContract(only.contract) : null;
   const display =
     parsed === null ? null : connectorDisplay(parsed, catalog, connections);
   const eligible =
     parsed === null ? [] : eligibleConnections(parsed, connections);
-  const singleConnection = eligible.length === 1 ? eligible[0] : undefined;
+  const singleSharedConnection =
+    eligible.length === 1 && eligible[0]?.scope === "shared"
+      ? eligible[0]
+      : undefined;
   const modelOffers =
     only?.kind === "model"
       ? pending
@@ -166,15 +157,16 @@ const resolveSingle = (state: UnboundState): SingleResolution => {
       : undefined;
   return {
     only,
+    canQuickConnect,
     parsed,
     display,
     eligible,
-    singleConnection,
+    singleSharedConnection,
     singleModelOffer,
   };
 };
 
-/** Link to the App's Connections settings, either inside the workspace or standalone. */
+/** Link to the app's Connections settings, either inside the workspace or standalone. */
 const ConnectionsLink = ({
   app,
   within,
@@ -214,7 +206,7 @@ const ConnectionsLink = ({
 
 type RunAction = (action: (session: Session) => Promise<void>) => void;
 
-/** Banner actions for an org admin: 1-click connect when unambiguous, else Review access. */
+/** Banner actions for an org admin: 1-click connect when safe and unambiguous, else Review access. */
 const AdminBannerActions = ({
   appId,
   version,
@@ -235,21 +227,33 @@ const AdminBannerActions = ({
   const { t } = useLingui();
   const {
     only,
+    canQuickConnect,
     parsed,
     display,
     eligible,
-    singleConnection,
+    singleSharedConnection,
     singleModelOffer,
   } = single;
+
+  if (!canQuickConnect || only === undefined) {
+    return (
+      <ConnectionsLink
+        app={appId}
+        label={t`Review access`}
+        variant="outline"
+        within={within}
+      />
+    );
+  }
+
   if (
-    only !== undefined &&
     only.kind === "connector" &&
     parsed !== null &&
     display !== null &&
     only.actions.length > 0
   ) {
     const providerLabel = display.label;
-    if (singleConnection !== undefined) {
+    if (singleSharedConnection !== undefined) {
       return (
         <>
           <Button
@@ -262,7 +266,7 @@ const AdminBannerActions = ({
                   alias: only.alias,
                   contract: parsed.contract,
                   actions: only.actions,
-                  connectionId: singleConnection.id,
+                  connectionId: singleSharedConnection.id,
                 });
                 onDone(t`Connected ${providerLabel}`);
               });
@@ -302,7 +306,8 @@ const AdminBannerActions = ({
       );
     }
   }
-  if (only !== undefined && only.kind === "brain") {
+
+  if (isReadOnlyBrainResource(only)) {
     return (
       <>
         <Button
@@ -314,13 +319,13 @@ const AdminBannerActions = ({
                 version,
                 alias: only.alias,
               });
-              onDone(t`Connected Brain`);
+              onDone(t`Connected the Brain`);
             });
           }}
           size="xs"
           variant="default"
         >
-          {t`Connect Brain`}
+          {t`Connect the Brain`}
         </Button>
         <ConnectionsLink
           app={appId}
@@ -331,11 +336,8 @@ const AdminBannerActions = ({
       </>
     );
   }
-  if (
-    only !== undefined &&
-    only.kind === "model" &&
-    singleModelOffer !== undefined
-  ) {
+
+  if (only.kind === "model" && singleModelOffer !== undefined) {
     return (
       <>
         <Button
@@ -367,6 +369,7 @@ const AdminBannerActions = ({
       </>
     );
   }
+
   return (
     <ConnectionsLink
       app={appId}
@@ -377,7 +380,7 @@ const AdminBannerActions = ({
   );
 };
 
-/** Banner actions for a non-admin builder: 1-click Request access when unambiguous, else Open Connections. */
+/** Banner actions for a non-admin builder: 1-click Request access when safe and unambiguous, else Open Connections. */
 const BuilderBannerActions = ({
   appId,
   single,
@@ -392,14 +395,24 @@ const BuilderBannerActions = ({
   runAction: RunAction;
 }) => {
   const { t } = useLingui();
-  const { only, parsed, display, singleConnection } = single;
+  const { only, canQuickConnect, parsed, display, singleSharedConnection } =
+    single;
+  if (!canQuickConnect || only === undefined) {
+    return (
+      <ConnectionsLink
+        app={appId}
+        label={t`Open Connections`}
+        variant="outline"
+        within={within}
+      />
+    );
+  }
   if (
-    only !== undefined &&
     only.kind === "connector" &&
     parsed !== null &&
     display !== null &&
     only.actions.length > 0 &&
-    singleConnection !== undefined
+    singleSharedConnection !== undefined
   ) {
     const providerLabel = display.label;
     return (
@@ -413,7 +426,7 @@ const BuilderBannerActions = ({
                 alias: only.alias,
                 contract: parsed.contract,
                 actions: only.actions,
-                connectionId: singleConnection.id,
+                connectionId: singleSharedConnection.id,
               });
               toast.success(
                 outcome.alreadyExists
@@ -423,7 +436,7 @@ const BuilderBannerActions = ({
             });
           }}
           size="xs"
-          variant="default"
+          variant="outline"
         >
           {t`Request access`}
         </Button>
@@ -436,7 +449,7 @@ const BuilderBannerActions = ({
       </>
     );
   }
-  if (only !== undefined && only.kind === "brain") {
+  if (isReadOnlyBrainResource(only)) {
     return (
       <>
         <Button
@@ -455,7 +468,7 @@ const BuilderBannerActions = ({
             });
           }}
           size="xs"
-          variant="default"
+          variant="outline"
         >
           {t`Request access`}
         </Button>
@@ -478,55 +491,33 @@ const BuilderBannerActions = ({
   );
 };
 
-/**
- * Calm banner shown above a published App's frame when one or more declared
- * resources aren't served yet. Visible only to org admins and App builders;
- * non-fatal if the review read fails.
- */
-export const UnboundResourcesBanner = ({
+/** Inner banner mounted only for eligible viewers (org admins and app builders). */
+const EligibleUnboundBanner = ({
   app,
-  identity,
+  version,
+  decides,
   within,
   onConnected,
   style,
 }: {
   app: ViewedApp;
-  identity: Identity;
+  version: number;
+  decides: boolean;
   within: "workspace" | "page";
-  /** Called right after a 1-click connect succeeds, so the App frame reloads. */
   onConnected: () => void;
-  style?: LayoutStyle;
+  style?: LayoutStyle | undefined;
 }) => {
   const { t } = useLingui();
-  const core = useCore();
   const { busy, failure, run } = useCoreAction();
-  const decides = decidesRequests(identity);
-  const builds = buildsApp(app);
-  const eligibleViewer =
-    app.currentVersion !== null && !app.archived && (decides || builds);
-  const [state, setState] = useState<UnboundState | null>(null);
   const [rechecks, setRechecks] = useState(0);
-  const readKey = `${app.id}/${app.currentVersion ?? ""}/${rechecks}`;
+  const readKey = `${app.id}/${version}/${decides}/${rechecks}`;
+  const loaded = useCoreRead<UnboundState | null>(
+    readKey,
+    async (session) => await readUnboundResources(session, app.id, decides)
+  );
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const load = async (): Promise<void> => {
-      // `readKey` triggers a fresh review whenever the App version or a local connect changes.
-      const loaded =
-        eligibleViewer && readKey !== ""
-          ? await loadUnboundResources(core, app.id, decides, controller.signal)
-          : null;
-      if (!controller.signal.aborted) {
-        setState(loaded);
-      }
-    };
-    void load();
-    return () => {
-      controller.abort();
-    };
-  }, [app.id, core, decides, eligibleViewer, readKey]);
-
-  if (!eligibleViewer || state === null || state.missing.length === 0) {
+  const state = loaded?.state === "ready" ? loaded.data : null;
+  if (state === null || state.unserved.length === 0) {
     return null;
   }
 
@@ -545,8 +536,11 @@ export const UnboundResourcesBanner = ({
   };
 
   const needed = formatList([
-    ...new Set(state.missing.map((resource) => labelOf(resource))),
+    ...new Set(state.unserved.map((resource) => labelOf(resource))),
   ]);
+  const onlyContractChanged = state.unserved.every(
+    ({ state: bindingState }) => bindingState === "contract_changed"
+  );
   const single = resolveSingle(state);
   const runAction: RunAction = (action) => {
     void run(action);
@@ -564,7 +558,9 @@ export const UnboundResourcesBanner = ({
       variant={failure === undefined ? "warning" : "destructive"}
     >
       <AlertTitle>
-        {t`This App needs access to ${needed} before it can run.`}
+        {onlyContractChanged
+          ? t`Access to ${needed} needs review after an update before this app can use it.`
+          : t`This app needs access to ${needed} before it can run.`}
       </AlertTitle>
       {failure === undefined ? null : (
         <AlertDescription>{failure}</AlertDescription>
@@ -591,5 +587,41 @@ export const UnboundResourcesBanner = ({
         )}
       </AlertAction>
     </Alert>
+  );
+};
+
+/**
+ * Calm banner shown above a published app's frame when one or more declared
+ * resources need attention (`unbound`, `grant_lost`, or `contract_changed`).
+ * Visible only to org admins and app builders; non-fatal if the review fails.
+ */
+export const UnboundResourcesBanner = ({
+  app,
+  identity,
+  within,
+  onConnected,
+  style,
+}: {
+  app: ViewedApp;
+  identity: Identity;
+  within: "workspace" | "page";
+  /** Called right after a 1-click connect succeeds, so the app frame reloads. */
+  onConnected: () => void;
+  style?: LayoutStyle;
+}) => {
+  const decides = decidesRequests(identity);
+  const builds = buildsApp(app);
+  if (app.currentVersion === null || app.archived || (!decides && !builds)) {
+    return null;
+  }
+  return (
+    <EligibleUnboundBanner
+      app={app}
+      decides={decides}
+      onConnected={onConnected}
+      style={style}
+      version={app.currentVersion}
+      within={within}
+    />
   );
 };

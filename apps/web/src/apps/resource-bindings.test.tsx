@@ -224,8 +224,8 @@ const press = async (name: string, within: ParentNode = document) => {
   });
 };
 
-const unboundAdmin = "Connect this before the App can use it.";
-const unboundViewer = "This App can't use this until access is approved.";
+const unboundAdmin = "Connect this before this app can use it.";
+const unboundViewer = "This app can't use this until access is approved.";
 
 const googleConnection = (
   id: string,
@@ -498,7 +498,7 @@ describe("an App's declared resources", () => {
     expect(said()).toContain("Google Workspace");
     expect(said()).not.toContain("Nothing this App has access to");
 
-    await press("Grant & connect ruben@acme.test");
+    await press("Connect ruben@acme.test");
 
     expect(recorded).toStrictEqual({
       requests: [
@@ -548,12 +548,36 @@ describe("an App's declared resources", () => {
       }
       await Promise.resolve();
     });
-    await press("Grant & connect");
+    // Personal connection scope warning is disclosed plainly once selected.
+    const personalDisclosed = said().includes(
+      "Personal connection — works only for you."
+    );
+    await press("Connect");
 
-    expect(recorded.requests[0]?.object).toStrictEqual({
-      type: "connection",
-      connectionId: "conn-personal",
+    expect({
+      personalDisclosed,
+      object: recorded.requests[0]?.object,
+    }).toStrictEqual({
+      personalDisclosed: true,
+      object: {
+        type: "connection",
+        connectionId: "conn-personal",
+      },
     });
+
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+
+    await shownConnector({
+      decides: true,
+      connections: [
+        googleConnection("conn-only-personal", "me@acme.test", "personal"),
+      ],
+      pending: [pendingMail],
+    });
+    expect(said()).toContain("Personal connection — works only for you.");
 
     act(() => {
       root?.unmount();

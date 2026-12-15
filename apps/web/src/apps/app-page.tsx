@@ -172,6 +172,13 @@ const LiveApp = ({
   const frame = useRef<FrameGuard>(null);
   const [status, setStatus] = useState<FrameStatus>();
   const opens = pages && !app.archived;
+  const reloadLive = (): void => {
+    dropFrame(frame.current, () => {
+      setReloads((before) => before + 1);
+      // Its current version is read again too.
+      void router.invalidate();
+    });
+  };
   return (
     <ItemShell
       bar={
@@ -186,13 +193,7 @@ const LiveApp = ({
                     { root: `/apps/${id}/full`, sub: `/apps/${id}/full` },
                     address.at ?? "/"
                   )}
-                  onReload={() => {
-                    dropFrame(frame.current, () => {
-                      setReloads((before) => before + 1);
-                      // Its current version is read again too.
-                      void router.invalidate();
-                    });
-                  }}
+                  onReload={reloadLive}
                 />
               ) : null}
               <AppSettingsLink app={id} />
@@ -210,10 +211,7 @@ const LiveApp = ({
           <UnboundResourcesBanner
             app={app}
             identity={identity}
-            onConnected={() => {
-              setReloads((before) => before + 1);
-              void router.invalidate();
-            }}
+            onConnected={reloadLive}
             style={styles.strip}
             within="page"
           />

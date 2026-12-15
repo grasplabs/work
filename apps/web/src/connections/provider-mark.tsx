@@ -5,14 +5,16 @@ import { useState } from "react";
 
 import { brands, isBrand } from "./brands.ts";
 
-// A provider's mark wherever an app is named on the Integrations pages,
-// on Damsko's BrandIcon tile: the logo core serves for it
-// (`CatalogEntry.logo`) wins; where core serves none, the product's own
-// mark for a connector whose id is exactly one it has (brands.ts); else
-// BrandIcon's neutral first letter, as for a logo that doesn't load. Never
-// by its name: a name that starts like a brand's is not that brand.
-// BrandIcon's sizes: `sm` 32px on a tile, `default` 40px at the head of an
-// app's panel, `lg` 48px at the head of its page.
+// A provider's mark wherever a connector is named (Integrations, App
+// settings, and binding reviews), on Damsko's BrandIcon tile: the logo core
+// serves for it (`CatalogEntry.logo`) wins; where core serves none, the
+// product's own mark for a connector whose id is exactly one it has
+// (brands.ts); else BrandIcon's neutral first letter, as for a logo that
+// doesn't load. Never by its name: a name that starts like a brand's is not
+// that brand.
+// BrandIcon's sizes: `xs` 24px in compact rows and pickers, `sm` 32px on a
+// tile, `default` 40px at the head of an app's panel, `lg` 48px at the head
+// of its page.
 
 /** The size of an app's mark: Damsko's BrandIcon's own, by where it stands. */
 export type MarkSize = "xs" | "sm" | "default" | "lg";

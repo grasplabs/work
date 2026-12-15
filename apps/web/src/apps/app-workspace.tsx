@@ -1481,6 +1481,11 @@ const Building = ({
   // What the preview's frame is doing besides showing the App, said in
   // the bar beside its controls.
   const [status, setStatus] = useState<FrameStatus>();
+  // The team's version asks first while its page holds edits;
+  // the builders' preview holds none to lose.
+  const reloadPreview = (): void => {
+    dropFrame(frame.current, controls.onReload);
+  };
   return (
     <ItemShell
       bar={
@@ -1495,11 +1500,7 @@ const Building = ({
           }}
           preview={{
             ...controls,
-            // The team's version asks first while its page holds edits;
-            // the builders' preview holds none to lose.
-            onReload: () => {
-              dropFrame(frame.current, controls.onReload);
-            },
+            onReload: reloadPreview,
           }}
           running={busy}
           settingUp={settingUp}
@@ -1523,9 +1524,7 @@ const Building = ({
       <WorkspaceResourcesBanner
         app={app}
         identity={identity}
-        onConnected={() => {
-          controls.onReload();
-        }}
+        onConnected={reloadPreview}
         settingUp={settingUp}
         shown={shown}
         view={view}

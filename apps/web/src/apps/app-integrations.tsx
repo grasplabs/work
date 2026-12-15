@@ -8,7 +8,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
@@ -215,9 +214,6 @@ export const AppIntegrations = ({
           >
             <CardTitle level={3}>{t`Connectors it needs`}</CardTitle>
           </WithInfo>
-          <CardDescription>
-            {t`Connectors listed for this App. Listing one doesn't grant access.`}
-          </CardDescription>
           <CardAction>
             {builds ? (
               <AddPicker
@@ -231,7 +227,7 @@ export const AppIntegrations = ({
                     },
                     () => {
                       toast.success(t`Added ${name} to the list`, {
-                        description: t`Listing a connector doesn't grant access. Connect it under Resources below.`,
+                        description: t`Connect it under Resources below to grant access.`,
                       });
                     }
                   );
@@ -261,7 +257,7 @@ export const AppIntegrations = ({
                             id={line.ref.id}
                             logo={line.logo}
                             name={line.name}
-                            size="sm"
+                            size="xs"
                           />
                         </ItemMedia>
                         <ItemContent>

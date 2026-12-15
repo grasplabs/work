@@ -1,3 +1,4 @@
+import { appErrors } from "@grasp-os/shared/apps";
 import type {
   BindingApproval,
   BindingApprovalInput,
@@ -11,6 +12,7 @@ import {
   appIdSchema,
   connectionIdSchema,
   permissionIdSchema,
+  teamIdSchema,
 } from "@grasp-os/shared/ids";
 import type {
   GrantReview,
@@ -25,6 +27,7 @@ import {
   connectConnectorResource,
   connectorDisplay,
   eligibleConnections,
+  isReadOnlyBrainResource,
   nextBindingName,
   parseConnectorContract,
   requestBrainResource,
@@ -415,14 +418,14 @@ describe("1-click admin connect and builder request flows", () => {
     });
   });
 
-  it("grants an existing requested permission and approves it without creating a duplicate", async () => {
-    const requested = permissionOf({
-      id: permissionIdSchema.parse("perm-req"),
+  it("grants an existing requested permission when its tools match exactly, and requests a fresh permission instead of granting a wider requested superset", async () => {
+    const exactRequested = permissionOf({
+      id: permissionIdSchema.parse("perm-exact"),
       actions: ["gmail.users.messages.list"],
       status: "requested",
     });
-    const { session, calls } = makeSession([requested]);
-    await connectConnectorResource(session, {
+    const exactRun = makeSession([exactRequested]);
+    await connectConnectorResource(exactRun.session, {
       appId: "app-1",
       version: 3,
       alias: "mail",
@@ -431,11 +434,103 @@ describe("1-click admin connect and builder request flows", () => {
       connectionId: "connection-1",
     });
 
-    expect(calls.requests).toStrictEqual([]);
-    expect(calls.grants).toStrictEqual([
-      { id: "perm-req", reviewed: { version: 3 } },
-    ]);
-    expect(calls.approvals).toHaveLength(1);
+    const widerRequested = permissionOf({
+      id: permissionIdSchema.parse("perm-wider"),
+      actions: ["gmail.users.messages.list", "gmail.users.messages.send"],
+      status: "requested",
+      binding: "MAIL",
+    });
+    const widerRun = makeSession([widerRequested]);
+    await connectConnectorResource(widerRun.session, {
+      appId: "app-1",
+      version: 3,
+      alias: "mail",
+      contract: "google-workspace.gmail.users.messages@1",
+      actions: ["list"],
+      connectionId: "connection-1",
+    });
+
+    expect({
+      exactRequests: exactRun.calls.requests,
+      exactGrants: exactRun.calls.grants,
+      widerRequests: widerRun.calls.requests,
+      widerGrants: widerRun.calls.grants,
+    }).toStrictEqual({
+      exactRequests: [],
+      exactGrants: [{ id: "perm-exact", reviewed: { version: 3 } }],
+      widerRequests: [
+        {
+          subject: { type: "app", appId: "app-1" },
+          object: { type: "connection", connectionId: "connection-1" },
+          actions: ["gmail.users.messages.list"],
+          binding: "MAIL_2",
+        },
+      ],
+      widerGrants: [{ id: "perm-2", reviewed: { version: 3 } }],
+    });
+  });
+
+  it("ignores team-scoped Brain grants when connecting company-wide Brain access and distinguishes read-only Brain declarations", async () => {
+    const teamScoped = permissionOf({
+      id: permissionIdSchema.parse("perm-team-brain"),
+      object: { type: "platform", teams: [teamIdSchema.parse("team-hr")] },
+      actions: ["brain"],
+      binding: "BRAIN",
+      status: "active",
+    });
+    const { session, calls } = makeSession([teamScoped]);
+    await connectBrainResource(session, {
+      appId: "app-1",
+      version: 1,
+      alias: "brain",
+    });
+
+    expect({
+      requests: calls.requests,
+      grants: calls.grants,
+      readOnlyRecall: isReadOnlyBrainResource({
+        kind: "brain",
+        operations: ["recall"],
+      }),
+      writeRemember: isReadOnlyBrainResource({
+        kind: "brain",
+        operations: ["recall", "remember"],
+      }),
+      writeForget: isReadOnlyBrainResource({
+        kind: "brain",
+        operations: ["forget"],
+      }),
+    }).toStrictEqual({
+      requests: [
+        {
+          subject: { type: "app", appId: "app-1" },
+          object: { type: "platform" },
+          actions: ["brain"],
+          binding: "BRAIN_2",
+        },
+      ],
+      grants: [{ id: "perm-2", reviewed: { version: 1 } }],
+      readOnlyRecall: true,
+      writeRemember: false,
+      writeForget: false,
+    });
+  });
+
+  it("translates app.conflict during grant into plain words via grantReviewed", async () => {
+    const { session } = makeSession();
+    session.permissions.grant = async () =>
+      await Promise.reject(appErrors.create("app.conflict"));
+
+    await expect(
+      connectConnectorResource(session, {
+        appId: "app-1",
+        version: 1,
+        alias: "mail",
+        contract: "google-workspace.gmail.users.messages@1",
+        actions: ["list"],
+        connectionId: "connection-1",
+      })
+    ).rejects.toThrow("Another version of this App was published");
   });
 
   it("connects a Brain resource in one flow", async () => {

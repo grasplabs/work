@@ -294,7 +294,7 @@ describe(UnboundResourcesBanner, () => {
 
     expect({
       bannerText: bannerText.includes(
-        "This App needs access to Google Workspace before it can run."
+        "This app needs access to Google Workspace before it can run."
       ),
       actions: calls.requests[0]?.actions,
       grants: calls.grants,
@@ -306,6 +306,102 @@ describe(UnboundResourcesBanner, () => {
       grants: [{ id: "perm-1", reviewed: { version: 1 } }],
       approvals: 1,
       cleared: true,
+    });
+  });
+
+  it("renders no banner for unchecked resources and shows only Review access for contract_changed", async () => {
+    await openBanner({
+      resources: [{ ...unboundMail, state: "unchecked" }],
+    });
+    const uncheckedAlert = document.querySelector('[role="alert"]');
+
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+
+    const calls = await openBanner({
+      resources: [{ ...unboundMail, state: "contract_changed" }],
+    });
+    const buttons = [...document.querySelectorAll("button")].map((each) =>
+      each.textContent?.trim()
+    );
+    const links = [...document.querySelectorAll("a")].map((each) =>
+      each.textContent?.trim()
+    );
+
+    expect({
+      uncheckedAlert,
+      text: document.body.textContent?.includes(
+        "Access to Google Workspace needs review after an update before this app can use it."
+      ),
+      buttons,
+      links,
+      approvals: calls.approvals,
+    }).toStrictEqual({
+      uncheckedAlert: null,
+      text: true,
+      buttons: [],
+      links: ["Review access"],
+      approvals: [],
+    });
+  });
+
+  it("never silently binds a single personal connection from the banner, sending the admin to Review access", async () => {
+    await openBanner({
+      connections: [{ ...googleConnection, scope: "personal" }],
+    });
+    const buttons = [...document.querySelectorAll("button")].map((each) =>
+      each.textContent?.trim()
+    );
+    const links = [...document.querySelectorAll("a")].map((each) =>
+      each.textContent?.trim()
+    );
+
+    expect({ buttons, links }).toStrictEqual({
+      buttons: [],
+      links: ["Review access"],
+    });
+  });
+
+  it("offers one-click Connect the Brain only for read-only Brain declarations, never for writes", async () => {
+    const brainRead: DeclaredResource = {
+      alias: "brain",
+      kind: "brain",
+      contract: null,
+      actions: [],
+      operations: ["recall"],
+      maxOutputTokens: null,
+      state: "unbound",
+      approval: null,
+    };
+    const brainWrite: DeclaredResource = {
+      ...brainRead,
+      operations: ["recall", "remember"],
+    };
+
+    await openBanner({ resources: [brainWrite] });
+    const writeButtons = [...document.querySelectorAll("button")].map((each) =>
+      each.textContent?.trim()
+    );
+    const writeLinks = [...document.querySelectorAll("a")].map((each) =>
+      each.textContent?.trim()
+    );
+
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+
+    await openBanner({ resources: [brainRead] });
+    const readButtons = [...document.querySelectorAll("button")].map((each) =>
+      each.textContent?.trim()
+    );
+
+    expect({ writeButtons, writeLinks, readButtons }).toStrictEqual({
+      writeButtons: [],
+      writeLinks: ["Review access"],
+      readButtons: ["Connect the Brain"],
     });
   });
 

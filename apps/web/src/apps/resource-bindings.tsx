@@ -131,7 +131,7 @@ const stateLabels: Readonly<Record<BindingState, MessageDescriptor>> = {
 
 const scopeLabels: Readonly<Record<ConnectionScope, MessageDescriptor>> = {
   shared: msg`Shared`,
-  personal: msg`Personal`,
+  personal: msg`Personal — works only for you`,
 };
 
 /** Why a binding no longer serves its resource, by its state (never naming "the admin" in an alert). */
@@ -142,8 +142,8 @@ const reasonFor = (
   switch (state) {
     case "unbound": {
       return decides
-        ? msg`Connect this before the App can use it.`
-        : msg`This App can't use this until access is approved.`;
+        ? msg`Connect this before this app can use it.`
+        : msg`This app can't use this until access is approved.`;
     }
     case "contract_changed": {
       return msg`What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits.`;
@@ -176,6 +176,11 @@ const styles = stylex.create({
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
+    gap: space[2],
+  },
+  quickBlock: {
+    display: "flex",
+    flexDirection: "column",
     gap: space[2],
   },
   optionRow: {
@@ -289,6 +294,81 @@ const Revoke = ({
   );
 };
 
+const accountLabelOf = (
+  connection: ListedConnection,
+  providerLabel: string
+): string =>
+  connection.accountName !== null && connection.accountName.trim() !== ""
+    ? connection.accountName
+    : providerLabel;
+
+/** Account selector shown when two or more active connections match a provider. */
+const AccountPicker = ({
+  eligible,
+  parsed,
+  display,
+  value,
+  onChoose,
+}: {
+  eligible: readonly ListedConnection[];
+  parsed: ParsedConnectorContract;
+  display: ConnectorDisplay;
+  value: string | null;
+  onChoose: (id: string) => void;
+}) => {
+  const { t, i18n } = useLingui();
+  const providerLabel = display.label;
+  if (eligible.length < 2) {
+    return null;
+  }
+  const selectItems = eligible.map((connection) => ({
+    value: connection.id,
+    label: accountLabelOf(connection, providerLabel),
+    description: i18n._(scopeLabels[connection.scope]),
+  }));
+  return (
+    <Select
+      items={selectItems}
+      onValueChange={(next) => {
+        if (next !== null) {
+          onChoose(next);
+        }
+      }}
+      value={value}
+    >
+      <SelectTrigger
+        aria-label={t`Choose a ${providerLabel} account`}
+        size="sm"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {eligible.map((connection) => {
+          const account = accountLabelOf(connection, providerLabel);
+          return (
+            <SelectItem
+              description={i18n._(scopeLabels[connection.scope])}
+              key={connection.id}
+              label={account}
+              value={connection.id}
+            >
+              <span {...stylex.props(styles.optionRow)}>
+                <ProviderMark
+                  id={parsed.iconId}
+                  logo={display.logo}
+                  name={providerLabel}
+                  size="xs"
+                />
+                <span>{account}</span>
+              </span>
+            </SelectItem>
+          );
+        })}
+      </SelectContent>
+    </Select>
+  );
+};
+
 /** 1-click admin Grant & Bind or builder Request access for a connector resource. */
 const ConnectorQuickResolve = ({
   app,
@@ -313,16 +393,12 @@ const ConnectorQuickResolve = ({
   busy: boolean;
   decide: Decide;
 }) => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const [chosenId, setChosenId] = useState<string>(eligible[0]?.id ?? "");
   if (resource.actions.length === 0 || (!decides && !builds)) {
     return null;
   }
   const providerLabel = display.label;
-  const accountLabel = (connection: ListedConnection): string =>
-    connection.accountName !== null && connection.accountName.trim() !== ""
-      ? connection.accountName
-      : providerLabel;
   const selected = eligible.find(({ id }) => id === chosenId) ?? eligible.at(0);
 
   if (eligible.length === 0) {
@@ -341,118 +417,78 @@ const ConnectorQuickResolve = ({
   }
 
   const single = eligible.length === 1 ? eligible[0] : undefined;
-  const selectItems = eligible.map((connection) => ({
-    value: connection.id,
-    label: accountLabel(connection),
-    description: i18n._(scopeLabels[connection.scope]),
-  }));
-
-  const accountPicker =
-    eligible.length >= 2 ? (
-      <Select
-        items={selectItems}
-        onValueChange={(value) => {
-          if (value !== null) {
-            setChosenId(value);
-          }
-        }}
-        value={selected?.id ?? null}
-      >
-        <SelectTrigger
-          aria-label={t`Choose a ${providerLabel} account`}
-          size="sm"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {eligible.map((connection) => {
-            const account = accountLabel(connection);
-            return (
-              <SelectItem
-                description={i18n._(scopeLabels[connection.scope])}
-                key={connection.id}
-                label={account}
-                value={connection.id}
-              >
-                <span {...stylex.props(styles.optionRow)}>
-                  <ProviderMark
-                    id={parsed.iconId}
-                    logo={display.logo}
-                    name={providerLabel}
-                    size="xs"
-                  />
-                  <span>{account}</span>
-                </span>
-              </SelectItem>
-            );
-          })}
-        </SelectContent>
-      </Select>
-    ) : null;
-
-  if (decides) {
-    const account = single === undefined ? undefined : accountLabel(single);
-    return (
-      <div {...stylex.props(styles.actionRow)}>
-        {accountPicker}
-        <Button
-          disabled={busy || selected === undefined}
-          onClick={() => {
-            if (selected === undefined) {
-              return;
-            }
-            void decide(async (session) => {
-              await connectConnectorResource(session, {
-                appId: app,
-                version,
-                alias: resource.alias,
-                contract: parsed.contract,
-                actions: resource.actions,
-                connectionId: selected.id,
-              });
-              toast.success(t`Connected ${providerLabel}`);
-            });
-          }}
-          size="sm"
-          variant="default"
-        >
-          {account === undefined
-            ? t`Grant & connect`
-            : t`Grant & connect ${account}`}
-        </Button>
-      </div>
-    );
-  }
+  const account =
+    single === undefined ? undefined : accountLabelOf(single, providerLabel);
+  const isPersonal = selected?.scope === "personal";
 
   return (
-    <div {...stylex.props(styles.actionRow)}>
-      {accountPicker}
-      <Button
-        disabled={busy || selected === undefined}
-        onClick={() => {
-          if (selected === undefined) {
-            return;
-          }
-          void decide(async (session) => {
-            const outcome = await requestConnectorResource(session, {
-              appId: app,
-              alias: resource.alias,
-              contract: parsed.contract,
-              actions: resource.actions,
-              connectionId: selected.id,
-            });
-            toast.success(
-              outcome.alreadyExists
-                ? t`Access for ${providerLabel} is already waiting for approval.`
-                : t`Requested access to ${providerLabel}`
-            );
-          });
-        }}
-        size="sm"
-        variant="outline"
-      >
-        {t`Request access`}
-      </Button>
+    <div {...stylex.props(styles.quickBlock)}>
+      <div {...stylex.props(styles.actionRow)}>
+        <AccountPicker
+          display={display}
+          eligible={eligible}
+          onChoose={setChosenId}
+          parsed={parsed}
+          value={selected?.id ?? null}
+        />
+        {decides ? (
+          <Button
+            disabled={busy || selected === undefined}
+            onClick={() => {
+              if (selected === undefined) {
+                return;
+              }
+              void decide(async (session) => {
+                await connectConnectorResource(session, {
+                  appId: app,
+                  version,
+                  alias: resource.alias,
+                  contract: parsed.contract,
+                  actions: resource.actions,
+                  connectionId: selected.id,
+                });
+                toast.success(t`Connected ${providerLabel}`);
+              });
+            }}
+            size="sm"
+            variant="default"
+          >
+            {account === undefined ? t`Connect` : t`Connect ${account}`}
+          </Button>
+        ) : (
+          <Button
+            disabled={busy || selected === undefined}
+            onClick={() => {
+              if (selected === undefined) {
+                return;
+              }
+              void decide(async (session) => {
+                const outcome = await requestConnectorResource(session, {
+                  appId: app,
+                  alias: resource.alias,
+                  contract: parsed.contract,
+                  actions: resource.actions,
+                  connectionId: selected.id,
+                });
+                toast.success(
+                  outcome.alreadyExists
+                    ? t`Access for ${providerLabel} is already waiting for approval.`
+                    : t`Requested access to ${providerLabel}`
+                );
+              });
+            }}
+            size="sm"
+            variant="outline"
+          >
+            {t`Request access`}
+          </Button>
+        )}
+      </div>
+      {isPersonal ? (
+        <Text color="muted" size="xs">
+          {t`Personal connection — works only for you.`}
+        </Text>
+      ) : null}
     </div>
   );
 };
@@ -491,13 +527,13 @@ const BrainQuickResolve = ({
                 version,
                 alias,
               });
-              toast.success(t`Connected Brain`);
+              toast.success(t`Connected the Brain`);
             });
           }}
           size="sm"
           variant="default"
         >
-          {t`Grant & connect Brain`}
+          {t`Connect the Brain`}
         </Button>
       </div>
     );
@@ -910,8 +946,8 @@ export const ResourceBindings = ({
               of="title"
               info={
                 decides
-                  ? t`The App's actions reach a model, a connector or the Brain only through a binding approved here. Declaring one grants nothing, and revoking a binding stops the next request through it.`
-                  : t`The App's actions reach a model, a connector or the Brain only through an approved binding.`
+                  ? t`The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it.`
+                  : t`The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves.`
               }
             >
               <CardTitle level={3}>{t`Resources`}</CardTitle>

@@ -61,7 +61,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
-import { workflowNamed } from "../activity/pending.tsx";
+import { grantReviewed, workflowNamed } from "../activity/pending.tsx";
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { connectionName } from "../connections/connection-name.ts";
 import { integrationsOf } from "../connections/integrations.ts";
@@ -447,7 +447,7 @@ const RequestsView = ({
     void run(async (session) => {
       await changeThenRefresh(
         async () => {
-          await session.permissions.grant(permission.id, { version });
+          await grantReviewed(session.permissions, permission, version);
           toast.success(t`Approved access`);
         },
         async () => {

@@ -2492,6 +2492,10 @@ msgstr "Access isn't shown"
 msgid "Access to {name}"
 msgstr "Access to {name}"
 
+#: src/apps/unbound-resources-banner.tsx
+msgid "Access to {needed} needs review after an update before this app can use it."
+msgstr "Access to {needed} needs review after an update before this app can use it."
+
 #: src/connections/revocations-by-hand.tsx
 msgid "Access to remove by hand"
 msgstr "Access to remove by hand"
@@ -6108,6 +6112,7 @@ msgid "Confirmed. Carry on."
 msgstr "Confirmed. Carry on."
 
 #: src/agents/agent-apps-card.tsx
+#: src/apps/resource-bindings.tsx
 #: src/chat/plan-card.tsx
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
@@ -6127,6 +6132,10 @@ msgstr "Connect"
 msgctxt "setup"
 msgid "Connect"
 msgstr "Connect"
+
+#: src/apps/resource-bindings.tsx
+msgid "Connect {account}"
+msgstr "Connect {account}"
 
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-row.tsx
@@ -6204,10 +6213,6 @@ msgstr "Connect an app, and Grasp reads it for you."
 msgid "Connect another account"
 msgstr "Connect another account"
 
-#: src/apps/unbound-resources-banner.tsx
-msgid "Connect Brain"
-msgstr "Connect Brain"
-
 #: src/brain/opportunities-page.tsx
 msgid "Connect first"
 msgstr "Connect first"
@@ -6215,6 +6220,10 @@ msgstr "Connect first"
 #: src/brain/opportunity-drafts.ts
 msgid "Connect first: {systems}."
 msgstr "Connect first: {systems}."
+
+#: src/apps/app-integrations.tsx
+msgid "Connect it under Resources below to grant access."
+msgstr "Connect it under Resources below to grant access."
 
 #: src/connections/connect-dialog.tsx
 msgid "Connect it with a key from {app}. Grasp keeps the access in your deployment and uses it only for what you allow."
@@ -6225,8 +6234,13 @@ msgid "Connect it with a key from {app}. It is connected once, for everyone: you
 msgstr "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
 
 #: src/apps/resource-bindings.tsx
-msgid "Connect this before the App can use it."
-msgstr "Connect this before the App can use it."
+#: src/apps/unbound-resources-banner.tsx
+msgid "Connect the Brain"
+msgstr "Connect the Brain"
+
+#: src/apps/resource-bindings.tsx
+msgid "Connect this before this app can use it."
+msgstr "Connect this before this app can use it."
 
 #: src/chat/home-starters.ts
 msgid "Connect your mail"
@@ -6290,11 +6304,6 @@ msgstr "Connected app"
 msgid "Connected apps"
 msgstr "Connected apps"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
-msgid "Connected Brain"
-msgstr "Connected Brain"
-
 #: src/connections/integration-item.tsx
 msgid "Connected for the company"
 msgstr "Connected for the company"
@@ -6310,6 +6319,11 @@ msgstr "Connected in your workspace: {connectedList}"
 #: src/settings/ai-providers.tsx
 msgid "Connected providers"
 msgstr "Connected providers"
+
+#: src/apps/resource-bindings.tsx
+#: src/apps/unbound-resources-banner.tsx
+msgid "Connected the Brain"
+msgstr "Connected the Brain"
 
 #: src/agents/new-agent.tsx
 msgid "Connected to your tools"
@@ -6411,10 +6425,6 @@ msgstr "Connectors"
 #: src/apps/app-integrations.tsx
 msgid "Connectors it needs"
 msgstr "Connectors it needs"
-
-#: src/apps/app-integrations.tsx
-msgid "Connectors listed for this App. Listing one doesn't grant access."
-msgstr "Connectors listed for this App. Listing one doesn't grant access."
 
 #: src/connections/integration-item.tsx
 msgid "Connects with a key"
@@ -10142,18 +10152,6 @@ msgstr "Grant {name}"
 msgid "Grant {who}?"
 msgstr "Grant {who}?"
 
-#: src/apps/resource-bindings.tsx
-msgid "Grant & connect"
-msgstr "Grant & connect"
-
-#: src/apps/resource-bindings.tsx
-msgid "Grant & connect {account}"
-msgstr "Grant & connect {account}"
-
-#: src/apps/resource-bindings.tsx
-msgid "Grant & connect Brain"
-msgstr "Grant & connect Brain"
-
 #: src/home/home-action-body.tsx
 msgid "Grant it"
 msgstr "Grant it"
@@ -12839,10 +12837,6 @@ msgstr "Listening"
 #: src/error-words.ts
 msgid "Listening is busy right now. Type your answer, or try again in a moment."
 msgstr "Listening is busy right now. Type your answer, or try again in a moment."
-
-#: src/apps/app-integrations.tsx
-msgid "Listing a connector doesn't grant access. Connect it under Resources below."
-msgstr "Listing a connector doesn't grant access. Connect it under Resources below."
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -16583,14 +16577,18 @@ msgstr "Person or ID"
 msgid "Person or ID: {name}"
 msgstr "Person or ID: {name}"
 
-#: src/apps/resource-bindings.tsx
-msgid "Personal"
-msgstr "Personal"
-
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "connectors each person connects"
 msgid "Personal"
 msgstr "Personal"
+
+#: src/apps/resource-bindings.tsx
+msgid "Personal — works only for you"
+msgstr "Personal — works only for you"
+
+#: src/apps/resource-bindings.tsx
+msgid "Personal connection — works only for you."
+msgstr "Personal connection — works only for you."
 
 #: src/settings/erasures.tsx
 msgid "Personal connections"
@@ -21863,12 +21861,12 @@ msgid "The App starts no workflow of its own."
 msgstr "The App starts no workflow of its own."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or the Brain only through a binding approved here. Declaring one grants nothing, and revoking a binding stops the next request through it."
-msgstr "The App's actions reach a model, a connector or the Brain only through a binding approved here. Declaring one grants nothing, and revoking a binding stops the next request through it."
+msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
+msgstr "The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or the Brain only through an approved binding."
-msgstr "The App's actions reach a model, a connector or the Brain only through an approved binding."
+msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
+msgstr "The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
 
 #: src/apps/access-view.tsx
 #: src/apps/draft-changes.tsx
@@ -23046,6 +23044,10 @@ msgid "This App can't be shared with this person."
 msgstr "This App can't be shared with this person."
 
 #: src/error-words.ts
+msgid "This app can't reach something it needs yet. Someone who builds it can fix this in its settings."
+msgstr "This app can't reach something it needs yet. Someone who builds it can fix this in its settings."
+
+#: src/error-words.ts
 msgid "This App can't run right now. Try again in a few minutes."
 msgstr "This App can't run right now. Try again in a few minutes."
 
@@ -23054,8 +23056,8 @@ msgid "This App can't take this file."
 msgstr "This App can't take this file."
 
 #: src/apps/resource-bindings.tsx
-msgid "This App can't use this until access is approved."
-msgstr "This App can't use this until access is approved."
+msgid "This app can't use this until access is approved."
+msgstr "This app can't use this until access is approved."
 
 #: src/error-words.ts
 msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
@@ -23068,10 +23070,6 @@ msgstr "This App changed since you opened it. Reload the page."
 #: src/apps/app-data.tsx
 msgid "This App changed. Reload to see its current version."
 msgstr "This App changed. Reload to see its current version."
-
-#: src/error-words.ts
-msgid "This App doesn't have access to that connection yet. Connect it in the App's settings, or publish the App if you're viewing test data."
-msgstr "This App doesn't have access to that connection yet. Connect it in the App's settings, or publish the App if you're viewing test data."
 
 #: src/apps/app-settings.tsx
 msgid "This App doesn't use a connection yet."
@@ -23140,8 +23138,8 @@ msgid "This App needed too much computing power and was stopped. Tell the person
 msgstr "This App needed too much computing power and was stopped. Tell the person who built it."
 
 #: src/apps/unbound-resources-banner.tsx
-msgid "This App needs access to {needed} before it can run."
-msgstr "This App needs access to {needed} before it can run."
+msgid "This app needs access to {needed} before it can run."
+msgstr "This app needs access to {needed} before it can run."
 
 #: src/error-words.ts
 msgid "This App no longer exists, or it isn't shared with you."
