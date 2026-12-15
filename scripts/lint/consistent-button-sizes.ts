@@ -7,21 +7,32 @@
  * `sm` (32px) via CSS (`[data-slot=*-footer] > *`), matching `DialogClose`,
  * `AlertDialogCancel`, `AlertDialogAction`, `SheetClose` and `DrawerClose`
  * (which all default to `sm`). Passing an explicit non-`sm` size or wrapping
- * an unsized Button in a DOM element (`<div>`, `<span>`, `<form>`) breaks
- * that and puts a 36px button beside a 32px button.
+ * an unsized Button in a DOM element (`<div>`, `<span>`, `<form>`) or a
+ * non-`asChild` box (`ButtonGroup`, `Collapsible`) breaks that and puts a
+ * 36px button beside a 32px button.
  *
  * The rule enforces two checks:
  * 1. Layer footers: every button inside a layer footer (stopping at nested
  *    `*Content`) must be in the `sm` tier (`sm` / `icon-sm`), and an unsized
- *    `Button` / `HoldButton` must not be wrapped in a DOM element or
- *    `ButtonGroup` that breaks `> *`.
+ *    `Button` / `HoldButton` must not be wrapped in a DOM element,
+ *    `ButtonGroup`, or non-`asChild` `Collapsible` that breaks `> *`.
  * 2. Sibling buttons: simultaneous sibling buttons in the same container
- *    (peering through transparent wrappers like `Fragment`, `Tooltip`,
- *    `*Trigger`, and `*Close asChild`, stopping at `*Content`, and keeping
- *    mutually exclusive ternary branches separate) must share one static
- *    height tier. Intentional vertical stacks (StyleX `flexDirection: "column"`
- *    or single-column `display: "grid"`, in the file or in a relative styles
- *    module) and borderless `variant="link"` buttons are left alone.
+ *    (peering through transparent wrappers like `Fragment` / `React.Fragment`,
+ *    `Tooltip`, `*Trigger`, `*Close asChild`, and `Collapsible asChild`,
+ *    stopping at `*Content`, and keeping mutually exclusive ternary branches
+ *    separate) must share one static height tier. Intentional vertical stacks
+ *    (StyleX `flexDirection: "column"` or single-column `display: "grid"`, in
+ *    the file or in a relative styles module) and borderless `variant="link"`
+ *    buttons are left alone.
+ *
+ * Known static-analysis limits:
+ * - Components are matched by JSX tag name; aliased imports (`Button as Btn`)
+ *   are not resolved across bindings.
+ * - Dynamic lists (`items.map(...)`) are not unrolled into the enclosing
+ *   container; each callback's returned JSX container is checked on its own.
+ * - Custom wrapper components rendered as siblings (such as `<GapActions />`)
+ *   are opaque to the caller; their own returned rows or fragments are checked
+ *   where they are defined.
  */
 import { readFileSync, statSync } from "node:fs";
 import nodePath from "node:path";
@@ -161,7 +172,6 @@ const ALWAYS_TRANSPARENT_WRAPPERS = new Set([
   "PopoverClose",
   "DropdownMenu",
   "DropdownMenuTrigger",
-  "Collapsible",
   "CollapsibleTrigger",
 ]);
 
@@ -203,8 +213,17 @@ const identifierName = (
   return undefined;
 };
 
-const tagNameOf = (element: Node): string | undefined =>
-  identifierName(element.openingElement?.name);
+const tagNameOf = (element: Node): string | undefined => {
+  const name = element.openingElement?.name;
+  if (
+    isNode(name) &&
+    name.type === "JSXMemberExpression" &&
+    identifierName(name.property) === "Fragment"
+  ) {
+    return "Fragment";
+  }
+  return identifierName(name);
+};
 
 const isLowercaseTag = (name: string): boolean => /^[a-z]/u.test(name);
 
@@ -261,6 +280,28 @@ const isAsChildTrue = (opening: Node | undefined): boolean => {
   return false;
 };
 
+const hasJsxChildren = (element: Node): boolean => {
+  const attr = findAttr(element.openingElement, "children");
+  if (attr !== undefined) {
+    if (isNode(attr.value) && attr.value.type === "JSXExpressionContainer") {
+      const expr = unwrap(attr.value.expression);
+      if (expr?.type === "Identifier" && expr.name === "undefined") {
+        return false;
+      }
+    }
+    return true;
+  }
+  return (element.children ?? []).some((child) => {
+    if (child.type === "JSXText") {
+      return typeof child.value === "string" && child.value.trim() !== "";
+    }
+    if (child.type === "JSXExpressionContainer") {
+      return child.expression?.type !== "JSXEmptyExpression";
+    }
+    return true;
+  });
+};
+
 const readSizeAttr = (opening: Node | undefined): SizeAttr => {
   const attr = findAttr(opening, "size");
   if (attr === undefined) {
@@ -289,12 +330,32 @@ const readSizeAttr = (opening: Node | undefined): SizeAttr => {
     : { kind: "static", size: text, tier };
 };
 
+/**
+ * Resolves the effective static size for `element`. Matches Damsko's
+ * `CopyButton` fallback: icon-only `CopyButton` ignores non-icon sizes and
+ * renders at `"icon-sm"`, while `CopyButton` with text children ignores icon
+ * sizes and renders at `"sm"`.
+ */
+const effectiveSizeAttr = (element: Node, tagName: string): SizeAttr => {
+  const sizeAttr = readSizeAttr(element.openingElement);
+  if (tagName !== "CopyButton" || sizeAttr.kind !== "static") {
+    return sizeAttr;
+  }
+  const isIcon = sizeAttr.size.startsWith("icon");
+  const withText = hasJsxChildren(element);
+  if (withText ? isIcon : !isIcon) {
+    return { kind: "static", size: withText ? "sm" : "icon-sm", tier: "sm" };
+  }
+  return sizeAttr;
+};
+
 const isTransparentWrapper = (
   tagName: string,
   opening: Node | undefined
 ): boolean =>
   ALWAYS_TRANSPARENT_WRAPPERS.has(tagName) ||
-  (AS_CHILD_SMALL_BUTTONS.has(tagName) && isAsChildTrue(opening));
+  ((AS_CHILD_SMALL_BUTTONS.has(tagName) || tagName === "Collapsible") &&
+    isAsChildTrue(opening));
 
 const isSmallButtonTag = (
   tagName: string,
@@ -515,30 +576,39 @@ const resolveRelativeModule = (
   fromFile: string,
   specifier: string
 ): string | undefined => {
-  const base = nodePath.resolve(nodePath.dirname(fromFile), specifier);
-  return [base, `${base}.ts`, `${base}.tsx`].find(
-    (candidate) =>
-      statSync(candidate, { throwIfNoEntry: false })?.isFile() === true
-  );
+  try {
+    const base = nodePath.resolve(nodePath.dirname(fromFile), specifier);
+    return [base, `${base}.ts`, `${base}.tsx`].find(
+      (candidate) =>
+        statSync(candidate, { throwIfNoEntry: false })?.isFile() === true
+    );
+  } catch {
+    return undefined;
+  }
 };
 
 const orientationsOfFile = (filePath: string): OrientationMap => {
-  const { mtimeMs } = statSync(filePath);
-  const cached = externalStylesCache.get(filePath);
-  if (cached?.mtimeMs === mtimeMs) {
-    return cached.orientations;
+  try {
+    const { mtimeMs } = statSync(filePath);
+    const cached = externalStylesCache.get(filePath);
+    if (cached?.mtimeMs === mtimeMs) {
+      return cached.orientations;
+    }
+    const { program } = parseSync(filePath, readFileSync(filePath, "utf-8"));
+    const body: unknown[] = program.body;
+    const statements = body.filter(isNode);
+    const orientations = collectStylexFromStatements(statements);
+    externalStylesCache.set(filePath, { mtimeMs, orientations });
+    return orientations;
+  } catch {
+    return new Map();
   }
-  const { program } = parseSync(filePath, readFileSync(filePath, "utf-8"));
-  const body: unknown[] = program.body;
-  const statements = body.filter(isNode);
-  const orientations = collectStylexFromStatements(statements);
-  externalStylesCache.set(filePath, { mtimeMs, orientations });
-  return orientations;
 };
 
 /**
  * Collects StyleX orientations declared in `program` as well as any named
- * imports from relative styles modules (`styles.ts`, `*.styles.ts`, `*-styles.ts`).
+ * imports from relative styles modules (`styles.ts`, `*.styles.ts`,
+ * `*-styles.ts`, and their `.tsx` equivalents).
  */
 const collectStylexOrientations = (
   program: Node,
@@ -560,7 +630,7 @@ const collectStylexOrientations = (
     if (
       source === undefined ||
       !/^\.\.?\//u.test(source) ||
-      !/(?:^|[/.-])styles(?:\.[cm]?[jt]s)?$/u.test(source)
+      !/(?:^|[/.-])styles(?:\.[cm]?[jt]sx?)?$/u.test(source)
     ) {
       continue;
     }
@@ -684,8 +754,8 @@ const isVerticalContainer = (
 };
 
 /**
- * Whether a JSXFragment is top-level (not directly unfolded into an enclosing
- * JSXElement or JSXFragment that already collects its buttons).
+ * Whether a JSXFragment or `<Fragment>` is top-level (not directly unfolded
+ * into an enclosing JSXElement or JSXFragment that already collects its buttons).
  */
 const isTopLevelFragment = (node: Node): boolean => {
   let current = node.parent;
@@ -767,11 +837,10 @@ export const consistentButtonSizes = {
     const checkFooterButton = (
       inner: Node,
       tagName: string,
-      opening: Node | undefined,
       footerName: string,
       wrapperTag?: string
     ): void => {
-      const sizeAttr = readSizeAttr(opening);
+      const sizeAttr = effectiveSizeAttr(inner, tagName);
       if (sizeAttr.kind === "static" && sizeAttr.tier !== "sm") {
         reportOnce(inner, "footerSize", {
           footer: footerName,
@@ -832,12 +901,14 @@ export const consistentButtonSizes = {
         }
         const opening = inner.openingElement;
         if (isButtonTag(tagName, opening)) {
-          checkFooterButton(inner, tagName, opening, footerName, wrapperTag);
+          checkFooterButton(inner, tagName, footerName, wrapperTag);
           return;
         }
         const nextWrapper =
           !isTransparentWrapper(tagName, opening) &&
-          (isLowercaseTag(tagName) || tagName === "ButtonGroup")
+          (isLowercaseTag(tagName) ||
+            tagName === "ButtonGroup" ||
+            tagName === "Collapsible")
             ? (wrapperTag ?? tagName)
             : wrapperTag;
         for (const child of inner.children ?? []) {
@@ -861,7 +932,7 @@ export const consistentButtonSizes = {
       ) {
         return undefined;
       }
-      const sizeAttr = readSizeAttr(opening);
+      const sizeAttr = effectiveSizeAttr(node, tagName);
       if (sizeAttr.kind === "dynamic") {
         return undefined;
       }
