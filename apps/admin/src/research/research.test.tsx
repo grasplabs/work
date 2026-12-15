@@ -578,7 +578,7 @@ describe("Interviews", () => {
       flow: matrix("Good flow").Open,
       coverage: matrix("Good coverage").Open,
     }).toStrictEqual({
-      style: "1 of 1 (reviewed)",
+      style: "100% (1 of 1 review)",
       flow: "0% (0 of 1 review)",
       coverage: "100% (1 of 1 review)",
     });
@@ -1426,47 +1426,66 @@ describe("Interviews", () => {
     }
   );
 
-  it("still confirms link replacement when a cooldown interrupts an uncertain resend", async () => {
-    let attempts = 0;
-    const page = await openResearch(
-      `/research/interviews?interview=${row.id}`,
-      {
-        manageInterview: research({}, (command) => {
-          if (command.action === "resend") {
-            attempts += 1;
-            return attempts === 1
-              ? { type: "unconfirmed" }
-              : { type: "error", message: "Wait before resending." };
-          }
-          return command.action === "read"
-            ? {
-                type: "detail",
-                interview: {
-                  ...interview,
-                  email: "maya@acme.test",
-                  delivery: "sent",
-                  consentAt: null,
-                  completedAt: null,
-                  status: "invited",
-                  expiresAt: Date.UTC(2100, 0, 1),
-                },
-              }
-            : null;
-        }),
-      }
-    );
-    await press("Resend invitation");
-    await press("Send new link");
-    expect(page.main()).toContain("Resend not confirmed");
-
-    await press("Resend invitation");
-    await press("Send new link");
-    expect(page.main()).toContain("Wait before resending.");
-    expect(page.main()).toContain("Resend not confirmed");
-    await press("Resend invitation");
-    await press("Cancel");
-    expect(attempts).toBe(2);
-  });
+  it.each(["failed", "sent"] as const)(
+    "replaces the earlier %s status until an uncertain resend is resolved",
+    async (delivery) => {
+      let attempts = 0;
+      const page = await openResearch(
+        `/research/interviews?interview=${row.id}`,
+        {
+          manageInterview: research({}, (command) => {
+            if (command.action === "resend") {
+              attempts += 1;
+              return attempts === 1
+                ? { type: "unconfirmed" }
+                : { type: "error", message: "Wait before resending." };
+            }
+            return command.action === "read"
+              ? {
+                  type: "detail",
+                  interview: {
+                    ...interview,
+                    email: "maya@acme.test",
+                    delivery,
+                    consentAt: null,
+                    completedAt: null,
+                    status: "invited",
+                    expiresAt: Date.UTC(2100, 0, 1),
+                  },
+                }
+              : null;
+          }),
+        }
+      );
+      const previous =
+        delivery === "sent"
+          ? "Email accepted for delivery"
+          : "Invitation email couldn’t be sent";
+      const status = () =>
+        [
+          previous,
+          "Resend not confirmed",
+          "Wait before resending.",
+          "Email failed",
+        ].filter((words) => page.main().includes(words));
+      const prior = status();
+      expect(prior).toContain(previous);
+      await press("Resend invitation");
+      await press("Send new link");
+      expect(status()).toStrictEqual(["Resend not confirmed"]);
+      await press("Resend invitation");
+      await press("Send new link");
+      expect(status()).toStrictEqual([
+        "Resend not confirmed",
+        "Wait before resending.",
+      ]);
+      await press("Resend invitation");
+      await press("Cancel");
+      expect(attempts).toBe(2);
+      await press("Refresh status");
+      expect(status()).toStrictEqual(prior);
+    }
+  );
 
   it("confirms replacing an unconfirmed email link and checks for a claim before trying again", async () => {
     let attempts = 0;

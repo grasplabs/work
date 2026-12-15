@@ -332,11 +332,11 @@ describe("Research settings", () => {
     }).toStrictEqual({ sevenDay: true, zeroDay: true, retentionNote: true });
   });
 
-  it("turns public sign-ups on only once a version is checked, then saves against what was read", async () => {
+  it("turns public sign-ups on only once a version is chosen, then saves against what was read", async () => {
     const { page, saves } = await openSettings();
     await click(signUps());
     expect(signUps().getAttribute("aria-checked")).toBe("false");
-    expect(signUpRow()).toContain("Check a version below to turn this on.");
+    expect(signUpRow()).toContain("Choose a version below to turn this on.");
     await click(control('[role="checkbox"]'));
     await click(signUps());
     expect(page.main()).toContain(
@@ -527,11 +527,11 @@ describe("Research settings", () => {
       initial,
       deadline: page
         .main()
-        .includes("Deleted 1,825 days from invite, about 5 years."),
+        .includes("Deleted 1,825 days after the invitation, about 5 years."),
       range: page
         .main()
         .includes(
-          "personal invitations can set any limit from 1 to 1,825 days."
+          "Personal invitations can set any limit from 1 to 1,825 days."
         ),
       days: days instanceof HTMLInputElement ? days.value : null,
     }).toStrictEqual({

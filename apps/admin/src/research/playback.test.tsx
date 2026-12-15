@@ -296,7 +296,7 @@ describe("playing an interview's recording", () => {
     const root = await show(interview(), lab.ask);
     expect(
       [
-        "36 s (4 clips)",
+        "0:36 (4 clips)",
         "Stereo (participant left, Stephen right)",
         "Audio training for StephenNot allowed",
         "Optional opt-in (staff quality review)",
@@ -585,7 +585,7 @@ describe("playing an interview's recording", () => {
           "Required to take part",
           "Audio training for StephenAllowed",
           "Agreed",
-          "36 s (4 clips)",
+          "0:36 (4 clips)",
           "10 min",
           "Transcript lines near audio2 of 3",
           "Interview in progress.",

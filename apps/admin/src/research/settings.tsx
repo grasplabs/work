@@ -224,7 +224,7 @@ const closedBecause = (
     return "Add an interviewer version first.";
   }
   if (!settings.versions.some((version) => versions.includes(version))) {
-    return "Check at least one active version.";
+    return "Choose at least one active version.";
   }
   if (!enrollmentConfigured) {
     return missingSetupSentence(enrollmentConfigured, invitationSetup);
@@ -408,7 +408,7 @@ const SignUpsGoal = ({
         : {
             id: "chosen",
             label: "No version offered",
-            action: jump(signUpVersionsPart, "Check a version"),
+            action: jump(signUpVersionsPart, "Choose a version"),
           }
     );
   }
@@ -501,7 +501,7 @@ const Status = ({
           Interviews are paused. {jump(availabilityPart, "Resume interviews")}
         </>
       ) : (
-        "Checks that services are set up, not that they’re working right now."
+        "Checks saved settings and service configuration. Service availability can change."
       )
     }
     action={
@@ -519,14 +519,14 @@ const Status = ({
   </PagePart>
 );
 
-/** How public sign-ups are shared over the checked active versions, in words. */
+/** How public sign-ups are assigned across the chosen active versions, in words. */
 const splitWords = (count: number): string => {
   if (count === 0) {
-    return "Check at least one. Each sign-up gets a checked version at random.";
+    return "Choose at least one. Each sign-up is assigned one at random.";
   }
   return count === 1
     ? "Every sign-up uses this version."
-    : `Each sign-up gets one of ${whole(count)} checked versions at random (about ${Math.round(100 / count)}% each).`;
+    : `Sign-ups are assigned randomly across the ${whole(count)} chosen versions (about ${Math.round(100 / count)}% each).`;
 };
 
 /** A part of the form on its card, with "Unsaved" beside its title while it holds changes. */
@@ -588,8 +588,9 @@ const Availability = ({ settings, base, saved, change }: Form) => (
         <FieldContent>
           <FieldLabel>Pause interviews</FieldLabel>
           <FieldDescription>
-            Stops new invitations, resends, sign-ups, and joining. Started
-            interviews still save, and results stay available.
+            Pausing blocks invitations, resends and sign-ups. No one can join
+            while paused. Interviews in progress can still save, and results
+            stay available.
           </FieldDescription>
           {settings.paused === saved.paused ? null : (
             <output {...stylex.props(styles.status)}>
@@ -660,7 +661,8 @@ const SignUpVersions = ({
                 <FieldLabel>{version}</FieldLabel>
                 {active.includes(version) ? null : (
                   <FieldDescription>
-                    Archived, so it gets no new sign-ups. Uncheck to remove.
+                    Archived, so it isn’t assigned to new sign-ups. Uncheck to
+                    remove.
                   </FieldDescription>
                 )}
               </FieldContent>
@@ -679,13 +681,10 @@ const signUpSteps = (
       <ol {...stylex.props(styles.list, styles.details)}>
         <li>Confirm the EU processing agreements.</li>
         <li>Confirm the US voice processing terms with ElevenLabs.</li>
+        <li>Verify the agent’s privacy settings and retention limits.</li>
         <li>
-          Check that the agent’s privacy settings are verified and the retention
-          limits are right.
-        </li>
-        <li>
-          Run one graded staging interview on a phone, then verify audio
-          playback and deletion.
+          Complete a staging interview on a phone, then verify the review, audio
+          playback, and deletion.
         </li>
       </ol>
     </CollapsibleContent>
@@ -707,7 +706,7 @@ const unlockHint = ({
   let version: ReactNode = null;
   if (!chosen) {
     version = hasActive ? (
-      "Check a version below to turn this on."
+      "Choose a version below to turn this on."
     ) : (
       <>{jump(versionsPart, "Add an interviewer version")} to turn this on.</>
     );
@@ -857,12 +856,12 @@ const PublicSignUps = ({ data, ...form }: Form & { data: ResearchSetup }) => {
 const expiries = (
   <Collapsible variant="plain" fitContent>
     <CollapsibleTrigger>
-      What expires when & anonymous statistics
+      What expires when and anonymous statistics
     </CollapsibleTrigger>
     <CollapsibleContent>
       <ul {...stylex.props(styles.list, styles.details)}>
         <li>
-          {`Contact details (email, name, personal message, and own-work profile) are deleted within ${whole(labContactRetentionDays)} days of invitation.`}
+          {`Contact details (email, name, personal message, and work profile) are deleted within ${whole(labContactRetentionDays)} days of invitation.`}
         </li>
         <li>
           {`Unaccepted invitations expire within ${whole(labInviteDays)} days.`}
@@ -911,7 +910,7 @@ const retentionWords = (days: number): string | null => {
   } else if (days >= 60) {
     about = `, about ${Math.round(days / 30)} months`;
   }
-  return `Deleted ${whole(days)} ${plural(days, "day", "days")} from invite${about}.`;
+  return `Deleted ${whole(days)} ${plural(days, "day", "days")} after the invitation${about}.`;
 };
 
 /**
@@ -938,7 +937,7 @@ const Retention = ({ settings, base, saved, change }: Form) => {
             <FieldLabel>Keep interviews and audio for</FieldLabel>
             <FieldDescription>
               <span {...stylex.props(styles.figure)}>
-                {`${deadline === null ? "" : `${deadline} `}Default for new invitations and public sign-ups; personal invitations can set any limit from 1 to ${whole(labRetentionDays)} days.${days === saved.retentionDays ? "" : ` Now: ${whole(saved.retentionDays)} ${plural(saved.retentionDays, "day", "days")}.`}`}
+                {`${deadline === null ? "" : `${deadline} `}Default for new invitations and public sign-ups. Personal invitations can set any limit from 1 to ${whole(labRetentionDays)} days.${days === saved.retentionDays ? "" : ` Now: ${whole(saved.retentionDays)} ${plural(saved.retentionDays, "day", "days")}.`}`}
               </span>
             </FieldDescription>
           </FieldContent>

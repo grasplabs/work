@@ -18,7 +18,12 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@grasp-os/ui/components/accordion";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertTitle,
+  AlertDescription,
+  AlertAction,
+} from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
@@ -799,10 +804,6 @@ const standingOf = (interview: LabDetail): string => {
     consentAt === null
       ? `Link expires ${utc(interview.expiresAt)} if not accepted.`
       : `Interview and any audio deleted by ${utc(interview.expiresAt)}.`;
-  const choosing =
-    interview.awaitingChoice === true
-      ? `They choose ${pendingChoice(interview)} when they open it. `
-      : "";
   switch (status) {
     case "revoked": {
       if (consentAt === null) {
@@ -817,19 +818,19 @@ const standingOf = (interview: LabDetail): string => {
     case "invited": {
       switch (delivery) {
         case undefined: {
-          return `Waiting for the participant to open their personal link. ${choosing}${ends}`;
+          return `Waiting for the participant to open their personal link. ${ends}`;
         }
         case "failed": {
           return `Invitation email couldn’t be sent. ${email === undefined ? "" : "Check the address before resending. "}${ends}`;
         }
         case "unconfirmed": {
-          return `The mail service didn’t confirm sending this invitation, so the email may still have arrived. ${email === undefined ? "" : "Check with the recipient before resending, because resending invalidates the earlier link. "}${choosing}${ends}`;
+          return `The email may have arrived. ${email === undefined ? "" : "Check with the recipient before resending. A new link replaces the old one. "}${ends}`;
         }
         case "pending": {
-          return `Invitation email is being sent. Refresh to check its status. ${choosing}${ends}`;
+          return `Invitation email is being sent. Refresh to check its status. ${ends}`;
         }
         case "sent": {
-          return `Email accepted for delivery (inbox arrival isn’t confirmed). Waiting for the participant to open it. ${choosing}${ends}`;
+          return `Email accepted for delivery. Inbox arrival isn’t confirmed. ${ends}`;
         }
         default: {
           return delivery satisfies never;
@@ -837,9 +838,7 @@ const standingOf = (interview: LabDetail): string => {
       }
     }
     case "opened": {
-      return interview.awaitingChoice === true
-        ? `The participant opened the link and hasn’t chosen ${pendingChoice(interview)} yet. ${ends}`
-        : `The participant opened the link and hasn’t started yet. ${ends}`;
+      return `Waiting for the participant to agree. ${ends}`;
     }
     case "started": {
       return `Interview in progress. ${ends}`;
@@ -858,33 +857,67 @@ const Standing = ({
   interview,
   refresh,
   sending,
-}: DetailProps & { sending: Sending | null }) => (
-  <Card variant="outline">
-    <div {...stylex.props(styles.band)}>
-      <div {...stylex.props(styles.standing)}>
-        <div {...stylex.props(styles.row)}>
-          <Status status={interview.status} />
-          {/* Once the link is opened, the email evidently arrived. Keep Email
+}: DetailProps & { sending: Sending | null }) => {
+  // A cooldown on a later retry cannot resolve the last uncertain send.
+  // Show the saved delivery again only once we have a fresh read.
+  const [uncertainAttempt, setUncertainAttempt] = useState<LabDetail | null>(
+    null
+  );
+  const unresolved = uncertainAttempt === interview;
+  return (
+    <Card variant="outline">
+      <div {...stylex.props(styles.band)}>
+        <div {...stylex.props(styles.standing)}>
+          <div {...stylex.props(styles.row)}>
+            <Status status={interview.status} />
+            {/* Once the link is opened, the email evidently arrived. Keep Email
               failed visible only if a never-agreed invitation was revoked. */}
-          {interview.status === "invited" ||
-          (interview.status === "revoked" &&
-            interview.consentAt === null &&
-            interview.delivery === "failed") ? (
-            <Delivery row={interview} />
-          ) : null}
+            {(!unresolved && interview.status === "invited") ||
+            (interview.status === "revoked" &&
+              interview.consentAt === null &&
+              interview.delivery === "failed") ? (
+              <Delivery row={interview} />
+            ) : null}
+          </div>
+          {unresolved ? (
+            <Alert variant="warning">
+              <AlertTitle>Resend not confirmed</AlertTitle>
+              <AlertDescription>
+                The new email may have arrived. Refresh and check with the
+                recipient before sending again. A new link replaces the previous
+                one. Link expires {utc(interview.expiresAt)} if not accepted.
+              </AlertDescription>
+              <AlertAction>
+                <Button size="xs" variant="outline" onClick={refresh}>
+                  Refresh status
+                </Button>
+              </AlertAction>
+            </Alert>
+          ) : (
+            <Text size="sm" color="secondary">
+              <span {...stylex.props(styles.figure)}>
+                {standingOf(interview)}
+              </span>
+            </Text>
+          )}
         </div>
-        <Text size="sm" color="secondary">
-          <span {...stylex.props(styles.figure)}>{standingOf(interview)}</span>
-        </Text>
+        {interview.email !== undefined && interview.status === "invited" ? (
+          <div {...stylex.props(styles.resend)}>
+            <Resend
+              unresolved={unresolved}
+              onUnconfirmed={() => {
+                setUncertainAttempt(interview);
+              }}
+              interview={interview}
+              refresh={refresh}
+              sending={sending}
+            />
+          </div>
+        ) : null}
       </div>
-      {interview.email !== undefined && interview.status === "invited" ? (
-        <div {...stylex.props(styles.resend)}>
-          <Resend interview={interview} refresh={refresh} sending={sending} />
-        </div>
-      ) : null}
-    </div>
-  </Card>
-);
+    </Card>
+  );
+};
 
 // The way through an interview, each stage by its name: the invitation,
 // the participant's consent, the interview itself. The current stage is the
@@ -942,13 +975,6 @@ const timelineOf = (
 
 export const Timeline = ({ interview }: { interview: LabDetail }) => {
   const { steps, at } = timelineOf(interview);
-  let expiryNote = `Interview and any audio deleted by ${utc(interview.expiresAt)}`;
-  if (interview.consentAt === null) {
-    expiryNote =
-      interview.status === "revoked"
-        ? `Invitation deleted by ${utc(interview.expiresAt)}`
-        : `Link expires ${utc(interview.expiresAt)}`;
-  }
   return (
     <PagePart id="timeline" title="Timeline">
       <Stepper
@@ -957,9 +983,6 @@ export const Timeline = ({ interview }: { interview: LabDetail }) => {
         steps={steps}
         value={at}
       />
-      <PartNote>
-        <span {...stylex.props(styles.figure)}>{expiryNote}</span>
-      </PartNote>
     </PagePart>
   );
 };
@@ -1044,7 +1067,7 @@ const detailItems = (interview: LabDetail): KeyValueItem[] =>
 /** The details' line: the focus and language chosen, or what is still to choose. */
 const detailsLine = (interview: LabDetail) =>
   interview.awaitingChoice === true
-    ? `The participant hasn’t chosen ${pendingChoice(interview)} yet.`
+    ? `Waiting for the participant to choose ${pendingChoice(interview)}.`
     : `${kindWords[interview.kind]} · ${languages[interview.locale]}`;
 
 const Details = ({ interview }: { interview: LabDetail }) => (

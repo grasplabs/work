@@ -288,7 +288,7 @@ export const groupAbout = {
   outcomes: (persona: boolean) =>
     `${persona ? `${scoresAbout} ` : ""}Participant ratings (1–5) and active time count completed interviews only. Corrections include edits, removals and additions to read-back notes.`,
   timing:
-    "The browser estimates these times during voice interviews. Noise and delays can affect them. Response gap measures the wait for Stephen’s reply. Stephen’s share counts time speaking alone. Interruptions are estimates. Screen size means browser width.",
+    "The browser estimates these times during voice interviews. Typed interviews and some older interviews have no timing. Noise and delays can affect these estimates. Response gap measures the wait for Stephen’s reply. Stephen’s share counts time speaking alone. Interruptions are estimates. Screen size means browser width.",
 } as const;
 
 /** The AI review's figures: the AI's grading, never the participant's. */
@@ -318,8 +318,8 @@ export const sampleKey = ({
     ? [["scored", "completed and scored on persona facts"] as const]
     : []),
   [
-    "reviewed",
-    "AI-graded from the transcript (separate from participant ratings)",
+    "reviews",
+    "interviews the AI assessed from the transcript, separate from participant ratings",
   ],
   ...(timing
     ? [["measured", "voice interviews timed in the browser"] as const]
@@ -457,18 +457,20 @@ const fitsCell = (
   counts: Summary["roles"]["adherence"],
   reviewed: number,
   words: Record<keyof typeof counts, string>
-): Cell =>
-  reviewed === 0
-    ? noReviews
-    : {
-        value: `${counts.consistent} of ${reviewed}`,
-        basis:
-          formatList(
-            (["mixed", "different", "unclear"] as const)
-              .filter((fit) => counts[fit] > 0)
-              .map((fit) => `${counts[fit]} ${words[fit].toLowerCase()}`)
-          ) || "reviewed",
-      };
+): Cell => {
+  if (reviewed === 0) {
+    return noReviews;
+  }
+  const others = formatList(
+    (["mixed", "different", "unclear"] as const)
+      .filter((fit) => counts[fit] > 0)
+      .map((fit) => `${counts[fit]} ${words[fit].toLowerCase()}`)
+  );
+  const matches = ofReviewed(counts.consistent, reviewed);
+  return others
+    ? { ...matches, basis: `${matches.basis} · ${others}` }
+    : matches;
+};
 
 /**
  * The role-play estimates, the same in the variant matrix and the version
@@ -747,7 +749,7 @@ export const limitsOf = (
   return [
     ...(unmeasured > 0
       ? [
-          `${unmeasured} ${plural(unmeasured, "interview has", "interviews have")} no voice timing (typed, older, or no voice consent).`,
+          `${unmeasured} ${plural(unmeasured, "interview has", "interviews have")} no voice timing. Only measured interviews count toward timing figures.`,
         ]
       : []),
     ...(persona && filters.variant === anyValue && mixes.size > 1

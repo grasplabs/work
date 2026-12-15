@@ -129,20 +129,19 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await page.getByRole("searchbox", { name: "Search interviews" }).fill(name);
   const participant = page.getByRole("link", { name: `Open ${name}` });
   await expect(participant).toBeVisible();
-  const stages = page.getByLabel("Filter by stage", { exact: true });
-  await stages.getByText(/^Completed/u).click();
+  const stages = page.getByRole("button", { name: /^Filter by stage:/u });
+  await stages.click();
+  await page.getByRole("menuitemradio", { name: /^Completed/u }).click();
   await expect(participant).toHaveCount(0);
-  await stages.getByText(/^Unopened/u).click();
+  await stages.click();
+  await page.getByRole("menuitemradio", { name: /^Unopened/u }).click();
   await participant.click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await page.goBack();
   await expect(
     page.getByRole("searchbox", { name: "Search interviews" })
   ).toHaveValue(name);
-  await expect(stages.getByText(/^Unopened/u)).toHaveAttribute(
-    "aria-pressed",
-    "true"
-  );
+  await expect(stages).toHaveAccessibleName(/^Filter by stage: Unopened/u);
   await participant.click();
   await expect(
     page.getByText("Reserved variant", { exact: false })

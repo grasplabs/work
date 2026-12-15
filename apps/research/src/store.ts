@@ -861,7 +861,8 @@ export class InterviewLab extends DurableObject<Settings> {
     if (outcome === "failed") {
       return {
         type: "error",
-        message: "The invitation could not be sent. Try again later.",
+        message:
+          "The new email was not sent. This attempt counts toward the daily limit. Wait 15 minutes before trying again.",
       };
     }
     return { type: outcome === "sent" ? "done" : "unconfirmed" };

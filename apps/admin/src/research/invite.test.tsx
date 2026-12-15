@@ -554,6 +554,63 @@ const folded = () =>
     (item) => item.textContent
   );
 
+/** The list's menu named `label`, by the name its button starts with. */
+const menu = (label: string) => {
+  const button = [...document.querySelectorAll("main button")].find(
+    (each) => each.getAttribute("aria-label")?.startsWith(`${label}: `) === true
+  );
+  if (!(button instanceof HTMLElement)) {
+    throw new TypeError(`Missing menu: ${label}`);
+  }
+  return button;
+};
+
+/** Chooses `words` in the list's menu named `label`; the words it offered. */
+const pickIn = async (label: string, words: string) => {
+  const button = menu(label);
+  await act(() => {
+    button.click();
+  });
+  await until(() => document.querySelector('[role="menuitemradio"]') !== null);
+  const options = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+  ];
+  const offered = options.map((each) => each.textContent.trim());
+  const option = options.find((each) => each.textContent.trim() === words);
+  if (option === undefined) {
+    throw new Error(`Missing ${words} among ${offered.join(", ")}`);
+  }
+  await act(() => {
+    option.click();
+  });
+  await until(() => !option.isConnected);
+  await settle();
+  return offered;
+};
+
+/** The interviews listed, in their order, by the names they open by. */
+const listed = () => [
+  ...new Set(
+    [...document.querySelectorAll('main a[aria-label^="Open "]')].map((link) =>
+      link.getAttribute("aria-label")?.slice("Open ".length)
+    )
+  ),
+];
+
+/** The Filters button's words: the count of filters on, if any. */
+const filtersButton = () =>
+  [...document.querySelectorAll("main button")]
+    .find((button) => button.textContent.startsWith("Filters"))
+    ?.textContent.trim();
+
+/** An interview of `name`'s, invited at `createdAt`. */
+const interview = (id: string, name: string, createdAt: number): LabRow => ({
+  ...row,
+  id,
+  name,
+  createdAt,
+});
+
 describe("The interview list", () => {
   it("finds unconfirmed mail without including invitations already opened", async () => {
     const pending: LabRow = {
@@ -578,19 +635,27 @@ describe("The interview list", () => {
       })
     );
     expect(page.main()).toContain("Rosa");
-    const filter = [...document.querySelectorAll("main button")].find(
-      (button) => button.textContent.startsWith("Email unconfirmed")
-    );
-    if (!(filter instanceof HTMLElement)) {
-      throw new TypeError("Missing the unconfirmed email filter");
-    }
-    await act(() => {
-      filter.click();
+    // Every stage in one menu, each with its count.
+    const stages = await pickIn("Filter by stage", "Email unconfirmed · 1");
+    expect({
+      stages,
+      chosen: menu("Filter by stage").getAttribute("aria-label"),
+      shown: listed(),
+      emails: emailsSent(page.calls),
+    }).toStrictEqual({
+      stages: [
+        "All stages · 2",
+        "Unopened · 1",
+        "Opened · 1",
+        "In progress · 0",
+        "Completed · 0",
+        "Revoked · 0",
+        "Email unconfirmed · 1",
+      ],
+      chosen: "Filter by stage: Email unconfirmed · 1",
+      shown: ["Maya"],
+      emails: 0,
     });
-    await settle();
-    expect(page.main()).toContain("Maya");
-    expect(page.main()).not.toContain("Rosa");
-    expect(emailsSent(page.calls)).toBe(0);
   });
 
   it("tells interviews of one persona apart by address and gathers those played off script under a counted filter", async () => {
@@ -612,29 +677,13 @@ describe("The interview list", () => {
       })
     );
     expect(page.main()).toContain("Ines (x@acme.test)");
-    const offScript = [...document.querySelectorAll("main button")].find(
-      (button) => button.textContent.startsWith("Off script")
-    );
-    if (!(offScript instanceof HTMLElement)) {
-      throw new TypeError("Missing the Off script filter");
-    }
-    await act(() => {
-      offScript.click();
-    });
-    await settle();
+    await pickIn("Filter by stage", "Off script · 1");
     // Narrow, the filters fold under one button that counts those on.
-    const filters = [...document.querySelectorAll("main button")].find(
-      (button) => button.textContent.startsWith("Filters")
-    );
     expect({
-      offScript: page.main().includes("Ines (y@acme.test)"),
-      asAssigned: page.main().includes("Ines (x@acme.test)"),
-      ownWork: page.main().includes("Maya"),
-      filters: filters?.textContent,
+      shown: listed(),
+      filters: filtersButton(),
     }).toStrictEqual({
-      offScript: true,
-      asAssigned: false,
-      ownWork: false,
+      shown: ["Ines (y@acme.test)"],
       filters: "Filters1",
     });
   });
@@ -717,5 +766,78 @@ describe("The interview list", () => {
       shown: names(unknown.main()),
       folded: folded(),
     }).toStrictEqual({ shown: ["Fay", "Uma", "Sol", "Ola"], folded: [] });
+  });
+
+  it("sorts without counting the order as a filter, keeps it through Back, and shows a new invitation at the top", async () => {
+    const bea = interview("a1000000-0000-4000-8000-000000000021", "Bea", 300);
+    const ada = interview("a1000000-0000-4000-8000-000000000022", "ada", 100);
+    const cy = interview("a1000000-0000-4000-8000-000000000023", "Cy", 200);
+    const dee = interview("a1000000-0000-4000-8000-000000000024", "Dee", 400);
+    let created = false;
+    const page = await openInterviews(
+      research({ rows: [ada, bea, cy] }, (command) => {
+        if (command.action === "create") {
+          created = true;
+          return { type: "created", id: dee.id, url: "https://lab.test/i/x" };
+        }
+        if (command.action === "list" && created) {
+          return { type: "list", rows: [ada, bea, cy, dee], before: null };
+        }
+        return null;
+      })
+    );
+    const newestFirst = listed();
+    await pickIn("Sort interviews", "Oldest first");
+    const oldestFirst = listed();
+    await pickIn("Sort interviews", "Name A to Z");
+    // Opened and closed by Back, an interview leaves the order as it was.
+    const open = document.querySelector('main a[aria-label="Open Cy"]');
+    if (!(open instanceof HTMLElement)) {
+      throw new TypeError("Missing Cy's interview");
+    }
+    await act(() => {
+      open.click();
+    });
+    await settle();
+    await act(() => {
+      page.router.history.back();
+    });
+    await settle();
+    const badges = [
+      ...document.querySelectorAll('main [data-slot="badge"]'),
+    ].map((badge) => badge.textContent.trim());
+    expect({
+      newestFirst,
+      oldestFirst,
+      byName: listed(),
+      sort: menu("Sort interviews").getAttribute("aria-label"),
+      // Folded, the order shows apart from the filters, which it isn't.
+      sortShown: badges.includes("Name A to Z"),
+      folded: folded(),
+      filters: filtersButton(),
+      clear: page.main().includes("Clear filters"),
+      count: page.main().includes("3 of 3 shown"),
+    }).toStrictEqual({
+      newestFirst: ["Bea", "Cy", "ada"],
+      oldestFirst: ["ada", "Cy", "Bea"],
+      byName: ["ada", "Bea", "Cy"],
+      sort: "Sort interviews: Name A to Z",
+      sortShown: true,
+      folded: [],
+      filters: "Filters",
+      clear: false,
+      count: true,
+    });
+    await press("Personal link");
+    await type('input[name="name"]', "Dee");
+    await press("Create link");
+    await press("Done");
+    expect({
+      shown: listed(),
+      sort: menu("Sort interviews").getAttribute("aria-label"),
+    }).toStrictEqual({
+      shown: ["Dee", "Bea", "Cy", "ada"],
+      sort: "Sort interviews: Newest first",
+    });
   });
 });

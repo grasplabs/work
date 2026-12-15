@@ -1,7 +1,6 @@
 import type { LabDetail } from "@grasp-os/shared/interview-lab";
 import {
   Alert,
-  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
@@ -203,17 +202,20 @@ export const Resend = ({
   interview,
   refresh,
   sending,
-}: DetailProps & { sending: Sending | null }) => {
+  unresolved,
+  onUnconfirmed,
+}: DetailProps & {
+  sending: Sending | null;
+  unresolved: boolean;
+  onUnconfirmed: () => void;
+}) => {
   const [seen, setSeen] = useState(interview);
-  // A later refusal says nothing about an earlier send with a lost reply.
-  const [unresolved, setUnresolved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   if (seen !== interview) {
     setSeen(interview);
     setError(null);
-    setUnresolved(false);
     setConfirming(false);
   }
   if (interview.status !== "invited" || interview.email === undefined) {
@@ -232,7 +234,7 @@ export const Resend = ({
     const result = await sendLab({ action: "resend", id: interview.id });
     setBusy(false);
     if (result.type === "unconfirmed") {
-      setUnresolved(true);
+      onUnconfirmed();
       return;
     }
     if (result.type === "error") {
@@ -243,7 +245,6 @@ export const Resend = ({
       setError("Couldn’t resend the invitation. Refresh and check its status.");
       return;
     }
-    setUnresolved(false);
     refresh();
   };
   const openConfirm = () => {
@@ -300,7 +301,7 @@ export const Resend = ({
                 setConfirming(false);
               }}
             >
-              Send new link
+              {busy ? "Sending…" : "Send new link"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -319,22 +320,6 @@ export const Resend = ({
           </AlertDescription>
         </Alert>
       )}
-      {unresolved ? (
-        <Alert variant="warning">
-          <AlertTitle>Resend not confirmed</AlertTitle>
-          <AlertDescription>
-            We couldn’t confirm whether the mail service accepted this email, so
-            it may still have arrived. Refresh to check the status and confirm
-            with the recipient before resending — resending invalidates the
-            earlier link.
-          </AlertDescription>
-          <AlertAction>
-            <Button size="xs" variant="outline" onClick={refresh}>
-              Refresh status
-            </Button>
-          </AlertAction>
-        </Alert>
-      ) : null}
       {error === null ? null : (
         <Alert variant="destructive">
           <AlertTitle>{error}</AlertTitle>

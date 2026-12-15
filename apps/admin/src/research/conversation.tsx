@@ -59,6 +59,7 @@ import { readFromResearch, RecordingPlayer } from "./playback.tsx";
 import type { AskResearch, RecordingPlayback } from "./playback.tsx";
 import {
   channelWords,
+  clock,
   leadMs,
   linesNearAudio,
   marksOf,
@@ -406,7 +407,7 @@ const SpeakingTime = ({
   return (
     <MeterChart
       title="Speaking time"
-      scale={`Each track is all ${duration(measured)} measured.`}
+      scale={`Share of the ${duration(measured)} measured by the browser.`}
       max={measured}
       rows={parts.map(([name, ms]) => ({
         name,
@@ -414,7 +415,7 @@ const SpeakingTime = ({
         shown: `${duration(ms)} (${shareOf(ms)})`,
         spoken: `${duration(ms)}, ${shareOf(ms)} of measured time`,
       }))}
-      note={`Of ${duration(measured)} measured, the participant spoke ${shareOf(metrics.participantMs)} of the time and Stephen ${shareOf(metrics.interviewerMs)}.`}
+      note="When both spoke at once, that time counts only under “Both speaking”."
     />
   );
 };
@@ -581,7 +582,7 @@ const keptItems = (
       "Audio kept",
       clips.length === 0
         ? "None yet"
-        : `${duration(total)} (${clips.length} ${plural(clips.length, "clip", "clips")})`,
+        : `${clock(total)} (${clips.length} ${plural(clips.length, "clip", "clips")})`,
       "audio"
     ),
     item(
@@ -671,7 +672,7 @@ export const InterviewRecording = ({
       description={[
         clips.length === 0
           ? "No audio yet"
-          : `${duration(total)} (${clips.length} ${plural(clips.length, "clip", "clips")})`,
+          : `${clock(total)} (${clips.length} ${plural(clips.length, "clip", "clips")})`,
         recording.required ? "required to take part" : "optional opt-in",
         trainingAllowed(interview)
           ? "audio training allowed"

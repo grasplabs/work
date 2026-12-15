@@ -1,13 +1,14 @@
 /**
- * Every interview, newest first: where each one stands at a glance, then
- * searchable and filtered by stage, persona and version, with the two
- * ways to invite: by email, or by a personal link staff share themselves.
- * One interview opens in place, by its id in the address. The filters
- * live in the route's own React state, never storage or history (a search
- * holds names and addresses), so opening an interview and coming back by
- * its crumb or Back finds the list as it was left. The address names at
- * most a stage, one of a fixed few, for a link from the results: the list
- * opens on it, and once the list is changed the address drops it.
+ * Every interview, newest first unless staff sort it otherwise: where each
+ * one stands at a glance, then searchable and filtered by stage, persona
+ * and version, with the two ways to invite: by email, or by a personal
+ * link staff share themselves. One interview opens in place, by its id in
+ * the address. The filters and the order live in the route's own React
+ * state, never storage or history (a search holds names and addresses), so
+ * opening an interview and coming back by its crumb or Back finds the list
+ * as it was left. The address names at most a stage, one of a fixed few,
+ * for a link from the results: the list opens on it, and once the list is
+ * changed the address drops it.
  */
 import type { LabResult, LabRow } from "@grasp-os/shared/interview-lab";
 import {
@@ -29,10 +30,7 @@ import {
 import { Input } from "@grasp-os/ui/components/input";
 import { Text } from "@grasp-os/ui/components/text";
 import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@grasp-os/ui/components/toggle-group";
-import {
+  ArrowUpDownIcon,
   Icon,
   LinkIcon,
   MailIcon,
@@ -48,7 +46,7 @@ import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { DataRows } from "../admin/data-rows.tsx";
 import type { DataColumn, RowLook } from "../admin/data-rows.tsx";
 import { PageLoading } from "../admin/failure.tsx";
-import { EmptyPart, PagePart } from "../admin/page-part.tsx";
+import { EmptyPart } from "../admin/page-part.tsx";
 import { AdminPage } from "../admin/page.tsx";
 import { formatDate, plural } from "../admin/words.ts";
 import { Choice } from "./choice.tsx";
@@ -76,10 +74,10 @@ import {
   variantWords,
 } from "./words.ts";
 
-// Where the stages, as one row of toggles, would wrap, the list is
-// narrow: the search has a line of its own, and the other filters, the
-// stages then a menu among them, fold under one Filters button.
-const NARROW = "@container (width < 40rem)";
+// Where the four menus, stage, persona, version and order, would no longer
+// sit side by side with their words whole, the list is narrow: they fold
+// under one Filters button.
+const NARROW = "@container (width < 48rem)";
 
 const styles = stylex.create({
   // The two ways to invite, side by side at every width.
@@ -98,27 +96,23 @@ const styles = stylex.create({
     minWidth: 0,
     containerType: "inline-size",
   },
-  // Wide, the search and its filters on one line, the stages and how many
-  // are shown under them; narrow, the search across the whole line, the
-  // Filters button and how many are shown under it, then the filters it
+  // Wide, the search with how many are shown and Refresh at its end, the
+  // menus in a row under it. Narrow, the search across the whole line, the
+  // Filters button and how many are shown under it, then the menus it
   // opens.
   toolbar: {
     display: "grid",
     gridTemplateColumns: {
-      default: "minmax(0, 2fr) repeat(2, minmax(0, 1fr))",
+      default: "minmax(0, 1fr) auto",
       [NARROW]: "auto minmax(0, 1fr)",
     },
     columnGap: space["2"],
-    rowGap: { default: space["4"], [NARROW]: space["2"] },
+    rowGap: { default: space["3"], [NARROW]: space["2"] },
   },
-  // With no persona to filter by, the version filter alone beside it.
-  toolbarOne: {
-    gridTemplateColumns: {
-      default: "minmax(0, 2fr) minmax(0, 1fr)",
-      [NARROW]: "auto minmax(0, 1fr)",
-    },
+  search: {
+    gridRow: 1,
+    gridColumn: { default: 1, [NARROW]: "1 / -1" },
   },
-  search: { gridColumn: { default: null, [NARROW]: "1 / -1" } },
   filtersButton: {
     display: { default: "none", [NARROW]: "inline-flex" },
     gridRow: { default: null, [NARROW]: 2 },
@@ -126,40 +120,35 @@ const styles = stylex.create({
     justifySelf: "start",
     alignSelf: "start",
   },
-  // Wide, the filters stand in the toolbar's row as if loose; narrow,
-  // across it under the search while open, side by side where two fit
-  // with their words whole, else one under another.
+  // The menus across the toolbar: wide, all in one row; narrow, under the
+  // Filters button while open, side by side where two fit with their words
+  // whole, else one under another.
   filters: {
-    display: { default: "contents", [NARROW]: "none" },
+    display: { default: "grid", [NARROW]: "none" },
     gridColumn: "1 / -1",
-    gridRow: { default: null, [NARROW]: 3 },
-    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
+    gridRow: { default: 2, [NARROW]: 3 },
+    gridAutoFlow: { default: "column", [NARROW]: "row" },
+    gridAutoColumns: "minmax(0, 1fr)",
+    gridTemplateColumns: {
+      default: null,
+      [NARROW]: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
+    },
     gap: space["2"],
   },
-  filtersOpen: { display: { default: "contents", [NARROW]: "grid" } },
-  // Narrow, its toggles give way to the menu and how many are shown moves
-  // up beside the Filters button.
-  stages: {
-    display: { default: "flex", [NARROW]: "contents" },
-    gridColumn: "1 / -1",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["2"],
-  },
-  // Wide, every stage in sight with its count, one press each; narrow,
-  // one menu among the filters that holds them, counts included.
-  stageToggles: { display: { default: null, [NARROW]: "none" } },
-  stageMenu: {
-    display: { default: "none", [NARROW]: "block" },
-    gridColumn: "1 / -1",
-  },
-  // Narrow and folded, the filters that are on, by name, under the
-  // Filters button; wide, the toggles and menus show them.
-  narrowing: {
+  filtersOpen: { display: "grid" },
+  // Narrow and folded, the filters that are on, by name, and an order
+  // other than newest first, under the Filters button; wide, the menus
+  // show them.
+  folded: {
     display: { default: "none", [NARROW]: "flex" },
     gridColumn: "1 / -1",
-    gridRow: { default: null, [NARROW]: 3 },
+    gridRow: 3,
+    flexWrap: "wrap",
+    gap: space["1"],
+    minWidth: 0,
+  },
+  narrowing: {
+    display: "flex",
     flexWrap: "wrap",
     gap: space["1"],
     minWidth: 0,
@@ -167,16 +156,12 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  count: {
-    marginInlineStart: space["1"],
-    color: colors.mutedForeground,
-    fontVariantNumeric: "tabular-nums",
-  },
-  // Reserve a full line for the count and Clear filters on small phones.
+  // Reserve a full line for the count, Clear filters and Refresh on small
+  // phones.
   compactCount: {
-    gridColumn: { default: null, [NARROW]: "1 / -1" },
-    gridRow: { default: null, [NARROW]: "auto" },
-    justifySelf: { default: null, [NARROW]: "stretch" },
+    gridColumn: { default: 2, [NARROW]: "1 / -1" },
+    gridRow: { default: 1, [NARROW]: "auto" },
+    justifySelf: { default: "end", [NARROW]: "stretch" },
     justifyContent: "space-between",
   },
   shown: {
@@ -185,10 +170,12 @@ const styles = stylex.create({
     alignItems: "center",
     justifySelf: "end",
     gap: space["2"],
-    gridRow: { default: null, [NARROW]: 2 },
-    gridColumn: { default: null, [NARROW]: 2 },
+    gridRow: { default: 1, [NARROW]: 2 },
+    gridColumn: 2,
     fontVariantNumeric: "tabular-nums",
   },
+  // Clear filters and Refresh together at the line's end.
+  shownActions: { display: "flex", alignItems: "center", gap: space["1"] },
   inline: {
     display: "inline-flex",
     flexWrap: "wrap",
@@ -477,18 +464,42 @@ const unconfirmed: LinkedStage = "email-unconfirmed";
 /** The stage filter of interviews whose role play went off script. */
 const offScriptStage = "off-script";
 
+/** The orders the list can take; newest first, unless staff choose another. */
+const sorts = [
+  { value: "newest", label: "Newest first" },
+  { value: "oldest", label: "Oldest first" },
+  { value: "name", label: "Name A to Z" },
+] as const;
+type Sort = (typeof sorts)[number]["value"];
+const newest: Sort = "newest";
+
+const names = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+// Interviews of one name keep newest first among them.
+const ordered = (rows: readonly LabRow[], sort: Sort) =>
+  rows.toSorted((a, b) => {
+    if (sort === "oldest") {
+      return a.createdAt - b.createdAt;
+    }
+    const byName = sort === "name" ? names.compare(a.name, b.name) : 0;
+    return byName === 0 ? b.createdAt - a.createdAt : byName;
+  });
+
 interface Filters {
   query: string;
   version: string;
   persona: string;
   /** Stage, email outcome, off-script role play, or all interviews. */
   stage: string;
+  /** Not a filter: the order, which hides no interview. */
+  sort: Sort;
 }
 const all: Filters = {
   query: "",
   version: anyValue,
   persona: anyValue,
   stage: anyValue,
+  sort: newest,
 };
 
 const statuses: LabRow["status"][] = [
@@ -548,7 +559,7 @@ const stageWords = (stage: string): string => {
     return "Off script";
   }
   const status = statuses.find((each) => each === stage);
-  return status === undefined ? "All" : statusWords(status);
+  return status === undefined ? "All stages" : statusWords(status);
 };
 
 const filtered = (filters: Filters) =>
@@ -558,22 +569,19 @@ const filtered = (filters: Filters) =>
   filters.stage !== anyValue;
 
 /**
- * The stages, each with how many interviews it holds: one row of toggles,
- * or, where that row would wrap, one menu. After them, the two that ask
- * staff to look: emails that failed and role plays that went off script,
- * each only while it holds one or is chosen.
+ * The stages, in one menu, each with how many interviews it holds. After
+ * them, those that ask staff to look: emails that failed or are
+ * unconfirmed, and role plays that went off script, each only while it
+ * holds one or is chosen.
  */
 const Stages = ({
   rows,
   stage,
   onChange,
-  menu = false,
 }: {
   rows: readonly LabRow[];
   stage: string;
   onChange: (stage: string) => void;
-  /** The menu, among the filters where the list is narrow; else the toggles. */
-  menu?: boolean;
 }) => {
   const failed = rows.filter(failedEmail).length;
   const uncertain = rows.filter(unconfirmedEmail).length;
@@ -595,39 +603,16 @@ const Stages = ({
       ? [{ value: offScriptStage, count: offScripts }]
       : []),
   ].map((option) => ({ ...option, label: stageWords(option.value) }));
-  return menu ? (
-    <span {...stylex.props(styles.stageMenu)}>
-      <Choice
-        label="Filter by stage"
-        items={options.map(({ value, label, count }) => ({
-          value,
-          label: `${label} · ${count}`,
-        }))}
-        value={stage}
-        onValueChange={onChange}
-      />
-    </span>
-  ) : (
-    <ToggleGroup
-      aria-label="Filter by stage"
-      size="sm"
-      value={[stage]}
-      style={styles.stageToggles}
-      onValueChange={(next) => {
-        // A press on the pressed one keeps it: one is always chosen.
-        const [picked] = next;
-        if (picked !== undefined) {
-          onChange(picked);
-        }
-      }}
-    >
-      {options.map(({ value, label, count }) => (
-        <ToggleGroupItem key={value} value={value}>
-          {label}
-          <span {...stylex.props(styles.count)}>{count}</span>
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+  return (
+    <Choice
+      label="Filter by stage"
+      items={options.map(({ value, label, count }) => ({
+        value,
+        label: `${label} · ${count}`,
+      }))}
+      value={stage}
+      onValueChange={onChange}
+    />
   );
 };
 
@@ -703,22 +688,74 @@ const FilterSummary = ({
   count,
   total,
   clear,
+  refresh,
 }: {
   count: number;
   total: number;
   clear?: () => void;
+  refresh: () => void;
 }) => (
   <span {...stylex.props(styles.shown, clear && styles.compactCount)}>
     <Text size="sm" color="muted" as="span" aria-live="polite">
       {`${count} of ${total} shown`}
     </Text>
-    {clear && (
-      <Button variant="ghost" size="sm" onClick={clear}>
-        Clear filters
+    <span {...stylex.props(styles.shownActions)}>
+      {clear && (
+        <Button variant="ghost" size="sm" onClick={clear}>
+          Clear filters
+        </Button>
+      )}
+      <Button
+        aria-label="Refresh interviews"
+        size="icon-sm"
+        variant="ghost"
+        onClick={refresh}
+      >
+        <Icon icon={RefreshCwIcon} />
       </Button>
-    )}
+    </span>
   </span>
 );
+
+/**
+ * Narrow, with the filters folded: those on, by name, then an order other
+ * than newest first, apart from them, as it hides no interview.
+ */
+const Folded = ({
+  narrowing,
+  sort,
+}: {
+  narrowing: readonly string[];
+  sort: Sort;
+}) => {
+  const sorted =
+    sort === newest
+      ? undefined
+      : sorts.find(({ value }) => value === sort)?.label;
+  if (narrowing.length === 0 && sorted === undefined) {
+    return null;
+  }
+  return (
+    <div {...stylex.props(styles.folded)}>
+      {narrowing.length === 0 ? null : (
+        <ul aria-label="Filters on" {...stylex.props(styles.narrowing)}>
+          {narrowing.map((words) => (
+            <li key={words}>
+              <Badge variant="secondary" size="sm">
+                {words}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      {sorted === undefined ? null : (
+        <Badge variant="outline" size="sm" icon={ArrowUpDownIcon}>
+          {sorted}
+        </Badge>
+      )}
+    </div>
+  );
+};
 
 const Directory = ({
   data,
@@ -736,7 +773,7 @@ const Directory = ({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersId = useId();
   const { versions, settings } = data;
-  const rows = data.rows.toSorted((a, b) => b.createdAt - a.createdAt);
+  const rows = ordered(data.rows, filters.sort);
   const personas = personasOf(data.personas);
   const nameOf = namesOf(rows);
   const versionItems = [
@@ -767,6 +804,7 @@ const Directory = ({
         ]),
     ...(filters.version === anyValue ? [] : [filters.version]),
   ];
+  // The order counts as no filter: it hides none.
   const narrowed = narrowing.length;
   const failed = rows.filter(failedEmail).length;
   const setup = {
@@ -779,8 +817,10 @@ const Directory = ({
   const change = (next: Partial<Filters>) => {
     setFilters((current) => ({ ...current, ...next }));
   };
+  // Clearing the filters keeps the order; a new invitation shows the
+  // whole list newest first, where it is.
   const clear = () => {
-    setFilters(all);
+    setFilters({ ...all, sort: filters.sort });
   };
   const done = () => {
     setFilters(all);
@@ -827,7 +867,7 @@ const Directory = ({
     <>
       <ResearchPage
         title="Interviews"
-        description="Invite participants, track progress, and review transcripts, audio, and scores."
+        description="Invite participants, track progress and review interviews."
         paused={settings.paused}
         // Inviting is what this page is for: both ways stay in sight on a
         // phone, under the title, rather than one folded into the header's
@@ -849,161 +889,137 @@ const Directory = ({
             </EmptyHeader>
           </Empty>
         ) : (
-          <PagePart
-            title="All interviews"
-            description="Newest first."
-            action={
+          <div {...stylex.props(styles.part)}>
+            {failed > 0 && filters.stage !== undelivered ? (
+              <Alert variant="destructive">
+                <AlertTitle>
+                  {`${failed} ${plural(failed, "invitation", "invitations")} couldn’t be delivered`}
+                </AlertTitle>
+                <AlertDescription>
+                  Open each interview to check the address and resend.
+                </AlertDescription>
+                <AlertAction>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      setFilters({
+                        ...all,
+                        stage: undelivered,
+                        sort: filters.sort,
+                      });
+                    }}
+                  >
+                    Show failed
+                  </Button>
+                </AlertAction>
+              </Alert>
+            ) : null}
+            <div {...stylex.props(styles.toolbar)}>
+              <Input
+                type="search"
+                style={styles.search}
+                aria-label="Search interviews"
+                // Names and addresses: never offered back by the browser.
+                autoComplete="off"
+                placeholder="Search name, email, or team"
+                value={filters.query}
+                onChange={(event) => {
+                  change({ query: event.target.value });
+                }}
+              />
               <Button
-                aria-label="Refresh interviews"
-                size="icon-sm"
-                variant="ghost"
-                onClick={refresh}
+                variant="outline"
+                aria-expanded={filtersOpen}
+                aria-controls={filtersId}
+                style={styles.filtersButton}
+                onClick={() => {
+                  setFiltersOpen((open) => !open);
+                }}
               >
-                <Icon icon={RefreshCwIcon} />
+                <Icon icon={SlidersHorizontalIcon} />
+                Filters
+                {narrowed === 0 ? null : (
+                  <Badge variant="secondary" size="sm">
+                    {narrowed}
+                  </Badge>
+                )}
               </Button>
-            }
-          >
-            <div {...stylex.props(styles.part)}>
-              {failed > 0 && filters.stage !== undelivered ? (
-                <Alert variant="destructive">
-                  <AlertTitle>
-                    {`${failed} ${plural(failed, "invitation", "invitations")} couldn’t be delivered`}
-                  </AlertTitle>
-                  <AlertDescription>
-                    Open each interview to check the address and resend.
-                  </AlertDescription>
-                  <AlertAction>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={() => {
-                        setFilters({ ...all, stage: undelivered });
-                      }}
-                    >
-                      Show failed
-                    </Button>
-                  </AlertAction>
-                </Alert>
-              ) : null}
               <div
+                id={filtersId}
                 {...stylex.props(
-                  styles.toolbar,
-                  personas.length === 0 && styles.toolbarOne
+                  styles.filters,
+                  filtersOpen && styles.filtersOpen
                 )}
               >
-                <Input
-                  type="search"
-                  style={styles.search}
-                  aria-label="Search interviews"
-                  // Names and addresses: never offered back by the browser.
-                  autoComplete="off"
-                  placeholder="Search name, email, or team"
-                  value={filters.query}
-                  onChange={(event) => {
-                    change({ query: event.target.value });
+                <Stages
+                  rows={others}
+                  stage={filters.stage}
+                  onChange={(stage) => {
+                    change({ stage });
                   }}
                 />
-                <Button
-                  variant="outline"
-                  aria-expanded={filtersOpen}
-                  aria-controls={filtersId}
-                  style={styles.filtersButton}
-                  onClick={() => {
-                    setFiltersOpen((open) => !open);
-                  }}
-                >
-                  <Icon icon={SlidersHorizontalIcon} />
-                  Filters
-                  {narrowed === 0 ? null : (
-                    <Badge variant="secondary" size="sm">
-                      {narrowed}
-                    </Badge>
-                  )}
-                </Button>
-                <div
-                  id={filtersId}
-                  {...stylex.props(
-                    styles.filters,
-                    filtersOpen && styles.filtersOpen
-                  )}
-                >
-                  {/* Emptied text chooses every one again: a filter is never blank. */}
-                  {personas.length === 0 ? null : (
-                    <Combobox
-                      aria-label="Filter by persona"
-                      triggerLabel="Show the personas"
-                      placeholder="Search personas"
-                      items={personaItems}
-                      value={filters.persona}
-                      onValueChange={(persona) => {
-                        change({ persona: persona ?? anyValue });
-                      }}
-                    />
-                  )}
+                {/* Emptied text chooses every one again: a filter is never blank. */}
+                {personas.length === 0 ? null : (
                   <Combobox
-                    aria-label="Filter by version"
-                    triggerLabel="Show the versions"
-                    placeholder="Search versions"
-                    items={versionItems}
-                    value={filters.version}
-                    onValueChange={(version) => {
-                      change({ version: version ?? anyValue });
+                    aria-label="Filter by persona"
+                    triggerLabel="Show the personas"
+                    placeholder="Search personas"
+                    items={personaItems}
+                    value={filters.persona}
+                    onValueChange={(persona) => {
+                      change({ persona: persona ?? anyValue });
                     }}
                   />
-                  <Stages
-                    menu
-                    rows={others}
-                    stage={filters.stage}
-                    onChange={(stage) => {
-                      change({ stage });
-                    }}
-                  />
-                </div>
-                <div {...stylex.props(styles.stages)}>
-                  <Stages
-                    rows={others}
-                    stage={filters.stage}
-                    onChange={(stage) => {
-                      change({ stage });
-                    }}
-                  />
-                  {filtersOpen || narrowed === 0 ? null : (
-                    <ul
-                      aria-label="Filters on"
-                      {...stylex.props(styles.narrowing)}
-                    >
-                      {narrowing.map((words) => (
-                        <li key={words}>
-                          <Badge variant="secondary" size="sm">
-                            {words}
-                          </Badge>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <FilterSummary
-                    count={shown.length}
-                    total={rows.length}
-                    clear={filtered(filters) ? clear : undefined}
-                  />
-                </div>
-              </div>
-              {shown.length === 0 ? (
-                <EmptyPart>No interviews match these filters.</EmptyPart>
-              ) : (
-                <DataRows
-                  label="Interviews"
-                  rows={shown}
-                  columns={columns}
-                  nameHead="Participant"
-                  rowKey={(row) => row.id}
-                  name={nameOf}
-                  lead={summaryOf}
-                  link={(row, look) => interviewLink(row, look, nameOf(row))}
+                )}
+                <Combobox
+                  aria-label="Filter by version"
+                  triggerLabel="Show the versions"
+                  placeholder="Search versions"
+                  items={versionItems}
+                  value={filters.version}
+                  onValueChange={(version) => {
+                    change({ version: version ?? anyValue });
+                  }}
                 />
+                <Choice
+                  label="Sort interviews"
+                  items={sorts}
+                  value={filters.sort}
+                  onValueChange={(sort) => {
+                    change({
+                      sort:
+                        sorts.find(({ value }) => value === sort)?.value ??
+                        newest,
+                    });
+                  }}
+                />
+              </div>
+              {filtersOpen ? null : (
+                <Folded narrowing={narrowing} sort={filters.sort} />
               )}
+              <FilterSummary
+                count={shown.length}
+                total={rows.length}
+                clear={filtered(filters) ? clear : undefined}
+                refresh={refresh}
+              />
             </div>
-          </PagePart>
+            {shown.length === 0 ? (
+              <EmptyPart>No interviews match these filters.</EmptyPart>
+            ) : (
+              <DataRows
+                label="Interviews"
+                rows={shown}
+                columns={columns}
+                nameHead="Participant"
+                rowKey={(row) => row.id}
+                name={nameOf}
+                lead={summaryOf}
+                link={(row, look) => interviewLink(row, look, nameOf(row))}
+              />
+            )}
+          </div>
         )}
       </ResearchPage>
       {/* Opened by the header's Buttons: in the top layer, wherever they stand. */}

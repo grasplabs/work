@@ -190,7 +190,7 @@ describe("comparing interviewer versions", () => {
       { value: "1 of 2", basis: "2 corrections" },
     ]);
     expect(limitsOf(compare(rows, added), all, true)).toStrictEqual([
-      "1 interview has no voice timing (typed, older, or no voice consent).",
+      "1 interview has no voice timing. Only measured interviews count toward timing figures.",
     ]);
   });
 
@@ -304,10 +304,13 @@ describe("role play in the comparison", () => {
       ],
       [{ value: "40 / 100", basis: "2 scored" }, { value: "Not weighted" }],
       [
-        { value: "1 of 2", basis: "1 different style" },
+        { value: "50%", basis: "1 of 2 reviews · 1 different style" },
         { value: "No role reviews" },
       ],
-      [{ value: "2 of 2", basis: "reviewed" }, { value: "No role reviews" }],
+      [
+        { value: "100%", basis: "2 of 2 reviews" },
+        { value: "No role reviews" },
+      ],
       [{ value: "25%", basis: "2 of 8" }, { value: "No role reviews" }],
       [{ value: "38%", basis: "3 of 8" }, { value: "No role reviews" }],
       [{ value: "13%", basis: "1 of 8" }, { value: "No role reviews" }],
@@ -726,7 +729,7 @@ describe("one interview's measurements", () => {
         "4 min (60%)",
         "Stephen speaking",
         "2 min (30%)",
-        "measured, the participant spoke 60% of the time and Stephen 30%.",
+        "Share of the 6.67 min measured by the browser.",
       ].filter((words) => !speaking.includes(words))
     ).toStrictEqual([]);
     // Every track is all measured time, so each share fills its own part of it.
@@ -783,7 +786,7 @@ describe("one interview's measurements", () => {
       panelId === "" ? null : document.querySelector(`[id="${panelId}"]`);
     expect({
       summary: document.body.textContent.includes(
-        "12 s (1 clip) · required to take part · audio training allowed"
+        "0:12 (1 clip) · required to take part · audio training allowed"
       ),
       caveat: document.body.textContent.includes(
         "Audio captures only live conversation with Stephen (up to 1 hour) — check the transcript for missing moments."
@@ -1058,7 +1061,7 @@ describe("the key and group rows of a matrix", () => {
       "timed",
       "rated",
       "scored",
-      "reviewed",
+      "reviews",
       "measured",
     ]);
     await unmount(root);
