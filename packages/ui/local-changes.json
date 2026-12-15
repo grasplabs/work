@@ -333,5 +333,10 @@
     "path": "src/styles/tokens.css",
     "reason": "Keep :root in lockstep with the evergreen theme's luminous glass emerald primary action (fill, light, ink, disabled, bevel and glow, focus ring, ring-on-color, checkbox hover and progress-bg), and declare the new primary-light, primary-sheen and bubble-tinted tokens.",
     "since": "2026-12-14"
+  },
+  {
+    "path": "src/styles/tokens.css",
+    "reason": "sidebar-row-radius is one notch rounder (a 16px squircle, a round 9px where a browser draws none), so the sidebar's rows, group labels, Back and rename field sit softer beside the capsule controls; still far from a full round.",
+    "since": "2026-12-15"
   }
 ]
