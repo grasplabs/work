@@ -9,7 +9,6 @@ import {
   agentVersionInput,
   interviewChoiceSchema,
   labInviteDays,
-  labNoticeFor,
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
@@ -751,16 +750,27 @@ export class InterviewLab extends DurableObject<Settings> {
     if ("type" in prepared) {
       return prepared;
     }
-    const issued = batch.flatMap(({ email, keys, link }) =>
-      this.#reserve(keys) === "reserved"
-        ? [this.#issue(prepared, link, { email, message })]
-        : []
-    );
+    const skipped: string[] = [];
+    const issued = batch.flatMap(({ email, keys, link }) => {
+      if (this.#reserve(keys) !== "reserved") {
+        skipped.push(email);
+        return [];
+      }
+      return [{ email, ...this.#issue(prepared, link, { email, message }) }];
+    });
     const deliveries = await Promise.all(
-      issued.map(async ({ id, url }) => await this.#send(id, url))
+      issued.map(async ({ id, url, email }) =>
+        (await this.#send(id, url)) ? null : email
+      )
     );
-    const sent = deliveries.filter(Boolean).length;
-    return { type: "delivery", sent, failed: emails.length - sent };
+    const failedAddresses = deliveries.filter((email) => email !== null);
+    return {
+      type: "delivery",
+      sent: issued.length - failedAddresses.length,
+      failed: failedAddresses.length,
+      failedAddresses,
+      skipped,
+    };
   }
 
   async #resend(staff: string, id: string): Promise<LabResult> {
@@ -834,7 +844,10 @@ export class InterviewLab extends DurableObject<Settings> {
             JSON.parse(data) as AnonymousBenchmark
         ),
       versions: this.#versions.list(),
-      invitationSetup,
+      invitationSetup: {
+        ...invitationSetup,
+        verification: config.verification,
+      },
       enrollmentConfigured:
         config.enabled && invitationSetup.voice && invitationSetup.audio,
     };
@@ -1529,27 +1542,23 @@ export class InterviewLab extends DurableObject<Settings> {
     now: number
   ) {
     const { state } = record;
+    const agreed = participating(record);
+    // New participants must explicitly agree to both uses. A retry must
+    // match the stored agreement, including any later withdrawal.
     if (
       notice !== noticeFor(record) ||
       (requiresRecording(record) && !recordAudio) ||
-      (training &&
-        (!recordAudio ||
-          notice !== labNoticeFor(record.personaVersion, "benchmarked")))
-    ) {
-      throw interviewErrors.create("interview.notice_changed");
-    }
-    // A stale tab must never change either choice or undo a withdrawal.
-    if (
-      participating(record) &&
-      (recordAudio !== (record.recordingConsent !== undefined) ||
-        training !== (record.configuration?.trainingAllowed === true))
+      (!agreed && !training) ||
+      (agreed &&
+        (recordAudio !== (record.recordingConsent !== undefined) ||
+          training !== (record.configuration?.trainingAllowed === true)))
     ) {
       throw interviewErrors.create("interview.notice_changed");
     }
     if (recordAudio && !this.env.RESEARCH_AUDIO) {
       throw interviewErrors.create("interview.invalid");
     }
-    if (!participating(record)) {
+    if (!agreed) {
       // A new choice only covers future calls. Never make clips from
       // an earlier notice available under this consent.
       if (record.notice !== null) {

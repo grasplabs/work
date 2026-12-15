@@ -22,6 +22,10 @@ describe("Research consent", () => {
         labNoticeFor(undefined, "usVoice"),
         labNoticeFor(role, "usVoice"),
       ],
+      optionalTraining: [
+        labNoticeFor(undefined, "optionalTraining"),
+        labNoticeFor(role, "optionalTraining"),
+      ],
       benchmarked: [
         labNoticeFor(undefined, "benchmarked"),
         labNoticeFor(role, "benchmarked"),
@@ -31,7 +35,8 @@ describe("Research consent", () => {
       recorded: [8, 9],
       previousBenchmarked: [10, 11],
       usVoice: [12, 13],
-      benchmarked: [14, 15],
+      optionalTraining: [14, 15],
+      benchmarked: [16, 17],
     });
   });
 });

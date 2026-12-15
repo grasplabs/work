@@ -3262,10 +3262,6 @@ msgstr "{name} erlauben"
 msgid "Allow decimals"
 msgstr "Dezimalzahlen erlauben"
 
-#: src/interview/research.tsx
-msgid "Allow Grasp to use my audio to train Stephen (optional)"
-msgstr "Grasp darf meine Tonaufnahmen nutzen, um Stephen zu trainieren (optional)"
-
 #: src/settings/staff-access.tsx
 msgid "Allow Grasp's support team to sign in as an admin for setup or troubleshooting. Every action is recorded in your audit log."
 msgstr "Erlauben Sie dem Support-Team von Grasp, sich als Admin anzumelden, um bei Einrichtung oder Problemen zu helfen. Jede Aktion wird in Ihrem Audit-Trail festgehalten."
@@ -8333,6 +8329,10 @@ msgctxt "older chats"
 msgid "Earlier"
 msgstr "Früher"
 
+#: ../research/client/info.tsx
+msgid "Earlier agreements don’t grant training permission unless you explicitly chose it."
+msgstr "Frühere Vereinbarungen erlauben kein Training, es sei denn, du hast dich ausdrücklich dafür entschieden."
+
 #: src/chat/thread.tsx
 msgid "Earlier messages"
 msgstr "Frühere Nachrichten"
@@ -9142,6 +9142,10 @@ msgstr "Genau das, was gesendet wird"
 #: src/interview/words.ts
 msgid "Example"
 msgstr "Beispiel"
+
+#: src/interview/research.tsx
+msgid "Excludes the sound check and pauses. Muting stops your microphone, not Stephen’s voice. Only Grasp may use the audio for training."
+msgstr "Ohne Tontest und Pausen. Stummschalten stoppt dein Mikrofon, nicht Stephens Stimme. Nur Grasp darf die Aufnahmen fürs Training nutzen."
 
 #: src/brain/opportunities-page.tsx
 msgid "Existing App"
@@ -10646,10 +10650,6 @@ msgid "Grasp reads your files and makes them searchable for whoever you share th
 msgstr "Grasp liest Ihre Dateien und macht sie für alle durchsuchbar, mit denen Sie sie teilen."
 
 #: src/interview/research.tsx
-msgid "Grasp records both voices during the interview, excluding the sound check and pauses. Muting stops your microphone, not Stephen’s voice."
-msgstr "Grasp nimmt während des Interviews beide Stimmen auf, ohne Tontest und Pausen. Stummschalten stoppt dein Mikrofon, nicht Stephens Stimme."
-
-#: src/interview/research.tsx
 msgid "Grasp records both voices during the interview, excluding the sound check and pauses. Muting stops your microphone, not Stephen’s voice. Kept until {date}, never for AI training."
 msgstr "Grasp nimmt während des Interviews beide Stimmen auf, ohne Tontest und Pausen. Stummschalten stoppt dein Mikrofon, nicht Stephens Stimme. Aufbewahrt bis zum {date}, nie für KI-Training."
 
@@ -10666,8 +10666,8 @@ msgid "Grasp Research couldn’t load. Check your connection and try again."
 msgstr "Grasp Research konnte nicht geladen werden. Prüfe deine Verbindung und versuch es erneut."
 
 #: ../research/client/enroll.tsx
-msgid "Grasp Research uses your address to send your link, through Cloudflare, and deletes it within 30 days. When you open the link, you decide whether to take part. Recording is required for research and quality review. You choose separately whether Grasp may use the recordings to train and improve Stephen, our AI interviewer. Read more about <0>privacy</0>."
-msgstr "Grasp Research schickt dir deinen Link über Cloudflare an deine E-Mail-Adresse und löscht die Adresse innerhalb von 30 Tagen. Wenn du den Link öffnest, entscheidest du, ob du teilnimmst. Die Aufnahme ist für die Forschung und Qualitätsprüfung erforderlich. Du entscheidest gesondert, ob Grasp mit den Aufnahmen Stephen, unseren KI-Interviewer, trainieren und verbessern darf. Mehr zum <0>Datenschutz</0>."
+msgid "Grasp Research uses your address to send your link through Cloudflare and deletes it within 30 days. When you open the link, you decide whether to take part. Taking part requires agreeing to audio recording and to Grasp using the audio to train and improve Stephen, our AI interviewer. You can stop future training later from your private link. Read more about <0>privacy</0>."
+msgstr "Grasp Research schickt dir deinen Link über Cloudflare an deine E-Mail-Adresse und löscht die Adresse innerhalb von 30 Tagen. Wenn du den Link öffnest, entscheidest du, ob du teilnimmst. Für die Teilnahme musst du zustimmen, dass Tonaufnahmen gemacht werden und Grasp sie nutzt, um Stephen, unseren KI-Interviewer, zu trainieren und zu verbessern. Künftiges Training kannst du später über deinen privaten Link stoppen. Mehr zum <0>Datenschutz</0>."
 
 #: ../research/client/info.tsx
 msgid "Grasp researchers can read your transcript, facts and feedback as you go. For fictional roles, only researchers can see estimates of how the role was played. They never use these estimates to judge you. Nothing goes to your employer or to any company’s Grasp."
@@ -10739,12 +10739,12 @@ msgid "Grasp stops using it and its key is removed. You can choose another way r
 msgstr "Grasp nutzt ihn nicht mehr, und sein Schlüssel wird entfernt. Danach können Sie gleich etwas anderes wählen."
 
 #: src/interview/research.tsx
-msgid "Grasp stores recordings in the EU. We keep your interview and recording for up to 5 years, until {date}. After that, only anonymous statistics remain. Training Stephen with your audio is optional."
-msgstr "Grasp speichert Aufnahmen in der EU. Wir bewahren dein Interview und die Aufnahme bis zu 5 Jahre auf, bis zum {date}. Danach bleiben nur anonyme Statistiken übrig. Stephen mit deinen Aufnahmen zu trainieren ist optional."
+msgid "Grasp stores recordings in the EU. We keep your interview and audio until {date} (up to 5 years). After that, only anonymous statistics remain."
+msgstr "Grasp speichert Aufnahmen in der EU. Wir bewahren dein Interview und die Tonaufnahmen bis zum {date} auf (bis zu 5 Jahre). Danach bleiben nur anonyme Statistiken übrig."
 
 #: ../research/client/info.tsx
-msgid "Grasp stores recordings privately in the EU with Cloudflare. Grasp researchers listen to them for research and quality review."
-msgstr "Grasp speichert die Aufnahmen zugriffsgeschützt bei Cloudflare in der EU. Forschende von Grasp hören sie sich zu Forschungszwecken und zur Qualitätsprüfung an."
+msgid "Grasp stores recordings privately in the EU with Cloudflare. Only Grasp may use them for research, quality review and training Stephen."
+msgstr "Grasp speichert die Aufnahmen zugriffsgeschützt bei Cloudflare in der EU. Nur Grasp darf sie für Forschung, Qualitätsprüfung und das Training von Stephen nutzen."
 
 #: src/routes/_shell.settings.workspace.tsx
 #: src/settings/staff-access.tsx
@@ -11284,8 +11284,8 @@ msgid "I agree and want to continue"
 msgstr "Ich stimme zu und möchte fortfahren"
 
 #: src/interview/research.tsx
-msgid "I agree to audio recording (required)"
-msgstr "Ich stimme der Tonaufnahme zu (erforderlich)"
+msgid "I agree that Grasp may record both voices and use my interview audio to train and improve Stephen (required)"
+msgstr "Ich stimme zu, dass Grasp beide Stimmen aufnimmt und die Tonaufnahmen meines Interviews nutzt, um Stephen zu trainieren und zu verbessern (erforderlich)"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
@@ -12240,6 +12240,18 @@ msgstr "Über das Verzeichnis beigetreten, beim Schreiben an Stephen"
 #: src/activity/audit-words.ts
 msgid "Joined through an invitation"
 msgstr "Ist über eine Einladung beigetreten"
+
+#: ../research/client/interview.tsx
+msgid "Joining a new interview requires agreeing to audio recording and to Grasp using the audio to train and improve Stephen, our AI interviewer. You can stop future training anytime from your private link and still take part. Stopping recording ends your interview and deletes the audio. You can also delete your whole interview. Read the full <0>privacy page</0>."
+msgstr "Um an einem neuen Interview teilzunehmen, musst du zustimmen, dass Tonaufnahmen gemacht werden und Grasp sie nutzt, um Stephen, unseren KI-Interviewer, zu trainieren und zu verbessern. Künftiges Training kannst du jederzeit über deinen privaten Link stoppen und trotzdem weiter teilnehmen. Wenn du die Aufnahme stoppst, endet dein Interview und die Tonaufnahmen werden gelöscht. Du kannst auch dein gesamtes Interview löschen. Lies dazu die vollständigen <0>Datenschutzhinweise</0>."
+
+#: ../research/client/info.tsx
+msgid "Joining a new interview requires agreeing to audio recording and to Grasp using the audio to train and improve Stephen, our AI interviewer. You can stop future training from your private link anytime and still take part."
+msgstr "Um an einem neuen Interview teilzunehmen, musst du zustimmen, dass Tonaufnahmen gemacht werden und Grasp sie nutzt, um Stephen, unseren KI-Interviewer, zu trainieren und zu verbessern. Künftiges Training kannst du jederzeit über deinen privaten Link stoppen und trotzdem weiter teilnehmen."
+
+#: ../research/client/info.tsx
+msgid "Joining a new interview requires agreeing, with a required tick box before you start, that Grasp may record both voices and use the audio to train and improve Stephen. Muting stops recording your microphone, not Stephen’s voice. The sound check, guide and pauses are excluded. A sign shows while recording is on."
+msgstr "Um an einem neuen Interview teilzunehmen, musst du vor dem Start mit einem erforderlichen Häkchen zustimmen, dass Grasp beide Stimmen aufnehmen und die Aufnahmen nutzen darf, um Stephen zu trainieren und zu verbessern. Stummschalten stoppt die Aufnahme deines Mikrofons, nicht Stephens Stimme. Der Tontest, die Einführung und Pausen werden nicht aufgenommen. Solange die Aufnahme läuft, siehst du ein Zeichen."
 
 #: src/activity/audit-log.tsx
 msgid "JSON, as evidence"
@@ -15562,19 +15574,11 @@ msgstr "Nur ein Admin setzt die Daten einer App zurück: Alle Datensätze sind e
 msgid "Only for internal servers behind your company VPN or firewall with no public URL."
 msgstr "Nur für interne Server hinter dem VPN oder der Firewall Ihres Unternehmens, ohne öffentliche URL."
 
-#: src/interview/research.tsx
-msgid "Only Grasp can use the audio for this. You can stop future training through your private link and still take part."
-msgstr "Nur Grasp darf die Aufnahmen dafür nutzen. Über deinen privaten Link kannst du künftiges Training stoppen und trotzdem weiter teilnehmen."
-
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Only if its condition holds"
 msgstr "Nur wenn die Bedingung zutrifft"
-
-#: ../research/client/interview.tsx
-msgid "Only if you agree separately may Grasp use your recordings to train and improve Stephen, our AI interviewer. You can withdraw this permission for future use from your private link and still take part. Stopping recording ends your interview and deletes the audio. You can also delete your whole interview. Read the full <0>privacy page</0>."
-msgstr "Nur mit deiner gesonderten Einwilligung darf Grasp deine Aufnahmen nutzen, um Stephen, unseren KI-Interviewer, zu trainieren und zu verbessern. Über deinen privaten Link kannst du diese Einwilligung für die Zukunft widerrufen und weiter teilnehmen. Wenn du die Aufnahme stoppst, endet dein Interview und alle Tonaufnahmen werden gelöscht. Du kannst auch dein gesamtes Interview löschen. Lies dazu die vollständigen <0>Datenschutzhinweise</0>."
 
 #: src/drafts/publish-popover.tsx
 #: src/workflows/workflow-settings.tsx
@@ -15675,10 +15679,6 @@ msgstr "Nur die veröffentlichte Version eines Workflows kann gestartet werden."
 #: src/settings/stephen-audience.tsx
 msgid "Only whoever made it"
 msgstr "Nur wer ihn angelegt hat"
-
-#: ../research/client/info.tsx
-msgid "Only with your separate, optional consent may Grasp use your interview recordings to train and improve Stephen, Grasp’s AI interviewer. Earlier agreements don’t give this permission."
-msgstr "Nur mit deiner gesonderten, freiwilligen Einwilligung darf Grasp deine Interviewaufnahmen nutzen, um Stephen, den KI-Interviewer von Grasp, zu trainieren und zu verbessern. Frühere Vereinbarungen erlauben das nicht."
 
 #: src/connections/app/words.ts
 msgid "Only you"
@@ -17565,10 +17565,6 @@ msgstr "Aufnahme"
 #: src/interview/research.tsx
 msgid "Recording failed"
 msgstr "Aufnahme fehlgeschlagen"
-
-#: ../research/client/info.tsx
-msgid "Recording is required for research and quality review. Only if you agree separately may Grasp use your interview recordings to train and improve Stephen, our AI interviewer. You can withdraw that permission for future use from your private link and still take part."
-msgstr "Die Aufnahme ist für die Forschung und Qualitätsprüfung erforderlich. Nur mit deiner gesonderten Einwilligung darf Grasp deine Interviewaufnahmen nutzen, um Stephen, unseren KI-Interviewer, zu trainieren und zu verbessern. Über deinen privaten Link kannst du diese Einwilligung für die Zukunft widerrufen und weiter teilnehmen."
 
 #: src/interview/research.tsx
 msgid "Recording isn’t available right now"
@@ -20566,8 +20562,8 @@ msgid "Spoken answers aren't set up for your company yet."
 msgstr "Gesprochene Antworten sind für Ihr Unternehmen noch nicht eingerichtet."
 
 #: ../research/client/interview.tsx
-msgid "Spoken only, and recorded: taking part means Grasp records the conversation."
-msgstr "Nur mündlich, und mit Aufnahme: Wenn du teilnimmst, nimmt Grasp das Gespräch auf."
+msgid "Spoken only, and recorded: taking part means Grasp records the conversation and may use the audio to train Stephen."
+msgstr "Nur mündlich, und mit Aufnahme: Wenn du teilnimmst, nimmt Grasp das Gespräch auf und darf die Aufnahmen nutzen, um Stephen zu trainieren."
 
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
@@ -21314,20 +21310,16 @@ msgid "Taking part is optional, and nothing starts before you agree. Grasp uses 
 msgstr "Die Teilnahme ist freiwillig und nichts beginnt, bevor du zustimmst. Grasp nutzt dein Interview für die Forschung und Qualitätsprüfung. ElevenLabs verarbeitet deine Stimme in den USA und darf dort Daten aus dem Transkript bis zu 30 Tage lang speichern. Mistral prüft das Transkript und darf es bis zu 30 Tage lang speichern. Wenn du über deine eigene Arbeit sprichst, erhält ElevenLabs auch deinen Vornamen, deine Rolle, dein Team und dein Unternehmen, damit Stephen danach fragen kann."
 
 #: src/interview/research.tsx
-msgid "Taking part is voluntary (18+). Grasp staff review your interview to improve Stephen, never sharing it with your employer. ElevenLabs processes your live voice in the US with your first name, role, team and company. Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days."
-msgstr "Die Teilnahme ist freiwillig (ab 18). Grasp-Mitarbeitende sehen sich dein Interview an, um Stephen zu verbessern, und teilen es nie mit deinem Arbeitgeber. ElevenLabs verarbeitet deine Stimme live in den USA zusammen mit deinem Vornamen, deiner Rolle, deinem Team und deinem Unternehmen. Mistral prüft das Transkript in der EU. Beide dürfen Transkripte bis zu 30 Tage aufbewahren."
+msgid "Taking part is voluntary (18+). Grasp staff review your interview and never share it with your employer. ElevenLabs processes your live voice in the US with your first name, role, team and company. Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days. Leave out confidential information and other people’s personal details."
+msgstr "Die Teilnahme ist freiwillig (ab 18). Grasp-Mitarbeitende sehen sich dein Interview an und teilen es nie mit deinem Arbeitgeber. ElevenLabs verarbeitet deine Stimme live in den USA zusammen mit deinem Vornamen, deiner Rolle, deinem Team und deinem Unternehmen. Mistral prüft das Transkript in der EU. Beide dürfen Transkripte bis zu 30 Tage aufbewahren. Lass vertrauliche Informationen und persönliche Daten anderer weg."
 
 #: src/interview/research.tsx
-msgid "Taking part is voluntary (18+). Grasp staff review your interview to improve Stephen, never sharing it with your employer. ElevenLabs processes your live voice in the US, Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days."
-msgstr "Die Teilnahme ist freiwillig (ab 18). Grasp-Mitarbeitende sehen sich dein Interview an, um Stephen zu verbessern, und teilen es nie mit deinem Arbeitgeber. ElevenLabs verarbeitet deine Stimme live in den USA und Mistral prüft das Transkript in der EU. Beide dürfen Transkripte bis zu 30 Tage aufbewahren."
+msgid "Taking part is voluntary (18+). Grasp staff review your interview and never share it with your employer. ElevenLabs processes your live voice in the US, Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days. For this fictional role, only Grasp staff see AI estimates of how you played it, never to judge you. Keep confidential and personal details out."
+msgstr "Die Teilnahme ist freiwillig (ab 18). Grasp-Mitarbeitende sehen sich dein Interview an und teilen es nie mit deinem Arbeitgeber. ElevenLabs verarbeitet deine Stimme live in den USA und Mistral prüft das Transkript in der EU. Beide dürfen Transkripte bis zu 30 Tage aufbewahren. Bei dieser fiktiven Rolle sehen nur Grasp-Mitarbeitende KI-Einschätzungen dazu, wie du sie gespielt hast. Sie dienen nie dazu, dich zu bewerten. Lass vertrauliche und persönliche Daten weg."
 
 #: src/interview/research.tsx
-msgid "Taking part is voluntary (18+). Grasp staff review your interview to improve Stephen, never sharing it with your employer. ElevenLabs processes your live voice in the US, Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days. For this fictional role, only Grasp staff see AI estimates of how you played it, never to judge you."
-msgstr "Die Teilnahme ist freiwillig (ab 18). Grasp-Mitarbeitende sehen sich dein Interview an, um Stephen zu verbessern, und teilen es nie mit deinem Arbeitgeber. ElevenLabs verarbeitet deine Stimme live in den USA und Mistral prüft das Transkript in der EU. Beide dürfen Transkripte bis zu 30 Tage aufbewahren. Bei dieser fiktiven Rolle sehen nur Grasp-Mitarbeitende KI-Einschätzungen dazu, wie du sie gespielt hast. Sie dienen nie dazu, dich zu bewerten."
-
-#: ../research/client/info.tsx
-msgid "Taking part means being recorded: you confirm it with its own tick box before the interview starts. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
-msgstr "Teilnehmen heißt aufgenommen werden: Das bestätigst du mit einem eigenen Häkchen, bevor das Interview beginnt. Grasp nimmt während des Interviews beide Stimmen auf. Stummschalten stoppt die Aufnahme deines Mikrofons. Stephens Stimme wird weiterhin aufgenommen. Der Tontest, die Einführung und Pausen werden nicht aufgenommen. Solange die Aufnahme läuft, siehst du ein Zeichen."
+msgid "Taking part is voluntary (18+). Grasp staff review your interview and never share it with your employer. ElevenLabs processes your live voice in the US, Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days. Keep confidential and personal details out."
+msgstr "Die Teilnahme ist freiwillig (ab 18). Grasp-Mitarbeitende sehen sich dein Interview an und teilen es nie mit deinem Arbeitgeber. ElevenLabs verarbeitet deine Stimme live in den USA und Mistral prüft das Transkript in der EU. Beide dürfen Transkripte bis zu 30 Tage aufbewahren. Lass vertrauliche und persönliche Daten weg."
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"
@@ -25185,8 +25177,8 @@ msgid "Use your private link anytime to stop recording and delete the audio whil
 msgstr "Über deinen privaten Link kannst du jederzeit die Aufnahme stoppen und die Tonaufnahmen löschen, während dein Interview erhalten bleibt. Du kannst auch dein ganzes Interview löschen. Dann behalten wir keine Statistiken. Lies unsere <0>Datenschutzhinweise</0>."
 
 #: src/interview/research.tsx
-msgid "Use your private link to stop recording or delete the interview. Stopping ends the interview and erases the audio. The transcript stays until {date} unless you delete the interview. Neither option leaves statistics. See our <0>privacy page</0>."
-msgstr "Über deinen privaten Link kannst du die Aufnahme stoppen oder das Interview löschen. Stoppst du die Aufnahme, endet das Interview und die Tonaufnahmen werden gelöscht. Das Transkript bleibt bis zum {date} erhalten, außer du löschst das Interview. In beiden Fällen bleiben keine Statistiken übrig. Lies unsere <0>Datenschutzhinweise</0>."
+msgid "Use your private link to stop future training without ending your interview. You can also stop recording or delete the interview, leaving no statistics. Stopping recording ends the interview and deletes the audio, while the transcript stays until {date} unless you delete it. See our <0>privacy page</0>."
+msgstr "Über deinen privaten Link kannst du künftiges Training stoppen, ohne dein Interview zu beenden. Du kannst auch die Aufnahme stoppen oder das Interview löschen. Dann bleiben keine Statistiken übrig. Stoppst du die Aufnahme, endet das Interview und die Tonaufnahmen werden gelöscht. Das Transkript bleibt bis zum {date} erhalten, außer du löschst es. Lies unsere <0>Datenschutzhinweise</0>."
 
 #. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
 #: src/chat/thread.tsx

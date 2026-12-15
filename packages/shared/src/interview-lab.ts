@@ -25,7 +25,8 @@ const labNotices = {
   previousBenchmarked: [10, 11],
   // US voice processing disclosed, before optional Grasp audio training.
   usVoice: [12, 13],
-  benchmarked: [14, 15],
+  optionalTraining: [14, 15],
+  benchmarked: [16, 17],
 } as const;
 export type LabTerms = keyof typeof labNotices;
 // Compare interviewer versions over several years. Invites without consent
@@ -566,8 +567,13 @@ export type LabResult =
       versions: InterviewerVersion[];
       /** Whether this environment has what public enrollment needs. */
       enrollmentConfigured: boolean;
-      /** Which services are ready for staff invitations. */
-      invitationSetup: { voice: boolean; audio: boolean; email: boolean };
+      /** Which services are configured for invitations and public sign-ups. */
+      invitationSetup: {
+        voice: boolean;
+        audio: boolean;
+        email: boolean;
+        verification: boolean;
+      };
     }
   | {
       type: "agents";
@@ -575,7 +581,13 @@ export type LabResult =
       nextCursor?: string;
     }
   | { type: "agent"; agent: AgentPrivacy }
-  | { type: "delivery"; sent: number; failed: number }
+  | {
+      type: "delivery";
+      sent: number;
+      failed: number;
+      failedAddresses: string[];
+      skipped: string[];
+    }
   | {
       type: "list";
       rows: LabRow[];

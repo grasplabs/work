@@ -7,23 +7,28 @@
  * chooses it privately once they open their link.
  */
 import {
+  labCommandSchema,
   labInviteDays,
   labRetentionDays,
   personaVariants,
   staffInviteSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
+  LabCommand,
+  LabResult,
   PersonaVariant,
   PersonaVersion,
-  StaffInvite,
 } from "@grasp-os/shared/interview-lab";
 import {
   Alert,
+  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
+import type { AlertVariant } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { Combobox } from "@grasp-os/ui/components/combobox";
+import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import {
   Dialog,
   DialogBody,
@@ -49,6 +54,7 @@ import { CopyIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { formatDate, formatList, plural, whole } from "../admin/words.ts";
 import { Choice } from "./choice.tsx";
@@ -75,6 +81,17 @@ const styles = stylex.create({
   // What sending means for the participant, a line of its own over the
   // actions: in sight however short the window, as the actions are.
   consequence: { flexBasis: "100%" },
+  outcomes: { display: "grid", gap: space["3"] },
+  // The addresses of one outcome, one a line: an address too long for
+  // the alert breaks anywhere rather than pushing it wider.
+  addresses: {
+    display: "grid",
+    marginBlockStart: space["2"],
+    marginBlockEnd: 0,
+    paddingInlineStart: 0,
+    listStyleType: "none",
+    overflowWrap: "anywhere",
+  },
 });
 
 /** Most invitations one email command sends. */
@@ -144,8 +161,18 @@ const spreadWords = (count: number) =>
 const keptOf = (days: number | null) =>
   days !== null && days >= 1 && days <= labRetentionDays ? days : null;
 
-/** Under the persona: what the participant does with it, or chooses. */
-const roleNote = (chosen: PersonaVersion | undefined, variantCue: string) => {
+/**
+ * Under the persona: what the participant does with it, or chooses. With
+ * no persona to offer, they can only describe their own work.
+ */
+const roleNote = (
+  personas: readonly PersonaVersion[],
+  chosen: PersonaVersion | undefined,
+  variantCue: string
+) => {
+  if (personas.length === 0) {
+    return "Once they’ve chosen their language, the participant describes their own work. To give them a role to play, add a persona first.";
+  }
   if (chosen === undefined) {
     return "Once they’ve chosen their language, the participant describes their own work, picks a persona, or gets one at random.";
   }
@@ -230,54 +257,58 @@ const InviteFields = ({
       <FieldSet>
         <FieldLegend>Role</FieldLegend>
         <FieldGroup>
-          <div {...stylex.props(styles.pair)}>
-            <Field>
-              <FieldLabel>Persona</FieldLabel>
-              <Combobox
-                name="persona"
-                placeholder="Search personas"
-                triggerLabel="Show the personas"
-                items={[
-                  { value: theirChoice, label: "Participant chooses" },
-                  ...setup.personas.map((option) => ({
-                    value: option.id,
-                    label: `${option.name} (revision ${option.version})`,
-                  })),
-                ]}
-                value={persona}
-                onValueChange={(next) => {
-                  // Cleared, the role is the participant's to choose.
-                  setPersona(next ?? theirChoice);
-                }}
-              />
-            </Field>
-            {chosen === undefined ? null : (
+          {setup.personas.length === 0 ? null : (
+            <div {...stylex.props(styles.pair)}>
               <Field>
-                <FieldLabel>Variant</FieldLabel>
-                <Choice
-                  label="Variant"
-                  name="variant"
+                <FieldLabel>Persona</FieldLabel>
+                <Combobox
+                  name="persona"
+                  placeholder="Search personas"
+                  triggerLabel="Show the personas"
                   items={[
-                    ...(email
-                      ? [
-                          {
-                            value: spread,
-                            label: "Spread evenly across all three",
-                          },
-                        ]
-                      : []),
-                    ...personaVariants.map((option) => ({
-                      value: option,
-                      label: variantWords[option].label,
+                    { value: theirChoice, label: "Participant chooses" },
+                    ...setup.personas.map((option) => ({
+                      value: option.id,
+                      label: `${option.name} (revision ${option.version})`,
                     })),
                   ]}
-                  value={variant}
-                  onValueChange={setVariant}
+                  value={persona}
+                  onValueChange={(next) => {
+                    // Cleared, the role is the participant's to choose.
+                    setPersona(next ?? theirChoice);
+                  }}
                 />
               </Field>
-            )}
-          </div>
-          <FieldDescription>{roleNote(chosen, variantCue())}</FieldDescription>
+              {chosen === undefined ? null : (
+                <Field>
+                  <FieldLabel>Variant</FieldLabel>
+                  <Choice
+                    label="Variant"
+                    name="variant"
+                    items={[
+                      ...(email
+                        ? [
+                            {
+                              value: spread,
+                              label: "Spread evenly across all three",
+                            },
+                          ]
+                        : []),
+                      ...personaVariants.map((option) => ({
+                        value: option,
+                        label: variantWords[option].label,
+                      })),
+                    ]}
+                    value={variant}
+                    onValueChange={setVariant}
+                  />
+                </Field>
+              )}
+            </div>
+          )}
+          <FieldDescription>
+            {roleNote(setup.personas, chosen, variantCue())}
+          </FieldDescription>
         </FieldGroup>
       </FieldSet>
       <FieldSet>
@@ -326,11 +357,13 @@ const InviteFields = ({
               </span>
             </FieldDescription>
           </Field>
+          {/* That recording is required, the line over the actions says. */}
           <Alert>
-            <AlertTitle>Recording is required to take part</AlertTitle>
+            <AlertTitle>Who hears the recording</AlertTitle>
             <AlertDescription>
-              Grasp staff can listen for research and quality review. Audio
-              training for Stephen is optional and requires separate permission.
+              Grasp staff review the recording. To join, participants must agree
+              that Grasp may use the audio to train and improve Stephen. They
+              can stop future training through their private link.
             </AlertDescription>
           </Alert>
         </FieldGroup>
@@ -395,64 +428,155 @@ const PersonalLink = ({ url, close }: { url: string; close: () => void }) => {
   );
 };
 
-const deliverySummary = (failed: number, refused?: string) => {
-  if (failed > 0) {
-    return `${failed} couldn’t be delivered. Open ${plural(failed, "that interview", "those interviews")} from the list to check the address and resend.`;
+/** Addresses a batch's refusal left uninvited, and the service's reason. */
+interface Refusal {
+  reason: string;
+  addresses: string[];
+}
+
+/** Each address of an email batch, by what became of it. */
+interface Delivery {
+  type: "delivery";
+  /** Accepted by the mail service: on its way, not known to have arrived. */
+  sent: string[];
+  /** Interviews created whose email didn't go out: each a row to resend from. */
+  failed: string[];
+  /** Emailed in the last 15 minutes, or over today's limit: no interview. */
+  skipped: string[];
+  /** Refused with the rest of their batch: no interview. */
+  refused: Refusal[];
+}
+
+type Outcome = { type: "link"; url: string } | Delivery;
+
+const deliveryTitle = ({ sent, failed, skipped, refused }: Delivery) => {
+  const total =
+    sent.length +
+    failed.length +
+    skipped.length +
+    refused.reduce((sum, { addresses }) => sum + addresses.length, 0);
+  if (sent.length === 0) {
+    return "No invitations sent";
   }
-  return refused === undefined
-    ? "Each person received their own private link."
-    : "The invitations that went through each received a private link.";
+  return sent.length === total
+    ? `${sent.length} ${plural(sent.length, "invitation", "invitations")} sent`
+    : `${sent.length} of ${total} invitations sent`;
 };
 
-// What was sent, and why the rest of the batch wasn't: those that went
-// out are interviews now, so the form is gone and can't send them twice.
-const Delivered = ({
-  sent,
-  failed,
-  refused,
-  unsent,
-  close,
+/** One outcome of a batch: how many, what it means, and every address. */
+const Addresses = ({
+  variant,
+  title,
+  note,
+  addresses,
+  action,
 }: {
-  sent: number;
-  failed: number;
-  refused?: string;
-  unsent?: string[];
-  close: () => void;
+  variant: AlertVariant;
+  title: string;
+  note?: string;
+  addresses: readonly string[];
+  action?: ReactNode;
 }) => (
-  <>
-    <DialogHeader>
-      <DialogTitle>
-        {`${sent} ${plural(sent, "invitation", "invitations")} sent`}
-      </DialogTitle>
-      <DialogDescription>{deliverySummary(failed, refused)}</DialogDescription>
-    </DialogHeader>
-    {refused === undefined ? null : (
-      <DialogBody>
-        <Alert variant="destructive">
-          <AlertTitle>{refused}</AlertTitle>
-          <AlertDescription>
-            {unsent && unsent.length > 0
-              ? `Not sent: ${unsent.join(", ")}. Retry only these addresses.`
-              : "The remaining addresses weren’t sent. Check the interview list before retrying so you don’t duplicate invites."}
-          </AlertDescription>
-        </Alert>
-      </DialogBody>
-    )}
-    <DialogFooter>
-      <Button onClick={close}>Done</Button>
-    </DialogFooter>
-  </>
+  <Alert variant={variant}>
+    <AlertTitle>{title}</AlertTitle>
+    <AlertDescription>
+      {note}
+      <ul {...stylex.props(styles.addresses)}>
+        {addresses.map((address) => (
+          <li key={address}>{address}</li>
+        ))}
+      </ul>
+    </AlertDescription>
+    {action === undefined ? null : <AlertAction>{action}</AlertAction>}
+  </Alert>
 );
 
-type Outcome =
-  | { type: "link"; url: string }
-  | {
-      type: "delivery";
-      sent: number;
-      failed: number;
-      refused?: string;
-      unsent?: string[];
-    };
+const copyAddresses = (addresses: readonly string[]) => (
+  <CopyButton variant="outline" size="xs" value={addresses.join("\n")}>
+    Copy addresses
+  </CopyButton>
+);
+
+/**
+ * What became of each address. Those that went out are interviews now, so
+ * the form is gone and can't send them twice, and nothing is sent again by
+ * itself: a failed email is resent from its interview, and an address left
+ * uninvited is copied, to invite again later.
+ */
+const Delivered = ({
+  outcome,
+  close,
+  showFailed,
+}: {
+  outcome: Delivery;
+  close: () => void;
+  showFailed?: () => void;
+}) => {
+  const { sent, failed, skipped, refused } = outcome;
+  const mixed = failed.length > 0 || skipped.length > 0 || refused.length > 0;
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{deliveryTitle(outcome)}</DialogTitle>
+        <DialogDescription>
+          {sent.length > 0
+            ? "Sent means accepted for delivery, not yet received. If someone can’t find theirs, ask them to check spam."
+            : "No email went out. Each address below says why."}
+        </DialogDescription>
+      </DialogHeader>
+      {mixed ? (
+        <DialogBody>
+          <div {...stylex.props(styles.outcomes)}>
+            {failed.length > 0 ? (
+              <Addresses
+                variant="destructive"
+                title={`${failed.length} ${plural(failed.length, "email", "emails")} failed`}
+                note={`${plural(failed.length, "Its interview was", "Their interviews were")} created, but the email didn’t go out. Check the address, then resend from the interview.`}
+                addresses={failed}
+                action={
+                  showFailed === undefined ? undefined : (
+                    <Button size="xs" variant="outline" onClick={showFailed}>
+                      Show in list
+                    </Button>
+                  )
+                }
+              />
+            ) : null}
+            {refused.map(({ reason, addresses }) => (
+              <Addresses
+                key={reason}
+                variant="destructive"
+                title={`${addresses.length} not invited`}
+                note={`${reason} No interview was created.`}
+                addresses={addresses}
+                action={copyAddresses(addresses)}
+              />
+            ))}
+            {skipped.length > 0 ? (
+              <Addresses
+                variant="warning"
+                title={`${skipped.length} skipped`}
+                note="Emailed in the last 15 minutes, or today’s email limit is reached. No interview was created; invite again later."
+                addresses={skipped}
+                action={copyAddresses(skipped)}
+              />
+            ) : null}
+            {sent.length > 0 ? (
+              <Addresses
+                variant="success"
+                title={`${sent.length} sent`}
+                addresses={sent}
+              />
+            ) : null}
+          </div>
+        </DialogBody>
+      ) : null}
+      <DialogFooter>
+        <Button onClick={close}>Done</Button>
+      </DialogFooter>
+    </>
+  );
+};
 
 // Spread the addresses over the variants in turn, so each gets as many.
 const assignments = (
@@ -470,6 +594,28 @@ const assignments = (
     ])
     .filter(([, group]) => group.length > 0);
 };
+
+type EmailCommand = Extract<LabCommand, { action: "email" }>;
+type Fate = "sent" | "failed" | "skipped";
+
+/** What became of one address of a batch the service answered. */
+const fateOf = (
+  result: Extract<LabResult, { type: "delivery" }>,
+  address: string
+): Fate => {
+  const key = address.toLowerCase();
+  const holds = (list: readonly string[]) =>
+    list.some((each) => each.toLowerCase() === key);
+  if (holds(result.failedAddresses)) {
+    return "failed";
+  }
+  return holds(result.skipped) ? "skipped" : "sent";
+};
+
+const refusalOf = (result: LabResult) =>
+  result.type === "error"
+    ? result.message
+    : "Couldn’t send the invitations. Try again.";
 
 const send = async (
   form: FormData,
@@ -508,7 +654,8 @@ const send = async (
     return `Enter 1 to ${emailBatch} email addresses.`;
   }
   const message = textOf(form.get("message"));
-  const batches: { invite: StaffInvite; emails: string[] }[] = [];
+  const batches: EmailCommand[] = [];
+  const invalid: string[] = [];
   for (const [chosen, emails] of assignments(addresses, variant)) {
     const invite = staffInviteSchema.safeParse(
       inviteOf(form, persona, chosen, false)
@@ -516,33 +663,66 @@ const send = async (
     if (!invite.success) {
       return settings;
     }
-    batches.push({ invite: invite.data, emails });
+    // Checked as the service checks it, so a mistyped address is named
+    // before any of the batch goes out.
+    const command = labCommandSchema.safeParse({
+      action: "email",
+      invite: invite.data,
+      emails,
+      message,
+    });
+    if (command.success && command.data.action === "email") {
+      batches.push(command.data);
+    } else {
+      const wrong = new Set(
+        command.error?.issues.flatMap(({ path: [field, place] }) =>
+          field === "emails" && typeof place === "number" ? [place] : []
+        )
+      );
+      if (wrong.size === 0) {
+        return "Shorten the personal message to 2,000 characters.";
+      }
+      invalid.push(...emails.filter((_, place) => wrong.has(place)));
+    }
   }
-  const results = await Promise.all(
-    batches.map(
-      async (batch) => await requestLab({ action: "email", message, ...batch })
-    )
-  );
-  const delivered = results.flatMap((result) =>
-    result.type === "delivery" ? [result] : []
-  );
-  const sent = delivered.reduce((sum, result) => sum + result.sent, 0);
-  const failed = delivered.reduce((sum, result) => sum + result.failed, 0);
-  const refused = results.find((result) => result.type !== "delivery");
-  if (refused === undefined) {
-    return { type: "delivery", sent, failed };
+  if (invalid.length > 0) {
+    return `Check ${plural(invalid.length, "this address", "these addresses")}: ${formatList(invalid)}. Nothing was sent.`;
   }
-  const reason =
-    refused.type === "error"
-      ? refused.message
-      : "Couldn’t send the invitations. Try again.";
-  const unsent = batches.flatMap((batch, index) =>
-    results[index]?.type === "delivery" ? [] : batch.emails
+  const answered = await Promise.all(
+    batches.map(async (command) => ({
+      emails: command.emails,
+      result: await requestLab(command),
+    }))
+  );
+  const refusals = answered.flatMap(({ emails, result }) =>
+    result.type === "delivery"
+      ? []
+      : [{ reason: refusalOf(result), addresses: emails }]
   );
   // Nothing went out: the form stays, to send again as it is.
-  return delivered.length === 0
-    ? reason
-    : { type: "delivery", sent, failed, refused: reason, unsent };
+  const [first] = refusals;
+  if (first !== undefined && refusals.length === answered.length) {
+    return first.reason;
+  }
+  const fates = answered.flatMap(({ emails, result }) =>
+    result.type === "delivery"
+      ? emails.map((address) => ({ address, fate: fateOf(result, address) }))
+      : []
+  );
+  const withFate = (wanted: Fate) =>
+    fates.flatMap(({ address, fate }) => (fate === wanted ? [address] : []));
+  return {
+    type: "delivery",
+    sent: withFate("sent"),
+    failed: withFate("failed"),
+    skipped: withFate("skipped"),
+    refused: [...Map.groupBy(refusals, ({ reason }) => reason)].map(
+      ([reason, group]) => ({
+        reason,
+        addresses: group.flatMap(({ addresses: each }) => each),
+      })
+    ),
+  };
 };
 
 /**
@@ -616,8 +796,8 @@ const InviteForm = ({
           style={styles.consequence}
         >
           {kept === null
-            ? `Recording required. Enter 1 to ${whole(labRetentionDays)} days.`
-            : `Recording required. Interview and audio deleted by ${daysFrom(now, kept)}.`}
+            ? `Recording and training permission required. Enter 1 to ${whole(labRetentionDays)} days.`
+            : `Recording and training permission required. Interview and audio deleted by ${daysFrom(now, kept)}.`}
         </Text>
         <Button
           type="button"
@@ -646,12 +826,15 @@ export const Invite = ({
   open,
   onOpenChange,
   refresh,
+  showFailed,
 }: {
   setup: InviteSetup;
   email: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   refresh: () => void;
+  /** Closes on the list's interviews whose email failed, read again. */
+  showFailed?: () => void;
 }) => {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
@@ -679,6 +862,13 @@ export const Invite = ({
     change(false);
     refresh();
   };
+  const review =
+    showFailed === undefined
+      ? undefined
+      : () => {
+          change(false);
+          showFailed();
+        };
   const title = email ? "Invite by email" : "Create personal link";
   return (
     <Dialog
@@ -691,13 +881,7 @@ export const Invite = ({
           <PersonalLink close={done} url={outcome.url} />
         ) : null}
         {outcome?.type === "delivery" ? (
-          <Delivered
-            close={done}
-            sent={outcome.sent}
-            failed={outcome.failed}
-            refused={outcome.refused}
-            unsent={outcome.unsent}
-          />
+          <Delivered close={done} outcome={outcome} showFailed={review} />
         ) : null}
         {outcome === null ? (
           <>

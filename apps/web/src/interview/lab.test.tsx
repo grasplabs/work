@@ -926,7 +926,7 @@ describe("research that needs recording", () => {
     history.replaceState(null, "", "/");
   });
 
-  it("takes part only after its own unticked yes to recording, on the recorded notice", async () => {
+  it("requires explicit agreement to both recording and training before joining", async () => {
     noNetwork();
     browserMic({ given: true });
     const host = recordingHost();
@@ -942,7 +942,7 @@ describe("research that needs recording", () => {
       "Grasp stores recordings in the EU."
     );
     expect(document.body.textContent).toContain(
-      "Training Stephen with your audio is optional."
+      "record both voices and use my interview audio to train and improve Stephen (required)"
     );
     const box = document.querySelector('[role="checkbox"]');
     expect({
@@ -961,14 +961,14 @@ describe("research that needs recording", () => {
       recorder: document.body.textContent.includes("recorder:ready"),
       soundCheck: document.body.textContent.includes("Check your sound"),
     }).toStrictEqual({
-      participate: [[labNoticeFor(undefined, "benchmarked"), true, false]],
+      participate: [[labNoticeFor(undefined, "benchmarked"), true, true]],
       asked: ["open"],
       recorder: true,
       soundCheck: true,
     });
   });
 
-  it("requires recording even when training is selected and lets the participant opt out immediately", async () => {
+  it("uses one unchecked agreement for a guided role and supports later training withdrawal", async () => {
     noNetwork();
     const host = recordingHost();
     const { api } = fakeInterview({
@@ -987,21 +987,24 @@ describe("research that needs recording", () => {
     expect({
       choices: boxes.map((box) => box.getAttribute("aria-checked")),
       date: document.body.textContent.includes(formatDate(expiresAt)),
-      optional: document.body.textContent.includes("train Stephen (optional)"),
+      withdrawal: document.body.textContent.includes(
+        "stop future training without ending your interview"
+      ),
     }).toStrictEqual({
-      choices: ["false", "false"],
+      choices: ["false"],
       date: true,
-      optional: true,
+      withdrawal: true,
     });
-    const toggle = async (index: number) => {
+    const toggle = async () => {
       await act(async () => {
-        boxes[index]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        boxes[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         await Promise.resolve();
       });
     };
-    await toggle(1);
+    await toggle();
+    await toggle();
     expect(agreeButton()?.disabled).toBeTruthy();
-    await toggle(0);
+    await toggle();
     await press("I’m 18 or older and agree to take part");
     expect(host.participate.mock.calls).toStrictEqual([
       [labNoticeFor(guided, "benchmarked"), true, true],

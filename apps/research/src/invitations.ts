@@ -15,7 +15,7 @@ import type { Settings } from "./settings.ts";
 // The site key is public: the sign-up page shows it to everyone.
 const enrollmentKeys = async (env: Settings) => {
   const siteKey = env.LAB_TURNSTILE_SITE_KEY?.trim() ?? "";
-  if (typeof env.RESEARCH_MAIL?.send !== "function" || siteKey === "") {
+  if (siteKey === "") {
     return null;
   }
   const secret = await readSecret(env.LAB_TURNSTILE_SECRET);
@@ -24,7 +24,13 @@ const enrollmentKeys = async (env: Settings) => {
 
 export const enrollmentConfig = async (env: Settings) => {
   const keys = await enrollmentKeys(env);
-  return { enabled: keys !== null, siteKey: keys?.siteKey ?? null };
+  const enabled =
+    keys !== null && typeof env.RESEARCH_MAIL?.send === "function";
+  return {
+    enabled,
+    verification: keys !== null,
+    siteKey: enabled ? keys.siteKey : null,
+  };
 };
 
 const verified = z.object({
@@ -42,7 +48,7 @@ export const verifyEnrollment = async (
     return false;
   }
   const keys = await enrollmentKeys(env);
-  if (!keys) {
+  if (!keys || typeof env.RESEARCH_MAIL?.send !== "function") {
     return false;
   }
   try {
@@ -150,37 +156,37 @@ const invitations = {
   en: {
     subject: "Your Grasp Research interview",
     intro:
-      "Use your personal link to start the voice interview. To take part, you must agree to audio recording.",
+      "Use your personal link to start the voice interview. To take part, you must agree to audio recording and to Grasp using the audio to train and improve Stephen, our AI interviewer.",
     privacy:
-      "Grasp keeps your interview and recording for up to five years from this invitation. You choose separately whether Grasp may use the recording to train and improve Stephen, our AI interviewer. Please keep this link private. If you weren’t expecting this invitation, you can ignore it.",
+      "Grasp keeps your interview and recording for up to five years from this invitation. You can stop future training anytime through this link. Please keep this link private. If you weren’t expecting this invitation, you can ignore it.",
   },
   nl: {
     subject: "Je interview met Grasp Research",
     intro:
-      "Start het spraakinterview via je persoonlijke link. Om mee te doen, moet je toestemming geven voor een geluidsopname.",
+      "Start het spraakinterview via je persoonlijke link. Om mee te doen, moet je toestemming geven voor een geluidsopname en voor het gebruik van de audio door Grasp om Stephen, onze AI-interviewer, te trainen en te verbeteren.",
     privacy:
-      "Grasp bewaart je interview en de opname tot vijf jaar na deze uitnodiging. Je kiest apart of Grasp de opname mag gebruiken om Stephen, onze AI-interviewer, te trainen en te verbeteren. Deel deze link met niemand. Als je deze uitnodiging niet verwachtte, kun je hem negeren.",
+      "Grasp bewaart je interview en de opname tot vijf jaar na deze uitnodiging. Je kunt toekomstige training op elk moment stoppen via deze link. Deel deze link met niemand. Als je deze uitnodiging niet verwachtte, kun je hem negeren.",
   },
   de: {
     subject: "Dein Interview mit Grasp Research",
     intro:
-      "Starte das Sprachinterview über deinen persönlichen Link. Um teilzunehmen, musst du der Tonaufnahme zustimmen.",
+      "Starte das Sprachinterview über deinen persönlichen Link. Um teilzunehmen, musst du der Tonaufnahme zustimmen und erlauben, dass Grasp die Audioaufnahme nutzt, um unseren KI-Interviewer Stephen zu trainieren und zu verbessern.",
     privacy:
-      "Grasp speichert dein Interview und die Aufnahme ab dieser Einladung bis zu fünf Jahre lang. Du entscheidest gesondert, ob Grasp mit der Aufnahme unseren KI-Interviewer Stephen trainieren und verbessern darf. Gib diesen Link bitte nicht weiter. Falls du diese Einladung nicht erwartet hast, kannst du sie ignorieren.",
+      "Grasp speichert dein Interview und die Aufnahme ab dieser Einladung bis zu fünf Jahre lang. Du kannst die künftige Nutzung für das Training jederzeit über diesen Link stoppen. Gib diesen Link bitte nicht weiter. Falls du diese Einladung nicht erwartet hast, kannst du sie ignorieren.",
   },
   fr: {
     subject: "Votre entretien avec Grasp Research",
     intro:
-      "Utilisez votre lien personnel pour commencer l’entretien vocal. Pour participer, vous devez accepter l’enregistrement audio.",
+      "Utilisez votre lien personnel pour commencer l’entretien vocal. Pour participer, vous devez accepter l’enregistrement audio et autoriser Grasp à utiliser l’audio pour entraîner et améliorer Stephen, notre intervieweur IA.",
     privacy:
-      "Grasp conserve votre entretien et son enregistrement pendant cinq ans au maximum à compter de cette invitation. Vous choisissez séparément si Grasp peut utiliser l’enregistrement pour entraîner et améliorer Stephen, notre intervieweur IA. Ne partagez pas ce lien. Si vous n’attendiez pas cette invitation, vous pouvez l’ignorer.",
+      "Grasp conserve votre entretien et son enregistrement pendant cinq ans au maximum à compter de cette invitation. Vous pouvez arrêter toute utilisation future pour l’entraînement à tout moment depuis ce lien. Ne partagez pas ce lien. Si vous n’attendiez pas cette invitation, vous pouvez l’ignorer.",
   },
   es: {
     subject: "Tu entrevista con Grasp Research",
     intro:
-      "Usa tu enlace personal para empezar la entrevista por voz. Para participar, debes aceptar la grabación de audio.",
+      "Usa tu enlace personal para empezar la entrevista por voz. Para participar, debes aceptar la grabación de audio y que Grasp use el audio para entrenar y mejorar a Stephen, nuestro entrevistador de IA.",
     privacy:
-      "Grasp conserva tu entrevista y la grabación hasta cinco años desde esta invitación. Tú decides por separado si Grasp puede usar la grabación para entrenar y mejorar a Stephen, nuestro entrevistador de IA. No compartas este enlace. Si no esperabas esta invitación, puedes ignorarla.",
+      "Grasp conserva tu entrevista y la grabación hasta cinco años desde esta invitación. Puedes detener el entrenamiento futuro en cualquier momento desde este enlace. No compartas este enlace. Si no esperabas esta invitación, puedes ignorarla.",
   },
 } satisfies Record<
   InterviewLocale,

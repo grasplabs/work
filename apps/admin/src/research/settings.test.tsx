@@ -8,6 +8,7 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import { act, openAdmin, settle, until } from "../../test/app.tsx";
+import type { ResearchSetup } from "./load.ts";
 
 const saved: ResearchSettings = {
   paused: false,
@@ -17,7 +18,10 @@ const saved: ResearchSettings = {
   dailyLimit: 100,
 };
 
-const interviewer = (label: string): InterviewerVersion => ({
+const interviewer = (
+  label: string,
+  providerRetentionDays = 30
+): InterviewerVersion => ({
   label,
   agentId: "agent_test",
   promptVersion: "prompt-1",
@@ -25,27 +29,30 @@ const interviewer = (label: string): InterviewerVersion => ({
   voice: "voice-1",
   conversationSettings: "settings-1",
   providerRecordingOff: true,
-  providerRetentionDays: 30,
+  providerRetentionDays,
   createdAt: 1,
   createdBy: "researcher@grasp.test",
   archivedAt: null,
   archivedBy: null,
 });
 
-// Settings with what Research answers; every save is kept and, like
-// Research, refused unless it expects what is saved now.
 const openSettings = async ({
   settings = saved,
   enrollmentConfigured = true,
   versions = ["Stephen v1"],
-  setup = { voice: true, audio: true, email: true },
+  setup = {
+    voice: true,
+    audio: true,
+    email: true,
+    verification: enrollmentConfigured,
+  },
   extra,
 }: {
   settings?: ResearchSettings;
   enrollmentConfigured?: boolean;
-  versions?: string[];
-  /** What this environment has for personal links. */
-  setup?: { voice: boolean; audio: boolean; email: boolean };
+  versions?: (string | InterviewerVersion)[];
+  /** What this environment has for invitations and public sign-ups. */
+  setup?: ResearchSetup["invitationSetup"];
   extra?: (command: LabCommand) => LabResult | null;
 } = {}) => {
   const saves: LabCommand[] = [];
@@ -73,7 +80,9 @@ const openSettings = async ({
       personas: [],
       settings: server.settings,
       benchmarks: [],
-      versions: versions.map(interviewer),
+      versions: versions.map((version) =>
+        typeof version === "string" ? interviewer(version) : version
+      ),
       enrollmentConfigured,
       invitationSetup: setup,
     };
@@ -173,7 +182,10 @@ const choose = async (trigger: HTMLElement, label: string) => {
 
 describe("Research settings", () => {
   it("lists only what personal links still need in this environment", async () => {
-    await openSettings({ setup: { voice: false, audio: true, email: false } });
+    await openSettings({
+      enrollmentConfigured: false,
+      setup: { voice: false, audio: true, email: false, verification: false },
+    });
     expect({
       state: goal("Personal links").includes("Not ready"),
       voice: goal("Personal links").includes("ElevenLabs key missing"),
@@ -183,12 +195,141 @@ describe("Research settings", () => {
   });
 
   it("calls personal links ready without email sending, and says email invites need it", async () => {
-    await openSettings({ setup: { voice: true, audio: true, email: false } });
+    await openSettings({
+      enrollmentConfigured: false,
+      setup: { voice: true, audio: true, email: false, verification: true },
+    });
     expect({
       ready: goal("Personal links").includes("Ready"),
       line: goal("Personal links").includes("Create links in All interviews."),
       email: goal("Personal links").includes("For email invites"),
     }).toStrictEqual({ ready: true, line: true, email: true });
+  });
+
+  it("lists only the missing environment prerequisites for public sign-ups", async () => {
+    // Only Turnstile missing: voice, audio, and email are all configured.
+    await openSettings({
+      enrollmentConfigured: false,
+      setup: { voice: true, audio: true, email: true, verification: false },
+    });
+    const turnstileOnly = {
+      linksReady: goal("Personal links").includes("Ready"),
+      card: goal("Public sign-ups"),
+      row: signUpRow(),
+    };
+
+    // Only email missing: verification is configured, so never claim Turnstile is missing.
+    await openSettings({
+      enrollmentConfigured: false,
+      setup: { voice: true, audio: true, email: false, verification: true },
+    });
+    const emailOnly = {
+      card: goal("Public sign-ups"),
+      row: signUpRow(),
+    };
+
+    // Both email and Turnstile missing: lists both without blaming ElevenLabs or audio storage.
+    await openSettings({
+      enrollmentConfigured: false,
+      setup: { voice: true, audio: true, email: false, verification: false },
+    });
+    const emailAndTurnstile = {
+      card: goal("Public sign-ups"),
+      row: signUpRow(),
+    };
+
+    expect({
+      turnstileOnly: {
+        linksReady: turnstileOnly.linksReady,
+        verification: turnstileOnly.card.includes(
+          "Public verification (Turnstile) missing"
+        ),
+        email: turnstileOnly.card.includes("Email sending"),
+        voice: turnstileOnly.card.includes("ElevenLabs"),
+        audio: turnstileOnly.card.includes("Audio storage"),
+        row: turnstileOnly.row.includes(
+          "Configure public verification (Turnstile) in this environment."
+        ),
+      },
+      emailOnly: {
+        email: emailOnly.card.includes("Email sending missing"),
+        verification: emailOnly.card.includes("Turnstile"),
+        row: emailOnly.row.includes(
+          "Configure email sending in this environment."
+        ),
+      },
+      emailAndTurnstile: {
+        email: emailAndTurnstile.card.includes("Email sending missing"),
+        verification: emailAndTurnstile.card.includes(
+          "Public verification (Turnstile) missing"
+        ),
+        voice: emailAndTurnstile.card.includes("ElevenLabs"),
+        audio: emailAndTurnstile.card.includes("Audio storage"),
+        row: emailAndTurnstile.row.includes(
+          "Configure email sending and public verification (Turnstile) in this environment."
+        ),
+      },
+    }).toStrictEqual({
+      turnstileOnly: {
+        linksReady: true,
+        verification: true,
+        email: false,
+        voice: false,
+        audio: false,
+        row: true,
+      },
+      emailOnly: {
+        email: true,
+        verification: false,
+        row: true,
+      },
+      emailAndTurnstile: {
+        email: true,
+        verification: true,
+        voice: false,
+        audio: false,
+        row: true,
+      },
+    });
+  });
+
+  it("explains the shared daily email limit and midnight UTC reset", async () => {
+    const { page } = await openSettings({
+      settings: {
+        ...saved,
+        publicRegistration: true,
+        versions: ["Stephen v1"],
+        dailyLimit: 75,
+      },
+    });
+    expect({
+      label: page.main().includes("Daily email limit"),
+      scope: page
+        .main()
+        .includes(
+          "Shared across public sign-ups, staff email invites, and resends. Resets at midnight UTC."
+        ),
+      status: goal("Public sign-ups").includes(
+        "Shared limit of 75 emails a day (resets at midnight UTC)."
+      ),
+    }).toStrictEqual({ label: true, scope: true, status: true });
+  });
+
+  it("distinguishes ElevenLabs retention from Grasp’s interview retention default", async () => {
+    const { page } = await openSettings({
+      versions: [interviewer("Stephen v1", 7), interviewer("Stephen v2", 0)],
+    });
+    expect({
+      sevenDay: page
+        .main()
+        .includes("ElevenLabs: recording off · kept up to 7 days"),
+      zeroDay: page.main().includes("ElevenLabs: recording off · 0 days kept"),
+      retentionNote: page
+        .main()
+        .includes(
+          "How long Grasp keeps interviews and audio, separate from ElevenLabs."
+        ),
+    }).toStrictEqual({ sevenDay: true, zeroDay: true, retentionNote: true });
   });
 
   it("turns public sign-ups on only once a version is checked, then saves against what was read", async () => {
@@ -330,7 +471,7 @@ describe("Research settings", () => {
     server.settings = theirs;
     await press("Save settings");
     const conflict = {
-      named: page.main().includes("Changed: Sign-ups per day."),
+      named: page.main().includes("Changed: Daily email limit."),
       paused: control('[role="switch"]').getAttribute("aria-checked"),
       blocked: saveButton().disabled,
       // The limit's field says what is saved now.

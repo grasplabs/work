@@ -183,7 +183,12 @@ const research =
       benchmarks = [],
       versions = ["Stephen v1", "Stephen v2"],
       enrollmentConfigured = true,
-      invitationSetup = { voice: true, audio: true, email: true },
+      invitationSetup = {
+        verification: true,
+        voice: true,
+        audio: true,
+        email: true,
+      },
     }: {
       rows?: LabRow[];
       personas?: PersonaVersion[];
@@ -944,6 +949,8 @@ describe("Interviews", () => {
             type: "delivery",
             sent: command.emails.length,
             failed: 0,
+            failedAddresses: [],
+            skipped: [],
           };
         }
         return null;
@@ -989,7 +996,13 @@ describe("Interviews", () => {
     const page = await openResearch("/research/interviews", {
       manageInterview: research({}, (command) =>
         command.action === "email"
-          ? { type: "delivery", sent: command.emails.length, failed: 0 }
+          ? {
+              type: "delivery",
+              sent: command.emails.length,
+              failed: 0,
+              failedAddresses: [],
+              skipped: [],
+            }
           : null
       ),
     });
@@ -1057,8 +1070,8 @@ describe("Interviews", () => {
   });
 
   it.each([
-    { voice: false, audio: true, email: true },
-    { voice: true, audio: false, email: true },
+    { verification: true, voice: false, audio: true, email: true },
+    { verification: true, voice: true, audio: false, email: true },
   ])(
     "holds both invitation methods until voice and recording are available (%j)",
     async (invitationSetup) => {
@@ -1080,7 +1093,12 @@ describe("Interviews", () => {
     await openResearch("/research/interviews", {
       manageInterview: research({
         enrollmentConfigured: false,
-        invitationSetup: { voice: true, audio: true, email: false },
+        invitationSetup: {
+          verification: true,
+          voice: true,
+          audio: true,
+          email: false,
+        },
       }),
     });
     await press("Invite by email");
@@ -1293,31 +1311,49 @@ describe("Interviews", () => {
   it.each([
     { paused: true, email: true },
     { paused: false, email: false },
-  ])("prevents resending when unavailable (%j)", async ({ paused, email }) => {
-    await openResearch(`/research/interviews?interview=${row.id}`, {
-      manageInterview: research(
-        {
-          current: { ...settings, paused },
-          invitationSetup: { voice: true, audio: true, email },
-        },
-        (command) =>
-          command.action === "read"
-            ? {
-                type: "detail",
-                interview: {
-                  ...interview,
-                  email: "maya@acme.test",
-                  delivery: "failed",
-                  consentAt: null,
-                  completedAt: null,
-                  status: "invited",
-                },
-              }
-            : null
-      ),
-    });
-    expect(disabled("Resend invitation")).toBeTruthy();
-  });
+    { paused: false, email: true, archived: true },
+    { paused: false, email: true, revised: true },
+  ])(
+    "prevents resending when unavailable (%j)",
+    async ({ paused, email, archived, revised }) => {
+      await openResearch(`/research/interviews?interview=${row.id}`, {
+        manageInterview: research(
+          {
+            current: { ...settings, paused },
+            versions: archived === true ? [] : ["Stephen v1"],
+            invitationSetup: {
+              verification: true,
+              voice: true,
+              audio: true,
+              email,
+            },
+          },
+          (command) =>
+            command.action === "read"
+              ? {
+                  type: "detail",
+                  interview: {
+                    ...interview,
+                    ...(revised === true && {
+                      persona: {
+                        id: revisionOne.id,
+                        version: 1,
+                        variant: "open" as const,
+                      },
+                    }),
+                    email: "maya@acme.test",
+                    delivery: "failed",
+                    consentAt: null,
+                    completedAt: null,
+                    status: "invited",
+                  },
+                }
+              : null
+        ),
+      });
+      expect(disabled("Resend invitation")).toBeTruthy();
+    }
+  );
 
   it("resends an unused email invitation, waits for confirmation to revoke and returns to the list after deletion", async () => {
     const actions: string[] = [];
@@ -1366,7 +1402,7 @@ describe("Interviews", () => {
     expect(page.main()).toContain("No interviews yet");
   });
 
-  it("explains why enabled enrollment is closed without mail or verification", async () => {
+  it("identifies missing public verification when email, voice and storage are configured", async () => {
     const page = await openResearch("/research/settings", {
       manageInterview: research({
         current: {
@@ -1376,13 +1412,16 @@ describe("Interviews", () => {
         },
         versions: ["Stephen v1"],
         enrollmentConfigured: false,
+        invitationSetup: {
+          verification: false,
+          voice: true,
+          audio: true,
+          email: true,
+        },
       }),
     });
     expect(
-      missing(page.main(), [
-        "Sign-ups closed",
-        "Configure email, Turnstile, ElevenLabs, and audio storage",
-      ])
+      missing(page.main(), ["Sign-ups closed", "Turnstile"])
     ).toStrictEqual([]);
   });
 
@@ -1469,7 +1508,12 @@ describe("Interviews", () => {
               benchmarks: [],
               versions: [],
               enrollmentConfigured: false,
-              invitationSetup: { voice: true, audio: true, email: true },
+              invitationSetup: {
+                verification: true,
+                voice: true,
+                audio: true,
+                email: true,
+              },
             };
       },
     });
@@ -1545,14 +1589,16 @@ describe("Interviews", () => {
     await until(() => reads === 2);
     await choose(agentField, "Trial");
     await until(
-      () => reads === 3 && page.text().includes("retention is set to 7 days")
+      () =>
+        reads === 3 &&
+        page.text().includes("ElevenLabs keeps data for up to 7 days")
     );
     first.resolve({
       type: "agent",
       agent: { ...verifiedAgent, providerRetentionDays: 30 },
     });
     await settle();
-    expect(page.text()).toContain("retention is set to 7 days");
+    expect(page.text()).toContain("ElevenLabs keeps data for up to 7 days");
     expect(combo(agentField).value).toBe("Trial");
   });
 
@@ -1721,7 +1767,7 @@ describe("Interviews", () => {
         },
       },
     ]);
-    expect(page.main()).toContain("Provider recording off · ≤ 7d retention");
+    expect(page.main()).toMatch(/ElevenLabs.*recording off.*7(?:d| days)/isu);
     const tab = document.querySelector('a[href="/research/interviews"]');
     if (!(tab instanceof HTMLElement)) {
       throw new TypeError("Missing the All interviews tab");
@@ -1904,6 +1950,39 @@ describe("Interviews", () => {
     );
   });
 
+  it("distinguishes a skipped address from a failed email without suggesting a missing interview", async () => {
+    const page = await openResearch("/research/interviews", {
+      manageInterview: research({}, (command) =>
+        command.action === "email"
+          ? {
+              type: "delivery",
+              sent: 1,
+              failed: 1,
+              failedAddresses: ["failed@acme.test"],
+              skipped: ["later@acme.test"],
+            }
+          : null
+      ),
+    });
+    await press("Invite by email");
+    await type(
+      'textarea[name="emails"]',
+      "sent@acme.test, failed@acme.test, later@acme.test"
+    );
+    await press("Send invitations");
+    expect(
+      missing(page.text(), [
+        "1 of 3 invitations sent",
+        "1 email failed",
+        "1 skipped",
+        "No interview was created",
+        "failed@acme.test",
+        "later@acme.test",
+      ])
+    ).toStrictEqual([]);
+    await press("Done");
+  });
+
   it("keeps what a batch of email invitations sent and names the unsent addresses when part is refused", async () => {
     const sent: LabCommand[] = [];
     const page = await openResearch("/research/interviews", {
@@ -1914,7 +1993,13 @@ describe("Interviews", () => {
         sent.push(command);
         return command.invite.persona?.variant === "reserved"
           ? { type: "error", message: "Interviews are paused." }
-          : { type: "delivery", sent: command.emails.length, failed: 0 };
+          : {
+              type: "delivery",
+              sent: command.emails.length,
+              failed: 0,
+              failedAddresses: [],
+              skipped: [],
+            };
       }),
     });
     await press("Invite by email");
@@ -1941,9 +2026,10 @@ describe("Interviews", () => {
       sentCount: sent.length,
       refusedEmailSet: refusedEmail !== "",
       missing: missing(dialogText, [
-        "2 invitations sent",
+        "2 of 3 invitations sent",
         "Interviews are paused.",
-        `Not sent: ${refusedEmail}.`,
+        "1 not invited",
+        refusedEmail,
       ]),
       contradicts: dialogText.includes(
         "Each person received their own private link."

@@ -57,7 +57,13 @@ import { Link } from "@grasp-os/ui/components/link";
 import { NumberField } from "@grasp-os/ui/components/number-field";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { useState } from "react";
@@ -95,6 +101,7 @@ const styles = stylex.create({
     gap: space["3"],
     paddingBlock: space["3"],
     paddingInline: space.tableCellInline,
+    scrollMarginBlockStart: space["16"],
     borderTopStyle: "solid",
     borderTopColor: colors.border,
     borderTopWidth: size.hairline,
@@ -119,15 +126,17 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  // In view while any of the form is: what is over it scrolls under it.
+  // On wide viewports, stays in view while any of the form is; on narrow
+  // screens, flows below the form so it never covers controls or card footers.
   bar: {
-    position: "sticky",
+    position: { default: "static", [media.sm]: "sticky" },
     insetBlockEnd: 0,
     zIndex: 1,
     display: "grid",
     gap: space["3"],
-    paddingBlock: space["3"],
-    backgroundColor: colors.background,
+    paddingBlockStart: space["3"],
+    paddingBlockEnd: { default: space["4"], [media.sm]: space["3"] },
+    backgroundColor: colors.sidebarCard,
     borderTopStyle: "solid",
     borderTopColor: colors.border,
     borderTopWidth: size.hairline,
@@ -147,8 +156,52 @@ const styles = stylex.create({
   },
 });
 
-const setupWords =
-  "Configure email, Turnstile, ElevenLabs, and audio storage in this environment.";
+type PublicService = "voice" | "audio" | "email" | "verification";
+
+const publicServices: Record<PublicService, { label: string; name: string }> = {
+  voice: { label: "ElevenLabs key missing", name: "ElevenLabs" },
+  audio: { label: "Audio storage missing", name: "audio storage" },
+  email: { label: "Email sending missing", name: "email sending" },
+  verification: {
+    label: "Public verification (Turnstile) missing",
+    name: "public verification (Turnstile)",
+  },
+};
+
+/** Which environment services public sign-ups are missing. */
+const missingPublicServices = (
+  enrollmentConfigured: boolean,
+  setup: ResearchSetup["invitationSetup"]
+): PublicService[] => {
+  if (enrollmentConfigured) {
+    return [];
+  }
+  const missing: PublicService[] = [];
+  if (!setup.voice) {
+    missing.push("voice");
+  }
+  if (!setup.audio) {
+    missing.push("audio");
+  }
+  if (!setup.email) {
+    missing.push("email");
+  }
+  if (!setup.verification) {
+    missing.push("verification");
+  }
+  return missing;
+};
+
+const missingSetupSentence = (
+  enrollmentConfigured: boolean,
+  setup: ResearchSetup["invitationSetup"]
+): string => {
+  const missing = missingPublicServices(enrollmentConfigured, setup);
+  if (missing.length === 0) {
+    return "Public sign-up setup is incomplete in this environment.";
+  }
+  return `Configure ${formatList(missing.map((service) => publicServices[service].name))} in this environment.`;
+};
 
 /** Why public sign-ups are closed, or null when they're open. */
 const closedBecause = (
@@ -156,7 +209,11 @@ const closedBecause = (
   {
     versions,
     enrollmentConfigured,
-  }: Pick<ResearchSetup, "versions" | "enrollmentConfigured">
+    invitationSetup,
+  }: Pick<
+    ResearchSetup,
+    "versions" | "enrollmentConfigured" | "invitationSetup"
+  >
 ): string | null => {
   if (!settings.publicRegistration) {
     return "Public sign-ups are turned off.";
@@ -171,7 +228,7 @@ const closedBecause = (
     return "Check at least one active version.";
   }
   if (!enrollmentConfigured) {
-    return setupWords;
+    return missingSetupSentence(enrollmentConfigured, invitationSetup);
   }
   return null;
 };
@@ -353,7 +410,25 @@ const SignUpsGoal = ({
     );
   }
   if (!data.enrollmentConfigured) {
-    steps.push({ id: "setup", label: "Services missing", detail: setupWords });
+    const missing = missingPublicServices(
+      data.enrollmentConfigured,
+      data.invitationSetup
+    );
+    if (missing.length === 0) {
+      steps.push({
+        id: "setup",
+        label: "Environment setup incomplete",
+        detail: inEnvironment,
+      });
+    } else {
+      for (const service of missing) {
+        steps.push({
+          id: service,
+          label: publicServices[service].label,
+          detail: inEnvironment,
+        });
+      }
+    }
   }
   if (!saved.publicRegistration) {
     return (
@@ -378,6 +453,7 @@ const SignUpsGoal = ({
         title="Public sign-ups"
         state="waiting"
         words="Closed"
+        line="Turned on, but closed until these are ready:"
         steps={steps}
       />
     );
@@ -398,7 +474,7 @@ const SignUpsGoal = ({
       title="Public sign-ups"
       state="ready"
       words="Open"
-      line={`Up to ${whole(saved.dailyLimit)} sign-ups a day on Grasp Research.`}
+      line={`Open on Grasp Research. Shared limit of ${whole(saved.dailyLimit)} ${plural(saved.dailyLimit, "email", "emails")} a day (resets at midnight UTC).`}
       steps={[]}
     />
   );
@@ -618,10 +694,12 @@ const unlockHint = ({
   chosen,
   hasActive,
   enrollmentConfigured,
+  invitationSetup,
 }: {
   chosen: boolean;
   hasActive: boolean;
   enrollmentConfigured: boolean;
+  invitationSetup: ResearchSetup["invitationSetup"];
 }): ReactNode => {
   let version: ReactNode = null;
   if (!chosen) {
@@ -635,7 +713,9 @@ const unlockHint = ({
     <>
       {version}
       {!chosen && !enrollmentConfigured ? " " : null}
-      {enrollmentConfigured ? null : setupWords}
+      {enrollmentConfigured
+        ? null
+        : missingSetupSentence(enrollmentConfigured, invitationSetup)}
     </>
   );
 };
@@ -691,16 +771,17 @@ const PublicSignUps = ({ data, ...form }: Form & { data: ResearchSetup }) => {
       chosen,
       hasActive: active.length > 0,
       enrollmentConfigured: data.enrollmentConfigured,
+      invitationSetup: data.invitationSetup,
     });
   } else if (state.open) {
-    detail = `Up to ${whole(settings.dailyLimit)} a day.`;
+    detail = `Shared limit of ${whole(settings.dailyLimit)} ${plural(settings.dailyLimit, "email", "emails")} a day.`;
   } else if (settings.publicRegistration) {
     detail = closedBecause(settings, data);
   }
   const limitProblem =
     Number.isInteger(settings.dailyLimit) && settings.dailyLimit >= 1
       ? null
-      : "Allow at least 1 sign-up a day.";
+      : "Allow at least 1 email a day.";
   return (
     <FormPart
       id={signUpsPart}
@@ -744,12 +825,12 @@ const PublicSignUps = ({ data, ...form }: Form & { data: ResearchSetup }) => {
           {...(limitProblem === null ? {} : { "data-invalid": true })}
         >
           <FieldContent>
-            <FieldLabel>Sign-ups per day</FieldLabel>
+            <FieldLabel>Daily email limit</FieldLabel>
             {limitProblem === null ? (
               <FieldDescription>
                 {settings.dailyLimit === saved.dailyLimit
-                  ? "New sign-ups stop for the day at this limit."
-                  : `New sign-ups stop for the day at this limit. Now: ${whole(saved.dailyLimit)} a day.`}
+                  ? "Shared across public sign-ups, staff email invites, and resends. Resets at midnight UTC."
+                  : `Shared across public sign-ups, staff email invites, and resends. Resets at midnight UTC. Now: ${whole(saved.dailyLimit)} a day.`}
               </FieldDescription>
             ) : (
               <FieldError>{limitProblem}</FieldError>
@@ -844,6 +925,7 @@ const Retention = ({ settings, base, saved, change }: Form) => {
     <FormPart
       id="retention"
       title="Retention"
+      description="How long Grasp keeps interviews and audio, separate from ElevenLabs."
       unsaved={differs(settings, base, ["retentionDays"])}
       footer={expiries}
     >
@@ -1063,7 +1145,7 @@ const SettingsForm = ({
   }
   return (
     <div {...stylex.props(styles.page)}>
-      <Status saved={data.settings} data={data} changed={draft.changed} />
+      <Status saved={draft.latest} data={data} changed={draft.changed} />
       <InterviewerVersions versions={data.interviewers} changed={refresh} />
       <div {...stylex.props(styles.form)}>
         <Availability {...form} />

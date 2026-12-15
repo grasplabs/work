@@ -3,11 +3,10 @@
  * or sends one, said the same on the list and on an interview: a new link
  * needs an active interviewer version, the ElevenLabs key and audio
  * storage; an email needs email sending too; sending an invitation again
- * needs email sending, the key and storage, but no active version, as the
- * link keeps the version it was created with. Nothing goes out while
+ * also needs its original version and persona revision to be current. Nothing goes out while
  * interviews are paused.
  */
-import type { LabResult } from "@grasp-os/shared/interview-lab";
+import type { LabResult, PersonaVersion } from "@grasp-os/shared/interview-lab";
 
 import { formatList } from "../admin/words.ts";
 
@@ -21,6 +20,8 @@ export type InvitationSetup = Extract<
 export interface Sending {
   invitationSetup: InvitationSetup;
   paused: boolean;
+  versions: string[];
+  personas: PersonaVersion[];
 }
 
 /** What an invitation needs that this environment lacks. */

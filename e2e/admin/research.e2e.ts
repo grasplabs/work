@@ -60,7 +60,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await adding.getByRole("button", { name: "Add version" }).click();
   // Its card, named by its label.
   await expect(page.getByRole("region", { name: version })).toContainText(
-    "Provider recording off · ≤ 7d retention"
+    /ElevenLabs.*recording off.*7(?:d| days)/isu
   );
 
   const persona = `Ines ${crypto.randomUUID().slice(0, 8)}`;
@@ -114,7 +114,9 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await dialog.getByLabel("Link name").fill(name);
   await expect(
     dialog.getByRole("button", { name: "Create link" })
-  ).toHaveAccessibleDescription(/Recording required.*deleted by/u);
+  ).toHaveAccessibleDescription(
+    /Recording and training permission required.*deleted by/u
+  );
   await dialog.getByRole("button", { name: "Create link" }).click();
   // The interview's own address, its token only in the fragment.
   await expect(

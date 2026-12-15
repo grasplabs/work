@@ -195,17 +195,17 @@ describe("Interview lab transport", () => {
     ]);
   });
 
-  it("sends only an explicit training opt-in and withdraws it independently", async () => {
+  it("sends both permissions for the new notice and allows training withdrawal", async () => {
     const { request, participate, withdrawTraining } = setup();
     await participate(14, true, false);
-    await participate(15, true, true);
+    await participate(17, true, true);
     request.mockResolvedValueOnce(Response.json(null));
     await expect(withdrawTraining()).resolves.toBeNull();
     expect(bodiesOf(request)).toStrictEqual([
       JSON.stringify({ action: "participate", input: 14, record: true }),
       JSON.stringify({
         action: "participate",
-        input: 15,
+        input: 17,
         record: true,
         training: true,
       }),

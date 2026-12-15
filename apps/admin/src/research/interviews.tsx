@@ -35,11 +35,12 @@ import {
   LinkIcon,
   MailIcon,
   RefreshCwIcon,
+  SlidersHorizontalIcon,
 } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { DataRows } from "../admin/data-rows.tsx";
@@ -67,9 +68,10 @@ import {
   variantWords,
 } from "./words.ts";
 
-const NARROW = "@media (width < 56rem)";
-// Where the stages, as one row of toggles, would wrap: a menu instead.
-const STAGES_WRAP = "@container (width < 40rem)";
+// Where the stages, as one row of toggles, would wrap, the list is
+// narrow: the search stays in sight, and the other filters, the stages
+// then a menu among them, fold under one Filters button.
+const NARROW = "@container (width < 40rem)";
 
 const styles = stylex.create({
   part: {
@@ -78,17 +80,34 @@ const styles = stylex.create({
     minWidth: 0,
     containerType: "inline-size",
   },
-  // Wide, the search and both filters on one line; narrow, the search
-  // across the width and the two filters side by side under it.
+  // Wide, the search and its filters on one line; narrow, the search and
+  // the Filters button, the filters it opens under them.
   toolbar: {
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 2fr) repeat(2, minmax(0, 1fr))",
-      [NARROW]: "repeat(2, minmax(0, 1fr))",
+      [NARROW]: "minmax(0, 1fr) auto",
     },
     gap: space["2"],
   },
-  search: { gridColumn: { default: null, [NARROW]: "1 / -1" } },
+  // With no persona to filter by, the version filter alone beside it.
+  toolbarOne: {
+    gridTemplateColumns: {
+      default: "minmax(0, 2fr) minmax(0, 1fr)",
+      [NARROW]: "minmax(0, 1fr) auto",
+    },
+  },
+  filtersButton: { display: { default: "none", [NARROW]: "inline-flex" } },
+  // Wide, the filters stand in the toolbar's row as if loose; narrow,
+  // across it under the search while open, side by side where two fit
+  // with their words whole, else one under another.
+  filters: {
+    display: { default: "contents", [NARROW]: "none" },
+    gridColumn: "1 / -1",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
+    gap: space["2"],
+  },
+  filtersOpen: { display: { default: "contents", [NARROW]: "grid" } },
   stages: {
     display: "flex",
     flexWrap: "wrap",
@@ -96,13 +115,12 @@ const styles = stylex.create({
     justifyContent: "space-between",
     gap: space["2"],
   },
-  // Wide, every stage in sight with its count, one press each; where
-  // they would wrap, one menu that holds them, counts included.
-  stageToggles: { display: { default: null, [STAGES_WRAP]: "none" } },
+  // Wide, every stage in sight with its count, one press each; narrow,
+  // one menu among the filters that holds them, counts included.
+  stageToggles: { display: { default: null, [NARROW]: "none" } },
   stageMenu: {
-    display: { default: "none", [STAGES_WRAP]: "block" },
-    flexGrow: 1,
-    minWidth: "min(100%, 14rem)",
+    display: { default: "none", [NARROW]: "block" },
+    gridColumn: "1 / -1",
   },
   count: {
     marginInlineStart: space["1"],
@@ -369,10 +387,22 @@ const Summary = ({ row }: { row: LabRow }) => (
 
 const summaryOf = (row: LabRow) => <Summary row={row} />;
 
-const interviewLink = (row: LabRow, look: RowLook) => (
+/**
+ * Each row's name: with its address after it where another interview has
+ * the same name, as every interview of one persona has the persona's.
+ */
+const namesOf = (rows: readonly LabRow[]) => {
+  const counts = Map.groupBy(rows, (row) => row.name);
+  return (row: LabRow) =>
+    row.email !== undefined && (counts.get(row.name)?.length ?? 0) > 1
+      ? `${row.name} (${row.email})`
+      : row.name;
+};
+
+const interviewLink = (row: LabRow, look: RowLook, name: string) => (
   <Link
     {...look}
-    aria-label={`Open ${row.name}`}
+    aria-label={`Open ${name}`}
     to="/research/interviews"
     search={{ interview: row.id }}
   />
@@ -380,6 +410,8 @@ const interviewLink = (row: LabRow, look: RowLook) => (
 
 /** The stage filter of an email that bounced: the one stage that needs staff. */
 const undelivered = "undelivered";
+/** The stage filter of interviews whose role play went off script. */
+const offScriptStage = "off-script";
 
 interface Filters {
   query: string;
@@ -406,6 +438,9 @@ const statuses: LabRow["status"][] = [
 const inStage = (row: LabRow, stage: string) => {
   if (stage === anyValue) {
     return true;
+  }
+  if (stage === offScriptStage) {
+    return rolePlayOf(row) === "off";
   }
   return stage === undelivered ? failedEmail(row) : row.status === stage;
 };
@@ -442,18 +477,24 @@ const filtered = (filters: Filters) =>
 
 /**
  * The stages, each with how many interviews it holds: one row of toggles,
- * or, where that row would wrap, one menu.
+ * or, where that row would wrap, one menu. After them, the two that ask
+ * staff to look: emails that failed and role plays that went off script,
+ * each only while it holds one or is chosen.
  */
 const Stages = ({
   rows,
   stage,
   onChange,
+  menu = false,
 }: {
   rows: readonly LabRow[];
   stage: string;
   onChange: (stage: string) => void;
+  /** The menu, among the filters where the list is narrow; else the toggles. */
+  menu?: boolean;
 }) => {
   const failed = rows.filter(failedEmail).length;
+  const offScripts = rows.filter((row) => rolePlayOf(row) === "off").length;
   const options = [
     { value: anyValue, label: "All", count: rows.length },
     ...statuses.map((status) => ({
@@ -465,42 +506,43 @@ const Stages = ({
     ...(failed > 0 || stage === undelivered
       ? [{ value: undelivered, label: "Email failed", count: failed }]
       : []),
+    ...(offScripts > 0 || stage === offScriptStage
+      ? [{ value: offScriptStage, label: "Off script", count: offScripts }]
+      : []),
   ];
-  return (
-    <>
-      <ToggleGroup
-        aria-label="Filter by stage"
-        size="sm"
-        value={[stage]}
-        style={styles.stageToggles}
-        onValueChange={(next) => {
-          // A press on the pressed one keeps it: one is always chosen.
-          const [picked] = next;
-          if (picked !== undefined) {
-            onChange(picked);
-          }
-        }}
-      >
-        {options.map(({ value, label, count }) => (
-          <ToggleGroupItem key={value} value={value}>
-            {label}
-            <span {...stylex.props(styles.count)}>{count}</span>
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <span {...stylex.props(styles.stageMenu)}>
-        <Choice
-          label="Filter by stage"
-          size="sm"
-          items={options.map(({ value, label, count }) => ({
-            value,
-            label: `${label} · ${count}`,
-          }))}
-          value={stage}
-          onValueChange={onChange}
-        />
-      </span>
-    </>
+  return menu ? (
+    <span {...stylex.props(styles.stageMenu)}>
+      <Choice
+        label="Filter by stage"
+        items={options.map(({ value, label, count }) => ({
+          value,
+          label: `${label} · ${count}`,
+        }))}
+        value={stage}
+        onValueChange={onChange}
+      />
+    </span>
+  ) : (
+    <ToggleGroup
+      aria-label="Filter by stage"
+      size="sm"
+      value={[stage]}
+      style={styles.stageToggles}
+      onValueChange={(next) => {
+        // A press on the pressed one keeps it: one is always chosen.
+        const [picked] = next;
+        if (picked !== undefined) {
+          onChange(picked);
+        }
+      }}
+    >
+      {options.map(({ value, label, count }) => (
+        <ToggleGroupItem key={value} value={value}>
+          {label}
+          <span {...stylex.props(styles.count)}>{count}</span>
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
   );
 };
 
@@ -584,9 +626,13 @@ const Directory = ({
   setFilters: Dispatch<SetStateAction<Filters>>;
 }) => {
   const [inviting, setInviting] = useState<Inviting>(null);
+  // Narrow, whether the filters under the Filters button are open.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersId = useId();
   const { versions, settings } = data;
   const rows = data.rows.toSorted((a, b) => b.createdAt - a.createdAt);
   const personas = personasOf(data.personas);
+  const nameOf = namesOf(rows);
   const versionItems = [
     { value: anyValue, label: "All versions" },
     ...[...new Set([...versions, ...rows.map((row) => row.version)])].map(
@@ -603,6 +649,10 @@ const Directory = ({
   ];
   const others = rows.filter((row) => matchesOthers(row, filters));
   const shown = others.filter((row) => inStage(row, filters.stage));
+  // How many of the filters under the Filters button narrow the list.
+  const narrowed = [filters.persona, filters.version, filters.stage].filter(
+    (value) => value !== anyValue
+  ).length;
   const failed = rows.filter(failedEmail).length;
   const setup = {
     versions,
@@ -722,40 +772,79 @@ const Directory = ({
                   </AlertAction>
                 </Alert>
               ) : null}
-              <div {...stylex.props(styles.toolbar)}>
+              <div
+                {...stylex.props(
+                  styles.toolbar,
+                  personas.length === 0 && styles.toolbarOne
+                )}
+              >
                 <Input
                   type="search"
                   aria-label="Search interviews"
                   // Names and addresses: never offered back by the browser.
                   autoComplete="off"
-                  placeholder="Search name, email, company, or team"
-                  style={styles.search}
+                  placeholder="Search name, email, or team"
                   value={filters.query}
                   onChange={(event) => {
                     change({ query: event.target.value });
                   }}
                 />
-                {/* Emptied text chooses every one again: a filter is never blank. */}
-                <Combobox
-                  aria-label="Filter by persona"
-                  triggerLabel="Show the personas"
-                  placeholder="Search personas"
-                  items={personaItems}
-                  value={filters.persona}
-                  onValueChange={(persona) => {
-                    change({ persona: persona ?? anyValue });
+                <Button
+                  variant="outline"
+                  aria-expanded={filtersOpen}
+                  aria-controls={filtersId}
+                  style={styles.filtersButton}
+                  onClick={() => {
+                    setFiltersOpen((open) => !open);
                   }}
-                />
-                <Combobox
-                  aria-label="Filter by version"
-                  triggerLabel="Show the versions"
-                  placeholder="Search versions"
-                  items={versionItems}
-                  value={filters.version}
-                  onValueChange={(version) => {
-                    change({ version: version ?? anyValue });
-                  }}
-                />
+                >
+                  <Icon icon={SlidersHorizontalIcon} />
+                  Filters
+                  {narrowed === 0 ? null : (
+                    <Badge variant="secondary" size="sm">
+                      {narrowed}
+                    </Badge>
+                  )}
+                </Button>
+                <div
+                  id={filtersId}
+                  {...stylex.props(
+                    styles.filters,
+                    filtersOpen && styles.filtersOpen
+                  )}
+                >
+                  {/* Emptied text chooses every one again: a filter is never blank. */}
+                  {personas.length === 0 ? null : (
+                    <Combobox
+                      aria-label="Filter by persona"
+                      triggerLabel="Show the personas"
+                      placeholder="Search personas"
+                      items={personaItems}
+                      value={filters.persona}
+                      onValueChange={(persona) => {
+                        change({ persona: persona ?? anyValue });
+                      }}
+                    />
+                  )}
+                  <Combobox
+                    aria-label="Filter by version"
+                    triggerLabel="Show the versions"
+                    placeholder="Search versions"
+                    items={versionItems}
+                    value={filters.version}
+                    onValueChange={(version) => {
+                      change({ version: version ?? anyValue });
+                    }}
+                  />
+                  <Stages
+                    menu
+                    rows={others}
+                    stage={filters.stage}
+                    onChange={(stage) => {
+                      change({ stage });
+                    }}
+                  />
+                </div>
               </div>
               <div {...stylex.props(styles.stages)}>
                 <Stages
@@ -785,9 +874,9 @@ const Directory = ({
                   columns={columns}
                   nameHead="Participant"
                   rowKey={(row) => row.id}
-                  name={(row) => row.name}
+                  name={nameOf}
                   lead={summaryOf}
-                  link={interviewLink}
+                  link={(row, look) => interviewLink(row, look, nameOf(row))}
                 />
               )}
             </div>
@@ -808,6 +897,10 @@ const Directory = ({
         open={inviting === "email"}
         onOpenChange={closed}
         refresh={done}
+        showFailed={() => {
+          setFilters({ ...all, stage: undelivered });
+          refresh();
+        }}
       />
     </>
   );
@@ -827,6 +920,8 @@ const sendingOf = (setup: Loaded<ResearchSetup>): Sending | null =>
     ? {
         invitationSetup: setup.data.invitationSetup,
         paused: setup.data.settings.paused,
+        versions: setup.data.versions,
+        personas: setup.data.personas,
       }
     : null;
 

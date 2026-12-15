@@ -62,12 +62,13 @@ describe("Research invitations", () => {
   it("only exposes the public key when both verification and mail are configured", async () => {
     await expect(enrollmentConfig(settings)).resolves.toStrictEqual({
       enabled: true,
+      verification: true,
       siteKey: "public",
     });
-    const closed = { enabled: false, siteKey: null };
+    const closed = { enabled: false, verification: false, siteKey: null };
     await expect(
       enrollmentConfig({ ...settings, RESEARCH_MAIL: undefined })
-    ).resolves.toStrictEqual(closed);
+    ).resolves.toStrictEqual({ ...closed, verification: true });
     await expect(
       enrollmentConfig({
         ...settings,
@@ -238,7 +239,7 @@ describe("Research invitations", () => {
       headers: { "Content-Language": "nl" },
     });
     expect(send.mock.calls[0]?.[0].text).toContain(
-      `moet je toestemming geven voor een geluidsopname.\n\n${mail.url}`
+      `moet je toestemming geven voor een geluidsopname en voor het gebruik van de audio door Grasp om Stephen, onze AI-interviewer, te trainen en te verbeteren.\n\n${mail.url}`
     );
     await expect(sendInvitation(sender, mail)).resolves.toBeFalsy();
     await expect(sendInvitation({}, mail)).resolves.toBeFalsy();

@@ -250,7 +250,7 @@ export const labTransport = (
       await call<null>("closeVoice", pass);
     },
     discardVoice,
-    /** Taking part, with the separate opt-in to recording beside the notice. */
+    /** Send only permissions granted under this notice. */
     participate: async (notice: number, record: boolean, training = false) =>
       await post<InterviewParticipation>(
         "/api/interview",

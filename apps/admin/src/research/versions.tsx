@@ -100,13 +100,13 @@ const styles = stylex.create({
 /** Where Settings' readiness leads to add a version: this part of the page. */
 export const versionsPart = "interviewer-versions";
 
-/** Recording and retention as stored for this version. */
+/** ElevenLabs recording and retention as verified for this version, distinct from Grasp's retention default. */
 const privacyOf = ({
   providerRetentionDays: days,
 }: Pick<InterviewerVersion, "providerRetentionDays">): string =>
   days === 0
-    ? "Provider recording off · 0-day retention"
-    : `Provider recording off · ≤ ${days}d retention`;
+    ? "ElevenLabs: recording off · 0 days kept"
+    : `ElevenLabs: recording off · kept up to ${days} ${plural(days, "day", "days")}`;
 
 const dateOf = (at: number) => formatDate(new Date(at).toISOString());
 
@@ -202,9 +202,7 @@ const VersionCard = ({
               <Badge dot variant={archivedAt === null ? "success" : "default"}>
                 {archivedAt === null ? "Active" : "Archived"}
               </Badge>
-              <Badge variant="outline" icon={LockIcon}>
-                {privacyOf(version)}
-              </Badge>
+              <Badge icon={LockIcon}>{privacyOf(version)}</Badge>
             </div>
             <Collapsible variant="plain" fitContent>
               <CollapsibleTrigger>Agent details</CollapsibleTrigger>
@@ -253,7 +251,7 @@ const AgentSummary = ({ agent }: { agent: AgentPrivacy }) => {
         <AlertDescription>
           {agent.zeroRetentionMode
             ? "Zero retention mode is enabled in ElevenLabs."
-            : `Provider voice recording is off and data retention is set to ${days} ${plural(days, "day", "days")}.`}
+            : `ElevenLabs voice recording is off and ElevenLabs keeps data for up to ${days} ${plural(days, "day", "days")}.`}
         </AlertDescription>
       </Alert>
       <Collapsible variant="plain" fitContent>

@@ -503,7 +503,7 @@ export const ListenAndRead = ({
 };
 
 /** The facts Stephen wrote down in the interview, persona or not. */
-const factsTitle = "Facts Stephen noted";
+const factsTitle = "Read-back notes";
 
 const Facts = ({ interview }: { interview: LabDetail }) => {
   const facts = interview.progress?.facts ?? [];
@@ -511,7 +511,7 @@ const Facts = ({ interview }: { interview: LabDetail }) => {
     <PagePart
       id="facts"
       title={factsTitle}
-      description={`Every fact Stephen wrote down, as the participant confirmed or corrected it in read-back: ${interview.facts} ${plural(interview.facts, "fact", "facts")}, ${interview.corrections} ${plural(interview.corrections, "correction", "corrections")}.${interview.persona === undefined ? "" : " Discovery results count only the persona’s own facts."}`}
+      description={`What Stephen read back, including corrections and additions by the participant. ${interview.facts} ${plural(interview.facts, "fact", "facts")}, ${interview.corrections} ${plural(interview.corrections, "correction", "corrections")}.${interview.persona === undefined ? "" : " Discovery results count only the persona’s own facts."}`}
     >
       {facts.length === 0 ? (
         <PartNote>No facts recorded yet.</PartNote>
@@ -672,7 +672,7 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
     <PagePart
       id={part.id}
       title={part.title}
-      description="The persona’s own facts: found when Stephen noted one and the participant approved it unchanged in read-back."
+      description="We compare the persona’s facts with the notes the participant approved unchanged. One note can cover several facts."
     >
       {assessment.pending ? (
         <PartNote>

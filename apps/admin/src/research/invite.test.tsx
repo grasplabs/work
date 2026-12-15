@@ -1,0 +1,342 @@
+// @vitest-environment happy-dom
+import type {
+  LabCommand,
+  LabResult,
+  LabRow,
+  PersonaVersion,
+  RoleReview,
+} from "@grasp-os/shared/interview-lab";
+import { describe, expect, it } from "vite-plus/test";
+
+import { act, openAdmin, settle, until } from "../../test/app.tsx";
+
+const persona: PersonaVersion = {
+  id: "0f5a4a9e-7a4f-4e57-9d43-3c2f7f4c1a10",
+  version: 1,
+  createdAt: 50,
+  archived: false,
+  name: "Ines",
+  title: "Controller",
+  company: "Northwind",
+  team: "Finance",
+  kind: "own",
+  background: "Runs the monthly close.",
+  facts: ["Closes the books on day five"],
+};
+
+const row: LabRow = {
+  id: "94787f3f-5e86-421d-8755-175f6df5fd89",
+  name: "Maya",
+  team: "Finance",
+  title: "",
+  company: "Acme",
+  locale: "en",
+  kind: "own",
+  version: "Stephen v1",
+  retentionDays: 30,
+  status: "completed",
+  createdAt: 100,
+  completedAt: 200,
+  expiresAt: 300,
+  durationMs: 60_000,
+  rating: 4,
+  facts: 1,
+  corrections: 0,
+  turns: 1,
+  review: null,
+};
+
+const review = (fit: RoleReview["adherence"]): RoleReview => ({
+  adherence: fit,
+  consistency: fit,
+  volunteered: 1,
+  prompted: 0,
+  probed: 0,
+  unclassified: 0,
+  supported: 1,
+  unsupported: 0,
+  uncertain: 0,
+});
+
+// An interview of Ines's, invited at this address.
+const played = (id: string, email: string, fit: RoleReview["adherence"]) => ({
+  ...row,
+  id,
+  name: persona.name,
+  email,
+  delivery: "sent" as const,
+  persona: { id: persona.id, version: 1, variant: "open" as const },
+  personaName: persona.name,
+  roleReview: review(fit),
+});
+
+// Answers Research's reads; `answer` answers the rest first.
+const research =
+  (
+    {
+      rows = [],
+      personas = [persona],
+    }: { rows?: LabRow[]; personas?: PersonaVersion[] },
+    answer: (command: LabCommand) => LabResult | null = () => null
+  ) =>
+  (command: LabCommand): LabResult => {
+    const answered = answer(command);
+    if (answered !== null) {
+      return answered;
+    }
+    if (command.action === "list") {
+      return { type: "list", rows, before: null };
+    }
+    if (command.action === "research") {
+      return {
+        type: "research",
+        personas,
+        settings: {
+          paused: false,
+          publicRegistration: false,
+          versions: [],
+          retentionDays: 90,
+          dailyLimit: 100,
+        },
+        benchmarks: [],
+        versions: [
+          {
+            label: "Stephen v1",
+            agentId: "agent_test",
+            promptVersion: "prompt-1",
+            model: "model-1",
+            voice: "voice-1",
+            conversationSettings: "settings-1",
+            providerRecordingOff: true,
+            providerRetentionDays: 30,
+            createdAt: 1,
+            createdBy: "researcher@grasp.test",
+            archivedAt: null,
+            archivedBy: null,
+          },
+        ],
+        enrollmentConfigured: true,
+        invitationSetup: {
+          voice: true,
+          audio: true,
+          email: true,
+          verification: true,
+        },
+      };
+    }
+    return { type: "done" };
+  };
+
+const openInterviews = async (
+  manageInterview: (command: LabCommand) => LabResult
+) =>
+  await openAdmin("/research/interviews", {
+    manageInterview,
+    readInterviews: () => manageInterview({ action: "list" }),
+  });
+
+const emailsSent = (calls: { data: unknown }[]) =>
+  calls.filter(
+    ({ data }) =>
+      typeof data === "object" &&
+      data !== null &&
+      Reflect.get(data, "action") === "email"
+  ).length;
+
+// A button by its words, in the open dialog if there is one.
+const press = async (words: string) => {
+  const scope = document.querySelector('[role="dialog"]') ?? document;
+  const button = [...scope.querySelectorAll("button")].find(
+    (each) =>
+      (each.getAttribute("aria-label") ?? each.textContent.trim()) === words
+  );
+  if (!button) {
+    throw new Error(`Missing button: ${words}`);
+  }
+  await act(() => {
+    button.click();
+  });
+  await settle();
+};
+
+const type = async (selector: string, value: string) => {
+  const element = document.querySelector(selector);
+  if (!(element instanceof HTMLTextAreaElement)) {
+    throw new TypeError(`Missing ${selector}`);
+  }
+  await act(() => {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )?.set?.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+
+// Chooses `value` in the dialog's searchable field labelled `label`.
+const choose = async (label: string, value: string) => {
+  const field = [
+    ...document.querySelectorAll<HTMLInputElement>(
+      '[role="dialog"] input[role="combobox"]'
+    ),
+  ].find((input) =>
+    [...(input.labels ?? [])].some((each) => each.textContent.trim() === label)
+  );
+  const trigger = field
+    ?.closest('[data-slot="combobox"]')
+    ?.querySelector("button");
+  if (!trigger) {
+    throw new Error(`Missing field: ${label}`);
+  }
+  await act(() => {
+    trigger.click();
+  });
+  const option = () =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (each) => each.textContent.trim() === value
+    );
+  await until(() => option() !== undefined);
+  await act(() => {
+    option()?.click();
+  });
+  await settle();
+};
+
+const dialogText = () =>
+  document.querySelector('[role="dialog"]')?.textContent ?? "";
+
+describe("Inviting by email", () => {
+  it("names a mistyped address before any of the batch goes out", async () => {
+    const page = await openInterviews(research({}));
+    await press("Invite by email");
+    await type('textarea[name="emails"]', "a@acme.test, a.acme.test");
+    await press("Send invitations");
+    expect(dialogText()).toContain(
+      "Check this address: a.acme.test. Nothing was sent."
+    );
+    expect(emailsSent(page.calls)).toBe(0);
+  });
+
+  it("hands a failed email to the list to resend, never sending it again itself", async () => {
+    const failed = {
+      ...row,
+      id: "a1000000-0000-4000-8000-000000000001",
+      name: "Dana",
+      email: "d@acme.test",
+      status: "invited" as const,
+      delivery: "failed" as const,
+    };
+    const page = await openInterviews(
+      research({ rows: [row, failed] }, (command) => {
+        if (command.action !== "email") {
+          return null;
+        }
+        const { variant } = command.invite.persona ?? {};
+        if (variant === "reserved") {
+          return { type: "error", message: "Interviews are paused." };
+        }
+        return {
+          type: "delivery",
+          sent: variant === "open" ? 1 : 0,
+          failed: variant === "open" ? 1 : 0,
+          failedAddresses: variant === "open" ? ["d@acme.test"] : [],
+          skipped: variant === "distracted" ? ["c@acme.test"] : [],
+        };
+      })
+    );
+    await press("Invite by email");
+    // Spread over the variants in turn: a and d open, b and e reserved,
+    // c distracted.
+    await type(
+      'textarea[name="emails"]',
+      "a@acme.test b@acme.test c@acme.test d@acme.test e@acme.test"
+    );
+    await choose("Persona", "Ines (revision 1)");
+    await press("Send invitations");
+    const shown = dialogText();
+    expect(
+      [
+        "1 of 5 invitations sent",
+        "1 email failed",
+        "2 not invited",
+        "Interviews are paused. No interview was created.",
+        "1 skipped",
+        "1 sent",
+      ].filter((words) => !shown.includes(words))
+    ).toStrictEqual([]);
+    await press("Show in list");
+    expect({
+      open: document.querySelector('[role="dialog"]') !== null,
+      emails: emailsSent(page.calls),
+      failedShown: page.main().includes("Dana"),
+      othersShown: page.main().includes("Maya"),
+    }).toStrictEqual({
+      open: false,
+      emails: 3,
+      failedShown: true,
+      othersShown: false,
+    });
+  });
+
+  it("offers only the participant's own work while there is no persona", async () => {
+    const page = await openInterviews(research({ personas: [], rows: [row] }));
+    expect(page.main()).not.toContain("All personas");
+    await press("Invite by email");
+    expect({
+      personaField: document.querySelector(
+        '[role="dialog"] input[role="combobox"][name="persona"], [role="dialog"] input[name="persona"]'
+      ),
+      note: dialogText().includes(
+        "the participant describes their own work. To give them a role to play, add a persona first."
+      ),
+    }).toStrictEqual({ personaField: null, note: true });
+  });
+});
+
+describe("The interview list", () => {
+  it("tells interviews of one persona apart by address and gathers those played off script under a counted filter", async () => {
+    const page = await openInterviews(
+      research({
+        rows: [
+          played(
+            "a1000000-0000-4000-8000-000000000002",
+            "x@acme.test",
+            "consistent"
+          ),
+          played(
+            "a1000000-0000-4000-8000-000000000003",
+            "y@acme.test",
+            "different"
+          ),
+          row,
+        ],
+      })
+    );
+    expect(page.main()).toContain("Ines (x@acme.test)");
+    const offScript = [...document.querySelectorAll("main button")].find(
+      (button) => button.textContent.startsWith("Off script")
+    );
+    if (!(offScript instanceof HTMLElement)) {
+      throw new TypeError("Missing the Off script filter");
+    }
+    await act(() => {
+      offScript.click();
+    });
+    await settle();
+    // Narrow, the filters fold under one button that counts those on.
+    const filters = [...document.querySelectorAll("main button")].find(
+      (button) => button.textContent.startsWith("Filters")
+    );
+    expect({
+      offScript: page.main().includes("Ines (y@acme.test)"),
+      asAssigned: page.main().includes("Ines (x@acme.test)"),
+      ownWork: page.main().includes("Maya"),
+      filters: filters?.textContent,
+    }).toStrictEqual({
+      offScript: true,
+      asAssigned: false,
+      ownWork: false,
+      filters: "Filters1",
+    });
+  });
+});

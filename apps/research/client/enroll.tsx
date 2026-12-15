@@ -398,12 +398,12 @@ const SignUp = ({
       {/* Privacy opens in a tab of its own: reading it keeps what they typed here. */}
       <Text size="sm" color="muted">
         <Trans>
-          Grasp Research uses your address to send your link, through
-          Cloudflare, and deletes it within 30 days. When you open the link, you
-          decide whether to take part. Recording is required for research and
-          quality review. You choose separately whether Grasp may use the
-          recordings to train and improve Stephen, our AI interviewer. Read more
-          about{" "}
+          Grasp Research uses your address to send your link through Cloudflare
+          and deletes it within 30 days. When you open the link, you decide
+          whether to take part. Taking part requires agreeing to audio recording
+          and to Grasp using the audio to train and improve Stephen, our AI
+          interviewer. You can stop future training later from your private
+          link. Read more about{" "}
           <Link
             href="/privacy"
             rel="noopener noreferrer"

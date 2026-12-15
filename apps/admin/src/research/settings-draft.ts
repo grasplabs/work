@@ -16,7 +16,7 @@ export const settingNames: Record<SettingKey, string> = {
   paused: "Pause interviews",
   publicRegistration: "Accept public sign-ups",
   versions: "Versions offered",
-  dailyLimit: "Sign-ups per day",
+  dailyLimit: "Daily email limit",
   retentionDays: "Retention",
 };
 

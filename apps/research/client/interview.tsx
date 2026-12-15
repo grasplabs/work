@@ -148,7 +148,7 @@ export const Interviews = ({ catalog }: { catalog: ResearchCatalog }) => {
         </Text>
         <ul {...stylex.props(styles.facts)}>
           <Fact icon={MicIcon}>
-            {t`Spoken only, and recorded: taking part means Grasp records the conversation.`}
+            {t`Spoken only, and recorded: taking part means Grasp records the conversation and may use the audio to train Stephen.`}
           </Fact>
           <Fact icon={LockIcon}>
             {t`A private link, just for you, by email.`}
@@ -176,11 +176,12 @@ export const Interviews = ({ catalog }: { catalog: ResearchCatalog }) => {
         </Text>
         <Text>
           <Trans>
-            Only if you agree separately may Grasp use your recordings to train
-            and improve Stephen, our AI interviewer. You can withdraw this
-            permission for future use from your private link and still take
-            part. Stopping recording ends your interview and deletes the audio.
-            You can also delete your whole interview. Read the full{" "}
+            Joining a new interview requires agreeing to audio recording and to
+            Grasp using the audio to train and improve Stephen, our AI
+            interviewer. You can stop future training anytime from your private
+            link and still take part. Stopping recording ends your interview and
+            deletes the audio. You can also delete your whole interview. Read
+            the full{" "}
             <PageLink to="/privacy" variant="underline">
               privacy page
             </PageLink>

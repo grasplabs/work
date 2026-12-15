@@ -149,12 +149,7 @@ export const ManageInterview = ({ interview, refresh }: DetailProps) => {
   );
 };
 
-/**
- * Why the invitation can't be sent again now, or null when it can: as
- * Research checks before it sends, interviews running and email sending,
- * the ElevenLabs key and audio storage set up. The link keeps the version
- * it was created with, so an archived version doesn't stop it.
- */
+/** Whether the environment is ready to send an invitation again. */
 const resendBlock = (sending: Sending | null): string | null => {
   if (sending === null) {
     return "Couldn’t check whether invitations can be sent. Refresh to check again.";
@@ -168,6 +163,26 @@ const resendBlock = (sending: Sending | null): string | null => {
     : `Sending it again needs ${needsWords(needs)}.`;
 };
 
+const inactiveAssignment = (
+  sending: Sending | null,
+  interview: LabDetail
+): string | null => {
+  if (!sending) {
+    return null;
+  }
+  if (!sending.versions.includes(interview.version)) {
+    return "This interviewer version is archived. Create a new invitation with an active version.";
+  }
+  const role = interview.persona;
+  if (role) {
+    const current = sending.personas.find((item) => item.id === role.id);
+    if (!current || current.archived || current.version !== role.version) {
+      return "This persona changed or was archived. Create a new invitation with a current persona.";
+    }
+  }
+  return null;
+};
+
 /**
  * Sends an email invitation again, while nobody has used it yet. The
  * service refuses once the link was opened, revoked or expired, and while
@@ -179,7 +194,8 @@ export const Resend = ({
   sending,
 }: DetailProps & { sending: Sending | null }) => {
   const [error, setError] = useState<string | null>(null);
-  const blocked = resendBlock(sending);
+  const inactive = inactiveAssignment(sending, interview);
+  const blocked = inactive ?? resendBlock(sending);
   const resend = async () => {
     setError(null);
     const result = await requestLab({ action: "resend", id: interview.id });
@@ -206,7 +222,10 @@ export const Resend = ({
           <AlertTitle>Can’t resend the invitation</AlertTitle>
           <AlertDescription>
             {`${blocked} `}
-            {sending === null ? null : (
+            {inactive === null ? null : (
+              <Link to="/research/interviews">All interviews</Link>
+            )}
+            {sending !== null && inactive === null && (
               <Link to="/research/settings">Open Settings</Link>
             )}
           </AlertDescription>

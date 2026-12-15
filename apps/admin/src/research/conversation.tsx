@@ -120,7 +120,7 @@ const howMeasured = [
   ],
   [
     "Audio kept",
-    "Current started interviews with saved audio, and its length. Audio leaves out pauses and muted time, so it runs shorter than the interview. It’s deleted with the interview, and training Stephen on it needs the participant’s separate permission.",
+    "Current started interviews with saved audio, and its length. Audio leaves out pauses and muted time, so it runs shorter than the interview. It’s deleted with the interview. Check the current training permission before using audio.",
   ],
   [
     "Sample size",
@@ -261,7 +261,7 @@ export const ConversationComparison = ({
             set({ device: value });
           }}
           items={[
-            { value: anyValue, label: "All screen sizes" },
+            { value: anyValue, label: "All sizes" },
             ...devices.map((device) => ({
               value: device,
               label: deviceWords[device],
@@ -811,11 +811,11 @@ export const ConversationMeasures = ({
                 items={configurationItems(interview, recordingOf(interview))}
               />
               <PartNote>
-                Recording is required for new interviews. Grasp may use audio to
-                train Stephen only with separate opt-in permission (earlier
-                agreements never qualify). Participants can stop training use
-                without ending the interview; removing audio, revoking the link,
-                or deleting the interview also stops future training.
+                New participants must agree to recording and audio training for
+                Stephen. Earlier agreements still apply. Participants can stop
+                future training without ending the interview. Removing audio,
+                revoking the link or deleting the interview also ends
+                permission.
               </PartNote>
             </div>
           </AccordionContent>
