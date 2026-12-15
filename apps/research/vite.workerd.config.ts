@@ -14,17 +14,14 @@ export default defineProject({
       wrangler: { configPath: "./test/wrangler.test.jsonc" },
       remoteBindings: false,
       miniflare: {
+        // The store's migrations as text, as the Worker imports them.
+        modulesRules: [{ type: "Text", include: ["**/*.sql"] }],
         r2Buckets: ["RESEARCH_AUDIO"],
         durableObjects: { LAB: { className: "InterviewLab", useSQLite: true } },
         bindings: {
           DURABLE_OBJECT_JURISDICTION: "none",
           DEV_ACCESS_EMAIL: "researcher@grasp.test",
           LAB_ORIGIN: "https://interviews.test",
-          LAB_AGENTS: JSON.stringify({
-            recordingEnabled: false,
-            providerRetentionDays: 30,
-            agents: { "Stephen v1": "agent_test" },
-          }),
           LAB_ELEVENLABS_KEY: "test",
           LAB_MISTRAL_KEY: "  ",
         },

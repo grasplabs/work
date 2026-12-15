@@ -151,6 +151,18 @@ export const clientDomain = (stage: Stage): string =>
 export const interviewLabHost = (stage: Stage): string =>
   `research.${clientDomain(stage)}`;
 
+/**
+ * The interview lab's first host, which serves only the private links
+ * mailed before interviews moved to `interviewLabHost` (2026-12-14): their
+ * session cookie is host-only, so each must go on where it began. Retire
+ * its route once the last of those interviews reached its `retainUntil`
+ * (labRetentionDays, five years, after it was issued). Its name stays
+ * reserved for good (@grasp-os/shared/router's `reservedClientIds`), so no
+ * client can ever answer at an address an old link points to.
+ */
+export const legacyInterviewHost = (stage: Stage): string =>
+  `interviews.${clientDomain(stage)}`;
+
 /** The admin's own hostname in `stage`. */
 export const adminHost = (stage: Stage): string =>
   `admin.${clientDomain(stage)}`;
@@ -262,11 +274,8 @@ export const platformRoutes = (
   if (worker === "interview-lab") {
     return [
       { pattern: `${interviewLabHost(stage)}/*`, zone_name: platformZone },
-      // Retire old private links in the first release of 2028.
-      {
-        pattern: `interviews.${clientDomain(stage)}/*`,
-        zone_name: platformZone,
-      },
+      // Old private links, until their interviews' retention ends.
+      { pattern: `${legacyInterviewHost(stage)}/*`, zone_name: platformZone },
     ];
   }
   if (worker === "admin") {

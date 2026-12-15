@@ -16,8 +16,10 @@ import { z } from "zod";
 import { interviewPath } from "../client/routes.ts";
 import { readUpload } from "./audio.ts";
 import { researchRoute } from "./routing.ts";
+import { readSecret } from "./settings.ts";
 import type { Settings } from "./settings.ts";
-import type { InterviewLab } from "./store.ts";
+import { labSpeech, speechLineOf } from "./speech.ts";
+import type { InterviewLab, Participant } from "./store.ts";
 
 export { InterviewLab } from "./store.ts";
 
@@ -75,73 +77,198 @@ const sessionSchema = z.strictObject({
 const refusal = (status: number, code = "interview.closed") =>
   Response.json({ code }, { status });
 
-const participantApi = async (
-  request: Request,
-  lab: ReturnType<typeof study>,
-  url: URL
-) => {
-  const cookie = cookieOf(request);
-  const id = z.uuid().safeParse(request.headers.get("x-interview-id"));
-  if (cookie === undefined || !id.success) {
-    return refusal(403);
-  }
-  const who = { id: id.data, session: await sha256Hex(cookie) };
-  if (url.pathname === "/api/audio") {
-    const upload = await readUpload(request);
-    const status =
-      typeof upload === "number" ? upload : await lab.upload(who, upload);
-    return status === 204
-      ? new Response(null, { status })
-      : refusal(status, "interview.invalid");
-  }
-  const speech = url.pathname === speechPath;
-  const body = await boundedText(
-    request,
-    speech ? speechRequestMaxBytes : 1_048_576
-  );
+interface Call {
+  request: Request;
+  env: LabEnv;
+  lab: ReturnType<typeof study>;
+  ip: string | undefined;
+}
+
+/** A JSON body no larger than `limit`: 413 past it, 400 if not JSON. */
+const jsonOf = async (request: Request, limit: number) => {
+  const body = await boundedText(request, limit);
   if (body === undefined) {
     return refusal(413, "interview.invalid");
   }
-  if (speech) {
-    return await lab.speech(who, body);
-  }
-  let data: unknown;
   try {
-    data = JSON.parse(body);
+    const data: unknown = JSON.parse(body);
+    return { data };
   } catch {
     return refusal(400, "interview.invalid");
   }
-  if (url.pathname === "/api/session") {
-    const input = sessionSchema.safeParse(data);
-    if (!input.success) {
-      return refusal(400, "interview.invalid");
-    }
-    const { token } = input.data;
-    const claimed = await lab.claim(
-      who,
-      token === undefined ? null : await sha256Hex(token)
-    );
-    return Response.json(claimed, {
-      headers: {
-        "set-cookie": sessionCookie(
-          cookie,
-          (claimed.expiresAt - Date.now()) / 1000
-        ),
-      },
-    });
-  }
-  if (url.pathname === "/api/results") {
-    if (!z.strictObject({}).safeParse(data).success) {
-      return refusal(400, "interview.invalid");
-    }
-    const assessment = await lab.results(who);
-    return assessment ? Response.json(assessment) : refusal(409);
-  }
-  if (url.pathname !== "/api/interview") {
-    return refusal(404);
-  }
-  return Response.json(await lab.act(who, data));
 };
+
+/**
+ * A call only a claimed link's browser may make: its session cookie and
+ * the interview's id it names, as the lab checks them.
+ */
+const forParticipant =
+  (handler: (call: Call, who: Participant) => Promise<Response>) =>
+  async (call: Call) => {
+    const cookie = cookieOf(call.request);
+    const id = z.uuid().safeParse(call.request.headers.get("x-interview-id"));
+    return cookie === undefined || !id.success
+      ? refusal(403)
+      : await handler(call, {
+          id: id.data,
+          session: await sha256Hex(cookie),
+        });
+  };
+
+const session = async ({ request, lab }: Call, who: Participant) => {
+  const json = await jsonOf(request, 1_048_576);
+  if (json instanceof Response) {
+    return json;
+  }
+  const input = sessionSchema.safeParse(json.data);
+  if (!input.success) {
+    return refusal(400, "interview.invalid");
+  }
+  const { token } = input.data;
+  const { session: claimed, cookieUntil } = await lab.claim(
+    who,
+    token === undefined ? null : await sha256Hex(token)
+  );
+  const cookie = cookieOf(request) ?? "";
+  return Response.json(claimed, {
+    headers: {
+      "set-cookie": sessionCookie(cookie, (cookieUntil - Date.now()) / 1000),
+    },
+  });
+};
+
+const results = async ({ request, lab }: Call, who: Participant) => {
+  const json = await jsonOf(request, 1_048_576);
+  if (json instanceof Response) {
+    return json;
+  }
+  if (!z.strictObject({}).safeParse(json.data).success) {
+    return refusal(400, "interview.invalid");
+  }
+  const assessment = await lab.results(who);
+  return assessment ? Response.json(assessment) : refusal(409);
+};
+
+const interview = async ({ request, lab }: Call, who: Participant) => {
+  const json = await jsonOf(request, 1_048_576);
+  return json instanceof Response
+    ? json
+    : Response.json(await lab.act(who, json.data));
+};
+
+const audio = async ({ request, lab }: Call, who: Participant) => {
+  const upload = await readUpload(request);
+  const status =
+    typeof upload === "number" ? upload : await lab.upload(who, upload);
+  return status === 204
+    ? new Response(null, { status })
+    : refusal(status, "interview.invalid");
+};
+
+// The interview's guide: the lab charges the participant's budget, then
+// the voice provider says the line, cancelled with the request.
+const speech = async ({ request, env, lab }: Call, who: Participant) => {
+  const body = await boundedText(request, speechRequestMaxBytes);
+  if (body === undefined) {
+    return refusal(413, "interview.invalid");
+  }
+  // Refuse a malformed line before it costs the participant's budget.
+  const line = speechLineOf(body);
+  if (!line) {
+    return refusal(400, "interview.invalid");
+  }
+  const charged = await lab.chargeSpeech(who, line.text.length);
+  return charged === 204
+    ? await labSpeech(
+        body,
+        await readSecret(env.LAB_ELEVENLABS_KEY),
+        request.signal
+      )
+    : new Response(null, { status: charged });
+};
+
+const enroll = async ({ request, lab, ip }: Call) => {
+  if (ip === undefined) {
+    return refusal(403);
+  }
+  const json = await jsonOf(request, 16_384);
+  if (json instanceof Response) {
+    return json;
+  }
+  const enrollment = publicEnrollmentSchema.safeParse(json.data);
+  if (!enrollment.success) {
+    return refusal(400, "interview.invalid");
+  }
+  const status = await lab.enroll(enrollment.data, ip);
+  return status === 202
+    ? Response.json({ ok: true }, { status })
+    : refusal(status);
+};
+
+interface ApiRoute {
+  method: "GET" | "POST";
+  /** The body's media type: a POST is refused without it. */
+  type?: string;
+  run: (call: Call) => Promise<Response>;
+}
+
+/**
+ * Every API route, by path. Anything else is a 404, before its body is
+ * read. A POST must come from the site's own pages with its media type.
+ */
+const apiRoutes: ReadonlyMap<string, ApiRoute> = new Map<string, ApiRoute>([
+  [
+    "/api/catalog",
+    {
+      method: "GET",
+      run: async ({ lab }) => Response.json(await lab.catalog()),
+    },
+  ],
+  [
+    "/api/enroll",
+    {
+      method: "POST",
+      type: "application/json",
+      run: enroll,
+    },
+  ],
+  [
+    "/api/session",
+    {
+      method: "POST",
+      type: "application/json",
+      run: forParticipant(session),
+    },
+  ],
+  [
+    "/api/interview",
+    {
+      method: "POST",
+      type: "application/json",
+      run: forParticipant(interview),
+    },
+  ],
+  [
+    "/api/results",
+    {
+      method: "POST",
+      type: "application/json",
+      run: forParticipant(results),
+    },
+  ],
+  [
+    "/api/audio",
+    { method: "POST", type: "audio/wav", run: forParticipant(audio) },
+  ],
+  [
+    speechPath,
+    {
+      method: "POST",
+      type: "application/json",
+      run: forParticipant(speech),
+    },
+  ],
+]);
 
 const api = async (
   request: Request,
@@ -149,39 +276,21 @@ const api = async (
   url: URL,
   ip: string | undefined
 ): Promise<Response> => {
-  const lab = study(env);
-  if (url.pathname === "/api/catalog" && request.method === "GET") {
-    return Response.json(await lab.catalog());
+  const route = apiRoutes.get(url.pathname);
+  if (!route) {
+    return refusal(404);
+  }
+  if (request.method !== route.method) {
+    return refusal(405);
   }
   if (
-    request.method !== "POST" ||
-    request.headers.get("origin") !== url.origin ||
-    request.headers.get("content-type")?.split(";")[0]?.trim() !==
-      (url.pathname === "/api/audio" ? "audio/wav" : "application/json")
+    route.method === "POST" &&
+    (request.headers.get("origin") !== url.origin ||
+      request.headers.get("content-type")?.split(";")[0]?.trim() !== route.type)
   ) {
     return refusal(403);
   }
-  if (url.pathname === "/api/enroll") {
-    if (ip === undefined) {
-      return refusal(403);
-    }
-    const body = await boundedText(request, 16_384);
-    let input: unknown;
-    try {
-      input = JSON.parse(body ?? "");
-    } catch {
-      return refusal(400, "interview.invalid");
-    }
-    const enrollment = publicEnrollmentSchema.safeParse(input);
-    if (!enrollment.success) {
-      return refusal(400, "interview.invalid");
-    }
-    const status = await lab.enroll(enrollment.data, ip);
-    return status === 202
-      ? Response.json({ ok: true }, { status })
-      : refusal(status);
-  }
-  return await participantApi(request, lab, url);
+  return await route.run({ request, env, lab: study(env), ip });
 };
 
 const serve = async (
@@ -212,7 +321,12 @@ const serve = async (
       ? new Request(new URL("/", request.url), { method: request.method })
       : request
   );
-  const response = new Response(asset.body, asset);
+  // A path with no page gets the page all the same, which shows that
+  // nothing is there, with a 404 to say so.
+  const response = new Response(
+    asset.body,
+    route.missing && asset.ok ? { status: 404, headers: asset.headers } : asset
+  );
   if (route.privateLink && cookieOf(request) === undefined) {
     response.headers.set(
       "set-cookie",
@@ -222,16 +336,41 @@ const serve = async (
   return response;
 };
 
+// Assets are named by their content's hash: one never changes.
+const immutable = "public, max-age=31536000, immutable";
+
 export default {
   async fetch(request, env) {
     const route = researchRoute(request, env);
     const reply = await serve(request, env, route).catch((error: unknown) => {
       const code = interviewErrors.codeOf(error);
-      return code ? refusal(403, code) : refusal(503, "internal.unexpected");
+      if (code) {
+        return refusal(403, code);
+      }
+      // What failed and where, never its message, which may hold what a
+      // participant wrote and may run over several lines: only the
+      // stack's frames.
+      console.error("research.unexpected", {
+        name: error instanceof Error ? error.name : typeof error,
+        stack:
+          error instanceof Error
+            ? error.stack
+                ?.split("\n")
+                .filter((line) => /^\s+at\s/u.test(line))
+                .join("\n")
+            : undefined,
+      });
+      return refusal(500, "internal.unexpected");
     });
     const answer = new Response(reply.body, reply);
     const { headers } = answer;
-    headers.set("cache-control", "private, no-store");
+    headers.set(
+      "cache-control",
+      route?.url.pathname.startsWith("/assets/") === true &&
+        answer.status === 200
+        ? immutable
+        : "private, no-store"
+    );
     headers.set(
       "content-security-policy",
       route?.csp ?? "default-src 'none'; frame-ancestors 'none'"

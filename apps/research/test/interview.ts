@@ -1,8 +1,17 @@
 import { randomToken } from "@grasp-os/shared/encoding";
 import { isLabService } from "@grasp-os/shared/interview-lab";
-import type { LabCommand, LabInvite } from "@grasp-os/shared/interview-lab";
+import type {
+  InterviewerVersionInput,
+  LabCommand,
+  LabInvite,
+} from "@grasp-os/shared/interview-lab";
+import { reset } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/durable-sqlite";
 import { expect } from "vite-plus/test";
+
+import { InterviewStore } from "../src/interviews.ts";
+import type { StudyInterview } from "../src/record.ts";
 
 export const origin = "https://interviews.test";
 export const invite: LabInvite = {
@@ -35,6 +44,25 @@ export const manage = async (command: LabCommand) => {
     throw new Error("Missing LabAdmin service binding");
   }
   return await admin.manage("", command);
+};
+
+/** The interviewer version the tests' invitations use, as staff add it. */
+export const stephen: InterviewerVersionInput = {
+  label: "Stephen v1",
+  agentId: "agent_test",
+  promptVersion: "prompt-1",
+  model: "model-1",
+  voice: "voice-1",
+  conversationSettings: "settings-1",
+  providerRecordingOff: true,
+  providerRetentionDays: 30,
+};
+
+/** An empty study with the tests' interviewer version added. */
+export const resetLab = async () => {
+  await reset();
+  const added = await manage({ action: "addVersion", version: stephen });
+  expect(added).toStrictEqual({ type: "done" });
 };
 
 export const create = async (retentionDays = invite.retentionDays) => {
@@ -98,3 +126,15 @@ export const providerResponse =
     await request.text();
     return Response.json(body);
   };
+
+/** The interview `id` as the lab stores it, inside its object. */
+export const storedInterview = (state: DurableObjectState, id: string) =>
+  new InterviewStore(drizzle(state.storage)).read(id);
+
+/** Stores `record` as the lab would, inside its object. */
+export const storeInterview = (
+  state: DurableObjectState,
+  record: StudyInterview
+) => {
+  new InterviewStore(drizzle(state.storage)).write(record);
+};

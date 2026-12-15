@@ -120,11 +120,13 @@ export const profileErased = (record: StudyInterview, now: number) =>
   record.state.completedAt === null &&
   now >= record.createdAt + labContactRetentionDays * day;
 
-/** Erases contact details only: the interview, its transcript and recordings stay. */
+/**
+ * Erases contact details only: the interview, its transcript and
+ * recordings stay, and so do whether its invitation was delivered and
+ * whether it went to a returning participant, which name no one.
+ */
 export const eraseContact = (record: StudyInterview) => {
   record.email = undefined;
-  record.delivery = undefined;
-  record.returning = undefined;
   record.message = undefined;
   record.participantName = undefined;
   if (record.personaVersion === undefined) {
@@ -159,6 +161,12 @@ export const resultsOf = (record: StudyInterview, reviewing = false) => {
   );
 };
 
+/**
+ * The revision of `rowOf`: bump it whenever a row it makes would differ,
+ * and the list makes every stored row again as it next reads it.
+ */
+export const rowRevision = 1;
+
 export const rowOf = (
   record: StudyInterview,
   assessment = resultsOf(record)
@@ -168,11 +176,9 @@ export const rowOf = (
   metrics: record.metrics,
   recordingRequired: requiresRecording(record),
   recordedMs: record.recordedMs,
-  ...(record.email !== undefined && {
-    email: record.email,
-    delivery: record.delivery,
-    returning: record.returning,
-  }),
+  ...(record.email !== undefined && { email: record.email }),
+  ...(record.delivery !== undefined && { delivery: record.delivery }),
+  ...(record.returning !== undefined && { returning: record.returning }),
   ...(record.personaVersion && { personaName: record.personaVersion.name }),
   score: assessment?.score ?? undefined,
   ...(assessment?.weightedScore !== undefined && {
@@ -214,13 +220,36 @@ export const detailOf = (
   };
 };
 
-// Exact milliseconds could single an interview out; whole seconds do not.
-const toSecond = (ms: number) => Math.round(ms / 1000) * 1000;
+// Exact times could single an interview out among the few of a month:
+// durations count in ten-second steps, the interviewer's response time,
+// a matter of seconds, in whole seconds.
+const roundTo = (step: number) => (ms: number) => Math.round(ms / step) * step;
+const toTenSeconds = roundTo(10_000);
+const toSecond = roundTo(1000);
+
+/**
+ * `benchmark` with its durations rounded to ten seconds, its response time
+ * to a second: a benchmark as this lab keeps it, whenever it was made.
+ */
+export const coarseBenchmark = (
+  benchmark: AnonymousBenchmark
+): AnonymousBenchmark => ({
+  ...benchmark,
+  durationMs: toTenSeconds(benchmark.durationMs),
+  metrics: benchmark.metrics && {
+    ...benchmark.metrics,
+    participantMs: toTenSeconds(benchmark.metrics.participantMs),
+    interviewerMs: toTenSeconds(benchmark.metrics.interviewerMs),
+    silenceMs: toTenSeconds(benchmark.metrics.silenceMs),
+    overlapMs: toTenSeconds(benchmark.metrics.overlapMs),
+    responseMs: toSecond(benchmark.metrics.responseMs),
+  },
+});
 
 /**
  * What an expired interview leaves for comparisons, only when it was
- * completed under the "benchmarked" terms and never revoked or withdrawn.
- * Its times are rounded to whole seconds.
+ * completed under the "benchmarked" terms and never revoked or withdrawn,
+ * coarsened (`coarseBenchmark`).
  */
 export const benchmarkOf = (
   record: StudyInterview
@@ -234,7 +263,7 @@ export const benchmarkOf = (
     return null;
   }
   const row = rowOf(record);
-  return {
+  return coarseBenchmark({
     version: row.version,
     locale: row.locale,
     kind: row.kind,
@@ -245,17 +274,10 @@ export const benchmarkOf = (
     rating: row.rating,
     facts: row.facts,
     corrections: row.corrections,
-    durationMs: toSecond(row.durationMs),
+    durationMs: row.durationMs,
     review: row.review,
     roleReview: row.roleReview,
-    metrics: row.metrics && {
-      ...row.metrics,
-      participantMs: toSecond(row.metrics.participantMs),
-      interviewerMs: toSecond(row.metrics.interviewerMs),
-      silenceMs: toSecond(row.metrics.silenceMs),
-      overlapMs: toSecond(row.metrics.overlapMs),
-      responseMs: toSecond(row.metrics.responseMs),
-    },
+    metrics: row.metrics,
     month: new Date(record.createdAt).toISOString().slice(0, 7),
-  };
+  });
 };

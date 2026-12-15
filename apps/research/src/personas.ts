@@ -6,7 +6,6 @@ import type {
 
 // The three manners of answering always share a single story and answer key.
 interface Scenario extends Omit<PersonaInput, "facts" | "factGuides"> {
-  originalDigest: string;
   groups: Record<PersonaTopic, readonly string[]>;
 }
 
@@ -17,8 +16,6 @@ const scenarios: readonly Scenario[] = [
     company: "Canal Parcel",
     team: "City routes",
     kind: "own",
-    originalDigest:
-      "1b079ec45aeba01e58a19449162f220739b4fe2e90afb8212a85eb59a9857fd6",
     background:
       "You’re Mara Smit, getting Canal Parcel’s first deliveries out of the Utrecht depot. Yesterday a late trailer left three drivers waiting in the yard. This morning the first shop on the canal wants its parcels before opening and the trailer still hasn’t docked.",
     groups: {
@@ -75,8 +72,6 @@ const scenarios: readonly Scenario[] = [
     company: "Pebble Ledger",
     team: "Merchant support",
     kind: "lead",
-    originalDigest:
-      "0134fe4cf20ab429d9ec69d1ed4f3d950273264e1ea3f11c40ead42fec50a49f",
     background:
       "You’re Idris Bell, managing six agents who help independent shops use Pebble Ledger’s invoicing software. A shopkeeper spent most of Friday waiting for your team to sort out a duplicate charge. At the Monday handover everyone wants to know why two agents gave the shop different answers.",
     groups: {
@@ -133,8 +128,6 @@ const scenarios: readonly Scenario[] = [
     company: "Elm Quay Theatre",
     team: "Box office",
     kind: "own",
-    originalDigest:
-      "23a104addb681d290ff13582c8da1a55dc550485dbe07d0a9bc7d7d938e107b5",
     background:
       "You’re Nina Bellamy on the Elm Quay Theatre box office desk, booking school groups into weekday matinees. This morning a teacher rang to add one pupil just as you finished printing the seating plan. The class coach is due before the next box office shift starts.",
     groups: {
@@ -191,8 +184,6 @@ const scenarios: readonly Scenario[] = [
     company: "Birchline Cabinets",
     team: "Workshop planning",
     kind: "own",
-    originalDigest:
-      "32d178796cc2c2fba4335ffb77f1eabf84e3054af3d77347b5b6a26b2d4df857",
     background:
       "You’re Jonas Keller, planning custom kitchen orders at the small Birchline Cabinets factory. Last week an installer rang from site because the wall was shorter than the drawing showed. The fitters want a return date while the saw is booked solid with other kitchens.",
     groups: {
@@ -249,8 +240,6 @@ const scenarios: readonly Scenario[] = [
     company: "Juniper Steps Hotel",
     team: "Rooms",
     kind: "lead",
-    originalDigest:
-      "4ad86c214f80fa20daa0a20dd90029a658e6fb20ff26f96ea2a239ec4b2933f8",
     background:
       "You’re Leila Abbas, supervising housekeeping for 82 rooms at the Juniper Steps Hotel by the station. Yesterday two guests arrived early while a top-floor guest was still packing after checkout time. Reception called twice while you were taking clean linen upstairs.",
     groups: {
@@ -307,8 +296,6 @@ const scenarios: readonly Scenario[] = [
     company: "Copper Kite Studios",
     team: "Payroll",
     kind: "own",
-    originalDigest:
-      "e0c66e0be692173f02b04d463bf83b13e930b205bd4d37826d604cc7eda874da",
     background:
       "You’re Eva Novak, preparing Friday’s payroll at Copper Kite Studios. A freelance editor joined the permanent staff halfway through the month, and their last invoice covers part of the same week as their first staff timesheet. The controller needs the payment file this afternoon.",
     groups: {
@@ -365,8 +352,6 @@ const scenarios: readonly Scenario[] = [
     company: "Harbour Thread",
     team: "Clothing returns",
     kind: "lead",
-    originalDigest:
-      "a500e9bc359e04383790eaf69d1de8ca90b1dbafb91d66d78c8ee9f9a7c436b7",
     background:
       "You’re Tomás Vidal, running the returns desk at Harbour Thread, an online clothing shop. Yesterday a jacket arrived without an order slip. Two shoppers have since asked about refunds for the same style, and the next delivery of returns is already at the door.",
     groups: {
@@ -423,8 +408,6 @@ const scenarios: readonly Scenario[] = [
     company: "Blue Stair Press",
     team: "Foreign editions",
     kind: "own",
-    originalDigest:
-      "af6e37c2ea35dbf764fd545122c9111b4e44c186a6ebae15d8928592b3baba3d",
     background:
       "You’re Amina Bakri, licensing illustrated books to overseas publishers for Blue Stair Press. A publisher has asked for a translation that includes a museum’s artwork. They want a quote before their acquisitions meeting, and the picture credits take up three pages.",
     groups: {
@@ -481,8 +464,6 @@ const scenarios: readonly Scenario[] = [
     company: "Polder Pedals",
     team: "Bike maintenance",
     kind: "own",
-    originalDigest:
-      "749c468364e730498e87e3b5f4709dfb10af4cdab35cbb9806feb8dbf78d82d7",
     background:
       "You’re Sander Maas, keeping Polder Pedals rental bikes running across four stations. A commuter has reported that the chain is skipping again on a bike you serviced recently. You’ve got one circuit of the stations before the evening rush.",
     groups: {
@@ -539,8 +520,6 @@ const scenarios: readonly Scenario[] = [
     company: "Orchard Evening College",
     team: "Adult learning",
     kind: "lead",
-    originalDigest:
-      "c9bcad17b171962b42f922b1cbc959099ac6e2105581cb894b243c37027bfbaa",
     background:
       "You’re Ruth Mensah, leading admissions for part-time courses at Orchard Evening College. This term two evening classes filled before the employer sponsorship letters arrived. Applicants on the waiting lists are ringing to find out whether to change their shifts.",
     groups: {
@@ -597,8 +576,6 @@ const scenarios: readonly Scenario[] = [
     company: "Slate Yard Offices",
     team: "Building services",
     kind: "own",
-    originalDigest:
-      "54566319842a4e32b3c9ebf12716b4c4bf0850cd44f45514203ab7f136f4ae24",
     background:
       "You schedule repairs across three serviced offices for Slate Yard Offices. Last night a contractor got as far as the locked plant room and went home. The tenant wants a return time before you’ve even had a chance to speak to the morning caretaker.",
     groups: {
@@ -655,8 +632,6 @@ const scenarios: readonly Scenario[] = [
     company: "Tidal Glass Museum",
     team: "Temporary shows",
     kind: "own",
-    originalDigest:
-      "994c22187fc3e489340c4e1cad1805c2f45999446364c065a9b9026986496b87",
     background:
       "You produce travelling shows at Tidal Glass Museum. A lender has just sent a side view of an incoming sculpture, and it’s too tall for the vehicle you booked. You’ve got one morning on the loading bay before the exhibition builders take it over.",
     groups: {
@@ -713,8 +688,6 @@ const scenarios: readonly Scenario[] = [
     company: "Green Span Growers",
     team: "Flower exports",
     kind: "lead",
-    originalDigest:
-      "a838552a7ee5086e8146e2027b5adc48584c56fb3caf7cb78a7f3462f9d737dd",
     background:
       "You run the evening packing shift at Green Span Growers, a cut flower cooperative. A buyer changed the bunch size just as the first trolleys were heading for dispatch. The lorry is due in half an hour and some of the order is already sleeved.",
     groups: {
@@ -771,8 +744,6 @@ const scenarios: readonly Scenario[] = [
     company: "North Fern Media",
     team: "Radio campaigns",
     kind: "own",
-    originalDigest:
-      "9802f107a7e7eb5543baa3d77a6f71fed64ff1a40339d763c9f39983d35663e1",
     background:
       "You book local radio airtime for retail clients at North Fern Media. A shop changed the offer in its script after the station locked tomorrow’s schedule. The old recording is still down for the breakfast show and the shop opens at nine.",
     groups: {
@@ -829,8 +800,6 @@ const scenarios: readonly Scenario[] = [
     company: "Bridge Basket Trust",
     team: "Community meals",
     kind: "own",
-    originalDigest:
-      "6eccf5324a720c97e59cdc48d8d4cbd4819a8bc75b6db0ff84243f9cdbb96bf7",
     background:
       "You coordinate volunteers for the weekly meal service at Bridge Basket Trust. Three volunteers cancelled on the morning of the last session and the first delivery was already at the door. You had to work out who could start in the kitchen while you found cover for the hall.",
     groups: {
@@ -887,8 +856,6 @@ const scenarios: readonly Scenario[] = [
     company: "River Arc Mapping",
     team: "Field surveys",
     kind: "lead",
-    originalDigest:
-      "58ae6db98815f05aa5b1f6e8de69a53e5d9a7b24e4802597ed2a0c2af9afbc40",
     background:
       "You lead the River Arc Mapping crews updating municipal street maps. Roadworks cut off yesterday’s planned survey halfway down a street. The council is expecting the zone by Friday and the crew has already moved on to the next district.",
     groups: {
@@ -945,8 +912,6 @@ const scenarios: readonly Scenario[] = [
     company: "Hearthlight Audio",
     team: "Podcasts",
     kind: "own",
-    originalDigest:
-      "5a0af56e8c8c98619f4296f8149b31d956a98d5ef08c3bd1f00a73eb810b8767",
     background:
       "You edit Hearthlight Audio’s weekly interview programme. Last week a guest asked to take back a comment after hearing the first cut. The host refers to it again in the closing minute, and the episode is due in the feed at breakfast.",
     groups: {
@@ -1003,8 +968,6 @@ const scenarios: readonly Scenario[] = [
     company: "Dune Loom Interiors",
     team: "Fabric sourcing",
     kind: "own",
-    originalDigest:
-      "5c7de816fbd733aedfb76d777304d32e18e1f8c1c92ad2b34a8412311b680330",
     background:
       "You buy upholstery fabric for commercial projects at Dune Loom Interiors. Two rolls for a hotel arrived in different shades and the workshop has laid them out side by side. The upholsterer needs to know which chairs can go ahead before the cutting table frees up.",
     groups: {
@@ -1061,8 +1024,6 @@ const scenarios: readonly Scenario[] = [
     company: "Linden Wheel Cover",
     team: "Bicycle claims",
     kind: "lead",
-    originalDigest:
-      "fb4d835cf420740497369293d56d70f63a1a83cb50087968bfc2a08ca8b890b7",
     background:
       "You lead the bicycle damage claims team at Linden Wheel Cover. A customer sent two estimates for the same repair, and both are sitting in the morning queue. Your team needs to work out why the totals differ before anyone promises a settlement.",
     groups: {
@@ -1119,8 +1080,6 @@ const scenarios: readonly Scenario[] = [
     company: "Oak Lane Dental",
     team: "Appointments",
     kind: "own",
-    originalDigest:
-      "caee4fa686906502a1b01104115bd53c869ac655971b7461f79c53b8107a28ee",
     background:
       "You manage appointments for both Oak Lane Dental practices. A broken chair took a whole afternoon out of one diary just as the first patients were setting off. You have the morning to find new times while the usual booking calls keep coming in.",
     groups: {
@@ -1177,8 +1136,6 @@ const scenarios: readonly Scenario[] = [
     company: "Beacon Stage Hire",
     team: "Equipment rental",
     kind: "lead",
-    originalDigest:
-      "bb5dc4e09d8ebed044b261726c71fc830b240f882fba57dfc55d479b8360c713",
     background:
       "You run the lighting warehouse at Beacon Stage Hire, where touring crews collect their rigs by the lorry load. Several cases came back from a festival a day late. The next tour loads out at noon and its floor lights are still on the returns bench.",
     groups: {
@@ -1235,8 +1192,6 @@ const scenarios: readonly Scenario[] = [
     company: "Amber Desk Software",
     team: "Customer onboarding",
     kind: "own",
-    originalDigest:
-      "7cfefbdaedc643a6dde93ebbcc00d10fa63127b8c6087e63f98074d86ec0a646",
     background:
       "You help small firms move their project records into Amber Desk Software. Two projects in the latest export share a customer code, and the office manager has already set aside Friday afternoon for the move. You need to find out which records belong together before the team stops entering work in the old system.",
     groups: {
@@ -1293,8 +1248,6 @@ const scenarios: readonly Scenario[] = [
     company: "Copper Roof Solar",
     team: "Installation planning",
     kind: "own",
-    originalDigest:
-      "e093ffa4cdf39178f0837d8f2909ab57d425fc171047914b4215b01bf5cf13b1",
     background:
       "You plan home installations for Copper Roof Solar. Yesterday a crew moved to another job, but the scaffold went up outside the original customer’s empty house. You have until the subcontractor closes this afternoon to sort out next week’s changes.",
     groups: {
@@ -1351,8 +1304,6 @@ const scenarios: readonly Scenario[] = [
     company: "Salt Marsh Ferries",
     team: "Group travel",
     kind: "lead",
-    originalDigest:
-      "186920af18756d38e5804360c386288a8a1f59c4c1035750dc099d88080b4f79",
     background:
       "You lead the group desk at Salt Marsh Ferries on the island route. Yesterday a coach pulled in as its booked sailing left the berth. With two more coaches due, the driver wanted to know whether the whole party could still cross together.",
     groups: {
@@ -1409,8 +1360,6 @@ const scenarios: readonly Scenario[] = [
     company: "Rainpath Archives",
     team: "Digital collections",
     kind: "own",
-    originalDigest:
-      "f6a227c75ce05c889f94b80c5d08684cd29f01995eff76988f814f524e412c9c",
     background:
       "You catalogue donated photographs for public search at Rainpath Archives. A donor just corrected the year of an entire album, and a local history group is about to use it for an exhibition. You need to make sure the individual photographs turn up under the right year.",
     groups: {
@@ -1467,8 +1416,6 @@ const scenarios: readonly Scenario[] = [
     company: "Cedar Sweep",
     team: "Commercial contracts",
     kind: "lead",
-    originalDigest:
-      "919b63f8959d869b0c309db6361c1a16eb61f09d548aec7848ba34a714cfdb27",
     background:
       "You manage Cedar Sweep’s overnight cleaning rounds across several shopping streets. A new customer started closing an hour later without changing the service agreement. Last night your crew arrived while shoppers were still at the tills, with three more shops to finish before dawn.",
     groups: {
@@ -1525,8 +1472,6 @@ const scenarios: readonly Scenario[] = [
     company: "Velvet Kiln Ceramics",
     team: "Wholesale orders",
     kind: "own",
-    originalDigest:
-      "47e9b11daee795288f244529775be2889218a7f7df07ae1c952a843c3808d074",
     background:
       "You handle restaurant orders at Velvet Kiln Ceramics. The latest firing left you short of matching dinner plates for a restaurant launch. The chef needs enough settings for opening night and the courier collects at four.",
     groups: {
@@ -1583,8 +1528,6 @@ const scenarios: readonly Scenario[] = [
     company: "Lantern Meadow Arts",
     team: "Live programme",
     kind: "own",
-    originalDigest:
-      "429149fba2c5af0acd77e524ddca934efbf3159b8532a114253cfb9bb507cbff",
     background:
       "You programme performances across five venues for Lantern Meadow Arts. On Saturday a delayed train left one of your bands an hour away with twenty minutes to spare before its set. You had to rearrange the running order while the audience was already queuing.",
     groups: {
@@ -1641,8 +1584,6 @@ const scenarios: readonly Scenario[] = [
     company: "Spruce Box Rentals",
     team: "Storage units",
     kind: "lead",
-    originalDigest:
-      "f1f9da228c74391d0c07c4018199f775381fd516908f98d36d88dd9a74473231",
     background:
       "You oversee move-ins at both Spruce Box Rentals sites. This morning a customer arrived with a vanload of furniture that wouldn’t fit in the reserved unit. The next van was already waiting for the unloading bay.",
     groups: {
@@ -1699,8 +1640,6 @@ const scenarios: readonly Scenario[] = [
     company: "Quiet Harbour Languages",
     team: "Localisation",
     kind: "own",
-    originalDigest:
-      "7860fad04905bbcb0f09c4d010fc5a77627888a746a01ea4e613c30340cfe4d7",
     background:
       "You manage multilingual product manuals at Quiet Harbour Languages. Three translators had started work when the client sent a revised source document. The printer still expects all language editions on Friday, and the diagrams have already gone to layout.",
     groups: {
@@ -1753,13 +1692,9 @@ const scenarios: readonly Scenario[] = [
   },
 ];
 
-// Only upgrade exact copies of the original six-fact starter revisions.
-export const legacyPersonaDigests: ReadonlyMap<string, string> = new Map(
-  scenarios.map(({ name, originalDigest }) => [name, originalDigest])
-);
-
+// The personas a new study starts with, each fact guided by its topic's depth.
 export const seedPersonas: readonly PersonaInput[] = scenarios.map(
-  ({ groups, originalDigest: _original, ...profile }) => ({
+  ({ groups, ...profile }) => ({
     ...profile,
     facts: personaTopics.flatMap((topic) => groups[topic]),
     factGuides: personaTopics.flatMap((topic) =>

@@ -6,7 +6,10 @@ describe("Research consent", () => {
   it("keeps every earlier notice distinct from the current one and guided role review", () => {
     const role = { factGuides: [{ topic: "workflow" as const }] };
     expect({
-      optional: [labNoticeFor(), labNoticeFor(role)],
+      optional: [
+        labNoticeFor(undefined, "optional"),
+        labNoticeFor(role, "optional"),
+      ],
       recorded: [
         labNoticeFor(undefined, "recorded"),
         labNoticeFor(role, "recorded"),

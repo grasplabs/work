@@ -119,7 +119,7 @@ describe("the interview lab's Worker for cf", () => {
       const admin = cfWorker(adminText, stage);
       const configured = deploy(labText, stage, {
         ...deployed,
-        STORED_SECRETS: "LAB_AGENTS,LAB_AGENTS_STAGING",
+        STORED_SECRETS: "LAB_ELEVENLABS_KEY,LAB_ELEVENLABS_KEY_STAGING",
       });
       expect({
         service: bindingOf(admin, "INTERVIEW_LAB"),
@@ -130,13 +130,13 @@ describe("the interview lab's Worker for cf", () => {
         object: bindingOf(lab, "LAB"),
         classes: lab.exports,
         unconfigured: [
-          "LAB_AGENTS",
           "LAB_MISTRAL_KEY",
           "LAB_ELEVENLABS_KEY",
           "LAB_TURNSTILE_SECRET",
-          "LAB_TURNSTILE_SITE_KEY",
         ].map((key) => bindingOf(lab, key)),
-        agents: bindingOf(configured, "LAB_AGENTS")?.secretName,
+        voice: bindingOf(configured, "LAB_ELEVENLABS_KEY")?.secretName,
+        // Public, so a plain setting of the stage's own.
+        siteKey: bindingOf(lab, "LAB_TURNSTILE_SITE_KEY"),
       }).toStrictEqual({
         service: { type: "worker", worker: lab.name, exportName: "LabAdmin" },
         assets: { runWorkerFirst: true },
@@ -155,8 +155,18 @@ describe("the interview lab's Worker for cf", () => {
         classes: {
           InterviewLab: { type: "durable-object", storage: "sqlite" },
         },
-        unconfigured: [undefined, undefined, undefined, undefined, undefined],
-        agents: stage === "production" ? "LAB_AGENTS" : "LAB_AGENTS_STAGING",
+        unconfigured: [undefined, undefined, undefined],
+        voice:
+          stage === "production"
+            ? "LAB_ELEVENLABS_KEY"
+            : "LAB_ELEVENLABS_KEY_STAGING",
+        siteKey: {
+          type: "text",
+          value:
+            stage === "production"
+              ? "0x4AAAAAAGvviztnG_qsoIo-"
+              : "0x4AAAAAAGvviW9EA0HY7qNg",
+        },
       });
     }
   );

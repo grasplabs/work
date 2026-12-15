@@ -7297,6 +7297,7 @@ msgid "Delete for good"
 msgstr "Supprimer définitivement"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete it"
 msgstr "Supprimer"
 
@@ -7305,6 +7306,7 @@ msgid "Delete key"
 msgstr "Supprimer la clé"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete my interview"
 msgstr "Supprimer mon entretien"
 
@@ -7353,6 +7355,7 @@ msgid "Delete your conversations in chat apps?"
 msgstr "Supprimer vos conversations dans les applications de chat ?"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete your interview?"
 msgstr "Supprimer votre entretien ?"
 
@@ -7446,6 +7449,7 @@ msgid "Deleting this would also delete more than {linkedMax} linked records. Del
 msgstr "Supprimer ceci supprimerait aussi plus de {linkedMax} enregistrements liés. Supprimez-en d’abord une partie."
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days."
 msgstr "En supprimant votre entretien, vous retirez votre consentement et supprimez votre entretien, vos commentaires, les mesures et les éventuels enregistrements. Les sauvegardes peuvent en conserver une copie pendant 30 jours maximum."
 
@@ -10305,6 +10309,10 @@ msgctxt "“Requested” is the name of a section on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested."
 msgstr "Grasp vérifie ce qu’il faut pour la connecter. Vous la trouvez sous Demandées."
 
+#: src/interview/lab.tsx
+msgid "Grasp closed this interview"
+msgstr "Grasp a clôturé cet entretien"
+
 #: src/error-words.ts
 msgid "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
 msgstr "Grasp n’a pas pu vérifier à l’instant si ces paquets de code contiennent du code malveillant. Réessayez dans une minute."
@@ -11665,6 +11673,10 @@ msgstr "Il ne répond plus à personne, et son horaire et ses réglages sont sup
 msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 msgstr "Il peut être supprimé dès que rien ne l’utilise : aucun autre workflow ne l’appelle, aucun déclencheur ni aucune app ne le démarre, et aucune de ses exécutions n’est en cours."
 
+#: src/interview/lab.tsx
+msgid "It can’t go on. You can still withdraw, so nothing you said is used from now on, or delete it with any recordings."
+msgstr "Il ne peut pas continuer. Vous pouvez encore vous retirer, pour que rien de ce que vous avez dit ne soit utilisé à partir de maintenant, ou le supprimer avec les éventuels enregistrements."
+
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
 msgstr "Il ne peut pas démarrer tant qu’un administrateur n’a pas de nouveau approuvé {alias}. Les exécutions en cours échoueront la prochaine fois qu’elles l’utiliseront."
@@ -12160,6 +12172,7 @@ msgid "Keep it running"
 msgstr "Le laisser tourner"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Keep my interview"
 msgstr "Garder mon entretien"
 
@@ -26798,6 +26811,10 @@ msgstr "Avec les {many} choisis"
 msgid "With what they bring"
 msgstr "Avec tout ce qu'ils apportent"
 
+#: src/interview/lab.tsx
+msgid "Withdraw"
+msgstr "Me retirer"
+
 #: src/interview/closed.tsx
 msgid "Withdraw instead"
 msgstr "Me retirer plutôt"
@@ -27418,6 +27435,7 @@ msgstr "Vous avez déjà parlé avec Stephen. Il n’y a rien à vous rappeler."
 msgid "You withdrew from this interview. Nothing more is taken from it."
 msgstr "Vous vous êtes retiré de cet entretien. Plus rien n’en est utilisé."
 
+#: src/interview/lab.tsx
 #: src/interview/page.tsx
 msgid "You withdrew. Nothing you said is used from now on."
 msgstr "Vous vous êtes retiré. Rien de ce que vous avez dit n’est utilisé à partir de maintenant."
@@ -27733,6 +27751,7 @@ msgstr "Vos préférences de l’accueil sont enregistrées."
 msgid "Your instructions"
 msgstr "Vos instructions"
 
+#: src/interview/lab.tsx
 #: src/interview/page.tsx
 msgid "Your interview and any recordings have been deleted."
 msgstr "Votre entretien et les éventuels enregistrements ont été supprimés."

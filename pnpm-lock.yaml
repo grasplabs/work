@@ -1053,6 +1053,9 @@ importers:
       '@stylexjs/stylex':
         specifier: 'catalog:'
         version: 0.19.2
+      drizzle-orm:
+        specifier: 'catalog:'
+        version: 0.45.3(@cloudflare/workers-types@5.20261201.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6)
       react:
         specifier: 'catalog:'
         version: 19.3.0
@@ -1090,6 +1093,9 @@ importers:
       cf:
         specifier: catalog:cf
         version: 1.0.0-rc.6(@types/node@26.6.2)
+      drizzle-kit:
+        specifier: 'catalog:'
+        version: 0.31.11
       lightningcss:
         specifier: 'catalog:'
         version: 1.33.0

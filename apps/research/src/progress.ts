@@ -200,11 +200,14 @@ export const approveProgress = async (
   const hash = await sha256Hex(keys.join("\u0001"));
   const receipt = `rb-${hash.slice(0, 32)}`;
   const at = state.receipts[receipt] ?? new Date(now).toISOString();
-  state.receipts[receipt] = at;
   // Keep a full read-back's worth of retry receipts even if the participant
-  // approves one fact at a time. Arbitrary new batches cannot grow the record.
+  // approves one fact at a time, the latest used last: a retried batch
+  // stays while new ones push the oldest out, so the record never grows.
   state.receipts = Object.fromEntries(
-    Object.entries(state.receipts).slice(-interviewLimits.facts)
+    [
+      ...Object.entries(state.receipts).filter(([key]) => key !== receipt),
+      [receipt, at] as const,
+    ].slice(-interviewLimits.facts)
   );
   for (const fact of matches) {
     if (fact) {

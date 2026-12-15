@@ -97,8 +97,11 @@ const quoted = (text: string, most = quotedMax): string =>
     .slice(0, most)
     .trim()}"`;
 
-/** A lead's own team: how many, and who by name and job. */
+/** A lead's own team: how many, and who by name and job. Nothing for none. */
 const teamOf = ({ members }: Briefed): string[] => {
+  if (members.length === 0) {
+    return [];
+  }
   // An erased member counts, with no name to give (`eraseEntries`).
   const named = members.filter(({ name }) => name.trim() !== "");
   return [

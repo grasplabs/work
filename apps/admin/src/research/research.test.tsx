@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type {
   AnonymousBenchmark,
+  InterviewerVersion,
   LabCommand,
   LabDetail,
   LabResult,
@@ -121,6 +122,22 @@ const played = (
   score,
 });
 
+// An interviewer version as staff added it.
+const interviewer = (label: string): InterviewerVersion => ({
+  label,
+  agentId: "agent_test",
+  promptVersion: "prompt-1",
+  model: "model-1",
+  voice: "voice-1",
+  conversationSettings: "settings-1",
+  providerRecordingOff: true,
+  providerRetentionDays: 30,
+  createdAt: 1,
+  createdBy: "researcher@grasp.test",
+  archivedAt: null,
+  archivedBy: null,
+});
+
 // Answers the Research pages' reads; `answer` answers the rest first.
 const research =
   (
@@ -129,11 +146,15 @@ const research =
       personas = [revisionTwo, revisionOne],
       current = settings,
       benchmarks = [],
+      versions = ["Stephen v1", "Stephen v2"],
+      enrollmentConfigured = true,
     }: {
       rows?: LabRow[];
       personas?: PersonaVersion[];
       current?: ResearchSettings;
       benchmarks?: AnonymousBenchmark[];
+      versions?: string[];
+      enrollmentConfigured?: boolean;
     },
     answer: (command: LabCommand) => LabResult | null = () => null
   ) =>
@@ -143,16 +164,17 @@ const research =
       return answered;
     }
     if (command.action === "list") {
-      return {
-        type: "list",
-        rows,
-        versions: ["Stephen v1", "Stephen v2"],
-        enrollmentConfigured: true,
-        before: null,
-      };
+      return { type: "list", rows, before: null };
     }
     if (command.action === "research") {
-      return { type: "research", personas, settings: current, benchmarks };
+      return {
+        type: "research",
+        personas,
+        settings: current,
+        benchmarks,
+        versions: versions.map(interviewer),
+        enrollmentConfigured,
+      };
     }
     return { type: "done" };
   };
@@ -1087,25 +1109,15 @@ describe("Research", () => {
 
   it("explains why enabled enrollment is closed without mail or verification", async () => {
     const page = await openAdmin("/research/settings", {
-      manageInterview: research(
-        {
-          current: {
-            ...settings,
-            publicRegistration: true,
-            versions: ["Stephen v1"],
-          },
+      manageInterview: research({
+        current: {
+          ...settings,
+          publicRegistration: true,
+          versions: ["Stephen v1"],
         },
-        (command) =>
-          command.action === "list"
-            ? {
-                type: "list",
-                versions: ["Stephen v1"],
-                rows: [],
-                before: null,
-                enrollmentConfigured: false,
-              }
-            : null
-      ),
+        versions: ["Stephen v1"],
+        enrollmentConfigured: false,
+      }),
     });
     expect(
       missing(page.main(), [
@@ -1185,18 +1197,14 @@ describe("Research", () => {
           return { type: "error", message: "Sign in again." };
         }
         return command.action === "list"
-          ? {
-              type: "list",
-              versions: [],
-              rows: [],
-              before: null,
-              enrollmentConfigured: false,
-            }
+          ? { type: "list", rows: [], before: null }
           : {
               type: "research",
               personas: [],
               settings,
               benchmarks: [],
+              versions: [],
+              enrollmentConfigured: false,
             };
       },
     });

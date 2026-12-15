@@ -4,6 +4,16 @@ import type {
   InterviewParticipation,
   InterviewSession,
 } from "@grasp-os/shared/interview-links";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
@@ -62,6 +72,111 @@ export const LabWelcome = ({
           </Button>
         </Actions>
       </Page>
+    </Frame>
+  );
+};
+
+/**
+ * Staff closed the interview: it can't go on, and what is left is theirs
+ * to take back, withdrawing or deleting it. Deleting asks first, as it
+ * does from the interview itself.
+ */
+export const LabRevoked = ({
+  api,
+}: {
+  api: Pick<InterviewApi, "withdraw" | "delete">;
+}) => {
+  const { t } = useLingui();
+  const [done, setDone] = useState<"withdrawn" | "deleted" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const run = async (
+    action: () => Promise<unknown>,
+    then: "withdrawn" | "deleted"
+  ) => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      await action();
+      setDone(then);
+    } catch (error) {
+      setFailed(failureText(error));
+    }
+    setBusy(false);
+  };
+  return (
+    <Frame pose={fromTheTop} startOver={false}>
+      <Page>
+        {done === "deleted" ? (
+          <Words
+            live
+            title={t`Your interview and any recordings have been deleted.`}
+          />
+        ) : (
+          <>
+            <Words
+              live={done !== null}
+              title={
+                done === "withdrawn"
+                  ? t`You withdrew. Nothing you said is used from now on.`
+                  : t`Grasp closed this interview`
+              }
+              line={
+                done === "withdrawn"
+                  ? undefined
+                  : t`It can’t go on. You can still withdraw, so nothing you said is used from now on, or delete it with any recordings.`
+              }
+            />
+            {failed === null ? null : <TopError>{failed}</TopError>}
+            {done === null ? (
+              <Actions>
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    void run(api.withdraw, "withdrawn");
+                  }}
+                  size="lg"
+                  variant="outline"
+                >
+                  {t`Withdraw`}
+                </Button>
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    setAsking(true);
+                  }}
+                  size="lg"
+                  variant="destructive"
+                >
+                  {t`Delete my interview`}
+                </Button>
+              </Actions>
+            ) : null}
+          </>
+        )}
+      </Page>
+      <AlertDialog onOpenChange={setAsking} open={asking}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t`Delete your interview?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t`Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t`Keep my interview`}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                void run(api.delete, "deleted");
+              }}
+              variant="destructive"
+            >
+              {t`Delete it`}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Frame>
   );
 };

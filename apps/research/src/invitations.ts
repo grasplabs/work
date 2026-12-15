@@ -2,24 +2,24 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { platformMailSender } from "@grasp-os/shared/names";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import { boundedText } from "@grasp-os/shared/request-body";
+import { and, eq, gte, lte, min, sql } from "drizzle-orm";
+import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { rateLimits } from "./db/schema.ts";
 import { originOf, readSecret, stageOf } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 
 // A token issued to another host must never authorize a send. Keep the
 // verification secret off the catalog and never log errors containing links.
+// The site key is public: the sign-up page shows it to everyone.
 const enrollmentKeys = async (env: Settings) => {
-  if (typeof env.RESEARCH_MAIL?.send !== "function") {
+  const siteKey = env.LAB_TURNSTILE_SITE_KEY?.trim() ?? "";
+  if (typeof env.RESEARCH_MAIL?.send !== "function" || siteKey === "") {
     return null;
   }
-  const [siteKey, secret] = await Promise.all([
-    readSecret(env.LAB_TURNSTILE_SITE_KEY),
-    readSecret(env.LAB_TURNSTILE_SECRET),
-  ]);
-  return siteKey !== undefined && secret !== undefined
-    ? { siteKey, secret }
-    : null;
+  const secret = await readSecret(env.LAB_TURNSTILE_SECRET);
+  return secret === undefined ? null : { siteKey, secret };
 };
 
 export const enrollmentConfig = async (env: Settings) => {
@@ -77,21 +77,17 @@ export const verifyEnrollment = async (
 const quarterHour = 900_000;
 const day = 86_400_000;
 
-export const pruneEmailLimits = (
-  storage: DurableObjectStorage
-): number | null => {
-  const { sql } = storage;
-  sql.exec(
-    "CREATE TABLE IF NOT EXISTS email_limits (key TEXT PRIMARY KEY, used INTEGER NOT NULL, expires INTEGER NOT NULL)"
-  );
-  sql.exec("CREATE INDEX IF NOT EXISTS email_expiry ON email_limits(expires)");
-  sql.exec("DELETE FROM email_limits WHERE expires <= ?", Date.now());
-  return sql
-    .exec<{ next: number | null }>(
-      "SELECT min(expires) AS next FROM email_limits"
-    )
-    .one().next;
+/** Forgets the limits that ran out by `now`. */
+export const pruneRateLimits = (db: DrizzleSqliteDODatabase, now: number) => {
+  db.delete(rateLimits).where(lte(rateLimits.expiresAt, now)).run();
 };
+
+/** When the next limit runs out, if any is set. */
+export const nextRateLimitExpiry = (db: DrizzleSqliteDODatabase) =>
+  db
+    .select({ at: min(rateLimits.expiresAt) })
+    .from(rateLimits)
+    .get()?.at ?? null;
 
 // Do the asynchronous hashing first. This leaves no await between
 // choosing an available role, charging the budget and issuing its link.
@@ -104,31 +100,31 @@ export const emailLimitKeys = async (email: string, ip: string | null) => ({
 // the next 429 would reveal whether staff recently invited this recipient.
 // Staff see failed deliveries and only spend quota on attempted sends.
 export const reserveEmail = (
-  storage: DurableObjectStorage,
+  db: DrizzleSqliteDODatabase,
   { recipient, address }: Awaited<ReturnType<typeof emailLimitKeys>>,
-  dailyLimit: number
+  dailyLimit: number,
+  now: number
 ): "reserved" | "cooldown" | "limited" => {
   if (!Number.isSafeInteger(dailyLimit) || dailyLimit < 1) {
     return "limited";
   }
-  return storage.transactionSync(() => {
-    pruneEmailLimits(storage);
-    const now = Date.now();
-    const { sql } = storage;
+  return db.transaction(() => {
+    pruneRateLimits(db, now);
     const exhausted = (key: string, max: number) =>
-      sql
-        .exec(
-          "SELECT 1 FROM email_limits WHERE key = ? AND used >= ?",
-          key,
-          max
-        )
-        .toArray().length > 0;
-    const charge = (key: string, expires: number) =>
-      sql.exec(
-        "INSERT INTO email_limits VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET used = used + 1",
-        key,
-        expires
-      );
+      db
+        .select({ key: rateLimits.key })
+        .from(rateLimits)
+        .where(and(eq(rateLimits.key, key), gte(rateLimits.count, max)))
+        .get() !== undefined;
+    const charge = (key: string, expiresAt: number) =>
+      db
+        .insert(rateLimits)
+        .values({ key, count: 1, expiresAt })
+        .onConflictDoUpdate({
+          target: rateLimits.key,
+          set: { count: sql`${rateLimits.count} + 1` },
+        })
+        .run();
     if (
       exhausted("daily", dailyLimit) ||
       (address !== null && exhausted(`ip:${address}`, 5))

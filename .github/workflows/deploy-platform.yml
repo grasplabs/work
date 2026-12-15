@@ -1,6 +1,7 @@
-# Deploys the router, gateway, schemas, deployer, interview lab and admin to Grasp's
-# Cloudflare account, in that order: staging's (grasp-router-staging,
-# grasp-gateway-staging, grasp-schemas-staging, grasp-deployer-staging, grasp-interview-lab-staging and
+# Deploys the router, gateway, schemas, deployer, Research (the interview
+# lab) and admin to Grasp's Cloudflare account, in that order: staging's
+# (grasp-router-staging, grasp-gateway-staging, grasp-schemas-staging,
+# grasp-deployer-staging, grasp-interview-lab-staging and
 # grasp-admin-staging, serving grasp-clients-staging) on every push to
 # main, from CI (ci.yml, deploy-platform), and production's only by hand,
 # from main, once the change works on staging: the production deployer
@@ -13,7 +14,7 @@
 #
 # Every secret lives in the stage's 1Password Environment, by its plain
 # name. Every run first copies the runtime secrets the stage's deployer,
-# admin and router bind into the account's Secrets Store
+# admin, router and Research bind into the account's Secrets Store
 # (scripts/store-secrets.ts), each under its stage's name
 # (`storeSecretName`: `_STAGING` appended in staging, so a staging run
 # never writes what production reads); they read them there, and the
@@ -321,7 +322,7 @@ jobs:
           cd apps/deployer
           hosts=$(node ../../scripts/platform-names.ts "$STAGE" routerHosts)
           ROUTER_HOSTS_ID=$(cf kv namespaces list --per-page 100 | jq -r --arg title "$hosts" '[.[] | select(.title == $title) | .id] | if length == 1 then .[0] else error("expected one KV namespace " + $title) end')
-          STORED_SECRETS=$(cf secrets-store secrets list --store-id "$SECRETS_STORE_ID" --per-page 100 | jq -r '[.[].name] | join(",")')
+          STORED_SECRETS=$(bash ../../scripts/stored-secrets.sh)
           # From the API itself, as cf's queues list takes no page size: up
           # to 500 on one page, and a second page stops the deploy. Workers
           # Scripts Write, which the token has, may list them. Any answer
@@ -356,7 +357,7 @@ jobs:
           # this checkout's wrangler.jsonc: the store, and the secrets it
           # has (an optional one it lacks stays unbound). The alert mail is
           # the deployer's alone.
-          STORED_SECRETS=$(cf secrets-store secrets list --store-id "$SECRETS_STORE_ID" --per-page 100 | jq -r '[.[].name] | join(",")')
+          STORED_SECRETS=$(bash scripts/stored-secrets.sh)
           export STORED_SECRETS
           bash scripts/research-storage.sh
           for app in research admin; do

@@ -99,6 +99,8 @@ export default defineProject({
       miniflare: {
         ...deployer,
         ...deployerTestOptions,
+        // Research's object migrates from its .sql files, as text.
+        modulesRules: [{ type: "Text", include: ["**/*.sql"] }],
         bindings: {
           ...deployer.bindings,
           ...deployerTestOptions.bindings,

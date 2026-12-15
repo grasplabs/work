@@ -2,7 +2,11 @@ import { expect, test } from "@playwright/test";
 
 test("staff create a persona, issue one personal link for it, find the participant and confirm revocation and deletion", async ({
   page,
+  request,
 }) => {
+  // An interviewer version to issue the link with (apps/admin/test/e2e-worker.ts).
+  const seeded = await request.post("/__e2e/seed-research");
+  expect(seeded.ok()).toBeTruthy();
   const persona = `Ines ${crypto.randomUUID().slice(0, 8)}`;
   await page.goto("/research/personas", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "New persona" }).click();

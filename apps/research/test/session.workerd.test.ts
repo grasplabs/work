@@ -2,17 +2,13 @@ import { randomToken } from "@grasp-os/shared/encoding";
 import { labNoticeFor } from "@grasp-os/shared/interview-lab";
 import { factRevision } from "@grasp-os/shared/interview-links";
 import type { InterviewSave } from "@grasp-os/shared/interview-links";
-import {
-  reset,
-  runDurableObjectAlarm,
-  runInDurableObject,
-} from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { StudyInterview } from "../src/record.ts";
-import { InterviewLab } from "../src/store.ts";
+import { grader } from "../src/providers.ts";
+import { rowRevision } from "../src/record.ts";
 import { join, upload } from "./audio.ts";
 import {
   origin,
@@ -24,6 +20,9 @@ import {
   success,
   claim,
   providerResponse,
+  resetLab,
+  storedInterview,
+  storeInterview,
 } from "./interview.ts";
 import type { Browser } from "./interview.ts";
 
@@ -152,6 +151,17 @@ const startRole = async (retentionDays = invite.retentionDays) => {
   return { role, browser };
 };
 
+/** Mistral's answer that grades `scoredRole`'s interview. */
+const roleGrade = (evaluation: unknown) =>
+  providerResponse({
+    choices: [
+      {
+        finish_reason: "stop",
+        message: { content: JSON.stringify(evaluation) },
+      },
+    ],
+  });
+
 const scoredRole = async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const evaluation = {
@@ -175,16 +185,9 @@ const scoredRole = async () => {
   };
   const { role, browser } = await startRole();
   await recordCall(browser);
-  const provider = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
-    providerResponse({
-      choices: [
-        {
-          finish_reason: "stop",
-          message: { content: JSON.stringify(evaluation) },
-        },
-      ],
-    })
-  );
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementationOnce(roleGrade(evaluation));
   try {
     const store = env.LAB.getByName("research");
     await runInDurableObject(store, (instance) => {
@@ -218,7 +221,7 @@ const scoredRole = async () => {
     );
     vi.setSystemTime(Date.now() + 3000);
     await runDurableObjectAlarm(store);
-    return { browser, text, fact, progress, store };
+    return { browser, text, fact, progress, store, evaluation };
   } finally {
     provider.mockRestore();
     vi.useRealTimers();
@@ -244,11 +247,11 @@ const agreed = async (notice = labNotice) => {
     })
   );
   await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
-    const record = ctx.storage.kv.get<StudyInterview>(browser.id);
+    const record = storedInterview(ctx, browser.id);
     if (!record) {
       throw new Error("Missing interview");
     }
-    ctx.storage.kv.put(browser.id, { ...record, notice });
+    storeInterview(ctx, { ...record, notice });
   });
   await recordCall(browser);
   return browser;
@@ -308,7 +311,7 @@ const enroll = async (input: unknown) =>
   });
 
 describe("Grasp Research sessions", () => {
-  beforeEach(reset);
+  beforeEach(resetLab);
 
   it("pins a private role across revisions and only discloses it to the claiming browser", async () => {
     const { personas } = await research();
@@ -451,13 +454,13 @@ describe("Grasp Research sessions", () => {
   it("lets a participant who accepted the earlier guided notice finish without recording", async () => {
     const { role, browser } = await startRole();
     await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
-      const previous = ctx.storage.kv.get<StudyInterview>(browser.id);
-      if (!previous) {
+      const previous = storedInterview(ctx, browser.id);
+      if (!previous?.configuration) {
         throw new Error("Missing interview");
       }
-      ctx.storage.kv.put(browser.id, {
+      storeInterview(ctx, {
         ...previous,
-        notice: labNoticeFor(role),
+        notice: labNoticeFor(role, "optional"),
         recordingConsent: undefined,
         recordedMs: undefined,
         configuration: { ...previous.configuration, recordingEnabled: false },
@@ -522,16 +525,14 @@ describe("Grasp Research sessions", () => {
   });
 
   it("reports whether enrollment is configured without returning verification keys", async () => {
-    await expect(manage({ action: "list" })).resolves.toMatchObject({
+    await expect(research()).resolves.toMatchObject({
       enrollmentConfigured: false,
     });
     await mailbox();
-    await expect(manage({ action: "list" })).resolves.toMatchObject({
+    await expect(research()).resolves.toMatchObject({
       enrollmentConfigured: true,
     });
-    expect(JSON.stringify(await manage({ action: "list" }))).not.toContain(
-      "test-secret"
-    );
+    expect(JSON.stringify(await research())).not.toContain("test-secret");
   });
 
   it("keeps the catalog public and gates registration on verification and configured agents", async () => {
@@ -555,6 +556,7 @@ describe("Grasp Research sessions", () => {
     const closed = JSON.stringify(await catalog());
     await manage({
       action: "settings",
+      expected: settings,
       settings: {
         ...settings,
         publicRegistration: true,
@@ -586,6 +588,7 @@ describe("Grasp Research sessions", () => {
     const { settings } = await research();
     await manage({
       action: "settings",
+      expected: settings,
       settings: {
         ...settings,
         publicRegistration: true,
@@ -598,7 +601,7 @@ describe("Grasp Research sessions", () => {
       role: "random",
       turnstileToken: "valid",
     };
-    await expect(manage({ action: "list" })).resolves.toMatchObject({
+    await expect(research()).resolves.toMatchObject({
       enrollmentConfigured: false,
     });
     await expect(catalog()).resolves.toMatchObject({
@@ -617,6 +620,7 @@ describe("Grasp Research sessions", () => {
     }
     await manage({
       action: "settings",
+      expected: settings,
       settings: {
         ...settings,
         dailyLimit: 1,
@@ -672,6 +676,7 @@ describe("Grasp Research sessions", () => {
     };
     await manage({
       action: "settings",
+      expected: settings,
       settings: {
         ...settings,
         publicRegistration: true,
@@ -724,6 +729,7 @@ describe("Grasp Research sessions", () => {
     const { settings } = await research();
     await manage({
       action: "settings",
+      expected: settings,
       settings: {
         ...settings,
         publicRegistration: true,
@@ -772,6 +778,7 @@ describe("Grasp Research sessions", () => {
     const { settings } = await research();
     await manage({
       action: "settings",
+      expected: settings,
       settings: {
         ...settings,
         dailyLimit: 2,
@@ -900,6 +907,7 @@ describe("Grasp Research sessions", () => {
     };
     await manage({
       action: "settings",
+      expected: settings,
       settings: { ...settings, dailyLimit: 2 },
     });
     await manage(batch);
@@ -922,7 +930,7 @@ describe("Grasp Research sessions", () => {
       manage({ ...next, invite: { ...invite, version: "Unknown" } })
     ).resolves.toMatchObject({
       type: "error",
-      message: "Set up a research agent before creating an interview.",
+      message: "Add an interviewer version before creating an interview.",
     });
     await expect(manage({ ...next, invite })).resolves.toStrictEqual({
       type: "delivery",
@@ -937,6 +945,7 @@ describe("Grasp Research sessions", () => {
     const { settings } = await research();
     await manage({
       action: "settings",
+      expected: settings,
       settings: { ...settings, dailyLimit: 1 },
     });
     const batch = {
@@ -1015,9 +1024,10 @@ describe("Grasp Research sessions", () => {
   it("removes the previous grade during a manual review and after provider failure", async () => {
     const { browser, store } = await scoredRole();
     const { id } = browser;
+    // A refused request, which trying again won't change.
     const provider = vi
       .spyOn(globalThis, "fetch")
-      .mockRejectedValueOnce(new Error("unavailable"));
+      .mockResolvedValueOnce(new Response(null, { status: 400 }));
     try {
       await expect(manage({ action: "review", id })).resolves.toMatchObject({
         type: "done",
@@ -1055,6 +1065,56 @@ describe("Grasp Research sessions", () => {
       ]).toStrictEqual([undefined, undefined, undefined, null]);
     } finally {
       provider.mockRestore();
+    }
+  });
+
+  it("retries a review after a minute, then five, while the grader is down, then fails", async () => {
+    const { browser, store } = await scoredRole();
+    const { id } = browser;
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("offline"));
+    const review = async () =>
+      await runInDurableObject(store, async (_, state) => {
+        const record = storedInterview(state, id);
+        return {
+          status: record?.reviewStatus,
+          attempts: record?.reviewAttempts,
+          due:
+            record?.reviewAt === null
+              ? null
+              : (record?.reviewAt ?? 0) - Date.now(),
+          alarm: ((await state.storage.getAlarm()) ?? 0) - Date.now(),
+        };
+      });
+    try {
+      await manage({ action: "review", id });
+      vi.setSystemTime(Date.now() + 2000);
+      await runDurableObjectAlarm(store);
+      await expect(review()).resolves.toStrictEqual({
+        status: "pending",
+        attempts: 1,
+        due: 60_000,
+        alarm: 60_000,
+      });
+      vi.setSystemTime(Date.now() + 60_000);
+      await runDurableObjectAlarm(store);
+      await expect(review()).resolves.toMatchObject({
+        status: "pending",
+        attempts: 2,
+        due: 300_000,
+      });
+      vi.setSystemTime(Date.now() + 300_000);
+      await runDurableObjectAlarm(store);
+      await expect(review()).resolves.toMatchObject({
+        status: "failed",
+        attempts: 3,
+        due: null,
+      });
+      expect(provider).toHaveBeenCalledTimes(3);
+    } finally {
+      provider.mockRestore();
+      vi.useRealTimers();
     }
   });
 
@@ -1097,6 +1157,7 @@ describe("Grasp Research sessions", () => {
     const { settings } = await research();
     await manage({
       action: "settings",
+      expected: settings,
       settings: { ...settings, paused: true },
     });
     await expect(manage({ action: "create", invite })).resolves.toMatchObject({
@@ -1317,9 +1378,7 @@ describe("Grasp Research sessions", () => {
       vi.setSystemTime(now + 20 * day);
       const claimed = await post(browser, "session", { token: browser.token });
       expect(claimed.headers.get("set-cookie")).toContain("Max-Age=34560000");
-      await expect(success(claimed)).resolves.toMatchObject({
-        expiresAt: now + 1825 * day,
-      });
+      const unconsented: unknown = await success(claimed);
       await success(
         await post(browser, "interview", {
           action: "participate",
@@ -1327,6 +1386,14 @@ describe("Grasp Research sessions", () => {
           input: labNotice,
         })
       );
+      const consented: unknown = await success(
+        await post(browser, "session", {})
+      );
+      // Until the participant agrees, the interview ends with its invitation.
+      expect([unconsented, consented]).toMatchObject([
+        { expiresAt: now + 30 * day },
+        { expiresAt: now + 1825 * day },
+      ]);
       vi.setSystemTime(now + 30 * day);
       await refused(await post(unused, "session", { token: unused.token }));
       await refused(
@@ -1406,20 +1473,25 @@ describe("Grasp Research sessions", () => {
       await expect(runDurableObjectAlarm(store)).resolves.toBeTruthy();
       const kept = await readInterview(own.id);
       const stored = await runInDurableObject(store, (_, ctx) => ({
-        recipients: ctx.storage.sql.exec("SELECT * FROM recipients").toArray(),
         due: ctx.storage.sql
-          .exec("SELECT contact_expires FROM interviews")
+          .exec("SELECT recipient_email, contact_expires_at FROM interviews")
           .toArray(),
         // Anywhere the interviews are kept, their cached rows too.
-        leaks: [own.id, role.id, `row:${own.id}`, `row:${role.id}`].filter(
-          (key) =>
+        leaks: ctx.storage.sql
+          .exec<{ record: string; row: string }>(
+            "SELECT record_json AS record, row_json AS row FROM interviews"
+          )
+          .toArray()
+          .filter(({ record, row }) =>
             /Alex Smith|alex@example\.com|Thanks for helping/u.test(
-              JSON.stringify(ctx.storage.kv.get(key))
+              record + row
             )
-        ),
+          ),
       }));
       expect({
         own: kept,
+        // Whether it was delivered and to a returning participant name
+        // no one, and stay.
         contact: ["email", "delivery", "returning"].filter((key) =>
           Object.hasOwn(kept, key)
         ),
@@ -1436,7 +1508,7 @@ describe("Grasp Research sessions", () => {
           progress: { lines: save.progress.lines },
           recording: { clips: [{}] },
         },
-        contact: [],
+        contact: ["delivery", "returning"],
         role: {
           name: "Robin Day",
           company: "Example",
@@ -1444,8 +1516,10 @@ describe("Grasp Research sessions", () => {
           title: "Dispatcher",
         },
         stored: {
-          recipients: [],
-          due: [{ contact_expires: null }, { contact_expires: null }],
+          due: [
+            { recipient_email: null, contact_expires_at: null },
+            { recipient_email: null, contact_expires_at: null },
+          ],
           leaks: [],
         },
         session: { participating: true, recordingConsent: true },
@@ -1455,51 +1529,23 @@ describe("Grasp Research sessions", () => {
     }
   });
 
-  it("erases the contact details of interviews kept from before contact erasure at once, in batches, and schedules the rest", async () => {
+  it("erases the contact details due in batches and schedules the rest", async () => {
     const { own } = await emailed(365);
     const store = env.LAB.getByName("research");
     const now = Date.now();
-    const orphan = crypto.randomUUID();
-    const migrated = await runInDurableObject(store, async (_, ctx) => {
-      const record = ctx.storage.kv.get<StudyInterview>(own.id);
+    const old = await runInDurableObject(store, (_, ctx) => {
+      const record = storedInterview(ctx, own.id);
       if (!record) {
         throw new Error("Missing interview");
       }
       // More past their 30 days than one alarm erases.
-      const old = Array.from({ length: 120 }, () => crypto.randomUUID());
-      for (const id of old) {
-        ctx.storage.kv.put(id, { ...record, id, createdAt: now - 40 * day });
-        ctx.storage.sql.exec(
-          "INSERT INTO interviews(id,expires) VALUES(?,?)",
-          id,
-          record.expiresAt
-        );
+      const ids = Array.from({ length: 120 }, () => crypto.randomUUID());
+      for (const id of ids) {
+        storeInterview(ctx, { ...record, id, createdAt: now - 40 * day });
       }
-      ctx.storage.kv.put(own.id, { ...record, createdAt: now - 10 * day });
-      // An index row whose interview is gone.
-      ctx.storage.sql.exec(
-        "INSERT INTO interviews(id,expires) VALUES(?,?)",
-        orphan,
-        record.expiresAt
-      );
-      // The table as it was, then a restart, as a deploy brings.
-      ctx.storage.sql.exec(
-        "DROP INDEX contact_due; ALTER TABLE interviews DROP COLUMN contact_expires"
-      );
-      expect(new InterviewLab(ctx, env)).toBeInstanceOf(InterviewLab);
-      return {
-        old,
-        alarm: await ctx.storage.getAlarm(),
-        // A past alarm is due now.
-        at: Date.now(),
-        due: ctx.storage.sql
-          .exec("SELECT DISTINCT contact_expires FROM interviews")
-          .toArray(),
-      };
+      storeInterview(ctx, { ...record, createdAt: now - 10 * day });
+      return ids;
     });
-    expect(migrated.alarm).toBeGreaterThanOrEqual(1);
-    expect(migrated.alarm).toBeLessThanOrEqual(migrated.at);
-    expect(migrated.due).toStrictEqual([{ contact_expires: 1 }]);
     await runDurableObjectAlarm(store);
     await runDurableObjectAlarm(store);
     const after = await runInDurableObject(store, async (_, ctx) => ({
@@ -1508,29 +1554,28 @@ describe("Grasp Research sessions", () => {
         ctx.storage.sql
           .exec<{
             id: string;
-            contact_expires: number | null;
-          }>("SELECT id,contact_expires FROM interviews")
+            due: number | null;
+          }>("SELECT id, contact_expires_at AS due FROM interviews")
           .toArray()
-          .map(({ id, contact_expires }) => [id, contact_expires])
+          .map(({ id, due }) => [id, due])
       ),
-      kept: migrated.old.filter((id) =>
+      kept: old.filter((id) =>
         /Alex Smith|alex@example\.com|Thanks for helping/u.test(
-          JSON.stringify(ctx.storage.kv.get(id))
+          JSON.stringify(storedInterview(ctx, id))
         )
       ),
-      young: ctx.storage.kv.get<StudyInterview>(own.id)?.email,
+      young: storedInterview(ctx, own.id)?.email,
     }));
     expect({
       ...after,
       due: {
-        old: [...new Set(migrated.old.map((id) => after.due[id]))],
+        old: [...new Set(old.map((id) => after.due[id]))],
         own: after.due[own.id],
-        orphan: after.due[orphan],
       },
       alarm: (after.alarm ?? 0) > now,
     }).toStrictEqual({
       alarm: true,
-      due: { old: [null], own: now - 10 * day + 30 * day, orphan: null },
+      due: { old: [null], own: now - 10 * day + 30 * day },
       kept: [],
       young: "alex@example.com",
     });
@@ -1550,10 +1595,13 @@ describe("Grasp Research sessions", () => {
       await expect(
         runInDurableObject(store, (_, ctx) =>
           ctx.storage.sql
-            .exec("SELECT contact_expires FROM interviews WHERE id=?", own.id)
+            .exec(
+              "SELECT contact_expires_at FROM interviews WHERE id = ?",
+              own.id
+            )
             .toArray()
         )
-      ).resolves.toStrictEqual([{ contact_expires: null }]);
+      ).resolves.toStrictEqual([{ contact_expires_at: null }]);
       vi.setSystemTime(start + 14 * day - 1);
       await runDurableObjectAlarm(store);
       await expect(readInterview(own.id)).resolves.toMatchObject({
@@ -1619,7 +1667,7 @@ describe("Grasp Research sessions", () => {
         rating: null,
         facts: 1,
         corrections: 0,
-        durationMs: Math.round(interview.durationMs / 1000) * 1000,
+        durationMs: Math.round(interview.durationMs / 10_000) * 10_000,
         review: interview.review,
         roleReview: interview.roleReview,
         month: new Date(interview.createdAt).toISOString().slice(0, 7),
@@ -1635,15 +1683,14 @@ describe("Grasp Research sessions", () => {
       audio: await env.RESEARCH_AUDIO.list(),
       columns: await runInDurableObject(
         store,
-        (_, ctx) =>
-          ctx.storage.sql.exec("SELECT * FROM anonymous_benchmarks").columnNames
+        (_, ctx) => ctx.storage.sql.exec("SELECT * FROM benchmarks").columnNames
       ),
     }).toMatchObject({
       weighted: true,
       linked: [],
       list: { rows: [] },
       audio: { objects: [] },
-      columns: ["id", "data"],
+      columns: ["id", "data_json"],
     });
   });
 
@@ -1684,7 +1731,7 @@ describe("Grasp Research sessions", () => {
 
   it.each([
     ["required recording", labNoticeFor(undefined, "recorded"), true],
-    ["optional recording", labNoticeFor(), false],
+    ["optional recording", labNoticeFor(undefined, "optional"), false],
   ])(
     "keeps an interview agreed to under the earlier %s notice on its terms, without asking again",
     async (_, notice, recordingRequired) => {
@@ -1754,7 +1801,57 @@ describe("Grasp Research sessions", () => {
     }
   });
 
-  it("suspends speech, joins and grading without spending quota when a version is reassigned", async () => {
+  it("keeps an archived version's interviews working but refuses new invites with it", async () => {
+    const browser = await claim();
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        record: true,
+        input: labNotice,
+      })
+    );
+    await expect(
+      manage({ action: "archiveVersion", label: invite.version })
+    ).resolves.toMatchObject({ type: "done" });
+    await expect(research()).resolves.toMatchObject({
+      settings: { versions: [], publicRegistration: false },
+      versions: [
+        { label: invite.version, archivedBy: "researcher@grasp.test" },
+      ],
+    });
+    await expect(join(browser)).resolves.toStrictEqual(expect.any(String));
+    await expect(manage({ action: "create", invite })).resolves.toStrictEqual({
+      type: "error",
+      message: "This version is archived. Choose a current one.",
+    });
+  });
+
+  it("grades an archived version's completed interview again", async () => {
+    const { browser, store, evaluation } = await scoredRole();
+    const { id } = browser;
+    await expect(
+      manage({ action: "archiveVersion", label: invite.version })
+    ).resolves.toMatchObject({ type: "done" });
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(roleGrade(evaluation));
+    try {
+      await expect(manage({ action: "review", id })).resolves.toMatchObject({
+        type: "done",
+      });
+      await runDurableObjectAlarm(store);
+      expect(provider).toHaveBeenCalledOnce();
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        interview: { reviewStatus: "ready", grader },
+      });
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
+  // Archiving leaves a version as it was (above); only a row changed under
+  // its pin, which nothing but a corrupted database does, stops it.
+  it("suspends speech, joins and grading without spending quota when a version's row no longer matches its pin", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const browser = await claim();
@@ -1767,17 +1864,12 @@ describe("Grasp Research sessions", () => {
         })
       );
       await recordCall(browser);
-      // Override only this instance's bindings. reset() discards it before the next test.
-      await runInDurableObject(store, (instance) => {
-        Reflect.set(instance, "env", {
-          ...env,
-          LAB_AGENTS: JSON.stringify({
-            recordingEnabled: false,
-            providerRetentionDays: 30,
-            agents: { [invite.version]: "agent_replacement" },
-          }),
-          LAB_MISTRAL_KEY: "test",
-        });
+      // Versions are append-only, so only a corrupted row can drift from its pin.
+      await runInDurableObject(store, (instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE interviewer_versions SET agent_id = 'agent_replacement'"
+        );
+        Reflect.set(instance, "env", { ...env, LAB_MISTRAL_KEY: "test" });
       });
       const speech = await post(browser, "speech", line);
       expect(speech.status).toBe(503);
@@ -1787,7 +1879,7 @@ describe("Grasp Research sessions", () => {
       );
       await expect(
         runInDurableObject(store, (_, state) => {
-          const record = state.storage.kv.get<StudyInterview>(browser.id);
+          const record = storedInterview(state, browser.id);
           return [record?.voiceStarts, record?.speechCharacters];
         })
       ).resolves.toStrictEqual([1, 0]);
@@ -1855,11 +1947,11 @@ describe("Grasp Research sessions", () => {
       })
     );
     await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
-      const record = ctx.storage.kv.get<StudyInterview>(browser.id);
+      const record = storedInterview(ctx, browser.id);
       if (!record) {
         throw new Error("Missing interview");
       }
-      ctx.storage.kv.put(browser.id, { ...record, speechCharacters: 11_800 });
+      storeInterview(ctx, { ...record, speechCharacters: 11_800 });
     });
     const last = await post(browser, "speech", line);
     expect(last.status).toBe(200);
@@ -1954,21 +2046,36 @@ describe("Grasp Research sessions", () => {
     }
   });
 
-  it.each(["invited", "opened"])(
-    "revokes an interview in the %s state",
-    async (state) => {
-      const browser = state === "invited" ? await create() : await claim();
-      const { id, token } = browser;
-      await manage({ action: "revoke", id });
-      await refused(await post(browser, "session", { token }));
-      await refused(await post(browser, "session", {}));
-      await refused(await post(browser, "interview", { action: "open" }));
-      await expect(manage({ action: "read", id })).resolves.toMatchObject({
-        type: "detail",
-        interview: { status: "revoked" },
-      });
-    }
-  );
+  it("revokes an interview in the invited state", async () => {
+    const browser = await create();
+    const { id, token } = browser;
+    await manage({ action: "revoke", id });
+    await refused(await post(browser, "session", { token }));
+    await refused(await post(browser, "session", {}));
+    await refused(await post(browser, "interview", { action: "open" }));
+    await expect(manage({ action: "read", id })).resolves.toMatchObject({
+      type: "detail",
+      interview: { status: "revoked" },
+    });
+  });
+
+  it("revokes an interview in the opened state, telling its browser only that", async () => {
+    const browser = await claim();
+    const { id, token } = browser;
+    await manage({ action: "revoke", id });
+    const closed = { locale: invite.locale, revoked: true };
+    await expect(
+      success(await post(browser, "session", { token }))
+    ).resolves.toStrictEqual(closed);
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toStrictEqual(closed);
+    await refused(await post(browser, "interview", { action: "open" }));
+    await expect(manage({ action: "read", id })).resolves.toMatchObject({
+      type: "detail",
+      interview: { status: "revoked" },
+    });
+  });
 
   it("keeps the staff trail after deletion and expires it even when the study is idle", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -1980,7 +2087,7 @@ describe("Grasp Research sessions", () => {
         await runInDurableObject(store, (_, state) =>
           state.storage.sql
             .exec<{ action: string; staff: string }>(
-              "SELECT action,staff FROM access_log WHERE interview=? ORDER BY rowid",
+              "SELECT action, staff_email AS staff FROM access_log WHERE interview_id = ? ORDER BY id",
               id
             )
             .toArray()
@@ -2048,4 +2155,133 @@ describe("Grasp Research sessions", () => {
       });
     }
   );
+
+  it.each([
+    { action: "delete", expected: { deleted: true } },
+    { action: "withdraw", expected: { withdrawn: true } },
+  ])(
+    "lets a participant $action after staff revoke the link",
+    async ({ action, expected }) => {
+      const browser = await agreed();
+      await expect(
+        manage({ action: "revoke", id: browser.id })
+      ).resolves.toMatchObject({ type: "done" });
+      await refused(await post(browser, "interview", { action: "open" }));
+      // Reopened in the same browser, the link says it was closed, and
+      // nothing more; another browser, even with the token, gets nothing.
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toStrictEqual({ locale: invite.locale, revoked: true });
+      await refused(
+        await post(
+          { ...browser, cookie: `__Host-lab=${randomToken()}` },
+          "session",
+          {
+            token: browser.token,
+          }
+        )
+      );
+      await expect(
+        success(await post(browser, "interview", { action }))
+      ).resolves.toMatchObject(expected);
+      await expect(
+        manage({ action: "read", id: browser.id })
+      ).resolves.toMatchObject({ type: "error" });
+    }
+  );
+
+  it("expires every interview due even when one of them can't be read", async () => {
+    const broken = await agreed();
+    await agreed();
+    const failures = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
+        ctx.storage.sql.exec(
+          "UPDATE interviews SET record_json = '{' WHERE id = ?",
+          broken.id
+        );
+      });
+      await expireAll();
+      await expect(
+        runInDurableObject(env.LAB.getByName("research"), (_, ctx) =>
+          ctx.storage.sql
+            .exec<{ id: string }>("SELECT id FROM interviews")
+            .toArray()
+        )
+      ).resolves.toStrictEqual([]);
+      expect(failures.mock.calls).toStrictEqual([
+        ["research.benchmark_failed"],
+      ]);
+    } finally {
+      failures.mockRestore();
+    }
+  });
+
+  it("waits an hour after a run that fails rather than running again at once", async () => {
+    const broken = await agreed();
+    const store = env.LAB.getByName("research");
+    const failures = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await runInDurableObject(store, (_, ctx) => {
+        ctx.storage.sql.exec(
+          "UPDATE interviews SET record_json = '{', review_due_at = 1 WHERE id = ?",
+          broken.id
+        );
+      });
+      const before = Date.now();
+      await runDurableObjectAlarm(store);
+      expect(failures.mock.calls).toStrictEqual([["research.alarm_failed"]]);
+      await expect(
+        runInDurableObject(
+          store,
+          async (_, state) => await state.storage.getAlarm()
+        )
+      ).resolves.toBeGreaterThanOrEqual(before + 60 * 60_000);
+    } finally {
+      failures.mockRestore();
+    }
+  });
+
+  it("makes a list row again once its format is out of date", async () => {
+    const browser = await agreed();
+    const store = env.LAB.getByName("research");
+    const { rows } = z
+      .object({ rows: z.array(z.unknown()) })
+      .parse(await manage({ action: "list" }));
+    await runInDurableObject(store, (_, ctx) => {
+      ctx.storage.sql.exec(
+        "UPDATE interviews SET row_rev = 0, row_json = '{}' WHERE id = ?",
+        browser.id
+      );
+    });
+    await expect(manage({ action: "list" })).resolves.toMatchObject({ rows });
+    await expect(
+      runInDurableObject(store, (_, ctx) =>
+        ctx.storage.sql
+          .exec<{ rev: number }>(
+            "SELECT row_rev AS rev FROM interviews WHERE id = ?",
+            browser.id
+          )
+          .one()
+      )
+    ).resolves.toStrictEqual({ rev: rowRevision });
+  });
+
+  it("keeps voice working for an interview whose grading rubric was bumped", async () => {
+    const browser = await agreed();
+    await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
+      const record = storedInterview(ctx, browser.id);
+      if (!record?.configuration) {
+        throw new Error("Missing interview");
+      }
+      storeInterview(ctx, {
+        ...record,
+        configuration: {
+          ...record.configuration,
+          rubricRevision: "research-9",
+        },
+      });
+    });
+    await expect(join(browser)).resolves.toStrictEqual(expect.any(String));
+  });
 });

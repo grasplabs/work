@@ -1,11 +1,11 @@
-import { randomToken, toBase64 } from "@grasp-os/shared/encoding";
+import {
+  randomToken,
+  sha256HexOfBytes,
+  toBase64,
+} from "@grasp-os/shared/encoding";
 import { labNoticeFor } from "@grasp-os/shared/interview-lab";
 import { factRevision } from "@grasp-os/shared/interview-links";
-import {
-  reset,
-  runDurableObjectAlarm,
-  runInDurableObject,
-} from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
@@ -19,10 +19,19 @@ import { z } from "zod";
 
 import type { StudyInterview } from "../src/record.ts";
 import { wave, join, upload } from "./audio.ts";
-import { claim, manage, openVoice, post, success } from "./interview.ts";
+import {
+  claim,
+  manage,
+  openVoice,
+  post,
+  resetLab,
+  storedInterview,
+  storeInterview,
+  success,
+} from "./interview.ts";
 
 const labNotice = labNoticeFor(undefined, "benchmarked");
-const optionalNotice = labNoticeFor();
+const optionalNotice = labNoticeFor(undefined, "optional");
 
 const store = () => env.LAB.getByName("research");
 const begin = async (record = true) => {
@@ -36,13 +45,13 @@ const begin = async (record = true) => {
         })
       )
     : runInDurableObject(store(), (_, ctx) => {
-        const previous = ctx.storage.kv.get<StudyInterview>(browser.id);
+        const previous = storedInterview(ctx, browser.id);
         if (!previous) {
           throw new Error("Missing interview");
         }
         previous.notice = optionalNotice;
         previous.state.consentAt = Date.now();
-        ctx.storage.kv.put(browser.id, previous);
+        storeInterview(ctx, previous);
       }));
   return {
     ...browser,
@@ -68,7 +77,7 @@ const eraseDuringTransfer = async (
   action: "withdraw" | "discardVoice"
 ) => {
   await runInDurableObject(store(), (instance, ctx) => {
-    const session = ctx.storage.kv.get<StudyInterview>(id)?.session;
+    const session = storedInterview(ctx, id)?.session;
     if (session === null || session === undefined) {
       throw new Error("Missing session");
     }
@@ -116,7 +125,7 @@ const progress = {
 };
 
 describe("Research recordings", () => {
-  beforeEach(reset);
+  beforeEach(resetLab);
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -236,20 +245,37 @@ describe("Research recordings", () => {
     await expect(upload(browser)).resolves.toBe(204);
   });
 
-  it("retains mono upload and playback for optional recordings", async () => {
+  it("refuses new mono clips even when recording is optional, but still plays an earlier one", async () => {
     const browser = await begin();
     const { id, clip } = browser;
     await runInDurableObject(store(), (_, ctx) => {
-      const record = ctx.storage.kv.get<StudyInterview>(id);
+      const record = storedInterview(ctx, id);
       if (!record) {
         throw new Error("Missing interview");
       }
       record.notice = optionalNotice;
-      ctx.storage.kv.put(id, record);
+      storeInterview(ctx, record);
     });
-    await expect(upload(browser, wave(1))).resolves.toBe(204);
+    await expect(upload(browser, wave(1))).resolves.toBe(400);
+    await expect(objects()).resolves.toBe(0);
+    // A clip from before the recorder went stereo.
+    const mono = wave(1);
+    const key = crypto.randomUUID();
+    await env.RESEARCH_AUDIO.put(key, mono);
+    const sha256 = await sha256HexOfBytes(mono.buffer);
+    await runInDurableObject(store(), (_, ctx) => {
+      ctx.storage.sql.exec(
+        "INSERT INTO audio_clips (object_key, interview_id, clip_id, attempt, status, channels, duration_ms, size_bytes, sha256, recorded_at) VALUES (?, ?, ?, 1, 'stored', 1, 100, ?, ?, ?)",
+        key,
+        id,
+        clip,
+        mono.byteLength,
+        sha256,
+        Date.now()
+      );
+    });
     await expect(manage({ action: "audio", id, clip })).resolves.toMatchObject({
-      base64: toBase64(wave(1)),
+      base64: toBase64(mono),
     });
   });
 
@@ -299,16 +325,44 @@ describe("Research recordings", () => {
     });
   });
 
+  it("records one playback per staff member and interview each quarter hour", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const browser = await begin();
+    const { id, clip } = browser;
+    await expect(upload(browser)).resolves.toBe(204);
+    const playbacks = async () => {
+      const result = await manage({ action: "read", id });
+      if (result.type !== "detail") {
+        throw new Error("Missing interview");
+      }
+      return result.interview.access.filter(({ action }) => action === "audio")
+        .length;
+    };
+    const play = async () => await manage({ action: "audio", id, clip });
+    await play();
+    await play();
+    await play();
+    await expect(playbacks()).resolves.toBe(1);
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    await play();
+    await expect(playbacks()).resolves.toBe(2);
+    // Reading the interview in between leaves the listening session open.
+    await manage({ action: "read", id });
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    await play();
+    await expect(playbacks()).resolves.toBe(2);
+  });
+
   it("preserves earlier optional consent and recordings on resume", async () => {
     const browser = await begin();
     const { id, clip } = browser;
     await expect(upload(browser)).resolves.toBe(204);
     await runInDurableObject(store(), (_, ctx) => {
-      const previous = ctx.storage.kv.get<StudyInterview>(id);
+      const previous = storedInterview(ctx, id);
       if (!previous) {
         throw new Error("Missing interview");
       }
-      ctx.storage.kv.put(id, { ...previous, notice: optionalNotice });
+      storeInterview(ctx, { ...previous, notice: optionalNotice });
     });
     await expect(
       success(await post(browser, "session", {}))
@@ -529,7 +583,7 @@ describe("Research recordings", () => {
     const revision = await factRevision(fact);
     await runInDurableObject(store(), async (instance, ctx) => {
       const read = () => {
-        const record = ctx.storage.kv.get<StudyInterview>(browser.id);
+        const record = storedInterview(ctx, browser.id);
         if (!record) {
           throw new Error("Missing interview");
         }
@@ -545,7 +599,7 @@ describe("Research recordings", () => {
       const duringHash = (changes: Partial<StudyInterview>) => {
         vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(
           async (algorithm, data) => {
-            ctx.storage.kv.put(browser.id, { ...read(), ...changes });
+            storeInterview(ctx, { ...read(), ...changes });
             return await digest(algorithm, data);
           }
         );
@@ -667,7 +721,7 @@ describe("Research recordings", () => {
       const browser = await begin();
       await runInDurableObject(store(), (_, ctx) => {
         ctx.storage.sql.exec(
-          "WITH RECURSIVE clips(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM clips WHERE n<?) INSERT INTO audio(key,interview,id,durationMs) SELECT n,?,n,? FROM clips",
+          "WITH RECURSIVE clips(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM clips WHERE n<?) INSERT INTO audio_clips(object_key, interview_id, clip_id, status, duration_ms) SELECT n, ?, n, 'stored', ? FROM clips",
           count,
           browser.id,
           duration
@@ -709,7 +763,7 @@ describe("Research recordings", () => {
         },
       });
     });
-    await expect(upload(browser)).resolves.toBe(503);
+    await expect(upload(browser)).resolves.toBe(500);
     await expect(objects()).resolves.toBe(1);
     vi.setSystemTime(Date.now() + 120_000);
     await runDurableObjectAlarm(store());

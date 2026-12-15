@@ -9,12 +9,13 @@ export const elevenHost = "api.eu.residency.elevenlabs.io";
 
 // In tests and local development the bindings are strings. A deployment
 // omits any secret that hasn't been provisioned yet. No customer fallback.
+// The interviewer versions are the study's own data, which staff add in
+// the admin (src/versions.ts), and Turnstile's site key a public var.
 type Secret = string | SecretsStoreSecret;
 export interface Settings extends AccessEnv {
   RESEARCH_AUDIO?: R2Bucket;
-  LAB_AGENTS?: Secret;
   LAB_TURNSTILE_SECRET?: Secret;
-  LAB_TURNSTILE_SITE_KEY?: Secret;
+  LAB_TURNSTILE_SITE_KEY?: string;
   RESEARCH_MAIL?: {
     send: (message: EmailMessageBuilder) => Promise<EmailSendResult>;
   };
@@ -44,17 +45,9 @@ export const readSecret = async (
   }
 };
 
-export const voiceConfig = async (env: Settings): Promise<ProviderConfig> => {
-  const [agents, key] = await Promise.all([
-    readSecret(env.LAB_AGENTS),
-    readSecret(env.LAB_ELEVENLABS_KEY),
-  ]);
-  return { LAB_AGENTS: agents, LAB_ELEVENLABS_KEY: key };
-};
-export const reviewConfig = async (env: Settings): Promise<ProviderConfig> => {
-  const [agents, key] = await Promise.all([
-    readSecret(env.LAB_AGENTS),
-    readSecret(env.LAB_MISTRAL_KEY),
-  ]);
-  return { LAB_AGENTS: agents, LAB_MISTRAL_KEY: key };
-};
+export const voiceConfig = async (env: Settings): Promise<ProviderConfig> => ({
+  LAB_ELEVENLABS_KEY: await readSecret(env.LAB_ELEVENLABS_KEY),
+});
+export const reviewConfig = async (env: Settings): Promise<ProviderConfig> => ({
+  LAB_MISTRAL_KEY: await readSecret(env.LAB_MISTRAL_KEY),
+});
