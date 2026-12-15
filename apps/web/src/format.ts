@@ -167,6 +167,18 @@ export const formatPercent = (fraction: number): string =>
     maximumFractionDigits: 0,
   }).format(fraction);
 
+/** A part of a whole to one decimal, "45.0%"; one too small for that as "<0.1%", never as nothing. */
+export const formatShare = (fraction: number): string => {
+  const least = 0.001;
+  const small = fraction > 0 && fraction < least;
+  const share = new Intl.NumberFormat(i18n.locale, {
+    style: "percent",
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(small ? least : fraction);
+  return small ? `<${share}` : share;
+};
+
 /** The month of an ISO date or time, "2026-09", as "Sep 2026": in UTC, as recorded. */
 export const formatMonth = (iso: string): string => {
   const [year = 1970, month = 1] = iso.slice(0, 7).split("-").map(Number);

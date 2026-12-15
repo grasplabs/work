@@ -96,8 +96,75 @@ describe("Settings › AI and spend › Spend", () => {
         document.querySelector(
           '[aria-label="Spend so far this month, day by day"]'
         ) !== null,
-      breakdown: text.includes("Chat"),
+      breakdown: document.querySelector("table") !== null,
     }).toStrictEqual({ total: true, chart: false, breakdown: false });
+  });
+
+  it("ranks where the month's spend went, with each one's cost and share, and what's left as Other", () => {
+    shown(
+      {
+        state: "ready",
+        data: {
+          month: "2026-11",
+          total: 200,
+          days: [{ date: "2026-11-01", amount: 200 }],
+          chat: 60,
+          workflows: [
+            {
+              appId: null,
+              appName: null,
+              workflowId: "digest",
+              name: "Weekly digest",
+              amount: 90,
+              runs: 4,
+            },
+            {
+              appId: "crm",
+              appName: "CRM",
+              workflowId: "sync",
+              name: "Sync",
+              amount: 0.02,
+              runs: 1,
+            },
+          ],
+          more: false,
+        },
+      },
+      {
+        state: "ready",
+        data: {
+          models: [],
+          month: "2026-11",
+          bindings: {
+            listed: [
+              {
+                appId: "invoices",
+                appName: "Invoices",
+                alias: "main",
+                model: "openai/gpt-5.4",
+                thisMonth: 40,
+              },
+            ],
+            more: false,
+          },
+        },
+      }
+    );
+    const table = document.querySelector(
+      'table[aria-label="Where it went this month"]'
+    );
+    const rows = [...(table?.querySelectorAll("tr") ?? [])].map((row) =>
+      [...row.children].map((cell) => cell.textContent)
+    );
+
+    expect(rows).toStrictEqual([
+      ["#", "Breakdown", "Cost", "Share"],
+      ["1", "Weekly digest", "$90.00", "45.0%"],
+      ["2", "Chat", "$60.00", "30.0%"],
+      ["3", "Invoices", "$40.00", "20.0%"],
+      ["4", "Other", "$9.98", "5.0%"],
+      ["5", "Sync in CRM", "$0.02", "<0.1%"],
+    ]);
   });
 
   it("says nothing of it once the Apps' spend was read", () => {

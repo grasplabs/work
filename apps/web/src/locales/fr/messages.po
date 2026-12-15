@@ -789,6 +789,14 @@ msgstr "{failed, plural, one {# e-mail n’est pas arrivé} other {# e-mails ne 
 msgid "{failed} failed"
 msgstr "{failed} en échec"
 
+#: src/settings/ai-providers.tsx
+msgid "{fallbacks, plural, =0 {{smallModel} for small tasks} one {# fallback · {smallModel} for small tasks} other {# fallbacks · {smallModel} for small tasks}}"
+msgstr "{fallbacks, plural, =0 {{smallModel} pour les petites tâches} one {# modèle de secours · {smallModel} pour les petites tâches} other {# modèles de secours · {smallModel} pour les petites tâches}}"
+
+#: src/settings/ai-providers.tsx
+msgid "{fallbacks, plural, =0 {Automatic} one {# fallback · Automatic small tasks} other {# fallbacks · Automatic small tasks}}"
+msgstr "{fallbacks, plural, =0 {Automatique} one {# modèle de secours · Petites tâches en automatique} other {# modèles de secours · Petites tâches en automatique}}"
+
 #: src/apps/data-model-changes.tsx
 msgid "{field} in {table} needs a change in code before this can be published."
 msgstr "{field} dans {table} demande une modification du code avant de pouvoir être publié."
@@ -1787,10 +1795,6 @@ msgstr "{title} sur {connection}"
 #: src/frame/ui-words.tsx
 msgid "{title}: Show the sections"
 msgstr "{title} : afficher les sections"
-
-#: src/settings/ai-spend.tsx
-msgid "{top} spent the most this month."
-msgstr "{top} a le plus dépensé ce mois-ci."
 
 #: src/brain/interviews.tsx
 msgid "{toSend, plural, one {# link to send} other {# links to send}}"
@@ -3012,6 +3016,10 @@ msgstr "Avancé"
 #: src/connections/add-connector.tsx
 msgid "Advanced options"
 msgstr "Options avancées"
+
+#: src/settings/ai-providers.tsx
+msgid "Advanced routing"
+msgstr "Routage avancé"
 
 #: ../research/client/results.tsx
 msgid "Advice from Grasp’s review, not something said in the interview. Weigh it against what you know."
@@ -4463,8 +4471,8 @@ msgid "Automatic: {modelName}"
 msgstr "Automatique : {modelName}"
 
 #: src/settings/ai-providers.tsx
-msgid "Automatic: same as the default model"
-msgstr "Automatique : identique au modèle par défaut"
+msgid "Automatic: same as the main model"
+msgstr "Automatique : identique au modèle principal"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -4714,6 +4722,10 @@ msgstr "Branches"
 #: src/frame/ui-words.tsx
 msgid "Breadcrumb"
 msgstr "Fil d’Ariane"
+
+#: src/settings/ai-spend.tsx
+msgid "Breakdown"
+msgstr "Répartition"
 
 #: src/connections/connector-prompts.ts
 msgid "Brief me before my next customer call: their deals, recent contact and anything open"
@@ -5330,12 +5342,8 @@ msgid "Changed the company's own connector"
 msgstr "A modifié le connecteur propre à l’entreprise"
 
 #: src/activity/audit-words.ts
-msgid "Changed the default and fallback models"
-msgstr "A modifié les modèles par défaut et de secours"
-
-#: src/activity/audit-words.ts
-msgid "Changed the model for small tasks"
-msgstr "A modifié le modèle pour les petites tâches"
+msgid "Changed the main and fallback models"
+msgstr "A modifié les modèles principal et de secours"
 
 #: src/activity/audit-words.ts
 msgid "Changed the model Grasp's AI runs on"
@@ -5364,6 +5372,10 @@ msgstr "A changé le logo de l’organisation"
 #: src/activity/audit-words.ts
 msgid "Changed the organization's time zone"
 msgstr "A changé le fuseau horaire de l’organisation"
+
+#: src/activity/audit-words.ts
+msgid "Changed the small-task model"
+msgstr "A modifié le modèle pour les petites tâches"
 
 #: src/activity/audit-words.ts
 msgid "Changed their name"
@@ -6773,6 +6785,7 @@ msgid "Correct: {statement}"
 msgstr "Corriger : {statement}"
 
 #: src/activity/audit-event.tsx
+#: src/settings/ai-spend.tsx
 msgid "Cost"
 msgstr "Coût"
 
@@ -7262,10 +7275,6 @@ msgstr "Par défaut"
 msgctxt "an accent colour"
 msgid "Default"
 msgstr "Par défaut"
-
-#: src/settings/ai-providers.tsx
-msgid "Default model"
-msgstr "Modèle par défaut"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -9300,7 +9309,7 @@ msgid "Fallback"
 msgstr "Repli"
 
 #: src/settings/ai-providers.tsx
-msgid "Fallbacks"
+msgid "Fallback models"
 msgstr "Modèles de secours"
 
 #: src/frame/ui-words.tsx
@@ -9747,8 +9756,8 @@ msgid "For the team {team}"
 msgstr "Pour l'équipe {team}"
 
 #: src/settings/ai-providers.tsx
-msgid "For when the default's provider is down"
-msgstr "Pour quand le fournisseur du modèle par défaut est en panne"
+msgid "For when the main model's provider is down"
+msgstr "Pour quand le fournisseur du modèle principal est en panne"
 
 #: src/agents/agent-wakes.tsx
 msgid "For whom"
@@ -13077,6 +13086,10 @@ msgstr "Boîte aux lettres"
 msgid "Main"
 msgstr "Principal"
 
+#: src/settings/ai-providers.tsx
+msgid "Main model"
+msgstr "Modèle principal"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
 msgstr "Faire de {name} un admin ?"
@@ -13473,10 +13486,6 @@ msgstr "Modèle"
 #: src/activity/type-labels.ts
 msgid "Model call"
 msgstr "Appel de modèle"
-
-#: src/settings/ai-providers.tsx
-msgid "Model for small tasks"
-msgstr "Modèle pour les petites tâches"
 
 #: src/agents/agent-page.tsx
 msgid "Model: {model}"
@@ -19677,6 +19686,11 @@ msgctxt "a Brain page's link"
 msgid "Share"
 msgstr "Partager"
 
+#: src/settings/ai-spend.tsx
+msgctxt "a part of the month's spend"
+msgid "Share"
+msgstr "Part"
+
 #: src/drafts/share-dialog.tsx
 msgid "Share {name}"
 msgstr "Partager {name}"
@@ -20248,6 +20262,14 @@ msgstr "Ignorée : une autre branche du workflow s’est terminée en premier."
 msgctxt "what a carousel's slide is"
 msgid "slide"
 msgstr "diapositive"
+
+#: src/settings/ai-providers.tsx
+msgid "Small-task model"
+msgstr "Modèle pour les petites tâches"
+
+#: src/settings/ai-providers.tsx
+msgid "Small-task model unavailable"
+msgstr "Modèle pour les petites tâches indisponible"
 
 #: src/settings/composer-settings.tsx
 msgctxt "the chat box's edge"
@@ -22164,10 +22186,6 @@ msgstr "Les données ont changé pendant le chargement. Réessayez."
 msgid "The data isn't JSON."
 msgstr "Les données ne sont pas du JSON."
 
-#: src/settings/ai-providers.tsx
-msgid "The default model's provider was removed. Choose a new default."
-msgstr "Le fournisseur du modèle par défaut a été supprimé. Choisissez un nouveau modèle par défaut."
-
 #: src/workflows/run-panel.tsx
 #: src/workflows/traces.tsx
 msgid "The details of this run were removed when its retention ended."
@@ -22399,6 +22417,10 @@ msgstr "Le logo n’a pas pu être remis"
 #: src/settings/workspace-name.tsx
 msgid "The logo couldn't be removed"
 msgstr "Le logo n’a pas pu être retiré"
+
+#: src/settings/ai-providers.tsx
+msgid "The main model's provider was removed. Choose a new main model."
+msgstr "Le fournisseur du modèle principal a été supprimé. Choisissez un nouveau modèle principal."
 
 #: src/onboarding/message-compose.tsx
 msgid "The message"
@@ -23716,7 +23738,6 @@ msgid "This message couldn't be sent. Reload the page and send it again."
 msgstr "Ce message n’a pas pu être envoyé. Rechargez la page et envoyez-le de nouveau."
 
 #: src/frame/ui-words.tsx
-#: src/settings/ai-spend.tsx
 msgid "This month"
 msgstr "Ce mois-ci"
 
@@ -25238,8 +25259,16 @@ msgid "Used for chat titles and other short background text"
 msgstr "Utilisé pour les titres des chats et d’autres textes courts en arrière-plan"
 
 #: src/settings/ai-providers.tsx
-msgid "Used in this order when the default's provider is down"
-msgstr "Utilisés dans cet ordre quand le fournisseur du modèle par défaut est en panne"
+msgid "Used for chats, apps, and workflows."
+msgstr "Utilisé pour les chats, les apps et les workflows."
+
+#: src/settings/ai-providers.tsx
+msgid "Used for chats, apps, and workflows. Small background tasks automatically use the fastest low-cost model."
+msgstr "Utilisé pour les chats, les apps et les workflows. Les petites tâches en arrière-plan utilisent automatiquement le modèle économique le plus rapide."
+
+#: src/settings/ai-providers.tsx
+msgid "Used in this order when the main model's provider is down"
+msgstr "Utilisés dans cet ordre quand le fournisseur du modèle principal est en panne"
 
 #: src/activity/audit-words.ts
 msgid "Used something only its person can read, so what it writes for others waits for them"
@@ -25961,10 +25990,6 @@ msgstr "Qu’est-ce qui a changé cette semaine, et qu’est-ce qui attend une r
 #: src/drafts/share-with-team.tsx
 msgid "What changes"
 msgstr "Ce qui change"
-
-#: src/settings/ai-providers.tsx
-msgid "What chat, agents and workflows run on"
-msgstr "Ce sur quoi tournent le chat, les agents et les workflows"
 
 #: src/brain/goals-editor.tsx
 msgid "What does the board want to reach?"

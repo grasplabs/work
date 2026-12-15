@@ -42,9 +42,9 @@ const AiProvidersPage = () => {
   );
 };
 
-/** The providers, the models (default, fallbacks, add), then the month's spend. */
+/** The providers, the main model over its fold, then the month's spend. */
 const AiProvidersPending = () => (
-  <PageSkeletonSettings sections={[1, 3, { variant: "chart" }]} />
+  <PageSkeletonSettings sections={[1, 2, { variant: "chart" }]} />
 );
 
 export const Route = createFileRoute("/_shell/settings/ai-providers")({

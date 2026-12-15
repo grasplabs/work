@@ -423,11 +423,11 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "ai_provider.tested", text: msg`Tested an AI provider's key` },
   {
     action: "ai_provider.models_set",
-    text: msg`Changed the default and fallback models`,
+    text: msg`Changed the main and fallback models`,
   },
   {
     action: "ai_provider.small_model_set",
-    text: msg`Changed the model for small tasks`,
+    text: msg`Changed the small-task model`,
   },
   {
     action: "ai_provider.source_set",
