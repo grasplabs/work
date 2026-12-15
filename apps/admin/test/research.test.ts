@@ -1,10 +1,18 @@
 import { isLabService } from "@grasp-os/shared/interview-lab";
-import type { LabCommand, PersonaInput } from "@grasp-os/shared/interview-lab";
+import type {
+  LabCommand,
+  LabRow,
+  PersonaInput,
+} from "@grasp-os/shared/interview-lab";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
-import { manageInterview, readInterviews } from "../src/research/manage.ts";
+import {
+  manageInterview,
+  readAllInterviews,
+  readInterviews,
+} from "../src/research/manage.ts";
 import { callServerFn } from "./pages.ts";
 
 mockAccess();
@@ -246,6 +254,53 @@ describe("Research", () => {
         facts: ["Closes the books on day five", "Reports to the CFO"],
       },
       { version: created.version, facts: ["Closes the books on day five"] },
+    ]);
+  });
+
+  it("stops paging on a stagnant cursor, empty non-terminal page, or page bound", async () => {
+    const row: LabRow = {
+      id: "row-1",
+      name: "Ada",
+      team: "",
+      title: "",
+      company: "",
+      locale: "en",
+      kind: "own",
+      version: "v1",
+      retentionDays: 30,
+      status: "invited",
+      createdAt: 1,
+      completedAt: null,
+      expiresAt: 2,
+      durationMs: 0,
+      rating: null,
+      facts: 0,
+      corrections: 0,
+      turns: 0,
+      review: null,
+    };
+    const stagnant = await readAllInterviews(
+      async () =>
+        await Promise.resolve({ type: "list", rows: [row], before: 50 }),
+      5
+    );
+    const empty = await readAllInterviews(
+      async () => await Promise.resolve({ type: "list", rows: [], before: 50 }),
+      5
+    );
+    let cursor = 100;
+    const bounded = await readAllInterviews(async () => {
+      cursor -= 1;
+      return await Promise.resolve({
+        type: "list",
+        rows: [row],
+        before: cursor,
+      });
+    }, 3);
+    expect([stagnant.type, empty.type, bounded.type]).toStrictEqual([
+      "error",
+      "error",
+      "error",
     ]);
   });
 });

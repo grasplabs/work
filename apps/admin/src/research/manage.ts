@@ -31,6 +31,49 @@ export const manageInterview = createServerFn({ method: "POST" })
   });
 
 /**
+ * Upper bound on list pages fetched in one Worker call (~50,000 interviews at
+ * 100 per page), guarding against runaway paging or a stagnant cursor.
+ */
+const maxInterviewPages = 500;
+
+/**
+ * Reads every page from `readPage` (newest first) up to `maxPages`, failing
+ * closed on stagnant cursors, empty non-terminal pages, or runaway paging.
+ */
+export const readAllInterviews = async (
+  readPage: (before?: number) => Promise<LabResult>,
+  maxPages = maxInterviewPages
+): Promise<LabResult> => {
+  const rows: LabRow[] = [];
+  let before: number | undefined;
+  for (let pages = 0; pages < maxPages; pages += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each page depends on the previous cursor
+    const page = await readPage(before);
+    if (page.type !== "list") {
+      return page;
+    }
+    rows.push(...page.rows);
+    if (page.before === null) {
+      return { type: "list", rows, before: null };
+    }
+    if (
+      page.rows.length === 0 ||
+      (before !== undefined && page.before >= before)
+    ) {
+      return {
+        type: "error",
+        message: "Couldn’t load the full interview list. Try again.",
+      };
+    }
+    ({ before } = page);
+  }
+  return {
+    type: "error",
+    message: "Couldn’t load the full interview list. Try again.",
+  };
+};
+
+/**
  * Every interview, newest first: each page of the lab's list read here, in
  * the Worker, so the page waits on one call however many pages there are.
  */
@@ -40,21 +83,10 @@ export const readInterviews = createServerFn({ method: "POST" }).handler(
     if (lab === null) {
       return unavailable;
     }
-    const rows: LabRow[] = [];
-    const from = async (before?: number): Promise<LabResult> => {
-      const page = await lab.manage(context.accessToken, {
-        action: "list",
-        before,
-      });
-      if (page.type !== "list") {
-        return page;
-      }
-      rows.push(...page.rows);
-      return page.before === null
-        ? { type: "list", rows, before: null }
-        : await from(page.before);
-    };
-    return await from();
+    return await readAllInterviews(
+      async (before) =>
+        await lab.manage(context.accessToken, { action: "list", before })
+    );
   }
 );
 
@@ -77,12 +109,14 @@ const reach = async (
     });
     signedOut ||=
       response.type === "opaqueredirect" ||
+      (response.status >= 300 && response.status < 400) ||
       response.status === 401 ||
       response.status === 403;
     return response;
   };
   try {
-    return await call(watched);
+    const result = await call(watched);
+    return signedOut ? { type: "error", message: signInAgain } : result;
   } catch {
     return {
       type: "error",

@@ -78,5 +78,6 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await expect(
     page.getByRole("button", { name: `Archive ${version}` })
   ).toHaveCount(0);
-  await expect(page.getByText("No active interviewer version")).toBeVisible();
+  await page.getByRole("button", { name: /\d+ archived versions?/u }).click();
+  await expect(page.getByText(version, { exact: true })).toBeVisible();
 });

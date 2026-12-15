@@ -1545,11 +1545,11 @@ describe("Research", () => {
     });
   });
 
-  it("asks staff to sign in again when Access no longer lets a change through", async () => {
+  it("asks staff to sign in again when Access answers 403 text or JSON", async () => {
     const page = await openResearch("/research/settings", {
       manageInterview: research({}),
     });
-    // Access, once the staff member's session ended.
+    // Access, once the staff member's session ended (plain text refusal).
     vi.stubGlobal(
       "fetch",
       async () =>
@@ -1560,9 +1560,25 @@ describe("Research", () => {
       "Sign in again. Reload the page to continue."
     );
     expect(page.main()).not.toContain("Couldn’t reach Research");
+
+    // Access or a proxy answering a 403 JSON payload must also fail closed, not look saved.
+    const jsonPage = await openResearch("/research/settings", {
+      manageInterview: research({}),
+    });
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        await Promise.resolve(
+          Response.json({ error: "unauthorized" }, { status: 403 })
+        )
+    );
+    await press("Save settings");
+    expect(jsonPage.main()).toContain(
+      "Sign in again. Reload the page to continue."
+    );
   });
 
-  it("keeps what a batch of email invitations sent when part of it is refused, so nothing is sent twice", async () => {
+  it("keeps what a batch of email invitations sent and names the unsent addresses when part is refused", async () => {
     const sent: LabCommand[] = [];
     const page = await openResearch("/research/interviews", {
       manageInterview: research({}, (command) => {
@@ -1583,20 +1599,39 @@ describe("Research", () => {
     await choose('select[name="persona"]', personaId);
     await press("Send invitations");
     expect(sent).toHaveLength(3);
-    expect(
-      missing(page.text(), [
+    const unsentAddress = sent.find(
+      (command) =>
+        command.action === "email" &&
+        command.invite.persona?.variant === "reserved"
+    );
+    const refusedEmail =
+      unsentAddress?.action === "email" ? (unsentAddress.emails[0] ?? "") : "";
+    const dialogText = page.text();
+    const hasSendAgain = [
+      ...document.querySelectorAll('[role="dialog"] button'),
+    ].some((button) => button.textContent.includes("Send invitations"));
+    await press("Done");
+    expect({
+      sentCount: sent.length,
+      refusedEmailSet: refusedEmail !== "",
+      missing: missing(dialogText, [
         "2 invitations sent",
         "Research is paused.",
-        "The rest weren’t sent.",
-      ])
-    ).toStrictEqual([]);
-    expect(
-      [...document.querySelectorAll('[role="dialog"] button')].some((button) =>
-        button.textContent.includes("Send invitations")
-      )
-    ).toBeFalsy();
-    await press("Done");
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+        `Not sent: ${refusedEmail}.`,
+      ]),
+      contradicts: dialogText.includes(
+        "Each person received their own private link."
+      ),
+      hasSendAgain,
+      closed: document.querySelector('[role="dialog"]') === null,
+    }).toStrictEqual({
+      sentCount: 3,
+      refusedEmailSet: true,
+      missing: [],
+      contradicts: false,
+      hasSendAgain: false,
+      closed: true,
+    });
   });
 
   it("says which persona field to fix", async () => {

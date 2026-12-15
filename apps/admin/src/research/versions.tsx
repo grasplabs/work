@@ -109,7 +109,7 @@ const ArchiveVersion = ({
       </Button>
     }
     title={`Archive ${version.label}?`}
-    description="It can no longer be used for new invites or public sign-ups, and public sign-ups stop giving it out. Invites already sent with it still work, and every interview and result it has stays. A label is never reused."
+    description="It can no longer be used for new invites or public sign-ups, and public sign-ups stop giving it out (closing sign-ups if it was the last enabled version). Invites already sent with it still work, and every interview and result it has stays. A label is never reused."
     confirm="Archive version"
     command={{ action: "archiveVersion", label: version.label }}
     done={archived}
@@ -444,7 +444,10 @@ const AddVersion = ({
                   max={30}
                   value={draft.providerRetentionDays}
                   onValueChange={(providerRetentionDays) => {
-                    change({ providerRetentionDays });
+                    change({
+                      providerRetentionDays,
+                      providerRecordingOff: false,
+                    });
                   }}
                 />
                 {problems.providerRetentionDays === undefined ? (

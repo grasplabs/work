@@ -318,17 +318,28 @@ const PersonalLink = ({ url, close }: { url: string; close: () => void }) => {
   );
 };
 
+const deliverySummary = (failed: number, refused?: string) => {
+  if (failed > 0) {
+    return `${failed} couldn’t be delivered. Open the interview to check the address and send it again.`;
+  }
+  return refused === undefined
+    ? "Each person received their own private link."
+    : "The invitations that went through each received their own private link.";
+};
+
 // What was sent, and why the rest of the batch wasn't: those that went
 // out are interviews now, so the form is gone and can't send them twice.
 const Delivered = ({
   sent,
   failed,
   refused,
+  unsent,
   close,
 }: {
   sent: number;
   failed: number;
   refused?: string;
+  unsent?: string[];
   close: () => void;
 }) => (
   <>
@@ -336,19 +347,16 @@ const Delivered = ({
       <DialogTitle>
         {`${sent} ${plural(sent, "invitation", "invitations")} sent`}
       </DialogTitle>
-      <DialogDescription>
-        {failed === 0
-          ? "Each person received their own private link."
-          : `${failed} couldn’t be delivered. Open the interview to check the address and send it again.`}
-      </DialogDescription>
+      <DialogDescription>{deliverySummary(failed, refused)}</DialogDescription>
     </DialogHeader>
     {refused === undefined ? null : (
       <DialogBody>
         <Alert variant="destructive">
           <AlertTitle>{refused}</AlertTitle>
           <AlertDescription>
-            The rest weren’t sent. Check the interview list, then invite only
-            the addresses missing from it.
+            {unsent && unsent.length > 0
+              ? `Not sent: ${unsent.join(", ")}. Invite only those addresses again.`
+              : "The rest weren’t sent. Check the interview list, then invite only the addresses missing from it."}
           </AlertDescription>
         </Alert>
       </DialogBody>
@@ -361,7 +369,13 @@ const Delivered = ({
 
 type Outcome =
   | { type: "link"; url: string }
-  | { type: "delivery"; sent: number; failed: number; refused?: string };
+  | {
+      type: "delivery";
+      sent: number;
+      failed: number;
+      refused?: string;
+      unsent?: string[];
+    };
 
 // Spread the addresses over the variants in turn, so each gets as many.
 const assignments = (
@@ -440,10 +454,13 @@ const send = async (
     refused.type === "error"
       ? refused.message
       : "Couldn’t send the invitations.";
+  const unsent = batches.flatMap((batch, index) =>
+    results[index]?.type === "delivery" ? [] : batch.emails
+  );
   // Nothing went out: the form stays, to send again as it is.
   return delivered.length === 0
     ? reason
-    : { type: "delivery", sent, failed, refused: reason };
+    : { type: "delivery", sent, failed, refused: reason, unsent };
 };
 
 /** A dialog that invites by personal link or, with `email`, by email. */
@@ -509,6 +526,7 @@ export const Invite = ({
             sent={outcome.sent}
             failed={outcome.failed}
             refused={outcome.refused}
+            unsent={outcome.unsent}
           />
         ) : null}
         {outcome === null ? (

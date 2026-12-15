@@ -83,9 +83,11 @@ const SettingsForm = ({
   const [settings, setSettings] = useState(read);
   const [error, setError] = useState<string | null>(null);
   const active = data.versions;
-  // A version checked once and archived since: archiving takes it off,
-  // so only a version that is gone some other way shows here.
-  const unknown = read.versions.filter((version) => !active.includes(version));
+  // Include both persisted and locally checked versions that are no longer
+  // active so an unsaved selection archived above stays visible to uncheck.
+  const unknown = [...new Set([...read.versions, ...settings.versions])].filter(
+    (version) => !active.includes(version)
+  );
   const closed = closedBecause(settings, data);
   const change = (next: Partial<ResearchSettings>) => {
     setSettings((now) => ({ ...now, ...next }));
