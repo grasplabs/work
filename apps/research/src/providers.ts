@@ -63,6 +63,7 @@ export interface ProviderConfig {
  */
 export type ProviderFailure =
   | "http"
+  | "invalid_key"
   | "timeout"
   | "network"
   | "too_large"
@@ -172,7 +173,8 @@ const requestJson = async (
   provider: "elevenlabs" | "mistral",
   url: URL,
   init: RequestInit,
-  maxBytes = 65_536
+  maxBytes = 65_536,
+  classifyBadRequest?: (response: Response) => Promise<ProviderFailure>
 ): Promise<unknown> => {
   let response: Response;
   try {
@@ -184,6 +186,9 @@ const requestJson = async (
         ? "timeout"
         : "network"
     );
+  }
+  if (response.status === 400 && classifyBadRequest) {
+    throw new ProviderError(provider, await classifyBadRequest(response), 400);
   }
   if (!response.ok || !response.body) {
     await response.body?.cancel();
@@ -391,6 +396,32 @@ const agentDetails = async (
   };
 };
 
+// ElevenLabs also uses 400 for an unknown agent. Only trust the fixed
+// key error code, never the provider's message or request details.
+const rejectedAgentKey = z.object({
+  detail: z.union([
+    z.object({ code: z.literal("invalid_api_key") }),
+    z.object({ status: z.literal("invalid_api_key") }),
+  ]),
+});
+
+const classifyAgentBadRequest = async (
+  response: Response
+): Promise<ProviderFailure> => {
+  try {
+    const body = await boundedText(response, 4096);
+    if (
+      body !== undefined &&
+      rejectedAgentKey.safeParse(JSON.parse(body)).success
+    ) {
+      return "invalid_key";
+    }
+  } catch {
+    // An unreadable error body leaves only the HTTP status.
+  }
+  return "http";
+};
+
 /** Research reads only its own EU workspace. Permission failures and
  * provider outages both block saving, with different recovery steps. */
 export const readElevenLabsAgents = async (
@@ -421,12 +452,20 @@ export const readElevenLabsAgents = async (
         headers: { "xi-api-key": key },
         signal: AbortSignal.timeout(10_000),
       },
-      1_048_576
+      1_048_576,
+      classifyAgentBadRequest
     );
     return command.action === "listAgents"
       ? agentPage(body, key, command.cursor)
       : await agentDetails(body, key, command.agentId);
   } catch (error) {
+    if (error instanceof ProviderError && error.reason === "invalid_key") {
+      return {
+        type: "error",
+        message:
+          "ElevenLabs rejected the Research API key. Replace it with a key from your ElevenLabs EU workspace, then try again.",
+      };
+    }
     const status = error instanceof ProviderError ? error.status : undefined;
     if (status === 401 || status === 403) {
       return {

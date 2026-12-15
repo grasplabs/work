@@ -78,11 +78,12 @@ const review = {
   problems: ["cut_short"],
 };
 const finding = { line: 2, suggestion: "Ask for a concrete example." };
-const respond = (body: unknown) => {
-  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(body));
+const respondWith = (response: Response) => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(response);
   vi.stubGlobal("fetch", request);
   return request;
 };
+const respond = (body: unknown) => respondWith(Response.json(body));
 const completion = (findings: unknown, matches?: unknown) =>
   respond({
     choices: [
@@ -375,6 +376,84 @@ describe("lab providers", () => {
       respond(body);
       await expect(readElevenLabsAgents(env, inspect)).resolves.toMatchObject({
         type: "error",
+      });
+    }
+  );
+
+  const list = { action: "listAgents" } as const;
+  const rejectedKey = "invalid_api_key";
+  const privateDetails = {
+    message: env.LAB_ELEVENLABS_KEY,
+    request_id: "private-request",
+  };
+
+  it.each([
+    [list, { code: rejectedKey, status: rejectedKey }],
+    [list, { status: rejectedKey }],
+    [inspect, { code: rejectedKey }],
+  ] as const)(
+    "explains a rejected EU key without disclosing details (#%#)",
+    async (command, fields) => {
+      const failures = vi.spyOn(console, "error").mockImplementation(() => {});
+      respondWith(
+        Response.json(
+          { detail: { ...privateDetails, ...fields } },
+          { status: 400 }
+        )
+      );
+      await expect(readElevenLabsAgents(env, command)).resolves.toStrictEqual({
+        type: "error",
+        message:
+          "ElevenLabs rejected the Research API key. Replace it with a key from your ElevenLabs EU workspace, then try again.",
+      });
+      expect(failures.mock.calls).toStrictEqual([
+        [
+          "research.provider_failed",
+          { provider: "elevenlabs", reason: "invalid_key", status: 400 },
+        ],
+      ]);
+      failures.mockRestore();
+    }
+  );
+
+  const unavailable =
+    "Couldn’t read agents from ElevenLabs. Try again in a moment.";
+  const missingAgent =
+    "ElevenLabs has no agent with this ID. Choose another agent or reopen this dialog to refresh the list.";
+  const unrelated = JSON.stringify({
+    detail: { code: "invalid_agent", message: rejectedKey },
+  });
+
+  it.each([
+    [list, unrelated, unavailable],
+    [inspect, unrelated, missingAgent],
+    [
+      list,
+      JSON.stringify({
+        detail: { code: rejectedKey, message: "x".repeat(4096) },
+      }),
+      unavailable,
+    ],
+    [inspect, '{"detail":{"status":"invalid_api_key"}', missingAgent],
+  ] as const)(
+    "preserves safe guidance for other 400 responses (#%#)",
+    async (command, body, message) => {
+      respondWith(new Response(body, { status: 400 }));
+      await expect(readElevenLabsAgents(env, command)).resolves.toStrictEqual({
+        type: "error",
+        message,
+      });
+    }
+  );
+
+  it.each([401, 403])(
+    "keeps permission guidance for HTTP %i",
+    async (status) => {
+      respondWith(Response.json({ detail: { code: rejectedKey } }, { status }));
+      await expect(readElevenLabsAgents(env, inspect)).resolves.toStrictEqual({
+        type: "error",
+        message:
+          "Check the Research API key and give it permission to read ElevenLabs agents, then try again.",
       });
     }
   );
