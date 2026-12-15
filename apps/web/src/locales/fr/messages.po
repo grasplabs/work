@@ -6571,6 +6571,10 @@ msgstr "Continuer en tant qu’équipe Grasp"
 msgid "Continue without connecting"
 msgstr "Continuer sans connecter"
 
+#: src/agents/new-agent-steps.tsx
+msgid "Continue without tools"
+msgstr "Continuer sans outils"
+
 #: src/apps/resource-bindings.tsx
 msgid "Contract"
 msgstr "Contrat"

@@ -120,7 +120,7 @@ export const StageScene = ({
   </div>
 );
 
-/** One step's words and controls: they rise in group by group, and sink away together. */
+/** One step's words and controls: they rise in, and sink away, together. */
 export const StepCopy = ({
   title,
   headingRef,
@@ -150,16 +150,8 @@ export const StepCopy = ({
         {subtitle}
       </Text>
     </div>
-    <div {...stylex.props(newAgentStyles.rise, newAgentStyles.riseSecond)}>
-      {children}
-    </div>
-    <div
-      {...stylex.props(
-        newAgentStyles.actions,
-        newAgentStyles.rise,
-        newAgentStyles.riseThird
-      )}
-    >
+    <div {...stylex.props(newAgentStyles.rise)}>{children}</div>
+    <div {...stylex.props(newAgentStyles.actions, newAgentStyles.rise)}>
       {actions}
     </div>
   </div>

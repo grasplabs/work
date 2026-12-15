@@ -163,8 +163,10 @@ export interface ChatSummary {
    * `waiting`.
    */
   unread: boolean;
-  /** What "Make something" started it to make, for good; null for any other chat. */
+  /** What it was started to make, for good; null for any other chat. */
   make: ChatMake | null;
+  /** The agent a chat from New agent made, by its ID; null until it has, and for any other chat. */
+  madeAgentId: string | null;
   /**
    * Whether its person archived it: out of `list`, unless asked for
    * (`ChatListOptions`), and otherwise a chat as any other.

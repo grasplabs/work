@@ -80,6 +80,7 @@ const chat = (id: string, title: string, minutesAgo = 0): ChatSummary => ({
   waiting: false,
   unread: false,
   make: null,
+  madeAgentId: null,
   archived: false,
 });
 

@@ -6,7 +6,7 @@ describe("the connector marks' path round the Orb", () => {
   it("starts every mark in the Orb, lands it on the ring and draws it back in", () => {
     const spreads = [
       spreadOf(0, 0, 0),
-      spreadOf(4, 0.1, 0),
+      spreadOf(4, 0.02, 0),
       spreadOf(0, 1, 0),
       spreadOf(4, 1, 0),
       spreadOf(0, 1, 1),

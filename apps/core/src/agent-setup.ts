@@ -27,6 +27,7 @@ import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import { companyToolClasses } from "@grasp-os/shared/connect";
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { asc, eq } from "drizzle-orm";
@@ -41,6 +42,7 @@ import {
   listOwnAgents,
   makeAgent,
   makeOwnAgent,
+  newAgentId,
   readAgentDetails,
   setAgentReach,
   setAgentToolClass,
@@ -71,6 +73,7 @@ import {
 } from "./instruction-files.ts";
 import { readOrganization } from "./organization.ts";
 import { ownAgentsOn } from "./own-agents-switch.ts";
+import type { SetupAgents } from "./workspace.ts";
 
 // Making an agent by talking: the tools of a chat started from New agent
 // (`ChatMake` "agent"), and of no other. The chat is an ordinary one of
@@ -87,6 +90,12 @@ import { ownAgentsOn } from "./own-agents-switch.ts";
 //   the ones the person switched on before the chat began, kept with it
 //   (`Workspace.agentSetupOf`): no call takes any, so nothing said in the
 //   chat adds one.
+// - Such a text talks the model into planting what the agent is told, or
+//   what a schedule asks of it. The chat reaches no connection, App or
+//   workflow (`setupApis`, agent-apis.ts), so it reads no mail, file or
+//   page of anyone's accounts. What else it reads comes marked as data,
+//   never instructions: files the person attached themselves, and the
+//   Brain, which may quote what agents read through shared connections.
 // - It rewrites what another agent is told. A chat makes one agent and
 //   changes that one alone: no call takes an agent's ID.
 // - A chat others share, a chat app's conversation, or a chat started for
@@ -99,7 +108,11 @@ import { ownAgentsOn } from "./own-agents-switch.ts";
 // - A stopped or ended run goes on writing: every write is admitted just
 //   before it (`admitEffect`).
 // - A making that fails halfway leaves a half-made agent: it is deleted
-//   before the refusal is told.
+//   before the refusal is told. One cut off (its object restarted, or the
+//   deletion failed too) can't do that: the chat keeps the agent's ID as
+//   the one it is making before that agent exists, and deletes what it
+//   finds there before it makes another. So none is left unknown, or
+//   holding the name.
 
 /** The colours a new agent's Orb may have: evergreen is the first agent's. */
 const setupPalettes = agentPalettes.filter(
@@ -123,9 +136,8 @@ interface SaidSchedule {
 }
 
 /** What a chat that makes an agent is at, as its Workspace keeps it. */
-interface Setup {
+interface Setup extends SetupAgents {
   toolClasses: CompanyToolClass[];
-  agentId: string | null;
 }
 
 /** One call: whom it runs as and what its chat sets up. */
@@ -401,15 +413,61 @@ const equip = async (
   }
 };
 
+/** Keeps `next` in place of `before`, or refuses: another call of the chat's made one. */
+const keepAgents = async (
+  { env, scope }: SetupCall,
+  next: SetupAgents,
+  before: SetupAgents
+): Promise<void> => {
+  const kept = await workspace(env, scope.workspaceId).keepSetupAgents(
+    scope.chatId,
+    scope.personId,
+    next,
+    before
+  );
+  if (!kept) {
+    throw agentErrors.create("agent.already_made");
+  }
+};
+
+/** Deletes the agent `agentId`, if there is one. */
+const deleteIfThere = async (
+  { env, person }: SetupCall,
+  agentId: string
+): Promise<void> => {
+  if ((await readAgent(env, agentId)) !== undefined) {
+    await deleteAgent(env, person, agentId);
+  }
+};
+
+/**
+ * Takes back the making of `making`, which failed: also once the run has
+ * ended, as it only removes what that run made. Never throws, so the
+ * refusal told is the making's own: what it couldn't take back, the chat's
+ * next making does.
+ */
+const undoMaking = async (
+  call: SetupCall,
+  { made, making }: { made: string | null; making: string }
+): Promise<void> => {
+  try {
+    await deleteIfThere(call, making);
+    await keepAgents(call, { made, making: null }, { made, making });
+  } catch (error) {
+    log.error("agent.setup_undo_failed", {
+      agentId: making,
+      ...errorFields(error),
+    });
+  }
+};
+
 const createAgent = async (
   call: SetupCall,
   said: SaidAgent
 ): Promise<Summary> => {
   const { env, scope, person, setup } = call;
-  if (
-    setup.agentId !== null &&
-    (await readAgent(env, setup.agentId)) !== undefined
-  ) {
+  const { made, making: cutOff } = setup;
+  if (made !== null && (await readAgent(env, made)) !== undefined) {
     throw agentErrors.create("agent.already_made");
   }
   if (said.kind === "personal") {
@@ -427,24 +485,21 @@ const createAgent = async (
     modelRole: null,
   };
   await admitEffect(env, scope);
-  const { id } =
-    said.kind === "company"
-      ? await makeAgent(env, person, input)
-      : await makeOwnAgent(env, person, input);
+  if (cutOff !== null) {
+    await deleteIfThere(call, cutOff);
+  }
+  const id = newAgentId();
+  await keepAgents(call, { made, making: id }, { made, making: cutOff });
   try {
+    await admitEffect(env, scope);
+    await (said.kind === "company"
+      ? makeAgent(env, person, input, id)
+      : makeOwnAgent(env, person, input, id));
     await equip(call, id, said, audience);
-    // Kept last: the chat only ever knows an agent that is whole.
-    const kept = await workspace(env, scope.workspaceId).keepMadeAgent(
-      scope.chatId,
-      scope.personId,
-      id,
-      setup.agentId
-    );
-    if (!kept) {
-      throw agentErrors.create("agent.already_made");
-    }
+    // Last: the chat, and its page, only ever know an agent that is whole.
+    await keepAgents(call, { made: id, making: null }, { made, making: id });
   } catch (error) {
-    await deleteAgent(env, person, id);
+    await undoMaking(call, { made, making: id });
     throw error;
   }
   return await summaryOf(call, id);
@@ -519,10 +574,10 @@ const updateAgent = async (
   said: SaidChanges
 ): Promise<Summary> => {
   const { env, scope, person, setup } = call;
-  if (setup.agentId === null) {
+  if (setup.made === null) {
     throw agentErrors.create("agent.unknown");
   }
-  const agent = await readAgentDetails(env, person, setup.agentId);
+  const agent = await readAgentDetails(env, person, setup.made);
   if (agent.ownerId !== null) {
     requireNoneOfCompany(said);
   }

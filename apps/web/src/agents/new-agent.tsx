@@ -1,8 +1,6 @@
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { Button } from "@grasp-os/ui/components/button";
 import { focusRing } from "@grasp-os/ui/lib/styles";
-import { durations } from "@grasp-os/ui/lib/tokens.values";
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
@@ -28,8 +26,7 @@ import { MeetStep, ToolsStep } from "./new-agent-steps.tsx";
 import { newAgentStyles } from "./new-agent-styles.ts";
 import type { OrbState } from "./orb/engine.ts";
 import { paletteFrom } from "./orb/palette.ts";
-import { stageBeats, useStageBeats } from "./stage-beats.ts";
-import type { Beats } from "./stage-beats.ts";
+import { useStageBeats } from "./stage-beats.ts";
 import { useMadeAgent } from "./use-made-agent.ts";
 
 // Making a new agent: a bare canvas with the agent itself on it, the living
@@ -39,16 +36,6 @@ import { useMadeAgent } from "./use-made-agent.ts";
 // instructions, schedule and look come from the chat, and change there, on
 // its Orb, or on its own page. What was switched on goes along as the chat
 // starts (`ChatMake`), so nothing said in the chat can add to it.
-
-/** The beats of the stage, and how long the agent seems to type before its hello. */
-export interface StageTimes extends Beats {
-  typing: number;
-}
-
-const stageTimes: StageTimes = { ...stageBeats, typing: durations.work };
-
-/** Under reduced motion each step is simply there. */
-const noTimes: StageTimes = { leave: 0, alone: 0, typing: 0 };
 
 /** What the route reads from core for the first two beats. */
 export interface NewAgentData {
@@ -125,18 +112,14 @@ const NewAgentStage = ({
   chatId,
   company,
   data,
-  times,
 }: {
   template: string | undefined;
   chatId: string | undefined;
   company: boolean;
   data: NewAgentData | undefined;
-  times: StageTimes;
 }) => {
   const { t } = useLingui();
   const navigate = useNavigate();
-  const still = useReducedMotion();
-  const { typing, ...beats } = still ? noTimes : times;
   const connectors = data?.connectors ?? [];
   const template = agentTemplates.find(({ key }) => key === templateKey);
   const [toolClasses, setToolClasses] = useState<readonly CompanyToolClass[]>(
@@ -147,32 +130,24 @@ const NewAgentStage = ({
   const { step, phase, goTo, sceneRef } = useStageBeats<SetupStep>(
     // Started from a template, or come back to: straight to the chat.
     template === undefined && chatId === undefined ? "meet" : "chat",
-    beats,
     data !== undefined
   );
   const setup = useSetupChat(chatId, toolClasses);
   const chat = step === "chat" ? setup : undefined;
-  const made = useMadeAgent(chat?.view.tools ?? []);
+  const made = useMadeAgent(chat?.chatId, chat?.view.tools ?? []);
   const { agent } = made;
   const look = useAgentLook(agent, !made.busy, made.save);
 
-  const stageRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const shownStepRef = useRef<SetupStep>(step);
-  // The keyboard goes with the step: to the stage while the Orb is alone on
-  // it, then to the new step's heading, or the chat's box, which takes it
-  // itself; never as the page opens.
+  // The keyboard goes with the step: to its heading, or the chat's box,
+  // which takes it itself; never as the page opens.
   useEffect(() => {
-    if (shownStepRef.current === step) {
-      return;
+    if (shownStepRef.current !== step) {
+      shownStepRef.current = step;
+      headingRef.current?.focus();
     }
-    if (phase !== "here") {
-      stageRef.current?.focus();
-      return;
-    }
-    shownStepRef.current = step;
-    headingRef.current?.focus();
-  }, [step, phase]);
+  }, [step]);
 
   const toChat = () => {
     goTo("chat");
@@ -195,10 +170,8 @@ const NewAgentStage = ({
         {...copy}
         onContinue={toChat}
         onToggle={(toolClass, on) => {
-          setToolClasses(
-            on
-              ? [...toolClasses, toolClass]
-              : toolClasses.filter((each) => each !== toolClass)
+          setToolClasses((now) =>
+            on ? [...now, toolClass] : now.filter((each) => each !== toolClass)
           );
         }}
         onWithout={() => {
@@ -218,7 +191,6 @@ const NewAgentStage = ({
             void navigate({ to: "/agents/new", search: {}, replace: true });
           }}
           template={template}
-          typing={typing}
         />
       ),
   };
@@ -255,9 +227,6 @@ const NewAgentStage = ({
       <div {...stylex.props(newAgentStyles.scroll)}>
         <section
           aria-label={t`New agent`}
-          data-phase={phase}
-          ref={stageRef}
-          tabIndex={-1}
           {...stylex.props(
             newAgentStyles.stage,
             step === "chat" && newAgentStyles.stageChat
@@ -301,7 +270,6 @@ export const NewAgent = ({
   template,
   chat,
   company,
-  times = stageTimes,
 }: {
   page: Promise<Loaded<NewAgentData>>;
   /** What to start from, by its key: straight to the chat with it. */
@@ -310,8 +278,6 @@ export const NewAgent = ({
   chat?: string | undefined;
   /** Whether they may make one for the company: its admins. */
   company: boolean;
-  /** How long each beat lasts; tests may pass none. */
-  times?: StageTimes;
 }) => {
   const { t } = useLingui();
   const answer = useAnswered(page);
@@ -339,7 +305,6 @@ export const NewAgent = ({
       company={company}
       data={read?.data}
       template={template}
-      times={times}
     />
   );
 };

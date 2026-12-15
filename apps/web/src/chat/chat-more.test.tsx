@@ -38,6 +38,7 @@ const leave: ChatSummary = {
   waiting: false,
   unread: false,
   make: null,
+  madeAgentId: null,
   archived: false,
 };
 

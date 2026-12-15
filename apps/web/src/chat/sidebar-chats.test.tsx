@@ -49,6 +49,7 @@ const chat: ChatSummary = {
   waiting: false,
   unread: false,
   make: null,
+  madeAgentId: null,
   archived: false,
 };
 

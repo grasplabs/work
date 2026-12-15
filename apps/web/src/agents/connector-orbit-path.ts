@@ -1,3 +1,5 @@
+import { stageBeats } from "./stage-beats.ts";
+
 // The path the connector marks take round the Orb on the New agent stage:
 // a slow ring seen a little from above, so a mark passes in front of the
 // Orb and comes back behind it. They burst out of the Orb one after the
@@ -11,9 +13,14 @@ const turnSeconds = 36;
 /** The ring's half width and half height, in px, and how far it leans. */
 const ring = { x: 148, y: 60, lean: 0.12 };
 
-/** Seconds one mark takes to fly out, the next one's head start, and all to go back in. */
-const out = { each: 0.3, apart: 0.045 };
-const backIn = 0.16;
+/**
+ * Seconds one mark takes to fly out, the next one's head start, and all to
+ * go back in: with the words of their step, the last of five landing as the
+ * words have risen.
+ */
+const arrive = stageBeats.arrive / 1000;
+const out = { each: arrive * 0.75, apart: arrive / 16 };
+const backIn = stageBeats.leave / 1000;
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 

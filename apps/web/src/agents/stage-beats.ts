@@ -2,31 +2,26 @@ import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-// The New agent stage goes from step to step in three beats, like a small
-// scene change: the step's words sink away (`leaving`), the Orb has the
-// canvas to itself while its surroundings change to the next step's
-// (`alone`), then the next step's words rise in (`here`). Each beat is
-// within Grasp's 300 ms, on Damsko's own times. Under reduced motion there
-// are no beats: the next step is simply there.
+// The New agent stage goes from step to step as one small scene change: the
+// step's words sink away, then, all at once, the Orb glides to its next
+// place, its surroundings change and the next step's words rise in. From
+// the press to the end it is one answer of the interface, so both beats
+// together last `durations.ui`, on Damsko's own times. Under reduced motion
+// there are none: the next step is simply there.
 
-/** How long the first two beats last, in ms; the last is CSS alone. */
-export interface Beats {
-  leave: number;
-  alone: number;
-}
+/** How long the stage's two beats last, in ms: the second starts as the first ends. */
+export const stageBeats = {
+  leave: durations.stagger,
+  arrive: durations.press,
+} as const;
 
-export const stageBeats: Beats = {
-  leave: durations.leave,
-  alone: durations.ui,
-};
-
-/** Where the stage is between two steps. */
-export type BeatPhase = "here" | "leaving" | "alone";
+/** Where the stage is: the Orb alone until its page is read, then at a step or between two. */
+export type BeatPhase = "alone" | "here" | "leaving";
 
 interface Scene<Step> {
   step: Step;
-  next: Step;
-  phase: BeatPhase;
+  /** The step it goes to, while it leaves this one. */
+  next?: Step;
 }
 
 /** How far down the window the middle of `element` stands. */
@@ -48,58 +43,45 @@ const glide = (scene: HTMLElement, from: number) => {
         { transform: `translateY(${String(way)}px)` },
         { transform: "translateY(0)" },
       ],
-      { duration: durations.ui, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      { duration: stageBeats.arrive, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
     );
   }
 };
 
 /**
  * The step on stage and its beat, the scene (`sceneRef`: the Orb and what
- * stands round it) gliding to its place in each. Until `ready` the Orb is alone. `goTo` plays the change to
- * another step; asked while one is playing, it does nothing, so a double
- * press never skips a step.
+ * stands round it) gliding to its place in each. Until `ready` the Orb is
+ * alone. `goTo` plays the change to another step; asked while one is
+ * playing, it does nothing, so a double press never skips a step.
  */
 export const useStageBeats = <Step extends string>(
   first: Step,
-  { leave, alone }: Beats,
   ready: boolean
 ) => {
   const still = useReducedMotion();
   const sceneRef = useRef<HTMLDivElement>(null);
   const stoodRef = useRef<number | undefined>(undefined);
   const layoutRef = useRef<string | undefined>(undefined);
-  const [scene, setScene] = useState<Scene<Step>>({
-    step: first,
-    next: first,
-    phase: "here",
-  });
-  const { phase, step } = scene;
-  const shown: BeatPhase = ready ? phase : "alone";
+  const [scene, setScene] = useState<Scene<Step>>({ step: first });
+  const { step, next } = scene;
 
   useEffect(() => {
-    if (phase === "here") {
+    if (next === undefined) {
       return nothing;
     }
-    const timer = setTimeout(
-      () => {
-        if (sceneRef.current !== null) {
-          stoodRef.current = middleOf(sceneRef.current);
-        }
-        setScene((now) =>
-          now.phase === "leaving"
-            ? { step: now.next, next: now.next, phase: "alone" }
-            : { ...now, phase: "here" }
-        );
-      },
-      phase === "leaving" ? leave : alone
-    );
+    const timer = setTimeout(() => {
+      if (sceneRef.current !== null) {
+        stoodRef.current = middleOf(sceneRef.current);
+      }
+      setScene({ step: next });
+    }, stageBeats.leave);
     return () => {
       clearTimeout(timer);
     };
-  }, [phase, leave, alone]);
+  }, [next]);
 
   useLayoutEffect(() => {
-    const layout = `${step} ${shown}`;
+    const layout = `${step} ${String(ready)}`;
     const element = sceneRef.current;
     if (element === null || still || layout === layoutRef.current) {
       return;
@@ -108,21 +90,22 @@ export const useStageBeats = <Step extends string>(
     layoutRef.current = layout;
     if (opening) {
       stoodRef.current = middleOf(element);
-    } else if (shown !== "leaving" && stoodRef.current !== undefined) {
-      // As the words leave, nothing has moved yet.
+    } else if (stoodRef.current !== undefined) {
       glide(element, stoodRef.current);
     }
   });
 
-  const goTo = (next: Step) => {
+  const goTo = (to: Step) => {
     setScene((now) => {
-      if (now.phase !== "here" || now.step === next) {
+      if (now.next !== undefined || now.step === to) {
         return now;
       }
-      return leave + alone === 0
-        ? { step: next, next, phase: "here" }
-        : { ...now, next, phase: "leaving" };
+      return still ? { step: to } : { ...now, next: to };
     });
   };
-  return { step, phase: shown, goTo, sceneRef };
+  let phase: BeatPhase = next === undefined ? "here" : "leaving";
+  if (!ready) {
+    phase = "alone";
+  }
+  return { step, phase, goTo, sceneRef };
 };

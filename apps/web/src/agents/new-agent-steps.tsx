@@ -272,7 +272,9 @@ export const ToolsStep = ({
             style={newAgentStyles.fullWidth}
             variant="ghost"
           >
-            {t`Continue without connecting`}
+            {forCompany
+              ? t`Continue without tools`
+              : t`Continue without connecting`}
           </Button>
         </>
       }

@@ -12,7 +12,8 @@ import * as stylex from "@stylexjs/stylex";
 
 // The New agent stage: one bare canvas with a narrow centred column, and no
 // frame round anything but the one card a step needs. What moves is told in
-// stage-beats.ts: words sink away, the Orb stands alone, words rise in.
+// stage-beats.ts: words sink away (`duration.stagger`), then the Orb glides
+// and words rise in (`duration.press`), `duration.ui` in all.
 
 const sink = stylex.keyframes({
   from: { opacity: 1, transform: "translateY(0)" },
@@ -27,13 +28,6 @@ const rise = stylex.keyframes({
 const appear = stylex.keyframes({
   from: { opacity: 0 },
   to: { opacity: 1 },
-});
-
-const beat = stylex.keyframes({
-  "0%": { opacity: 0.3 },
-  "40%": { opacity: 1 },
-  "80%": { opacity: 0.3 },
-  "100%": { opacity: 0.3 },
 });
 
 export const newAgentStyles = stylex.create({
@@ -91,7 +85,10 @@ export const newAgentStyles = stylex.create({
     zIndex: 1,
     scale: "1",
     transitionProperty: "scale",
-    transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
+    transitionDuration: {
+      default: duration.press,
+      [media.reducedMotion]: "0s",
+    },
     transitionTimingFunction: duration.ease,
   },
   orbAlone: { scale: "1.14" },
@@ -139,25 +136,6 @@ export const newAgentStyles = stylex.create({
     paddingInline: space["4"],
     textAlign: "center",
   },
-  typing: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["1"],
-    height: font.textBaseLine,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: radius.circle,
-    backgroundColor: colors.mutedForeground,
-    animationName: { default: beat, [media.reducedMotion]: "none" },
-    animationDuration: duration.agentIndicatorCircle,
-    animationIterationCount: "infinite",
-  },
-  dotSecond: { animationDelay: duration.agentIndicatorCircleStep },
-  dotThird: {
-    animationDelay: `calc(2 * ${duration.agentIndicatorCircleStep})`,
-  },
   starters: {
     display: "flex",
     flexWrap: "wrap",
@@ -181,22 +159,17 @@ export const newAgentStyles = stylex.create({
   copyLeaving: {
     pointerEvents: "none",
     animationName: { default: sink, [media.reducedMotion]: "none" },
-    animationDuration: duration.leave,
+    animationDuration: duration.stagger,
     animationTimingFunction: duration.ease,
     animationFillMode: "both",
   },
-  // Three groups rise one just after the other, the title, the body, the
-  // button, the first once the Orb gliding to its place is past them.
   rise: {
     width: "100%",
     animationName: { default: rise, [media.reducedMotion]: "none" },
-    animationDuration: duration.ui,
+    animationDuration: duration.press,
     animationTimingFunction: duration.ease,
     animationFillMode: "both",
-    animationDelay: duration.stagger,
   },
-  riseSecond: { animationDelay: `calc(${duration.stagger} * 1.5)` },
-  riseThird: { animationDelay: `calc(${duration.stagger} * 2)` },
   intro: {
     display: "grid",
     gap: space["2"],
@@ -329,7 +302,7 @@ export const newAgentStyles = stylex.create({
   },
   appear: {
     animationName: { default: appear, [media.reducedMotion]: "none" },
-    animationDuration: duration.ui,
+    animationDuration: duration.press,
     animationTimingFunction: duration.ease,
   },
 });

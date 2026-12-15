@@ -208,12 +208,22 @@ const buildingApiNames: ReadonlySet<string> = new Set([
   "workflowBuild",
   "connectorBuild",
 ]);
-const buildingApis = agentApis.filter((api) => api !== agentSetupApi);
-const nonBuildingApis = buildingApis.filter(
+/** Every API of a turn that builds: all but the one that makes an agent. */
+const allButSetupApis = agentApis.filter((api) => api !== agentSetupApi);
+const nonBuildingApis = allButSetupApis.filter(
   ({ name }) => !buildingApiNames.has(name)
 );
-/** A chat's started to make an agent, which builds nothing else. */
-const setupApis = [...nonBuildingApis, agentSetupApi];
+/**
+ * What a chat started to make an agent gets. No connections, Apps or
+ * workflows: what it writes is an agent's instructions and schedule, and
+ * a mail, file or page it read there could plant them (agent-setup.ts).
+ */
+const setupApis: readonly AgentApi[] = [
+  chatApi,
+  skillsApi,
+  brainAgentApi,
+  agentSetupApi,
+];
 
 /**
  * The APIs a chat's turn gets: a shared chat's (`sharedApis`), or the
@@ -221,10 +231,10 @@ const setupApis = [...nonBuildingApis, agentSetupApi];
  * included: every agent reads the Brain, as far as where the turn reads
  * as lets it (brain-recall.ts). Building's only where the turn builds:
  * anyone else's builds are refused, so the APIs, and the tools they
- * bring, would only cost every request. Only a chat started to make an
- * agent (`setsUp`) has the API that makes one, in place of building's. In
- * a chat app (`channel`), the
- * chat API without files, which its questions never carry.
+ * bring, would only cost every request. A chat started to make an agent
+ * (`setsUp`) gets its own (`setupApis`), and no other chat the API that
+ * makes one. In a chat app (`channel`), the chat API without files, which
+ * its questions never carry.
  */
 export const apisFor = ({
   shared,
@@ -237,7 +247,7 @@ export const apisFor = ({
   setsUp: boolean;
   channel: boolean;
 }): readonly AgentApi[] => {
-  let apis: readonly AgentApi[] = builds ? buildingApis : nonBuildingApis;
+  let apis: readonly AgentApi[] = builds ? allButSetupApis : nonBuildingApis;
   if (setsUp) {
     apis = setupApis;
   }

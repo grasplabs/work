@@ -63,7 +63,10 @@ import type { InstructionFile, InstructionFileVersion } from "./brain-next.ts";
 // acts for: a file an agent could write is an instruction a document it
 // read could plant. The one exception is the chat a person starts from New
 // agent, which writes the file of the one agent it makes for them and of
-// no other (`saveAgentInstructions`, agent-setup.ts): no chat reads it.
+// no other (`saveAgentInstructions`, agent-setup.ts). No chat reads that
+// file, and the one that writes it reaches no connection, App or workflow,
+// so it reads no mail, file or page of anyone's accounts (`setupApis`,
+// agent-apis.ts): only what the person says and attaches, and the Brain.
 
 /**
  * Where an agent works in a chat, beyond who it is and whom it acts for

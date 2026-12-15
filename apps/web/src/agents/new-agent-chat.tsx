@@ -3,10 +3,9 @@ import { Heading } from "@grasp-os/ui/components/heading";
 import { Message, MessageContent } from "@grasp-os/ui/components/message";
 import { Text } from "@grasp-os/ui/components/text";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import {
   boxOf,
@@ -33,34 +32,20 @@ const starters = agentTemplates.filter(({ key }) =>
   firstStartingPoints.includes(key)
 );
 
-/** The agent's hello: it seems to type for a moment, then says it. */
-const Greeting = ({ typing }: { typing: boolean }) => {
+/**
+ * The agent's hello. It comes in with the chat under it and has no motion
+ * of its own: the first question moves it into the conversation, where it
+ * would play again.
+ */
+const Greeting = () => {
   const { t } = useLingui();
   return (
-    <div aria-live="polite" data-slot="new-agent-greeting">
+    <div data-slot="new-agent-greeting">
       <Message>
         <MessageContent>
-          {typing ? (
-            <span
-              aria-hidden="true"
-              data-slot="new-agent-typing"
-              {...stylex.props(newAgentStyles.typing)}
-            >
-              <span {...stylex.props(newAgentStyles.dot)} />
-              <span
-                {...stylex.props(newAgentStyles.dot, newAgentStyles.dotSecond)}
-              />
-              <span
-                {...stylex.props(newAgentStyles.dot, newAgentStyles.dotThird)}
-              />
-            </span>
-          ) : (
-            <div {...stylex.props(newAgentStyles.appear)}>
-              <Text as="p" size="default">
-                {t`Hi! I'm your new agent. Want to give me a name and tell me what you'd like me to handle?`}
-              </Text>
-            </div>
-          )}
+          <Text as="p" size="default">
+            {t`Hi! I'm your new agent. Want to give me a name and tell me what you'd like me to handle?`}
+          </Text>
         </MessageContent>
       </Message>
     </div>
@@ -83,7 +68,7 @@ const Starters = ({
     composer.busy
   );
   return (
-    <fieldset {...stylex.props(newAgentStyles.starters, newAgentStyles.appear)}>
+    <fieldset {...stylex.props(newAgentStyles.starters)}>
       <legend {...stylex.props(visuallyHidden)}>{t`Start from an idea`}</legend>
       {starters.map((template) => (
         <Button
@@ -112,7 +97,6 @@ export const SetupChat = ({
   failure,
   template,
   onTemplate,
-  typing: typingFor,
 }: {
   chat: GlobalChat;
   /** The agent's name, once it is made. */
@@ -123,27 +107,10 @@ export const SetupChat = ({
   template: AgentTemplate | undefined;
   /** Told once it is in the box. */
   onTemplate: () => void;
-  /** How long the agent seems to type before it says hello, in ms. */
-  typing: number;
 }) => {
   const { t, i18n } = useLingui();
-  const still = useReducedMotion();
   const body = useRef<HTMLElement>(null);
   const { chatId, composer } = chat;
-  // A chat come back to has said hello already.
-  const [greeted, setGreeted] = useState(chatId !== undefined);
-  const typing = !greeted && !still && typingFor > 0;
-  useEffect(() => {
-    if (!typing) {
-      return nothing;
-    }
-    const timer = setTimeout(() => {
-      setGreeted(true);
-    }, typingFor);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [typing, typingFor]);
   const focusBox = () => {
     boxOf(body.current)?.focus();
   };
@@ -186,11 +153,11 @@ export const SetupChat = ({
           chat={chat}
           compact
           focusBox={focusBox}
-          greeting={<Greeting typing={typing} />}
+          greeting={<Greeting />}
           key={chatId}
           seen
         />
-        {chatId === undefined && !typing ? (
+        {chatId === undefined ? (
           <Starters
             chat={chat}
             onPick={({ ask }) => {

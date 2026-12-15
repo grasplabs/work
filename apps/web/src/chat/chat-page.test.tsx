@@ -112,6 +112,7 @@ const summaryOf = (id: string): ChatSummary => ({
   waiting: false,
   unread: false,
   make: null,
+  madeAgentId: null,
   archived: false,
 });
 

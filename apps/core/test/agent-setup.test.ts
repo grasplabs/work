@@ -1,13 +1,20 @@
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import type { AgentScope } from "../src/agent-scope.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
+import { agentSetupApi } from "../src/agent-setup.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   askIn,
+  chatObjectOf,
+  codeStep,
   model,
+  openTestRun,
   readResult,
   says,
   toolResults,
@@ -23,7 +30,8 @@ import { startedChat, startedThrough } from "./started-chats.ts";
 // started from New agent. From the ways it can fail: the agent given more
 // than its person switched on; another agent changed; an ordinary chat
 // making one; a member making a company agent, or their own where that is
-// off; a half-made agent left behind; an ended run still writing.
+// off; a half-made agent left behind, also by a making that was cut off; an
+// ended run still writing; a chat that reads what others could plant in it.
 
 const idp = mockIdp();
 
@@ -56,7 +64,81 @@ const setUp = async (
       text,
     }));
   };
-  return { chat, run, results: await run(...steps) };
+  return { chat, stub, run, results: await run(...steps) };
+};
+
+/**
+ * Core's env, its database running `meanwhile` once, right after the first
+ * app an agent was given is kept: what happens while it is being made.
+ * `meanwhile` may cut the database off for good, as a restart would.
+ */
+const envWhere = (meanwhile: (cutOff: () => void) => Promise<void>): Env => {
+  let givesApp = false;
+  let ran = false;
+  let off = false;
+  const requireOn = () => {
+    if (off) {
+      throw new Error("Cut off");
+    }
+  };
+  return {
+    ...env,
+    DB: new Proxy(env.DB, {
+      get: (target, property): unknown => {
+        if (property === "prepare") {
+          return (query: string) => {
+            requireOn();
+            givesApp ||= /^insert into "agent_apps"/iu.test(query);
+            return target.prepare(query);
+          };
+        }
+        if (property === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            requireOn();
+            const answered = await target.batch(statements);
+            if (givesApp && !ran) {
+              ran = true;
+              await meanwhile(() => {
+                off = true;
+              });
+            }
+            return answered;
+          };
+        }
+        const value: unknown = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }),
+  };
+};
+
+/** Makes `agent` in `chat`, as a call of its own there, with `at` as core's env. */
+const makeIn = async (
+  person: Person,
+  { chat, stub }: Pick<Awaited<ReturnType<typeof setUp>>, "chat" | "stub">,
+  agent: Record<string, unknown>,
+  at: (scope: AgentScope) => Env
+): Promise<string> => {
+  const create = agentSetupApi.capabilities.find(
+    ({ name }) => name === "createAgent"
+  );
+  const chatId = chatIdSchema.parse(chat.id);
+  const scope: AgentScope = {
+    workspaceId: personalWorkspaceId(person.userId),
+    agentId: chatAgentId,
+    chatId,
+    personId: person.userId,
+    runId: await openTestRun(stub, chatId, person.userId),
+  };
+  return await outcome(
+    (async () =>
+      await create?.run({ env: at(scope), scope }, agent, {
+        guard: () => {
+          // Never stopped by itself.
+        },
+        known: new Map(),
+      }))()
+  );
 };
 
 const said = (name: string, more: Record<string, unknown> = {}) => ({
@@ -251,6 +333,107 @@ describe("making an agent by talking", slow, () => {
 
     expect(failed).toBeUndefined();
     expect(made?.state).toBe("on");
+  });
+
+  it("writes nothing more once its run ends halfway, and leaves nothing behind", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const name = `Stopped ${unique()}`;
+    const setup = await setUp(admin, ["read-own"]);
+    const ended = await makeIn(
+      admin,
+      setup,
+      said(name, {
+        apps: ["native:google"],
+        audience: { who: "everyone" },
+        schedule: { cron: "0 9 * * *", opening: "Look." },
+      }),
+      ({ runId }) =>
+        envWhere(async () => {
+          await chatObjectOf(setup.stub, setup.chat.id).endTurnRun(
+            admin.userId,
+            runId,
+            "cancelled"
+          );
+        })
+    );
+    const events = await allEvents();
+    const made = events.find(
+      ({ action, detail }) => action === "agent.made" && detail?.name === name
+    );
+    const changes = events
+      .filter(
+        ({ action, target }) =>
+          target?.id === made?.target?.id && action !== "agent.call"
+      )
+      .map(({ action }) => action);
+
+    expect({
+      ended,
+      listed: await agentNamed(admin, name),
+      kept: await setup.stub.agentSetupOf(setup.chat.id, admin.userId),
+    }).toStrictEqual({
+      ended: "agent.run_ended",
+      listed: undefined,
+      kept: { toolClasses: ["read-own"], made: null, making: null },
+    });
+    // Its app, kept as the run ended, is the last it was given.
+    expect(changes.toSorted()).toStrictEqual([
+      "agent.app.changed",
+      "agent.deleted",
+      "agent.made",
+    ]);
+  });
+
+  it("makes the agent whole, under the same name, in a chat whose first making was cut off", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const name = `Cut off ${unique()}`;
+    const agent = said(name, { apps: ["native:google"] });
+    const setup = await setUp(admin, ["read-own"]);
+    // Nothing can be taken back either, as when the chat's object restarts.
+    await makeIn(admin, setup, agent, () =>
+      envWhere(async (cutOff) => {
+        await Promise.resolve();
+        cutOff();
+      })
+    );
+    const left = await agentNamed(admin, name);
+    const before = await admin.api.chats.summary(setup.chat.id);
+    const [again] = await setup.run(toolStep("createAgent", agent));
+    const listed = await admin.api.connections.agents();
+    const named = listed.filter((each) => each.name === name);
+    const now = await admin.api.chats.summary(setup.chat.id);
+
+    expect(left).toBeDefined();
+    expect(before.madeAgentId).toBeNull();
+    expect(again?.returned).toMatchObject({ name, toolClasses: ["read-own"] });
+    expect(named.map(({ id }) => id)).toStrictEqual([now.madeAgentId]);
+    expect(now.madeAgentId).not.toBe(left?.id);
+  });
+
+  it("reaches no connection, App or workflow, whose content could plant what the agent is told", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { results } = await setUp(
+      admin,
+      ["read-own"],
+      codeStep(
+        "return { names: ALL_TOOLS.map(({ name }) => name).toSorted() };"
+      )
+    );
+
+    expect(results[0]?.returned).toStrictEqual({
+      names: [
+        "brainFindEntities",
+        "brainGaps",
+        "brainGetEntity",
+        "brainRecall",
+        "brainWhoKnows",
+        "chatFiles",
+        "chatInfo",
+        "chatReadFile",
+        "skillsRead",
+        "skillsSelect",
+      ],
+    });
   });
 
   it("changes no agent but the one its chat made", async () => {

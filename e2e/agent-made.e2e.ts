@@ -56,6 +56,6 @@ test("an admin makes an agent by talking to it, and finds what they said on its 
     agentTurn
   );
   // Its schedule, kept: when it first works by itself.
-  // In the page itself: its tooltip, outside it, says the same.
-  await expect(page.getByRole("main").getByText(/First run /u)).toBeVisible();
+  // The line itself comes first; its tooltip, while open, says the same.
+  await expect(page.getByText(/First run /u).first()).toBeVisible();
 });

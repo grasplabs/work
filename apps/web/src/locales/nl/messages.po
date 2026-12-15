@@ -6571,6 +6571,10 @@ msgstr "Doorgaan als Grasp-medewerker"
 msgid "Continue without connecting"
 msgstr "Doorgaan zonder koppelen"
 
+#: src/agents/new-agent-steps.tsx
+msgid "Continue without tools"
+msgstr "Doorgaan zonder tools"
+
 #: src/apps/resource-bindings.tsx
 msgid "Contract"
 msgstr "Contract"

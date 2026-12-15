@@ -3,6 +3,7 @@ import type { Agent, AgentInput } from "@grasp-os/shared/agents";
 import type {
   ChatMessage,
   ChatQuestion,
+  ChatSummary,
   ChatToolEvent,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
@@ -13,7 +14,6 @@ import type {
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
-import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -256,6 +256,7 @@ const open = async ({
       ],
     }),
   agent = async () => await Promise.resolve(scout),
+  madeAgentId = null,
   moves = false,
 }: {
   path?: string;
@@ -263,6 +264,8 @@ const open = async ({
   models?: string[];
   catalog?: () => Promise<Pick<OfferedCatalog, "entries">>;
   agent?: () => Promise<Agent>;
+  /** The agent its chat made before the page opened. */
+  madeAgentId?: string | null;
   moves?: boolean;
 } = {}) => {
   if (!moves) {
@@ -271,6 +274,7 @@ const open = async ({
   const sent: { id: string; question: ChatQuestion }[] = [];
   const changes: [string, AgentInput][] = [];
   let receive: ((update: ChatUpdate) => void) | undefined;
+  let made = madeAgentId;
   const session = {
     orgSettings: { ownAgents: async () => await Promise.resolve({ on: true }) },
     connections: {
@@ -297,7 +301,19 @@ const open = async ({
         receive = onUpdate;
         return await Promise.withResolvers<never>().promise;
       },
-      summary: async () => await Promise.withResolvers<never>().promise,
+      summary: async (id: string): Promise<ChatSummary> =>
+        await Promise.resolve({
+          id,
+          title: "New agent",
+          createdAt: "2026-11-11T09:00:00.000Z",
+          lastAt: "2026-11-11T09:00:00.000Z",
+          running: false,
+          waiting: false,
+          unread: false,
+          make: { kind: "agent", toolClasses: [] },
+          madeAgentId: made,
+          archived: false,
+        }),
     },
   };
   const top = createRootRoute({ component: Outlet });
@@ -345,6 +361,10 @@ const open = async ({
     sent,
     changes,
     update: async (change: Partial<ChatUpdate>) => {
+      // Core keeps which agent it is before it tells of the call.
+      made =
+        change.tools?.findLast(({ outcome }) => outcome === "ok")?.target?.id ??
+        made;
       act(() => {
         receive?.(chatUpdate(change));
       });
@@ -451,14 +471,14 @@ describe("New agent", () => {
     });
   });
 
-  it("continues without connecting with nothing switched on, and goes back only until the chat began", async () => {
+  it("continues without tools with nothing switched on, and goes back only until the chat began", async () => {
     const { sent } = await open();
     await press(button("Continue"));
     await press(toolSwitch("Read their own"));
     await press(button("Continue"));
     await press(button("Back"));
     const kept = toolSwitch("Read their own").getAttribute("aria-checked");
-    await press(button("Continue without connecting"));
+    await press(button("Continue without tools"));
     await press(button("Sort the inbox"));
     expect({
       kept,
@@ -690,45 +710,42 @@ describe("New agent", () => {
     ).toStrictEqual(["gmail"]);
   });
 
-  it("keeps one Orb through every beat, alone on the canvas between two, and types before its hello", async () => {
+  it("keeps one Orb from step to step, and has the next step there within one beat", async () => {
     await open({ moves: true });
     const living = orb();
     vi.useFakeTimers();
     const beats: (string | undefined)[] = [];
-    const goOn = () => {
+    for (let steps = 0; steps < 2; steps += 1) {
       act(() => {
         button("Continue")?.click();
       });
-      for (const ms of [stageBeats.leave, stageBeats.alone]) {
-        beats.push(heading());
-        pass(ms);
-      }
       beats.push(heading());
-    };
-    goOn();
-    goOn();
-    const typing = document.querySelector("[data-slot='new-agent-typing']");
-    const early = document.body.textContent.includes(hello);
-    pass(durations.work);
+      pass(stageBeats.leave);
+      beats.push(heading());
+    }
     expect({
       beats,
-      typing: typing !== null,
-      early,
       hello: document.body.textContent.includes(hello),
+      starter: button("Sort the inbox") !== undefined,
       sameOrb: orb() === living,
     }).toStrictEqual({
       beats: [
         "Meet your agent",
-        undefined,
         "Let your agent stay ahead",
         "Let your agent stay ahead",
-        undefined,
         "New agent",
       ],
-      typing: true,
-      early: false,
       hello: true,
+      starter: true,
       sameOrb: true,
+    });
+  });
+
+  it("shows the agent of a chat come back to, however long ago it made it", async () => {
+    await open({ path: "/agents/new?chat=existing", madeAgentId: scout.id });
+    expect({ heading: heading(), settings: link("Settings") }).toStrictEqual({
+      heading: "Scout",
+      settings: "/agents/agent-scout",
     });
   });
 });

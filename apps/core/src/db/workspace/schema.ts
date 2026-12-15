@@ -61,10 +61,16 @@ export const chats = sqliteTable(
       mode: "json",
     }).$type<CompanyToolClass[]>(),
     /**
-     * The agent a chat started to make one made (agent-setup.ts), the only
-     * one its tools change; null until it is made.
+     * The agent a chat started to make one made (agent-setup.ts), whole, the
+     * only one its tools change; null until it is made.
      */
     madeAgentId: text("made_agent_id"),
+    /**
+     * The agent such a chat is making, kept before that agent exists and
+     * until it is whole: one still here when the chat makes one again was
+     * cut off, and is deleted first. Null while it makes none.
+     */
+    makingAgentId: text("making_agent_id"),
     /**
      * When its person archived it: out of their list (`ChatsApi.list`),
      * kept whole, and opened, asked in and brought back as ever; null for

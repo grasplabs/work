@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d94ba8e1-012d-40ec-855d-112709571e22",
+  "id": "5f1b9d1a-e890-4565-b981-10e84a19ec3c",
   "prevId": "69c6ac56-bb76-4213-90fe-62fc28632aa3",
   "tables": {
     "audit_outbox": {
@@ -253,6 +253,13 @@
         },
         "made_agent_id": {
           "name": "made_agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "making_agent_id": {
+          "name": "making_agent_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
