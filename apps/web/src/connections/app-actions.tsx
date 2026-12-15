@@ -1,18 +1,20 @@
 import { canConnect } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
 import type { AppActions } from "./app/parts.tsx";
-import { ConnectDialog } from "./connect-dialog.tsx";
+import { ConnectDialog, signInAgainTarget } from "./connect-dialog.tsx";
 import type { Integration } from "./integrations.ts";
 
 // What can be done to an app from its page, as its app parts offer it
-// (`AppActions`, app/parts.tsx): connect it, connect another account, or
-// enter the company's client again. Signing in again and disconnecting
-// live on each account's row on the page. Core and connect check every
-// one; this offers only what the person's role can do.
+// (`AppActions`, app/parts.tsx): connect it, sign in again, connect
+// another account, or enter the company's client again. Each account's row
+// in the settings offers signing in again to it too, and disconnecting.
+// Core and connect check every one; this offers only what the person's
+// role can do.
 //
 // Every app connects in the one connect dialog (connect-dialog.tsx), as
 // onboarding does: a native connector (Microsoft, Google), or a connector
@@ -20,10 +22,10 @@ import type { Integration } from "./integrations.ts";
 // signs in; one made from a URL that takes a key asks for it.
 
 /**
- * What the dialog is open for: connecting, or entering the company's
- * client again.
+ * What the dialog is open for: connecting, signing in again to an account,
+ * or entering the company's client again.
  */
-type Open = { newClient?: true } | undefined;
+type Open = { again?: ListedConnection; newClient?: true } | undefined;
 
 /**
  * The actions an app's page offers this person, and the dialog they open,
@@ -39,12 +41,19 @@ export const useAppActions = ({
   const [native, setNative] = useState<Open>();
   const connectable = canConnect(integration, identity);
   const none = integration.connections.length === 0;
+  const again = signInAgainTarget(integration, identity);
   const actions: AppActions = {};
   // Connect opens the connect dialog for an app this person may connect
   // that isn't connected yet.
   if (connectable && none) {
     actions.onConnect = () => {
       setNative({});
+    };
+  }
+  // The first account whose access ran out that this person may sign in to.
+  if (again !== undefined) {
+    actions.onSignIn = () => {
+      setNative({ again });
     };
   }
   // The client the company registered at a built-in's vendor, entered
@@ -68,6 +77,7 @@ export const useAppActions = ({
   }
   const dialogs = (
     <ConnectDialog
+      {...(native?.again === undefined ? {} : { again: native.again })}
       identity={identity}
       integration={integration}
       onOpenChange={(open) => {

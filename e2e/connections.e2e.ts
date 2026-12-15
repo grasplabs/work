@@ -47,8 +47,8 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
   const page = await pageOf(user);
 
   // The list: one of their Microsoft 365 connections ran out beside ones
-  // that work, so its row says it needs someone, not how to fix one
-  // account. Connected rows have no trailing button and open their own page
+  // that work, so its row says it needs someone and which account does, not
+  // how to fix it. Connected rows have no trailing button and open their own page
   // directly when clicked.
   await page.goto("/connectors");
   const search = page.getByRole("searchbox", { name: "Search connectors" });
@@ -59,6 +59,7 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
     .getByRole("listitem")
     .filter({ hasText: "Microsoft 365" });
   await expect(tile).toContainText("Needs you");
+  await expect(tile).toContainText(`${expired.account} is signed out.`);
   await expect(tile).not.toContainText("Sign in again");
   await expect(tile.getByRole("button")).toHaveCount(0);
   // A search that matches nothing says so.
@@ -117,14 +118,14 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
   await expect(page.getByRole("dialog", { includeHidden: true })).toHaveCount(
     0
   );
-  // The head's Manage menu leaves signing in again and disconnecting to the
-  // rows.
+  // The head's Manage menu offers signing in again too; disconnecting is left
+  // to the rows.
   await page.getByRole("link", { name: "Back to Microsoft 365" }).click();
   await page.getByRole("button", { name: "Manage", exact: true }).click();
-  await expect(
-    page.getByRole("menuitem", { name: "Connect another account" })
-  ).toBeVisible();
-  await expect(page.getByRole("menuitem")).toHaveCount(1);
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Sign in again",
+    "Connect another account",
+  ]);
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   // While an admin doesn't offer Microsoft 365, core refuses every start:

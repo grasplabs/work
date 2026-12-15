@@ -177,12 +177,34 @@ export const underChoice = (group: ToolGroup, choice: AppToolChoice) => {
   }));
 };
 
-/** A connection's state as a quiet dot and its word; Not connected without one. */
+/**
+ * Which accounts of an app that works need someone, and how each stands, in the words its row in
+ * the settings says; undefined where the app's own state already says it.
+ */
+export const needingLine = (
+  app: App,
+  words: AppIntegrationWords
+): string | undefined =>
+  app.connection?.state === "needs-you"
+    ? (app.connections ?? [])
+        .filter(({ state }) => state !== "works")
+        .map(({ state, account }) =>
+          state === "sign-in"
+            ? words.accountSignedOut(account)
+            : words.accountStopped(account)
+        )
+        .join(" ")
+    : undefined;
+
+/** A connection's state as a quiet dot and its word, or `label`; Not connected without one. */
 export const StateWord = ({
   state,
+  label,
   words,
 }: {
   state: AppState | undefined;
+  /** In place of the state's word: which account it is about (`needingLine`). */
+  label?: string | undefined;
   words: AppIntegrationWords;
 }) => {
   const word =
@@ -204,7 +226,7 @@ export const StateWord = ({
   return (
     <span {...stylex.props(styles.state)}>
       <span aria-hidden="true" {...stylex.props(styles.dot, look)} />
-      {word}
+      {label ?? word}
     </span>
   );
 };
