@@ -3,7 +3,6 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Icon, PencilIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
-  colors,
   duration,
   media,
   radius,
@@ -94,7 +93,8 @@ const styles = stylex.create({
     cornerShape: radius.shape,
   },
   // "Edit app", floating over the App's corner where the bar's actions
-  // stood, as a canvas's own tools float (frame/canvas-bar.tsx).
+  // stood: the one pill itself, lifted, with no tray round it, so its
+  // hover fills the very shape that floats.
   over: {
     position: "absolute",
     zIndex: 10,
@@ -105,11 +105,7 @@ const styles = stylex.create({
     // Clear of the chat's button, where the frame lays one at the card's end.
     insetInlineEnd: `calc(${space[4]} + ${appShellVars.barEndRoom})`,
     display: "flex",
-    alignItems: "center",
-    padding: space[1],
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
-    backgroundColor: colors.card,
+    borderRadius: radius.full,
     boxShadow: shadow.lg,
     outlineWidth: { default: null, [media.forcedColors]: 1 },
     outlineStyle: { default: null, [media.forcedColors]: "solid" },
@@ -187,7 +183,7 @@ const EditApp = ({ name, onEdit }: { name: string; onEdit: () => void }) => {
   return (
     <div {...stylex.props(styles.over)}>
       <h1 {...stylex.props(visuallyHidden)}>{name}</h1>
-      <Button onClick={onEdit} ref={button} size="sm" variant="ghost">
+      <Button onClick={onEdit} ref={button} size="sm" variant="outline">
         <Icon icon={PencilIcon} />
         {t`Edit app`}
       </Button>
