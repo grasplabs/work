@@ -296,6 +296,7 @@ const areaCodes: [string, string][] = [
     "interview.notice_changed": true,
     "interview.withdrawn": true,
     "interview.finished": true,
+    "interview.ended": true,
     "interview.no_address": true,
     "interview.no_mail": true,
     "interview.voice_elsewhere": true,

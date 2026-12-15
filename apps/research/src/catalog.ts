@@ -186,27 +186,27 @@ export class ResearchCatalogStore {
     };
   }
 
+  research(): Omit<Extract<LabResult, { type: "research" }>, "benchmarks"> {
+    const { kv } = this.#storage;
+    const personas = this.#personas();
+    const archived = new Set(
+      personas.filter((item) => item.archived).map((item) => item.id)
+    );
+    for (const [, past] of kv.list<PersonaVersion>({
+      prefix: "revision:",
+    })) {
+      personas.push({ ...past, archived: archived.has(past.id) });
+    }
+    personas.sort((a, b) => a.id.localeCompare(b.id) || b.version - a.version);
+    return {
+      type: "research",
+      personas,
+      settings: this.settings(),
+    };
+  }
+
   manage(command: LabCommand): LabResult | undefined {
     const { kv } = this.#storage;
-    if (command.action === "research") {
-      const personas = this.#personas();
-      const archived = new Set(
-        personas.filter((item) => item.archived).map((item) => item.id)
-      );
-      for (const [, past] of kv.list<PersonaVersion>({
-        prefix: "revision:",
-      })) {
-        personas.push({ ...past, archived: archived.has(past.id) });
-      }
-      personas.sort(
-        (a, b) => a.id.localeCompare(b.id) || b.version - a.version
-      );
-      return {
-        type: "research",
-        personas,
-        settings: this.settings(),
-      };
-    }
     if (
       command.action === "savePersona" ||
       command.action === "archivePersona"

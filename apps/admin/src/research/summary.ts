@@ -1,9 +1,67 @@
-import type { LabRow, RoleFit } from "@grasp-os/shared/interview-lab";
+import type {
+  AnonymousBenchmark,
+  LabRow,
+  RoleFit,
+} from "@grasp-os/shared/interview-lab";
 import { wentWell } from "@grasp-os/shared/interview-review";
 import type { ReviewProblem } from "@grasp-os/shared/interview-review";
 
 import { average, rolePlayOf } from "./words.ts";
 import type { Reveal } from "./words.ts";
+
+/**
+ * One interview as the results count it: a current one's row, or what one
+ * that expired left (`archivedOutcome`, marked `archived`).
+ */
+export type Outcome = { archived?: true } & Pick<
+  LabRow,
+  | "version"
+  | "locale"
+  | "persona"
+  | "personaName"
+  | "score"
+  | "weightedScore"
+  | "rating"
+  | "facts"
+  | "corrections"
+  | "durationMs"
+  | "review"
+  | "roleReview"
+  | "metrics"
+  | "recordedMs"
+  | "status"
+  | "createdAt"
+  | "completedAt"
+>;
+
+/**
+ * An expired interview's statistics as an outcome: it was completed, its
+ * audio is gone, and of its time only its month is known, so it counts
+ * from the month's first moment. Only completed interviews leave one, so it
+ * never counts toward a completion rate.
+ */
+export const archivedOutcome = ({
+  month,
+  ...benchmark
+}: AnonymousBenchmark): Outcome => {
+  const at = Date.parse(`${month}-01T00:00:00Z`);
+  return {
+    ...benchmark,
+    archived: true,
+    status: "completed",
+    createdAt: at,
+    completedAt: at,
+  };
+};
+
+/** Every interview the results count: the current ones, then what expired ones left. */
+export const outcomesOf = ({
+  rows,
+  benchmarks,
+}: {
+  rows: readonly LabRow[];
+  benchmarks: readonly AnonymousBenchmark[];
+}): Outcome[] => [...rows, ...benchmarks.map(archivedOutcome)];
 
 /**
  * What the role-play reviews of a group of interviews estimate, summed.
@@ -32,7 +90,7 @@ const fits = (values: readonly RoleFit[]): Record<RoleFit, number> => ({
   unclear: values.filter((value) => value === "unclear").length,
 });
 
-export const summarizeRoles = (rows: readonly LabRow[]): RoleSummary => {
+export const summarizeRoles = (rows: readonly Outcome[]): RoleSummary => {
   const reviews = rows.flatMap((row) =>
     row.roleReview === undefined ? [] : [row.roleReview]
   );
@@ -58,8 +116,14 @@ export const summarizeRoles = (rows: readonly LabRow[]): RoleSummary => {
 
 /** What a group of interviews shows, from what was recorded for each. */
 export interface Summary {
+  /** Current interviews: completion rates count only these. */
   invited: number;
+  /** Current interviews completed. */
   completed: number;
+  /** Expired interviews kept as anonymous statistics, all completed. */
+  archived: number;
+  /** Completed interviews, current and expired: what the averages count. */
+  finished: number;
   /** Average score of the scored ones, 0 to 100: each persona fact counts once. */
   score: number | null;
   scored: number;
@@ -79,7 +143,8 @@ export interface Summary {
   roles: RoleSummary;
 }
 
-export const summarize = (rows: readonly LabRow[]): Summary => {
+export const summarize = (rows: readonly Outcome[]): Summary => {
+  const current = rows.filter((row) => row.archived !== true);
   const completed = rows.filter((row) => row.completedAt !== null);
   const reviews = rows.flatMap((row) =>
     row.review === null ? [] : [row.review]
@@ -101,8 +166,10 @@ export const summarize = (rows: readonly LabRow[]): Summary => {
   const good = (dimension: "coverage" | "flow" | "understanding") =>
     reviews.filter((review) => review[dimension] === "good").length;
   return {
-    invited: rows.length,
-    completed: completed.length,
+    invited: current.length,
+    completed: current.filter((row) => row.completedAt !== null).length,
+    archived: rows.length - current.length,
+    finished: completed.length,
     score: average(scores),
     scored: scores.length,
     weighted: average(weighted),

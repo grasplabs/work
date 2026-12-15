@@ -1,8 +1,5 @@
 import { randomToken, toBase64 } from "@grasp-os/shared/encoding";
-import {
-  labNotice as optionalNotice,
-  labNoticeFor,
-} from "@grasp-os/shared/interview-lab";
+import { labNoticeFor } from "@grasp-os/shared/interview-lab";
 import { factRevision } from "@grasp-os/shared/interview-links";
 import {
   reset,
@@ -24,7 +21,8 @@ import type { StudyInterview } from "../src/record.ts";
 import { wave, join, upload } from "./audio.ts";
 import { claim, manage, openVoice, post, success } from "./interview.ts";
 
-const labNotice = labNoticeFor(undefined, true);
+const labNotice = labNoticeFor(undefined, "benchmarked");
+const optionalNotice = labNoticeFor();
 
 const store = () => env.LAB.getByName("research");
 const begin = async (record = true) => {

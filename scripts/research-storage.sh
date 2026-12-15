@@ -8,4 +8,4 @@ found=$(cf r2 buckets list --cf-r2-jurisdiction eu --name-contains "$bucket" | j
 if [ "$found" -eq 0 ]; then
   cf r2 buckets create --name "$bucket" --cf-r2-jurisdiction eu > /dev/null
 fi
-cf r2 buckets lifecycle update "$bucket" --cf-r2-jurisdiction eu --force --rules '[{"id":"expire-research-recordings","enabled":true,"conditions":{"prefix":""},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":31536000}}}]' > /dev/null
+cf r2 buckets lifecycle update "$bucket" --cf-r2-jurisdiction eu --force --rules '[{"id":"expire-research-recordings","enabled":true,"conditions":{"prefix":""},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":157680000}}}]' > /dev/null

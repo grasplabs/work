@@ -4,7 +4,6 @@ import { strictTransportSecurity } from "@grasp-os/shared/http";
 import {
   labCommandSchema,
   labInviteDays,
-  labRetentionDays,
   publicEnrollmentSchema,
 } from "@grasp-os/shared/interview-lab";
 import type { LabService, LabResult } from "@grasp-os/shared/interview-lab";
@@ -63,8 +62,10 @@ const cookieOf = (request: Request) =>
   /(?:^|;\s*)__Host-lab=(?<token>[\w-]{43})(?:;|$)/u.exec(
     request.headers.get("cookie") ?? ""
   )?.groups?.token;
-const sessionCookie = (value: string, days: number) =>
-  `__Host-lab=${value}; Path=/; Max-Age=${days * 86_400}; HttpOnly; Secure; SameSite=Lax`;
+// A claimed link's cookie lasts as long as its interview, renewed on every
+// visit. Browsers cap a cookie's lifetime at 400 days (RFC 6265bis).
+const sessionCookie = (value: string, seconds: number) =>
+  `__Host-lab=${value}; Path=/; Max-Age=${Math.max(0, Math.min(400 * 86_400, Math.ceil(seconds)))}; HttpOnly; Secure; SameSite=Lax`;
 const sessionSchema = z.strictObject({
   token: z
     .string()
@@ -116,10 +117,18 @@ const participantApi = async (
       return refusal(400, "interview.invalid");
     }
     const { token } = input.data;
-    return Response.json(
-      await lab.claim(who, token === undefined ? null : await sha256Hex(token)),
-      { headers: { "set-cookie": sessionCookie(cookie, labRetentionDays) } }
+    const claimed = await lab.claim(
+      who,
+      token === undefined ? null : await sha256Hex(token)
     );
+    return Response.json(claimed, {
+      headers: {
+        "set-cookie": sessionCookie(
+          cookie,
+          (claimed.expiresAt - Date.now()) / 1000
+        ),
+      },
+    });
   }
   if (url.pathname === "/api/results") {
     if (!z.strictObject({}).safeParse(data).success) {
@@ -207,7 +216,7 @@ const serve = async (
   if (route.privateLink && cookieOf(request) === undefined) {
     response.headers.set(
       "set-cookie",
-      sessionCookie(randomToken(), labInviteDays)
+      sessionCookie(randomToken(), labInviteDays * 86_400)
     );
   }
   return response;

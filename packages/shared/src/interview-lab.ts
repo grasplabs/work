@@ -10,15 +10,24 @@ export type { ResearchMetrics } from "./research-metrics.ts";
 
 // The lab's staff interface. Only the private service binding accepts these
 // commands. A participant never sees a staff id, note or review.
-// Keep earlier optional-recording agreements valid on existing interviews.
-export const labNotice = 6;
-const guidedRoleNotice = 7;
-const recordedNotice = 8;
-const recordedRoleNotice = 9;
-// Compare changes across one annual cycle. Invites without consent lapse
-// sooner. Neither opening a link nor editing a transcript renews a deadline.
-export const labRetentionDays = 365;
+// Every notice stays valid on the interviews agreed to under it, each with
+// a second number for a guided role. "optional" left recording to a choice;
+// "recorded" required it and keeps nothing once the interview is deleted;
+// "benchmarked", the one new interviews agree to, also erases contact
+// details within labContactRetentionDays and, once the interview expires,
+// keeps its anonymous statistics (AnonymousBenchmark).
+const labNotices = {
+  optional: [6, 7],
+  recorded: [8, 9],
+  benchmarked: [10, 11],
+} as const;
+export type LabTerms = keyof typeof labNotices;
+// Compare interviewer versions over several years. Invites without consent
+// lapse sooner. Neither opening a link nor editing a transcript renews a
+// deadline.
+export const labRetentionDays = 1825;
 export const labInviteDays = 30;
+export const labContactRetentionDays = 30;
 const id = z.uuid();
 const version = z.int().positive();
 const label = z
@@ -101,16 +110,10 @@ export const personaInputSchema = z
   );
 export type PersonaInput = z.infer<typeof personaInputSchema>;
 // Only guided roles add the private review of how the role was played.
-// Other interviews keep their original consent and recordings.
 export const labNoticeFor = (
   persona?: Pick<PersonaBrief, "factGuides">,
-  recordingRequired = false
-) => {
-  if (recordingRequired) {
-    return persona?.factGuides ? recordedRoleNotice : recordedNotice;
-  }
-  return persona?.factGuides ? guidedRoleNotice : labNotice;
-};
+  terms: LabTerms = "optional"
+): number => labNotices[terms][persona?.factGuides ? 1 : 0];
 
 export interface PersonaVersion extends PersonaInput {
   id: string;
@@ -284,6 +287,32 @@ export interface LabRow extends LabInvite {
   turns: number;
   review: InterviewReview | null;
 }
+/**
+ * What a completed interview agreed to under the "benchmarked" terms leaves
+ * once it expires: its scores, reviews and measurements, for comparing
+ * interviewer versions over time. Nothing links it to the interview or the
+ * participant: no id, name, contact, words, audio or notes, and of its time
+ * only the UTC month it was invited in ("2026-12").
+ */
+export interface AnonymousBenchmark extends Pick<
+  LabRow,
+  | "version"
+  | "locale"
+  | "kind"
+  | "persona"
+  | "personaName"
+  | "score"
+  | "weightedScore"
+  | "rating"
+  | "facts"
+  | "corrections"
+  | "durationMs"
+  | "review"
+  | "roleReview"
+  | "metrics"
+> {
+  month: string;
+}
 export interface LabDetail extends LabRow {
   recording?: LabRecording;
   configuration?: {
@@ -318,6 +347,7 @@ export type LabResult =
       type: "research";
       personas: PersonaVersion[];
       settings: ResearchSettings;
+      benchmarks: AnonymousBenchmark[];
     }
   | { type: "delivery"; sent: number; failed: number }
   | {

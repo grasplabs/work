@@ -1,4 +1,5 @@
 import type {
+  AnonymousBenchmark,
   LabResult,
   LabRow,
   PersonaVersion,
@@ -17,6 +18,8 @@ export interface ResearchData {
   /** Every persona revision, archived ones included, newest first per persona. */
   personas: PersonaVersion[];
   settings: ResearchSettings;
+  /** What expired interviews left for comparisons: never an interview of the list. */
+  benchmarks: AnonymousBenchmark[];
 }
 export type Loaded =
   | { type: "ready"; data: ResearchData }
@@ -68,6 +71,7 @@ export const loadResearch = async (signal: AbortSignal): Promise<Loaded> => {
       enrollmentConfigured: list.enrollmentConfigured,
       personas: research.personas,
       settings: research.settings,
+      benchmarks: research.benchmarks,
     },
   };
 };
