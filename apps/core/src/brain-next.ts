@@ -204,8 +204,8 @@ import { refusedOr } from "./refused.ts";
 import { shippedSkills } from "./shipped-skills.ts";
 import { skillCards, skillCardsKept } from "./skill-cards.ts";
 import type { SkillCardText } from "./skill-cards.ts";
-import { skillNeedsOf } from "./skill-needs.ts";
-import type { SkillNeeds } from "./skill-needs.ts";
+import { homeSkillMetaOf, skillNeedsOf } from "./skill-needs.ts";
+import type { HomeSkillMeta, SkillNeeds } from "./skill-needs.ts";
 import {
   directoryGroupsRead,
   heldPrincipalsOf,
@@ -3176,6 +3176,7 @@ export type SkillCardAt = SkillAt & { description: string };
  */
 export type SkillListed = SkillCardAt & {
   needs: SkillNeeds;
+  home: HomeSkillMeta;
   teamName?: string;
 };
 
@@ -3585,12 +3586,13 @@ const skillTextOf = (name: string, text: unknown): string => {
     instructionsTextSchema,
     text
   );
-  // Its card names it, and what it says it needs is the format's
-  // (skill-needs.ts): a declaration that can't be read is refused here,
-  // never read later as needing nothing.
+  // Its card names it, and what it says it needs, and of itself for Home,
+  // is the format's (skill-needs.ts): a declaration that can't be read is
+  // refused here, never read later as needing nothing.
   if (
     skillCardOf(checkedText)?.name !== name ||
-    skillNeedsOf(checkedText) === null
+    skillNeedsOf(checkedText) === null ||
+    homeSkillMetaOf(checkedText) === null
   ) {
     throw skillErrors.create("skills.invalid");
   }
@@ -3682,17 +3684,19 @@ const keepCard = (
 };
 
 /**
- * The card `text` declares, with what it needs, if it is the one `source`
- * names and its needs are the format's: otherwise none, and the skill is
- * listed nowhere.
+ * The card `text` declares, with what it needs and what it says of itself
+ * for Home, if it is the one `source` names and both are the format's:
+ * otherwise none, and the skill is listed nowhere.
  */
 const declaredCard = (source: SourceId, text: string): SkillCardText | null => {
   const card = skillCardOf(text);
   const needs = skillNeedsOf(text);
+  const home = homeSkillMetaOf(text);
   return card !== null &&
     needs !== null &&
+    home !== null &&
     card.name === skillOfKey(source)?.name
-    ? { description: card.description, needs }
+    ? { description: card.description, needs, home }
     : null;
 };
 
@@ -3705,7 +3709,15 @@ const listedOf = (
   const skill = skillOfKey(source);
   return skill === null || card === undefined || card === null
     ? []
-    : [{ ...skill, version, description: card.description, needs: card.needs }];
+    : [
+        {
+          ...skill,
+          version,
+          description: card.description,
+          needs: card.needs,
+          home: card.home,
+        },
+      ];
 };
 
 /**

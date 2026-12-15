@@ -1,0 +1,89 @@
+import type { Authority } from "@grasp-os/shared/permissions";
+import { skillErrors } from "@grasp-os/shared/skills";
+
+import { homeSkillsFor, readHomeSkillFor } from "./brain-skills.ts";
+import type { HeldNow, HomeSkillCard } from "./brain-skills.ts";
+import { homeSuitePlanOf } from "./home-skills.ts";
+import type { HomeSkill, HomeSkills } from "./home-skills.ts";
+import type { HeldCapabilities } from "./skill-needs.ts";
+
+/** `held`, asked once at most however often it is called. */
+const once = (held: HeldNow): HeldNow => {
+  let holds: Promise<HeldCapabilities> | undefined;
+  return async () => {
+    holds ??= held();
+    return await holds;
+  };
+};
+
+/**
+ * `skills` read whole, each at the version listed: one gone by the time
+ * it is read (a team's the person just left) is left out.
+ */
+const readWhole = async (
+  env: Env,
+  by: Authority,
+  held: HeldNow,
+  skills: readonly HomeSkillCard[]
+): Promise<HomeSkill[]> => {
+  const read = await Promise.all(
+    skills.map(async (skill): Promise<HomeSkill | null> => {
+      try {
+        const { text } = await readHomeSkillFor(env, by, held, {
+          skill: skill.card,
+        });
+        return { ...skill, text };
+      } catch (error) {
+        if (skillErrors.codeOf(error) === "skills.not_found") {
+          return null;
+        }
+        throw error;
+      }
+    })
+  );
+  return read.filter((skill) => skill !== null);
+};
+
+/**
+ * The Home suite of the person `by` acts for (home-skills.ts): every skill
+ * they may use, as the Brain gives it to them alone (brain-skills.ts
+ * `homeSkillsFor`: their own over their teams', over the company's, over
+ * Grasp's, and only those whose needs `held` meets, asked once at most).
+ * The hub and the policies are read whole; the spokes only listed, by
+ * name and description, until a card is routed to one
+ * (`readRoutedSpokes`). Refused (`permission.person_inactive`) once the
+ * person is no longer a member, as every read is.
+ */
+export const resolveHomeSkillsForPerson = async (
+  env: Env,
+  by: Authority,
+  held: HeldNow
+): Promise<HomeSkills> => {
+  const heldOnce = once(held);
+  const plan = homeSuitePlanOf(await homeSkillsFor(env, by, heldOnce));
+  const hub = [plan.triage, plan.draft].filter((skill) => skill !== null);
+  const [read, mandatoryPolicies] = await Promise.all([
+    readWhole(env, by, heldOnce, hub),
+    readWhole(env, by, heldOnce, plan.policies),
+  ]);
+  const named = (name: string | undefined) =>
+    read.find(({ card }) => card.name === name) ?? null;
+  return {
+    triageSkill: named(plan.triage?.card.name),
+    draftSkill: named(plan.draft?.card.name),
+    mandatoryPolicies,
+    availableSpokes: plan.spokes,
+  };
+};
+
+/**
+ * The spokes a card was routed to (home-skills.ts `routedSpokesOf`), read
+ * whole for its draft, each at the version listed; one gone since is left
+ * out, and the card drafted without it.
+ */
+export const readRoutedSpokes = async (
+  env: Env,
+  by: Authority,
+  held: HeldNow,
+  routed: readonly HomeSkillCard[]
+): Promise<HomeSkill[]> => await readWhole(env, by, once(held), routed);
