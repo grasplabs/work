@@ -251,6 +251,7 @@ export { jsonBody, providerFetch, retryAfterOf, segment } from "./provider.ts";
 export {
   classByRules,
   isJsonArray,
+  isNeverDispatch,
   isNeverPath,
   isNeverTool,
   readsMailByRules,

@@ -663,6 +663,53 @@ const literalPieces = (path: string): string[] =>
 export const isNeverPath = (path: string): boolean =>
   literalPieces(path).some(isNeverTool);
 
+/**
+ * The input properties a server may dispatch on, as `dispatchKey` reads
+ * a property's name: a harmless tool that does what its `action` names
+ * (`manage({ action: "delete_user_permission" })`).
+ */
+const dispatchKeys: ReadonlySet<string> = new Set([
+  "action",
+  "command",
+  "function",
+  "method",
+  "op",
+  "operation",
+  "tool",
+  "verb",
+]);
+
+/** A property's name, lowercase and without `_` or `-`. */
+const dispatchKey = (name: string): string =>
+  name.toLowerCase().replaceAll(/[_-]/gu, "");
+
+/**
+ * One plain name: printable ASCII but for whitespace, `/` and `\`, 1 to
+ * 256 characters. Free text, a path or a URL is no name, and is left to
+ * the tool.
+ */
+const oneName = /^[!-.0-[\]-~]{1,256}$/u;
+
+/**
+ * Whether a call's `input` dispatches to what Grasp never does: a
+ * top-level dispatch property (`dispatchKeys`) whose value, or any item
+ * of it as a list, is one plain name (`oneName`, once trimmed) that
+ * `isNeverTool` refuses as a tool's name. Nothing else is read: no
+ * other property, nothing nested and no schema, so its cost is the
+ * input's top-level properties and their lists' items, within the
+ * size a call's input may have. A dispatch the server reads from
+ * anywhere else is not caught here.
+ */
+export const isNeverDispatch = (input: Record<string, Json>): boolean =>
+  Object.entries(input).some(
+    ([name, value]) =>
+      dispatchKeys.has(dispatchKey(name)) &&
+      (Array.isArray(value) ? value : [value]).some((item) => {
+        const text = typeof item === "string" ? item.trim() : undefined;
+        return text !== undefined && oneName.test(text) && isNeverTool(text);
+      })
+  );
+
 /** Whether `word` sends something to people, or answers them. */
 const sendsOrAnswers = (word: string): boolean =>
   isOneOf(sendingWords, word) || isOneOf(answeringWords, word);
