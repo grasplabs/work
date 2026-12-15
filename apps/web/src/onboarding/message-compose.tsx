@@ -129,7 +129,7 @@ const styles = stylex.create({
     borderWidth: 0,
     backgroundColor: "transparent",
     outline: "none",
-    caretColor: colors.primary,
+    caretColor: colors.progressBg,
   },
   // While he writes, the field's own words are there but unseen: the copy shows how far he is.
   writing: { color: "transparent", caretColor: "transparent" },
@@ -142,8 +142,9 @@ const styles = stylex.create({
     marginInlineEnd: -3,
     verticalAlign: "-0.2em",
     position: "relative",
+    // The flag's fill, which carries dark ink; the caret itself is the deeper tone, seen on white.
     color: colors.primary,
-    backgroundColor: "currentColor",
+    backgroundColor: colors.progressBg,
   },
   // His name on a little flag hanging from the caret, as a collaborator's is in a shared document: under it, where
   // nothing is written yet, so it never hides a word.

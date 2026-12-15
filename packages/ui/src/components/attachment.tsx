@@ -277,18 +277,19 @@ const styles = stylex.create({
     backgroundColor: colors.muted,
     fontFamily: font.sans,
   },
-  // The corner is the system's, or half the card's height when that is less.
+  // A pill: half the card's height, in round arcs, so the round thumb inside it keeps one even margin
+  // all the way round its end (a squircle's would pinch it).
   cardDefault: {
-    borderRadius: `min(${radius.xl}, calc((${sizes.attachmentThumb} + 2 * ${space["1"]}) / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: `calc((${sizes.attachmentThumb} + 2 * ${space["1"]}) / 2)`,
+    cornerShape: "round",
   },
   cardSm: {
-    borderRadius: `min(${radius.xl}, calc((${sizes.controlSm} + 2 * ${space["1"]}) / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: `calc((${sizes.controlSm} + 2 * ${space["1"]}) / 2)`,
+    cornerShape: "round",
   },
   cardXs: {
-    borderRadius: `min(${radius.xl}, calc((${sizes.controlXs} + 2 * ${space["1"]}) / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: `calc((${sizes.controlXs} + 2 * ${space["1"]}) / 2)`,
+    cornerShape: "round",
   },
   vertical: {
     flexDirection: "column",
@@ -314,8 +315,9 @@ const styles = stylex.create({
     width: sizes.attachmentThumb,
     height: sizes.attachmentThumb,
     overflow: "hidden",
-    borderRadius: `calc(${radius.xl} / 2)`,
-    cornerShape: radius.shape,
+    // Round inside the pill's round end.
+    borderRadius: radius.full,
+    cornerShape: "round",
     backgroundColor: colors.card,
     boxShadow: sizes.borderStrong,
     color: colors.mutedForeground,
@@ -332,6 +334,9 @@ const styles = stylex.create({
     width: "100%",
     height: "auto",
     aspectRatio: "1",
+    // The card's own corner, less its padding.
+    borderRadius: `calc(${radius.xl} - ${space["1"]})`,
+    cornerShape: radius.shape,
   },
   thumbBusy: {
     opacity: 0.6,
@@ -366,6 +371,10 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
+  // In a pill the name and the line about it are each half the thumb tall, so together they never
+  // stand taller than it and the margin round the thumb stays even.
+  lineDefault: { lineHeight: `calc(${sizes.attachmentThumb} / 2)` },
+  lineSm: { lineHeight: `calc(${sizes.controlSm} / 2)` },
   titleBusy: {
     color: colors.mutedForeground,
   },
@@ -474,6 +483,14 @@ const styles = stylex.create({
     cursor: "pointer",
   },
 });
+
+/** A pill's line of words, by its size; the smallest holds the name alone, in its own line. */
+const lineOf = (size: AttachmentSize) => {
+  if (size === "xs") {
+    return null;
+  }
+  return size === "sm" ? styles.lineSm : styles.lineDefault;
+};
 
 interface Card {
   state: AttachmentState;
@@ -651,7 +668,7 @@ export const AttachmentContent = ({
 
 /** The file's name, whole when there is room and else cut in the middle so its extension stays. */
 export const AttachmentTitle = ({ children, style }: AttachmentTitleProps) => {
-  const { state, size } = use(CardContext);
+  const { state, size, orientation } = use(CardContext);
   const words = typeof children === "string" ? splitName(children) : null;
   return (
     // A name reads in its own direction, so in a right-to-left page a Latin name still runs from
@@ -663,6 +680,7 @@ export const AttachmentTitle = ({ children, style }: AttachmentTitleProps) => {
       {...stylex.props(
         styles.title,
         size !== "default" && styles.titleSmall,
+        orientation === "horizontal" && lineOf(size),
         (state === "uploading" || state === "processing") && styles.titleBusy,
         style
       )}
@@ -686,14 +704,15 @@ export const AttachmentDescription = ({
   children,
   style,
 }: AttachmentDescriptionProps) => {
-  const failed = use(CardContext).state === "error";
+  const { state, size, orientation } = use(CardContext);
   return (
     <span
       data-slot="attachment-description"
       dir="auto"
       {...stylex.props(
         styles.description,
-        failed && styles.descriptionError,
+        orientation === "horizontal" && lineOf(size),
+        state === "error" && styles.descriptionError,
         style
       )}
     >

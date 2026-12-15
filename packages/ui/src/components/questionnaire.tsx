@@ -28,10 +28,9 @@
 // QuestionnaireProgress says where the person is. Each item is a fieldset named by its title; its
 // choices are radios, or checkboxes with `multiple`, each named by its words and described by its
 // description. A choice is a card: the key that picks it stands boxed at its start, where the
-// control is (RadioGroup's or Checkbox's own, unseen under it), and chosen the box fills and a tick
-// stands at the card's end. Beside choices the QuestionnaireInput is one more card, a plus at its
-// start. 1 to 9 pick the first nine (or A to Z, `shortcuts="letters"`), the key after the last
-// choice the words of one's own; Enter on a choice
+// control is (RadioGroup's or Checkbox's own, unseen under it), and chosen the box fills. Beside
+// choices the QuestionnaireInput is one more card, a plus at its start. 1 to 9 pick the first nine
+// (or A to Z, `shortcuts="letters"`), the key after the last choice the words of one's own; Enter on a choice
 // or in the words goes on, as Next or Submit does; Cmd or Ctrl+Enter goes on from anywhere in it;
 // the left and right arrows go back and on, away from a radio or the words. Next and Submit wait
 // until the item is answered, or skipped. `onSubmit` may return a Promise: Submit works until it
@@ -416,7 +415,7 @@ const styles = stylex.create({
   },
   // A choice is a card: its own surface with a low lift, the whole card the target, at least a
   // finger tall. Under a pointer its edge strengthens; pressed, the shared press scale; chosen, the
-  // quiet fill, its mark filled and a tick at its end, so it never rests on colour alone. Every
+  // quiet fill and its mark filled inside a firm edge, so it never rests on colour alone. Every
   // card is as tall as the tallest: a card of one line stands its words in the middle.
   choice: {
     position: "relative",
@@ -497,9 +496,20 @@ const styles = stylex.create({
       },
       [stylex.when.ancestor(
         ":has(:is([aria-checked=true], input[type=text]:not(:placeholder-shown)))"
-      )]: { default: colors.primary, [HOVER]: colors.primary },
+      )]: {
+        default: colors.primary,
+        // Said under hover too, whose rule would otherwise win over the forced colour.
+        [HOVER]: { default: colors.primary, [FORCED]: "Highlight" },
+        [FORCED]: "Highlight",
+      },
     },
-    boxShadow: size.borderStrong,
+    // Chosen, an edge in the tone that reads on the page: a bright fill alone is faint on white.
+    boxShadow: {
+      default: size.borderStrong,
+      [stylex.when.ancestor(
+        ":has(:is([aria-checked=true], input[type=text]:not(:placeholder-shown)))"
+      )]: `inset 0 0 0 ${size.hairline} ${colors.progressBg}`,
+    },
     color: {
       default: colors.mutedForeground,
       [stylex.when.ancestor(":hover")]: {
@@ -510,7 +520,11 @@ const styles = stylex.create({
         ":has(:is([aria-checked=true], input[type=text]:not(:placeholder-shown)))"
       )]: {
         default: colors.primaryForeground,
-        [HOVER]: colors.primaryForeground,
+        [HOVER]: {
+          default: colors.primaryForeground,
+          [FORCED]: "HighlightText",
+        },
+        [FORCED]: "HighlightText",
       },
     },
     fontSize: font.textXs,
@@ -598,17 +612,6 @@ const styles = stylex.create({
     display: {
       default: "none",
       [stylex.when.ancestor(":nth-child(n + 27)")]: "flex",
-    },
-  },
-  // The tick at a chosen card's end. Its room is kept at rest, so choosing never moves the words.
-  tick: {
-    display: "flex",
-    flexShrink: 0,
-    marginInlineStart: "auto",
-    color: colors.foreground,
-    visibility: {
-      default: "hidden",
-      [stylex.when.ancestor(":has([aria-checked=true])")]: "visible",
     },
   },
   // The words of one's own, written in their card: bare, as the choices' words are.
@@ -1406,7 +1409,7 @@ export const QuestionnaireChoiceDescription = ({
   </span>
 );
 
-/** One choice: a card the whole of which chooses it, its key boxed at the start, a tick at the end once chosen. */
+/** One choice: a card the whole of which chooses it, its key boxed at the start, filled once chosen. */
 export const QuestionnaireChoice = ({
   value,
   children,
@@ -1520,9 +1523,6 @@ export const QuestionnaireChoice = ({
             {description}
           </ChoiceDescriptionContext>
         )}
-      </span>
-      <span aria-hidden="true" {...stylex.props(styles.tick)}>
-        <Icon icon={CircleCheckIcon} />
       </span>
     </label>
   );

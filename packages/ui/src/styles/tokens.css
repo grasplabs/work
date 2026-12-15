@@ -69,10 +69,10 @@
   /* The ground of an info message. */
   --damsko-info-subtle: light-dark(oklch(0.96 0.025 255), oklch(0.26 0.05 255));
   /* Colour: focus. */
-  /* The keyboard focus ring on a control: a neutral ink, never colour. 3:1 on every ground, so the keyboard can find it. */
-  --damsko-ring: light-dark(oklch(0.45 0.03 165), oklch(0.78 0.02 155));
-  /* The focus ring of what stands on action-fill (a link in a filled bubble): light on Royal Cobalt in both modes. 3:1 on action-fill. */
-  --damsko-ring-on-color: oklch(0.95 0.02 260);
+  /* The keyboard focus ring on a control: emerald, deep on a light ground and bright on a dark one. 3:1 on every ground, so the keyboard can find it. */
+  --damsko-ring: light-dark(oklch(0.55 0.125 160), oklch(0.78 0.17 160));
+  /* The focus ring of what stands on action-fill (a link in a filled bubble): the fill's own ink. 3:1 on action-fill. */
+  --damsko-ring-on-color: var(--damsko-primary-foreground);
   /* The halo round a wrong field in focus: the same faint halo, tinted danger. */
   --damsko-ring-halo-invalid: light-dark(oklch(0.52 0.175 28 / 0.08), oklch(0.7 0.16 28 / 0.16));
   /* The edge of something wrong: the 1px ring tinted red, never a heavier line. Its message says what is wrong. */
@@ -239,18 +239,26 @@
   /* The stroke of every icon, in the icon's own 24-unit grid: 1px at 16px. */
   --damsko-icon-stroke: 1.5;
   /* Controls: buttons. */
-  /* The main action's fill: Royal Cobalt in light and dark, deep enough that white ink holds AA even under Button's hover lift and sheen. */
-  --damsko-primary: light-dark(oklch(0.445 0.215 264.4), oklch(0.535 0.215 262.8));
-  /* action-fill under a pointer: one step deeper in both modes (in light, Button itself lifts primary by +0.08 lightness while Bubble uses this token; in dark, both use this token). */
-  --damsko-primary-hover: light-dark(oklch(0.42 0.21 264.4), oklch(0.495 0.21 262.8));
-  /* Words and icons on a deep fill: ink on a light ground, danger on any. */
-  --damsko-primary-foreground-on-color: oklch(0.99 0.002 260);
-  /* Words and icons on action-fill: white ink in both modes. */
-  --damsko-primary-foreground: var(--damsko-primary-foreground-on-color);
-  /* action-fill when the action cannot be taken: softened Royal Cobalt in both modes. */
-  --damsko-primary-disabled: light-dark(oklch(0.445 0.215 264.4 / 0.45), oklch(0.535 0.215 262.8 / 0.38));
-  /* Words and icons on action-fill-disabled: translucent white ink in both modes. */
-  --damsko-primary-foreground-disabled: light-dark(oklch(0.99 0.002 260 / 0.72), oklch(0.99 0.002 260 / 0.55));
+  /* The main action's fill: a bright emerald in light and dark, which carries dark ink, never white. */
+  --damsko-primary: rgb(40 233 159);
+  /* action-fill under a pointer, where it is flat (a Bubble, a checked box): one step lighter. A Button takes primary-light-hover. */
+  --damsko-primary-hover: oklch(0.87 0.165 161);
+  /* Words and icons on a deep fill (danger, approve), and the thumb of a switch or a slider: near-white in both modes. Never on action-fill. */
+  --damsko-primary-foreground-on-color: oklch(0.99 0.002 160);
+  /* Words and icons on action-fill: deep obsidian-emerald ink in both modes, at least 7:1 on every part of its light, pressed too. */
+  --damsko-primary-foreground: oklch(0.22 0.045 162);
+  /* action-fill when the action cannot be taken: a thin wash of the emerald. */
+  --damsko-primary-disabled: light-dark(rgb(40 233 159 / 0.4), rgb(40 233 159 / 0.2));
+  /* Words and icons on action-fill-disabled: softened ink on the light wash, softened white on the dark one. 4.5:1 in both. */
+  --damsko-primary-foreground-disabled: light-dark(oklch(0.22 0.045 162 / 0.72), oklch(0.96 0.03 160 / 0.7));
+  /* The light on the main action: emerald glass lit from above, over action-fill (success-light's counterpart). None in a theme whose action-fill is flat. */
+  --damsko-primary-light: linear-gradient(180deg, light-dark(rgb(56 241 170), rgb(58 242 172)), light-dark(rgb(34 226 152), rgb(36 226 153)), light-dark(rgb(22 214 140), rgb(24 212 140)));
+  /* primary-light under a pointer: the glass lifts a step. */
+  --damsko-primary-light-hover: linear-gradient(180deg, light-dark(rgb(74 246 180), rgb(78 247 183)), light-dark(rgb(30 222 148), rgb(36 222 150)));
+  /* primary-light while pressed: the glass firms a step deeper. */
+  --damsko-primary-light-press: linear-gradient(180deg, light-dark(rgb(28 214 143), rgb(28 212 142)), light-dark(rgb(22 204 134), rgb(20 198 130)));
+  /* The sheen over the main action: none where primary-light carries its own, button-sheen in a theme whose action-fill is flat. */
+  --damsko-primary-sheen: none;
   /* The quiet fill of an outline Button and a field: white on a light ground, a veil of white on a dark one. */
   --damsko-control: light-dark(oklch(1 0 none), oklch(0.96 0.003 260 / 0.08));
   /* The quiet fill under a pointer: one step down to soft. */
@@ -296,14 +304,14 @@
   /* How strongly a disabled control is drawn: half. */
   --damsko-opacity-disabled: 0.5;
   /* Controls: bevels. */
-  /* The face of the ink bevel: a line of light along the top, a deeper cobalt outline and a soft shade at the foot, short and light, so the filled button reads no taller than a quiet one beside it. */
-  --damsko-bevel-ink-face: inset 0 0.75px 0 light-dark(oklch(1 0 0 / 0.22), oklch(1 0 0 / 0.24)), inset 0 -0.75px 0 oklch(1 0 0 / 0.06), inset 0 0 0 1px light-dark(oklch(0.36 0.19 264.4), oklch(0.38 0.18 262.8)), inset 0 -2px 4px oklch(0.28 0.16 264.4 / 0.28);
-  /* The bevelled edge of the main action at rest. */
-  --damsko-bevel-ink: var(--damsko-bevel-ink-face), var(--damsko-input-shadow);
-  /* bevel-ink under a pointer: the soft drop grows, as if the button rose a little. */
-  --damsko-bevel-ink-hover: var(--damsko-bevel-ink-face), var(--damsko-button-shadow-hover);
-  /* bevel-ink while pressed: the drop tightens, as if the button went down. */
-  --damsko-bevel-ink-press: var(--damsko-bevel-ink-face), var(--damsko-button-shadow-active);
+  /* The face of the ink bevel: a crisp line of light along the top, a soft shade at the foot and a fine rim, as the edge of a pane of glass. */
+  --damsko-bevel-ink-face: inset 0 1px 0.5px light-dark(rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.55)), inset 0 -1px 1px light-dark(rgb(4 45 29 / 0.14), rgb(0 0 0 / 0.18)), inset 0 0 0 1px light-dark(rgb(9 154 99 / 0.5), rgb(255 255 255 / 0.18));
+  /* The bevelled edge of the main action at rest, with a soft emerald glow under it. */
+  --damsko-bevel-ink: var(--damsko-bevel-ink-face), 0 1px 2px light-dark(rgb(4 35 23 / 0.09), transparent), 0 4px 12px light-dark(rgb(34 226 152 / 0.2), transparent), 0 2px 14px light-dark(transparent, rgb(40 233 159 / 0.22));
+  /* bevel-ink under a pointer: the glow grows, as if the button rose a little. */
+  --damsko-bevel-ink-hover: var(--damsko-bevel-ink-face), 0 1px 2px light-dark(rgb(4 35 23 / 0.09), transparent), 0 6px 18px light-dark(rgb(34 226 152 / 0.32), transparent), 0 4px 20px light-dark(transparent, rgb(40 233 159 / 0.36));
+  /* bevel-ink while pressed: the glow tightens and the face takes a small inner shade, as if the button went down. */
+  --damsko-bevel-ink-press: var(--damsko-bevel-ink-face), 0 1px 1px light-dark(rgb(4 35 23 / 0.09), transparent), 0 1px 4px light-dark(rgb(34 226 152 / 0.2), transparent), 0 1px 6px light-dark(transparent, rgb(40 233 159 / 0.18)), inset 0 2px 4px light-dark(rgb(4 45 29 / 0.18), rgb(0 0 0 / 0.22));
   /* The edge of the second action: drawn as a field is (an inset hairline and the field's lift), so a quiet button and a field in one row are the same drawn height. Every bevel has the same 1px inset outline and the same lift, so buttons of one size read as one height side by side. */
   --damsko-bevel-muted: inset 0 0 0 1px var(--damsko-bevel-muted-border), var(--damsko-input-shadow);
   /* The quiet bevel's outline, and every field's (field-edge): firm enough that a white button on a white card shows its top edge as a filled one does, so Cancel beside Connect does not read shorter, and a search beside it reads as the same kind of edge. */
@@ -330,7 +338,7 @@
   --damsko-bevel-success-press: var(--damsko-bevel-success-face), 0 2px 6px -6px var(--damsko-success-glow), var(--damsko-button-shadow-active);
   /* Controls: pressed and failed. */
   /* action-fill while pressed: one step deeper than rest, so a press shows in the fill too. */
-  --damsko-primary-active: light-dark(oklch(0.39 0.2 264.4), oklch(0.455 0.2 262.8));
+  --damsko-primary-active: rgb(25 209 139);
   /* danger-fill while pressed: one step deeper than rest. */
   --damsko-destructive-fill-active: oklch(0.46 0.165 28);
   /* The fill that crosses a danger button while it is held: the pressed red, and on a dark ground clearly deeper, so the hold reads beside the rest red. */
@@ -442,8 +450,8 @@
   --damsko-checkbox-border-width: 1px;
   /* How small the tick starts as it grows into the box. Dropped with reduced motion. */
   --damsko-checkbox-mark-from: 0.6;
-  /* A checked box under a pointer: action-fill one step deeper, since a box has no bevel to lift. */
-  --damsko-checkbox-bg-hover: light-dark(oklch(0.42 0.21 264.4), oklch(0.495 0.21 262.8));
+  /* A checked box under a pointer: action-fill one step lighter, since a box has no bevel to lift. */
+  --damsko-checkbox-bg-hover: var(--damsko-primary-hover);
   /* Dialog: dialog. */
   /* The width of a dialog: room for a form's fields, and a short title on one line. */
   --damsko-dialog-width: 30rem;
@@ -630,8 +638,8 @@
   --damsko-progress-track: light-dark(oklch(0.29 0.006 260 / 0.12), oklch(0.96 0.003 260 / 0.16));
   /* The ground of a ring: what is still to do. A ring is small and reads by its whole round, so in dark its track reads at 3:1 against the page (at progress-track it all but vanished and only the arc showed). Light as progress-track. */
   --damsko-progress-ring-track: light-dark(oklch(0.29 0.006 260 / 0.12), oklch(0.96 0.003 260 / 0.42));
-  /* What is done: Royal Cobalt on light, luminous sky-cobalt on dark so bars, rings, sliders and primary markers keep contrast against dark tracks and grounds. */
-  --damsko-progress-bg: light-dark(var(--damsko-primary), oklch(0.88 0.058 255));
+  /* What is done, and any mark or words in the action's colour on the page itself: a deep emerald on light and a luminous one on dark, since action-fill is too bright to read on white. */
+  --damsko-progress-bg: light-dark(oklch(0.48 0.11 160), oklch(0.88 0.14 160));
   /* A ring beside words. */
   --damsko-progress-ring-sm: 14px;
   /* A ring in a row or a button's place. */
@@ -938,6 +946,8 @@
   --damsko-message-text: var(--damsko-text-sm);
   /* The line height of chat-text: a little more room than text-sm's, for reading at length. */
   --damsko-message-text-line: 1.375rem;
+  /* A tinted message bubble: a whisper-soft wash of emerald in evergreen, and the theme's accent elsewhere. */
+  --damsko-bubble-tinted: light-dark(oklch(0.955 0.032 160), oklch(0.24 0.048 160));
   /* Audio player: audio player. */
   /* The widest an audio player's bar grows. */
   --damsko-audio-width: 40rem;

@@ -360,6 +360,7 @@ const styles = stylex.create({
       default: colors.primaryDisabled,
       [FORCED]: "ButtonFace",
     },
+    backgroundImage: "none",
     boxShadow: {
       default: `inset 0 0 0 ${sizes.hairline} ${colors.borderStrongColor}`,
       [FORCED]: "none",
@@ -427,6 +428,10 @@ const styles = stylex.create({
     transitionProperty: "opacity",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
+  },
+  // The main action's: its own light may carry the sheen already (colors.primarySheen).
+  sheenPrimary: {
+    backgroundImage: colors.primarySheen,
   },
   sheenLive: {
     opacity: {
@@ -542,6 +547,8 @@ const variantStyles = stylex.create({
     [spinnerVars.stroke]: sizes.spinnerStrokeOnFill,
     color: colors.primaryForeground,
     backgroundColor: colors.primary,
+    // Its light over the fill, where the theme gives it one. The fill is under it, for forced colours.
+    backgroundImage: { default: colors.primaryLight, [FORCED]: "none" },
     boxShadow: shadow.bevelInk,
   },
   // A flat veil of ink, no edge and no lift: quieter than outline, firmer than ghost, for a repeated
@@ -615,7 +622,20 @@ const liveStyles = stylex.create({
         [HOVER]: shadow.bevelInkPress,
       },
     },
-    // Under a pointer the fill lightens a step as the bevel brightens; in dark it goes to white.
+    backgroundImage: {
+      default: colors.primaryLight,
+      ":hover": { default: null, [HOVER]: colors.primaryLightHover },
+      ":active": {
+        default: colors.primaryLightPress,
+        [HOVER]: colors.primaryLightPress,
+      },
+      [FORCED]: {
+        default: "none",
+        ":hover": "none",
+        ":active": "none",
+      },
+    },
+    // Under a pointer the fill lightens a step as the bevel brightens; in dark it takes its own.
     backgroundColor: {
       default: colors.primary,
       ":hover": {
@@ -827,10 +847,12 @@ const ownOf = (
 
 /** The sheen over a filled button, and the touch target. */
 const Inside = ({
+  variant,
   sheen,
   pressable,
   failed,
 }: {
+  variant: ButtonVariant;
   sheen: boolean;
   pressable: boolean;
   failed: boolean;
@@ -839,7 +861,11 @@ const Inside = ({
     {sheen && !failed && (
       <span
         aria-hidden="true"
-        {...stylex.props(styles.sheen, pressable && styles.sheenLive)}
+        {...stylex.props(
+          styles.sheen,
+          variant === "default" && styles.sheenPrimary,
+          pressable && styles.sheenLive
+        )}
       />
     )}
     <span aria-hidden="true" {...stylex.props(tapTarget)} />
@@ -1254,6 +1280,7 @@ const Pressable = ({
   );
   const inside = (
     <Inside
+      variant={variant}
       sheen={hasSheen(variant, shape)}
       pressable={!off}
       failed={hasFailed(extra)}

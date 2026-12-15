@@ -58,6 +58,10 @@ export const colors = stylex.defineConsts({
   primaryForeground: "var(--damsko-primary-foreground)",
   primaryDisabled: "var(--damsko-primary-disabled)",
   primaryForegroundDisabled: "var(--damsko-primary-foreground-disabled)",
+  primaryLight: "var(--damsko-primary-light)",
+  primaryLightHover: "var(--damsko-primary-light-hover)",
+  primaryLightPress: "var(--damsko-primary-light-press)",
+  primarySheen: "var(--damsko-primary-sheen)",
   control: "var(--damsko-control)",
   controlHover: "var(--damsko-control-hover)",
   controlActive: "var(--damsko-control-active)",
@@ -156,6 +160,8 @@ export const colors = stylex.defineConsts({
   promptInputLight: "var(--damsko-prompt-input-light)",
   promptInputTint: "var(--damsko-prompt-input-tint)",
   promptInputGlass: "var(--damsko-prompt-input-glass)",
+  // Message: message.
+  bubbleTinted: "var(--damsko-bubble-tinted)",
   // Sidebar: sidebar.
   sidebar: "var(--damsko-sidebar)",
   sidebarAccent: "var(--damsko-sidebar-accent)",
