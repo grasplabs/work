@@ -258,10 +258,14 @@ export default defineConfig({
       {
         // Every answer of the interface is over within 300 ms (AGENTS.md,
         // Design), in the frontend and the admin. The kit's components move
-        // as the stock default components do.
+        // as the stock default components do. Sibling buttons and layer
+        // footer actions stand at the same height tier.
         files: ["apps/web/src/**", "apps/admin/src/**"],
         excludeFiles: ["**/*.test.ts", "**/*.test.tsx"],
-        rules: { "grasp/no-slow-motion": "error" },
+        rules: {
+          "grasp/no-slow-motion": "error",
+          "grasp/consistent-button-sizes": "error",
+        },
       },
       {
         // Seen once per person, so they may take longer to delight: the

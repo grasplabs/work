@@ -81,9 +81,13 @@
  * no-shared-io: Worker code keeps no promise, stream, stub, response or
  * abort controller in module scope, which every request and object of an
  * isolate shares (no-shared-io.ts).
+ *
+ * consistent-button-sizes: sibling buttons in the same row or layer footer
+ * stand at the same height tier (consistent-button-sizes.ts).
  */
 import shadcnLint from "@shadcn/lint";
 
+import { consistentButtonSizes } from "./consistent-button-sizes.ts";
 import {
   isPlacement,
   isStylesModule,
@@ -1022,5 +1026,6 @@ export default {
     "no-unexplained-json": noUnexplainedJson,
     "object-own-env": objectOwnEnv,
     "no-shared-io": noSharedIo,
+    "consistent-button-sizes": consistentButtonSizes,
   },
 };
