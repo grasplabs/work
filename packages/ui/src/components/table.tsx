@@ -83,6 +83,13 @@ export interface TableProps {
    */
   density?: TableDensity;
   /**
+   * `plain` lies on the page, its head in muted words over a hairline. `card` stands among words
+   * (an answer's, a document's): a round card with a hairline round it, its head on the soft
+   * ground, the first column in ink, and no light under the pointer, as its rows do nothing.
+   * @default "plain"
+   */
+  variant?: "plain" | "card";
+  /**
    * The tallest the table's box grows (a CSS length, "28rem"); taller, its rows scroll inside it
    * and the head stays in view, casting the low lift while rows are under it.
    */
@@ -325,6 +332,7 @@ const SectionContext = createContext<"head" | "body" | "foot">("body");
 const DensityContext = createContext<TableDensity>("default");
 const StickyHeadContext = createContext(false);
 const EvenContext = createContext(false);
+const CardContext = createContext(false);
 
 // Values only the moment knows: where a held column stands, how wide a sized one is, how tall the
 // box may grow. Given as StyleX values, never as an inline style.
@@ -360,6 +368,27 @@ const styles = stylex.create({
     position: "relative",
     borderRadius: tableVars.corner,
     cornerShape: radius.shape,
+  },
+  // A card: the hairline round it, its box's corner inside it.
+  card: {
+    boxSizing: "border-box",
+    overflow: "clip",
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+  },
+  cardHead: {
+    height: size.tableHeadHeightCompact,
+    backgroundColor: colors.muted,
+    color: colors.mutedForeground,
+  },
+  cardCell: {
+    paddingBlock: `calc(${space["3"]} - ${size.hairline})`,
+    fontWeight: { default: null, ":first-child": font.weightMedium },
+    color: { default: null, ":first-child": colors.foreground },
+  },
+  cardRow: {
+    borderBlockEndWidth: { default: size.hairline, ":last-child": 0 },
   },
   // The ring: a part of its own laid over the box, above the head's fill and a held column, which
   // would hide a ring drawn under them. Shown while the box before it has the keyboard's focus.
@@ -826,16 +855,24 @@ const watch = (
 const isGiven = (caption: ReactNode) =>
   caption !== undefined && caption !== null && caption !== false;
 
+/** How the table lays out its columns: as their words ask, evenly (`streaming`), or in the widths given. */
+const layoutOf = (streaming: boolean, width: number | undefined) => [
+  (streaming || width !== undefined) && styles.fixed,
+  width !== undefined && styles.sized,
+  width !== undefined && place.width(`${String(width)}px`),
+];
+
 /** The table, in a box that scrolls sideways when the table is wider than its column. */
 export const Table = ({
   children,
   caption,
   "aria-label": label,
   density = "default",
+  variant = "plain",
   height,
   width,
   fade = true,
-  streaming,
+  streaming = false,
   bottomContent,
   style,
 }: TableProps) => {
@@ -856,7 +893,7 @@ export const Table = ({
   return (
     <div data-slot="table-frame" {...stylex.props(styles.frame, style)}>
       {/* The box and its ring, together: the ring lies over the box alone, not the caption. */}
-      <div {...stylex.props(styles.box)}>
+      <div {...stylex.props(styles.box, variant === "card" && styles.card)}>
         <div
           ref={boxRef}
           data-slot="table-container"
@@ -876,12 +913,7 @@ export const Table = ({
             data-slot="table"
             data-density={density === "default" ? undefined : density}
             aria-label={hasCaption ? undefined : label}
-            {...stylex.props(
-              styles.table,
-              (streaming === true || width !== undefined) && styles.fixed,
-              width !== undefined && styles.sized,
-              width !== undefined && place.width(`${String(width)}px`)
-            )}
+            {...stylex.props(styles.table, layoutOf(streaming, width))}
           >
             {/* The caption names the table for a screen reader here, unseen; the words a reader
               sees stand under the box (below), so the box's ring and its sideways scroll leave
@@ -893,8 +925,10 @@ export const Table = ({
             )}
             <DensityContext value={density}>
               <StickyHeadContext value={height !== undefined}>
-                <EvenContext value={streaming === true && width === undefined}>
-                  {children}
+                <EvenContext value={streaming && width === undefined}>
+                  <CardContext value={variant === "card"}>
+                    {children}
+                  </CardContext>
                 </EvenContext>
               </StickyHeadContext>
             </DensityContext>
@@ -966,6 +1000,7 @@ export const TableRow = ({
   style,
 }: TableRowProps) => {
   const section = use(SectionContext);
+  const card = use(CardContext);
   return (
     <tr
       data-slot="table-row"
@@ -977,7 +1012,7 @@ export const TableRow = ({
       {...stylex.props(
         !open && styles.collapsed,
         styles.row,
-        section === "body" && styles.bodyRow,
+        section === "body" && (card ? styles.cardRow : styles.bodyRow),
         interactive && styles.interactive,
         current && styles.current,
         selected && styles.selected,
@@ -1121,6 +1156,7 @@ export const TableHead = ({
 }: TableHeadProps) => {
   const density = use(DensityContext);
   const stickyHead = use(StickyHeadContext);
+  const card = use(CardContext);
   // In a table whose columns share the width, a head with no width of its own sets its column's.
   const even = use(EvenContext) && width === undefined;
   const direction = sortDirection ?? "none";
@@ -1142,6 +1178,7 @@ export const TableHead = ({
         styles.head,
         actions !== undefined && styles.headWithActions,
         density === "compact" && styles.headCompact,
+        card && styles.cardHead,
         (wrap || even) && styles.headWrap,
         wrap && styles.fewWords,
         even && styles.headEven,
@@ -1182,8 +1219,10 @@ export const TableCell = ({
   style,
 }: TableCellProps) => {
   const density = use(DensityContext);
+  const card = use(CardContext);
   const look = stylex.props(
     styles.cell,
+    card && styles.cardCell,
     density === "compact" && styles.compact,
     density === "comfortable" && styles.comfortable,
     rowHeader && styles.rowHeader,

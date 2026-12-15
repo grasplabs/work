@@ -470,6 +470,7 @@ const Microphone = ({
  * once something is typed, as #2503's bar has it.
  */
 const BoxTools = ({
+  before,
   attaches,
   onMention,
   compact,
@@ -481,6 +482,8 @@ const BoxTools = ({
   status,
   children,
 }: {
+  /** First at the end: what the page adds before what answers. */
+  before: ReactNode;
   attaches: boolean;
   /** Starts a mention, where the box mentions. */
   onMention: (() => void) | undefined;
@@ -512,6 +515,7 @@ const BoxTools = ({
         ) : null}
       </PromptInputTools>
       <PromptInputTools align="end">
+        {before}
         {folded ? null : answerer}
         <Microphone speech={speech} unavailable={unavailable} />
         <PromptInputSubmit
@@ -995,6 +999,7 @@ export const Composer = ({
   dictates = true,
   label,
   placeholder,
+  before,
   children,
   subject,
   files = noFiles,
@@ -1054,6 +1059,8 @@ export const Composer = ({
   /** What the box is called; "Your question" without it. */
   label?: string;
   placeholder?: string;
+  /** At the end of the box, before what answers: such as the way back to Grasp's questions. */
+  before?: ReactNode;
   /** After Send: such as the way to open the chat from its bar. */
   children?: ReactNode;
   /** What the question is about: a band above the box, tucked under its top. */
@@ -1180,6 +1187,7 @@ export const Composer = ({
       </PromptInputBody>
       <PromptInputFooter>
         <BoxTools
+          before={before}
           answerer={answerer}
           typed={typed}
           onMention={mentionFrom(mentioning, controller, text)}

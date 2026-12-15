@@ -41,9 +41,7 @@ const endNote = (
       return i18n._(msg`Stopped.`);
     }
     case "cut_off": {
-      return i18n._(
-        msg`The answer reached its length limit before it finished.`
-      );
+      return i18n._(msg`The answer reached its length limit.`);
     }
     case "failed": {
       return answerFailureMessage(reply.failure, i18n);

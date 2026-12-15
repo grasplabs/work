@@ -368,15 +368,50 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     listStyleType: "decimal",
   },
+  // A card as round as the code beside it.
+  table: {
+    position: "relative",
+    minWidth: 0,
+    [tableVars.corner]: radius.xl,
+    [tableVars.text]: font.textSm,
+    [tableVars.line]: font.textSmLine,
+  },
+  // Copy and Download lie at the end of the card's head, over its words, while the table is pointed
+  // at, holds the focus or one of them is open; on a touch screen on a line of their own under it.
   tableActions: {
+    position: { default: "absolute", [media.pointerCoarse]: "static" },
+    insetBlockStart: size.hairline,
+    insetInlineEnd: size.hairline,
+    zIndex: 1,
     display: "flex",
+    alignItems: "center",
     justifyContent: "flex-end",
-    gap: space["2"],
-    // Each button's touch target reaches the middle of the gap to the next, and the room under it.
-    "--tap-room-inline": `calc(${space["2"]} / 2)`,
-    marginBlockEnd: space["2"],
-    // and past the last one's end, inside the answer: a target past it would scroll a box round it.
-    paddingInlineEnd: `calc((${size.tapTarget} - ${size.controlSm}) / 2)`,
+    gap: { default: space["1"], [media.pointerCoarse]: space["2"] },
+    boxSizing: "border-box",
+    height: `calc(${size.tableHeadHeightCompact} - ${size.hairline})`,
+    paddingInlineStart: space["6"],
+    paddingInlineEnd: {
+      default: `calc((${size.tableHeadHeightCompact} - ${size.controlSm}) / 2)`,
+      [media.pointerCoarse]: `calc((${size.tapTarget} - ${size.controlSm}) / 2)`,
+    },
+    // Each button's touch target reaches the middle of the gap to the next.
+    "--tap-room-inline": `calc(${space["1"]} / 2)`,
+    borderStartEndRadius: `calc(${tableVars.corner} - ${size.hairline})`,
+    cornerShape: radius.shape,
+    color: colors.mutedForeground,
+    backgroundImage: {
+      default: `linear-gradient(to right, transparent, ${colors.muted} ${space["6"]})`,
+      ":dir(rtl)": `linear-gradient(to left, transparent, ${colors.muted} ${space["6"]})`,
+      [media.pointerCoarse]: "none",
+    },
+    opacity: {
+      default: 0,
+      ":is([data-slot=markdown-table]:is(:hover, :focus-within, :has([data-open])) > *)": 1,
+      [media.pointerCoarse]: 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
   },
   more: {
     margin: 0,
@@ -840,7 +875,7 @@ const TableActions = ({
     void copy.run();
   };
   return (
-    <div {...stylex.props(styles.tableActions)}>
+    <div data-slot="table-actions" {...stylex.props(styles.tableActions)}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild disabled={disabled}>
           <Button
@@ -967,10 +1002,16 @@ const TableBlock = ({ node, shared, kids, name }: Part<Of<"table">>) => {
   };
   const own = (
     <>
-      <TableActions rows={cells} disabled={shared.streaming} />
-      <Tables.Table aria-label={label} streaming={shared.greedy}>
-        {children}
-      </Tables.Table>
+      <div data-slot="markdown-table" {...stylex.props(styles.table)}>
+        <Tables.Table
+          aria-label={label}
+          streaming={shared.greedy}
+          variant="card"
+        >
+          {children}
+        </Tables.Table>
+        <TableActions rows={cells} disabled={shared.streaming} />
+      </div>
       {more > 0 && <p {...stylex.props(styles.more)}>{words.moreRows(more)}</p>}
     </>
   );

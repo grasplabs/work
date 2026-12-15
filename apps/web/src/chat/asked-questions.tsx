@@ -10,7 +10,6 @@ import {
   QuestionnaireChoice,
   QuestionnaireChoiceDescription,
   QuestionnaireChoices,
-  QuestionnaireDescription,
   QuestionnaireError,
   QuestionnaireInput,
   QuestionnaireItem,
@@ -21,7 +20,6 @@ import {
   QuestionnaireTitle,
 } from "@grasp-os/ui/components/questionnaire";
 import type { QuestionnaireAnswer } from "@grasp-os/ui/components/questionnaire";
-import { CircleHelpIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -61,7 +59,7 @@ const focusIn = (room: HTMLElement, to: FocusTo): void => {
     (
       room.querySelector<HTMLElement>('[role="textbox"]') ??
       room.querySelector<HTMLElement>('a[data-slot="no-provider-box"]') ??
-      room.querySelector<HTMLElement>('[data-slot="back-to-questions"] button')
+      room.querySelector<HTMLElement>('[data-slot="back-to-questions"]')
     )?.focus();
     return;
   }
@@ -275,9 +273,6 @@ export const AskedQuestions = ({
             required
           >
             <QuestionnaireTitle>{item.question}</QuestionnaireTitle>
-            {item.header === undefined ? null : (
-              <QuestionnaireDescription>{item.header}</QuestionnaireDescription>
-            )}
             {/* No choices: the person's own words alone, on lines of their own. */}
             {item.options.length === 0 ? null : (
               <QuestionnaireChoices>
@@ -324,7 +319,7 @@ export const AskedQuestions = ({
   );
 };
 
-/** The way back to the questions, over the box, once the person chose to type instead. */
+/** The way back to the questions, in the box at its end, once the person chose to type instead. */
 const BackToQuestions = ({
   asked,
   onBack,
@@ -335,12 +330,20 @@ const BackToQuestions = ({
   const { t } = useLingui();
   const count = asked.questions.length;
   return (
-    <div data-slot="back-to-questions">
-      <Button onClick={onBack} size="sm" variant="outline">
-        <Icon icon={CircleHelpIcon} />
-        {t`${plural(count, { one: "Back to the question", other: "Back to the # questions" })}`}
-      </Button>
-    </div>
+    <Button
+      aria-label={t`${plural(count, { one: "Back to the question", other: "Back to the # questions" })}`}
+      data-slot="back-to-questions"
+      onClick={onBack}
+      size="sm"
+      type="button"
+      variant="secondary"
+    >
+      {t({
+        message: plural(count, { one: "# question", other: "# questions" }),
+        comment:
+          "The small button in the chat's box that goes back to the questions Grasp asked, once the person chose to type instead.",
+      })}
+    </Button>
   );
 };
 
@@ -377,7 +380,7 @@ const useWriting = (): { writing: boolean; wrote: (text: string) => void } => {
  * The box to ask in, or, while questions wait for the person (`asking`:
  * the agent's, or a page's own opening), those questions in its place,
  * until they answer or choose to type instead; then a way back to them
- * above it. Questions that come while the person is writing wait until
+ * in it. Questions that come while the person is writing wait until
  * they pause: the box never goes from under their hands.
  */
 export const AskOrCompose = ({
@@ -467,15 +470,6 @@ export const AskOrCompose = ({
       )}
       {asked ? null : (
         <>
-          {asking === undefined || typing !== asking.callId ? null : (
-            <BackToQuestions
-              asked={asking}
-              onBack={() => {
-                setTyping(undefined);
-                focusTo.current = "questions";
-              }}
-            />
-          )}
           <AskOfferLine
             offer={noProvider ? undefined : offer}
             onDone={(added) => {
@@ -494,6 +488,17 @@ export const AskOrCompose = ({
           />
           <Composer
             {...composer}
+            before={
+              asking === undefined || typing !== asking.callId ? undefined : (
+                <BackToQuestions
+                  asked={asking}
+                  onBack={() => {
+                    setTyping(undefined);
+                    focusTo.current = "questions";
+                  }}
+                />
+              )
+            }
             onText={(text) => {
               wrote(text);
               composer.onText(text);

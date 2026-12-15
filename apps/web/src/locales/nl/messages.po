@@ -532,6 +532,11 @@ msgstr "{count, plural, one {# persoon} other {# mensen}}"
 msgid "{count, plural, one {# question still open} other {# questions still open}}"
 msgstr "{count, plural, one {# vraag nog open} other {# vragen nog open}}"
 
+#. The small button in the chat's box that goes back to the questions Grasp asked, once the person chose to type instead.
+#: src/chat/asked-questions.tsx
+msgid "{count, plural, one {# question} other {# questions}}"
+msgstr "{count, plural, one {# vraag} other {# vragen}}"
+
 #: src/brain/brain.ts
 msgid "{count, plural, one {# remark on tools} other {# remarks on tools}}"
 msgstr "{count, plural, one {# opmerking over tools} other {# opmerkingen over tools}}"
@@ -547,6 +552,10 @@ msgstr "{count, plural, one {# regel} other {# regels}}"
 #: src/workflows/workflow-section.tsx
 msgid "{count, plural, one {# run} other {# runs}}"
 msgstr "{count, plural, one {# run} other {# runs}}"
+
+#: src/chat/sources.tsx
+msgid "{count, plural, one {# source} other {# sources}}"
+msgstr "{count, plural, one {# bron} other {# bronnen}}"
 
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {# step} other {# steps}}"
@@ -1594,11 +1603,6 @@ msgstr "{scheduled, plural, one {# schema} other {# schema's}}"
 #: src/frame/ui-words.tsx
 msgid "{seconds, plural, one {Thought for # second} other {Thought for # seconds}}"
 msgstr "{seconds, plural, one {# seconde nagedacht} other {# seconden nagedacht}}"
-
-#. The AI provider asked Grasp to wait before asking again (its rate limit); Grasp waits, then asks again by itself.
-#: src/chat/thread.tsx
-msgid "{seconds, plural, one {Your AI provider is busy. Grasp tries again in # second.} other {Your AI provider is busy. Grasp tries again in # seconds.}}"
-msgstr "{seconds, plural, one {Je AI-aanbieder heeft het druk. Grasp probeert het over # seconde opnieuw.} other {Je AI-aanbieder heeft het druk. Grasp probeert het over # seconden opnieuw.}}"
 
 #: src/frame/ui-words.tsx
 msgid "{share} of {source}"
@@ -6399,7 +6403,6 @@ msgid "Connecting…"
 msgstr "Bezig met koppelen…"
 
 #: src/apps/app-access-requests.tsx
-#: src/chat/sources.tsx
 #: src/connections/app/words.ts
 #: src/home/home-item-text.ts
 #: src/home/home-outcome-body.tsx
@@ -6475,6 +6478,11 @@ msgstr "Koppelt met inloggegevens"
 #: src/connections/connection-list.tsx
 msgid "Consent"
 msgstr "Toestemming"
+
+#. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
+#: src/chat/working-words.tsx
+msgid "Considering"
+msgstr "Overweegt"
 
 #: ../research/client/info.tsx
 msgid "Contact"
@@ -9761,6 +9769,11 @@ msgstr "Een gewist lid vergeten als degene die de vragen van het Brain beantwoor
 msgid "Forgot something? Add it"
 msgstr "Iets vergeten? Voeg het toe"
 
+#. Before something Grasp had remembered about the person's work, once they pressed Undo: it is out of Grasp's memory.
+#: src/chat/saved-memory.tsx
+msgid "Forgotten"
+msgstr "Vergeten"
+
 #: src/brain/memory-document.tsx
 msgid "Forgotten, kept as history"
 msgstr "Vergeten, bewaard als geschiedenis"
@@ -10058,6 +10071,11 @@ msgstr "Loop onze recente ontwerpen door en wijs aan wat niet bij ons merk past"
 msgid "Go to {target}"
 msgstr "Naar {target}"
 
+#. The rail of short lines beside a long chat, one for each question; the arrow keys go along them, and a press goes to the one chosen.
+#: src/chat/question-rail.tsx
+msgid "Go to a question"
+msgstr "Ga naar een vraag"
+
 #: src/chat/connect-ai-provider.tsx
 msgid "Go to AI providers"
 msgstr "Naar AI-aanbieders"
@@ -10070,6 +10088,11 @@ msgstr "Naar Chat"
 #: src/routes/decisions.$decision.tsx
 msgid "Go to Grasp"
 msgstr "Naar Grasp"
+
+#. On the rail of questions beside a long chat, the one chosen now; {question} is its words.
+#: src/chat/question-rail.tsx
+msgid "Go to: {question}"
+msgstr "Ga naar: {question}"
 
 #: src/agents/agent-brief.ts
 #: src/brain/brain.ts
@@ -13711,6 +13734,11 @@ msgstr "Een ingebouwde connector naar een andere server verplaatst"
 msgid "Moved old entries out of the audit trail"
 msgstr "Oude vermeldingen uit het auditlogboek verplaatst"
 
+#. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
+#: src/chat/working-words.tsx
+msgid "Mulling it over"
+msgstr "Laat het bezinken"
+
 #: src/activity/pending.tsx
 msgid "Mutations and actions of {app}"
 msgstr "Mutaties en acties van {app}"
@@ -16823,6 +16851,11 @@ msgstr "Stephen op een gedeelde mailbox gericht"
 msgid "Policies, procedures, work instructions."
 msgstr "Beleid, procedures, werkinstructies."
 
+#. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
+#: src/chat/working-words.tsx
+msgid "Pondering"
+msgstr "Peinst"
+
 #: src/activity/audit-event.tsx
 msgid "Position"
 msgstr "Positie"
@@ -17133,6 +17166,11 @@ msgstr "Uitgesteld tot later: {title}"
 #: src/apps/app-settings.tsx
 msgid "Putting it away"
 msgstr "Opbergen"
+
+#. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
+#: src/chat/working-words.tsx
+msgid "Puzzling it out"
+msgstr "Puzzelt"
 
 #: src/activity/pending.tsx
 msgid "Queries of {app}"
@@ -17696,6 +17734,11 @@ msgstr "Referentie voor support"
 msgid "Refine its instructions, adjust access, or pause it anytime on its page."
 msgstr "Pas instructies aan, wijzig toegang of pauzeer hem op elk moment op zijn pagina."
 
+#. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
+#: src/chat/working-words.tsx
+msgid "Reflecting"
+msgstr "Denkt even door"
+
 #: src/workflows/workflow-flow.tsx
 msgid "Refresh"
 msgstr "Vernieuwen"
@@ -17772,6 +17815,11 @@ msgstr "Opnieuw laden"
 #: src/brain/organize-spaces-dialog.tsx
 msgid "Reload spaces"
 msgstr "Ruimtes opnieuw laden"
+
+#. Before something Grasp saved to its memory from this chat, such as “The month closes on the fifth.”, with Undo after it.
+#: src/chat/saved-memory.tsx
+msgid "Remembered"
+msgstr "Onthouden"
 
 #: src/interview/start.tsx
 msgid "Remind me"
@@ -17993,10 +18041,6 @@ msgstr "Een integratie uit een app verwijderd"
 #: src/brain/sources-page.tsx
 msgid "Removed by its uploader, {removed}"
 msgstr "Verwijderd door wie hem uploadde, {removed}"
-
-#: src/chat/saved-memory.tsx
-msgid "Removed from memory"
-msgstr "Uit het geheugen verwijderd"
 
 #: src/brain/brain.ts
 #: src/brain/forget.tsx
@@ -18938,7 +18982,6 @@ msgstr "Opgeslagen op {date}"
 msgid "Saved the company's groups of teams"
 msgstr "De teamgroepen van het bedrijf opgeslagen"
 
-#: src/chat/saved-memory.tsx
 #: src/chat/thread.tsx
 msgid "Saved to memory"
 msgstr "Opgeslagen in het geheugen"
@@ -20462,6 +20505,11 @@ msgstr "Bronbestanden"
 msgid "Source files of {label}"
 msgstr "Bronbestanden van {label}"
 
+#. The one outside system an answer read from, under the answer; {name} is its name, such as Gmail.
+#: src/chat/sources.tsx
+msgid "Source: {name}"
+msgstr "Bron: {name}"
+
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
@@ -21657,6 +21705,10 @@ msgstr "Dat adres werd niet buitengehouden."
 msgid "That AI provider isn't connected."
 msgstr "Die AI-aanbieder is niet gekoppeld."
 
+#: src/error-words.ts
+msgid "That answer is too long for this AI model. Ask for a shorter one."
+msgstr "Dat antwoord is te lang voor dit AI-model. Vraag om een korter antwoord."
+
 #: src/guest-sign-in.tsx
 msgid "That code didn't work. Check it, or ask for a new one."
 msgstr "Die code werkte niet. Controleer hem of vraag een nieuwe aan."
@@ -21831,20 +21883,16 @@ msgid "The AI model couldn't take this request. If it keeps happening, contact G
 msgstr "Het AI-model kon dit verzoek niet aannemen. Gebeurt het steeds, neem dan contact op met Grasp-support."
 
 #: src/error-words.ts
-msgid "The AI model declined to answer this. Try asking in a different way."
-msgstr "Het AI-model wilde hier geen antwoord op geven. Probeer het op een andere manier te vragen."
-
-#: src/error-words.ts
 msgid "The AI model gave an answer Grasp couldn't use. Try again."
 msgstr "Het AI-model gaf een antwoord dat Grasp niet kon gebruiken. Probeer het opnieuw."
 
 #: src/error-words.ts
-msgid "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
-msgstr "Het AI-model is nu even druk. Probeer het over een paar minuten opnieuw, of vraag een beheerder de uitgavenlimiet te controleren als het blijft gebeuren."
+msgid "The AI model is busy. Try again in a few minutes."
+msgstr "Het AI-model heeft het druk. Probeer het over een paar minuten opnieuw."
 
 #: src/error-words.ts
-msgid "The AI model isn't responding, probably because of an outage. Try again later."
-msgstr "Het AI-model reageert niet, waarschijnlijk door een storing. Probeer het later opnieuw."
+msgid "The AI model isn't responding. Try again in a moment."
+msgstr "Het AI-model reageert niet. Probeer het zo nog eens."
 
 #: src/error-words.ts
 msgid "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening."
@@ -21854,14 +21902,18 @@ msgstr "Het AI-model heeft dit verzoek geweigerd. Pas aan wat er gevraagd wordt,
 msgid "The AI model took too long to answer. Try again."
 msgstr "Het AI-model deed er te lang over om te antwoorden. Probeer het opnieuw."
 
+#: src/error-words.ts
+msgid "The AI model won't answer this. Try asking it differently."
+msgstr "Het AI-model wil hier geen antwoord op geven. Vraag het eens anders."
+
 #: src/chat/chat-markdown.ts
 #: src/chat/thread.tsx
-msgid "The answer reached its length limit before it finished."
-msgstr "Het antwoord bereikte zijn maximale lengte voordat het klaar was."
+msgid "The answer reached its length limit."
+msgstr "Het antwoord bereikte zijn maximale lengte."
 
 #: src/chat/thread.tsx
-msgid "The answer reached its length limit before it finished. To leave more room for the answer, choose a lower level under “How hard it thinks”."
-msgstr "Het antwoord bereikte zijn maximale lengte voordat het klaar was. Kies een lager niveau bij ‘Hoe grondig het nadenkt’ om meer ruimte voor het antwoord te laten."
+msgid "The answer reached its length limit. A lower thinking level leaves more room."
+msgstr "Het antwoord bereikte zijn maximale lengte. Een lager denkniveau laat meer ruimte."
 
 #: src/chat/cut-off.tsx
 #: src/chat/failure.ts
@@ -22932,6 +22984,7 @@ msgid "They're removed, but some of their personal connections aren't disconnect
 msgstr "Deze persoon is verwijderd, maar sommige persoonlijke koppelingen zijn nog niet ontkoppeld. Grasp blijft het zelf proberen."
 
 #: src/chat/thread.tsx
+#: src/chat/working-words.tsx
 msgid "Thinking"
 msgstr "Denkt na"
 
@@ -23040,16 +23093,8 @@ msgid "This agent's documents are full. Remove a document first."
 msgstr "De documenten van deze agent zitten vol. Verwijder eerst een document."
 
 #: src/error-words.ts
-msgid "This AI model can't write an answer that long. Ask for a shorter answer, or choose another model."
-msgstr "Dit AI-model kan geen antwoord schrijven dat zo lang is. Vraag om een korter antwoord, of kies een ander model."
-
-#: src/error-words.ts
 msgid "This AI model can't write answers as long as this App needs. Choose another model."
 msgstr "Dit AI-model kan geen antwoorden schrijven die zo lang zijn als deze app nodig heeft. Kies een ander model."
-
-#: src/error-words.ts
-msgid "This AI model isn't allowed for your company. Choose another one."
-msgstr "Dit AI-model is niet toegestaan voor je bedrijf. Kies een ander model."
 
 #: src/error-words.ts
 msgid "This answer can't be saved. Check that it isn't empty or too long."
@@ -23301,10 +23346,6 @@ msgstr "Deze wijziging zou workflows die deze app gebruiken laten breken. Vraag 
 msgid "This chat account is linked to someone else. They need to unlink it first."
 msgstr "Dit chataccount is aan iemand anders gekoppeld. Die moet het eerst ontkoppelen."
 
-#: src/error-words.ts
-msgid "This chat has become too long. Start a new chat to continue."
-msgstr "Deze chat is te lang geworden. Begin een nieuwe chat om verder te gaan."
-
 #: src/chat/approval-parts.tsx
 msgid "This chat has read private information or something other people wrote. Check every value before you approve it."
 msgstr "Deze chat heeft privégegevens gelezen of iets wat andere mensen schreven. Controleer elke waarde voordat je het goedkeurt."
@@ -23312,6 +23353,10 @@ msgstr "Deze chat heeft privégegevens gelezen of iets wat andere mensen schreve
 #: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "Deze chat heeft privégegevens gelezen, en dit kan ze met anderen delen."
+
+#: src/error-words.ts
+msgid "This chat is full. Start a new one to continue."
+msgstr "Deze chat is vol. Begin een nieuwe om verder te gaan."
 
 #: src/error-words.ts
 msgid "This chat no longer exists."
@@ -23719,6 +23764,10 @@ msgstr "Deze maand"
 #: src/settings/ai-providers.tsx
 msgid "This month: {spent} of {limit}."
 msgstr "Deze maand: {spent} van {limit}."
+
+#: src/error-words.ts
+msgid "This month's AI allowance is used up. It resets next month."
+msgstr "Het AI-tegoed van deze maand is op. Volgende maand begint het opnieuw."
 
 #: src/settings/ai-providers.tsx
 msgid "This month’s limit of {limit} is reached: AI is stopped until next month, or until you switch to your own keys."
@@ -24287,6 +24336,11 @@ msgstr "Nagedacht"
 #: src/chat/thread.tsx
 msgid "Thought for {time}"
 msgstr "{time} nagedacht"
+
+#. The last line of what Grasp did for an answer: it opens to what the model thought, in its own words.
+#: src/chat/answer-steps.tsx
+msgid "Thoughts"
+msgstr "Gedachten"
 
 #: src/activity/audit-event.tsx
 msgid "Through"
@@ -27089,6 +27143,11 @@ msgctxt "a step's state"
 msgid "Working"
 msgstr "Bezig"
 
+#. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
+#: src/chat/working-words.tsx
+msgid "Working it out"
+msgstr "Zoekt het uit"
+
 #: src/apps/new-app-workspace.tsx
 #: src/chat/thread.tsx
 msgid "Working on it"
@@ -27607,13 +27666,10 @@ msgstr "Je beheerders zetten Grasp op. Deze pagina opent het voor je zodra ze kl
 msgid "Your agents"
 msgstr "Jouw agents"
 
+#. The AI provider asked Grasp to wait before asking again (its rate limit); Grasp waits, then asks again by itself. {time} is how long, written short (12s, 2m).
 #: src/chat/thread.tsx
-msgid "Your AI provider is refusing your company's key."
-msgstr "Je AI-aanbieder weigert de sleutel van je bedrijf."
-
-#: src/error-words.ts
-msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend."
-msgstr "Je AI-aanbieder weigert de sleutel van je bedrijf. Een beheerder kan hem controleren of vervangen in Instellingen › AI en kosten."
+msgid "Your AI provider is busy. Trying again in {time}."
+msgstr "Je AI-aanbieder heeft het druk. Nieuwe poging over {time}."
 
 #: src/settings/ai-providers.tsx
 msgid "Your AI runs on Grasp’s AI"
@@ -27724,6 +27780,10 @@ msgid "Your company directory is limiting how often Grasp can read it. Try again
 msgstr "De directory van je bedrijf beperkt hoe vaak Grasp die kan lezen. Probeer het over een paar minuten opnieuw."
 
 #: src/error-words.ts
+msgid "Your company doesn't allow this AI model. Choose another."
+msgstr "Je bedrijf staat dit AI-model niet toe. Kies een ander."
+
+#: src/error-words.ts
 msgid "Your company doesn't offer this app."
 msgstr "Je bedrijf biedt deze app niet aan."
 
@@ -27738,10 +27798,6 @@ msgstr "Je bedrijf heeft hier nog geen apps."
 #: src/error-words.ts
 msgid "Your company has turned off personal agents. An admin can turn them back on."
 msgstr "Je bedrijf heeft persoonlijke agents uitgezet. Een beheerder kan ze weer aanzetten."
-
-#: src/error-words.ts
-msgid "Your company has used this month's AI allowance from Grasp. It resets next month, or an admin can connect your company's own AI provider in Settings › AI and spend."
-msgstr "Je bedrijf heeft het AI-tegoed van Grasp voor deze maand opgebruikt. Volgende maand begint het opnieuw, of een beheerder kan de eigen AI-aanbieder van je bedrijf koppelen in Instellingen › AI en kosten."
 
 #: src/error-words.ts
 msgid "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on under Agents, on the company's first agent's page, under Access."
@@ -27761,8 +27817,16 @@ msgid "Your company's address at {under}."
 msgstr "Het adres van je bedrijf bij {under}."
 
 #: src/error-words.ts
-msgid "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider."
-msgstr "Het AI-account van je bedrijf heeft zijn limiet bereikt. Een beheerder kan tegoed toevoegen of de limiet verhogen bij je AI-aanbieder."
+msgid "Your company's AI account is at its limit. An admin can raise it."
+msgstr "Het AI-account van je bedrijf zit aan zijn limiet. Een beheerder kan die verhogen."
+
+#: src/chat/thread.tsx
+msgid "Your company's AI key was refused."
+msgstr "De AI-sleutel van je bedrijf is geweigerd."
+
+#: src/error-words.ts
+msgid "Your company's AI key was refused. An admin can replace it in Settings."
+msgstr "De AI-sleutel van je bedrijf is geweigerd. Een beheerder kan hem vervangen in Instellingen."
 
 #: src/onboarding/company-step.tsx
 msgid "Your company’s name"

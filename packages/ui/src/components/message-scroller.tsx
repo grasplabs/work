@@ -519,6 +519,54 @@ const motionOf = (behavior: ScrollBehavior): ScrollBehavior =>
     ? "auto"
     : behavior;
 
+/** How long a glide to a row takes, however far it is. */
+const GLIDE_MS = 300;
+
+/** What a reader does to take the log over from a glide. */
+const TAKES_OVER = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+/** The glide each log is on now. */
+const glides = new WeakMap<HTMLElement, AbortController>();
+
+/**
+ * Glides to a place asked again each frame. The rows on the way come into view at another size than
+ * their estimate, which moves the row it goes to, and the browser's own smooth scroll, which aims
+ * once, stopped beside it. It ends where the reader takes over.
+ */
+const glide = (viewport: HTMLElement, placeOf: () => number) => {
+  glides.get(viewport)?.abort();
+  const ends = new AbortController();
+  const { signal } = ends;
+  glides.set(viewport, ends);
+  for (const each of TAKES_OVER) {
+    viewport.addEventListener(
+      each,
+      () => {
+        ends.abort();
+      },
+      { signal, passive: true }
+    );
+  }
+  const from = performance.now();
+  let left = 1;
+  const step = (now: number) => {
+    if (signal.aborted) {
+      return;
+    }
+    const through = Math.min(Math.max((now - from) / GLIDE_MS, 0), 1);
+    const still = (1 - through) ** 3;
+    const to = placeOf();
+    viewport.scrollTop = to - (to - viewport.scrollTop) * (still / left);
+    left = still;
+    if (through < 1) {
+      requestAnimationFrame(step);
+    } else {
+      ends.abort();
+    }
+  };
+  requestAnimationFrame(step);
+};
+
 /**
  * Marks which ways the log has rows past it, straight on the element and the frame round it
  * (`data-scrollable`), so a scroll never renders, and tells the store. While it follows the end
@@ -578,6 +626,9 @@ const toEnd = (
   { viewport, stick, autoScroll }: Follow,
   behavior: ScrollBehavior = "auto"
 ) => {
+  if (viewport !== null) {
+    glides.get(viewport)?.abort();
+  }
   if (autoScroll) {
     stick.scrollToBottom({ behavior });
   } else {
@@ -1222,25 +1273,35 @@ export const useMessageScroller = (): MessageScrollerCommands => {
       }
       const { align = "start", behavior = "auto" } = options;
       const gap = options.scrollMargin ?? margin;
-      const top =
+      const topOf = () =>
         row.getBoundingClientRect().top -
         viewport.getBoundingClientRect().top +
         viewport.scrollTop;
-      const bottom = top + row.offsetHeight;
-      const view = viewport.clientHeight;
-      const above = top - gap < viewport.scrollTop;
-      const below = bottom + gap > viewport.scrollTop + view;
+      const above = topOf() - gap < viewport.scrollTop;
+      const below =
+        topOf() + row.offsetHeight + gap >
+        viewport.scrollTop + viewport.clientHeight;
       if (align === "nearest" && !above && !below) {
         return true;
       }
-      let to = top - gap;
-      if (align === "center") {
-        to = top + row.offsetHeight / 2 - view / 2;
-      } else if (align === "end" || (align === "nearest" && !above)) {
-        to = bottom - view + gap;
-      }
+      const placeOf = () => {
+        const room = viewport.clientHeight - row.offsetHeight;
+        let to = topOf() - gap;
+        if (align === "center") {
+          to = topOf() - room / 2;
+        } else if (align === "end" || (align === "nearest" && !above)) {
+          to = topOf() - room + gap;
+        }
+        const most = viewport.scrollHeight - viewport.clientHeight;
+        return Math.min(Math.max(to, 0), most);
+      };
       stick.release();
-      viewport.scrollTo({ top: to, behavior: motionOf(behavior) });
+      if (motionOf(behavior) === "smooth") {
+        glide(viewport, placeOf);
+      } else {
+        glides.get(viewport)?.abort();
+        viewport.scrollTo({ top: placeOf(), behavior });
+      }
       return true;
     },
     scrollToEnd: (options = {}) => {
@@ -1254,6 +1315,7 @@ export const useMessageScroller = (): MessageScrollerCommands => {
       if (viewport === null) {
         return false;
       }
+      glides.get(viewport)?.abort();
       stick.release();
       viewport.scrollTo({
         top: 0,

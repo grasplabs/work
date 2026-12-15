@@ -86,6 +86,8 @@ import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
 import { pendingCard } from "./make-card.tsx";
 import { ChatNote } from "./note.tsx";
 import type { PendingQuestion } from "./pending-question.ts";
+import { QuestionRail } from "./question-rail.tsx";
+import type { RailQuestion } from "./question-rail.tsx";
 import { QuoteSelection } from "./quote-selection.tsx";
 import { quoteOf } from "./quote.ts";
 import { QuotedOver } from "./quoted.tsx";
@@ -98,7 +100,7 @@ import type { WorkState } from "./sign.ts";
 import type { SourceName } from "./sources.tsx";
 import { turnsOf, workedFor } from "./turns.ts";
 import { newLineRow, OpenAtNewLine } from "./unread.ts";
-import { WorkingPill } from "./working-pill.tsx";
+import { Working } from "./working-words.tsx";
 
 /**
  * An answer's thinking as a card (thinking-card.tsx), loaded once an
@@ -583,14 +585,11 @@ const useWorkingLabel = (): ((
       });
     }
     if (modelWait?.kind === "rate_limited") {
-      const { seconds } = modelWait;
+      const time = formatDuration(modelWait.seconds * 1000, "narrow");
       return t({
-        message: plural(seconds, {
-          one: "Your AI provider is busy. Grasp tries again in # second.",
-          other: "Your AI provider is busy. Grasp tries again in # seconds.",
-        }),
+        message: `Your AI provider is busy. Trying again in ${time}.`,
         comment:
-          "The AI provider asked Grasp to wait before asking again (its rate limit); Grasp waits, then asks again by itself.",
+          "The AI provider asked Grasp to wait before asking again (its rate limit); Grasp waits, then asks again by itself. {time} is how long, written short (12s, 2m).",
       });
     }
     if (modelWait?.kind === "fallback") {
@@ -623,6 +622,12 @@ const useWorkingLabel = (): ((
 const needsProvider: ReadonlySet<unknown> = new Set([
   "model.no_provider",
   "model.unconfigured",
+]);
+
+/** The failures an admin mends under AI providers: a new key, or a provider of the company's own. */
+const mendedByAdmins: ReadonlySet<unknown> = new Set([
+  "model.provider_key_failed",
+  "model.grasp_limit_reached",
 ]);
 
 /** What the questions a reply asked were about, in a line, among the answer's steps. */
@@ -1290,7 +1295,7 @@ interface AnswerContext extends StepContext {
   build: ThreadBuild | undefined;
   /** The plan waiting for the person, by its call. */
   waiting: string | undefined;
-  /** What the chat read, folded under its words: the last answer's alone, once it is done. */
+  /** What the chat read, beside its actions: the last answer's alone, once it is done. */
   sources: ReactNode;
 }
 
@@ -1323,8 +1328,8 @@ interface Ending {
   thought: boolean;
   /** No AI provider to call: the way to connect one, never an error. */
   providerMissing: boolean;
-  /** The provider refuses the key, said to one of the organization's admins. */
-  keyFailedForAdmin: boolean;
+  /** One of the organization's admins can mend it under AI providers: the way there. */
+  toProviders: boolean;
 }
 
 /** Under an answer that did not simply finish: why, and the way on. */
@@ -1344,12 +1349,11 @@ const AnswerEnding = ({
       <ChatNote icon={InfoIcon}>
         {ending.thought && thinkingControl ? (
           <Trans>
-            The answer reached its length limit before it finished. To leave
-            more room for the answer, choose a lower level under “How hard it
-            thinks”.
+            The answer reached its length limit. A lower thinking level leaves
+            more room.
           </Trans>
         ) : (
-          <Trans>The answer reached its length limit before it finished.</Trans>
+          <Trans>The answer reached its length limit.</Trans>
         )}
       </ChatNote>
     ) : null}
@@ -1357,7 +1361,7 @@ const AnswerEnding = ({
   </>
 );
 
-/** What an answer holds under its one line: what its steps saved, its words, and how it ended. */
+/** What an answer holds under its one line: its words, how it ended, and what its steps saved. */
 const AnswerBody = ({
   turn,
   context,
@@ -1376,14 +1380,6 @@ const AnswerBody = ({
     .join("\n\n");
   return (
     <div {...stylex.props(styles.stack)}>
-      {stepped.flatMap((reply) =>
-        reply.tools.flatMap(({ callId }) => {
-          const saved = context.results.get(callId)?.saved;
-          return saved === undefined
-            ? []
-            : [<SavedMemoryLine key={callId} saved={saved} />];
-        })
-      )}
       {context.card}
       {context.again === undefined ? null : (
         <SeeInBrain chatId={context.chatId} thinking={context.again} />
@@ -1404,8 +1400,18 @@ const AnswerBody = ({
           />
         </MessageAfter>
       ) : null}
-      {context.sources === undefined ? null : (
-        <MessageAfter>{context.sources}</MessageAfter>
+      {/* What it saved to memory on the way, under its words: they come first. */}
+      {stepped.flatMap((reply) =>
+        reply.tools.flatMap(({ callId }) => {
+          const saved = context.results.get(callId)?.saved;
+          return saved === undefined
+            ? []
+            : [
+                <MessageAfter key={callId}>
+                  <SavedMemoryLine saved={saved} />
+                </MessageAfter>,
+              ];
+        })
       )}
       {replies.map((reply) =>
         reply.planned === undefined ? null : (
@@ -1532,13 +1538,8 @@ const useWorkOf = (): ((
         busy && !workWaits(work)
           ? {
               words,
-              // The dots alone say that Grasp thinks, works or writes.
-              says: ![
-                t`Thinking`,
-                t`Working on it`,
-                t`Writing`,
-                t`Reading the workspace`,
-              ].includes(words),
+              // What it waits on is said as it is: the person may act on it.
+              says: step === undefined && context.modelWaits,
             }
           : undefined,
     };
@@ -1564,8 +1565,7 @@ const answerStateOf = (
     thought: last?.reasoning !== undefined,
     providerMissing,
     // The organization's admins get the way to check or replace the key; anyone else, who to ask.
-    keyFailedForAdmin:
-      failed && last?.failure === "model.provider_key_failed" && admin,
+    toProviders: failed && admin && mendedByAdmins.has(last?.failure),
   };
   return {
     words,
@@ -1582,22 +1582,24 @@ const answerStateOf = (
 };
 
 /**
- * An answer's foot: its actions, then when it was given, on one line;
- * with no words to act on (its turn asked the person instead, or it
- * failed), nothing. The actions always show, quiet, as ChatGPT's do; the
+ * An answer's foot: its actions and what it read (`sources`), then when
+ * it was given, on one line; with no words to act on (its turn asked the
+ * person instead, or it failed), nothing. The actions always show, quiet, as ChatGPT's do; the
  * time beside them comes while the message is hovered or holds the focus
  * (MessageFooter). They are there from the start, while it is written too:
  * the Message keeps them unseen and out of reach until the answer is done,
- * so the end moves nothing. A stopped answer says so before them.
+ * so the end moves nothing.
  */
 const AnswerFoot = ({
   at,
   copyText,
   retry,
+  sources,
 }: {
   at: string | undefined;
   copyText: string;
   retry: (() => void) | undefined;
+  sources: ReactNode;
 }) => {
   const { t } = useLingui();
   return copyText === "" ? null : (
@@ -1609,6 +1611,7 @@ const AnswerFoot = ({
             <Icon icon={RefreshCwIcon} />
           </MessageAction>
         )}
+        {sources}
       </MessageActions>
       {/* Level with the actions, in the middle of their line. */}
       {at === undefined ? null : <SentAt at={at} style={styles.beside} />}
@@ -1625,11 +1628,11 @@ const AnswerFoot = ({
  */
 const AnswerFailure = ({
   failure,
-  keyFailedForAdmin,
+  toProviders,
   onContinue,
 }: {
   failure: unknown;
-  keyFailedForAdmin: boolean;
+  toProviders: boolean;
   onContinue: (() => void) | undefined;
 }) => {
   const { t, i18n } = useLingui();
@@ -1645,7 +1648,7 @@ const AnswerFailure = ({
   return (
     <ChatNote
       action={
-        keyFailedForAdmin ? (
+        toProviders ? (
           <>
             {again}
             <ToAiProviders />
@@ -1657,8 +1660,8 @@ const AnswerFailure = ({
       icon={CircleAlertIcon}
       problem
     >
-      {keyFailedForAdmin
-        ? t`Your AI provider is refusing your company's key.`
+      {toProviders && failure === "model.provider_key_failed"
+        ? t`Your company's AI key was refused.`
         : answerFailureMessage(failure, i18n)}
     </ChatNote>
   );
@@ -1696,8 +1699,8 @@ const AnswerRow = ({
   return (
     <Message aria-label="Grasp" status={status}>
       <MessageContent>
-        {/* Before its first words the pill stands where they will; after
-          them it goes on under them, where the next ones come. */}
+        {/* Before its first words the working line stands where they will;
+          after them it goes on under them, where the next ones come. */}
         {work.length === 0 && (working === undefined || written) ? null : (
           <AnswerSteps
             late={written && turn.live}
@@ -1717,13 +1720,13 @@ const AnswerRow = ({
         )}
         {written && working !== undefined ? (
           <MessageAfter>
-            <WorkingPill {...working} />
+            <Working {...working} />
           </MessageAfter>
         ) : null}
         {status === "error" ? (
           <AnswerFailure
             failure={last?.failure}
-            keyFailedForAdmin={ending.keyFailedForAdmin}
+            toProviders={ending.toProviders}
             onContinue={onContinue}
           />
         ) : null}
@@ -1734,10 +1737,37 @@ const AnswerRow = ({
           at={last?.at}
           copyText={status === "error" ? "" : copyText}
           retry={retry}
+          sources={context.sources}
         />
       </MessageContent>
     </Message>
   );
+};
+
+/** The chat's questions, each with its answer, as the rail beside the chat goes between them. */
+const questionsOf = (rows: readonly Row[]): RailQuestion[] => {
+  const questions: (RailQuestion & { rows: string[] })[] = [];
+  for (const row of rows) {
+    if (row.kind === "question") {
+      const { text, files } = row.message;
+      questions.push({
+        id: row.id,
+        rows: [row.id],
+        words: quoteOf(text).words.trim() || (files?.[0]?.name ?? text.trim()),
+        answer: "",
+      });
+    } else if (row.kind === "answer") {
+      const question = questions.at(-1);
+      if (question !== undefined) {
+        question.rows.push(row.id);
+        question.answer ||= row.replies
+          .map(({ text }) => text.trim())
+          .filter((text) => text !== "")
+          .join("\n\n");
+      }
+    }
+  }
+  return questions;
 };
 
 /** Where the page passes no calls of the chat's code. */
@@ -1984,7 +2014,7 @@ const EarlierMessages = ({
   return (
     <div ref={row} {...stylex.props(styles.older)}>
       {older.reading ? (
-        <WorkingPill says={false} words={label} />
+        <Working says words={label} />
       ) : (
         <Button
           onClick={() => {
@@ -2371,6 +2401,7 @@ export const ChatThread = ({
             </MessageScrollerViewport>
             <MessageScrollerButton />
           </MessageScroller>
+          <QuestionRail questions={questionsOf(rows)} />
         </MessageScrollerProvider>
       </AnswerLinks>
       <QuoteSelection logId={logId} onQuote={onQuote} />
