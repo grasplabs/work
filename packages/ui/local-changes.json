@@ -150,6 +150,11 @@
     "since": "2026-12-13"
   },
   {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "The fade at an edge with more rows past it is space-6 (24px) tall, not space-16 (64px), and clear only at the edge itself, not for its last space-1: the tall fade washed out two or more lines under the docked chat's head, which read as blank space. The peek above a sent turn stays space-16, and its comment says it is more than the fade.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/components/model-selector.tsx",
     "reason": "ModelSelectorTrigger's chip cancels and matches xs Button's 12px inline padding (space-3) and uses round pill ends so its text, open fill and focus ring align with the Button.",
     "since": "2026-12-13"

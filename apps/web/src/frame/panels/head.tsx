@@ -157,11 +157,14 @@ const styles = stylex.create({
   // No room of its own: the host lays its own column out round it (a chat full screen).
   bare: { paddingInline: 0, paddingBlockStart: 0 },
   // Filled by one thing that scrolls itself (a Thread): no scroll of its own, and that one thing the
-  // body's whole height, so its own scroll has a height to work in. The same room round it.
+  // body's whole height, so its own scroll has a height to work in. The same room at its sides; above
+  // it only the room a chat's column keeps under its bar (chat-body.tsx `chatColumn`), as its rows
+  // bring their own and fade out at its edge.
   fill: {
     display: "grid",
     gridTemplateRows: "minmax(0, 1fr)",
     overflowY: "hidden",
+    paddingBlockStart: space["2"],
   },
 });
 
