@@ -309,13 +309,13 @@ const styles = stylex.create({
     color: { default: colors.mutedForeground, [FORCED]: "CanvasText" },
     [iconVars.size]: size.iconSm,
   },
-  // The unread dot: small and round, in the primary ink, two of the Working mark's pixels across,
+  // The unread dot: small and round, in the primary colour that reads on the page, two of the Working mark's pixels across,
   // so it stands as large as that mark's light.
   unreadDot: {
     width: `calc(${size.agentIndicatorDot} * 2)`,
     height: `calc(${size.agentIndicatorDot} * 2)`,
     borderRadius: radius.full,
-    backgroundColor: { default: colors.primary, [FORCED]: "CanvasText" },
+    backgroundColor: { default: colors.progressBg, [FORCED]: "CanvasText" },
   },
   // A quiet pin at the row's end for a pinned row with no pin of its own to press.
   pinnedMark: {

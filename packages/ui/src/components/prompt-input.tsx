@@ -1313,10 +1313,19 @@ const styles = stylex.create({
       ":has([data-empty])": 0,
     },
   },
-  // Tall, the words stand over the foot row where they stood in the row.
+  // Tall, the words stand over the foot row, 16px in from the card's top and sides alike (the card's
+  // 8px, this and the editor's own), clear of its round corner and over the icon of the first tool.
+  // On a touch screen the editor brings room of its own over its first line, so the body gives that
+  // back. The inset is the body's, never the editor's: the row reads the editor's own to tell
+  // whether the words still fit their line (`rowFit`).
   compactBodyTall: {
-    paddingBlockStart: space["1"],
+    marginBlockStart: {
+      default: null,
+      [COARSE]: `calc(${space["2"]} - (${size.tapTarget} - ${size.messageTextLine}) / 2)`,
+    },
+    paddingBlockStart: { default: space["2"], [COARSE]: 0 },
     paddingBlockEnd: space["2"],
+    paddingInline: space["1"],
   },
   // The text: one line at rest, grows with its lines to prompt-input-height, then scrolls inside.
   editor: {

@@ -5,6 +5,11 @@
     "since": "2026-12-12"
   },
   {
+    "path": "src/blocks/app-shell-01/app-shell-01-sidebar.tsx",
+    "reason": "The unread dot uses colors.progressBg, the primary colour that reads on the page, since a theme's action fill can be too bright to see on white (the default theme's emerald).",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/blocks/app-shell-01/app-shell-01.tsx",
     "reason": "The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown. The panel toggle uses the same 28px face as the sidebar trigger.",
     "since": "2026-12-12"
@@ -18,6 +23,11 @@
     "path": "src/components/alert.tsx",
     "reason": "An alert's × close button does not need a hover tooltip over the banner. And a banner's end inset is alertVars.bannerInsetEnd (12px as before), so a shell that lays it across its card's top stands its close button on the line of the card's corner buttons.",
     "since": "2026-12-10"
+  },
+  {
+    "path": "src/components/attachment.tsx",
+    "reason": "A horizontal Attachment is a true pill with a round thumb, concentric with its end, and its two lines of words are together as tall as the thumb, so the margin round it is even; a vertical one's thumb takes the card's corner less its padding.",
+    "since": "2026-12-15"
   },
   {
     "path": "src/components/button-group.tsx",
@@ -43,6 +53,11 @@
     "path": "src/components/button.tsx",
     "reason": "Every standalone Button is a round pill at every size and variant (icon-only sizes stay circles), with inline padding scaled (xs 12px, sm 12px, default 16px, lg 20px; footers 12px) so text clears the round ends while buttons in a ButtonGroup inherit outer corners and keep straight inner joins.",
     "since": "2026-12-13"
+  },
+  {
+    "path": "src/components/button.tsx",
+    "reason": "The default Button draws its theme's own light over the fill (colors.primaryLight, primaryLightHover, primaryLightPress) and the theme's own sheen (colors.primarySheen), for the default theme's luminous glass emerald; pine and paper have no light and keep button-sheen, so they look as before.",
+    "since": "2026-12-15"
   },
   {
     "path": "src/components/command.stylex.ts",
@@ -75,6 +90,11 @@
     "since": "2026-12-11"
   },
   {
+    "path": "src/components/hold-button.tsx",
+    "reason": "While held, a default HoldButton's fill is flat, without the theme's light over it, so the pressed fill crossing it reads along its whole height.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/components/input-group.tsx",
     "reason": "The clear control is round like an icon Button, and single-row search InputGroups (holding an input[type=search] without block-start or block-end addons) are round pills while other InputGroups keep their squircle shape.",
     "since": "2026-12-13"
@@ -96,7 +116,7 @@
   },
   {
     "path": "src/components/marker.tsx",
-    "reason": "Marker color=\"primary\" uses colors.progressBg so it keeps AA text contrast on dark grounds when a theme's primary action fill is a solid colour (Royal Cobalt) rather than near-white, while leaving pine and paper unchanged.",
+    "reason": "Marker color=\"primary\" uses colors.progressBg so it keeps AA text contrast on dark grounds when a theme's primary action fill is a solid colour (the default theme's emerald) rather than near-white, while leaving pine and paper unchanged.",
     "since": "2026-12-14"
   },
   {
@@ -135,6 +155,16 @@
     "since": "2026-12-13"
   },
   {
+    "path": "src/components/prompt-input.tsx",
+    "reason": "A compact card gone tall stands its words 16px in from its top and sides alike, clear of the round corner and in line with the first tool's icon.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/questionnaire.tsx",
+    "reason": "A chosen answer has no second tick at its end: its tinted card and filled key say it. The key takes a firm edge (progress-bg) and, in forced colours, the system's Highlight, so the choice still never rests on a faint fill alone.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/components/section-header.tsx",
     "reason": "Group section titles over cards (such as Team members and Not in a team) step down from semibold to medium weight for a calmer platform-wide typography hierarchy.",
     "since": "2026-12-10"
@@ -161,7 +191,7 @@
   },
   {
     "path": "src/components/slider.tsx",
-    "reason": "Slider's filled indicator uses colors.progressBg so it keeps >= 3:1 contrast against dark tracks when a theme's primary action fill is a solid colour (Royal Cobalt) rather than near-white, while leaving pine and paper unchanged.",
+    "reason": "Slider's filled indicator uses colors.progressBg so it keeps >= 3:1 contrast against dark tracks when a theme's primary action fill is a solid colour (the default theme's emerald) rather than near-white, while leaving pine and paper unchanged.",
     "since": "2026-12-14"
   },
   {
@@ -210,6 +240,11 @@
     "since": "2026-12-12"
   },
   {
+    "path": "src/lib/tokens.stylex.ts",
+    "reason": "colors.primaryLight, primaryLightHover, primaryLightPress and primarySheen, for the new primary-light tokens (tokens.css).",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/styles/themes.css",
     "reason": "Each theme's sidebar-hover is clearly visible in the light (6% black, not 3.5%) and quieter in the dark (3.5% white, not 5%), and sidebar-accent, the row of the page you are on, is a raised card (the page's card in the light, a step above it in the dark), so a row under the pointer never outshines the page you are on. Keep input focus crisp and subtle across every field: the hover hairline is lighter, input-focus drops the outer 3px mint halo (removing the unused input-focus-halo token while keeping input-focus-halo-invalid for wrong fields), and ordinary fields use the theme's ink at the lowest opacity that keeps 3:1 contrast against the fill and its ground because selects and read-only fields show keyboard focus by the edge alone; prompt-input-border-focus stays lighter (under 3:1: about 1.7:1 in light and 2.2:1 in dark) as the owner's recorded choice for the chat box alone.",
     "since": "2026-12-12"
@@ -221,8 +256,8 @@
   },
   {
     "path": "src/styles/themes.css",
-    "reason": "Switch the default evergreen theme primary action colour to Royal Cobalt in both light and dark modes (primary fill, hover, active, disabled, white primary foreground in both modes, cobalt bevel face, checkbox hover, light ring-on-color, and luminous dark sky-cobalt progress-bg for bars, rings, sliders and primary markers; pine and paper themes untouched).",
-    "since": "2026-12-14"
+    "reason": "Switch the default evergreen theme's primary action to luminous glass emerald in both modes: a bright emerald fill with its own top-lit light at rest, hover and press (the new primary-light tokens), obsidian-emerald ink on it, a glass bevel with a soft emerald glow, an emerald focus ring, ink as ring-on-color, and a deeper (light) or luminous (dark) progress-bg for what is drawn in the action's colour on the page itself. primary-foreground-on-color stays near-white for danger and approve fills. Pine's and paper's blocks are untouched; a rule after them gives both no light and the sheen they had.",
+    "since": "2026-12-15"
   },
   {
     "path": "src/styles/tokens.css",
@@ -236,7 +271,7 @@
   },
   {
     "path": "src/styles/tokens.css",
-    "reason": "Keep :root in lockstep with the evergreen theme's Royal Cobalt primary action colour in both light and dark modes (primary fill, hover, active, disabled, white primary foreground in both modes, cobalt bevel face, checkbox hover, light ring-on-color, and luminous dark sky-cobalt progress-bg for bars, rings, sliders and primary markers).",
-    "since": "2026-12-14"
+    "reason": "Keep :root in lockstep with the evergreen theme's luminous glass emerald primary action (fill, light, ink, disabled, bevel and glow, focus ring, ring-on-color, checkbox hover and progress-bg), and declare the new primary-light and primary-sheen tokens.",
+    "since": "2026-12-15"
   }
 ]

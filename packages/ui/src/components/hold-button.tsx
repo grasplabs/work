@@ -514,7 +514,11 @@ const lookOf = (variant: ButtonVariant) =>
 
 // While held, the button keeps its rest fill under the pointer and the press: the fill shows it.
 const heldStyles = stylex.create({
-  default: { backgroundColor: { default: null, [HELD]: colors.primary } },
+  // Flat while held: the pressed fill crosses one even colour, not the glass's own shades.
+  default: {
+    backgroundColor: { default: null, [HELD]: colors.primary },
+    backgroundImage: { default: null, [HELD]: "none" },
+  },
   outline: { backgroundColor: { default: null, [HELD]: colors.control } },
   secondary: {
     backgroundColor: { default: null, [HELD]: colors.secondary },

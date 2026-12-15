@@ -136,7 +136,7 @@ const styles = stylex.create({
     transitionDuration: "150ms",
   },
   pillOn: {
-    borderColor: { default: colors.primary, ":hover": colors.primary },
+    borderColor: { default: colors.progressBg, ":hover": colors.progressBg },
     color: colors.foreground,
   },
   // The tick's round: empty while off, filled while on.
