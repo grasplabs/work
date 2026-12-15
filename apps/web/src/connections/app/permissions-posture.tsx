@@ -75,7 +75,7 @@ import type {
   Service,
   Standing,
 } from "./permissions-model.ts";
-import { choicesFor, shortToolLabel } from "./tools.ts";
+import { allowsReads, choicesFor, shortToolLabel } from "./tools.ts";
 import type { AppIntegrationWords } from "./words.ts";
 
 /** Past this many tools, the fine-tune panel offers a search. */
@@ -907,7 +907,16 @@ export const PosturePermissions = ({
   });
   const { tools } = perms;
   const services = servicesOf(tools, words.toolGroup, words.other);
-  let line = words.mayDoChoose;
+  // A connection's line says how its tools stand now; with none on there is none, as the
+  // host's notice says it (connection-tools.tsx), and the Off card is the one marked.
+  const { posture } = standingOf(surface, tools);
+  // Of an app whose tools only read, no change is off: there is none.
+  const reads = tools.every(({ kind }) => kind === "read");
+  let line: string | undefined = {
+    ask: allowsReads(tools) ? words.mayDoChoose : words.mayDoChanges,
+    read: reads ? words.mayDoReads : words.mayDoChooseRead,
+    off: undefined,
+  }[posture];
   if (surface === "block") {
     line = words.mayDoBlock(app.name);
   } else if (surface === "preview") {
@@ -924,7 +933,9 @@ export const PosturePermissions = ({
           <h3 id={titleId} {...stylex.props(styles.title)}>
             {words.mayDo}
           </h3>
-          <p {...stylex.props(styles.line)}>{line}</p>
+          {line === undefined ? null : (
+            <p {...stylex.props(styles.line)}>{line}</p>
+          )}
         </div>
         {head === undefined || head === null ? null : (
           <div {...stylex.props(styles.headEnd)}>{head}</div>

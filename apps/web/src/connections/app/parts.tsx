@@ -1,5 +1,5 @@
 // The small parts an app's page and connect dialog share: its mark, the words of what Grasp may do
-// (Never, Read, Write, Mixed, each with an icon, so colour is never the only mark), a group's tools
+// (Never, Read, Write, each with an icon, so colour is never the only mark), a group's tools
 // set to one choice, a connection's state as a dot and a word, whether the app is offered, and the
 // Manage menu.
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
@@ -18,7 +18,6 @@ import {
   Icon,
   LockIcon,
   PencilIcon,
-  TableIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import {
@@ -37,9 +36,6 @@ import type { App, AppConnection, AppState, AppToolChoice } from "./model.ts";
 import { choiceUnder } from "./tools.ts";
 import type { ToolGroup } from "./tools.ts";
 import type { AppIntegrationWords } from "./words.ts";
-
-/** What Grasp may do with a group: one choice for all its tools, or Mixed where they differ. */
-export type GroupChoice = AppToolChoice | "mixed";
 
 const styles = stylex.create({
   // Whether it is offered: its title, the line under it, the switch at the end.
@@ -135,21 +131,19 @@ export const AppMark = ({
     </span>
   );
 
-/** A choice's icon: a lock for Never, an eye for Read, a pen for Write, rows for Mixed. */
-const iconOf: Record<GroupChoice, IconData> = {
+/** A choice's icon: a lock for Never, an eye for Read, a pen for Write. */
+const iconOf: Record<AppToolChoice, IconData> = {
   never: LockIcon,
   read: EyeIcon,
   write: PencilIcon,
-  mixed: TableIcon,
 };
 
 /** A choice's word. */
-export const wordOf = (choice: GroupChoice, words: AppIntegrationWords) =>
+const wordOf = (choice: AppToolChoice, words: AppIntegrationWords) =>
   ({
     never: words.never,
     read: words.read,
     write: words.write,
-    mixed: words.mixed,
   })[choice];
 
 /** The words for a choice, with its icon: what a member sees, and a summary row's end. */
@@ -157,7 +151,7 @@ export const ChoiceWord = ({
   choice,
   words,
 }: {
-  choice: GroupChoice;
+  choice: AppToolChoice;
   words: AppIntegrationWords;
 }) => (
   <span {...stylex.props(styles.word, choice !== "never" && styles.wordOn)}>

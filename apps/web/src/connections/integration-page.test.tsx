@@ -174,6 +174,10 @@ const choiceAsks: {
   allows: string[];
   reads: string[];
   choices: Map<string, ToolChoice>;
+  /** A connection's own choices, by its ID, where a test sets them apart from `choices`. */
+  apart: Map<string, Map<string, ToolChoice>>;
+  /** The connection's tools, where a test holds it to some: every one by default. */
+  only: string[] | undefined;
   audiences: ConnectionAudienceSetting[];
   /** What a change of choices waits for before core answers it: nothing unless a test holds it. */
   saving: Promise<unknown>;
@@ -184,6 +188,8 @@ const choiceAsks: {
   allows: [],
   reads: [],
   choices: new Map(),
+  apart: new Map(),
+  only: undefined,
   audiences: [],
   saving: Promise.resolve(),
   held: Promise.resolve(),
@@ -191,9 +197,11 @@ const choiceAsks: {
 
 /**
  * A Linear connection's tools, as connect has them: one an admin blocked,
- * and one whose kind of access core found off.
+ * and one whose kind of access core found off; each blocked as last asked.
  */
-const chosenTools = (): ConnectionToolChoice[] =>
+const chosenTools = (
+  choices: Map<string, ToolChoice> = choiceAsks.choices
+): ConnectionToolChoice[] =>
   [
     {
       name: "create_issue",
@@ -224,10 +232,13 @@ const chosenTools = (): ConnectionToolChoice[] =>
       blocked: false,
       classOff: "read-company" as const,
     },
-  ].map((tool) => ({
-    ...tool,
-    choice: choiceAsks.choices.get(tool.name) ?? null,
-  }));
+  ]
+    .filter(({ name }) => choiceAsks.only?.includes(name) ?? true)
+    .map((tool) => ({
+      ...tool,
+      blocked: blockedNow(tool.name, tool.blocked),
+      choice: choices.get(tool.name) ?? null,
+    }));
 
 /** Ada's own connection to Linear. */
 const ownLinear: ListedConnection = {
@@ -449,7 +460,7 @@ const coreOf = (
       ): Promise<ConnectionToolChoice[]> => {
         choiceAsks.reads.push(connectionId);
         // What core holds when asked; held on its way back.
-        const tools = chosenTools();
+        const tools = chosenTools(choiceAsks.apart.get(connectionId));
         await choiceAsks.held;
         return tools;
       },
@@ -663,6 +674,8 @@ const unmounted = (): void => {
   choiceAsks.allows = [];
   choiceAsks.reads = [];
   choiceAsks.choices = new Map();
+  choiceAsks.apart = new Map();
+  choiceAsks.only = undefined;
   choiceAsks.saving = Promise.resolve();
   choiceAsks.held = Promise.resolve();
   choiceAsks.audiences = [];
@@ -697,6 +710,16 @@ const cardHead = (): string | undefined => {
   }
   return `${head.querySelector("h3")?.textContent ?? ""}${head.children[1]?.textContent ?? ""}`;
 };
+
+/** What a connector's page says among its facts of how Grasp may use it. */
+const permissionsFact = (): string | undefined =>
+  [...document.querySelectorAll("dl dt")].find(
+    (term) => term.textContent === "Permissions"
+  )?.nextElementSibling?.textContent;
+
+/** The quiet line under the section's title: how its tools stand, where it has one. */
+const cardLine = (): string | undefined =>
+  card()?.querySelector('[data-slot="permissions-head"] p')?.textContent;
 
 /** The section's notices under its heading. */
 const notes = (): string[] =>
@@ -1344,23 +1367,29 @@ describe("the Connectors pages, back from a sign-in", () => {
     );
     const before = notes();
     const head = cardHead();
+    const lineBefore = cardLine();
     await press(button("Allow the 1 tool that only reads"));
 
     expect({
       head,
+      lineBefore,
       before,
       allows: choiceAsks.allows,
       // Read again from core: allowed now, and nothing left to allow.
+      line: cardLine(),
       after: notes(),
       issues: issues(),
     }).toStrictEqual({
       // The account row above names the one connection: no line repeats it.
       head: "What Grasp may do",
+      // With nothing on, the notice alone says so, in the controls' word.
+      lineBefore: undefined,
       before: [
-        "Nothing here can be used in chats yet: every tool stays on Never until you allow it.Allow the 1 tool that only reads",
+        "Nothing here can be used in chats yet: every tool is Off until you allow it.Allow the 1 tool that only reads",
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
       ],
       allows: ["c-linear"],
+      line: "Reads run on their own; changes are off.",
       after: [
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
       ],
@@ -1386,8 +1415,17 @@ describe("the Connectors pages, back from a sign-in", () => {
       person({ role: "user" })
     );
     await pick("What Grasp may do: Issues", "Reads & asks");
+    const both = cardLine();
     await press(control("Allow List issues"));
+    const changes = cardLine();
+    await goTo?.(`/connectors/connector:${linear.id}`);
 
+    // With its one read off again, nothing is said to run on its own.
+    expect({ both, changes, overview: permissionsFact() }).toStrictEqual({
+      both: "Reads run on their own; changes always ask in chat first.",
+      changes: "Changes always ask in chat first.",
+      overview: "Changes ask firstManage in Settings",
+    });
     expect(choiceAsks.sets).toStrictEqual([
       // Its reads as Read, its changes as Write; the tool whose kind is off
       // isn't sent.
@@ -1584,7 +1622,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("shows a blocked tool and one whose kind of access is off with no choice, says why for a service with nothing to choose, and tells only an admin where to turn the kind on", async () => {
+  it("shows a blocked tool and one whose kind of access is off with no choice, says why for a service with nothing to choose, and leads only an admin to where the kind is turned on", async () => {
     await shown(
       `/connectors/connector:${linear.id}?tab=settings`,
       [ownLinear],
@@ -1592,15 +1630,34 @@ describe("the Connectors pages, back from a sign-in", () => {
     );
     const services = serviceLines();
     const lines = toolLines();
+    const member = notes().at(-1);
     unmounted();
     await shown(`/connectors/connector:${linear.id}?tab=settings`, [
       sharedLinear,
     ]);
 
+    const turnOn = [...(card()?.querySelectorAll("a") ?? [])].find(
+      (each) => each.textContent === "Turn on access"
+    );
+    const admin = notes().at(-1);
+    const to = turnOn?.getAttribute("href");
+    unmounted();
+    // A connection with those two alone: nothing in it can be allowed.
+    choiceAsks.only = ["list_teams", "get_issue"];
+    await shown(
+      `/connectors/connector:${linear.id}?tab=settings`,
+      [ownLinear],
+      person({ role: "user" })
+    );
+
     expect({
       services,
       lines,
-      admin: notes().at(-1),
+      member,
+      admin,
+      // The first agent's Access, which every company has from the start.
+      to,
+      nothingToAllow: notes(),
     }).toStrictEqual({
       services: ["IssuesOffOff", "OtherBlocked for your company"],
       lines: [
@@ -1609,8 +1666,14 @@ describe("the Connectors pages, back from a sign-in", () => {
         "Create issue (off)",
         "List teams [Blocked for your company]",
       ],
+      member:
+        "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
       admin:
-        "Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access.",
+        "Some tools aren't available yet: your company hasn't turned on the kind of access they need.Turn on access",
+      to: "/agents/organization?tab=access",
+      nothingToAllow: [
+        "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
+      ],
     });
   });
 
@@ -1735,6 +1798,66 @@ describe("the Connectors pages, back from a sign-in", () => {
       choices: [{ tool: "create_issue", choice: "write" }],
       line: "Create issueThis tool now makes changes. Turn it on to allow changes after confirmation. (off)",
       issues: "Off",
+    });
+  });
+
+  it("never gives one connection's choices as the app's: with two, its overview says each has its own, and with one, how that one stands, whichever view its Settings were left on", async () => {
+    // Two mailboxes: the one listed first allows nothing, the other reads.
+    choiceAsks.apart.set(
+      "c-sales@example.com",
+      new Map([["list_issues", "read"]])
+    );
+    await shown("/connectors/native:microsoft", [
+      mailbox("support@example.com", "active"),
+      mailbox("sales@example.com", "active"),
+    ]);
+    const two = permissionsFact();
+    unmounted();
+    choiceAsks.choices.set("list_issues", "read");
+    await shown(`/connectors/connector:${linear.id}`, [sharedLinear]);
+    const one = permissionsFact();
+    // Its Settings left on the block view, then back to the overview.
+    await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
+    await pick("Connection shown", "Block tools");
+    await goTo?.(`/connectors/connector:${linear.id}`);
+
+    expect({ two, one, back: permissionsFact() }).toStrictEqual({
+      two: "Chosen for each connectionManage in Settings",
+      one: "Reads only, and they run on their ownManage in Settings",
+      back: "Reads only, and they run on their ownManage in Settings",
+    });
+  });
+
+  it("says in the overview what blocks made of the only connection's tools once they are saved, and reads its choices no more for the block view being picked", async () => {
+    // A connection whose tools are those the block view lists, its reads allowed.
+    choiceAsks.only = ["create_issue", "list_issues"];
+    choiceAsks.choices.set("list_issues", "read");
+    await shown(`/connectors/connector:${linear.id}`, [sharedLinear]);
+    const before = permissionsFact();
+    await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
+    await pick("Connection shown", "Block tools");
+    const picked = [...choiceAsks.reads];
+    const pressBoth = async (): Promise<string | undefined> => {
+      await press(control("Allow Create issue"));
+      await press(control("Allow List issues"));
+      await goTo?.(`/connectors/connector:${linear.id}`);
+      const fact = permissionsFact();
+      await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
+      return fact;
+    };
+    const blocked = await pressBoth();
+    // Let through again: refused by core, then done.
+    toolAsks.refusal = new Error("This tool can't be blocked right now.");
+    const refused = await pressBoth();
+    toolAsks.refusal = undefined;
+    const unblocked = await pressBoth();
+
+    expect({ before, picked, blocked, refused, unblocked }).toStrictEqual({
+      before: "Reads only, and they run on their ownManage in Settings",
+      picked: ["c-shared"],
+      blocked: "Blocked for your companyManage in Settings",
+      refused: "Blocked for your companyManage in Settings",
+      unblocked: "Reads only, and they run on their ownManage in Settings",
     });
   });
 
@@ -2135,18 +2258,38 @@ describe("the Connectors pages, back from a sign-in", () => {
       ),
     ].map((each) => wordsOf(each));
 
+    const head = document.querySelector("header p")?.textContent;
+    unmounted();
+    // Its reads allowed on the connection, then a member, who isn't shown
+    // the choices of the company's connection.
+    choiceAsks.choices.set("list_issues", "read");
+    await shown("/connectors/native:microsoft", [
+      mailbox("support@example.com", "active"),
+    ]);
+    const reads = permissionsFact();
+    unmounted();
+    await shown(
+      "/connectors/native:microsoft",
+      [mailbox("support@example.com", "active")],
+      person({ role: "user" })
+    );
+
     expect({
-      head: document.querySelector("header p")?.textContent,
+      head,
       facts,
+      reads,
+      member: permissionsFact(),
       questions: questions.map((each) => each.slice(0, 40)),
     }).toStrictEqual({
       head: "Built-in·Outlook, OneDrive, and SharePoint",
+      // As the connection's Settings stand: nothing allowed yet.
       facts: {
-        Permissions:
-          "Reads run on their own · changes ask firstManage in Settings",
+        Permissions: "Off · nothing is allowed yetManage in Settings",
         Access: "Personal or company-wide",
         "Brain sync": "1,240 records · Apr 2",
       },
+      reads: "Reads only, and they run on their ownManage in Settings",
+      member: "Chosen for each connectionManage in Settings",
       questions: [
         "Microsoft 365Go through my Outlook inbox",
         "Microsoft 365Find the latest documents o",

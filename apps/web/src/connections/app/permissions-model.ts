@@ -131,7 +131,7 @@ const isOn = (surface: Surface, tool: AppTool) =>
  * Whether a tool can be turned on and off here: every tool in the block list; in a connection's
  * choices, one that can be chosen and has a choice other than Never.
  */
-const canSet = (surface: Surface, tool: AppTool) => {
+export const canSet = (surface: Surface, tool: AppTool) => {
   if (surface === "block") {
     return true;
   }

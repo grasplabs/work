@@ -506,9 +506,11 @@ export const IntegrationAppPage = ({
         about={
           <ConnectorFacts
             brain={brain}
+            chosen={chosen.overview}
+            connected={app.connection !== undefined}
             integration={integration}
             settingsLink={settingsLinkOf(integration, offers, shown.tools)}
-            tools={shown.tools}
+            tools={app.tools}
           />
         }
         back={<BackToOverview name={integration.name} />}
