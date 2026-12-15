@@ -39,7 +39,11 @@ const entry = (id: string, name: string) => ({
 });
 
 const integrations = integrationsOf(
-  [entry("hubspot", "HubSpot"), entry("personio_hr", "Personio HR")],
+  [
+    entry("firecrawl", "Firecrawl"),
+    entry("hubspot", "HubSpot"),
+    entry("personio_hr", "Personio HR"),
+  ],
   []
 );
 
@@ -191,15 +195,60 @@ describe("requesting an app", () => {
     document.body.innerHTML = "";
   });
 
-  it("shows the apps already here and asks for the link and reason only once none of them is meant", async () => {
+  it("shows matching apps already here before asking for the link and reason", async () => {
     await opened();
-    await type(field("request-name"), "hubs");
-    expect(document.body.textContent).toContain("HubSpot");
+    await type(field("request-name"), "Firecra");
+    expect(document.body.textContent).toContain(
+      "Already here, in case you mean one of these"
+    );
+    expect(document.body.textContent).toContain("Firecrawl");
+    expect(button("It is not one of these")).toBeDefined();
+    expect(document.querySelector("#request-url")).toBeNull();
     expect(document.querySelector("#request-why")).toBeNull();
+  });
 
+  it("hides the matching apps and moves focus to the link field once none of them is meant", async () => {
+    await opened();
+    await type(field("request-name"), "Firecra");
     await click("It is not one of these");
+    expect(document.body.textContent).not.toContain("Firecrawl");
+    expect(document.body.textContent).not.toContain(
+      "Already here, in case you mean one of these"
+    );
     expect(document.querySelector("#request-url")).not.toBeNull();
     expect(document.querySelector("#request-why")).not.toBeNull();
+    expect(document.activeElement).toBe(field("request-url"));
+  });
+
+  it("shows new matches again when the app name changes after dismissing earlier ones", async () => {
+    await opened();
+    await type(field("request-name"), "Firecra");
+    await click("It is not one of these");
+    await type(field("request-name"), "hubs");
+    expect(document.body.textContent).toContain("HubSpot");
+    expect(document.body.textContent).toContain(
+      "Already here, in case you mean one of these"
+    );
+    expect(button("It is not one of these")).toBeDefined();
+    expect(document.querySelector("#request-url")).toBeNull();
+    expect(document.querySelector("#request-why")).toBeNull();
+  });
+
+  it("keeps focus on the app field when an unmatched name reveals the details", async () => {
+    await opened();
+    const nameInput = field("request-name");
+    nameInput.focus();
+    await type(nameInput, "Exact Online");
+    expect(document.querySelector("#request-url")).not.toBeNull();
+    expect(document.activeElement).toBe(nameInput);
+  });
+
+  it("draws Cancel and Send request at the same size", async () => {
+    await opened();
+    const cancel = button("Cancel");
+    const send = button("Send request");
+    expect(cancel?.dataset.size).toBe("sm");
+    expect(send?.dataset.size).toBe("sm");
   });
 
   it("refuses a name that was asked for before, saying who asked", async () => {
