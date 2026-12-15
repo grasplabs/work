@@ -31,10 +31,10 @@ const Methodology = () => {
       <Section title={t`The results`}>
         <Prose>
           <Text>
-            {t`If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Newer roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100.`}
+            {t`If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Most fictional roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100.`}
           </Text>
           <Text>
-            {t`For newer roles, an AI review estimates how closely the answers followed the role and its style, how each fact came up and whether Stephen’s notes match what was said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you.`}
+            {t`For most fictional roles, an AI review estimates how closely the answers followed the role and its style, how each fact came up and whether Stephen’s notes match what was said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you.`}
           </Text>
           <Text>
             {t`Grasp researchers use results, feedback, transcripts and recordings to compare interviewer versions over time. If the review can’t give a score, we leave it blank.`}
@@ -52,20 +52,20 @@ const Privacy = () => {
       <Hero>
         <PageTitle>{t`Privacy`}</PageTitle>
         <Text size="lg">
-          {t`What happens with what you share in an experiment, and how to take it back.`}
+          {t`What happens with what you share in an interview, and how to take it back.`}
         </Text>
       </Hero>
       <Section title={t`Signing up`}>
         <Prose>
           <Text>
-            {t`The research is for people aged 18 or older. Grasp Research uses your email address to send your private link and deletes it within 30 days. Cloudflare Turnstile checks that a person is signing up.`}
+            {t`The research is for people aged 18 or older. Grasp Research uses your email address to send your private link, which Cloudflare delivers, and deletes it within 30 days. Cloudflare hosts this site, and Cloudflare Turnstile checks that a person is signing up.`}
           </Text>
         </Prose>
       </Section>
       <Section title={t`During the interview`}>
         <Prose>
           <Text>
-            {t`Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. Once you start the interview, ElevenLabs processes your voice and Mistral reviews the transcript. Providers may keep separate copies for up to 30 days after processing.`}
+            {t`Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. Once you start the interview, ElevenLabs processes your voice and Mistral reviews the transcript. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them. Providers may keep separate copies for up to 30 days after processing.`}
           </Text>
           <Text>
             {t`Grasp researchers can read your transcript, facts and feedback as you go. For fictional roles, only researchers can see estimates of how the role was played. They never use these estimates to judge you. Nothing goes to your employer or to any company’s Grasp.`}
@@ -81,10 +81,10 @@ const Privacy = () => {
             {t`Taking part means being recorded: you confirm it with its own tick box before the interview starts. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on.`}
           </Text>
           <Text>
-            {t`Recordings are stored privately in the EU. Only Grasp researchers listen to them, to check the quality of the interview. They are never used to train AI models and never shared outside Grasp.`}
+            {t`Recordings are stored privately in the EU, with Cloudflare. Only Grasp researchers listen to them, to check the quality of the interview. They are never used to train AI models and never shared outside Grasp.`}
           </Text>
           <Text>
-            {t`You can stop recording at any time from your private link. That withdraws you from the interview: it ends, Grasp deletes every recording of it, and no statistics are kept of it. Your transcript is kept until you delete your interview, at most until the date you saw when you agreed. Deleting your interview deletes its recordings too.`}
+            {t`You can stop recording at any time from your private link, or by writing to info@joingrasp.com. That withdraws you from the interview: it ends, Grasp deletes every recording of it, and no statistics are kept of it. Your transcript is kept until you delete your interview, at most until the date you saw when you agreed. Deleting your interview deletes its recordings too.`}
           </Text>
           <Text>
             {t`If you agreed to your interview before recording became part of taking part, your choice stands: Grasp records only if you turned recording on, and stopping it deletes the recordings while your interview goes on.`}
@@ -94,13 +94,13 @@ const Privacy = () => {
       <Section title={t`How long it’s kept`}>
         <Prose>
           <Text>
-            {t`Grasp keeps your interview, feedback, review notes, measurements and recordings for a fixed period of up to five years, then deletes them. You see the exact date before you agree. Your contact details, your email address and invite details, are deleted within 30 days. Anything you say in the interview, your name included if you use it, stays in the transcript until the interview expires or you delete it. An invite nobody agrees to is deleted within 30 days.`}
+            {t`Grasp keeps your interview, feedback, review notes, measurements and recordings for a fixed period of up to five years, then deletes them. You see the exact date before you agree. Your contact details — your email address and invite details — are deleted within 30 days. Anything said in the interview, by you or Stephen, including your first name, job title, team or company, stays in the transcript until the interview expires or you delete your interview. An invite nobody agrees to is deleted within 30 days.`}
           </Text>
           <Text>
             {t`Once that period ends, Grasp keeps only anonymous statistics of a completed interview, to compare interviewer versions over time: scores, your rating, review grades, how many facts were found and corrected, duration, conversation measurements, device type, language and the month you were invited. They contain no audio, transcript or personal details and can’t be linked to you.`}
           </Text>
           <Text>
-            {t`You can delete your interview at any time from your private link, recordings and all. That withdraws your consent, and no statistics are kept. Backups may keep a copy for up to 30 days after deletion.`}
+            {t`You can delete your interview at any time from your private link, recordings and all, or by writing to info@joingrasp.com. That withdraws your consent, and no statistics are kept. Backups may keep a copy for up to 30 days after deletion.`}
           </Text>
           <Text>
             {t`If you agreed to your interview before these terms, it is kept as you were told then, and no statistics are kept of it.`}

@@ -18,11 +18,13 @@ import {
   primeRecording,
   readyToRecord,
   recordable,
+  recordingRequired,
   recordingSaved,
   recordVoice,
   retryRecording,
   useRecordingStatus,
 } from "./research-audio.ts";
+import { ClipRefusedError } from "./research-clip.ts";
 import { stereoClips } from "./research-wav.ts";
 
 const Indicator = () => useRecordingStatus();
@@ -56,7 +58,7 @@ const heldUploads = () => {
       if (saved) {
         clip.saved.resolve(null);
       } else {
-        clip.saved.reject(new Error("Upload refused"));
+        clip.saved.reject(new ClipRefusedError(403));
       }
     }
   };
@@ -79,9 +81,10 @@ const settledYet = async <T>(promise: Promise<T>) => {
  * if asked to in a press, and one asked later waits for ever.
  */
 const setup = async ({ pressOnly = false } = {}) => {
+  const microphoneTrack = new EventTarget();
   const microphone = Object.assign(new EventTarget(), {
     active: true,
-    getAudioTracks: () => [],
+    getAudioTracks: () => [microphoneTrack],
     getTracks: () => [],
   });
   vi.stubGlobal("navigator", {
@@ -184,6 +187,7 @@ const setup = async ({ pressOnly = false } = {}) => {
   };
   return {
     conversation: { connection },
+    microphoneTrack,
     remote,
     batch,
     connected: connected.promise,
@@ -217,13 +221,16 @@ describe("Research voice recording", () => {
       );
       clips.flush();
       clips.flush();
-      expect(times).toStrictEqual([123, 10_123]);
+      clips.append(new Float32Array(rate / 2), new Float32Array(rate / 2));
+      clips.flush();
+      // Each clip starts where the one before ended, however short that was.
+      expect(times).toStrictEqual([123, 10_123, 10_143]);
       // A fractional resampling step can leave one source frame for the next batch.
       expect(
-        saved.map((blob) => Math.ceil((blob.size - 44) / 64))
+        saved.slice(0, 2).map((blob) => Math.ceil((blob.size - 44) / 64))
       ).toStrictEqual([10_000, 20]);
       await Promise.all(
-        saved.map(async (blob) => {
+        saved.slice(0, 2).map(async (blob) => {
           const view = new DataView(await blob.arrayBuffer());
           expect([
             blob.type,
@@ -381,15 +388,144 @@ describe("Research voice recording", () => {
       }
       recording?.[end]();
       expect(read()).toBe("saving");
-      upload.reject(new Error("Upload refused"));
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(read()).toBe(end === "discard" ? "ready" : "failed");
+      upload.reject(new ClipRefusedError(403));
+      await vi.waitFor(() => {
+        expect(read()).toBe(end === "discard" ? "ready" : "failed");
+      });
       const next = recordVoice(conversation, "next", false);
       expect(next === null).toBe(end === "stop");
       next?.stop();
     }
   );
+
+  it("retries a clip that fails for a moment under the same id, one clip at a time, and fails only once its retries run out", async () => {
+    const { conversation, batch, connected, taps } = await setup();
+    const read = statusShown();
+    const attempts: string[] = [];
+    let failing = 2;
+    const upload = async (_pass: string, id: string) => {
+      attempts.push(id);
+      await Promise.resolve();
+      if (failing > 0) {
+        failing -= 1;
+        throw new TypeError("offline");
+      }
+    };
+    configureRecording(upload, true);
+    const first = recordVoice(conversation, "first", false);
+    await connected;
+    batch();
+    await first?.started;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    first?.stop();
+    let answered = false;
+    const saved = recordingSaved().finally(() => {
+      answered = true;
+    });
+    // Waits a second, then two, before the third try lands.
+    await vi.advanceTimersByTimeAsync(2999);
+    const before = answered ? "answered" : "pending";
+    await vi.advanceTimersByTimeAsync(1);
+    const kept = { before, saved: await saved, attempts: [...attempts] };
+    attempts.length = 0;
+    failing = Number.POSITIVE_INFINITY;
+    const second = recordVoice(conversation, "second", false);
+    await vi.waitFor(() => {
+      expect(taps.connected).toBe(2);
+    });
+    batch();
+    second?.stop();
+    await vi.advanceTimersByTimeAsync(6999);
+    const retrying = read();
+    await vi.advanceTimersByTimeAsync(1);
+    expect({
+      kept: {
+        ...kept,
+        attempts: kept.attempts.map((id) => id === kept.attempts[0]),
+      },
+      retrying,
+      failed: read(),
+      attempts: attempts.length,
+      sameId: new Set(attempts).size,
+    }).toStrictEqual({
+      kept: { before: "pending", saved: true, attempts: [true, true, true] },
+      retrying: "saving",
+      failed: "failed",
+      attempts: 4,
+      sameId: 1,
+    });
+  });
+
+  it("ends a required recording at the interview's full hour without pausing on it again", async () => {
+    const { conversation, batch, connected } = await setup();
+    const read = statusShown();
+    configureRecording(async () => {
+      await Promise.reject(new ClipRefusedError(429));
+    }, true);
+    const recording = recordVoice(conversation, "pass", false);
+    await connected;
+    batch();
+    await recording?.started;
+    recording?.stop();
+    await vi.waitFor(() => {
+      expect(read()).toBe("full");
+    });
+    expect({
+      required: recordingRequired(),
+      ready: readyToRecord(),
+      next: recordVoice(conversation, "next", false),
+      saved: await recordingSaved(),
+    }).toStrictEqual({ required: false, ready: true, next: null, saved: true });
+  });
+
+  it("sends what is buffered as the page goes to the background, timed from where it starts", async () => {
+    const { conversation, batch, connected } = await setup();
+    const upload = vi
+      .fn<NonNullable<Parameters<typeof configureRecording>[0]>>()
+      .mockResolvedValue();
+    configureRecording(upload, true);
+    const recording = recordVoice(conversation, "pass", false);
+    await connected;
+    batch();
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    visibility.mockRestore();
+    batch();
+    recording?.stop();
+    // Sent in turn: the second once the first is saved.
+    await vi.waitFor(() => {
+      expect(upload).toHaveBeenCalledTimes(2);
+    });
+    const [first, second] = upload.mock.calls.map((call) => call[2]);
+    expect([
+      upload.mock.calls.length,
+      (second ?? 0) - (first ?? 0),
+    ]).toStrictEqual([2, 20]);
+  });
+
+  it("fails a required recording whose microphone track ends, as Firefox tells it", async () => {
+    const { conversation, batch, connected, microphoneTrack } = await setup();
+    const read = statusShown();
+    const { upload } = heldUploads();
+    configureRecording(upload, true);
+    const failures: string[] = [];
+    const recording = recordVoice(conversation, "pass", false, () => {
+      failures.push("pass");
+    });
+    await connected;
+    batch();
+    await recording?.started;
+    microphoneTrack.dispatchEvent(new Event("ended"));
+    expect({ status: read(), failures }).toStrictEqual({
+      status: "failed",
+      failures: ["pass"],
+    });
+  });
 
   it("says a required recording runs only once audio comes through, and holds completion until its clips are saved", async () => {
     const { conversation, batch, connected } = await setup();

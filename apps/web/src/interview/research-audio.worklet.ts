@@ -29,12 +29,16 @@ class ResearchAudio extends AudioWorkletProcessor {
       this.#agent[this.#filled] = agent?.[frame] ?? 0;
       this.#filled += 1;
       if (this.#filled === this.#person.length) {
-        // Never queue more than two seconds behind a stalled page.
-        if (this.#pending >= 100) {
+        // Never queue more than five seconds behind a stalled page.
+        if (this.#pending >= 250) {
           throw new Error("Recording stalled");
         }
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a MessagePort takes no origin
-        this.port.postMessage([this.#person, this.#agent]);
+        // Handed over, not copied: each batch fills buffers of its own.
+        const theirs = this.#person;
+        const his = this.#agent;
+        this.port.postMessage([theirs, his], [theirs.buffer, his.buffer]);
+        this.#person = new Float32Array(theirs.length);
+        this.#agent = new Float32Array(theirs.length);
         this.#pending += 1;
         this.#filled = 0;
       }

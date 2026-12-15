@@ -28,7 +28,11 @@ import {
 import { ResearchContext } from "./research.tsx";
 import type { ResearchInvite, ResearchRecording } from "./research.tsx";
 
-/** Claiming a private link requires an explicit press, even on a first visit. */
+/**
+ * Claiming a private link requires an explicit press, even on a first
+ * visit. `failed` says why the last press didn't open it: the link was
+ * refused (`refused`), or the site wasn't reached (`offline`).
+ */
 export const LabWelcome = ({
   onOpen,
   busy,
@@ -36,7 +40,7 @@ export const LabWelcome = ({
 }: {
   onOpen: () => void;
   busy: boolean;
-  failed: boolean;
+  failed: "refused" | "offline" | null;
 }) => {
   const { t } = useLingui();
   return (
@@ -46,8 +50,11 @@ export const LabWelcome = ({
           title={t`Your interview with Stephen`}
           line={t`Open this private link on the device and in the browser you’ll use for the interview.`}
         />
-        {failed ? (
+        {failed === "refused" ? (
           <TopError>{t`This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com.`}</TopError>
+        ) : null}
+        {failed === "offline" ? (
+          <TopError>{t`Your interview couldn’t be opened. Check your connection and try again.`}</TopError>
         ) : null}
         <Actions>
           <Button size="lg" disabled={busy} onClick={onOpen}>
@@ -133,8 +140,14 @@ export interface LabRecordingHost {
     notice: number,
     record: boolean
   ) => Promise<InterviewParticipation>;
-  /** One clip, sent to the lab's private store. */
-  upload: (pass: string, id: string, at: number, wav: Blob) => Promise<void>;
+  /** One clip, sent to the lab's private store (`configureRecording` says how it fails). */
+  upload: (
+    pass: string,
+    id: string,
+    at: number,
+    wav: Blob,
+    signal: AbortSignal
+  ) => Promise<void>;
   /** Deletes every recording and ends the yes to recording; the interview stays. */
   remove: () => Promise<unknown>;
   /**

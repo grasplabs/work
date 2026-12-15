@@ -9691,8 +9691,8 @@ msgid "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for 
 msgstr "Für Microsoft 365 und Google Workspace fragt Grasp bei jeder Anmeldung nur den Zugriff der Arten an, die eingeschaltet sind. Was jedes Tool in Chats tun darf, wird auf der Seite jeder Verbindung unter Konnektoren festgelegt."
 
 #: ../research/client/info.tsx
-msgid "For newer roles, an AI review estimates how closely the answers followed the role and its style, how each fact came up and whether Stephen’s notes match what was said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
-msgstr "Bei neueren Rollen schätzt eine KI-Auswertung ein, wie genau die Antworten der Rolle und ihrem Stil folgten, wie jeder Fakt zur Sprache kam und ob Stephens Notizen zu dem passen, was gesagt wurde. Nur Forschende von Grasp sehen diese Einschätzungen. Sie können falsch sein und werden nie genutzt, um dich zu beurteilen."
+msgid "For most fictional roles, an AI review estimates how closely the answers followed the role and its style, how each fact came up and whether Stephen’s notes match what was said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
+msgstr "Bei den meisten fiktiven Rollen schätzt eine KI-Auswertung ein, wie genau die Antworten der Rolle und ihrem Stil folgten, wie jeder Fakt zur Sprache kam und ob Stephens Notizen zu dem passen, was gesagt wurde. Nur Forschende von Grasp sehen diese Einschätzungen. Sie können falsch sein und werden nie genutzt, um dich zu beurteilen."
 
 #: src/interview/research.tsx
 msgid "For people aged 18 or older. Taking part is optional. Grasp uses what you share only for this research, never to train AI models."
@@ -10535,12 +10535,12 @@ msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the c
 msgstr "Grasp bewahrt auf, was Sie Stephen in einer Chat-App schreiben, damit er der Unterhaltung folgen und daraus lernen kann."
 
 #: ../research/client/info.tsx
-msgid "Grasp keeps your interview, feedback, review notes, measurements and recordings for a fixed period of up to five years, then deletes them. You see the exact date before you agree. Your contact details, your email address and invite details, are deleted within 30 days. Anything you say in the interview, your name included if you use it, stays in the transcript until the interview expires or you delete it. An invite nobody agrees to is deleted within 30 days."
-msgstr "Grasp bewahrt dein Interview, dein Feedback, Prüfnotizen, Messwerte und Aufnahmen für einen festen Zeitraum von höchstens fünf Jahren auf und löscht sie dann. Du siehst das genaue Datum, bevor du zustimmst. Deine Kontaktdaten, also deine E-Mail-Adresse und die Angaben deiner Einladung, werden innerhalb von 30 Tagen gelöscht. Alles, was du im Interview sagst, auch dein Name, wenn du ihn nennst, bleibt im Transkript, bis das Interview abläuft oder du es löschst. Eine Einladung, der niemand zustimmt, wird innerhalb von 30 Tagen gelöscht."
+msgid "Grasp keeps your interview, feedback, review notes, measurements and recordings for a fixed period of up to five years, then deletes them. You see the exact date before you agree. Your contact details — your email address and invite details — are deleted within 30 days. Anything said in the interview, by you or Stephen, including your first name, job title, team or company, stays in the transcript until the interview expires or you delete your interview. An invite nobody agrees to is deleted within 30 days."
+msgstr "Grasp bewahrt dein Interview, dein Feedback, Prüfnotizen, Messwerte und Aufnahmen für einen festen Zeitraum von höchstens fünf Jahren auf und löscht sie dann. Du siehst das genaue Datum, bevor du zustimmst. Deine Kontaktdaten – deine E-Mail-Adresse und die Angaben deiner Einladung – werden innerhalb von 30 Tagen gelöscht. Alles, was im Interview gesagt wird, von dir oder von Stephen, auch dein Vorname, deine Stelle, dein Team oder dein Unternehmen, bleibt im Transkript, bis das Interview abläuft oder du dein Interview löschst. Eine Einladung, der niemand zustimmt, wird innerhalb von 30 Tagen gelöscht."
 
 #: src/interview/research.tsx
-msgid "Grasp keeps your interview, transcript and recordings until {date}, at most five years. Your contact details, your email address and invite details, are deleted within 30 days. Anything you say in the interview, your name included if you use it, stays in the transcript until {date} or until you delete it. If you don’t agree, everything is deleted within 30 days."
-msgstr "Grasp bewahrt dein Interview, dein Transkript und deine Aufnahmen bis zum {date} auf, höchstens fünf Jahre. Deine Kontaktdaten, also deine E-Mail-Adresse und die Angaben deiner Einladung, werden innerhalb von 30 Tagen gelöscht. Alles, was du im Interview sagst, auch dein Name, wenn du ihn nennst, bleibt bis zum {date} im Transkript oder bis du es löschst. Wenn du nicht zustimmst, wird alles innerhalb von 30 Tagen gelöscht."
+msgid "Grasp keeps your interview, transcript and recordings until {date}, at most five years. Your contact details — your email address and invite details — are deleted within 30 days. Anything said in the interview, by you or Stephen, including your first name, job title, team or company, stays in the transcript until {date} or until you delete your interview. If you don’t agree, everything is deleted within 30 days."
+msgstr "Grasp bewahrt dein Interview, dein Transkript und deine Aufnahmen bis zum {date} auf, höchstens fünf Jahre. Deine Kontaktdaten – deine E-Mail-Adresse und die Angaben deiner Einladung – werden innerhalb von 30 Tagen gelöscht. Alles, was im Interview gesagt wird, von dir oder von Stephen, auch dein Vorname, deine Stelle, dein Team oder dein Unternehmen, bleibt bis zum {date} im Transkript oder bis du dein Interview löschst. Wenn du nicht zustimmst, wird alles innerhalb von 30 Tagen gelöscht."
 
 #: src/brain/work-knowledge.tsx
 msgid "Grasp knows nothing about this work in its own words yet."
@@ -10624,16 +10624,16 @@ msgid "Grasp Research couldn’t load. Check your connection and try again."
 msgstr "Grasp Research konnte nicht geladen werden. Prüfe deine Verbindung und versuch es erneut."
 
 #: ../research/client/enroll.tsx
-msgid "Grasp Research uses your address to send your link and deletes it within 30 days. Taking part means your interview is recorded. You decide whether to take part when you open the link. Read more about <0>privacy</0>."
-msgstr "Grasp Research nutzt deine Adresse, um dir deinen Link zu senden, und löscht sie innerhalb von 30 Tagen. Wenn du teilnimmst, wird dein Interview aufgezeichnet. Ob du teilnehmen möchtest, entscheidest du beim Öffnen des Links. Mehr zum <0>Datenschutz</0>."
+msgid "Grasp Research uses your address to send your link, through Cloudflare, and deletes it within 30 days. Taking part means your interview is recorded. You decide whether to take part when you open the link. Read more about <0>privacy</0>."
+msgstr "Grasp Research nutzt deine Adresse, um dir deinen Link über Cloudflare zu senden, und löscht sie innerhalb von 30 Tagen. Wenn du teilnimmst, wird dein Interview aufgezeichnet. Ob du teilnehmen möchtest, entscheidest du beim Öffnen des Links. Mehr zum <0>Datenschutz</0>."
 
 #: ../research/client/info.tsx
 msgid "Grasp researchers can read your transcript, facts and feedback as you go. For fictional roles, only researchers can see estimates of how the role was played. They never use these estimates to judge you. Nothing goes to your employer or to any company’s Grasp."
 msgstr "Forschende von Grasp können dein Transkript, deine Fakten und dein Feedback schon während des Interviews lesen. Bei fiktiven Rollen sehen nur Forschende Einschätzungen dazu, wie die Rolle gespielt wurde. Sie nutzen diese Einschätzungen nie, um dich zu beurteilen. Nichts geht an deinen Arbeitgeber oder in die Grasp-Umgebung irgendeines Unternehmens."
 
 #: src/interview/research.tsx
-msgid "Grasp researchers read your transcript, facts and feedback. For your latest visit Grasp also keeps your screen size category, speaking time, pauses, overlap, response delays and any microphone or connection problems; these measurements contain no audio. Nothing goes to your employer or the Brain."
-msgstr "Forschende von Grasp lesen dein Transkript, deine Fakten und dein Feedback. Von deinem letzten Besuch speichert Grasp außerdem die Kategorie deiner Bildschirmgröße, die Sprechzeit, Pausen, Überschneidungen, Antwortverzögerungen und etwaige Mikrofon- oder Verbindungsprobleme; diese Messwerte enthalten kein Audio. Nichts geht an deinen Arbeitgeber oder das Gehirn."
+msgid "Grasp researchers read your transcript, facts and feedback. For your latest visit Grasp also keeps your screen size category, speaking time, pauses, overlap, response delays and any microphone or connection problems; these measurements contain no audio. Nothing goes to your employer or to any company’s Grasp."
+msgstr "Forschende von Grasp lesen dein Transkript, deine Fakten und dein Feedback. Von deinem letzten Besuch speichert Grasp außerdem die Kategorie deiner Bildschirmgröße, die Sprechzeit, Pausen, Überschneidungen, Antwortverzögerungen und etwaige Mikrofon- oder Verbindungsprobleme; diese Messwerte enthalten kein Audio. Nichts geht an deinen Arbeitgeber oder in die Grasp-Umgebung irgendeines Unternehmens."
 
 #: ../research/client/info.tsx
 msgid "Grasp researchers use results, feedback, transcripts and recordings to compare interviewer versions over time. If the review can’t give a score, we leave it blank."
@@ -11391,8 +11391,8 @@ msgid "If you lose access to your link, or want your interview deleted, write to
 msgstr "Wenn du keinen Zugriff mehr auf deinen Link hast oder dein Interview löschen lassen möchtest, schreib an info@joingrasp.com."
 
 #: ../research/client/info.tsx
-msgid "If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Newer roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100."
-msgstr "Wenn du über deine eigene Arbeit sprichst, siehst du, was der Interviewer erfasst hat. Bei einer fiktiven Rolle siehst du, welche Fakten der Interviewer gefunden oder übersehen hat. Die Rohpunktzahl zählt jeden Fakt einmal. Neuere Rollen haben auch eine gewichtete Punktzahl, die oberflächliche Fakten 1× zählt, wie die Arbeit läuft, 2× und verborgenes Know-how 3×. Beide Punktzahlen messen die Leistung des Interviewers, bis 100."
+msgid "If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Most fictional roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100."
+msgstr "Wenn du über deine eigene Arbeit sprichst, siehst du, was der Interviewer erfasst hat. Bei einer fiktiven Rolle siehst du, welche Fakten der Interviewer gefunden oder übersehen hat. Die Rohpunktzahl zählt jeden Fakt einmal. Die meisten fiktiven Rollen haben auch eine gewichtete Punktzahl, die oberflächliche Fakten 1× zählt, wie die Arbeit läuft, 2× und verborgenes Know-how 3×. Beide Punktzahlen messen die Leistung des Interviewers, bis 100."
 
 #: src/guest-sign-in.tsx
 msgid "If you were invited, a code is on its way to you. It works for five minutes."
@@ -17621,8 +17621,8 @@ msgid "Recordings"
 msgstr "Aufnahmen"
 
 #: ../research/client/info.tsx
-msgid "Recordings are stored privately in the EU. Only Grasp researchers listen to them, to check the quality of the interview. They are never used to train AI models and never shared outside Grasp."
-msgstr "Aufnahmen werden vertraulich in der EU gespeichert. Nur Forschende von Grasp hören sie sich an, um die Qualität des Interviews zu prüfen. Sie werden nie zum Trainieren von KI-Modellen verwendet und nie außerhalb von Grasp geteilt."
+msgid "Recordings are stored privately in the EU, with Cloudflare. Only Grasp researchers listen to them, to check the quality of the interview. They are never used to train AI models and never shared outside Grasp."
+msgstr "Aufnahmen werden vertraulich in der EU gespeichert, bei Cloudflare. Nur Forschende von Grasp hören sie sich an, um die Qualität des Interviews zu prüfen. Sie werden nie zum Trainieren von KI-Modellen verwendet und nie außerhalb von Grasp geteilt."
 
 #: src/apps/app-data.tsx
 msgid "records"
@@ -21327,8 +21327,8 @@ msgid "Taking part is by invitation at the moment. If you were invited, open the
 msgstr "Teilnehmen kannst du derzeit nur auf Einladung. Wenn du eingeladen wurdest, öffne den privaten Link aus deiner E-Mail."
 
 #: ../research/client/info.tsx
-msgid "Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. Once you start the interview, ElevenLabs processes your voice and Mistral reviews the transcript. Providers may keep separate copies for up to 30 days after processing."
-msgstr "Die Teilnahme ist freiwillig, und nichts beginnt, bevor du zustimmst. Grasp nutzt, was du teilst, nur für diese Forschung und nie zum Trainieren von KI-Modellen. Sobald du das Interview startest, verarbeitet ElevenLabs deine Stimme und Mistral prüft das Transkript. Die Anbieter können eigene Kopien nach der Verarbeitung bis zu 30 Tage aufbewahren."
+msgid "Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. Once you start the interview, ElevenLabs processes your voice and Mistral reviews the transcript. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them. Providers may keep separate copies for up to 30 days after processing."
+msgstr "Die Teilnahme ist freiwillig, und nichts beginnt, bevor du zustimmst. Grasp nutzt, was du teilst, nur für diese Forschung und nie zum Trainieren von KI-Modellen. Sobald du das Interview startest, verarbeitet ElevenLabs deine Stimme und Mistral prüft das Transkript. Wenn du über deine eigene Arbeit sprichst, erhält ElevenLabs auch deinen Vornamen, deine Rolle, dein Team und dein Unternehmen, damit Stephen danach fragen kann. Die Anbieter können eigene Kopien nach der Verarbeitung bis zu 30 Tage aufbewahren."
 
 #: ../research/client/info.tsx
 msgid "Taking part means being recorded: you confirm it with its own tick box before the interview starts. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
@@ -22314,8 +22314,8 @@ msgid "The interview is about"
 msgstr "Im Interview geht es um"
 
 #: src/interview/research.tsx
-msgid "The interview is spoken and recorded, so you need a microphone. Once you start, ElevenLabs processes your voice and Mistral reviews the transcript; they may keep copies for up to 30 days. Grasp keeps the recordings as described below."
-msgstr "Das Interview ist mündlich und wird aufgenommen, deshalb brauchst du ein Mikrofon. Sobald du beginnst, verarbeitet ElevenLabs deine Stimme und Mistral prüft das Transkript; beide können Kopien bis zu 30 Tage aufbewahren. Grasp bewahrt die Aufnahmen wie unten beschrieben auf."
+msgid "The interview is spoken and recorded, so you need a microphone. Once you start, ElevenLabs processes your voice and Mistral reviews the transcript; they may keep copies for up to 30 days. Cloudflare hosts this site, stores the recordings in the EU and delivers your invitation email. Grasp keeps the recordings as described below."
+msgstr "Das Interview ist mündlich und wird aufgenommen, deshalb brauchst du ein Mikrofon. Sobald du beginnst, verarbeitet ElevenLabs deine Stimme und Mistral prüft das Transkript; beide können Kopien bis zu 30 Tage aufbewahren. Cloudflare hostet diese Website, speichert die Aufnahmen in der EU und stellt deine Einladungs-E-Mail zu. Grasp bewahrt die Aufnahmen wie unten beschrieben auf."
 
 #: src/interview/research.tsx
 msgid "The interview is spoken, so you need a microphone. Once you start, ElevenLabs processes your voice and Mistral reviews the transcript; they may keep copies for up to 30 days. Grasp keeps audio only if you choose to be recorded below."
@@ -22504,8 +22504,8 @@ msgid "The request allows nothing until an admin grants it. They see what the ap
 msgstr "Die Anfrage erlaubt nichts, bis ein Admin sie erteilt: Admins sehen, was die App anfragt, und entscheiden."
 
 #: ../research/client/info.tsx
-msgid "The research is for people aged 18 or older. Grasp Research uses your email address to send your private link and deletes it within 30 days. Cloudflare Turnstile checks that a person is signing up."
-msgstr "Die Forschung richtet sich an Personen ab 18 Jahren. Grasp Research nutzt deine E-Mail-Adresse, um dir deinen privaten Link zu schicken, und löscht sie innerhalb von 30 Tagen. Cloudflare Turnstile prüft, dass sich ein Mensch anmeldet."
+msgid "The research is for people aged 18 or older. Grasp Research uses your email address to send your private link, which Cloudflare delivers, and deletes it within 30 days. Cloudflare hosts this site, and Cloudflare Turnstile checks that a person is signing up."
+msgstr "Die Forschung richtet sich an Personen ab 18 Jahren. Grasp Research nutzt deine E-Mail-Adresse, um dir deinen privaten Link zu schicken, den Cloudflare zustellt, und löscht sie innerhalb von 30 Tagen. Cloudflare hostet diese Website, und Cloudflare Turnstile prüft, dass sich ein Mensch anmeldet."
 
 #: src/brain/interview-teams.tsx
 msgid "The rest of the team gets their links once the lead has talked, on {date} at the latest."
@@ -24673,6 +24673,7 @@ msgstr "Try / Catch"
 msgid "Try / On failure"
 msgstr "Try / Bei Fehler"
 
+#: ../research/client/enroll.tsx
 #: ../research/client/pages.tsx
 #: ../research/client/results.tsx
 #: src/apps/app-owner.tsx
@@ -25996,8 +25997,8 @@ msgid "What happens to your answers"
 msgstr "Was mit deinen Antworten passiert"
 
 #: ../research/client/info.tsx
-msgid "What happens with what you share in an experiment, and how to take it back."
-msgstr "Was mit dem passiert, was du in einem Experiment teilst, und wie du es zurückziehst."
+msgid "What happens with what you share in an interview, and how to take it back."
+msgstr "Was mit dem passiert, was du in einem Interview teilst, und wie du es zurückziehst."
 
 #: src/settings/stephen-card.tsx
 msgid "What he didn’t know"
@@ -27339,8 +27340,8 @@ msgid "You can delete your interview and any recording from your private link."
 msgstr "Du kannst dein Interview und alle Aufnahmen über deinen privaten Link löschen."
 
 #: ../research/client/info.tsx
-msgid "You can delete your interview at any time from your private link, recordings and all. That withdraws your consent, and no statistics are kept. Backups may keep a copy for up to 30 days after deletion."
-msgstr "Du kannst dein Interview jederzeit über deinen privaten Link löschen, samt allen Aufnahmen. Damit widerrufst du deine Einwilligung, und es werden keine Statistiken behalten. In Sicherungskopien kann nach dem Löschen noch bis zu 30 Tage eine Kopie erhalten bleiben."
+msgid "You can delete your interview at any time from your private link, recordings and all, or by writing to info@joingrasp.com. That withdraws your consent, and no statistics are kept. Backups may keep a copy for up to 30 days after deletion."
+msgstr "Du kannst dein Interview jederzeit über deinen privaten Link löschen, samt allen Aufnahmen, oder indem du an info@joingrasp.com schreibst. Damit widerrufst du deine Einwilligung, und es werden keine Statistiken behalten. In Sicherungskopien kann nach dem Löschen noch bis zu 30 Tage eine Kopie erhalten bleiben."
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "You can have up to {teamGroupsMax} spaces. Remove one to add another."
@@ -27383,8 +27384,8 @@ msgid "You can stop at any time. Stopping the recording ends your interview and 
 msgstr "Du kannst jederzeit aufhören. Wenn du die Aufnahme beendest, endet dein Interview, alle Aufnahmen werden gelöscht, und es werden keine Statistiken behalten. Dein Transkript bleibt, bis du dein Interview löschst, oder bis zum {date}."
 
 #: ../research/client/info.tsx
-msgid "You can stop recording at any time from your private link. That withdraws you from the interview: it ends, Grasp deletes every recording of it, and no statistics are kept of it. Your transcript is kept until you delete your interview, at most until the date you saw when you agreed. Deleting your interview deletes its recordings too."
-msgstr "Du kannst die Aufnahme jederzeit über deinen privaten Link beenden. Damit steigst du aus dem Interview aus: Es endet, Grasp löscht alle Aufnahmen davon, und es werden keine Statistiken davon behalten. Dein Transkript bleibt erhalten, bis du dein Interview löschst, höchstens bis zu dem Datum, das du bei deiner Zustimmung gesehen hast. Wenn du dein Interview löschst, werden auch seine Aufnahmen gelöscht."
+msgid "You can stop recording at any time from your private link, or by writing to info@joingrasp.com. That withdraws you from the interview: it ends, Grasp deletes every recording of it, and no statistics are kept of it. Your transcript is kept until you delete your interview, at most until the date you saw when you agreed. Deleting your interview deletes its recordings too."
+msgstr "Du kannst die Aufnahme jederzeit über deinen privaten Link beenden oder indem du an info@joingrasp.com schreibst. Damit steigst du aus dem Interview aus: Es endet, Grasp löscht alle Aufnahmen davon, und es werden keine Statistiken davon behalten. Dein Transkript bleibt erhalten, bis du dein Interview löschst, höchstens bis zu dem Datum, das du bei deiner Zustimmung gesehen hast. Wenn du dein Interview löschst, werden auch seine Aufnahmen gelöscht."
 
 #: ../research/client/info.tsx
 msgid "You can talk about your own work or play a fictional role. You’ll get a background, work notes and a way to answer — open, reserved or distracted. Draw on the notes in your own words. Stephen gets the basic job profile only. Your background and notes stay private during the conversation."
@@ -27539,6 +27540,10 @@ msgstr "Sie arbeiten mit {name}"
 #: src/interview/research.tsx
 msgid "You’ll play a fictional person. Stephen is told only who they are and where they work, never their background or notes. After the interview, an AI review estimates whether your answers followed the role and its style, how each fact came up and whether Stephen’s notes match what you said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
 msgstr "Du spielst eine fiktive Person. Stephen erfährt nur, wer sie ist und wo sie arbeitet, nie ihren Hintergrund oder ihre Notizen. Nach dem Interview schätzt eine KI-Auswertung ein, ob deine Antworten der Rolle und ihrem Stil folgten, wie jeder Fakt zur Sprache kam und ob Stephens Notizen zu dem passen, was du gesagt hast. Nur Forschende von Grasp sehen diese Einschätzungen. Sie können falsch sein und werden nie genutzt, um dich zu beurteilen."
+
+#: src/interview/research.tsx
+msgid "You’ll talk about your own work, so ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
+msgstr "Du sprichst über deine eigene Arbeit, daher erhält ElevenLabs auch deinen Vornamen, deine Rolle, dein Team und dein Unternehmen, damit Stephen danach fragen kann."
 
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
@@ -27838,6 +27843,10 @@ msgstr "Dein Interview und alle Aufnahmen wurden gelöscht."
 #: src/interview/research.tsx
 msgid "Your interview couldn’t be ended"
 msgstr "Dein Interview konnte nicht beendet werden"
+
+#: src/interview/lab.tsx
+msgid "Your interview couldn’t be opened. Check your connection and try again."
+msgstr "Dein Interview konnte nicht geöffnet werden. Prüfe deine Verbindung und versuche es erneut."
 
 #: src/error-words.ts
 msgid "Your interview is already open in another window. Close it there, then try again."

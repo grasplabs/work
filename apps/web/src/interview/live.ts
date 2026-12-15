@@ -489,6 +489,16 @@ export const joinAgent = async (
           }),
       // Without sound the SDK asks for no microphone, and the agent sends text alone.
       textOnly,
+      // Recorded, nothing is heard either way from the moment it exists until the recording
+      // runs (below): not only once the session resolves, after the agent may have begun.
+      ...(recorded
+        ? {
+            onConversationCreated: (created) => {
+              created.setMicMuted(true);
+              created.setVolume({ volume: 0 });
+            },
+          }
+        : {}),
       // The agent's own prompt stands: no overrides. What is known of them comes as context.
       stripAudioTags: true,
       // His first line, in the language on screen: the one variable, in the agent's first message only.

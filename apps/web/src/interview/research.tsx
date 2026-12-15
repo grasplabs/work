@@ -28,7 +28,7 @@ import * as stylex from "@stylexjs/stylex";
 import { createContext, use, useState } from "react";
 import type { ReactNode } from "react";
 
-import { formatDateTime } from "../format.ts";
+import { formatDate } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import type { Refused } from "./api.ts";
 import { Actions, Page, Quiet, Words } from "./calm.tsx";
@@ -220,10 +220,11 @@ export const ResearchConsent = ({
   refusal: string | null;
 }) => {
   const { t } = useLingui();
-  const date = formatDateTime(expiresAt);
+  const date = formatDate(expiresAt);
   const [record, setRecord] = useState(false);
   // Only a guided role is reviewed for how it was played (labNoticeFor).
-  const role = useResearch()?.persona?.factGuides !== undefined;
+  const persona = useResearch()?.persona;
+  const role = persona?.factGuides !== undefined;
   if (recordingRequired && !recordingAvailable) {
     return <RecordingUnavailable />;
   }
@@ -238,8 +239,9 @@ export const ResearchConsent = ({
           <Trans>
             The interview is spoken and recorded, so you need a microphone. Once
             you start, ElevenLabs processes your voice and Mistral reviews the
-            transcript; they may keep copies for up to 30 days. Grasp keeps the
-            recordings as described below.
+            transcript; they may keep copies for up to 30 days. Cloudflare hosts
+            this site, stores the recordings in the EU and delivers your
+            invitation email. Grasp keeps the recordings as described below.
           </Trans>
         ) : null}
         {!recordingRequired && recordingAvailable ? (
@@ -264,9 +266,17 @@ export const ResearchConsent = ({
           latest visit Grasp also keeps your screen size category, speaking
           time, pauses, overlap, response delays and any microphone or
           connection problems; these measurements contain no audio. Nothing goes
-          to your employer or the Brain.
+          to your employer or to any company’s Grasp.
         </Trans>
       </Text>
+      {persona === undefined ? (
+        <Text>
+          <Trans>
+            You’ll talk about your own work, so ElevenLabs also receives your
+            first name, role, team and company, for Stephen to ask about them.
+          </Trans>
+        </Text>
+      ) : null}
       {role ? (
         <Text>
           <Trans>
@@ -282,11 +292,11 @@ export const ResearchConsent = ({
       <Text>
         <Trans>
           Grasp keeps your interview, transcript and recordings until {date}, at
-          most five years. Your contact details, your email address and invite
-          details, are deleted within 30 days. Anything you say in the
-          interview, your name included if you use it, stays in the transcript
-          until {date} or until you delete it. If you don’t agree, everything is
-          deleted within 30 days.
+          most five years. Your contact details — your email address and invite
+          details — are deleted within 30 days. Anything said in the interview,
+          by you or Stephen, including your first name, job title, team or
+          company, stays in the transcript until {date} or until you delete your
+          interview. If you don’t agree, everything is deleted within 30 days.
         </Trans>
       </Text>
       <Text>

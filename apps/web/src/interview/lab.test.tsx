@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { formatDateTime } from "../format.ts";
+import { formatDate } from "../format.ts";
 import { UiWords } from "../frame/ui-words.tsx";
 import { progressNow } from "./kept.ts";
 import { LabInterview, LabWelcome } from "./lab.tsx";
@@ -286,11 +286,11 @@ describe("lab participation", () => {
   it("explains participation and waits for consent before showing a role", async () => {
     const { asked } = await openRole();
     await vi.waitFor(() => {
-      expect(document.body.textContent).toContain(formatDateTime(expiresAt));
+      expect(document.body.textContent).toContain(formatDate(expiresAt));
     });
     // Adults only, by their own statement: the agreement says so and no birth date is asked.
     expect(document.body.textContent).toMatch(
-      /18 or older.*never to train AI models.*Grasp keeps no audio.*measurements contain no audio.*at most five years.*contact details, your email address and invite details, are deleted within 30 days.*your name included if you use it, stays in the transcript.*only anonymous statistics that can’t be linked to you: scores, your rating, review grades.*device type, language and the month you were invited.*info@joingrasp\.com, and nothing is kept, not even these statistics.*30 days after deletion/su
+      /18 or older.*never to train AI models.*Grasp keeps no audio.*measurements contain no audio.*at most five years.*contact details — your email address and invite details — are deleted within 30 days.*by you or Stephen, including your first name, job title, team or company, stays in the transcript.*only anonymous statistics that can’t be linked to you: scores, your rating, review grades.*device type, language and the month you were invited.*info@joingrasp\.com, and nothing is kept, not even these statistics.*30 days after deletion/su
     );
     expect(document.body.textContent).not.toContain(
       "Only Grasp researchers see these estimates"
@@ -643,7 +643,7 @@ describe("lab participation", () => {
         root?.render(
           <I18nProvider i18n={i18n}>
             <UiWords>
-              <LabWelcome busy={busy} failed={false} onOpen={onOpen} />
+              <LabWelcome busy={busy} failed={null} onOpen={onOpen} />
             </UiWords>
           </I18nProvider>
         );

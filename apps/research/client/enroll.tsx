@@ -13,6 +13,7 @@ import {
   FieldLabel,
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
+import { Link } from "@grasp-os/ui/components/link";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -33,7 +34,6 @@ import { ErrorText } from "../../web/src/error-text.tsx";
 import { isLocale, localeNames } from "../../web/src/i18n.ts";
 import { enrollmentOf } from "./enrollment.ts";
 import type { Role } from "./enrollment.ts";
-import { PageLink } from "./site.tsx";
 import { enroll } from "./transport.ts";
 import type { Enrolled } from "./transport.ts";
 import { loadTurnstile } from "./turnstile.ts";
@@ -120,17 +120,23 @@ const useTurnstile = (
         }
       }
     };
-    void show();
+    // After a failure, shown again once they ask to try again (`retry`).
+    if (!failed) {
+      void show();
+    }
     return () => {
       current = false;
       if (shown !== undefined) {
         shown.turnstile.remove(shown.widget);
       }
     };
-  }, [siteKey, locale, onToken]);
+  }, [siteKey, locale, onToken, failed]);
   return {
     box,
     failed,
+    retry: () => {
+      setFailed(false);
+    },
     reset: () => {
       onToken(null);
       if (api !== undefined) {
@@ -297,7 +303,7 @@ const SignUp = ({
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
-  const { box, failed, reset } = useTurnstile(siteKey, setToken);
+  const { box, failed, retry, reset } = useTurnstile(siteKey, setToken);
   const pageLocale = isLocale(i18n.locale) ? i18n.locale : "en";
   const submit = async (form: HTMLFormElement) => {
     if (token === null) {
@@ -344,22 +350,34 @@ const SignUp = ({
           </NativeSelect>
         </Field>
       </div>
+      {/* Privacy opens in a tab of its own: reading it keeps what they typed here. */}
       <Text size="sm" color="muted">
         <Trans>
-          Grasp Research uses your address to send your link and deletes it
-          within 30 days. Taking part means your interview is recorded. You
-          decide whether to take part when you open the link. Read more about{" "}
-          <PageLink to="/privacy" variant="underline">
+          Grasp Research uses your address to send your link, through
+          Cloudflare, and deletes it within 30 days. Taking part means your
+          interview is recorded. You decide whether to take part when you open
+          the link. Read more about{" "}
+          <Link
+            href="/privacy"
+            rel="noopener noreferrer"
+            target="_blank"
+            variant="underline"
+          >
             privacy
-          </PageLink>
+          </Link>
           .
         </Trans>
       </Text>
       <div ref={box} {...stylex.props(styles.check)} />
       {failed ? (
-        <ErrorText>
-          {t`The check that you’re a person couldn’t load. Turn off anything that blocks it, or try another browser.`}
-        </ErrorText>
+        <>
+          <ErrorText>
+            {t`The check that you’re a person couldn’t load. Turn off anything that blocks it, or try another browser.`}
+          </ErrorText>
+          <Button onClick={retry} type="button" variant="outline">
+            {t`Try again`}
+          </Button>
+        </>
       ) : null}
       <ErrorText>{failure}</ErrorText>
       <Button disabled={busy} size="lg" type="submit">
