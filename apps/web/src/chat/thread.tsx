@@ -1295,7 +1295,7 @@ interface AnswerContext extends StepContext {
   build: ThreadBuild | undefined;
   /** The plan waiting for the person, by its call. */
   waiting: string | undefined;
-  /** What the chat read, beside its actions: the last answer's alone, once it is done. */
+  /** What the chat read, under its words: the last answer's alone, once it is done. */
   sources: ReactNode;
 }
 
@@ -1582,8 +1582,7 @@ const answerStateOf = (
 };
 
 /**
- * An answer's foot: its actions and what it read (`sources`), then when
- * it was given, on one line; with no words to act on (its turn asked the
+ * An answer's foot: its actions, then when it was given, on one line; with no words to act on (its turn asked the
  * person instead, or it failed), nothing. The actions always show, quiet, as ChatGPT's do; the
  * time beside them comes while the message is hovered or holds the focus
  * (MessageFooter). They are there from the start, while it is written too:
@@ -1594,12 +1593,10 @@ const AnswerFoot = ({
   at,
   copyText,
   retry,
-  sources,
 }: {
   at: string | undefined;
   copyText: string;
   retry: (() => void) | undefined;
-  sources: ReactNode;
 }) => {
   const { t } = useLingui();
   return copyText === "" ? null : (
@@ -1611,7 +1608,6 @@ const AnswerFoot = ({
             <Icon icon={RefreshCwIcon} />
           </MessageAction>
         )}
-        {sources}
       </MessageActions>
       {/* Level with the actions, in the middle of their line. */}
       {at === undefined ? null : <SentAt at={at} style={styles.beside} />}
@@ -1730,6 +1726,7 @@ const AnswerRow = ({
             onContinue={onContinue}
           />
         ) : null}
+        {written && status !== "error" ? context.sources : null}
         {turn.forYou === undefined ? null : (
           <MessageAfter>{turn.forYou}</MessageAfter>
         )}
@@ -1737,7 +1734,6 @@ const AnswerRow = ({
           at={last?.at}
           copyText={status === "error" ? "" : copyText}
           retry={retry}
-          sources={context.sources}
         />
       </MessageContent>
     </Message>
@@ -2142,8 +2138,7 @@ export const ChatThread = ({
   newLineBefore?: number;
   /**
    * What the chat read (its provenance, kept for the chat as a whole):
-   * under the last answer's words once it is done, as Damsko's Sources
-   * folds what an answer drew on under it.
+   * under the last answer's words once it is done (sources.tsx).
    */
   sources?: ReactNode;
   /** The question on its way, drawn as the person's own until core's copy comes. */

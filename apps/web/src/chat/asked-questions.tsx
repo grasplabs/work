@@ -28,10 +28,11 @@ import { useEffect, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { formatList } from "../format.ts";
-import { AskOfferLine, AskOfferSaid } from "./ask-offer.tsx";
+import { AskOfferSaid } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
 import { boxOff, Composer, lacksModel, NoModelNotice } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
+import { ModelsUnavailableNotice } from "./models-unavailable.tsx";
 
 const styles = stylex.create({
   asked: { display: "grid", gap: space["2"] },
@@ -410,6 +411,7 @@ export const AskOrCompose = ({
   }
   // No AI provider: the box says so, and nothing is offered over it.
   const noProvider = boxOff(composer.models, composer.model);
+  const { onRetry } = composer;
   const { writing, wrote } = useWriting();
   const asked = asking !== undefined && typing !== asking.callId && !writing;
   // Type instead (or Escape) takes focus to the box; Back to the question,
@@ -438,6 +440,19 @@ export const AskOrCompose = ({
     }
     inBox.current = false;
   }, [asked]);
+  // Once the offer is gone: the cursor at the end of the box's text, after
+  // the question `added`; else in the box as it was.
+  const onOfferDone = (added: boolean) => {
+    requestAnimationFrame(() => {
+      if (room.current !== null) {
+        if (added) {
+          focusEnd(room.current);
+        } else {
+          focusIn(room.current, "box");
+        }
+      }
+    });
+  };
   return (
     <div
       onBlur={() => {
@@ -468,43 +483,45 @@ export const AskOrCompose = ({
           {asked ? composer.children : null}
         </AskedQuestions>
       )}
-      {asked ? null : (
-        <>
-          <AskOfferLine
-            offer={noProvider ? undefined : offer}
-            onDone={(added) => {
-              // Once the line is gone: the cursor at the end of the box's
-              // text, after the question added; else in the box as it was.
-              requestAnimationFrame(() => {
-                if (room.current !== null) {
-                  if (added) {
-                    focusEnd(room.current);
-                  } else {
-                    focusIn(room.current, "box");
-                  }
-                }
-              });
-            }}
-          />
-          <Composer
-            {...composer}
-            before={
-              asking === undefined || typing !== asking.callId ? undefined : (
-                <BackToQuestions
-                  asked={asking}
-                  onBack={() => {
-                    setTyping(undefined);
-                    focusTo.current = "questions";
-                  }}
-                />
-              )
-            }
-            onText={(text) => {
-              wrote(text);
-              composer.onText(text);
-            }}
-          />
-        </>
+      {asked ? (
+        <ModelsUnavailableNotice
+          onRetry={onRetry}
+          text={composer.unavailable}
+        />
+      ) : (
+        <Composer
+          {...composer}
+          {...(offer === undefined || noProvider
+            ? {}
+            : {
+                offer: {
+                  ...offer,
+                  onAdd: () => {
+                    offer.onAdd();
+                    onOfferDone(true);
+                  },
+                  onDismiss: () => {
+                    offer.onDismiss();
+                    onOfferDone(false);
+                  },
+                },
+              })}
+          before={
+            asking === undefined || typing !== asking.callId ? undefined : (
+              <BackToQuestions
+                asked={asking}
+                onBack={() => {
+                  setTyping(undefined);
+                  focusTo.current = "questions";
+                }}
+              />
+            )
+          }
+          onText={(text) => {
+            wrote(text);
+            composer.onText(text);
+          }}
+        />
       )}
     </div>
   );

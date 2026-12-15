@@ -161,7 +161,7 @@ import {
   promptInputRowMarker,
   ringInsetMarker,
 } from "../lib/vars.stylex";
-import { Alert, AlertAction, AlertTitle } from "./alert";
+import { Alert, AlertTitle } from "./alert";
 import {
   Attachment,
   AttachmentAction,
@@ -571,7 +571,7 @@ export interface PromptInputBannerProps {
    * @default "default"
    */
   variant?: "default" | "warning" | "destructive";
-  /** One action at the end, such as a small Button ("See usage"). On a narrow card it stands under the words. */
+  /** What to do about it, at the line's end at every width: a Button of size `xs` or two ("See usage"). */
   action?: ReactNode;
   /**
    * A row under the line, such as the files the message will carry (an AttachmentGroup): one line
@@ -628,11 +628,13 @@ export interface PromptInputQueueItemProps {
 /** Every prop a PromptInputNote takes. */
 export interface PromptInputNoteProps {
   /**
-   * A quiet line on the band under the card: what the assistant is doing (an `<AgentIndicator />`
-   * and a `<Shimmer>` of words), or a note. With nothing to say, and no failed send, there is no
-   * band.
+   * A quiet line on the tray that looks out from under the card: what the assistant is doing (an
+   * `<AgentIndicator />` and a `<Shimmer>` of words), or a note. With nothing to say, and no failed
+   * send, there is no tray.
    */
   children?: ReactNode;
+  /** What to do about it, at the line's end: one Button of size `xs` ("Try again"). */
+  action?: ReactNode;
   /** Layout only. */
   style?: LayoutStyle;
 }
@@ -895,13 +897,9 @@ const COARSE = media.pointerCoarse;
 // A footer too narrow to keep the count beside Submit: under 30rem. A container query cannot read
 // a variable, so the width is written here.
 const NARROW = "@container prompt-input (width < 30rem)";
-// Inside an Alert, where its action stands beside its words: its body 24rem wide or more. For the
-// banner's own box that is the form at 26.5rem (the body and the strip's insets).
-const WIDE = "@container (width >= 24rem)";
 // A one-row voice too narrow to give its words about 10rem beside the field's own band: the row's
 // time, two tools, the band and their gaps take 14rem, and the card's sides 1.5rem more.
 const VOICE_ROW_NARROW = "@container prompt-input (width < 25.5rem)";
-const BANNER_WIDE = "@container prompt-input (width >= 26.5rem)";
 // How bright the light over the card is while a voice is heard, set on the light at each frame.
 const LISTEN = "--prompt-input-listen";
 // Which way the working light travels: with the reading direction.
@@ -931,6 +929,15 @@ const travel = stylex.keyframes({
   from: { transform: "translateX(0)" },
   to: { transform: `translateX(calc(-50% * var(${WAY}, 1)))` },
 });
+
+// How far a tray reaches behind the card: past the curve of the card's corner, so its sides come
+// straight out from under the card's edge.
+const TUCK = CAPSULE_CORNER;
+// A tray comes out from behind the card, over its top or under its foot: one line of it at first
+// out of sight, in no room of its own.
+const TRAY_HIDDEN = `calc(-1 * (${TUCK} + ${size.controlDefault}))`;
+const trayUp = stylex.keyframes({ from: { marginBlockEnd: TRAY_HIDDEN } });
+const trayDown = stylex.keyframes({ from: { marginBlockStart: TRAY_HIDDEN } });
 
 // The card's lift: a short, tight shadow just under its edge and a little softer one round it, so
 // it stands off the page crisply, never in a haze.
@@ -1519,39 +1526,66 @@ const styles = stylex.create({
   },
   // At the limit the count goes from quiet to ink: nothing is wrong, there is no more room.
   countAt: { color: colors.foreground },
-  // Under the card, on the page itself: a line that says what the assistant is doing, or that the
-  // send failed. Nothing in it, no room.
-  under: {
-    display: { default: "grid", ":empty": "none" },
-    gap: space["1"],
-    paddingInline: space["4"],
-    paddingBlockStart: space["2"],
+  // A tray: what is said over the card or under it, on a quiet ground of its own, in from the
+  // card's sides and tucked behind its edge, so it looks out from behind the card and never draws a
+  // box round it. The card's own light shadow falls on it. It comes out from behind the card, and
+  // the page makes room for it as it does.
+  tray: {
+    position: "relative",
+    boxSizing: "border-box",
+    minWidth: 0,
+    marginInline: space["4"],
+    paddingInlineStart: space["4"],
+    paddingInlineEnd: space["1"],
+    backgroundColor: colors.accent,
+    cornerShape: "round",
+    // Forced colours drop the fill: a real line draws the tray.
+    outline: { default: "none", [FORCED]: `${size.hairline} solid CanvasText` },
+    animationDuration: duration.ui,
+    animationTimingFunction: duration.ease,
   },
+  // Under the card: a line that says what the assistant is doing, or that the send failed. Nothing
+  // in it, no room.
+  under: { display: { default: "grid", ":empty": "none" } },
   note: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
     display: "flex",
     alignItems: "center",
-    justifyContent: "center",
-    gap: space["1"],
-    margin: 0,
+    gap: space["2"],
+    minHeight: `calc(${TUCK} + ${size.controlDefault})`,
+    marginBlockStart: `calc(-1 * ${TUCK})`,
+    marginBlockEnd: 0,
+    paddingBlockStart: `calc(${TUCK} + ${space["1"]})`,
+    paddingBlockEnd: space["1"],
+    borderEndStartRadius: radius.lg,
+    borderEndEndRadius: radius.lg,
     color: colors.mutedForeground,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    textAlign: "center",
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
     overflowWrap: "anywhere",
+    animationName: { default: trayDown, [REDUCED]: "none" },
+  },
+  noteWords: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["2"],
+    flexGrow: 1,
+    minWidth: 0,
   },
   noteMark: { display: "inline-flex", color: colors.destructive },
-  // A banner above the card: a quiet line on the page itself. An Alert stands in it without a fill
-  // of its own: what the notice means is in its mark's colour, and in how the Alert says it. In
-  // from its sides by the card's text inset, so the mark starts where the card's words do.
+  // A banner above the card: the tray that looks out over the card's top. An Alert stands in it
+  // without a fill of its own: what the notice means is in its mark's colour, and in how the Alert
+  // says it.
   banner: {
-    position: "relative",
-    zIndex: 1,
-    paddingInline: space["4"],
-    paddingBlockEnd: space["2"],
+    marginBlockEnd: `calc(-1 * ${TUCK})`,
+    paddingBlockStart: space["1"],
+    paddingBlockEnd: `calc(${TUCK} + ${space["1"]})`,
+    borderStartStartRadius: radius.lg,
+    borderStartEndRadius: radius.lg,
+    animationName: { default: trayUp, [REDUCED]: "none" },
   },
-  // The tray: one line under the notice, which scrolls sideways and never wraps.
+  // The tray's row of files: one line under the notice, which scrolls sideways and never wraps.
   // A grid track gives a size-container child (AttachmentGroup) the strip's full width.
   bannerTray: {
     display: "grid",
@@ -1562,53 +1596,39 @@ const styles = stylex.create({
     marginBlock: `calc(-1 * ${space["1"]})`,
   },
   bannerTrayUnder: { marginBlockStart: space["1"] },
-  // The mark and the words, a space-2 apart.
+  // The mark, the words and the action, on one line at every width: the words wrap, or are cut by
+  // whoever writes them, and the action keeps the line's end.
   bannerLine: {
     display: "flex",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: space["2"],
     minWidth: 0,
-  },
-  // Level with the action's button, or the close button, where one stands beside them; with
-  // neither, no room is kept, so a note alone is as tall as its line.
-  bannerLineBesideAction: {
-    marginBlockStart: {
-      default: 0,
-      [WIDE]: `calc((${size.controlSm} - ${font.textSmLine}) / 2)`,
-    },
+    minHeight: size.controlXs,
+    color: colors.mutedForeground,
+    fontWeight: font.weightNormal,
   },
   // Room at the words' end for the close button, which stands in the strip's corner.
-  bannerLineClosable: {
-    paddingInlineEnd: { default: size.controlXs, [WIDE]: 0 },
-  },
+  bannerLineClosable: { paddingInlineEnd: size.controlXs },
   bannerMark: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
     display: "flex",
     flexShrink: 0,
-    marginBlockStart: `calc((${font.textSmLine} - ${size.iconSm}) / 2)`,
     color: colors.mutedForeground,
   },
-  bannerWords: { minWidth: 0 },
-  // The action: at the row's top beside the words, and under them where they start, past the mark.
-  bannerAction: {
+  bannerWords: { flexGrow: 1, minWidth: 0 },
+  trayAction: {
     display: "flex",
-    flexWrap: "wrap",
     alignItems: "center",
-    alignSelf: "flex-start",
-    gap: space["2"],
-    marginInlineStart: {
-      default: `calc(${size.iconSm} + ${space["2"]})`,
-      [WIDE]: 0,
-    },
-  },
-  bannerActionClosable: {
-    marginInlineEnd: { default: 0, [WIDE]: size.controlXs },
+    flexShrink: 0,
+    gap: space["1"],
+    // Each control's touch target reaches the middle of the gap to the next (tapTarget).
+    "--tap-room-inline": `calc(${space["1"]} / 2)`,
   },
   // The close button, in the strip's end corner.
   bannerClose: {
     position: "absolute",
-    top: { default: space["2"], [BANNER_WIDE]: `calc(${space["3"]} + 2px)` },
+    top: space["1"],
     insetInlineEnd: space["1"],
     display: "flex",
   },
@@ -3102,21 +3122,33 @@ const ROOM = new Set([
  * words, or that it failed, in the catalogue's (said once by the form, and taken away as the person
  * types). With neither, no line. Written straight in the PromptInput.
  */
-export const PromptInputNote = ({ children, style }: PromptInputNoteProps) => {
+export const PromptInputNote = ({
+  children,
+  action,
+  style,
+}: PromptInputNoteProps) => {
   const words = useI18n().promptInput;
   const failed = usePromptInput()?.failed === true;
   if (!useOutside()) {
     return null;
   }
   return failed || !isBlank(children) ? (
-    <p data-slot="prompt-input-note" {...stylex.props(styles.note, style)}>
+    <p
+      data-slot="prompt-input-note"
+      {...stylex.props(styles.tray, styles.note, style)}
+    >
       {failed && (
         <span {...stylex.props(styles.noteMark)}>
           <Icon icon={CircleAlertIcon} />
         </span>
       )}
       {/* The caller's own words say it better than that it failed. */}
-      {isBlank(children) ? words.failed : children}
+      <span {...stylex.props(styles.noteWords)}>
+        {isBlank(children) ? words.failed : children}
+      </span>
+      {!isBlank(action) && (
+        <span {...stylex.props(styles.trayAction)}>{action}</span>
+      )}
     </p>
   ) : null;
 };
@@ -3185,7 +3217,7 @@ export const PromptInputBanner = ({
   return (
     <div
       data-slot="prompt-input-banner"
-      {...stylex.props(styles.banner, style)}
+      {...stylex.props(styles.tray, styles.above, styles.banner, style)}
     >
       {said && (
         <Alert
@@ -3199,7 +3231,6 @@ export const PromptInputBanner = ({
             <span
               {...stylex.props(
                 styles.bannerLine,
-                (!isBlank(action) || closable) && styles.bannerLineBesideAction,
                 closable && styles.bannerLineClosable
               )}
             >
@@ -3221,20 +3252,11 @@ export const PromptInputBanner = ({
               >
                 {children}
               </span>
+              {!isBlank(action) && (
+                <span {...stylex.props(styles.trayAction)}>{action}</span>
+              )}
             </span>
           </AlertTitle>
-          {!isBlank(action) && (
-            <AlertAction>
-              <span
-                {...stylex.props(
-                  styles.bannerAction,
-                  closable && styles.bannerActionClosable
-                )}
-              >
-                {action}
-              </span>
-            </AlertAction>
-          )}
         </Alert>
       )}
       <BannerTray under={said}>{tray}</BannerTray>

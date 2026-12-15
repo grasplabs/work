@@ -42,10 +42,7 @@ import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
-import {
-  ModelsUnavailableNotice,
-  unavailableText,
-} from "./models-unavailable.tsx";
+import { unavailableText } from "./models-unavailable.tsx";
 import { shownPending, usePending } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
 import { reading } from "./reading.stylex.ts";
@@ -682,6 +679,7 @@ export const ChatFooter = ({
         {...(offer === undefined ? {} : { offer })}
         reveal={chat.asks}
         {...(unavailable === undefined ? {} : { unavailable })}
+        onRetry={retry}
         {...(bar === undefined ? {} : { subject: bar })}
         asking={asking}
         dictates={listening}
@@ -696,7 +694,6 @@ export const ChatFooter = ({
         placeholder={placeholder}
         {...(answer === undefined ? {} : { answer })}
       />
-      <ModelsUnavailableNotice onRetry={retry} why={modelsUnavailable} />
     </div>
   );
 };

@@ -35,14 +35,14 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
+import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { formatList } from "../format.ts";
 import type { StepStatus } from "./chat-states.ts";
+import { useSourceList } from "./sources.tsx";
 import type { SourceName } from "./sources.tsx";
 import { stepResultOf } from "./step-result.ts";
 import type { StepResult } from "./step-result.ts";
@@ -442,26 +442,10 @@ const ReadFrom = ({
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
   const { t } = useLingui();
+  const sources = useSourceList(readFrom, sourceNames);
   if (readFrom.length === 0) {
     return null;
   }
-  const known = readFrom.flatMap((id) => sourceNames.get(id)?.name ?? []);
-  const unknown = readFrom.length - known.length;
-  const sources = formatList([
-    ...known,
-    ...(unknown === 0
-      ? []
-      : [
-          t({
-            message: plural(unknown, {
-              one: "a connection",
-              other: "# connections",
-            }),
-            comment:
-              "Connections a step read from that the page has no name for, as the last item of the list in “Read from {sources}”.",
-          }),
-        ]),
-  ]);
   return (
     <span {...stylex.props(styles.label)}>
       {t({

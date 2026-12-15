@@ -31,7 +31,7 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/prompt-input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
-import { UsersIcon } from "@grasp-os/ui/lib/icons";
+import { MessageSquareIcon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
@@ -49,6 +49,8 @@ import { makerMark } from "../frame/brands.ts";
 import { useNarrow } from "../onboarding/use-narrow.ts";
 import { useAdmin } from "../use-admin.ts";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
+import { AskOfferActions, AskOfferWords } from "./ask-offer.tsx";
+import type { AskOffer } from "./ask-offer.tsx";
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { promptStatusOf } from "./chat-states.ts";
@@ -65,6 +67,7 @@ import {
 } from "./mentions.tsx";
 import type { BoxMention, BoxValue } from "./mentions.tsx";
 import { isEffort } from "./model-choice.ts";
+import { RetryModels } from "./models-unavailable.tsx";
 import { NoProviderBox } from "./no-provider-box.tsx";
 import { quoteOf, withQuote } from "./quote.ts";
 import { QuotedInBox } from "./quoted.tsx";
@@ -93,7 +96,10 @@ import { QuotedInBox } from "./quoted.tsx";
 // whatever is picked, pasted or dropped is handed to it, which checks each
 // (a kind it doesn't take is said under the box) and shows each in the box,
 // over the words, on one line that scrolls sideways, until the question
-// carries them. What the question is about stands on a line over the box.
+// carries them. What is said beside the box stands on a tray that looks out
+// from behind it, never in a box round it: over it what the question is
+// about, or a question offered over the draft; under it what went wrong,
+// with the way out.
 // While the organization has no AI provider, the box is one quiet line that
 // says so, the way to connect one for whoever can (no-provider-box.tsx). A maker's mark is the product's own only
 // for an AI provider whose id is exactly one it has a mark for
@@ -581,7 +587,7 @@ const Answerer = ({
   ) : null;
 
 /**
- * What the question is about, on the band above the box (subject-bar.tsx):
+ * What the question is about, on the tray over the box (subject-bar.tsx):
  * the kind's mark, the line (its name), and what else at its end ("+N").
  */
 export interface SubjectBar {
@@ -721,16 +727,30 @@ const usePasteAnywhere = ({
 };
 
 /**
- * The line over the box: what the question is about; none while it is
- * about nothing. Made by a call, not a component of its own: PromptInput
+ * The tray over the box: a question offered over the person's draft, else
+ * what the question is about; none while there is neither. Made by a call, not a component of its own: PromptInput
  * finds its banner and note among its own children only.
  */
-const subjectLine = (subject: SubjectBar | undefined) =>
-  subject === undefined ? null : (
+const trayOver = (
+  subject: SubjectBar | undefined,
+  offer: AskOffer | undefined
+) => {
+  if (offer !== undefined) {
+    return (
+      <PromptInputBanner
+        action={<AskOfferActions offer={offer} />}
+        icon={MessageSquareIcon}
+      >
+        <AskOfferWords offer={offer} />
+      </PromptInputBanner>
+    );
+  }
+  return subject === undefined ? null : (
     <PromptInputBanner action={subject.more} icon={subject.icon}>
       {subject.line}
     </PromptInputBanner>
   );
+};
 
 /**
  * Hands every file picked, pasted or dropped on the box to the page, which
@@ -946,15 +966,31 @@ const Reconnecting = () => {
   );
 };
 
+/** What the tray under the box says, and what to do about it. */
+interface Said {
+  words: ReactNode;
+  action?: ReactNode;
+}
+
 /**
- * The line under the box: what went wrong (`said`), else that the
- * connection is coming back, else none.
+ * The tray under the box: what went wrong (`said`), else why nothing can be
+ * asked yet (`unavailable`), with the way to read the models again beside
+ * either way of saying it, else that the connection is coming back, else
+ * none.
  */
-const noteOf = (said: string | undefined, reconnecting: boolean): ReactNode => {
-  if (said !== undefined) {
-    return said;
+const noteOf = (
+  said: string | undefined,
+  unavailable: string | undefined,
+  onRetry: (() => void) | undefined,
+  reconnecting: boolean
+): Said | undefined => {
+  const words = said ?? unavailable;
+  if (words !== undefined) {
+    return words === unavailable && onRetry !== undefined
+      ? { words, action: <RetryModels onRetry={onRetry} /> }
+      : { words };
   }
-  return reconnecting ? <Reconnecting /> : undefined;
+  return reconnecting ? { words: <Reconnecting /> } : undefined;
 };
 
 /**
@@ -989,6 +1025,7 @@ export const Composer = ({
   effort,
   onEffort,
   unavailable,
+  onRetry,
   answer,
   busy,
   failure,
@@ -1002,6 +1039,7 @@ export const Composer = ({
   before,
   children,
   subject,
+  offer,
   files = noFiles,
   onAttach,
   onRemoveFile,
@@ -1037,6 +1075,8 @@ export const Composer = ({
   onEffort?: (model: string, effort: ModelEffort) => void;
   /** Why core can't say which models there are, while it can't: a question held for them goes unsent. */
   unavailable?: string;
+  /** Reads the models once more, beside why they can't be read. */
+  onRetry?: () => void;
   /** Grasp's answer in this chat while it hasn't ended: none otherwise. */
   answer?: AnswerUnderWay;
   /** Whether a question or a stop is on its way to core. */
@@ -1063,8 +1103,10 @@ export const Composer = ({
   before?: ReactNode;
   /** After Send: such as the way to open the chat from its bar. */
   children?: ReactNode;
-  /** What the question is about: a band above the box, tucked under its top. */
+  /** What the question is about: a tray that looks out over the box. */
   subject?: SubjectBar;
+  /** A question asked from the page over a draft, offered in that tray's place (ask-offer.tsx). */
+  offer?: AskOffer;
   /** The files the question will carry, each shown as a card. */
   files?: readonly CardFile[];
   /** Adds files to the question; without it, the box takes none. */
@@ -1104,7 +1146,12 @@ export const Composer = ({
     onSend,
   });
   const failed = heldFailure ?? failure;
-  const note = noteOf(dictation.problem ?? failed, reconnecting);
+  const note = noteOf(
+    dictation.problem ?? failed,
+    unavailable,
+    onRetry,
+    reconnecting
+  );
   const typed = text.trim() !== "";
   const canConnect = useAdmin();
   usePasteAnywhere({
@@ -1164,7 +1211,7 @@ export const Composer = ({
       {...(style === undefined ? {} : { style })}
       value={value}
     >
-      {subjectLine(subject)}
+      {trayOver(subject, offer)}
       {overWords({
         files,
         quote,
@@ -1176,9 +1223,11 @@ export const Composer = ({
         },
       })}
       {/* Under the box: why dictating stopped, else why the last question
-          didn't go, else that the connection is coming back. Each send
-          clears the first, so the newest shows. */}
-      {note === undefined ? null : <PromptInputNote>{note}</PromptInputNote>}
+          didn't go, else why none can be asked, else that the connection is
+          coming back. Each send clears the first, so the newest shows. */}
+      {note === undefined ? null : (
+        <PromptInputNote action={note.action}>{note.words}</PromptInputNote>
+      )}
       <PromptInputBody>
         <PromptInputTextarea
           aria-label={label ?? t`Your question`}

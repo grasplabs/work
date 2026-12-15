@@ -6,9 +6,10 @@ import * as stylex from "@stylexjs/stylex";
 
 import type { ModelsUnavailable } from "./global-chat.tsx";
 
-// Why nothing can be asked yet, under the box (the chat's, and Chat's own
-// page's), with the way out: core out of reach, or refusing to say which
-// models there are. No AI provider is the box's own to say (composer.tsx).
+// Why nothing can be asked yet, with the way out: core out of reach, or
+// refusing to say which models there are. The box says it on its own tray
+// (composer.tsx); under the agent's questions, which take its place, it is
+// a line of its own. No AI provider is the box's own to say (composer.tsx).
 
 const styles = stylex.create({
   notice: {
@@ -25,28 +26,26 @@ export const unavailableText = (
   why: ModelsUnavailable | undefined
 ): string | undefined => (why?.why === "read" ? why.text : undefined);
 
-/** Why nothing can be asked yet, under the box, with the way out. */
+/** Reads the models once more. */
+export const RetryModels = ({ onRetry }: { onRetry: () => void }) => (
+  <Button onClick={onRetry} size="xs" variant="ghost">
+    <Trans>Try again</Trans>
+  </Button>
+);
+
+/** Why nothing can be answered yet, under the questions in the box's place. */
 export const ModelsUnavailableNotice = ({
-  why,
+  text,
   onRetry,
 }: {
-  why: ModelsUnavailable | undefined;
-  onRetry: (() => void) | undefined;
-}) => {
-  const text = unavailableText(why);
-  if (text === undefined) {
-    return null;
-  }
-  return (
+  text: string | undefined;
+  onRetry?: (() => void) | undefined;
+}) =>
+  text === undefined ? null : (
     <div {...stylex.props(styles.notice)}>
       <Text color="muted" size="xs">
         {text}
       </Text>
-      {onRetry === undefined ? null : (
-        <Button onClick={onRetry} size="xs" variant="ghost">
-          <Trans>Try again</Trans>
-        </Button>
-      )}
+      {onRetry === undefined ? null : <RetryModels onRetry={onRetry} />}
     </div>
   );
-};

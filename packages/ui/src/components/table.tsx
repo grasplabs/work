@@ -84,8 +84,8 @@ export interface TableProps {
   density?: TableDensity;
   /**
    * `plain` lies on the page, its head in muted words over a hairline. `card` stands among words
-   * (an answer's, a document's): a round card with a hairline round it, its head on the soft
-   * ground, the first column in ink, and no light under the pointer, as its rows do nothing.
+   * (an answer's, a document's): its rows on the page's ground in a soft round frame, its head's
+   * words on the frame itself, the first column in ink, and no light under the pointer, as its rows do nothing.
    * @default "plain"
    */
   variant?: "plain" | "card";
@@ -352,6 +352,9 @@ const selectedFill = `linear-gradient(${colors.tableRowBgSelectedMint}, ${colors
 const hoverFill = `linear-gradient(${colors.tableRowBgHover}, ${colors.tableRowBgHover})`;
 const headLine = `linear-gradient(to top, ${colors.border} ${size.hairline}, transparent ${size.hairline})`;
 
+// The corner of a card's sheet of rows, round inside its frame.
+const CARD_SHEET = `calc(${tableVars.corner} - ${space["1"]})`;
+
 const styles = stylex.create({
   // What holds the box. The box fades at an edge with more beyond it (a mask), and a mask would
   // fade its own focus ring too: so the ring is drawn here (ring, below), over the box.
@@ -369,27 +372,57 @@ const styles = stylex.create({
     borderRadius: tableVars.corner,
     cornerShape: radius.shape,
   },
-  // A card: the hairline round it, its box's corner inside it.
+  // A card: a soft frame, its rows one sheet on the page's ground inside it, round by the frame's
+  // corner less its width. The frame is the only edge: no hairline round it.
   card: {
     boxSizing: "border-box",
     overflow: "clip",
-    borderWidth: size.hairline,
+    padding: space["1"],
+    backgroundColor: colors.muted,
+    borderWidth: { default: 0, [FORCED]: size.hairline },
     borderStyle: "solid",
-    borderColor: colors.border,
+    borderColor: "CanvasText",
   },
+  cardScroller: { borderRadius: CARD_SHEET },
+  cardTable: { borderCollapse: "separate", borderSpacing: 0 },
   cardHead: {
     height: size.tableHeadHeightCompact,
     backgroundColor: colors.muted,
+    // The sheet under it is the line.
+    backgroundImage: "none",
     color: colors.mutedForeground,
   },
   cardCell: {
-    paddingBlock: `calc(${space["3"]} - ${size.hairline})`,
+    paddingBlock: space["3"],
     fontWeight: { default: null, ":first-child": font.weightMedium },
     color: { default: null, ":first-child": colors.foreground },
+    backgroundColor: colors.background,
+    // Drawn on the cells, as a row of a table with rounded cells draws no line of its own.
+    borderBlockEndWidth: {
+      default: size.hairline,
+      ":is(tr:last-child > *)": 0,
+    },
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
+    cornerShape: radius.shape,
+    borderStartStartRadius: {
+      default: 0,
+      ":is(tr:first-child > :first-child)": CARD_SHEET,
+    },
+    borderStartEndRadius: {
+      default: 0,
+      ":is(tr:first-child > :last-child)": CARD_SHEET,
+    },
+    borderEndStartRadius: {
+      default: 0,
+      ":is(tr:last-child > :first-child)": CARD_SHEET,
+    },
+    borderEndEndRadius: {
+      default: 0,
+      ":is(tr:last-child > :last-child)": CARD_SHEET,
+    },
   },
-  cardRow: {
-    borderBlockEndWidth: { default: size.hairline, ":last-child": 0 },
-  },
+  cardRow: { borderBlockEndWidth: 0 },
   // The ring: a part of its own laid over the box, above the head's fill and a held column, which
   // would hide a ring drawn under them. Shown while the box before it has the keyboard's focus.
   ring: {
@@ -902,6 +935,7 @@ export const Table = ({
           {...(scrolls ? named : {})}
           {...stylex.props(
             styles.scroller,
+            variant === "card" && styles.cardScroller,
             styles.fade,
             fade && styles.fadeSides,
             height !== undefined && styles.tall,
@@ -913,7 +947,11 @@ export const Table = ({
             data-slot="table"
             data-density={density === "default" ? undefined : density}
             aria-label={hasCaption ? undefined : label}
-            {...stylex.props(styles.table, layoutOf(streaming, width))}
+            {...stylex.props(
+              styles.table,
+              variant === "card" && styles.cardTable,
+              layoutOf(streaming, width)
+            )}
           >
             {/* The caption names the table for a screen reader here, unseen; the words a reader
               sees stand under the box (below), so the box's ring and its sideways scroll leave

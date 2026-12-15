@@ -1,5 +1,5 @@
 import { Button } from "@grasp-os/ui/components/button";
-import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { CornerDownRightIcon, Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -10,6 +10,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
@@ -48,21 +49,40 @@ const styles = stylex.create({
     WebkitBoxOrient: "vertical",
     overflowWrap: "anywhere",
   },
-  oneLine: { WebkitLineClamp: 1 },
+  twoLines: { WebkitLineClamp: 2 },
   fewLines: { WebkitLineClamp: 3 },
-  // Over the words in the box: the line, then its way out at the end.
+  // Over the words in the box: a strip let into the box's top, as far from
+  // its edges all round as Send is from its own, its corner round inside the
+  // box's, with the way out in Send's column.
   inBox: {
+    [iconVars.size]: size.iconSm,
+    [iconVars.stroke]: size.iconStroke,
     display: "flex",
     alignItems: "center",
     gap: space["2"],
     boxSizing: "border-box",
-    width: "100%",
+    flexBasis: `calc(100% + 2 * ${space["2"]})`,
+    flexShrink: 0,
     minWidth: 0,
+    minHeight: size.controlDefault,
+    marginInline: `calc(-1 * ${space["2"]})`,
+    marginBlockStart: `calc(-1 * ${space["2"]})`,
+    paddingBlock: space["1"],
+    paddingInlineStart: space["3"],
+    // The way out stands under Send's own middle.
+    paddingInlineEnd: `calc((${size.controlSm} - ${size.controlXs}) / 2)`,
+    borderRadius: `calc(${radius.promptInputRadius} - ${space["2"]})`,
+    backgroundColor: colors.accent,
+    color: colors.mutedForeground,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
     animationName: { default: appear, [media.reducedMotion]: "none" },
     animationDuration: duration.mark,
     animationTimingFunction: duration.ease,
   },
-  grows: { flexGrow: 1 },
+  mark: { display: "inline-flex", flexShrink: 0 },
+  grows: { flexGrow: 1, minWidth: 0 },
   flat: { margin: 0 },
   // Over the person's bubble, at its end of the line.
   overBubble: { maxWidth: "80%", marginInlineEnd: space["4"] },
@@ -81,7 +101,7 @@ export const QuotedOver = ({ quote }: { quote: string }) => (
   </blockquote>
 );
 
-/** The words of an answer the question in the box is about, on one line, and the way to leave them out. */
+/** The words of an answer the question in the box is about, two lines of them at most, and the way to leave them out. */
 export const QuotedInBox = ({
   quote,
   onRemove,
@@ -93,11 +113,14 @@ export const QuotedInBox = ({
   const { t } = useLingui();
   return (
     <div data-slot="quoted" {...stylex.props(styles.inBox)}>
-      <div {...stylex.props(styles.quoted, styles.grows)}>
+      <span aria-hidden="true" {...stylex.props(styles.mark)}>
+        <Icon icon={CornerDownRightIcon} />
+      </span>
+      <div {...stylex.props(styles.grows)}>
         <span {...stylex.props(visuallyHidden)}>
           <Trans>About:</Trans>{" "}
         </span>
-        <span {...stylex.props(styles.words, styles.oneLine)}>{quote}</span>
+        <span {...stylex.props(styles.words, styles.twoLines)}>{quote}</span>
       </div>
       {onRemove === undefined ? null : (
         <Button

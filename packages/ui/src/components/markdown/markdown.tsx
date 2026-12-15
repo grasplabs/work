@@ -380,15 +380,15 @@ const styles = stylex.create({
   // at, holds the focus or one of them is open; on a touch screen on a line of their own under it.
   tableActions: {
     position: { default: "absolute", [media.pointerCoarse]: "static" },
-    insetBlockStart: size.hairline,
-    insetInlineEnd: size.hairline,
+    insetBlockStart: space["1"],
+    insetInlineEnd: space["1"],
     zIndex: 1,
     display: "flex",
     alignItems: "center",
     justifyContent: "flex-end",
     gap: { default: space["1"], [media.pointerCoarse]: space["2"] },
     boxSizing: "border-box",
-    height: `calc(${size.tableHeadHeightCompact} - ${size.hairline})`,
+    height: size.tableHeadHeightCompact,
     paddingInlineStart: space["6"],
     paddingInlineEnd: {
       default: `calc((${size.tableHeadHeightCompact} - ${size.controlSm}) / 2)`,
@@ -396,7 +396,7 @@ const styles = stylex.create({
     },
     // Each button's touch target reaches the middle of the gap to the next.
     "--tap-room-inline": `calc(${space["1"]} / 2)`,
-    borderStartEndRadius: `calc(${tableVars.corner} - ${size.hairline})`,
+    borderStartEndRadius: `calc(${tableVars.corner} - ${space["1"]})`,
     cornerShape: radius.shape,
     color: colors.mutedForeground,
     backgroundImage: {
