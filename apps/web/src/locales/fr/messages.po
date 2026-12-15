@@ -2124,10 +2124,6 @@ msgstr "Une action en attente a expiré avant que quelqu’un la confirme"
 msgid "A JSON value"
 msgstr "Une valeur JSON"
 
-#: src/connections/add-connector.tsx
-msgid "A key in a header"
-msgstr "Une clé dans un en-tête"
-
 #: src/activity/audit-words.ts
 msgid "A later decision replaced a skill's retirement"
 msgstr "Une décision ultérieure a remplacé le retrait d’un skill"
@@ -2630,8 +2626,8 @@ msgid "Add a connector"
 msgstr "Ajouter un connecteur"
 
 #: src/connections/add-connector.tsx
-msgid "Add a connector by URL"
-msgstr "Ajouter un connecteur par URL"
+msgid "Add a custom MCP"
+msgstr "Ajouter un MCP personnalisé"
 
 #: src/settings/ai-providers.tsx
 msgid "Add a fallback"
@@ -2727,8 +2723,8 @@ msgid "Add branch"
 msgstr "Ajouter une branche"
 
 #: src/routes/_shell.connectors.index.tsx
-msgid "Add connector by URL"
-msgstr "Ajouter un connecteur par URL"
+msgid "Add custom MCP"
+msgstr "Ajouter un MCP personnalisé"
 
 #: src/apps/field-editor.tsx
 #: src/workflows/output-fields.tsx
@@ -2750,6 +2746,10 @@ msgstr "Ajouter l’index"
 #: src/connections/redirect-address.tsx
 msgid "Add it to the app you registered, as its redirect URL."
 msgstr "Ajoutez-la à l’application que vous avez enregistrée, comme URL de redirection."
+
+#: src/connections/add-connector.tsx
+msgid "Add MCP"
+msgstr "Ajouter le MCP"
 
 #: src/apps/field-editor.tsx
 msgid "Add option"
@@ -2812,10 +2812,6 @@ msgstr "Ajouter des données de test"
 #: src/brain/interview-links.tsx
 msgid "Add the address of {name}"
 msgstr "Ajouter l’adresse de {name}"
-
-#: src/connections/add-connector.tsx
-msgid "Add the connector"
-msgstr "Ajouter le connecteur"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add the first step"
@@ -3012,6 +3008,10 @@ msgstr "Les admins peuvent changer le rôle de chacun, mettre fin à ses session
 #: src/workflows/step-inspector.tsx
 msgid "Advanced"
 msgstr "Avancé"
+
+#: src/connections/add-connector.tsx
+msgid "Advanced options"
+msgstr "Options avancées"
 
 #: ../research/client/results.tsx
 msgid "Advice from Grasp’s review, not something said in the interview. Weigh it against what you know."
@@ -3680,10 +3680,6 @@ msgstr "{model} répond à la place."
 msgid "Answers"
 msgstr "Répond à"
 
-#: src/connections/add-connector.tsx
-msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
-msgstr "Toute app dotée de son propre serveur MCP. Grasp conserve l’accès dans votre déploiement, et chacun la connecte depuis sa page."
-
 #: src/activity/audit-log.tsx
 msgid "Any event"
 msgstr "Tout événement"
@@ -3736,6 +3732,10 @@ msgstr "Toute personne de votre entreprise"
 #: src/apps/blueprints.tsx
 msgid "Anyone who builds and has a role in {name} can now start a new app from it. {name} itself stays as it is."
 msgstr "Quiconque construit et a un rôle dans {name} peut maintenant en partir pour une nouvelle application. {name} reste tel quel."
+
+#: src/connections/add-connector.tsx
+msgid "API key (HTTP header)"
+msgstr "Clé API (en-tête HTTP)"
 
 #: src/activity/audit-event.tsx
 #: src/connections/request-app-dialog.tsx
@@ -6272,6 +6272,10 @@ msgstr "Connectez une app, et Grasp la lit pour vous."
 msgid "Connect another account"
 msgstr "Connecter un autre compte"
 
+#: src/connections/add-connector.tsx
+msgid "Connect any app or service that provides an MCP server URL."
+msgstr "Connectez toute app ou tout service qui fournit une URL de serveur MCP."
+
 #: src/brain/opportunities-page.tsx
 msgid "Connect first"
 msgstr "Connectez d’abord"
@@ -8301,10 +8305,6 @@ msgstr "Chaque facture à votre e-mail de facturation"
 msgid "Each morning, list what matters today from my mail, tasks and calendar."
 msgstr "Chaque matin, liste ce qui compte aujourd'hui dans mes e-mails, mes tâches et mon agenda."
 
-#: src/connections/add-connector.tsx
-msgid "Each person who connects it types their own key, which goes in this header."
-msgstr "Chaque personne qui la connecte saisit sa propre clé, envoyée dans cet en-tête."
-
 #: src/settings/stephen-settings.tsx
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
 msgstr "Chaque lieu restreint seulement qui le joint là-bas, et s’il agit pour les gens ou se contente de répondre."
@@ -8538,6 +8538,10 @@ msgstr "Termine le workflow"
 msgctxt "the keyboard key"
 msgid "Enter"
 msgstr "Entrée"
+
+#: src/connections/add-connector.tsx
+msgid "Enter a client ID of at most 512 characters. Its secret is at most 4,096."
+msgstr "Saisissez un ID client de 512 caractères au maximum. Son secret en compte 4 096 au maximum."
 
 #: src/error-words.ts
 msgid "Enter a company name of up to 80 characters, on one line."
@@ -9644,10 +9648,6 @@ msgstr "Pour {person} : {opening} · {last}"
 #: src/interview/role.tsx
 msgid "For {who}’s last question"
 msgstr "Pour la dernière question de {who}"
-
-#: src/connections/add-connector.tsx
-msgid "For a server inside your company's own network, with no public address."
-msgstr "Pour un serveur à l’intérieur du réseau de votre entreprise, sans adresse publique."
 
 #: src/settings/erasures.tsx
 msgid "For an address your company gave to someone else. Anyone signing in with it then gets in, {name} too if your sign-in provider still has it for them."
@@ -11075,10 +11075,6 @@ msgstr "Niveau de réflexion"
 msgctxt "a source: said, written, seen in use or done in a run"
 msgid "How it came"
 msgstr "Comment c’est arrivé"
-
-#: src/connections/add-connector.tsx
-msgid "How it signs in"
-msgstr "Comment se fait la connexion"
 
 #: src/workflows/item-test.tsx
 msgid "How it went then"
@@ -15332,6 +15328,10 @@ msgctxt "a kind of value"
 msgid "Number"
 msgstr "Nombre"
 
+#: src/connections/add-connector.tsx
+msgid "OAuth (sign in with account)"
+msgstr "OAuth (connexion avec un compte)"
+
 #: src/agents/agent-look.tsx
 msgid "Ocean"
 msgstr "Océan"
@@ -15610,8 +15610,8 @@ msgid "Only an admin resets an App’s data: every record goes for good, and its
 msgstr "Seul un administrateur réinitialise les données d'une App : tous les enregistrements disparaissent définitivement et sa version actuelle repart sans enregistrements."
 
 #: src/connections/add-connector.tsx
-msgid "Only for a server that doesn't register Grasp itself: the client its vendor issued for Grasp."
-msgstr "Seulement pour un serveur qui n’enregistre pas Grasp lui-même : le client que son éditeur a émis pour Grasp."
+msgid "Only for internal servers behind your company VPN or firewall with no public URL."
+msgstr "Uniquement pour les serveurs internes derrière le VPN ou le pare-feu de votre entreprise, sans URL publique."
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
@@ -15656,6 +15656,10 @@ msgstr "Seuls les e-mails peuvent écarter les éléments similaires."
 #: src/drafts/share-dialog.tsx
 msgid "Only me"
 msgstr "Moi seul"
+
+#: src/connections/add-connector.tsx
+msgid "Only needed if the server doesn't support automatic OAuth registration."
+msgstr "Nécessaire uniquement si le serveur ne prend pas en charge l’enregistrement OAuth automatique."
 
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
@@ -15800,6 +15804,7 @@ msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
 msgstr "Ouvrir"
 
+#: src/connections/add-connector.tsx
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "Ouvrir {name}"
@@ -15827,6 +15832,10 @@ msgstr "Ouvrir la conversation"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Open Connections"
 msgstr "Ouvrir Connexions"
+
+#: src/connections/add-connector.tsx
+msgid "Open connector"
+msgstr "Ouvrir le connecteur"
 
 #: src/brain/opportunities-page.tsx
 msgid "Open connectors"
@@ -16510,8 +16519,8 @@ msgid "People outside your organization, invited to what is shared with them. Th
 msgstr "Des personnes extérieures à votre organisation, invitées à ce qui est partagé avec elles. Elles n’accèdent à rien d’autre."
 
 #: src/connections/add-connector.tsx
-msgid "People sign in at the server"
-msgstr "Chacun se connecte sur le serveur"
+msgid "People sign in with their own account at the service."
+msgstr "Chacun se connecte avec son propre compte auprès du service."
 
 #: src/settings/team-members-dialog.tsx
 msgid "People to tick"
@@ -16908,6 +16917,10 @@ msgstr "Imprimer ou enregistrer en PDF"
 msgid "Privacy"
 msgstr "Confidentialité"
 
+#: src/connections/add-connector.tsx
+msgid "Private company network"
+msgstr "Réseau privé de l’entreprise"
+
 #: src/brain/upload-files-dialog.tsx
 msgid "Private to your own chats"
 msgstr "Uniquement dans vos propres chats"
@@ -17185,10 +17198,6 @@ msgstr "Score brut"
 #: src/settings/stephen-settings.tsx
 msgid "Reach others"
 msgstr "Contacter d'autres personnes"
-
-#: src/connections/add-connector.tsx
-msgid "Reached through your company network"
-msgstr "Accessible via le réseau de votre entreprise"
 
 #: src/connections/app-page.tsx
 msgid "Reached through your company network at {address}."
@@ -19360,6 +19369,10 @@ msgstr "Envoyer"
 msgid "Send {name}’s links now?"
 msgstr "Envoyer les liens de {name} maintenant ?"
 
+#: src/connections/add-connector.tsx
+msgid "Send a static API key or Bearer token in an HTTP header."
+msgstr "Envoyez une clé API fixe ou un jeton Bearer dans un en-tête HTTP."
+
 #: src/settings/event-source-activity.tsx
 msgid "Send a test event"
 msgstr "Envoyer un événement de test"
@@ -20035,6 +20048,7 @@ msgstr "Déconnecter cet appareil ?"
 msgid "Sign up again"
 msgstr "S’inscrire à nouveau"
 
+#: src/connections/add-connector.tsx
 #: src/settings/sign-in-settings.tsx
 msgid "Sign-in"
 msgstr "Connexion"
@@ -21759,12 +21773,8 @@ msgid "The address may be wrong, or the page was moved or removed."
 msgstr "L’adresse est peut-être erronée, ou la page a été déplacée ou supprimée."
 
 #: src/connections/add-connector.tsx
-msgid "The address of its MCP server, as its vendor gives it."
-msgstr "L’adresse de son serveur MCP, telle que son éditeur la donne."
-
-#: src/connections/add-connector.tsx
-msgid "The admin who connects it types its key, which goes in this header."
-msgstr "L’administrateur qui la connecte saisit sa clé, envoyée dans cet en-tête."
+msgid "The address of the MCP server inside your network."
+msgstr "L’adresse du serveur MCP dans votre réseau."
 
 #: src/error-words.ts
 msgid "The agent already has another document with that name. Remove it first, or rename the file."
@@ -22042,10 +22052,6 @@ msgstr "Les contrôles, revues et registres que le régulateur attend de vous."
 msgid "The client ID {app} shows for the app you registered."
 msgstr "L’ID client que {app} affiche pour l’application que vous avez enregistrée."
 
-#: src/connections/add-connector.tsx
-msgid "The client ID is at most 512 characters, and its secret at most 4,096."
-msgstr "L’ID client fait au plus 512 caractères, et son secret au plus 4 096."
-
 #: src/error-words.ts
 msgid "The code package library can't be reached right now. Try again in a minute."
 msgstr "La bibliothèque de paquets de code est injoignable pour le moment. Réessayez dans une minute."
@@ -22244,6 +22250,10 @@ msgstr "L’en-tête est un nom fait de lettres, de chiffres et de tirets, et pa
 #: src/drafts/draft-history.tsx
 msgid "The history of your changes couldn't be read. Try again in a moment."
 msgstr "L’historique de vos modifications n’a pas pu être lu. Réessayez dans un instant."
+
+#: src/connections/add-connector.tsx
+msgid "The HTTPS address of the MCP server."
+msgstr "L’adresse HTTPS du serveur MCP."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "The input each run starts with, as JSON"
@@ -23645,6 +23655,15 @@ msgstr "Cette liste est trop longue. Je peux prendre jusqu’à {peopleMost} per
 msgid "This loop"
 msgstr "Cette boucle"
 
+#: src/connections/add-connector.tsx
+msgid "This MCP server is already added as {name}."
+msgstr "Ce serveur MCP est déjà ajouté sous le nom {name}."
+
+#: src/connections/add-connector.tsx
+#: src/error-words.ts
+msgid "This MCP server is already added."
+msgstr "Ce serveur MCP est déjà ajouté."
+
 #: src/brain/memory-document.tsx
 #: src/brain/memory-share.tsx
 msgid "This memory has changed or is no longer yours to read. Look at it again first."
@@ -23942,10 +23961,6 @@ msgstr "Cet horaire n’existe plus."
 #: ../research/client/results.tsx
 msgid "This score is about how much the interviewer found out, not about you."
 msgstr "Ce score porte sur ce que l’intervieweur a découvert, pas sur vous."
-
-#: src/error-words.ts
-msgid "This server was already added."
-msgstr "Ce serveur a déjà été ajouté."
 
 #: src/connections/integration-facts.ts
 #: src/error-words.ts
@@ -26803,6 +26818,10 @@ msgstr "Qui vous avez incarné"
 #: src/apps/draft-changes.tsx
 msgid "whoever added the row"
 msgstr "la personne qui a ajouté la ligne"
+
+#: src/connections/add-connector.tsx
+msgid "Whoever connects it types the key. Grasp sends it in this header exactly as typed."
+msgstr "La personne qui le connecte saisit la clé. Grasp l’envoie dans cet en-tête exactement telle quelle."
 
 #: src/connections/sync-places.tsx
 msgid "Whoever you let use {label} will be able to read everything in the places you pick, whatever their permissions in {label}."

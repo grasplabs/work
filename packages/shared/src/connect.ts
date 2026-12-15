@@ -3950,7 +3950,8 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.client_refused":
     "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.",
-  "connection.connector_exists": "This server was already added.",
+  /** Which connector holds the server is in the details (`connectorExistsSchema`). */
+  "connection.connector_exists": "This MCP server is already added.",
   "connection.company_network_unavailable":
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",
   "connection.connector_built_in":
@@ -3975,6 +3976,17 @@ export const connectionErrors = defineErrorFamily({
   "connection.client_connectors_unavailable":
     "Connectors built in Grasp can't be used in this installation yet. Contact Grasp support.",
 });
+
+/**
+ * The details of `connection.connector_exists` when a connector is added
+ * by URL, as the catalog shows the one in the way already: its ID and its
+ * title, never its server's URL.
+ */
+export const connectorExistsSchema = z.object({
+  connector: z.string(),
+  name: z.string().optional(),
+});
+export type ConnectorExists = z.infer<typeof connectorExistsSchema>;
 
 /**
  * Which held actions to drop: an App's through one resource binding, or

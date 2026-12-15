@@ -1,8 +1,20 @@
-import { addConnectorSchema } from "@grasp-os/shared/connect";
-import type { AddConnector as AddConnectorRequest } from "@grasp-os/shared/connect";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  addConnectorSchema,
+  connectionErrors,
+  connectorExistsSchema,
+} from "@grasp-os/shared/connect";
+import type {
+  AddConnector as AddConnectorRequest,
+  ConnectorExists,
+} from "@grasp-os/shared/connect";
+import { Alert, AlertAction, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
 import {
   Dialog,
   DialogBody,
@@ -17,6 +29,7 @@ import {
   Field,
   FieldContent,
   FieldDescription,
+  FieldGroup,
   FieldLabel,
 } from "@grasp-os/ui/components/field";
 import { Form } from "@grasp-os/ui/components/form";
@@ -31,6 +44,7 @@ import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -44,7 +58,9 @@ import { RedirectAddress } from "./redirect-address.tsx";
 // itself) or with a key each connection gives in a header. Connect checks
 // the address, learns the server's sign-in and registers there; the
 // connector is then in the catalog, offered, and its page opens. A server
-// inside the company's own network (GRA-2327) is reached through the
+// that is in the catalog already is one press away instead. What few
+// servers need, a client of their vendor's and the company network, is
+// folded away under Advanced options. A server inside the company's own network (GRA-2327) is reached through the
 // company network at its URL's host and port: plain HTTP is taken there,
 // it signs in with a key in a header, and only admins connect it, shared.
 
@@ -54,6 +70,12 @@ type AuthKind = AddConnectorRequest["auth"]["kind"];
 /** What the form sends, without who and where: core adds those. */
 type ConnectorInput = Omit<AddConnectorRequest, "person" | "origin">;
 
+const styles = stylex.create({
+  // Under the words at every width: a name may be 80 characters, and a
+  // button that long beside them would leave them no room.
+  underWords: { gridColumn: "1", gridRow: "auto" },
+});
+
 /** The field a refusal names, in words people read. */
 const problemTexts = {
   name: msg`Give it a name of at most 80 characters.`,
@@ -61,7 +83,7 @@ const problemTexts = {
   url: msg`The address is the server's own https:// URL, such as https://mcp.example.com/mcp, with no query, fragment or user name in it.`,
   companyUrl: msg`The address is the server's own http:// or https:// URL inside your network, such as http://10.0.0.8:8080/mcp, with no query, fragment or user name in it.`,
   header: msg`The header is a name of letters, digits and dashes, and not one Grasp sets itself.`,
-  client: msg`The client ID is at most 512 characters, and its secret at most 4,096.`,
+  client: msg`Enter a client ID of at most 512 characters. Its secret is at most 4,096.`,
 } as const satisfies Record<string, MessageDescriptor>;
 
 /** Why the form isn't a connector core takes, by the first field wrong. */
@@ -83,8 +105,8 @@ const problemOf = (
 };
 
 /**
- * What was typed, as core takes it: a client only where an ID was typed,
- * and a server in the company network always with a key in a header.
+ * What was typed, as core takes it: a client only where one was typed (a
+ * secret without its ID is refused, never dropped), and a server in the company network always with a key in a header.
  */
 const inputOf = ({
   name,
@@ -123,7 +145,7 @@ const inputOf = ({
     name: name.trim(),
     url: url.trim(),
     auth:
-      id === ""
+      id === "" && clientSecret === ""
         ? { kind }
         : {
             kind,
@@ -135,19 +157,55 @@ const inputOf = ({
   };
 };
 
+/** The connector that holds the server already, if that is why adding failed. */
+const existingOf = (error: unknown): ConnectorExists | undefined =>
+  connectionErrors.codeOf(error) === "connection.connector_exists" &&
+  error instanceof Error
+    ? connectorExistsSchema.safeParse(Reflect.get(error, "details")).data
+    : undefined;
+
+/** Says which connector holds the server already, and opens it. */
+const AlreadyAdded = ({
+  name,
+  onOpen,
+}: {
+  name: string | undefined;
+  onOpen: () => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <Alert variant="warning">
+      <AlertTitle>
+        {name === undefined
+          ? t`This MCP server is already added.`
+          : t`This MCP server is already added as ${name}.`}
+      </AlertTitle>
+      <AlertAction style={styles.underWords}>
+        <Button onClick={onOpen} size="xs" type="button" variant="outline">
+          {name === undefined ? t`Open connector` : t`Open ${name}`}
+        </Button>
+      </AlertAction>
+    </Alert>
+  );
+};
+
 /**
  * The form: what is typed, the client's secret above all, and why the
  * last try failed live only as long as it is open.
  */
 const AddConnectorForm = ({
   onAdded,
+  onOpenExisting,
 }: {
   onAdded: (connectorId: string) => void;
+  onOpenExisting: (connectorId: string) => void;
 }) => {
   const { t } = useLingui();
   const id = useId();
   const action = useCoreAction();
   const [problem, setProblem] = useState<string>();
+  const [existing, setExisting] = useState<ConnectorExists>();
+  const [advanced, setAdvanced] = useState(false);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [companyNetwork, setCompanyNetwork] = useState(false);
@@ -158,6 +216,7 @@ const AddConnectorForm = ({
 
   const add = (): void => {
     setProblem(undefined);
+    setExisting(undefined);
     const input = inputOf({
       name,
       url,
@@ -180,17 +239,35 @@ const AddConnectorForm = ({
       )
       .safeParse(input);
     if (!parsed.success) {
-      setProblem(problemOf(parsed.error.issues[0], companyNetwork));
+      const [issue] = parsed.error.issues;
+      setProblem(problemOf(issue, companyNetwork));
+      if (issue?.path[1] === "client") {
+        setAdvanced(true);
+      }
       return;
     }
     void action.run(async (session) => {
-      const added = await session.connections.addConnector(input);
-      setClientSecret("");
-      onAdded(added.id);
+      try {
+        const added = await session.connections.addConnector(input);
+        setClientSecret("");
+        onAdded(added.id);
+      } catch (error) {
+        const held = existingOf(error);
+        if (held !== undefined) {
+          setExisting(held);
+          return;
+        }
+        // It asks for the client ID, whose field may be folded away.
+        if (connectionErrors.codeOf(error) === "connection.client_required") {
+          setAdvanced(true);
+        }
+        throw error;
+      }
     });
   };
 
   const said = problem ?? action.failure;
+  const withKey = companyNetwork || kind === "header";
   return (
     <>
       <DialogBody>
@@ -208,6 +285,7 @@ const AddConnectorForm = ({
               autoComplete="off"
               maxLength={80}
               onValueChange={setName}
+              placeholder="Granola"
               value={name}
             />
           </Field>
@@ -220,39 +298,25 @@ const AddConnectorForm = ({
               placeholder={
                 companyNetwork
                   ? "http://10.0.0.8:8080/mcp"
-                  : "https://mcp.example.com/mcp"
+                  : "https://mcp.granola.ai/mcp"
               }
               spellCheck={false}
               type="url"
               value={url}
             />
             <FieldDescription>
-              {t`The address of its MCP server, as its vendor gives it.`}
+              {companyNetwork
+                ? t`The address of the MCP server inside your network.`
+                : t`The HTTPS address of the MCP server.`}
             </FieldDescription>
-          </Field>
-          <Field orientation="horizontal">
-            <Checkbox
-              checked={companyNetwork}
-              onCheckedChange={(checked) => {
-                setCompanyNetwork(checked === true);
-              }}
-            />
-            <FieldContent>
-              <FieldLabel>{t`Reached through your company network`}</FieldLabel>
-              <FieldDescription>
-                {companyNetwork
-                  ? t`Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection.`
-                  : t`For a server inside your company's own network, with no public address.`}
-              </FieldDescription>
-            </FieldContent>
           </Field>
           {companyNetwork ? null : (
             <Field>
-              <FieldLabel>{t`How it signs in`}</FieldLabel>
+              <FieldLabel>{t`Sign-in`}</FieldLabel>
               <Select
                 items={[
-                  { value: "oauth", label: t`People sign in at the server` },
-                  { value: "header", label: t`A key in a header` },
+                  { value: "oauth", label: t`OAuth (sign in with account)` },
+                  { value: "header", label: t`API key (HTTP header)` },
                 ]}
                 onValueChange={(value) => {
                   setKind(value === "header" ? "header" : "oauth");
@@ -264,9 +328,14 @@ const AddConnectorForm = ({
                 </SelectTrigger>
                 <SelectContent />
               </Select>
+              <FieldDescription>
+                {kind === "header"
+                  ? t`Send a static API key or Bearer token in an HTTP header.`
+                  : t`People sign in with their own account at the service.`}
+              </FieldDescription>
             </Field>
           )}
-          {companyNetwork || kind === "header" ? (
+          {withKey ? (
             <Field>
               <FieldLabel>{t`Header name`}</FieldLabel>
               <Input
@@ -274,49 +343,82 @@ const AddConnectorForm = ({
                 autoComplete="off"
                 maxLength={64}
                 onValueChange={setHeader}
-                placeholder="x-api-key"
+                placeholder="X-API-Key"
                 spellCheck={false}
                 value={header}
               />
               <FieldDescription>
-                {companyNetwork
-                  ? t`The admin who connects it types its key, which goes in this header.`
-                  : t`Each person who connects it types their own key, which goes in this header.`}
+                {t`Whoever connects it types the key. Grasp sends it in this header exactly as typed.`}
               </FieldDescription>
             </Field>
-          ) : (
-            <>
-              <Field>
-                <FieldLabel>{t`Client ID (optional)`}</FieldLabel>
-                <Input
-                  size="sm"
-                  autoComplete="off"
-                  onValueChange={setClientId}
-                  spellCheck={false}
-                  value={clientId}
-                />
-                <FieldDescription>
-                  {t`Only for a server that doesn't register Grasp itself: the client its vendor issued for Grasp.`}
-                </FieldDescription>
-              </Field>
-              {clientId.trim() === "" ? null : (
-                <>
-                  <Field>
-                    <FieldLabel>{t`Client secret (optional)`}</FieldLabel>
-                    <SecretInput
-                      size="sm"
-                      onValueChange={setClientSecret}
-                      spellCheck={false}
-                      value={clientSecret}
-                    />
+          ) : null}
+          <Collapsible
+            fitContent
+            onOpenChange={setAdvanced}
+            open={advanced}
+            variant="plain"
+          >
+            <CollapsibleTrigger>{t`Advanced options`}</CollapsibleTrigger>
+            <CollapsibleContent>
+              <FieldGroup>
+                {withKey ? null : (
+                  <>
+                    <Field>
+                      <FieldLabel>{t`Client ID (optional)`}</FieldLabel>
+                      <Input
+                        size="sm"
+                        autoComplete="off"
+                        onValueChange={setClientId}
+                        spellCheck={false}
+                        value={clientId}
+                      />
+                      <FieldDescription>
+                        {t`Only needed if the server doesn't support automatic OAuth registration.`}
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel>{t`Client secret (optional)`}</FieldLabel>
+                      <SecretInput
+                        size="sm"
+                        onValueChange={setClientSecret}
+                        spellCheck={false}
+                        value={clientSecret}
+                      />
+                      <FieldDescription>
+                        {t`Grasp keeps it sealed and never shows it again.`}
+                      </FieldDescription>
+                    </Field>
+                    {clientId.trim() === "" ? null : (
+                      <RedirectAddress size="sm" />
+                    )}
+                  </>
+                )}
+                <Field orientation="horizontal">
+                  <Checkbox
+                    checked={companyNetwork}
+                    onCheckedChange={(checked) => {
+                      setCompanyNetwork(checked === true);
+                    }}
+                  />
+                  <FieldContent>
+                    <FieldLabel>{t`Private company network`}</FieldLabel>
                     <FieldDescription>
-                      {t`Grasp keeps it sealed and never shows it again.`}
+                      {companyNetwork
+                        ? t`Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection.`
+                        : t`Only for internal servers behind your company VPN or firewall with no public URL.`}
                     </FieldDescription>
-                  </Field>
-                  <RedirectAddress size="sm" />
-                </>
-              )}
-            </>
+                  </FieldContent>
+                </Field>
+              </FieldGroup>
+            </CollapsibleContent>
+          </Collapsible>
+          {existing === undefined ? null : (
+            <AlreadyAdded
+              name={existing.name}
+              onOpen={() => {
+                onOpenExisting(existing.connector);
+              }}
+            />
           )}
           {said === undefined ? null : (
             <Alert variant="destructive">
@@ -328,7 +430,7 @@ const AddConnectorForm = ({
       <DialogFooter>
         <DialogClose>{t`Cancel`}</DialogClose>
         <Button disabled={action.busy} form={id} type="submit">
-          {t`Add the connector`}
+          {t`Add MCP`}
         </Button>
       </DialogFooter>
     </>
@@ -336,7 +438,7 @@ const AddConnectorForm = ({
 };
 
 /**
- * Adding a connector by URL, in a dialog the page opens from its head's Add
+ * Adding a custom MCP, in a dialog the page opens from its head's Add
  * menu: for the company's admins, as the page decides.
  */
 export const AddConnector = ({
@@ -365,13 +467,20 @@ export const AddConnector = ({
   }, [open, opened]);
   const navigate = useNavigate();
   const router = useRouter();
+  const openConnector = (connectorId: string): void => {
+    onOpenChange(false);
+    void navigate({
+      to: "/connectors/$integration",
+      params: { integration: integrationKey("connector", connectorId) },
+    });
+  };
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t`Add a connector by URL`}</DialogTitle>
+          <DialogTitle>{t`Add a custom MCP`}</DialogTitle>
           <DialogDescription>
-            {t`Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page.`}
+            {t`Connect any app or service that provides an MCP server URL.`}
           </DialogDescription>
         </DialogHeader>
         <AddConnectorForm
@@ -381,14 +490,9 @@ export const AddConnector = ({
               void router.invalidate();
               return;
             }
-            onOpenChange(false);
-            void navigate({
-              to: "/connectors/$integration",
-              params: {
-                integration: integrationKey("connector", connectorId),
-              },
-            });
+            openConnector(connectorId);
           }}
+          onOpenExisting={openConnector}
         />
       </DialogContent>
     </Dialog>

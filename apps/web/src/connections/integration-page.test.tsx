@@ -1044,7 +1044,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       },
     }).toStrictEqual({
       kinds: { sections: ["Chat", "More connectors"], chat: 2, more: 2 },
-      admin: { asks: false, menu: ["Add connector by URL", "Request an app"] },
+      admin: { asks: false, menu: ["Add custom MCP", "Request an app"] },
       member: { asks: true, adds: false },
     });
   });
