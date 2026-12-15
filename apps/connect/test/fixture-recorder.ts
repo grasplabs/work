@@ -14,6 +14,7 @@ import {
   connectorManifestSchema,
   fixtureVendor,
   recordedFixtures,
+  signInHeaders,
 } from "@grasp-os/runtime/connector";
 import type {
   Captured,
@@ -121,7 +122,9 @@ const sessionsSeen = (signIn: SignIn) => {
       if (token === undefined) {
         return;
       }
-      const { header, value: before } = sessionCredential(token, "");
+      const [[header, before] = ["", ""]] = Object.entries(
+        sessionCredential(token, "").headers
+      );
       const cookie = "cookie" in token ? token.cookie : undefined;
       const carried = request.headers.get(header);
       if (carried?.startsWith(before) === true) {
@@ -284,8 +287,8 @@ export const recordFixtures = async (
   }
   const { signIn } = manifest;
   // The connection's own credentials, which a recording never keeps: the
-  // key or token given; for a login, every field but the account, and
-  // each session it sees.
+  // key or token given; for fields, each but the account, and what they
+  // are together in a header; for a login, each session it sees.
   const credentials: string[] = [];
   const sessions = sessionsSeen(signIn);
   const captured: Captured[] = [];
@@ -319,14 +322,17 @@ export const recordFixtures = async (
     let connectionId: string;
     let onBehalfOf: string = person.userId;
     let account: Captured | undefined;
-    if (signIn?.kind === "login") {
+    if (signIn?.kind === "login" || signIn?.kind === "fields") {
       if (typeof credential === "string") {
-        throw new TypeError(`${name} signs in with a login: give its fields`);
+        throw new TypeError(`${name} signs in with fields: give each`);
       }
       credentials.push(
         ...Object.entries(credential).flatMap(([field, value]) =>
           field === signIn.account ? [] : [value]
-        )
+        ),
+        ...(signIn.kind === "fields"
+          ? signInHeaders(signIn, credential).secrets
+          : [])
       );
       ({ connectionId } = await exports.default.connectWithKey({
         classes: classesNow.classes,
@@ -337,7 +343,7 @@ export const recordFixtures = async (
       }));
     } else if (typeof credential !== "string") {
       throw new TypeError(
-        `${name} doesn't sign in with a login: give its key or token`
+        `${name} doesn't sign in with fields: give its key or token`
       );
     } else if (signIn?.kind === "api_key") {
       credentials.push(credential);

@@ -831,7 +831,7 @@ describe("the egress handler", () => {
     // As another Worker naming this entrypoint gets it: no call behind it.
     for (const props of [
       egressProps({
-        credential: { header: "authorization", value: "", secret: "" },
+        credential: { headers: { authorization: "" }, secrets: [] },
       }),
       egressProps({ hosts: [] }),
       egressProps({ expiresAt: Number.NaN }),

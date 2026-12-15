@@ -2,6 +2,7 @@ import {
   filledHost,
   hostTemplateOf,
   openIdScopes,
+  signInHeaders,
   tenantKinds,
   withTenant,
 } from "@grasp-os/runtime/connector";
@@ -29,6 +30,8 @@ import { appRecord, suiteRecord } from "./bundled-connectors.ts";
 import type { AppRecord } from "./bundled-connectors.ts";
 import { publicOutbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
+import { bearer, headerCredential } from "./credential.ts";
+import type { Credential } from "./credential.ts";
 import { hibobAccount, hibobCredential } from "./hibob.ts";
 import {
   idTokenClaims,
@@ -86,19 +89,6 @@ export interface ProviderAccount {
    */
   email: string | null;
 }
-
-/** Where a call's credential goes on a request, and what it says. */
-export interface Credential {
-  /** A lowercase header name. */
-  header: string;
-  value: string;
-}
-
-/** An OAuth access token, as a request carries it. */
-export const bearer = (accessToken: string): Credential => ({
-  header: "authorization",
-  value: `Bearer ${accessToken}`,
-});
 
 /**
  * The row of a connector a provider was read from, as far as a release's
@@ -304,11 +294,24 @@ export interface OAuthProviderConfig {
   ) => Promise<string | null>;
 }
 
+/** The fields a sign-in asks for, by name. */
+export interface TypedFields {
+  fields: readonly string[];
+  /** The one that names the account; every other is secret. */
+  account: string;
+}
+
 /** An app people connect with an API key they give. */
 export interface ApiKeyProviderConfig {
   kind: "api_key";
   id: string;
   server: string;
+  /**
+   * For a sign-in with several fields (`auth.fields`), what is given in
+   * place of one key: kept, and checked, as the key they are together,
+   * their JSON (`keyOfFields`).
+   */
+  typed?: TypedFields;
   /**
    * For a connector's MCP server, the row it was read from: where
    * `account` checks a key, and the header the key goes in.
@@ -359,9 +362,7 @@ export interface LoginProviderConfig {
   kind: "login";
   id: string;
   server: string;
-  /** The fields, by name: `account` names the account, the rest are secret. */
-  fields: readonly string[];
-  account: string;
+  typed: TypedFields;
   /** The session, as a call's requests carry it. */
   credential: (session: string) => Credential;
   /**
@@ -637,6 +638,16 @@ const userinfoAddress = async (
   }
 };
 
+const keyFieldsSchema = z.record(z.string(), z.string());
+
+/** The key several fields are together (`ApiKeyProviderConfig.typed`). */
+export const keyOfFields = (fields: Readonly<Record<string, string>>): string =>
+  JSON.stringify(fields);
+
+/** The fields `keyOfFields` made a key of. */
+const fieldsOfKey = (key: string): Record<string, string> =>
+  keyFieldsSchema.parse(JSON.parse(key));
+
 /** An app, as its record describes it. */
 export const appProvider = ({
   provider,
@@ -654,8 +665,7 @@ export const appProvider = ({
       kind: "login",
       id: provider,
       server,
-      fields: signIn.fields,
-      account: signIn.account,
+      typed: { fields: signIn.fields, account: signIn.account },
       credential: (session) => sessionCredential(signIn.token, session),
       logIn: async (fields, send, given) =>
         await logIn(provider, signIn, fields, send, given),
@@ -665,10 +675,8 @@ export const appProvider = ({
     };
   }
   if (signIn.kind === "api_key") {
-    const credential = (key: string): Credential => ({
-      header: signIn.header,
-      value: `${signIn.prefix ?? ""}${key}`,
-    });
+    const credential = (key: string): Credential =>
+      headerCredential(signIn.header, key, signIn.prefix);
     return {
       kind: "api_key",
       id: provider,
@@ -682,6 +690,33 @@ export const appProvider = ({
       ...(sharedOnly || signIn.account.email === undefined
         ? { sharedOnly: true }
         : {}),
+    };
+  }
+  if (signIn.kind === "fields") {
+    const { fields, check } = signIn;
+    const credential = (key: string): Credential =>
+      signInHeaders(signIn, fieldsOfKey(key));
+    return {
+      kind: "api_key",
+      id: provider,
+      server,
+      typed: { fields, account: signIn.account },
+      credential,
+      account: async (key, _owner, send, given = {}) => {
+        const taken = await accountAt(
+          { url: check.url, id: check.holds },
+          credential(key),
+          send,
+          given
+        );
+        const name = fieldsOfKey(key)[signIn.account];
+        return taken === null || name === undefined
+          ? null
+          : atHosts({ id: name, name, email: null }, given);
+      },
+      hostTemplates: templates,
+      // An account a field names has no address to prove a person's own.
+      sharedOnly: true,
     };
   }
   const { account, idToken, tenant, refusedTenants = [] } = signIn;

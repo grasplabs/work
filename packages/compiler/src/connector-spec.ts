@@ -218,7 +218,7 @@ const mirrorProblemsOf = async (
       return text;
     }
     try {
-      spec = await readSpec(text, openapi.url, openapi.scheme);
+      spec = await readSpec(text, openapi.url, openapi);
     } catch (error) {
       return refusalOf(error);
     }

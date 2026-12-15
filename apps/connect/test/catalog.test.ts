@@ -24,6 +24,7 @@ describe("the catalog", () => {
       ["native", "sample-relay", "Sample relay"],
       ["native", "sample-key", "Sample key app"],
       ["native", "sample-erp", "Sample ERP"],
+      ["native", "sample-hire", "Sample hire"],
       ["native", "sample-host", "Sample host app"],
       ["native", "sample-books", "Sample books app"],
       ["native", "sample-cookie", "Sample cookie ERP"],
@@ -78,6 +79,7 @@ describe("the catalog", () => {
       ["sample-relay", undefined, "Other"],
       ["sample-key", undefined, "Other"],
       ["sample-erp", undefined, "Other"],
+      ["sample-hire", undefined, "Other"],
       ["sample-host", undefined, "Other"],
       ["sample-books", undefined, "Other"],
       ["sample-cookie", undefined, "Other"],
@@ -115,6 +117,7 @@ describe("the catalog", () => {
       ["sample-relay", undefined],
       ["sample-key", undefined],
       ["sample-erp", undefined],
+      ["sample-hire", undefined],
       ["sample-host", undefined],
       ["sample-books", undefined],
       ["sample-cookie", undefined],
@@ -137,6 +140,19 @@ describe("the catalog", () => {
       auth: "key",
       login: { fields: ["userName", "password"], account: "userName" },
       sharedOnly: true,
+    });
+  });
+
+  it("lists an app that signs in with fields sent in headers as one that signs in with a login: the names of its fields, and the one that names the account", async () => {
+    const { entries } = await exports.default.catalog();
+    expect(entries.find(({ id }) => id === "sample-hire")).toMatchObject({
+      auth: "key",
+      login: { fields: ["branch", "key", "secret"], account: "branch" },
+      hosts: [
+        { template: "{company}.sample-hire.test", under: "sample-hire.test" },
+      ],
+      sharedOnly: true,
+      toolCount: 3,
     });
   });
 
@@ -213,7 +229,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toHaveLength(15);
+    expect(counts).toHaveLength(16);
     expect(counts.every(Boolean)).toBeTruthy();
   });
 });

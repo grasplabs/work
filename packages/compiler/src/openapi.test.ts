@@ -217,6 +217,13 @@ const free = (schema: unknown) => ({
   },
 });
 
+const queryParameter = (name: string, description?: string) => ({
+  name,
+  in: "query",
+  description,
+  schema: { type: "string" },
+});
+
 const schemeSigningIn = async (scheme: unknown, scopes: string[] = []) => {
   const spec = await readSpec(
     specText(
@@ -454,7 +461,7 @@ describe("a spec as tools", () => {
     const text = specText(pipedrivePaths, {
       security: [{ oauth2: [] }, { api_key: [] }],
     });
-    const spec = await readSpec(text, url, "api_key");
+    const spec = await readSpec(text, url, { scheme: "api_key" });
     expect({
       auth: spec.auth,
       scopes: [...new Set(spec.operations.flatMap((tool) => tool.scopes))],
@@ -462,7 +469,126 @@ describe("a spec as tools", () => {
       auth: { kind: "apiKey", header: "x-api-token" },
       scopes: [],
     });
-    await expect(readSpec(text, url, "basic")).rejects.toThrow(SpecError);
+    await expect(readSpec(text, url, { scheme: "basic" })).rejects.toThrow(
+      SpecError
+    );
+  });
+
+  it("reads what a spec leaves out as the connector says it: the API's address, its sign-in, and how it answers its lists", async () => {
+    const shapeless = ok({ type: "object" });
+    const text = specText(
+      {
+        "/v2/machines": {
+          get: {
+            summary: "Lists machines",
+            parameters: [
+              queryParameter("sheet"),
+              queryParameter("since", "Changed after\n this day (yyyy.mm.dd)"),
+            ],
+            responses: shapeless,
+          },
+          post: { responses: shapeless },
+        },
+        "/v2/machines/{id}": {
+          parameters: [idParameter],
+          get: { responses: ok({}) },
+        },
+        // A list whose items the spec does type, and whose pages it has none.
+        "/v2/depots": {
+          get: {
+            responses: ok({
+              type: "object",
+              required: ["entries"],
+              properties: { entries: { type: "array", items: Deal } },
+            }),
+          },
+        },
+      },
+      {
+        servers: [{ url: "http://{{address}}" }],
+        components: {
+          securitySchemes: { words: { type: "http", scheme: "house-key" } },
+        },
+        security: [{ words: [] }],
+      }
+    );
+    await expect(readSpec(text, url)).rejects.toThrow(SpecError);
+    const reading = {
+      scheme: "words",
+      server: "https://{company}.example.test/v2",
+      list: { items: "entries", page: "sheet" },
+    };
+    const { source, spec } = await generateConnector(text, url, {
+      ...reading,
+      methods: ["GET"],
+    });
+    // Read again as it was read, whatever methods tools were made of.
+    const again = await readSpec(text, url, reading);
+    const open = v.object({ answer: v.json() }).descriptor;
+    expect({
+      host: spec.host,
+      base: spec.base,
+      auth: spec.auth,
+      tools: spec.operations.map(({ name, path, page, returns }) => [
+        `${name} ${path}`,
+        page?.counted,
+        page === undefined ? returns : page.item.kind,
+      ]),
+      described: spec.operations[0]?.description,
+      skipped: spec.skipped,
+      again: again.operations
+        .filter(({ method }) => method === "GET")
+        .map(({ name }) => name),
+    }).toStrictEqual({
+      host: "{company}.example.test",
+      base: "/v2",
+      auth: undefined,
+      tools: [
+        ["machines.list /machines", "sheet", "json"],
+        ["machines.get /machines/{id}", undefined, open],
+        ["depots.list /depots", undefined, "object"],
+      ],
+      described:
+        "Lists machines\nFor the next page, give `next` as `sheet`.\nArguments: since: Changed after this day (yyyy.mm.dd)",
+      skipped: [
+        {
+          method: "POST",
+          path: "/machines",
+          reason: "Only GET operations were asked for.",
+        },
+      ],
+      again: ["machines.list", "machines.get", "depots.list"],
+    });
+    expect(source).not.toContain("signIn");
+    expect(source).toContain(
+      `scheme: "words", server: ${JSON.stringify(reading.server)}, list: ${JSON.stringify(reading.list)} } as const;`
+    );
+    // Its statements are any connector's, but for the sign-in it has none of.
+    expect(statements(source)).toHaveLength(sourceStatements.length - 1);
+  });
+
+  it("refuses an API's address no connector may call, whoever gives it", async () => {
+    const text = specText(pipedrivePaths);
+    const servers = [
+      "api.example.test",
+      "http://{company}.example.test",
+      "https://{company}.{region}.example.test",
+      "https://user@{company}.example.test",
+      "https://{company}.example.test:8443",
+      "https://{company}.example.test/{version}",
+      "https://{company}.example.test/v2?key=1",
+      "https://127.0.0.1",
+    ];
+    const ends = await Promise.allSettled(
+      servers.map(async (server) => await readSpec(text, url, { server }))
+    );
+    expect(
+      ends.map((end) =>
+        end.status === "rejected" && end.reason instanceof SpecError
+          ? "refused"
+          : end
+      )
+    ).toStrictEqual(servers.map(() => "refused"));
   });
 
   it("makes no tool of an operation whose arguments take keys no one names", async () => {

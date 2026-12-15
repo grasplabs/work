@@ -154,7 +154,11 @@ export type {
 } from "./manifest.ts";
 export { readContractSchema } from "./contract-schema.ts";
 export type { ReadSchema } from "./contract-schema.ts";
-export type { DeclaredShapes, DeclaredToolShapes } from "./declared.ts";
+export type {
+  DeclaredShapes,
+  DeclaredSpec,
+  DeclaredToolShapes,
+} from "./declared.ts";
 export {
   accountAddressesMethod,
   attachmentsMetaKey,
@@ -223,6 +227,7 @@ export {
   plainEndpointSchema,
   reservedAuthorizationParams,
   scopeToken,
+  signInHeaders,
   signInSchema,
   signInScopesSchema,
   tenantKinds,
@@ -239,6 +244,7 @@ export {
 export type {
   AccountLookup,
   DeclaredRights,
+  FieldsSignIn,
   ExtraGrantName,
   IdTokenCheck,
   LoginSignIn,

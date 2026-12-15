@@ -85,7 +85,12 @@ import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
 import { holdsClassRights, rightsFor } from "./provider-rights.ts";
-import { atHosts, grantedAsAsked, renewedAsGranted } from "./providers.ts";
+import {
+  atHosts,
+  grantedAsAsked,
+  keyOfFields,
+  renewedAsGranted,
+} from "./providers.ts";
 import type {
   ApiKeyProviderConfig,
   ConnectorServer,
@@ -1795,29 +1800,29 @@ const keyCompanyNetwork = async (
   return companyNetwork;
 };
 
-/** A provider whose sign-in the person types: a key, or a login's fields. */
+/** A provider whose sign-in the person types: a key, or fields. */
 type TypedProviderConfig = ApiKeyProviderConfig | LoginProviderConfig;
 
 /**
  * Whether the person gave what `provider`'s sign-in asks for: a key, or
- * each of a login's fields and no other, the one that names the account
- * no longer than an account's name may be.
+ * each of its fields and no other, the one that names the account no
+ * longer than an account's name may be.
  */
 const givesWhatItAsks = (
-  provider: TypedProviderConfig,
+  { typed }: TypedProviderConfig,
   key: string | undefined,
   fields: Readonly<Record<string, string>> | undefined
 ): boolean =>
-  provider.kind === "api_key"
+  typed === undefined
     ? key !== undefined
     : fields !== undefined &&
-      Object.keys(fields).length === provider.fields.length &&
-      provider.fields.every((name) => Object.hasOwn(fields, name)) &&
-      (fields[provider.account] ?? "").length <= maxAccountField;
+      Object.keys(fields).length === typed.fields.length &&
+      typed.fields.every((name) => Object.hasOwn(fields, name)) &&
+      (fields[typed.account] ?? "").length <= maxAccountField;
 
 /**
- * Signs in with what the person typed: a key, checked by the app's own
- * lookup, which names its account; or a login's fields, logged in with,
+ * Signs in with what the person typed: a key, or the fields that are one
+ * together, checked by the app's own lookup; or a login's fields, logged in with,
  * the account the one its record names, at the connection's hosts. What
  * is kept, or why nothing is: the app refused it, couldn't answer, or
  * speaks no protocol version connect does.
@@ -1838,21 +1843,22 @@ const typedSignIn = async (
     }
 > => {
   if (provider.kind === "api_key") {
+    const given = fields === undefined ? key : keyOfFields(fields);
     let account: ProviderAccount | null = null;
     try {
       account =
-        key === undefined
+        given === undefined
           ? null
-          : await provider.account(key, owner, send, hosts);
+          : await provider.account(given, owner, send, hosts);
     } catch (error) {
       if (connectErrors.codeOf(error) === "connect.server_unsupported") {
         return { refused: "connect.server_unsupported" };
       }
       throw error;
     }
-    return account === null || key === undefined
+    return account === null || given === undefined
       ? { refused: "connection.provider_refused" }
-      : { account, kept: { apiKey: key, expiresAt: apiKeyExpiresAt } };
+      : { account, kept: { apiKey: given, expiresAt: apiKeyExpiresAt } };
   }
   const given = fields ?? {};
   const answer = await provider.logIn(given, send, hosts);
@@ -1863,7 +1869,7 @@ const typedSignIn = async (
         : "connection.provider_unavailable",
     };
   }
-  const name = given[provider.account] ?? "";
+  const name = given[provider.typed.account] ?? "";
   return {
     account: atHosts({ id: name, name, email: null }, hosts),
     kept: {

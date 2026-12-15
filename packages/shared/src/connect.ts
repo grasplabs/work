@@ -727,13 +727,14 @@ export const releaseNameSchema = z.string().regex(/^\d{2}\.\d{2}\.\d{1,6}$/u);
 /** Longest API key connect takes. */
 export const apiKeyMaxLength = 4096;
 
-/** Longest value a person gives a login's field (a user name, a password). */
+/** Longest value a person gives a sign-in's field (a user name, a password). */
 export const loginFieldMaxLength = 1024;
 
 /**
  * Connects an app that signs in with what the person typed: an API key,
  * which connect checks with the app (its provider record's account
- * lookup), or a login's fields, which connect logs in with. Either is
+ * lookup), or a sign-in's fields, which connect logs in with or sends in
+ * headers as a key. Either is
  * sealed in the token vault, as OAuth tokens are, never comes back out,
  * and never reaches the connector's code.
  */
@@ -760,9 +761,9 @@ export const connectWithKeySchema = z
       .regex(/^[\u0021-\u007E]+$/u, "Not an API key")
       .optional(),
     /**
-     * For an app that signs in with a call (`auth.login`), in place of a
-     * key: each field its login asks for, by name, as the person gave it.
-     * Sealed, and sent only in its login.
+     * For an app that signs in with fields (`auth.login`, `auth.fields`),
+     * in place of a key: each it asks for, by name, as the person gave it.
+     * Sealed, and sent only in its login, or in the headers it names.
      */
     fields: z
       .record(z.string().max(64), z.string().min(1).max(loginFieldMaxLength))
@@ -796,7 +797,7 @@ export const connectWithKeySchema = z
   })
   .refine(
     ({ key, fields }) => (key === undefined) !== (fields === undefined),
-    "A key or a login's fields, one of them"
+    "A key or a sign-in's fields, one of them"
   );
 export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
 
@@ -1572,7 +1573,8 @@ export interface CatalogEntry {
    */
   signInHost?: string;
   /**
-   * For a native app that signs in with a login (`auth.login`), the fields
+   * For a native app that signs in with a login (`auth.login`), or with
+   * fields sent in headers as a key is (`auth.fields`), the fields
    * it asks for, by the names its connector declares, and the one of them
    * that names the account, which is shown as it is typed; every other is
    * secret. Only an admin connects it, as a shared connection, with
@@ -1604,7 +1606,7 @@ export interface CatalogHost {
   under: string | null;
 }
 
-/** A login's fields, by name, and the one that names the account. */
+/** A sign-in's fields, by name, and the one that names the account. */
 export interface CatalogLogin {
   fields: string[];
   account: string;
@@ -1752,6 +1754,17 @@ export const specSchemeSchema = z
   .string()
   .max(specSchemeMaxLength)
   .regex(specSchemePattern);
+
+/**
+ * How an API whose spec doesn't say it answers its lists: the property of
+ * an answer that holds them (`items`), and the query parameter, if it has
+ * one, that counts their pages from 1 (`page`).
+ */
+export const specListSchema = z.strictObject({
+  items: z.string().min(1).max(64),
+  page: z.string().min(1).max(64).optional(),
+});
+export type SpecList = z.infer<typeof specListSchema>;
 
 /**
  * The classes a company turns on or off, rather than tool by tool. `never`

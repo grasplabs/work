@@ -7,8 +7,8 @@ import type { AccountLookup } from "@grasp-os/runtime/connector";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 
 import type { Outbound } from "./company-network.ts";
+import type { Credential } from "./credential.ts";
 import type {
-  Credential,
   OAuthClientCredentials,
   OAuthProviderConfig,
   ProviderAccount,
@@ -420,7 +420,7 @@ export const lookupAccount = async (
         method: "GET",
         headers: {
           Accept: "application/json",
-          [credential.header]: credential.value,
+          ...credential.headers,
         },
         redirect: "manual",
         signal: AbortSignal.timeout(timeoutMs),

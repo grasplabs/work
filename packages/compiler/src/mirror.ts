@@ -7,7 +7,11 @@ import {
   isPathSegment,
   validateValue,
 } from "@grasp-os/runtime/host";
-import { specSchemeSchema, specUrlSchema } from "@grasp-os/shared/connect";
+import {
+  specListSchema,
+  specSchemeSchema,
+  specUrlSchema,
+} from "@grasp-os/shared/connect";
 import { canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
@@ -112,6 +116,8 @@ export const declaredShapesSchema: z.ZodType<DeclaredShapes> = z.strictObject({
       url: specUrlSchema,
       sha256: z.string().regex(/^[0-9a-f]{64}$/u),
       scheme: specSchemeSchema.optional(),
+      server: specUrlSchema.optional(),
+      list: specListSchema.optional(),
     })
     .optional(),
   tools: z.record(

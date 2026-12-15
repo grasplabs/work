@@ -32,8 +32,8 @@ const peopleFields = [
 
 /** The key as HiBob's API takes it: Basic auth of `<id>:<token>`. */
 export const hibobCredential = (key: string) => ({
-  header: "authorization",
-  value: `Basic ${btoa(key)}`,
+  headers: { authorization: `Basic ${btoa(key)}` },
+  secrets: [btoa(key), key],
 });
 
 const searchSchema = z.object({ employees: z.array(z.unknown()) });

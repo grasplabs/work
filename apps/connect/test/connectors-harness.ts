@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import bundled from "#connectors";
 
+import { bearer } from "../src/credential.ts";
 import { connectionToolChoices, connections } from "../src/db/schema.ts";
 import type { EgressProps } from "../src/egress.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
@@ -252,11 +253,7 @@ export const egressProps = (
   connectionHosts: {},
   routes: [{ method: "GET", host: sampleHost, path: "/v1/probe/{case}" }],
   values: {},
-  credential: {
-    header: "authorization",
-    value: "Bearer a-token-for-one-call",
-    secret: "a-token-for-one-call",
-  },
+  credential: bearer("a-token-for-one-call"),
   expiresAt: Date.now() + 30_000,
   ...fields,
 });
@@ -278,7 +275,8 @@ export const tools = bundled.flatMap(({ manifest }) => {
   // catalog to leave out alone (catalog.test.ts), whose one tool is the
   // sample login app's; and `sample-books`, there for a host under its
   // vendor's domain (egress-credentials.test.ts), whose account is looked
-  // up at a host this harness doesn't answer for.
+  // up at a host this harness doesn't answer for, as `sample-hire`'s fields
+  // are checked (field-sign-in.test.ts).
   if (
     !parsed.success ||
     parsed.data.mcp !== undefined ||
@@ -286,7 +284,8 @@ export const tools = bundled.flatMap(({ manifest }) => {
     parsed.data.name === "pipedrive" ||
     parsed.data.name === "sample-places" ||
     parsed.data.name === "sample-login-host" ||
-    parsed.data.name === "sample-books"
+    parsed.data.name === "sample-books" ||
+    parsed.data.name === "sample-hire"
   ) {
     return [];
   }

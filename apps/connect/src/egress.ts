@@ -238,13 +238,15 @@ const egressPropsSchema = z.strictObject({
     .optional(),
   /**
    * The connection's credential, for this call only: its access token as
-   * a bearer token, or an app's API key in the header its record names.
+   * a bearer token, or an app's API key or fields in the headers its
+   * record names (`Credential`).
    */
   credential: z.strictObject({
-    header: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
-    value: z.string().min(1),
-    /** The token or key itself, as the vendor issued it. */
-    secret: z.string().min(1),
+    headers: z.record(
+      z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+      z.string().min(1)
+    ),
+    secrets: z.array(z.string().min(1)).min(1),
   }),
   /**
    * For a shared connection reached through the company network, the one
@@ -461,9 +463,7 @@ const answerHeaders = (
   response: Response,
   credentials: readonly EgressProps["credential"][]
 ): Headers => {
-  const forms = credentialForms(
-    credentials.flatMap(({ value, secret }) => [value, secret])
-  );
+  const forms = credentialForms(credentials.flatMap(({ secrets }) => secrets));
   const headers = new Headers();
   for (const [name, sent] of response.headers) {
     if (!responseHeadersDropped.has(name)) {
@@ -720,13 +720,18 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
         return undefined;
       }
       const headers = new Headers(request.headers);
-      // The credential's own header too: the connector can't send another
+      // The credential's own headers too: the connector can't send another
       // key there, or a second copy that a provider might read first.
-      for (const name of [...connectorHeadersRefused, sent.header]) {
+      for (const name of [
+        ...connectorHeadersRefused,
+        ...Object.keys(sent.headers),
+      ]) {
         headers.delete(name);
       }
       if (carries) {
-        headers.set(sent.header, sent.value);
+        for (const [name, value] of Object.entries(sent.headers)) {
+          headers.set(name, value);
+        }
       }
       left = true;
       try {
