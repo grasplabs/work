@@ -1,3 +1,9 @@
+/**
+ * Research's results: where every invite stands, then the results of one
+ * persona revision with one interviewer version, side by side for its
+ * three variants. Results are never combined across revisions or versions:
+ * the person picks exactly one of each.
+ */
 import type { LabRow, PersonaVariant } from "@grasp-os/shared/interview-lab";
 import { personaVariants } from "@grasp-os/shared/interview-lab";
 import {
@@ -20,36 +26,33 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { EmptyPart, PagePart, PartNote } from "../admin/page-part.tsx";
+import { formatDate, formatPercent, plural } from "../admin/words.ts";
 import {
-  duration,
-  formatDate,
-  formatList,
-  formatPercent,
-  plural,
-  reviewProblemWords,
-} from "../admin/words.ts";
-/**
- * Research's results: where every invite stands, then the results of one
- * persona revision with one interviewer version, side by side for its
- * three variants. Results are never combined across revisions or versions:
- * the person picks exactly one of each.
- */
-import {
-  anyValue,
+  activeTimeFigure,
   cellText,
-  expiredLabel,
+  completedFigure,
+  expiredFigure,
+  flaggedFigure,
+  outOf,
   playsRole,
+  ratingFigure,
   roleNote,
   roleRows,
+  scoreFigure,
+  weightedFigure,
+  wellFigure,
 } from "./comparison.ts";
+import type { Figure } from "./comparison.ts";
 import { ConversationComparison } from "./conversation.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
 import { ResearchLoad, ResearchPage } from "./page.tsx";
 import { outcomesOf, statusCounts, summarize } from "./summary.ts";
 import type { Outcome, Summary } from "./summary.ts";
 import {
+  anyValue,
   estimateNote,
   kindWords,
+  ownWork,
   personasOf,
   playedAsAssigned,
   revisionLabel,
@@ -100,83 +103,38 @@ const styles = stylex.create({
   persona: { display: "grid", gap: space["1"] },
 });
 
-const outOf = (count: number, total: number, none: string) =>
-  total === 0 ? none : `${count} of ${total}`;
-
-const outOf100 = (score: number | null, scored: number, none: string) =>
-  score === null ? none : `${Math.round(score)} / 100 (${scored})`;
-
-// Completion counts current invites only: an expired interview left
-// statistics only because it was completed.
-const completion = (summary: Summary) => {
-  if (summary.invited > 0) {
-    return `${summary.completed} of ${summary.invited}`;
-  }
-  return summary.archived === 0 ? "No interviews yet" : "No current invites";
-};
-
+// The figures the comparison shows too, in its words, then what only the
+// variant matrix shows: how each review dimension went and the facts found.
+const goodFigure = (
+  label: string,
+  dimension: keyof Summary["good"]
+): Figure => [
+  label,
+  ({ good, reviewed }) => outOf(good[dimension], reviewed, "No reviews"),
+];
 const figuresOf = (
   summary: Summary,
-  showRoleReview: boolean
-): [string, string][] => [
-  ["Completed", completion(summary)],
-  ...(summary.archived === 0
-    ? []
-    : [
-        [expiredLabel, `${summary.archived} completed`] satisfies [
-          string,
-          string,
-        ],
-      ]),
+  showWeighted: boolean
+): [string, string][] =>
   [
-    "Average raw score",
-    outOf100(summary.score, summary.scored, "No scores yet"),
-  ],
-  ...(showRoleReview
-    ? [
-        [
-          "Weighted score",
-          outOf100(summary.weighted, summary.weightedScored, "No scores yet"),
-        ] satisfies [string, string],
-      ]
-    : []),
-  [
-    "Average rating",
-    summary.rating === null
-      ? "Unrated"
-      : `${summary.rating.toFixed(1)} / 5 (${summary.rated})`,
-  ],
-  ["Went well", outOf(summary.well, summary.reviewed, "No reviews")],
-  [
-    "Good coverage",
-    outOf(summary.good.coverage, summary.reviewed, "No reviews"),
-  ],
-  ["Good flow", outOf(summary.good.flow, summary.reviewed, "No reviews")],
-  [
-    "Good understanding",
-    outOf(summary.good.understanding, summary.reviewed, "No reviews"),
-  ],
-  [
-    "Facts per interview",
-    summary.facts === null ? "None yet" : summary.facts.toFixed(1),
-  ],
-  [
-    "Active time",
-    summary.durationMs === null ? "Not timed" : duration(summary.durationMs),
-  ],
-  [
-    "Most flagged",
-    summary.problems.length === 0
-      ? "Nothing flagged"
-      : formatList(
-          summary.problems
-            .slice(0, 2)
-            .map(
-              ([problem, count]) => `${reviewProblemWords[problem]} (${count})`
-            )
-        ),
-  ],
-];
+    completedFigure,
+    ...(summary.archived === 0 ? [] : [expiredFigure]),
+    scoreFigure,
+    ...(showWeighted ? [weightedFigure] : []),
+    ratingFigure,
+    wellFigure,
+    goodFigure("Good coverage", "coverage"),
+    goodFigure("Good flow", "flow"),
+    goodFigure("Good understanding", "understanding"),
+    [
+      "Facts per interview",
+      ({ facts }) => ({
+        value: facts === null ? "None yet" : facts.toFixed(1),
+      }),
+    ] satisfies Figure,
+    activeTimeFigure,
+    flaggedFigure,
+  ].map(([label, cell]) => [label, cellText(cell(summary))]);
 
 const FigureList = ({
   figures,
@@ -196,22 +154,25 @@ const FigureList = ({
 );
 
 // A persona's figures go on with the role-play estimates, each under its
-// own heading; own work has no role to play.
+// own heading; own work has no role to play. Whether a figure shows is the
+// group's choice, so every column of the matrix lists the same ones.
 const Figures = ({
   rows,
   label,
   showRoleReview,
+  showWeighted,
 }: {
   rows: readonly Outcome[];
   label: string;
   showRoleReview: boolean;
+  showWeighted: boolean;
 }) => {
   const summary = summarize(rows);
   return (
     <div {...stylex.props(styles.groups)}>
-      <FigureList figures={figuresOf(summary, showRoleReview)} label={label} />
+      <FigureList figures={figuresOf(summary, showWeighted)} label={label} />
       {showRoleReview
-        ? roleRows.map(({ title, rows: measures }) => (
+        ? roleRows.map(({ title, measures }) => (
             <div key={title} {...stylex.props(styles.group)}>
               <Text size="sm" weight="medium">
                 {title}
@@ -235,11 +196,13 @@ const VariantColumn = ({
   rows,
   revision,
   showRoleReview,
+  showWeighted,
 }: {
   variant: PersonaVariant;
   rows: readonly Outcome[];
   revision: number;
   showRoleReview: boolean;
+  showWeighted: boolean;
 }) => {
   const { label, cue } = variantWords[variant];
   return (
@@ -255,6 +218,7 @@ const VariantColumn = ({
             rows={rows}
             label={`${label} results`}
             showRoleReview={showRoleReview}
+            showWeighted={showWeighted}
           />
         </CardContent>
       </section>
@@ -306,15 +270,13 @@ const statusOverview = (rows: readonly LabRow[]) => {
   );
 };
 
-const noPersona = "none";
-
 // Start from the latest interview's persona revision and version, so the
 // page opens on the results people are most likely looking for.
 const firstChoice = (data: ResearchData, outcomes: readonly Outcome[]) => {
   const latest = outcomes
     .toSorted((a, b) => b.createdAt - a.createdAt)
     .find((row) => row.persona !== undefined);
-  const [persona] = personasOf(data.personas);
+  const [newest] = personasOf(data.personas);
   const versions = [
     ...new Set([...data.versions, ...outcomes.map((row) => row.version)]),
   ];
@@ -327,9 +289,9 @@ const firstChoice = (data: ResearchData, outcomes: readonly Outcome[]) => {
   }
   return {
     persona:
-      persona === undefined
-        ? noPersona
-        : `${persona.current.id}:${persona.current.version}`,
+      newest === undefined
+        ? ownWork
+        : `${newest.current.id}:${newest.current.version}`,
     version: versions[0] ?? "",
     versions,
   };
@@ -352,6 +314,7 @@ export const Results = ({
   const forVersion = outcomes.filter((row) => row.version === version);
   const used = revision === undefined ? [] : usedRevision(forVersion, revision);
   const showRoleReview = used.some((row) => row.roleReview !== undefined);
+  const showWeighted = summarize(used).weightedScored > 0;
   const played = showRoleReview
     ? used.filter((row) => playsRole(row, role))
     : used;
@@ -365,7 +328,7 @@ export const Results = ({
         {statusOverview(data.rows)}
         {data.benchmarks.length === 0 ? null : (
           <PartNote>
-            {`The scores, reviews and measurements below also count ${data.benchmarks.length} completed ${plural(data.benchmarks.length, "interview", "interviews")} that expired, kept only as anonymous statistics. Completion rates count current invites only.`}
+            {`The scores, reviews and measurements below also count ${data.benchmarks.length} completed ${plural(data.benchmarks.length, "interview", "interviews")} that expired, kept only as anonymous statistics. Completion rates count only current interviews that started.`}
           </PartNote>
         )}
       </PagePart>
@@ -394,7 +357,7 @@ export const Results = ({
                   </NativeSelectOption>
                 ))
               )}
-              <NativeSelectOption value={noPersona}>
+              <NativeSelectOption value={ownWork}>
                 No persona: participants’ own work
               </NativeSelectOption>
             </NativeSelect>
@@ -454,6 +417,7 @@ export const Results = ({
                   rows={forVersion.filter((row) => row.persona === undefined)}
                   label="Own work results"
                   showRoleReview={false}
+                  showWeighted={false}
                 />
               </CardContent>
             </section>
@@ -504,6 +468,7 @@ export const Results = ({
                   variant={variant}
                   revision={revision.version}
                   showRoleReview={showRoleReview}
+                  showWeighted={showWeighted}
                   rows={played.filter(
                     (row) => row.persona?.variant === variant
                   )}

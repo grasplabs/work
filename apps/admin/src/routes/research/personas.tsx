@@ -17,8 +17,7 @@ export const Route = createFileRoute("/research/personas")({
     const id = z.uuid().safeParse(search.persona);
     return id.success ? { persona: id.data } : {};
   },
-  loader: async ({ abortController }) =>
-    await loadResearch(abortController.signal),
+  loader: loadResearch,
   head: () => ({ meta: [{ title: "Personas" }] }),
   component: Page,
   pendingComponent: PageLoading,

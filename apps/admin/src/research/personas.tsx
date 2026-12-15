@@ -12,17 +12,6 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@grasp-os/ui/components/accordion";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@grasp-os/ui/components/alert-dialog";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -51,13 +40,12 @@ import { ArchiveIcon, Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
 
 import { formatTime } from "../admin/format.ts";
 import { PagePart, PartNote } from "../admin/page-part.tsx";
 import { plural } from "../admin/words.ts";
+import { ConfirmDialog } from "./confirm-dialog.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
-import { requestLab } from "./manage.ts";
 import { ResearchLoad, ResearchPage, researchCrumb } from "./page.tsx";
 import { PersonaEditor } from "./persona-editor.tsx";
 import { PersonaFacts } from "./persona-facts.tsx";
@@ -114,83 +102,32 @@ const Revision = ({ revision }: { revision: PersonaVersion }) => (
   </div>
 );
 
+/** Removes a persona from new invites and the public site, once staff confirm. */
 const Archive = ({
   persona,
   archived,
 }: {
   persona: PersonaVersion;
   archived: () => void;
-}) => {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const confirm = async () => {
-    setBusy(true);
-    const result = await requestLab({
+}) => (
+  <ConfirmDialog
+    trigger={
+      <Button size="sm" variant="ghost">
+        <Icon icon={ArchiveIcon} />
+        Remove persona
+      </Button>
+    }
+    title={`Remove ${persona.name}?`}
+    description="It won’t be offered for new invites or on the public site. Every revision and the interviews that used them stay available here."
+    confirm="Remove persona"
+    command={{
       action: "archivePersona",
       id: persona.id,
       version: persona.version,
-    });
-    setBusy(false);
-    if (result.type === "error") {
-      setError(result.message);
-      return;
-    }
-    setOpen(false);
-    archived();
-  };
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!busy) {
-          setOpen(next);
-          setError(null);
-        }
-      }}
-    >
-      <AlertDialogTrigger asChild>
-        <Button size="sm" variant="ghost">
-          <Icon icon={ArchiveIcon} />
-          Remove persona
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{`Remove ${persona.name}?`}</AlertDialogTitle>
-          <AlertDialogDescription>
-            It won’t be offered for new invites or on the public site. Every
-            revision and the interviews that used them stay available here.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {error === null ? null : (
-          <Alert variant="destructive">
-            <AlertTitle>{error}</AlertTitle>
-          </Alert>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel
-            disabled={busy}
-            onClick={() => {
-              setOpen(false);
-            }}
-          >
-            Cancel
-          </AlertDialogCancel>
-          <Button
-            disabled={busy}
-            variant="destructive"
-            onClick={() => {
-              void confirm();
-            }}
-          >
-            Remove persona
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-};
+    }}
+    done={archived}
+  />
+);
 
 const PersonaDetail = ({
   persona,

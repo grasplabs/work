@@ -16,7 +16,11 @@ import type {
   PersonaVersion,
 } from "@grasp-os/shared/interview-lab";
 import { interviewLocales } from "@grasp-os/shared/onboarding";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -314,13 +318,17 @@ const PersonalLink = ({ url, close }: { url: string; close: () => void }) => {
   );
 };
 
+// What was sent, and why the rest of the batch wasn't: those that went
+// out are interviews now, so the form is gone and can't send them twice.
 const Delivered = ({
   sent,
   failed,
+  refused,
   close,
 }: {
   sent: number;
   failed: number;
+  refused?: string;
   close: () => void;
 }) => (
   <>
@@ -334,6 +342,17 @@ const Delivered = ({
           : `${failed} couldn’t be delivered. Open the interview to check the address and send it again.`}
       </DialogDescription>
     </DialogHeader>
+    {refused === undefined ? null : (
+      <DialogBody>
+        <Alert variant="destructive">
+          <AlertTitle>{refused}</AlertTitle>
+          <AlertDescription>
+            The rest weren’t sent. Check the interview list, then invite only
+            the addresses missing from it.
+          </AlertDescription>
+        </Alert>
+      </DialogBody>
+    )}
     <DialogFooter>
       <Button onClick={close}>Done</Button>
     </DialogFooter>
@@ -342,7 +361,7 @@ const Delivered = ({
 
 type Outcome =
   | { type: "link"; url: string }
-  | { type: "delivery"; sent: number; failed: number };
+  | { type: "delivery"; sent: number; failed: number; refused?: string };
 
 // Spread the addresses over the variants in turn, so each gets as many.
 const assignments = (
@@ -414,16 +433,17 @@ const send = async (
   const sent = delivered.reduce((sum, result) => sum + result.sent, 0);
   const failed = delivered.reduce((sum, result) => sum + result.failed, 0);
   const refused = results.find((result) => result.type !== "delivery");
-  if (refused !== undefined) {
-    const reason =
-      refused.type === "error"
-        ? refused.message
-        : "Couldn’t send the invitations.";
-    return delivered.length === 0
-      ? reason
-      : `${reason} ${sent} ${plural(sent, "invitation was", "invitations were")} sent all the same.`;
+  if (refused === undefined) {
+    return { type: "delivery", sent, failed };
   }
-  return { type: "delivery", sent, failed };
+  const reason =
+    refused.type === "error"
+      ? refused.message
+      : "Couldn’t send the invitations.";
+  // Nothing went out: the form stays, to send again as it is.
+  return delivered.length === 0
+    ? reason
+    : { type: "delivery", sent, failed, refused: reason };
 };
 
 /** A dialog that invites by personal link or, with `email`, by email. */
@@ -484,7 +504,12 @@ export const Invite = ({
           <PersonalLink close={done} url={outcome.url} />
         ) : null}
         {outcome?.type === "delivery" ? (
-          <Delivered close={done} sent={outcome.sent} failed={outcome.failed} />
+          <Delivered
+            close={done}
+            sent={outcome.sent}
+            failed={outcome.failed}
+            refused={outcome.refused}
+          />
         ) : null}
         {outcome === null ? (
           <>

@@ -1,15 +1,5 @@
 import type { LabDetail } from "@grasp-os/shared/interview-lab";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogFooter,
-  AlertDialogDescription,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -27,6 +17,7 @@ import { Icon, MessageSquareIcon } from "@grasp-os/ui/lib/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { ConfirmDialog } from "./confirm-dialog.tsx";
 import { requestLab } from "./manage.ts";
 
 export interface DetailProps {
@@ -34,86 +25,42 @@ export interface DetailProps {
   refresh: () => void;
 }
 
-export const ConfirmAction = ({
+/** Revokes the participant's link, once staff confirm. */
+export const RevokeLink = ({ interview, refresh }: DetailProps) => (
+  <ConfirmDialog
+    trigger={
+      <Button size="sm" variant="outline">
+        Revoke link
+      </Button>
+    }
+    title={`Revoke the link for ${interview.name}?`}
+    description="The participant will lose access immediately. Staff can still read the interview until it is deleted."
+    confirm="Revoke link"
+    command={{ action: "revoke", id: interview.id }}
+    done={refresh}
+  />
+);
+
+/** Deletes the interview, once staff confirm, and returns to the list. */
+export const DeleteInterview = ({
   interview,
-  action,
-  refresh,
-}: DetailProps & { action: "delete" | "revoke" }) => {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+}: Pick<DetailProps, "interview">) => {
   const navigate = useNavigate();
-  const deleting = action === "delete";
-  const label = deleting ? "Delete interview" : "Revoke link";
-  const confirm = async () => {
-    setBusy(true);
-    const response = await requestLab({ action, id: interview.id });
-    setBusy(false);
-    if (response.type === "error") {
-      setError(response.message);
-      return;
-    }
-    setOpen(false);
-    if (deleting) {
-      await navigate({ to: "/research/interviews", replace: true });
-    } else {
-      refresh();
-    }
-  };
   return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!busy) {
-          setOpen(next);
-          setError(null);
-        }
-      }}
-    >
-      <AlertDialogTrigger asChild>
-        <Button size="sm" variant={deleting ? "ghost" : "outline"}>
-          {label}
+    <ConfirmDialog
+      trigger={
+        <Button size="sm" variant="ghost">
+          Delete interview
         </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {deleting
-              ? `Delete the interview with ${interview.name}?`
-              : `Revoke the link for ${interview.name}?`}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {deleting
-              ? "This permanently removes the link, transcript, facts, feedback, review and staff notes. This can’t be undone."
-              : "The participant will lose access immediately. Staff can still read the interview until it is deleted."}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {error === null ? null : (
-          <Alert variant="destructive">
-            <AlertTitle>{error}</AlertTitle>
-          </Alert>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel
-            disabled={busy}
-            onClick={() => {
-              setOpen(false);
-            }}
-          >
-            Cancel
-          </AlertDialogCancel>
-          <Button
-            disabled={busy}
-            variant="destructive"
-            onClick={() => {
-              void confirm();
-            }}
-          >
-            {label}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      }
+      title={`Delete the interview with ${interview.name}?`}
+      description="This permanently removes the link, transcript, facts, feedback, review and staff notes. This can’t be undone."
+      confirm="Delete interview"
+      command={{ action: "delete", id: interview.id }}
+      done={async () => {
+        await navigate({ to: "/research/interviews", replace: true });
+      }}
+    />
   );
 };
 
@@ -122,13 +69,10 @@ export const ConfirmAction = ({
  * service refuses once the link was opened, revoked or expired.
  */
 export const Resend = ({ interview, refresh }: DetailProps) => {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const resend = async () => {
-    setBusy(true);
     setError(null);
     const result = await requestLab({ action: "resend", id: interview.id });
-    setBusy(false);
     if (result.type === "error") {
       setError(result.message);
       throw new Error(result.message);
@@ -140,7 +84,6 @@ export const Resend = ({ interview, refresh }: DetailProps) => {
       <Button
         size="sm"
         variant="outline"
-        disabled={busy}
         onClick={resend}
         successText="Sent"
         errorText="Not sent"

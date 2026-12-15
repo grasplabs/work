@@ -337,6 +337,10 @@ export class RecordingPlayback {
         this.#missed = index;
       }
     } else if (current || index === this.#current + 1) {
+      // Read at last: a seek back reads it ahead again like any other.
+      if (index === this.#missed) {
+        this.#missed = -1;
+      }
       this.#urls.set(index, URL.createObjectURL(result.wav));
       if (current && this.#attached !== index) {
         this.#attach();

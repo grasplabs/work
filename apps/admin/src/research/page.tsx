@@ -1,8 +1,8 @@
 /**
  * Research's places, as tabs under each page's title: the results, the
- * interviews, the personas and the settings. Every page reads the same
- * data, says when Research is paused, and offers a retry when the service
- * can't be reached.
+ * interviews, the personas and the settings. Every page says when
+ * Research is paused, and offers a retry when the service can't be
+ * reached.
  */
 import {
   Alert,
@@ -19,7 +19,7 @@ import type { ReactElement, ReactNode } from "react";
 import { AdminPage } from "../admin/page.tsx";
 import type { Crumb } from "../admin/page.tsx";
 import { useRefresh } from "./load.ts";
-import type { Loaded, ResearchData } from "./load.ts";
+import type { Loaded } from "./load.ts";
 
 const styles = stylex.create({
   page: { display: "flex", flexDirection: "column", gap: space["8"] },
@@ -96,14 +96,14 @@ export const ResearchPage = ({
  * A Research page from its loader's data: `children` draws it, with a way
  * to read it again after a change; a failed read says why and offers a retry.
  */
-export const ResearchLoad = ({
+export const ResearchLoad = <Data,>({
   loaded,
   title,
   children,
 }: {
-  loaded: Loaded;
+  loaded: Loaded<Data>;
   title: string;
-  children: (data: ResearchData, refresh: () => void) => ReactElement;
+  children: (data: Data, refresh: () => void) => ReactElement;
 }) => {
   const refresh = useRefresh();
   if (loaded.type === "ready") {

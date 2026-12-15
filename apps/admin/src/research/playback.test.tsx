@@ -121,9 +121,13 @@ const forget = () => {
   document.body.replaceChildren();
 };
 
-/** Research answering reads of the interview's clips, each once asked; `failing` it can't read. */
-const research = (failing: string[] = []) => {
+/**
+ * Research answering reads of the interview's clips, each once asked;
+ * `failing` it can't read, or with `once`, can't read the first time.
+ */
+const research = (failing: string[] = [], { once = false } = {}) => {
   const asked: string[] = [];
+  const failed = new Set<string>();
   const waiting: ((value: null) => void)[] = [];
   const ask = async (command: LabCommand): Promise<LabResult> => {
     if (command.action !== "audio") {
@@ -133,7 +137,10 @@ const research = (failing: string[] = []) => {
     const { promise, resolve } = Promise.withResolvers<null>();
     waiting.push(resolve);
     await promise;
-    return failing.includes(command.clip)
+    const fails =
+      failing.includes(command.clip) && !(once && failed.has(command.clip));
+    failed.add(command.clip);
+    return fails
       ? { type: "error", message: "This interview isn’t available." }
       : { type: "audio", base64: wavBase64() };
   };
@@ -393,6 +400,56 @@ describe("playing an interview's recording", () => {
         control: "Pause recording",
         time: "0:00 / 0:36",
         at: 0,
+      },
+    ]);
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+    expect(held()).toStrictEqual([]);
+  });
+
+  it("reads a clip ahead that failed once it plays, and ahead again after a seek back", async () => {
+    browser();
+    const lab = research([clipId(1)], { once: true });
+    const root = await show(interview(), lab.ask);
+    await press("Play recording");
+    await lab.answer();
+    // The clip ahead fails: it isn't read again while it is only ahead.
+    await lab.answer();
+    const steps = [look(lab)];
+    await clipEnds();
+    await lab.answer();
+    await lab.answer();
+    steps.push(look(lab));
+    // Clip 1 is let go on the way to line 2, then read ahead again from 0.
+    await press("Play from 10 seconds before line 2 was saved");
+    await lab.answer();
+    await press("Play from 10 seconds before line 1 was saved");
+    await lab.answer();
+    await lab.answer();
+    steps.push(look(lab));
+    expect(steps).toStrictEqual([
+      {
+        asked: [0, 1],
+        held: 1,
+        let: 0,
+        control: "Pause recording",
+        time: "0:00 / 0:36",
+      },
+      {
+        asked: [0, 1, 1, 2],
+        held: 2,
+        let: 1,
+        control: "Pause recording",
+        time: "0:10 / 0:36",
+      },
+      {
+        asked: [0, 1, 1, 2, 3, 0, 1],
+        held: 2,
+        let: 4,
+        control: "Pause recording",
+        time: "0:00 / 0:36",
       },
     ]);
     await act(async () => {

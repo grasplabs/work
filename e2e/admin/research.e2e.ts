@@ -1,12 +1,26 @@
 import { expect, test } from "@playwright/test";
 
-test("staff create a persona, issue one personal link for it, find the participant and confirm revocation and deletion", async ({
+test("staff add an interviewer version and a persona, issue one personal link with them, find the participant, confirm revocation and deletion, then archive the version", async ({
   page,
-  request,
 }) => {
-  // An interviewer version to issue the link with (apps/admin/test/e2e-worker.ts).
-  const seeded = await request.post("/__e2e/seed-research");
-  expect(seeded.ok()).toBeTruthy();
+  // The interviewer version to issue the link with, as staff add it.
+  const version = `Stephen ${crypto.randomUUID().slice(0, 8)}`;
+  await page.goto("/research/settings", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Add version" }).click();
+  const adding = page.getByRole("dialog");
+  await adding.getByLabel("Label", { exact: true }).fill(version);
+  await adding.getByLabel("ElevenLabs agent ID").fill("agent_e2e");
+  await adding.getByLabel("Prompt version").fill("prompt-1");
+  await adding.getByLabel("Model", { exact: true }).fill("model-1");
+  await adding.getByLabel("Voice", { exact: true }).fill("voice-1");
+  await adding.getByLabel("Conversation settings").fill("settings-1");
+  await adding.getByRole("checkbox").click();
+  await adding.getByRole("button", { name: "Add version" }).click();
+  // Its card, named by its label.
+  await expect(page.getByRole("region", { name: version })).toContainText(
+    "Provider recording off · no retention"
+  );
+
   const persona = `Ines ${crypto.randomUUID().slice(0, 8)}`;
   await page.goto("/research/personas", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "New persona" }).click();
@@ -28,6 +42,7 @@ test("staff create a persona, issue one personal link for it, find the participa
     .getByLabel("Persona")
     .selectOption({ label: `${persona} (revision 1)` });
   await dialog.getByLabel("Variant").selectOption("reserved");
+  await dialog.getByLabel("Interviewer version").selectOption(version);
   await dialog.getByLabel("Participant name").fill(name);
   await dialog.getByRole("button", { name: "Create link" }).click();
   // The interview's own address, its token only in the fragment.
@@ -55,4 +70,13 @@ test("staff create a persona, issue one personal link for it, find the participa
     page.getByRole("button", { name: "Personal link" })
   ).toBeVisible();
   await expect(participant).toHaveCount(0);
+
+  // Archived, the version keeps its record but takes no new invite.
+  await page.goto("/research/settings", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: `Archive ${version}` }).click();
+  await confirmation.getByRole("button", { name: "Archive version" }).click();
+  await expect(
+    page.getByRole("button", { name: `Archive ${version}` })
+  ).toHaveCount(0);
+  await expect(page.getByText("No active interviewer version")).toBeVisible();
 });
