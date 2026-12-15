@@ -32,7 +32,6 @@ import {
   ItemContent,
   ItemGroup,
   ItemMedia,
-  ItemSeparator,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Textarea } from "@grasp-os/ui/components/textarea";
@@ -41,7 +40,7 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { formatDate } from "../format.ts";
@@ -74,10 +73,12 @@ const styles = stylex.create({
     gridTemplateColumns: "minmax(0, 1fr)",
   },
   // Opens under the App field by its height while fading in; still under
-  // reduced motion.
+  // reduced motion. Negative inline margin pairs with `stageInner`'s padding
+  // so card outlines and focus rings stay unclipped across browsers.
   stage: {
     display: "grid",
     gridTemplateRows: "0fr",
+    marginInline: `calc(-1 * ${space["2"]})`,
     opacity: 0,
     transitionProperty: {
       default: "grid-template-rows, opacity",
@@ -88,22 +89,19 @@ const styles = stylex.create({
   },
   stageOpen: {
     gridTemplateRows: "1fr",
+    marginBlockEnd: `calc(-1 * ${space["2"]})`,
     opacity: 1,
   },
-  // Hidden while closed; open, leaves room for the card's hairline ring and
-  // field focus outlines.
   stageInner: {
     minHeight: 0,
     overflow: "hidden",
+    paddingInline: space["2"],
   },
-  stageInnerOpen: {
-    overflow: "clip",
-    overflowClipMargin: space["2"],
-  },
-  // The gap above the revealed step lives inside what collapses so none
-  // remains when the step is closed.
+  // The gap above the revealed step and bottom bleed room live inside what
+  // collapses so none remains when the step is closed.
   stepPanel: {
     paddingBlockStart: space.formGap,
+    paddingBlockEnd: space["2"],
     animationName: { default: stepReveal, [media.reducedMotion]: "none" },
     animationDuration: motionVars.ui,
     animationTimingFunction: duration.ease,
@@ -184,14 +182,12 @@ const Matches = ({
         </CardHeader>
         <CardContent flush>
           <ItemGroup aria-label={title} separated>
-            {[...own, ...others].map((integration, index) => (
-              <Fragment key={integration.key}>
-                {index > 0 && <ItemSeparator />}
-                <Match
-                  integration={integration}
-                  own={own.includes(integration)}
-                />
-              </Fragment>
+            {[...own, ...others].map((integration) => (
+              <Match
+                integration={integration}
+                key={integration.key}
+                own={own.includes(integration)}
+              />
             ))}
           </ItemGroup>
         </CardContent>
@@ -433,12 +429,7 @@ const RequestFlow = ({
                 step !== "empty" && styles.stageOpen
               )}
             >
-              <div
-                {...stylex.props(
-                  styles.stageInner,
-                  step !== "empty" && styles.stageInnerOpen
-                )}
-              >
+              <div {...stylex.props(styles.stageInner)}>
                 {step === "matches" ? (
                   <div key="matches" {...stylex.props(styles.stepPanel)}>
                     <Matches

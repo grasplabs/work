@@ -41,6 +41,7 @@ const entry = (id: string, name: string) => ({
 const integrations = integrationsOf(
   [
     entry("firecrawl", "Firecrawl"),
+    entry("fireflies", "Fireflies"),
     entry("hubspot", "HubSpot"),
     entry("personio_hr", "Personio HR"),
   ],
@@ -234,10 +235,53 @@ describe("requesting an app", () => {
     expect(document.querySelector("#request-why")).toBeNull();
   });
 
+  it("draws one separator between two matching apps", async () => {
+    await opened();
+    await type(field("request-name"), "fire");
+    expect(document.body.textContent).toContain("Firecrawl");
+    expect(document.body.textContent).toContain("Fireflies");
+    expect(
+      document.querySelectorAll('[data-slot="item-separator"]')
+    ).toHaveLength(1);
+  });
+
+  it("keeps the details open and focus on the app field across whitespace or case-only edits after dismissal", async () => {
+    await opened();
+    const nameInput = field("request-name");
+    await type(nameInput, "Firecra");
+    await click("It is not one of these");
+    act(() => {
+      nameInput.focus();
+    });
+    await type(nameInput, "firecra ");
+    expect(document.body.textContent).not.toContain("Firecrawl");
+    expect(document.querySelector("#request-url")).not.toBeNull();
+    expect(document.activeElement).toBe(nameInput);
+  });
+
+  it("sends the request after dismissing matches and filling in the link and reason", async () => {
+    const sent = await opened();
+    await type(field("request-name"), "Firecra");
+    await click("It is not one of these");
+    await type(field("request-url"), "https://firecra.example");
+    await type(field("request-why"), "Crawl release notes");
+    await click("Send request");
+    expect(sent).toStrictEqual([
+      {
+        name: "Firecra",
+        url: "https://firecra.example",
+        why: "Crawl release notes",
+      },
+    ]);
+    expect(document.body.textContent).toContain("Forwarded to our team");
+  });
+
   it("keeps focus on the app field when an unmatched name reveals the details", async () => {
     await opened();
     const nameInput = field("request-name");
-    nameInput.focus();
+    act(() => {
+      nameInput.focus();
+    });
     await type(nameInput, "Exact Online");
     expect(document.querySelector("#request-url")).not.toBeNull();
     expect(document.activeElement).toBe(nameInput);
