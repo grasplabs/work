@@ -29,6 +29,7 @@ import { eraseOwedDrafts } from "./draft-erasures.ts";
 import { objectEnv } from "./durable-objects.ts";
 import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
+import { refreshAffectedHomes } from "./home-brief.ts";
 import { retryDisconnects } from "./members.ts";
 import { sweepModelUsage } from "./model-usage.ts";
 import { settleOnboardingBrain } from "./onboarding/new-brain.ts";
@@ -126,7 +127,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     name: "brain.sync",
     period: "minute",
     run: async (env) => {
-      await runSync(env);
+      await runSync(env, undefined, refreshAffectedHomes);
     },
   },
   // Decisions on the company's skills whose outcome the Brain hasn't given

@@ -272,6 +272,8 @@ export const homeBriefs = sqliteTable(
     brief: text(),
     /** The claim of the run that made `brief`. */
     madeBy: text("made_by"),
+    /** When a background auto-refresh last claimed a run, for per-user debouncing. */
+    autoRefreshedAt: integer("auto_refreshed_at", { mode: "timestamp_ms" }),
   },
   (table) => [
     check("home_briefs_one_row", sql`${table.id} = 1`),
@@ -282,6 +284,34 @@ export const homeBriefs = sqliteTable(
     check(
       "home_briefs_made_by",
       sql`(${table.brief} IS NULL) = (${table.madeBy} IS NULL)`
+    ),
+  ]
+);
+
+/**
+ * Per-thread triage cache for this person's Home brief (home-brief.ts):
+ * avoids re-sending unchanged mail threads to the small model on repeated
+ * "Look again" or background auto-refresh runs. Each row is keyed by the
+ * thread's stable brief key (`mail:...`), stores a fingerprint of its latest
+ * message, message count, active Home rules, and prompt version, and keeps
+ * the model's verdict (`reply` with its rendered entry, or `ignore`). Pruned
+ * by age (`homeBriefMailWindowMs`) when briefs publish, and erased with
+ * `home_briefs` (`forgetHome`, `erasePerson`).
+ */
+export const homeBriefThreads = sqliteTable(
+  "home_brief_threads",
+  {
+    threadKey: text("thread_key").primaryKey(),
+    fingerprint: text().notNull(),
+    verdict: text({ enum: ["reply", "ignore"] }).notNull(),
+    entryJson: text("entry_json"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("home_brief_threads_updated_at").on(table.updatedAt),
+    check(
+      "home_brief_threads_verdict_entry",
+      sql`(${table.verdict} = 'reply' AND ${table.entryJson} IS NOT NULL) OR (${table.verdict} = 'ignore' AND ${table.entryJson} IS NULL)`
     ),
   ]
 );

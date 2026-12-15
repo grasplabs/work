@@ -1,5 +1,6 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
+  brainDeltaRequestSchema,
   brainSourcesSchema,
   connectErrors,
   connectorEventDayMs,
@@ -9,6 +10,7 @@ import {
   toolClassOf,
 } from "@grasp-os/shared/connect";
 import type {
+  BrainDeltaResult,
   BrainPlace,
   BrainSources,
   BrainSourcesHeld,
@@ -26,6 +28,7 @@ import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -62,6 +65,7 @@ import type { BrainAt } from "./brain-places.ts";
 import type { Connection } from "./connections.ts";
 import {
   connections,
+  connectionTokens,
   connectorEvents,
   eventSources,
   syncPicks,
@@ -3418,6 +3422,179 @@ export const syncBrainSources = async (
   // marks no connection (`markIfRefusedForRights`), and fails as any other.
   await pollDue(env, "brain", budget, ends, [], unstopped);
   return { picks, listed, held };
+};
+
+/** Tight bounds for an on-demand personal Home delta sync (`syncBrainDelta`). */
+const deltaRequestsMax = 60;
+const deltaTimeMs = 8000;
+const deltaSourcesMax = 12;
+
+/**
+ * `ConnectApi.syncBrainDelta`: bounded on-demand delta sync for one person's
+ * personal mail and calendar Brain sources (e.g. when they click "Look again"
+ * on Home). Wakes quiet sources (`failures = 0`, `limited_since IS NULL`,
+ * connection unpaused, no pending outbox page) by moving `poll_at` to now —
+ * never bypassing rate-limit or error backoff — then polls at most one page
+ * per eligible source within tight request/time bounds and returns the waiting
+ * Brain pages for those connections and syncs alone.
+ */
+export const syncBrainDelta = async (
+  env: Env,
+  request: unknown
+): Promise<BrainDeltaResult> => {
+  const named = connectErrors.parse(
+    "connect.invalid",
+    brainDeltaRequestSchema,
+    request
+  );
+  const connIds = [...new Set(named.connections)];
+  const syncTypes = [...new Set(named.syncs)];
+  if (connIds.length === 0 || syncTypes.length === 0) {
+    return { polled: 0, pages: [] };
+  }
+  const db = drizzle(env.DB);
+  const now = Date.now();
+  const activePersonalOwner = sql`EXISTS (SELECT 1 FROM ${connections}
+    WHERE ${connections.id} = ${eventSources.connectionId}
+      AND ${connections.status} = 'active'
+      AND ${connections.scope} = 'personal'
+      AND ${connections.ownerUserId} = ${named.ownerUserId}
+      AND NOT ${connectionOwnerErased()})`;
+  const notPaused = sql`NOT EXISTS (SELECT 1 FROM ${connectionTokens}
+    WHERE ${connectionTokens.connectionId} = ${eventSources.connectionId}
+      AND ${connectionTokens.pausedUntil} > ${now})`;
+  const noPendingPage = sql`NOT EXISTS (SELECT 1 FROM ${connectorEvents}
+    WHERE ${connectorEvents.triggeredAt} IS NULL
+      AND ${sourceOfEventSql} = ${eventSources.id})`;
+
+  // Wake healthy sources waiting only on quiet/normal poll timers, never
+  // rate-limited (`limited_since`), failing (`failures > 0`), or paused ones.
+  await db
+    .update(eventSources)
+    .set({
+      pollAt: new Date(now),
+      quiet: 0,
+      updatedAt: new Date(now),
+    })
+    .where(
+      and(
+        eq(eventSources.consumer, "brain"),
+        among(eventSources.connectionId, connIds),
+        among(eventSources.type, syncTypes),
+        isSyncSql(),
+        eq(eventSources.failures, 0),
+        isNull(eventSources.limitedSince),
+        gt(eventSources.pollAt, new Date(now)),
+        consumerMayRead("brain", sourceAtSql),
+        activePersonalOwner,
+        notPaused,
+        noPendingPage
+      )
+    );
+
+  let polled = 0;
+  let room = outboxMax - (await outboxHeld(env.DB, "brain"));
+  if (room >= eventsPerRead) {
+    const due = await db
+      .select({ source: eventSources, connection: connections })
+      .from(eventSources)
+      .innerJoin(connections, eq(connections.id, eventSources.connectionId))
+      .where(
+        and(
+          eq(eventSources.consumer, "brain"),
+          among(eventSources.connectionId, connIds),
+          among(eventSources.type, syncTypes),
+          isSyncSql(),
+          eq(eventSources.failures, 0),
+          isNull(eventSources.limitedSince),
+          lte(eventSources.pollAt, new Date(now)),
+          consumerMayRead("brain", sourceAtSql),
+          eq(connections.status, "active"),
+          eq(connections.scope, "personal"),
+          eq(connections.ownerUserId, named.ownerUserId),
+          not(connectionOwnerErased()),
+          notPaused,
+          noPendingPage
+        )
+      )
+      .orderBy(eventSources.pollAt)
+      .limit(deltaSourcesMax);
+
+    const budget = requestBudget(deltaRequestsMax);
+    const until = Date.now() + deltaTimeMs;
+    const refusals: Refusals = { classesOn: [], stopped: new Set() };
+    for (const { source, connection } of due) {
+      if (
+        budget.left < requestsPerRead ||
+        Date.now() >= until ||
+        room < eventsPerRead
+      ) {
+        break;
+      }
+      const listened = listenedOf(source.type);
+      if (listened?.sync === undefined || !activeNow(connection, refusals)) {
+        continue;
+      }
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- bounded delta pass, one source at a time
+        const kept = await readSyncSource(
+          env,
+          listened,
+          source,
+          connection,
+          budget,
+          refusals
+        );
+        if (kept === null) {
+          break;
+        }
+        polled += 1;
+        room -= kept;
+      } catch (error) {
+        log.warn("events.delta_source_failed", {
+          type: source.type,
+          ...errorFields(error),
+        });
+      }
+    }
+  }
+
+  const rows = await db
+    .select({
+      id: connectorEvents.id,
+      event: connectorEvents.event,
+      createdAt: connectorEvents.createdAt,
+    })
+    .from(connectorEvents)
+    .innerJoin(connections, eq(connections.id, connectorEvents.connectionId))
+    .where(
+      and(
+        lte(connectorEvents.retryAt, new Date()),
+        eq(connections.status, "active"),
+        eq(connections.scope, "personal"),
+        eq(connections.ownerUserId, named.ownerUserId),
+        not(connectionOwnerErased()),
+        among(connectorEvents.connectionId, connIds),
+        isNull(connectorEvents.triggeredAt),
+        laneOf("brain"),
+        sql`EXISTS (SELECT 1 FROM ${eventSources}
+          WHERE ${eventSources.id} = ${sourceOfEventSql}
+            AND ${among(eventSources.type, syncTypes)}
+            AND ${brainMayRead(sourceAtSql)})`
+      )
+    )
+    .orderBy(connectorEvents.retryAt)
+    .limit(connectorEventsTakeMax);
+
+  return {
+    polled,
+    pages: rows.map(({ id, event, createdAt }) => ({
+      id,
+      event,
+      createdAt: createdAt.getTime(),
+      triggered: false,
+    })),
+  };
 };
 
 /**

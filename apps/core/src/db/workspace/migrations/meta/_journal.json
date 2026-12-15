@@ -421,6 +421,13 @@
       "when": 1797197438466,
       "tag": "0059_home_briefs",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1797326129017,
+      "tag": "0060_long_kylun",
+      "breakpoints": true
     }
   ]
 }

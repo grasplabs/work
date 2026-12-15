@@ -3036,6 +3036,33 @@ export const brainSourcesSchema = z.strictObject({
 /** What core names for the Brain (`brainSourcesSchema`). */
 export type BrainSources = z.infer<typeof brainSourcesSchema>;
 
+/** Most connections core may ask to delta-sync on demand (`syncBrainDelta`). */
+export const brainDeltaConnectionsMax = 20;
+
+/**
+ * An on-demand delta poll of one person's personal mail and calendar Brain
+ * sources (`syncBrainDelta`), e.g. when they ask Home to look again: wakes
+ * quiet sources for those connections (never rate-limited or failing ones),
+ * polls up to one page per eligible source within a tight time and request
+ * budget, and returns the waiting Brain pages for those connections so core
+ * can apply them immediately without touching any other person's or shared
+ * sources.
+ */
+export const brainDeltaRequestSchema = z.strictObject({
+  ownerUserId: z.string().min(1).max(128),
+  connections: z.array(connectionIdSchema).max(brainDeltaConnectionsMax),
+  syncs: z.array(eventTypeSchema).max(16),
+});
+
+/** What core names for an on-demand personal Brain delta sync (`brainDeltaRequestSchema`). */
+export type BrainDeltaRequest = z.infer<typeof brainDeltaRequestSchema>;
+
+/** What connect answers `syncBrainDelta`: how many sources were polled and the waiting pages for those connections. */
+export interface BrainDeltaResult {
+  polled: number;
+  pages: OutboxedConnectorEvent[];
+}
+
 /**
  * The places connect says the Brain may read of one connection's sync
  * (`BrainSourcesHeld`), with their version, which only grows: a copy
@@ -3773,6 +3800,13 @@ export interface ConnectApi
    * the picks core's copy follows, and the dropped places it still reads.
    */
   syncBrainSources: (sources: BrainSources) => Promise<BrainSourcesHeld>;
+  /**
+   * Bounded on-demand delta poll of one person's own mail/calendar Brain
+   * sources: wakes quiet sources (respecting rate limits and error backoff),
+   * polls up to one page per eligible source, and returns the waiting Brain
+   * pages for those connections and syncs alone.
+   */
+  syncBrainDelta: (request: BrainDeltaRequest) => Promise<BrainDeltaResult>;
   /**
    * The oldest events of the Brain's sources' pages that are due, at most
    * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:

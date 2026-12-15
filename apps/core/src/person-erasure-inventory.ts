@@ -538,6 +538,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Their Home brief: what the model made of what synced for them, theirs
   // alone, erased with their workspace.
   "workspace.home_briefs": { erased: "workspace" },
+  // Per-thread triage cache for their Home brief: theirs alone, erased with
+  // their workspace.
+  "workspace.home_brief_threads": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },

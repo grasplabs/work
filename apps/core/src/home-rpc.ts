@@ -14,27 +14,30 @@ import type {
   HomeBriefEntry,
   HomeBriefView,
   HomeMutedSimilar,
-  HomePreferences,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { waitingErrors } from "@grasp-os/shared/waiting";
-import { and, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
 import { activeMember as activeMemberCondition } from "./auth/auth.ts";
-import { activeMember } from "./auth/membership-sql.ts";
+import { syncPersonalHomeDelta } from "./brain-sync.ts";
 import { offeredConnections, personOf } from "./connections.ts";
-import { homeItemState, personErasures } from "./db/core/schema.ts";
+import { homeItemState } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
-import { homeBriefMailWindowMs, makeHomeBrief } from "./home-brief.ts";
-import type { BriefUsableConnection } from "./home-brief.ts";
+import {
+  erasedSql,
+  homeChoicesOf,
+  makeHomeBrief,
+  pruneBriefStates,
+  standing,
+  usableBy,
+} from "./home-brief.ts";
 import { modelSettings } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -62,68 +65,6 @@ import { ownedBy } from "./ungranted-reads.ts";
 // longer theirs to choose (a shared one, kept before Home was theirs
 // alone) stays stored and is left out wherever the choices are read: the
 // dialog neither shows it nor sends it back, so their next save drops it.
-
-/**
- * The connections `person` may have Home read now, by ID: the rule above,
- * as it stands at this call.
- */
-const usableBy = async (
-  env: Env,
-  person: Identity
-): Promise<Map<string, BriefUsableConnection>> => {
-  const offered = await offeredConnections(env, await personOf(env, person));
-  return new Map(
-    offered.flatMap((connection) => {
-      const id = connectionIdSchema.safeParse(connection.id);
-      return id.success && ownedBy(connection, person.userId)
-        ? [
-            [
-              id.data,
-              {
-                id: id.data,
-                name: connection.name,
-                account: connection.accountName,
-                source: connection.source,
-                provider: connection.provider,
-              },
-            ] as const,
-          ]
-        : [];
-    })
-  );
-};
-
-/**
- * What Home reads for a person: before their first save (version 0),
- * every connection of their own they may use now; after it, what they kept, and an empty list is none. Both the
- * choices they are shown and the brief go by this, so the first save
- * stores what they saw. A connection they may no longer use is left out
- * where it is read, never here.
- */
-const homeChoicesOf = (
-  kept: HomePreferencesView,
-  usable: ReadonlyMap<string, ChoosableConnection>
-): HomePreferences =>
-  kept.version === 0
-    ? {
-        ...kept.preferences,
-        enabledConnectionIds: [...usable.values()]
-          .map(({ id }) => id)
-          .slice(0, homePreferencesLimits.maxConnections),
-      }
-    : kept.preferences;
-
-/** That an erasure of `userId` is recorded, as SQL. */
-const erasedSql = (userId: string): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${personErasures}
-    WHERE ${personErasures.userId} = ${userId})`;
-
-/** Whether `userId` may act now, and no erasure of theirs is recorded. */
-const standing = async (env: Env, userId: string): Promise<boolean> =>
-  await holds(
-    env,
-    sql`(${activeMember(env, userId)} AND NOT ${erasedSql(userId)})`
-  );
 
 /** `person`'s own Workspace object. */
 const ownOf = (env: Env, person: Identity) =>
@@ -195,55 +136,6 @@ const muteSourceNameOf = (
     return entry.kind === "meeting" ? "Outlook Calendar" : "Outlook";
   }
   return connection.name;
-};
-
-/**
- * Deletes `userId`'s D1 `home_item_state` rows for brief items that are:
- * - absent from the just-published brief (`keptIds`),
- * - last updated at or before the oldest moment a brief can still cover
- *   (`homeBriefMailWindowMs`, which also covers the 2-day meeting horizon), and
- * - not currently snoozed (`snooze_until IS NULL OR snooze_until <= now`), so
- *   a 30-day snooze still running is never pruned early.
- *
- * Runs in one D1 statement keyed by `user_id` AFTER `Workspace.publishHomeBrief`
- * commits the new brief (and `#unlessErased` confirms the user wasn't erased), so:
- * - a lapsed, changed, or failed publish never removes dismissals or snoozes;
- * - a dismissed thread omitted by the model for one brief stays dismissed if
- *   it reappears within the look-back window; and
- * - a late prune from an earlier run cannot delete fresh rows from a newer run.
- */
-const pruneBriefStates = async (
-  env: Env,
-  userId: string,
-  keptIds: readonly string[]
-): Promise<void> => {
-  const db = drizzle(env.DB);
-  const now = new Date();
-  const cutoff = new Date(now.getTime() - homeBriefMailWindowMs);
-  const notSnoozed = or(
-    isNull(homeItemState.snoozeUntil),
-    lte(homeItemState.snoozeUntil, now)
-  );
-  const condition =
-    keptIds.length === 0
-      ? and(
-          eq(homeItemState.userId, userId),
-          sql`${homeItemState.itemId} LIKE 'brief:%'`,
-          lte(homeItemState.updatedAt, cutoff),
-          notSnoozed
-        )
-      : and(
-          eq(homeItemState.userId, userId),
-          sql`${homeItemState.itemId} LIKE 'brief:%'`,
-          lte(homeItemState.updatedAt, cutoff),
-          notSnoozed,
-          notInArray(homeItemState.itemId, [...keptIds])
-        );
-  try {
-    await db.delete(homeItemState).where(condition);
-  } catch (error) {
-    log.warn("home.brief_states_prune_failed", errorFields(error));
-  }
 };
 
 export class HomeRpc extends CoreRpcTarget implements HomeApi {
@@ -390,32 +282,45 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         throw authErrors.create("auth.unauthenticated");
       }
       const own = this.#own(person);
-      const [kept, priorBrief, usable] = await Promise.all([
+      const [kept, priorBrief, cached, usable] = await Promise.all([
         own.homePreferences(person.userId),
         own.homeBrief(person.userId),
+        own.homeBriefThreads(person.userId),
         usableBy(this.#env, person),
       ]);
       const claim = crypto.randomUUID();
       if (!(await own.claimHomeBrief(person.userId, claim))) {
         throw homePreferencesErrors.create("home.brief_running");
       }
+      const choices = homeChoicesOf(kept, usable);
+      const enabledIds = choices.enabledConnectionIds.filter((id) =>
+        usable.has(id)
+      );
+      const cachedMap = new Map(
+        cached.map((decision) => [decision.threadKey, decision] as const)
+      );
       let published:
         | { status: "kept"; itemIds: string[] }
         | { status: "lapsed" | "changed" };
       try {
-        const brief = await makeHomeBrief(
+        // Pull any freshly arrived mail or calendar items right away before
+        // building the brief; strictly non-fatal if connect is slow or limited.
+        await syncPersonalHomeDelta(this.#env, person.userId, enabledIds);
+        const { brief, threadDecisions } = await makeHomeBrief(
           this.#env,
           person,
-          homeChoicesOf(kept, usable),
+          choices,
           usable,
           new Date(),
-          priorBrief.brief
+          priorBrief.brief,
+          cachedMap
         );
         published = await own.publishHomeBrief(
           person.userId,
           claim,
           brief,
-          kept.version
+          kept.version,
+          threadDecisions
         );
       } catch (error) {
         // The last brief stays; the claim goes, so they can press again.
