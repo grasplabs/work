@@ -292,6 +292,7 @@ const connected = async (scope: "shared" | "personal" = "shared") => {
     ...(scope === "personal" ? { email: "sales@acme.test" } : {}),
   };
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "pipedrive",
     scope,
@@ -3505,6 +3506,7 @@ describe("a sync connect reads where a listener names it", () => {
       later();
       sameAccount = true;
       await exports.default.connectWithKey({
+        classes: classesNow.classes,
         person,
         provider: "pipedrive",
         scope: "shared",
@@ -3551,6 +3553,7 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     sameAccount = true;
     await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "pipedrive",
       scope: "shared",
@@ -3682,6 +3685,7 @@ describe("a sync connect reads where a listener names it", () => {
     later();
     sameAccount = true;
     await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "pipedrive",
       scope: "shared",
@@ -3716,6 +3720,7 @@ describe("a sync connect reads where a listener names it", () => {
     instead = async () => {
       sameAccount = true;
       await exports.default.connectWithKey({
+        classes: classesNow.classes,
         person,
         provider: "pipedrive",
         scope: "shared",
@@ -3757,6 +3762,7 @@ describe("a sync connect reads where a listener names it", () => {
     later();
     sameAccount = true;
     await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "pipedrive",
       scope: "shared",
@@ -5181,6 +5187,7 @@ describe("a sync connect reads where a listener names it", () => {
     changesDown = false;
     sameAccount = true;
     await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "pipedrive",
       scope: "shared",

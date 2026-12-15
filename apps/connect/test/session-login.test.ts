@@ -19,6 +19,7 @@ import {
   connectWith,
   outcome,
   someone,
+  classesNow,
 } from "./connect.ts";
 import {
   sampleCookieHost,
@@ -191,6 +192,7 @@ const give = async (
   }: { provider?: App; companyNetwork?: string } = {}
 ): Promise<string> => {
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider,
     scope: "shared",
@@ -508,6 +510,7 @@ const loginAsked = async (
 ) =>
   await outcome(
     exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider: "sample-login",
       scope,

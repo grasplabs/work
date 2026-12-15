@@ -13,7 +13,7 @@ import {
   connectCompanyApp,
   fakeCompanyApp,
 } from "./company-app.ts";
-import { auditEvents, outcome, someone } from "./connect.ts";
+import { auditEvents, outcome, someone, classesNow } from "./connect.ts";
 import {
   sampleBooksHeader,
   sampleBooksTemplate,
@@ -148,6 +148,7 @@ const connectErp = async (
   key = erpKey
 ) =>
   await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "sample-host",
     scope,
@@ -158,6 +159,7 @@ const connectErp = async (
 /** A shared connection to the books app, at `host`. */
 const connectBooks = async (person: ConnectionPerson, host: string) =>
   await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "sample-books",
     scope: "shared",
@@ -320,6 +322,7 @@ describe("a host set per connection", () => {
       ),
       await outcome(
         exports.default.connectWithKey({
+          classes: classesNow.classes,
           person: admin,
           provider: "sample-host",
           scope: "shared",
@@ -560,6 +563,7 @@ describe("a host of one label under the vendor's domain, given with the key", ()
     const member = someone();
     const ended = await outcome(
       exports.default.connectWithKey({
+        classes: classesNow.classes,
         person: member,
         provider: "sample-books",
         scope: "personal",

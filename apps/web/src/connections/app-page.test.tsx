@@ -25,6 +25,7 @@ import { messages as dutch } from "../locales/nl/messages.po";
 import { IntegrationAppPage } from "./app-page.tsx";
 import type { Integration } from "./integrations.ts";
 import { integrationsOf } from "./integrations.ts";
+import { usePageChoices } from "./tool-choice-reads.ts";
 
 // An app's own page on the library's app page, against core's connections
 // as the page reaches them over RPC, faked. Its overview tells (what uses
@@ -171,8 +172,9 @@ const shown = async (
   if (integration === undefined) {
     throw new Error("No integration");
   }
-  const rootRoute = createRootRoute({
-    component: () => (
+  const Page = () => {
+    const pageChoices = usePageChoices();
+    return (
       <IntegrationAppPage
         identity={identity}
         integration={integration}
@@ -184,11 +186,13 @@ const shown = async (
             // The page reads no audiences here.
           },
         }}
+        pageChoices={pageChoices}
         uses={uses}
         view={view}
       />
-    ),
-  });
+    );
+  };
+  const rootRoute = createRootRoute({ component: Page });
   history = createMemoryHistory({ initialEntries: [address] });
   const router = createRouter({
     routeTree: rootRoute,
@@ -955,6 +959,7 @@ describe("a connected app's page", () => {
     };
     const Host = () => {
       const [current, setCurrent] = useState(hubspotBoth);
+      const pageChoices = usePageChoices();
       useEffect(() => {
         listeners.add(setCurrent);
         return () => {
@@ -972,6 +977,7 @@ describe("a connected app's page", () => {
           blockable={undefined}
           identity={person()}
           integration={current}
+          pageChoices={pageChoices}
           tools={{ state: "ready", data: tools }}
           uses={{ state: "ready", data: [] }}
           view="overview"

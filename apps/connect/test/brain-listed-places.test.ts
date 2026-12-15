@@ -9,7 +9,7 @@ import { z } from "zod";
 import { brainListingDayMs } from "../src/brain-listings.ts";
 import { pollTimeoutMs } from "../src/declared-events.ts";
 import { syncIndex } from "../src/sync-index.ts";
-import { auditEvents, connectWith, someone } from "./connect.ts";
+import { auditEvents, connectWith, someone, classesNow } from "./connect.ts";
 import {
   samplePlacesHeader,
   samplePlacesHost,
@@ -127,6 +127,7 @@ const connected = async (
 ): Promise<string> => {
   signingIn = person.email;
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "sample-places",
     scope,

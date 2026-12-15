@@ -474,7 +474,10 @@ export const connectionToolChoicesRequestSchema = z.strictObject({
  * The connection whose read-only tools nobody chose for yet a person
  * allows as Read in one go (`ConnectApi.allowReadTools`), but those core
  * leaves out (`except`): a suite's tools whose class is off for everyone,
- * of a suite's own fixed list. Connect finds the rest itself.
+ * of a suite's own fixed list. Connect finds the rest itself. A new native
+ * connection starts with these allowed already (connect's oauth.ts
+ * `storeConnection`); this is for a connector's, and for reads listed or
+ * turned on since.
  */
 export const allowReadToolsSchema = z.strictObject({
   person: connectionPersonSchema,
@@ -782,12 +785,40 @@ export const connectWithKeySchema = z
     hosts: z
       .record(z.string().max(253), z.string().max(connectorUrlMaxLength))
       .optional(),
+    /**
+     * The classes the company turned on for anyone (core's
+     * tool-classes.ts), as for a consent (`consentAskedSchema`): which of
+     * a new native connection's tools that only read it starts allowed.
+     */
+    classes: consentAskedSchema.shape.classes,
   })
   .refine(
     ({ key, fields }) => (key === undefined) !== (fields === undefined),
     "A key or a login's fields, one of them"
   );
 export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
+
+/**
+ * A connection a flow or a key made or mended: its ID, and whether
+ * connecting stored it new with Reads it starts allowed (connect's
+ * oauth.ts `storeConnection`), which core takes back for a class that
+ * changed meanwhile (`ConnectApi.withdrawStartedReads`). Never for one
+ * signed in to again, reconnected, renewed in place or given a new key.
+ */
+export interface Connected {
+  connectionId: string;
+  startedReads: boolean;
+}
+
+/** `ConnectApi.withdrawStartedReads`'s request. */
+export const withdrawStartedReadsSchema = z.strictObject({
+  connectionId: connectionIdSchema,
+  classes: z
+    .array(companyToolClassSchema)
+    .min(1)
+    .max(companyToolClasses.length),
+});
+export type WithdrawStartedReads = z.input<typeof withdrawStartedReadsSchema>;
 
 export const disconnectSchema = z.strictObject({
   person: connectionPersonSchema,
@@ -1231,8 +1262,10 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   /**
    * Allows as Read, in one go, every tool of such a connection that only
    * reads and nobody chose for yet: what its admin (or, for a personal
-   * one, its owner) does first, as nothing is allowed until someone
-   * chooses. A choice made, Never included, stays. Audited once.
+   * one, its owner) does first on a connection to a connector, which
+   * starts with nothing allowed, and later on any connection for a read
+   * a release added or a class turned on since connecting. A choice made,
+   * Never included, stays. Audited once.
    */
   allowReadTools: (connectionId: string) => Promise<{ allowed: number }>;
   /**
@@ -1761,6 +1794,45 @@ export const toolClassOf = ({
   }
   return reach === "own" ? "change-own" : "change-company";
 };
+
+/** A mail tool's class in its person's own mailbox (`switchedClassOf`). */
+const inOwnMailbox: Readonly<Record<CompanyToolClass, CompanyToolClass>> = {
+  "read-own": "read-own",
+  "read-company": "read-own",
+  "change-own": "change-own",
+  "change-company": "change-own",
+  "reach-others": "reach-others",
+  "read-others": "read-others",
+};
+
+/**
+ * The input property a release's native mail tool's mailbox is in: its
+ * manifest's `resource` for a tool that reads, changes or sends email (its
+ * `mail`), null for one that takes no mailbox, undefined for a tool that
+ * isn't a mail tool. Only for a release's connectors: a client's new
+ * version may not declare `mail`, and one approved before that has no
+ * class lowered by it (connect's client-connectors.ts, tool-choices.ts).
+ */
+export const mailboxOf = (declared: {
+  mail?: unknown;
+  resource: string | null;
+}): string | null | undefined =>
+  declared.mail === undefined ? undefined : declared.resource;
+
+/**
+ * The class whose switch decides a release's native tool: its class, but
+ * a mail tool's whose resource is its mailbox (`mailbox`, `mailboxOf`)
+ * counts as in its person's own mailbox. Core checks a chat's call against
+ * it (tool-classes.ts `checkedClassOf`), and connect decides by it whether
+ * connecting starts the tool allowed (tool-choices.ts). The mailbox a call
+ * reaches is checked in connect, which knows it: its own, or one the
+ * company pointed the agent at.
+ */
+export const switchedClassOf = (
+  toolClass: CompanyToolClass,
+  mailbox: string | null | undefined
+): CompanyToolClass =>
+  typeof mailbox === "string" ? inOwnMailbox[toolClass] : toolClass;
 
 /** Most teams one class may be on for. */
 export const toolClassTeamsMax = 20;
@@ -2906,15 +2978,24 @@ export interface ConnectApi
    */
   finishConnection: (
     request: FinishConnection
-  ) => Promise<{ connectionId: string; returnTo: string }>;
+  ) => Promise<Connected & { returnTo: string }>;
   /**
    * Connects an app that signs in with an API key, once the app accepted
    * the key: the new connection, or the one that needed connecting again
    * and holds the same account, as `finishConnection` has it.
    */
-  connectWithKey: (
-    request: ConnectWithKey
-  ) => Promise<{ connectionId: string }>;
+  connectWithKey: (request: ConnectWithKey) => Promise<Connected>;
+  /**
+   * Takes back, as the system, the Reads connecting started the new native
+   * connection `connectionId` with for its tools of `classes`: those core
+   * found changed while it connected (tool-classes.ts
+   * `withdrawReadsChangedSince`), which the classes it sent no longer
+   * say. Only a Read: a choice made since otherwise stays. One counted
+   * `connection.tool.chosen` (`withdrawn`), none when it took back none.
+   */
+  withdrawStartedReads: (
+    request: WithdrawStartedReads
+  ) => Promise<{ withdrawn: number }>;
   /** The person's own connections and the shared ones. */
   listConnections: (person: ConnectionPerson) => Promise<ConnectionSummary[]>;
   /**

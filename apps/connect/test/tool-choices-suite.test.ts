@@ -17,11 +17,13 @@ import { racingDb } from "./racing-db.ts";
 
 // What each tool of a connection to a native suite may do when the chat's
 // agent calls it (GRA-2383), as its owner (or, for a shared one, its
-// admin) chose: Never, Read or Write, and nothing until someone chose. The
-// threat model is in src/tool-choices.ts: a tool nobody chose runs; a Read
-// runs a tool that changes something; someone who may not sets a choice;
-// a change leaves no trace. A connector's are in
-// tool-choices-connector.test.ts.
+// admin) chose: Never, Read or Write, and nothing for a tool without a
+// choice. These start from a connection with nothing chosen
+// (`connectionTo`); what connecting starts allowed is in
+// tool-choices-connecting.test.ts. The threat model is in
+// src/tool-choices.ts: a tool runs that nobody allowed; a Read runs a tool
+// that changes something; someone who may not sets a choice; a change
+// leaves no trace. A connector's are in tool-choices-connector.test.ts.
 
 const audit = auditEvents();
 
@@ -77,7 +79,7 @@ const choicesHeld = async (tool: string): Promise<number | null> =>
     .first<number>("count");
 
 describe("a suite connection's tool, called by the chat's agent", () => {
-  it("is refused before anything goes out until someone chooses it, and while it is Never", async () => {
+  it("is refused before anything goes out while nobody allowed it, and while it is Never", async () => {
     const connection = await connectionTo("sample");
     const agent = agentFor(connection.person.userId);
     const read = async () =>
@@ -421,7 +423,7 @@ describe("a tool's choice", () => {
     });
   });
 
-  it("is Read for every read nobody chose yet in one go, one event counting what it wrote, leaving Never, changes and what core leaves out", async () => {
+  it("is Read for every read nobody chose yet in one go (a read listed or turned on since connecting), one event counting what it wrote, leaving Never, changes and what core leaves out", async () => {
     const connection = await connectionTo("sample");
     const owner = connection.person;
     await set(owner, connection.id, "probe.fetch", "never");
