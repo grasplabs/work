@@ -4521,6 +4521,8 @@ msgid "Back on Home: {title}"
 msgstr "De vuelta en Inicio: {title}"
 
 #: src/connections/app-page.tsx
+#: src/frame/back-pill.tsx
+#: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Back to {name}"
 msgstr "Volver a {name}"
 
@@ -19576,8 +19578,8 @@ msgid "Settings"
 msgstr "Ajustes"
 
 #: src/routes/_shell.apps.$app_.settings.tsx
-msgid "Settings of {appName}"
-msgstr "Ajustes de {appName}"
+msgid "Settings of {name}"
+msgstr "Ajustes de {name}"
 
 #: src/apps/app-settings.tsx
 msgid "Settings sections"

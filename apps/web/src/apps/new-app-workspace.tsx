@@ -9,7 +9,8 @@ import { closeChat, openChat, useChatLayout } from "../chat/chat-layout.ts";
 import { newAppSlot } from "../chat/chat-subject.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
 import { pendingCard } from "../chat/make-card.tsx";
-import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
+import { CanvasBar } from "../frame/canvas-bar.tsx";
+import { ItemShell } from "../frame/item-shell.tsx";
 import { AppBlueprintCanvas } from "./app-blueprint-canvas.tsx";
 
 // Build it hands this chat to the App it creates (chat/build-progress.tsx).
@@ -67,7 +68,9 @@ export const NewAppWorkspace = ({
 
   return (
     <ItemShell
-      bar={<ItemBar back={{ label: t`Apps`, to: "/apps" }} name={t`New app`} />}
+      bar={
+        <CanvasBar back={{ label: t`Apps`, to: "/apps" }} name={t`New app`} />
+      }
     >
       <AppBlueprintCanvas
         hint={chat === undefined ? t`Describe your app in chat.` : undefined}

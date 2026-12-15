@@ -94,7 +94,7 @@ import { hasChanges } from "./use-draft.ts";
 // earlier version from History as the draft and publishes it.
 //
 // Once it is shared, changes stay its builders' until they publish them:
-// one slim line under the bar (`UnpublishedChanges`) says how many and of
+// one slim line over the page (`UnpublishedChanges`) says how many and of
 // what, with Undo, which discards them once the person confirms
 // (draft-history.tsx).
 
@@ -1047,11 +1047,11 @@ export const showsUnpublishedChanges = (
 ): boolean => live !== null && members.length > 0 && hasChanges(draft);
 
 /**
- * Under the bar, once it is shared and has changes only its builders
+ * Over the page, once it is shared and has changes only its builders
  * see: how many and of what (of a workflow's, its definition, that it
  * has some), that the page shows them, the way to what the team sees where
  * the page gives one (`teamView`), and Undo, which discards them once the
- * person confirms. Publishing them is the bar's (`ShareWithTeam`).
+ * person confirms. Publishing them is `ShareWithTeam`'s.
  */
 export const UnpublishedChanges = ({
   subject,

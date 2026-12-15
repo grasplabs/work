@@ -14,8 +14,8 @@ import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Fragment } from "react";
 
-import { crumbLink } from "./site-header.tsx";
-import type { Crumb } from "./site-header.tsx";
+import { crumbLink } from "./crumb.tsx";
+import type { Crumb } from "./crumb.tsx";
 
 const PHONE = media.maxSm;
 const ROOM = size.ringOffsetText;

@@ -1100,7 +1100,9 @@ const barLayout = () => {
     slots: [...bar.children].map((child) =>
       child instanceof HTMLElement ? child.dataset.slot : undefined
     ),
-    crumbInStart: start?.querySelector('[data-slot="breadcrumb"]') !== null,
+    wayBack:
+      bar.querySelector('a[aria-label^="Back to"]')?.getAttribute("href") ??
+      null,
     testDataInStart: start?.textContent.includes("Test data") ?? false,
     controlsInStart: controls !== null && Boolean(start?.contains(controls)),
     controlsInCenter: controls !== null && Boolean(center?.contains(controls)),
@@ -4291,6 +4293,27 @@ describe(AppWorkspace, () => {
 
     const preview = barLayout();
     const publishBefore = publishButton();
+    // The sidebar, out of sight, shows no way back: the bar does.
+    const foldSidebar = async () => {
+      await act(async () => {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "b",
+            ctrlKey: true,
+            bubbles: true,
+          })
+        );
+        await Promise.resolve();
+      });
+      await settled();
+    };
+    await foldSidebar();
+    const folded = {
+      back: barLayout().wayBack,
+      named: document.querySelector('a[aria-label^="Back to"] + [title]')
+        ?.textContent,
+    };
+    await foldSidebar();
 
     await act(async () => {
       router.history.push("/apps/invoice-desk?env=live");
@@ -4314,10 +4337,11 @@ describe(AppWorkspace, () => {
       };
     }
 
-    expect({ preview, live, otherViews }).toStrictEqual({
+    expect({ folded, preview, live, otherViews }).toStrictEqual({
+      folded: { back: "/apps", named: "Invoices" },
       preview: {
         slots: ["site-header-start", "site-header-center", "site-header-end"],
-        crumbInStart: true,
+        wayBack: null,
         testDataInStart: true,
         controlsInStart: false,
         controlsInCenter: true,
@@ -4326,7 +4350,7 @@ describe(AppWorkspace, () => {
       },
       live: {
         slots: ["site-header-start", "site-header-center", "site-header-end"],
-        crumbInStart: true,
+        wayBack: null,
         testDataInStart: false,
         controlsInStart: false,
         controlsInCenter: true,
@@ -4336,7 +4360,7 @@ describe(AppWorkspace, () => {
       otherViews: {
         code: {
           slots: ["site-header-start", "site-header-end"],
-          crumbInStart: true,
+          wayBack: null,
           testDataInStart: false,
           controlsInStart: false,
           controlsInCenter: false,
@@ -4346,7 +4370,7 @@ describe(AppWorkspace, () => {
         },
         data: {
           slots: ["site-header-start", "site-header-end"],
-          crumbInStart: true,
+          wayBack: null,
           testDataInStart: false,
           controlsInStart: false,
           controlsInCenter: false,
@@ -4356,7 +4380,7 @@ describe(AppWorkspace, () => {
         },
         settings: {
           slots: ["site-header-start", "site-header-end"],
-          crumbInStart: true,
+          wayBack: null,
           testDataInStart: false,
           controlsInStart: false,
           controlsInCenter: false,

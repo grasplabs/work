@@ -184,7 +184,7 @@ const styles = stylex.create({
     paddingTop: `calc(${space[7]} + ${space[2]})`,
     paddingInline: space[6],
   },
-  // Standalone settings pages render borderless crumbs above with top clearance.
+  // Standalone settings pages have their way back above, with top clearance.
   settingsPageTop: { paddingTop: space[3] },
   // What scrolls runs to the card's foot, its usual room at its own end.
   scroll: {

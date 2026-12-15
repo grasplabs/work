@@ -14,13 +14,13 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
+import type { LinkedCrumb } from "./crumb.tsx";
 import { ItemBar } from "./item-shell.tsx";
-import type { Crumb } from "./site-header.tsx";
 
 // Something new Build it made (an App, a workflow), while Grasp's agent
 // builds its first version beside it in the chat: one calm state in place
 // of the App's preview or the workflow's Flow, which never shows what is
-// half made, broken or empty meanwhile, and a bar with its name alone.
+// half made, broken or empty meanwhile, and Share off.
 // Two states only: being set up while Grasp works on it, else the page
 // as it is (the App's start, or an empty canvas, when nothing came of
 // it). The page never says a build failed: the chat beside it says what
@@ -58,7 +58,7 @@ const styles = stylex.create({
  * a disabled button's reason stands (a tooltip never opens on a
  * button that is off). Still reached by the keys, so its reason is read.
  */
-const ShareOnceReady = () => {
+export const ShareOnceReady = () => {
   const { t } = useLingui();
   const why = useId();
   return (
@@ -78,18 +78,28 @@ const ShareOnceReady = () => {
   );
 };
 
-/** The bar while Grasp sets it up: the way back, its name, "Setting up", and Share off. */
-export const SettingUpBar = ({ back, name }: { back: Crumb; name: string }) => {
+/** That Grasp sets it up, beside its actions. */
+export const SettingUpBadge = () => {
   const { t } = useLingui();
-  return (
-    <ItemBar
-      actions={<ShareOnceReady />}
-      back={back}
-      name={name}
-      state={<Badge>{t`Setting up`}</Badge>}
-    />
-  );
+  return <Badge>{t`Setting up`}</Badge>;
 };
+
+/** An App's bar while Grasp sets it up: "Setting up", and Share off. */
+export const SettingUpBar = ({
+  back,
+  name,
+}: {
+  back: LinkedCrumb;
+  name: string;
+}) => (
+  <ItemBar
+    actions={<ShareOnceReady />}
+    back={back}
+    inSidebar
+    name={name}
+    state={<SettingUpBadge />}
+  />
+);
 
 /** In place of what is set up: "Setting up {name}…" while Grasp builds it or waits on the person. */
 export const SettingUp = ({

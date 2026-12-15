@@ -1,7 +1,7 @@
-import { Button } from "@grasp-os/ui/components/button";
-import { ArrowLeftIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useCanGoBack, useRouter } from "@tanstack/react-router";
+
+import { BackPill } from "../frame/back-pill.tsx";
 
 /**
  * Back to where you came from, as the browser's own back button: from a note to the part of the
@@ -16,15 +16,18 @@ export const BackButton = () => {
     return null;
   }
   return (
-    <Button
-      onClick={() => {
-        router.history.back();
-      }}
-      size="sm"
-      variant="ghost"
-    >
-      <Icon icon={ArrowLeftIcon} />
-      {t`Back`}
-    </Button>
+    <BackPill
+      label={t`Back`}
+      render={(words) => (
+        <button
+          onClick={() => {
+            router.history.back();
+          }}
+          type="button"
+        >
+          {words}
+        </button>
+      )}
+    />
   );
 };

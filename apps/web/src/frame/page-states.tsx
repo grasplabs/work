@@ -34,9 +34,9 @@ import type { Loaded } from "../load-from-core.tsx";
 import { useCoreReach } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { CalmPage, CalmSkeleton } from "./calm-page.tsx";
+import type { Crumb } from "./crumb.tsx";
 import { InFrame } from "./in-frame.ts";
 import { PageCrumbs } from "./page-crumbs.tsx";
-import type { Crumb } from "./site-header.tsx";
 
 /**
  * What wasn't found, as the sidebar draws it: one of Damsko's icons, or

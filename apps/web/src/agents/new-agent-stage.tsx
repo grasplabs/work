@@ -1,14 +1,13 @@
 import { Badge } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
-import { ArrowLeftIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import { CrumbBand } from "../frame/calm-page.tsx";
+import { BackTo } from "../frame/back-pill.tsx";
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
+import { BackRow } from "../frame/calm-page.tsx";
 import { usePaletteNames } from "./agent-look.tsx";
 import { haloConnectorLimit } from "./new-agent-connectors.ts";
 import type { SetupConnector } from "./new-agent-connectors.ts";
@@ -89,14 +88,12 @@ export const SetupTopBar = ({
     work: t`Step 4: How it works`,
   };
   return (
-    <CrumbBand>
+    <BackRow>
       <div {...stylex.props(newAgentStyles.topBar)}>
-        <Button asChild size="sm" variant="ghost">
-          <Link to="/agents">
-            <Icon icon={ArrowLeftIcon} />
-            {t`Agents`}
-          </Link>
-        </Button>
+        <BackTo
+          crumb={{ label: t`Agents`, to: "/agents" }}
+          style={calmPageStyles.backPill}
+        />
         <nav
           aria-label={t`Setup steps`}
           {...stylex.props(newAgentStyles.dotsNav)}
@@ -136,7 +133,7 @@ export const SetupTopBar = ({
           })}
         </nav>
       </div>
-    </CrumbBand>
+    </BackRow>
   );
 };
 

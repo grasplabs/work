@@ -60,6 +60,8 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "safe center",
     gap: space[4],
+    // Clear of the way back over its top (frame/canvas-bar.tsx), scrolled or not.
+    paddingBlock: space[16],
     paddingInline: space[6],
     textAlign: "center",
     flexGrow: 1,

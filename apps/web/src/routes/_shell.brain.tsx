@@ -19,9 +19,9 @@ import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useShownPage } from "../current-page.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
+import type { Crumb } from "../frame/crumb.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
-import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
 // The Brain, as the prototype lays it out (`routes/brain.tsx`): its

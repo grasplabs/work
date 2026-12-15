@@ -25,9 +25,9 @@ export const CalmSkeleton = () => (
   </div>
 );
 
-/** Borderless inline breadcrumb row aligned to the page's horizontal margins. */
-export const CrumbBand = ({ children }: { children: ReactNode }) => (
-  <div {...stylex.props(calmPageStyles.crumbBand, calmPageStyles.clearance)}>
+/** The way back over a page without a top bar, on a line with the page's horizontal margins. */
+export const BackRow = ({ children }: { children: ReactNode }) => (
+  <div {...stylex.props(calmPageStyles.backRow, calmPageStyles.clearance)}>
     {children}
   </div>
 );

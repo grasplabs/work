@@ -158,6 +158,10 @@ const marked = () => ({
 const currentRows = (): string[] =>
   reachable('[aria-current="page"]').map(heard);
 
+/** Whether the level of the App the tests open shows, in place of the main list. */
+const inAppLevel = (): boolean =>
+  reachable('nav[aria-label="Invoices\'s workspace"]').length === 1;
+
 /** A page that shows at once. */
 const page = (parent: AnyRoute, path: string, name: string) =>
   createRoute({
@@ -257,6 +261,12 @@ const sidebarOn = async (start: string) => {
     }),
     component: () => <p data-page="An App">An App</p>,
   });
+  // The App's own routes, under its page (pages/app-address.ts).
+  const appPages = createRoute({
+    getParentRoute: () => builtApp,
+    path: "pages/$",
+    component: () => null,
+  });
   const agent = createRoute({
     getParentRoute: () => shell,
     path: "agents/$agent",
@@ -352,7 +362,8 @@ const sidebarOn = async (start: string) => {
           ),
         ]),
         connectors,
-        builtApp,
+        builtApp.addChildren([appPages]),
+        page(shell, "apps/$app/settings", "An App's settings"),
         workflow,
         agent,
         settings.addChildren([
@@ -607,6 +618,30 @@ describe("the sidebar's rows", () => {
     gates.apps.resolve(true);
     await act(async () => {
       await fromAgent;
+    });
+  });
+
+  it("keep the App's level on the App's own routes, one named settings too, and give the main list back on its settings' own page", async () => {
+    const { go } = await sidebarOn("/apps/invoices/pages/settings");
+    await untilShown('[data-page="An App"]');
+    const onRoute = inAppLevel();
+    await act(async () => {
+      await go("/apps/invoices/pages", { tab: "2" });
+    });
+    const onSearch = inAppLevel();
+    await act(async () => {
+      await go("/apps/invoices/settings");
+    });
+    await untilShown('[data-page="An App\'s settings"]');
+
+    expect({
+      onRoute,
+      onSearch,
+      onSettings: { level: inAppLevel(), current: currentRows() },
+    }).toStrictEqual({
+      onRoute: true,
+      onSearch: true,
+      onSettings: { level: false, current: ["Apps"] },
     });
   });
 

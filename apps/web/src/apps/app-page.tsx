@@ -22,8 +22,8 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
+import type { LinkedCrumb } from "../frame/crumb.tsx";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
-import type { Crumb } from "../frame/site-header.tsx";
 import { pageHref, useAppAddress } from "../pages/app-address.ts";
 import { dropFrame, FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameGuard, FrameStatus } from "../pages/page-frame.tsx";
@@ -157,7 +157,7 @@ const LiveApp = ({
   pages,
 }: {
   app: ViewedApp;
-  back: Crumb;
+  back: LinkedCrumb;
   identity: Identity;
   pages: boolean;
 }) => {
@@ -201,6 +201,8 @@ const LiveApp = ({
           }
           back={back}
           name={name}
+          // The sidebar keeps its main list for who only uses the App.
+          title={name}
           // What its frame is doing, in the bar, never over the App.
           status={opens ? <FrameStatusLine status={status} /> : undefined}
         />
@@ -257,7 +259,7 @@ export const OpenedApp = ({
   ...at
 }: {
   app: ViewedApp;
-  back: Crumb;
+  back: LinkedCrumb;
   /** Whether it has pages to open. */
   pages: boolean;
   identity: Identity;

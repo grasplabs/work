@@ -41,14 +41,21 @@ import {
 } from "../drafts/share-with-team.tsx";
 import { memberNames, useMembers } from "../drafts/sharing.tsx";
 import { useDraft } from "../drafts/use-draft.ts";
-import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
+import { useSidebarAway } from "../frame/back-pill.tsx";
+import { CanvasBar } from "../frame/canvas-bar.tsx";
+import type { LinkedCrumb } from "../frame/crumb.tsx";
+import { ItemShell } from "../frame/item-shell.tsx";
+import { OverPage } from "../frame/page-banner.tsx";
 import {
   NotLoadedState,
   PageLoading,
   PageNotLoaded,
 } from "../frame/page-states.tsx";
-import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
-import type { Crumb } from "../frame/site-header.tsx";
+import {
+  SettingUp,
+  SettingUpBadge,
+  ShareOnceReady,
+} from "../frame/setting-up.tsx";
 import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
@@ -84,8 +91,9 @@ import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 // canvas's toolbar. Beside the canvas, in the page's panel
 // (`runs-panel.tsx`), what waits on the reader and its runs, each opening
 // its own page (routes/_shell.workflows.$workflow_.runs.$run.tsx); the
-// page's bar shows and hides it, and says how many answers wait. Once it is shared, a line under the bar says it has
-// changes only its builders see, with Undo, as an App's does.
+// page's menu shows and hides it, and says how many answers wait. Once it
+// is shared, a line over the page says it has changes only its builders
+// see, with Undo.
 //
 // - Runs and tests, for its builders: every run, a test of the draft on
 //   recent real items, and what happened to it lately (`traces.tsx`).
@@ -94,8 +102,11 @@ import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 //   when it runs, what it asks for, what it may use, who can use it and
 //   its History, each opening in a dialog (`?section=` names the open one).
 //
-// For its builders these are the sidebar's rows (workflow-section.tsx), and
-// the bar keeps Publish. Everyone can open Settings from the menu.
+// For its builders these are the sidebar's rows (workflow-section.tsx),
+// its way back and its name too. No bar crosses the page: the menu and, for
+// its builders, Publish float over the canvas's top corner, and stand on a
+// line over the other views (frame/canvas-bar.tsx). Everyone can open
+// Settings from the menu.
 
 // The canvas comes in softly as it is shown again.
 const fadeIn = stylex.keyframes({
@@ -139,7 +150,7 @@ const styles = stylex.create({
     lineHeight: font.textBaseLine,
     boxSizing: "border-box",
     width: "100%",
-    paddingBlockStart: `calc(${space["7"]} + ${space["6"]})`,
+    paddingBlockStart: space["6"],
     paddingInline: space["6"],
   },
 });
@@ -244,7 +255,7 @@ interface WorkflowPageRead {
   admin: boolean;
 }
 
-/** What each view is called, in the trail after the workflow's name. */
+/** What each view is called, after the way back to the canvas. */
 const useViewNames = () => {
   const { t } = useLingui();
   return {
@@ -256,7 +267,7 @@ const useViewNames = () => {
   } satisfies Record<WorkflowView, string>;
 };
 
-/** The trail, the workflow menu and, for builders, Publish. */
+/** The way back where the sidebar has none, the workflow menu and, for builders, Publish. */
 const WorkflowBar = ({
   resource,
   blocked,
@@ -276,7 +287,7 @@ const WorkflowBar = ({
   blocked: TriggerBlock | null;
   /** Whether the reader is an admin, who allows triggers. */
   admin: boolean;
-  back: Crumb;
+  back: LinkedCrumb;
   /** The view open; none on its canvas. */
   view: WorkflowView | undefined;
   paused: boolean;
@@ -294,20 +305,8 @@ const WorkflowBar = ({
   const viewNames = useViewNames();
   const live = resource.currentVersion;
   const label = workflowLabel(resource);
-  const crumbs: Crumb[] =
-    view === undefined
-      ? [back, { label }]
-      : [
-          back,
-          {
-            label,
-            to: "/workflows/$workflow",
-            params: { workflow: resource.id },
-          },
-          { label: viewNames[view] },
-        ];
   return (
-    <ItemBar
+    <CanvasBar
       actions={
         <>
           <WorkflowMenu
@@ -341,9 +340,19 @@ const WorkflowBar = ({
           ) : null}
         </>
       }
-      back={back}
-      crumbs={crumbs}
+      back={
+        view === undefined
+          ? back
+          : {
+              label,
+              to: "/workflows/$workflow",
+              params: { workflow: resource.id },
+            }
+      }
+      floats={view === undefined}
+      inSidebar={builder}
       name={label}
+      title={view === undefined ? label : viewNames[view]}
     />
   );
 };
@@ -376,6 +385,7 @@ const BuilderViews = ({
   busy,
   onTriggers,
   labels,
+  backOver,
 }: {
   view: WorkflowView | undefined;
   draft: Loaded<WorkflowDraft> | undefined;
@@ -399,6 +409,8 @@ const BuilderViews = ({
   onTriggers: () => void;
   /** Each version's label, as History names it, by its number. */
   labels: ReadonlyMap<number, string> | undefined;
+  /** Whether the page's way back floats over the canvas's top left corner. */
+  backOver: boolean;
 }) => {
   const [part, setPart] = useState<TracesPart>("runs");
   const core = useCore();
@@ -421,6 +433,7 @@ const BuilderViews = ({
           {draft.state === "ready" ? (
             <WorkflowFlow
               away={view !== undefined}
+              backOver={backOver}
               busy={busy}
               catalog={catalog}
               draft={latest ?? draft.data}
@@ -535,7 +548,7 @@ const WorkflowResourceView = ({
   handedOver,
   ...read
 }: WorkflowPageRead & {
-  back: Crumb;
+  back: LinkedCrumb;
   /** The view the address asks for, if any. */
   view: WorkflowView | undefined;
   section: WorkflowSettingsSection | undefined;
@@ -562,6 +575,7 @@ const WorkflowResourceView = ({
   // Whom it is shared with, for one who builds it; none for anyone else.
   const members = useMembers(built, shares);
   const { paused, pauses, onChange } = usePaused(resource);
+  const sidebarAway = useSidebarAway();
   // Its runs and what waits, as they go (live-runs.ts).
   const going = useLiveRuns(resource.id, read.runs, read.decisions);
   useEffect(() => {
@@ -596,7 +610,21 @@ const WorkflowResourceView = ({
   const setup = useSettingUp(resource, latest, chat);
   if (setup.settingUp) {
     return (
-      <ItemShell bar={<SettingUpBar back={back} name={label} />}>
+      <ItemShell
+        bar={
+          <CanvasBar
+            actions={
+              <>
+                <SettingUpBadge />
+                <ShareOnceReady />
+              </>
+            }
+            back={back}
+            inSidebar
+            name={label}
+          />
+        }
+      >
         {/* What the person calls it: its chat's title, which the plan
           named, as its own name is one for good, in core's letters. */}
         <SettingUp name={chat.title ?? label} waiting={setup.waiting} />
@@ -649,12 +677,14 @@ const WorkflowResourceView = ({
       }
     >
       {unpublished && shared !== undefined ? (
-        <UnpublishedChanges
-          subject={{ kind: "workflow", id: resource.id }}
-          draft={shared}
-          onChanged={reread}
-          running={chat.busy}
-        />
+        <OverPage>
+          <UnpublishedChanges
+            subject={{ kind: "workflow", id: resource.id }}
+            draft={shared}
+            onChanged={reread}
+            running={chat.busy}
+          />
+        </OverPage>
       ) : null}
       {view === undefined ? (
         <WorkflowRunsPanel
@@ -675,6 +705,7 @@ const WorkflowResourceView = ({
       {builder ? (
         <BuilderViews
           activity={activity}
+          backOver={sidebarAway}
           busy={chat.busy}
           catalog={read.catalog}
           draft={draft}
@@ -770,7 +801,7 @@ const WorkflowResourcePage = () => {
   const { identity } = Route.useRouteContext();
   const { view, section, chat } = Route.useSearch();
   const { t } = useLingui();
-  const back: Crumb = { label: t`Workflows`, to: "/workflows" };
+  const back: LinkedCrumb = { label: t`Workflows`, to: "/workflows" };
   if (resource.state !== "ready") {
     return (
       <PageNotLoaded

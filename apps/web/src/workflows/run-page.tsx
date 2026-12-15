@@ -27,8 +27,8 @@ import { useState } from "react";
 import { ErrorText } from "../error-text.tsx";
 import { formatDuration, formatSince } from "../format.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
+import type { Crumb } from "../frame/crumb.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
-import type { Crumb } from "../frame/site-header.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import type { Names } from "./activity-words.ts";
 import {
