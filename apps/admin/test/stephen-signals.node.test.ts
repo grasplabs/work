@@ -38,7 +38,6 @@ const connection = (state: "works" | "again" | "stopped") => ({
   connectedBy: null,
   connectedAt: "2026-11-30T12:00:00.000Z",
   account: null,
-  tools: null,
 });
 
 describe("how a client's Stephen reads", () => {
@@ -54,7 +53,7 @@ describe("how a client's Stephen reads", () => {
         ],
         personal: [
           { source: "native", provider: "microsoft", people: 9, again: 2 },
-          { source: "composio", provider: "hubspot", people: 4, again: 1 },
+          { source: "connector", provider: "hubspot", people: 4, again: 1 },
         ],
         needed: [],
         requests: [],

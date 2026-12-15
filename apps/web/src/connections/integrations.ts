@@ -21,7 +21,7 @@ import { matchedDescriptionOf } from "./descriptions.ts";
 // Integrations, as the prototype lists them (`routes/integrations`): every
 // app Grasp can work in, one per catalog entry, each with the connections
 // made to it. A connection whose entry the catalog no longer lists to this
-// person (no longer offered, or Composio not answering) is still one, under
+// person (no longer offered) is still one, under
 // its provider's ID, so nothing connected goes missing from the page.
 
 type Entry = OfferedCatalog["entries"][number];
@@ -31,14 +31,12 @@ export interface Integration {
   /** `source:id`, as the address names it. */
   key: string;
   source: CatalogSource;
-  /** A native provider (`microsoft`), a Composio toolkit's slug, or a connector's ID. */
+  /** A native provider (`microsoft`), or a connector's ID. */
   id: string;
   name: string;
   categories: string[];
   /** Which of Grasp's kinds of app it is; `Other` where the catalog doesn't list it. */
   group: CatalogGroup;
-  /** What it is for, in a sentence, as the catalog sends it: none for a native one (`descriptionOf`). */
-  description: string | null;
   /** Whose sign-in app connecting it takes; unknown where the catalog doesn't list it. */
   auth: CatalogAuth | undefined;
   /** The host of its sign-in page, as the catalog sends it (`CatalogEntry.signInHost`). */
@@ -155,7 +153,6 @@ export const integrationsOf = (
     name: entry.name,
     categories: entry.categories,
     group: entry.group,
-    description: entry.description,
     auth: entry.auth,
     ...(entry.signInHost === undefined ? {} : { signInHost: entry.signInHost }),
     logo: entry.logo,
@@ -194,7 +191,6 @@ export const integrationsOf = (
             : undefined) ?? connection.name,
         categories: [],
         group: "Other",
-        description: null,
         auth: undefined,
         logo: null,
         toolCount: undefined,
@@ -226,8 +222,7 @@ export const stateOf = ({ connections }: Integration): IntegrationState => {
  * native suite or an app that takes a key, or a connector made from a URL,
  * unless only an admin connects it for everyone (inside the company's
  * network, a login or host app, or waiting for the company's own client).
- * A Composio toolkit is the company's alone. As `canConnect` decides it for
- * a member.
+ * As `canConnect` decides it for a member.
  */
 export const connectsPersonally = (integration: Integration): boolean =>
   integration.companyNetwork === undefined &&
@@ -262,7 +257,7 @@ export const kindOf = (integration: Integration): string | undefined =>
  * The apps most companies look for first, in the order they are shown
  * before the rest of the alphabet, as the prototype has them
  * (`lib/integration-catalog.ts`): a list of 1,500 that opens on "0CodeKit"
- * says little about what is in it. Composio's slugs.
+ * says little about what is in it. By the ids the catalog gives them.
  */
 const knownFirst = [
   "github",
@@ -421,8 +416,7 @@ export const plain = (name: string): string =>
 /**
  * The catalog's apps that the company could connect and has no connection
  * to: offered to it, and not carrying the name of an app it is connected
- * to under another entry (Microsoft's toolkit next to the native Microsoft
- * provider), as the prototype's `beyond` does.
+ * to under another entry, as the prototype's `beyond` does.
  */
 export const beyond = (integrations: readonly Integration[]): Integration[] => {
   const own = new Set(

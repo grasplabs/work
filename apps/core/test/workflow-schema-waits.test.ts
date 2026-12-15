@@ -344,7 +344,7 @@ const replyingWorkflow = async () => {
     { type: "workflow", id: workflow.id },
     {
       alias: "mail",
-      target: { kind: "connector", permissionId, contract: "composio.mail@1" },
+      target: { kind: "connector", permissionId, contract: "connector.mail@1" },
       reviewed: { version: 1 },
     }
   );
@@ -866,7 +866,7 @@ describe("a workflow/1 run's inbox on the run host", () => {
         },
       },
       {
-        connectors: { mail: { contract: "composio.mail@1" } },
+        connectors: { mail: { contract: "connector.mail@1" } },
         events: { replies: { contract: "grasp/email-reply" } },
       }
     );

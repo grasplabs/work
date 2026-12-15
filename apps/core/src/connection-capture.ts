@@ -1,9 +1,9 @@
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
-import type { ConnectResult, ToolClass } from "@grasp-os/shared/connect";
+import type { ConnectResult } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { redact, redactJson } from "@grasp-os/shared/redact";
+import { redact } from "@grasp-os/shared/redact";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -13,13 +13,7 @@ import { keepAuditEvent } from "./audit-outbox.ts";
 import { captureGroupOf } from "./brain-next-origins.ts";
 import { addSource } from "./brain-next.ts";
 import type { SourceReaders, SourceRef } from "./brain-next.ts";
-import { answerText } from "./connection-answer.ts";
-import {
-  answerCaptureIdOf,
-  captureIdOf,
-  keepsWholeAnswers,
-  sharedReadHashOf,
-} from "./connection-capture-key.ts";
+import { captureIdOf, sharedReadHashOf } from "./connection-capture-key.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import { nativeItemReads } from "./native-tool-classes.gen.ts";
 import { claimSharedRead } from "./shared-reads.ts";
@@ -36,17 +30,18 @@ import { markCaptured } from "./workflows/run-evidence.ts";
 //
 // - Connect decides what may be kept (`ConnectResult.keep`): a read it
 //   carried out just now, from a connection whose provider's terms allow
-//   copies; a native connector's only when its server named the items it
-//   read. Without its word nothing is kept: a change, a held call, a
-//   replay, a refusal. An error answer never reaches capture: the call
-//   throws it (`connect.action_failed`).
+//   copies, and only when its server named the items it read. Only a
+//   native connector's server does: a connector's read is never kept.
+//   Without its word nothing is kept: a change, a held call, a replay, a
+//   refusal. An error answer never reaches capture: the call throws it
+//   (`connect.action_failed`).
 // - Only the person's own connection. What it keeps is theirs alone
 //   (`owner`), as the plan's Owner is "the one whose own connection
 //   brought it in". A native tool only when it reaches the person's own
-//   things (its manifest's reach `own`, classed `read-own`); a toolkit's
-//   as below. A shared connection's reads are the shared Brain's (below).
-//   A native tool that reaches the company's or others' things (a SharePoint list, a shared drive,
-//   another mailbox), are kept by nothing yet: a native connection may
+//   things (its manifest's reach `own`, classed `read-own`). A shared
+//   connection's reads are the shared Brain's (below). Reads of a native
+//   tool that reaches the company's or others' things (a SharePoint list,
+//   a shared drive, another mailbox) are kept by nothing yet: a native connection may
 //   wait to be signed in again with its captures standing, so a copy
 //   could outlive the person's access at the source. They come back with
 //   native sync, which brings each item's readers.
@@ -63,44 +58,21 @@ import { markCaptured } from "./workflows/run-evidence.ts";
 //   past it, and the item fails. Outside text is content: a captured
 //   source is never an instruction file, and the model reads it as
 //   evidence, cited as `capture:` (turn-recall.ts).
-// - A toolkit's read, or any other whose whole answer capture keeps
-//   (connection-capture-key.ts `keepsWholeAnswers`; GRA-1845, the threat
-//   model and the decisions are on the issue): its server names no item, and no review gives a tool's
-//   item an ID, so the whole answer of one call is one source, keyed by
-//   the call (connection-capture-key.ts `answerCaptureIdOf`): the same
-//   call again is its next version, and two different calls never share
-//   one. Kept as MCP shapes it (connection-answer.ts): its structured
-//   content, or its text, never an image, audio or another binary block,
-//   which is counted (`leftOut`); an answer with no text in it is skipped
-//   (`no_text`). Only for a tool connect takes to read the person's own
-//   things or the company's (`read-own`, `read-company`: its review's
-//   class of a read, and the admin's mark of one), never others' things
-//   (`read-others`): Nick's decision on GRA-1845 (17 November), a
-//   person only ever gets back what they themselves opened with their own
-//   login at the time, for them alone, with no check against the source
-//   afterwards ("a person keeps what they read before losing access at
-//   the source"). Disconnecting the connection, the person's removal and
-//   their erasure erase it all (below). A shared connection's reads are
-//   the shared Brain's, with the audience an admin chooses (below), under
-//   their own connection's keys, so the two never meet. Not a native
-//   connector's, which is kept item by item as
-//   above, its own things only.
 // - When it was read is the version's, not its text's: each capture
 //   carries when its tool answered (`readAt`), which the Brain keeps per
 //   read and gives as the version's latest read time, on the person's
 //   Sources page and in the passage the model reads. A read again of the
 //   same text adds that read time to its version, and no version.
-// - Credentials are redacted over exactly the text kept (a native item's
-//   whole answer; a toolkit's blocks of JSON each, then joined), so what
-//   is kept never holds anything `redact` removes from that same text. A
-//   text that is JSON (structured content, a block of JSON) is redacted
-//   by its decoded values (`redact`, GRA-1880), so an escaped newline
-//   can't hide the next line's credential.
+// - Credentials are redacted over exactly the text kept, so what is kept
+//   never holds anything `redact` removes from that same text. A text
+//   that is JSON (a tool's structured content) is redacted by its decoded
+//   values (`redact`, GRA-1880), so an escaped newline can't hide the
+//   next line's credential.
 // - Capturing never holds up or fails the call: it runs once the agent
 //   has its answer (`waitUntil`). Every call ends in one audit event, of
 //   IDs and counts alone (items, kept, failed, skipped, adding up to
 //   items): kept, failed, or skipped with the reason (`shared`, `reach`,
-//   `list`, `file`, `no_text`, `erased`, `stale`). Captures of one item run
+//   `list`, `file`, `erased`, `stale`). Captures of one item run
 //   independently and may land out of order: each carries when its tool
 //   answered (`readAt`), and the Brain, in the transaction that would make
 //   it current, writes nothing for a read older than the current version's
@@ -143,8 +115,7 @@ import { markCaptured } from "./workflows/run-evidence.ts";
 // mail) acts as the workflow itself, nobody opening anything there and
 // then: it keeps nothing for anyone's own store, only what it reads
 // through a shared connection, for its audience (above). Nothing is kept
-// of a call that passes a sensitive
-// argument (`sensitive`): the key hashes the call's input, and the answer
+// of a call that passes a sensitive argument (`sensitive`): the answer
 // may carry what the value gave. What a run keeps is not a read of the
 // Brain, so nothing of it is pinned with the run (run-evidence.ts), whose
 // checks read as the company: the run read the connection, whose
@@ -187,8 +158,8 @@ interface Capturer {
   readonly personId: string | undefined;
   /**
    * Whether the call passed a sensitive argument (a run's binding
-   * argument): skipped (`sensitive`), as the key hashes the call's input
-   * and the answer may carry what the value gave.
+   * argument): skipped (`sensitive`), as the answer may carry what the value
+   * gave.
    */
   readonly sensitive?: boolean;
   readonly where: { readonly chat: string } | { readonly run: string };
@@ -270,9 +241,6 @@ const skippedAll = (reason: string, items: number): Ended => [
   { reason, items, kept: 0, failed: 0, skipped: items },
 ];
 
-/** What was read: a native tool's one item, or a whole answer's call. */
-type ReadNamed = { readonly itemId: string } | { readonly input: unknown };
-
 /**
  * Whose a read is: the capturer's own, through their own connection, or
  * the connection's audience's, through a shared one.
@@ -287,8 +255,8 @@ interface Place {
 }
 
 /**
- * Where `read` of `action` through `connectionId` is kept: for the
- * capturer alone, in their own store, erased with the connection's
+ * Where the item `itemId` read by `action` through `connectionId` is kept:
+ * for the capturer alone, in their own store, erased with the connection's
  * group; or, through a shared connection, in the shared store for its
  * audience, named first (`claimSharedRead`): nowhere while it has none.
  */
@@ -297,14 +265,14 @@ const placeOf = async (
   lane: Lane,
   connectionId: string,
   action: string,
-  read: ReadNamed,
+  itemId: string,
   readAt: Date
 ): Promise<Place | undefined> => {
   if (lane.kind === "shared") {
     const source = await claimSharedRead(
       env,
       connectionId,
-      await sharedReadHashOf(action, read),
+      await sharedReadHashOf(action, itemId),
       readAt
     );
     return source === undefined
@@ -312,12 +280,11 @@ const placeOf = async (
       : { source, readers: { kind: "connection", connectionId } };
   }
   const { personId } = lane;
-  const id =
-    "itemId" in read
-      ? await captureIdOf(connectionId, personId, action, read.itemId)
-      : await answerCaptureIdOf(connectionId, personId, action, read.input);
   return {
-    source: { producer: "capture", id },
+    source: {
+      producer: "capture",
+      id: await captureIdOf(connectionId, personId, action, itemId),
+    },
     readers: { kind: "owner", personId },
     // Erased with it when the connection is disconnected, and refused
     // from then on.
@@ -326,21 +293,21 @@ const placeOf = async (
 };
 
 /**
- * Keeps `text` (redacted), what `read` of `action` through `connectionId`
- * gave at `readAt`, where its lane keeps it (`placeOf`): what it ended
- * in, kept, or skipped as `no_audience`, `stale` or `erased`. Throws when
- * the Brain refused it otherwise (a text past its limit) or couldn't be
- * reached.
+ * Keeps `text` (redacted), what `action` answered of the item `itemId`
+ * through `connectionId` at `readAt`, where its lane keeps it (`placeOf`):
+ * what it ended in, kept, or skipped as `no_audience`, `stale` or
+ * `erased`. Throws when the Brain refused it otherwise (a text past its
+ * limit) or couldn't be reached.
  */
 const keptAs = async (
   env: Env,
   capturer: Capturer,
   { connectionId, lane }: { connectionId: string; lane: Lane },
   action: string,
-  read: ReadNamed,
+  itemId: string,
   { text, readAt }: { text: string; readAt: Date }
 ): Promise<Ended> => {
-  const place = await placeOf(env, lane, connectionId, action, read, readAt);
+  const place = await placeOf(env, lane, connectionId, action, itemId, readAt);
   if (place === undefined) {
     return skippedAll("no_audience", 1);
   }
@@ -373,70 +340,6 @@ const keptAs = async (
 };
 
 /**
- * What keeping the whole answer of a toolkit's read of `action` with
- * `input` ended in (GRA-1845): one item, the answer, its blocks left out
- * counted (`leftOut`) when there were any.
- */
-const answerCaptured = async (
-  env: Env,
-  capturer: Capturer,
-  kept: { connectionId: string; lane: Lane },
-  action: string,
-  input: unknown,
-  { result, readAt }: Read
-): Promise<Ended> => {
-  const { texts, leftOut } = answerText(result.output);
-  const counted: Record<string, number> = leftOut === 0 ? {} : { leftOut };
-  if (texts.join("").trim() === "") {
-    const [event, detail] = skippedAll("no_text", 1);
-    return [event, { ...detail, ...counted }];
-  }
-  // A block of JSON alone first, by its values (each other block stays as
-  // it is, so `Bearer` at the end of one still names a token in the
-  // next, but for one nested too deep to read, redacted whole); then over
-  // exactly the text kept, as a credential's name in one block and its
-  // value in the next are one credential.
-  const text = redact(texts.map((each) => redactJson(each)).join("\n\n"));
-  let ended: Ended;
-  try {
-    ended = await keptAs(
-      env,
-      capturer,
-      kept,
-      action,
-      { input },
-      {
-        text,
-        readAt,
-      }
-    );
-  } catch (error) {
-    // The Brain refused it (a text past its limit) or couldn't be
-    // reached: the one item failed.
-    log.warn("connection_capture.failed", {
-      connectionId: kept.connectionId,
-      ...capturer.where,
-      ...errorFields(error),
-    });
-    ended = [
-      "brain.capture.failed",
-      { items: 1, kept: 0, failed: 1, skipped: 0 },
-    ];
-  }
-  const [event, detail] = ended;
-  return [event, { ...detail, ...counted }];
-};
-
-/** The classes of a native tool whose one item capture keeps. */
-const itemClasses: ReadonlySet<ToolClass | undefined> = new Set(["read-own"]);
-
-/** The classes of a tool whose whole answer capture keeps (GRA-1845). */
-const answerClasses: ReadonlySet<ToolClass | undefined> = new Set([
-  "read-own",
-  "read-company",
-]);
-
-/**
  * What capturing `result` of `action` ended in: nothing to record for a
  * run a trigger started, through a connection that isn't shared.
  */
@@ -449,9 +352,7 @@ const captured = async (
   { result, readAt }: Read
 ): Promise<Ended | undefined> => {
   const [owner] = await connectionOwnersOf(env, [connectionId]);
-  // A whole answer is one item, whatever its server named.
-  const answers = owner !== undefined && keepsWholeAnswers(owner.source);
-  const named = answers ? 1 : new Set(result.provenance).size;
+  const named = new Set(result.provenance).size;
   let lane: Lane;
   if (owner?.ownerUserId === null) {
     lane = { kind: "shared" };
@@ -469,15 +370,8 @@ const captured = async (
   if (capturer.sensitive === true) {
     return skippedAll("sensitive", Math.max(1, named));
   }
-  if (!(answers ? answerClasses : itemClasses).has(classOf(owner, action))) {
+  if (classOf(owner, action) !== "read-own") {
     return skippedAll("reach", named);
-  }
-  const kept = { connectionId, lane };
-  if (answers) {
-    return await answerCaptured(env, capturer, kept, action, input, {
-      result,
-      readAt,
-    });
   }
   const itemRead = itemReadOf(owner.provider, action);
   const [itemId] = result.provenance;
@@ -488,14 +382,10 @@ const captured = async (
   if (itemRead === "file" && !asksText(input)) {
     return skippedAll("file", 1);
   }
-  return await keptAs(
-    env,
-    capturer,
-    kept,
-    action,
-    { itemId },
-    { text: redact(result.output), readAt }
-  );
+  return await keptAs(env, capturer, { connectionId, lane }, action, itemId, {
+    text: redact(result.output),
+    readAt,
+  });
 };
 
 /** Keeps the audit event `ended` names; a failure to is logged. */
@@ -536,11 +426,8 @@ const capturedFor = async (
   try {
     ended = await captured(env, capturer, connectionId, action, input, read);
   } catch (error) {
-    // Connect unreachable, or the Brain refused a native item (a text
-    // past its limit) or couldn't be reached: each item failed. A whole
-    // answer's failure ends in `answerCaptured`, so only connect failing
-    // to say what the connection is leaves its kind unknown here: then
-    // the call counts the items it named, and at least one, its answer.
+    // Connect unreachable, or the Brain refused the item (a text past its
+    // limit) or couldn't be reached: each item failed.
     log.warn("connection_capture.failed", {
       connectionId,
       ...capturer.where,
@@ -561,9 +448,9 @@ const capturedFor = async (
  * Keeps what the chat's agent read with the tool `action` through
  * `connectionId` (`result`) as a source its person alone may read, if
  * connect said it may be kept, the connection is that person's own and
- * the tool reaches their own things: a native tool's one item, when it
- * answers one item's content (not a file's bytes); a toolkit's whole
- * answer. For `waitUntil`: never throws.
+ * the tool reaches their own things: the one item it answers, when it
+ * answers one item's content (not a file's bytes). For `waitUntil`: never
+ * throws.
  */
 export const captureRead = async (
   env: Env,

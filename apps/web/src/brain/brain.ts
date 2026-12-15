@@ -804,11 +804,7 @@ const accessText = (ws: Workspace, names: string[]): string => {
   if (!connection) {
     return t`No connector yet`;
   }
-  const direct = connection.via === "direct";
-  if (connection.status === "connected") {
-    return direct ? t`Connected, direct` : t`Connected, via Composio`;
-  }
-  return direct ? t`Available, direct` : t`Available, via Composio`;
+  return connection.status === "connected" ? t`Connected` : t`Available`;
 };
 
 /**

@@ -573,7 +573,7 @@ describe("provisioning a placed client", () => {
         secrets: {
           ...secrets,
           shared: {
-            connect: { ...secrets.shared.connect, COMPOSIO_API_KEY: "rotated" },
+            connect: { ...secrets.shared.connect, OPENAI_API_KEY: "rotated" },
           },
         },
       },
@@ -895,9 +895,7 @@ describe("provisioning a placed client", () => {
       .parse(scripts?.get(core)?.versions.at(-1)?.metadata.bindings ?? []);
     const aiKeys = (script: string) =>
       [...(scripts?.get(script)?.versions.at(-1)?.secrets.keys() ?? [])]
-        .filter(
-          (name) => name.endsWith("_API_KEY") && name !== "COMPOSIO_API_KEY"
-        )
+        .filter((name) => name.endsWith("_API_KEY"))
         .toSorted();
     expect({
       operation: await operationOf(clientId),
@@ -961,7 +959,7 @@ describe("provisioning a placed client", () => {
         ...context,
         secrets: {
           ...secrets,
-          shared: { connect: { COMPOSIO_API_KEY: "composio" } },
+          shared: { connect: {} },
         },
         router: {
           ...context.router,
@@ -979,7 +977,7 @@ describe("provisioning a placed client", () => {
     const scripts = account.namespaces.get(clientDispatchNamespace);
     const aiKeys = (script: string) =>
       [...(scripts?.get(script)?.versions.at(-1)?.secrets.keys() ?? [])].filter(
-        (name) => name.endsWith("_API_KEY") && name !== "COMPOSIO_API_KEY"
+        (name) => name.endsWith("_API_KEY")
       );
     expect({
       operation: await operationOf(clientId),
@@ -1428,8 +1426,7 @@ describe("provisioning a placed client", () => {
       account.namespaces.get(namespace)?.get(connect)?.versions.at(-1)
         ?.secrets ?? new Map<string, string>();
     const uploads = () => cloudflare.calls.filter(isUpload(connect)).length;
-    const { COMPOSIO_API_KEY: _dropped, ...rest } =
-      secrets.shared.connect ?? {};
+    const { OPENAI_API_KEY: _dropped, ...rest } = secrets.shared.connect ?? {};
     const without = {
       ...unbound,
       secrets: { ...secrets, shared: { connect: rest } },
@@ -1439,7 +1436,7 @@ describe("provisioning a placed client", () => {
       code: "probe_unqualified",
     });
     const dropped = {
-      held: onConnect().has("COMPOSIO_API_KEY"),
+      held: onConnect().has("OPENAI_API_KEY"),
       uploads: uploads(),
     };
     await expect(failing(held, without)).resolves.toMatchObject({
@@ -1453,7 +1450,7 @@ describe("provisioning a placed client", () => {
     }).toStrictEqual({
       dropped: { held: false, uploads: 2 },
       uploads: 2,
-      recorded: ["COMPOSIO_API_KEY"],
+      recorded: ["OPENAI_API_KEY"],
     });
   });
 
@@ -1784,10 +1781,9 @@ describe("provisioning a placed client", () => {
     const onConnect = (): Map<string, string> =>
       account.namespaces.get(namespace)?.get(connect)?.versions.at(-1)
         ?.secrets ?? new Map<string, string>();
-    const { COMPOSIO_API_KEY: _dropped, ...rest } =
-      secrets.shared.connect ?? {};
+    const { OPENAI_API_KEY: _dropped, ...rest } = secrets.shared.connect ?? {};
 
-    // Composio's key is no longer given: connect's upload lands, the key
+    // OpenAI's key is no longer given: connect's upload lands, the key
     // is removed after it, and its run dies reading the script back.
     let removed = false;
     cloudflare.failNext((call) => {
@@ -1807,7 +1803,7 @@ describe("provisioning a placed client", () => {
       })
     ).resolves.toBeDefined();
     const afterDeath = {
-      onConnect: onConnect().has("COMPOSIO_API_KEY"),
+      onConnect: onConnect().has("OPENAI_API_KEY"),
       recorded: await revokedNamesOf(clientId),
     };
     // Given again before the retry: its upload gives the key back.
@@ -1817,12 +1813,12 @@ describe("provisioning a placed client", () => {
 
     expect({
       afterDeath,
-      onConnect: onConnect().has("COMPOSIO_API_KEY"),
+      onConnect: onConnect().has("OPENAI_API_KEY"),
       recorded: await revokedNamesOf(clientId),
     }).toStrictEqual({
       afterDeath: { onConnect: false, recorded: [] },
       onConnect: true,
-      recorded: ["COMPOSIO_API_KEY"],
+      recorded: ["OPENAI_API_KEY"],
     });
   });
 

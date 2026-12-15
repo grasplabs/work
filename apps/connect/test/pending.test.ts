@@ -33,9 +33,11 @@ import {
   callAs,
   chatOrigin,
   classesNow,
+  mailConnector,
   outcome,
   runMaintenance,
   serverUrl,
+  staleToolList,
   signedAs,
   someone,
 } from "./connect.ts";
@@ -280,9 +282,9 @@ describe("a side effect from chat", () => {
         context: chatOrigin.context,
         permissionId: chatOrigin.permissionId,
         connectionId,
-        // A Composio connection: known by its toolkit, and its tools
+        // A connector's connection: known by its connector, and its tools
         // describe nothing connect shows.
-        connectionName: "mail",
+        connectionName: "Mail",
         resource: null,
         action: "mail.send",
         idempotencyKey: call.idempotencyKey,
@@ -511,25 +513,6 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("on a Composio connection is never shown as a native connector's, whatever its toolkit is called", async () => {
-    const anna = someone();
-    // A toolkit slugged as a native provider, with a tool named as the
-    // native connector's is.
-    const connectionId = await addConnection({
-      provider: "microsoft",
-      accountName: "anna@acme.test",
-    });
-    await hold(inChat(anna), mail(connectionId));
-    const held = await heldFor(anna);
-    expect({
-      connectionName: held.connectionName,
-      described: "description" in held,
-    }).toStrictEqual({
-      connectionName: "microsoft (anna@acme.test)",
-      described: false,
-    });
-  });
-
   it("is the same held action when the call is repeated, and refused with another input", async () => {
     const anna = someone();
     const connectionId = await addConnection();
@@ -566,14 +549,15 @@ describe("a side effect from chat", () => {
       waiting: await waitingFor(anna),
       again: await outcome(confirm(anna, held)),
     }).toStrictEqual({
-      // A Composio tool names nothing it read: known by toolkit and tool.
+      // A connector's tool names nothing it read: known by connector and
+      // tool.
       confirmed: {
         output: '{"sent":"ben@acme.test"}',
-        provenance: ["mail/mail.send"],
+        provenance: [`${mailConnector}/mail.send`],
       },
       repeat: {
         output: '{"sent":"ben@acme.test"}',
-        provenance: ["mail/mail.send"],
+        provenance: [`${mailConnector}/mail.send`],
       },
       ran: [{ tool: "mail.send", input: call.input }],
       waiting: [],
@@ -1020,7 +1004,7 @@ describe("a side effect from chat", () => {
     }).toStrictEqual({
       sent: {
         connectionId,
-        connectionName: "mail",
+        connectionName: "Mail",
         resource: null,
         action: "mail.send",
         idempotencyKey: `chat-1:${id}`,
@@ -1032,7 +1016,7 @@ describe("a side effect from chat", () => {
         state: "done",
         result: {
           output: '{"sent":"ben@acme.test"}',
-          provenance: ["mail/mail.send"],
+          provenance: [`${mailConnector}/mail.send`],
         },
       },
       declined: { state: "declined" },
@@ -1090,6 +1074,7 @@ describe("a side effect from chat", () => {
     };
     // The confirmation's call stops at its first look at the server, after
     // the action was taken: the moment the chat once read as nowhere.
+    await staleToolList(connectionId);
     const gate = { reached: false, open: false };
     server.listGate = async () => {
       if (gate.reached) {
@@ -1145,6 +1130,7 @@ describe("a side effect from chat", () => {
     };
     // The server turns connect's look at its tools away, once the action
     // was taken.
+    await staleToolList(connectionId);
     server.refuseList = true;
     const refused = await outcome(confirm(anna, await heldFor(anna)));
     const held = await exports.default.heldCall(chat);
@@ -1168,7 +1154,7 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("with files attached is refused for a Composio tool, held or not: only a native write takes files (GRA-887)", async () => {
+  it("with files attached is refused for a connector's tool, held or not: only a native write takes files (GRA-887)", async () => {
     const anna = someone();
     const connectionId = await addConnection();
     const bytes = Uint8Array.from(new TextEncoder().encode("alpha"));
@@ -1738,6 +1724,7 @@ describe("a side effect from chat", () => {
     const held = await heldFor(anna);
     // The server refuses connect's look at its tools, before the key is
     // taken. (Once it is, any refusal spends it; idempotency.test.ts.)
+    await staleToolList(connectionId);
     server.refuseList = true;
     const refused = await outcome(confirm(anna, held));
     await hold(inChat(anna), call);

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { catalogGroupOf } from "@grasp-os/shared/connect";
 import type { CatalogEntry } from "@grasp-os/shared/connect";
 import type {
   DiagramTask,
@@ -869,8 +868,7 @@ describe("a workflow's Flow", () => {
       categories: [],
       toolCount: null,
       logo: null,
-      description: null,
-      group: catalogGroupOf([]),
+      group: "Other",
       auth: "managed",
     };
     await shown(

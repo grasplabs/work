@@ -436,15 +436,13 @@ const Page = ({ data, open }: { data: Shown; open: Open }) => {
             id: "google",
             name: "Google Workspace",
             categories: ["email"],
-            description: null,
             logo: null,
           },
           {
-            source: "composio",
+            source: "connector",
             id: "hubspot",
             name: "HubSpot",
             categories: ["crm"],
-            description: "Deals and contacts",
             logo: null,
           },
         ],
@@ -1556,7 +1554,7 @@ describe("an agent's page", () => {
       ],
       asked: asked.slice(before).map((each) => each.slice(0, 4)),
     }).toStrictEqual({
-      suggested: [true, "/connectors/composio%3Ahubspot"],
+      suggested: [true, "/connectors/connector%3Ahubspot"],
       asked: [["app", "agent-1", "native:google", true]],
     });
   });

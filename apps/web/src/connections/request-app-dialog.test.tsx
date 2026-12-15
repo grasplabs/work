@@ -26,7 +26,7 @@ import { RequestedApps } from "./requested-apps.tsx";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const entry = (id: string, name: string) => ({
-  source: "composio" as const,
+  source: "connector" as const,
   id,
   name,
   categories: ["HR"],

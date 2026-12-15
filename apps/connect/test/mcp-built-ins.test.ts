@@ -211,7 +211,6 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         products: [],
         toolCount: null,
         logo: null,
-        description: null,
         auth: "managed",
       }))
     );

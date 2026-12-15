@@ -536,7 +536,7 @@ const unavailableMail = async (
       target: {
         kind: "connector",
         permissionId: asked.id,
-        contract: "composio.mail@1",
+        contract: "connector.mail@1",
       },
       reviewed: { version: 1 },
     }

@@ -78,7 +78,6 @@ const logoDevSecret = "LOGO_DEV_SECRET_KEY";
 
 /** The secrets every client shares, as their bindings are named. */
 type SharedSecret =
-  | "COMPOSIO_API_KEY"
   | "APP_OAUTH_CLIENTS"
   | typeof logoDevSecret
   | OnboardingAppSecret
@@ -86,7 +85,7 @@ type SharedSecret =
 
 /**
  * Which Worker gets which shared secret: connect connects people's
- * accounts and reaches Composio and logo.dev; core gets none. It signs people in
+ * accounts and reaches logo.dev; core gets none. It signs people in
  * through the router's sign-in broker, which alone holds Grasp's Entra
  * and Google apps' secrets (apps/router's sign-in-broker.ts): a core that
  * still holds them from a release before loses them on its next deploy,
@@ -110,7 +109,6 @@ type SharedSecret =
  */
 const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
   connect: [
-    "COMPOSIO_API_KEY",
     "APP_OAUTH_CLIENTS",
     logoDevSecret,
     ...onboardingAppSecrets,
@@ -174,34 +172,19 @@ const optionalStoreSecret = async (
   return value === "" ? undefined : value;
 };
 
-const isPlatformKey = (name: SharedSecret): name is PlatformKeySecret =>
-  platformKeySecrets.some((each) => each === name);
-
-const isOnboardingApp = (name: SharedSecret): name is OnboardingAppSecret =>
-  onboardingAppSecrets.some((each) => each === name);
-
 /**
- * A shared secret's value, its stand-in while the store has none, or
- * undefined for one of Grasp's AI provider keys, the onboarding's apps or
- * logo.dev's key that the store doesn't have:
- * connect then goes without it, and a platform feature whose provider has
- * no key says it isn't configured yet, never served by another provider.
- * A deploy never waits on one; Platform's Readiness names a key the
- * features staff chose still lack (src/deploy/readiness.ts).
+ * A shared secret's value, or its stand-in while the store has none:
+ * undefined for Grasp's AI provider keys, the onboarding's apps and
+ * logo.dev's key, which connect then goes without; a platform feature
+ * whose provider has no key says it isn't configured yet, never served by
+ * another provider. A deploy never waits on one; Platform's Readiness names
+ * a key the features staff chose still lack (src/deploy/readiness.ts).
  */
 const sharedSecret = async (
   env: Env,
   name: SharedSecret
-): Promise<string | undefined> => {
-  if (isPlatformKey(name) || isOnboardingApp(name) || name === logoDevSecret) {
-    return await optionalStoreSecret(env, name);
-  }
-  const standIn = optionalSharedSecrets[name];
-  if (standIn === undefined) {
-    return await storeSecret(env, name);
-  }
-  return (await optionalStoreSecret(env, name)) ?? standIn;
-};
+): Promise<string | undefined> =>
+  (await optionalStoreSecret(env, name)) ?? optionalSharedSecrets[name];
 
 /** Each app's shared secrets, by name, read from Secrets Store. */
 const sharedValues = async (env: Env): Promise<DeploySecrets["shared"]> => {

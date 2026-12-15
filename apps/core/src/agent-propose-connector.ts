@@ -104,13 +104,9 @@ const connectAppParameters = obj({
 const plain = (name: string): string =>
   name.toLocaleLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
 
-/** Source precedence when two entries tie: native > connector > composio. */
-const sourceRank = (source: CatalogEntry["source"]): number => {
-  if (source === "native") {
-    return 0;
-  }
-  return source === "connector" ? 1 : 2;
-};
+/** Source precedence when two entries tie: native before connector. */
+const sourceRank = (source: CatalogEntry["source"]): number =>
+  source === "native" ? 0 : 1;
 
 interface VisibleEntry extends CatalogEntry {
   offered: boolean;

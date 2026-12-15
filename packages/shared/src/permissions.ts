@@ -284,7 +284,6 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "CLOCK",
   // The route into the company network (connect's src/company-network.ts).
   "COMPANY_NETWORK",
-  "COMPOSIO_API_KEY",
   "CONNECT",
   // A client connector's draft and the pages that follow it (core's
   // src/connector-draft.ts).

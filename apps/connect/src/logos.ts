@@ -8,30 +8,24 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { decodeHTMLAttribute } from "entities/decode";
 import { z } from "zod";
 
-import { lastListedToolkits } from "./catalog.ts";
-import { ComposioError, composioKey, readCappedBytes } from "./composio.ts";
 import { manifestOf } from "./connector-providers.ts";
 import { logoDevKey, logoDomainOf, publicDomainOf } from "./logo-dev.ts";
 
-// Catalog entries' logos. The Integrations page shows each toolkit's logo
-// from the deployment's own origin: core asks connect, and connect fetches
-// it from Composio's logo host, so the browser never calls Composio (an
-// external call outside connect, which would tell Composio who looks, and
-// which the page's policy refuses anyway). A connector made from a URL
-// has its logo from logo.dev, by its server's domain, the same way, else
-// the icon that domain's website serves (src/logo-dev.ts says why each
-// step is as it is).
+// Catalog entries' logos. The Integrations page shows the logo of each
+// connector made from a URL from the deployment's own origin: core asks
+// connect, and connect fetches it from logo.dev, by its server's domain,
+// else the icon that domain's website serves, so the browser never calls
+// either (an external call outside connect, which would tell them who
+// looks, and which the page's policy refuses anyway; src/logo-dev.ts says
+// why each step is as it is).
 //
 // Each safeguard, and why:
-// - Only the address Composio's toolkit list gives, and only on its logo
-//   host over https (`composioLogoHost`, src/catalog.ts): a toolkit's
-//   logo is fetched for a toolkit the catalog lists, never for a URL a
-//   caller names. No key goes with it, and a redirect is never followed.
 // - What comes back is untrusted. It is read up to `maxLogoBytes` as it
 //   arrives, and served only if its bytes are one of `catalogLogoTypes`,
-//   as the bytes themselves say: Composio's `content-type` isn't relied on,
-//   and the type core sends is ours. An SVG can carry script, so core
-//   serves logos under a policy that runs none (security-headers.ts).
+//   as the bytes themselves say: the host's `content-type` isn't relied
+//   on, and the type core sends is ours. A raster image only: an SVG can
+//   carry script. Core serves logos under a policy that runs none all the
+//   same (security-headers.ts).
 // - logo.dev's: only through its API, for the domain of a connector the
 //   deployment holds, with Grasp's secret key, and downloaded only from
 //   logo.dev's image host over https, with no key and no redirect.
@@ -71,7 +65,7 @@ const minCoolDownMs = 30_000;
 const maxCoolDownMs = 5 * 60_000;
 
 /**
- * How long a logo is kept: toolkits rarely change theirs, and logo.dev
+ * How long a logo is kept: brands rarely change theirs, and logo.dev
  * bills a domain once a day however often it is asked.
  */
 const logoTtlMs = 24 * 60 * 60 * 1000;
@@ -85,8 +79,7 @@ interface CachedLogo {
   logo: CatalogLogo | null;
 }
 
-// Per isolate, by the logo's address (no key goes with it), or by the
-// domain logo.dev is asked for.
+// Per isolate, by the domain logo.dev is asked for.
 const logos = new Map<string, CachedLogo>();
 
 // Until when each logo is not asked for again: one that didn't come
@@ -146,59 +139,8 @@ const startsWith = (bytes: Uint8Array, prefix: readonly number[]): boolean =>
 /** The bytes of ASCII `text`. */
 const ascii = (text: string): number[] => [...new TextEncoder().encode(text)];
 
-/**
- * What may come before an SVG's root element, each by how it starts and
- * ends: an XML declaration, comments, a doctype.
- */
-const svgPrologue = [
-  ["<?xml", "?>"],
-  ["<!--", "-->"],
-  ["<!DOCTYPE", ">"],
-] as const;
-
-const svgRoot = /^<svg[\s>]/u;
-
-/** The part of an SVG's prologue `text` has at `at`, if any. */
-const prologuePartAt = (
-  text: string,
-  at: number
-): (typeof svgPrologue)[number] | undefined =>
-  svgPrologue.find(([start]) => text.startsWith(start, at));
-
-/**
- * Whether `bytes` are an SVG document: UTF-8 (the decoder drops a
- * byte-order mark) whose root element is `svg`. Read part by part, not by
- * one pattern, so a crafted prologue costs no more than its length.
- */
-const isSvg = (bytes: Uint8Array): boolean => {
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
-      bytes
-    );
-  } catch {
-    return false;
-  }
-  let at = 0;
-  for (;;) {
-    while (at < text.length && /\s/u.test(text.charAt(at))) {
-      at += 1;
-    }
-    const part = prologuePartAt(text, at);
-    if (part === undefined) {
-      return svgRoot.test(text.slice(at, at + 5));
-    }
-    const [start, end] = part;
-    const ends = text.indexOf(end, at + start.length);
-    if (ends === -1) {
-      return false;
-    }
-    at = ends + end.length;
-  }
-};
-
 /** The image type `bytes` are, as their own signature says, if one we serve. */
-export const logoTypeOf = (bytes: Uint8Array): CatalogLogoType | undefined => {
+const logoTypeOf = (bytes: Uint8Array): CatalogLogoType | undefined => {
   if (startsWith(bytes, [0x89, ...ascii("PNG\r\n\u001A\n")])) {
     return "image/png";
   }
@@ -226,7 +168,7 @@ export const logoTypeOf = (bytes: Uint8Array): CatalogLogoType | undefined => {
   ) {
     return "image/webp";
   }
-  return isSvg(bytes) ? "image/svg+xml" : undefined;
+  return undefined;
 };
 
 /**
@@ -296,6 +238,59 @@ const cancelBody = async (response: Response): Promise<void> => {
 };
 
 /**
+ * The body's bytes, read up to `maxBytes` as they arrive, or `null` when
+ * there are more, whatever `content-length` said, or no byte stream.
+ * Throws {@link LogoUnavailableError} when the body breaks off or runs out
+ * of time: asking again may get all of it. The body is cancelled once
+ * read, or once refused.
+ */
+const readLogoBytes = async (
+  response: Response,
+  maxBytes: number
+): Promise<Uint8Array | null> => {
+  const reader = response.body?.getReader();
+  const parts: Uint8Array[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      let chunk: ReadableStreamReadResult<Uint8Array> | undefined;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- a stream is read in order
+        chunk = await reader?.read();
+      } catch (error) {
+        throw new LogoUnavailableError("The answer broke off", {
+          cause: error,
+        });
+      }
+      if (chunk === undefined || chunk.done) {
+        break;
+      }
+      const value: unknown = chunk.value;
+      if (!(value instanceof Uint8Array)) {
+        return null;
+      }
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        return null;
+      }
+      parts.push(value);
+    }
+  } finally {
+    // Never in place of the error that ended the read.
+    await reader?.cancel().catch((error: unknown) => {
+      log.warn("catalog.logo_cancel_failed", errorFields(error));
+    });
+  }
+  const body = new Uint8Array(bytes);
+  let offset = 0;
+  for (const part of parts) {
+    body.set(part, offset);
+    offset += part.byteLength;
+  }
+  return body;
+};
+
+/**
  * What the host of `source` answers when asked for an `accept`, a redirect
  * included. Throws {@link LogoUnavailableError} when it doesn't.
  */
@@ -351,15 +346,10 @@ const logoIn = async (
   if (!(await isFound(response, now))) {
     return null;
   }
-  let bytes: Uint8Array;
-  try {
-    bytes = await readCappedBytes(response, maxLogoBytes);
-  } catch (error) {
-    // Too big, or no bytes: refused. The answer breaking off: it didn't come.
-    if (!(error instanceof ComposioError) || error.unanswered) {
-      throw new LogoUnavailableError("The logo broke off", { cause: error });
-    }
-    log.warn("catalog.logo_refused", errorFields(error));
+  // Too big, or no bytes: refused. The answer breaking off: it didn't come.
+  const bytes = await readLogoBytes(response, maxLogoBytes);
+  if (bytes === null) {
+    log.warn("catalog.logo_refused", { reason: "too_big" });
     return null;
   }
   const contentType = logoTypeOf(bytes);
@@ -504,18 +494,19 @@ const logoDevLogo = async (
       retryAfterMs: retryAfterMsOf(response, now),
     });
   }
-  let text: string;
+  const body = await readLogoBytes(response, maxLookupBytes);
+  let text: string | undefined;
   try {
-    text = new TextDecoder("utf-8", {
-      fatal: true,
-      ignoreBOM: false,
-    }).decode(await readCappedBytes(response, maxLookupBytes));
-  } catch (error) {
-    if (error instanceof ComposioError && error.unanswered) {
-      throw new LogoUnavailableError("logo.dev's answer broke off", {
-        cause: error,
-      });
-    }
+    text =
+      body === null
+        ? undefined
+        : new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
+            body
+          );
+  } catch {
+    text = undefined;
+  }
+  if (text === undefined) {
     log.warn("catalog.logo_refused", { reason: "lookup_unreadable" });
     return null;
   }
@@ -533,13 +524,7 @@ const logoDevLogo = async (
     log.warn("catalog.logo_refused", { reason: "lookup_unreadable" });
     return null;
   }
-  const logo = await fetchLogo(image, now);
-  if (logo?.contentType === "image/svg+xml") {
-    // Asked for as a PNG: an SVG is no answer to that.
-    log.warn("catalog.logo_refused", { reason: "not_a_raster_image" });
-    return null;
-  }
-  return logo;
+  return await fetchLogo(image, now);
 };
 
 /** Where a website serves its icon unasked, the larger one first. */
@@ -956,28 +941,6 @@ const connectorLogo = async (
   );
 };
 
-/** The toolkit `id`'s logo, from Composio's logo host. */
-const toolkitLogo = async (
-  env: Env,
-  id: string,
-  now: number
-): Promise<CatalogLogo | null> => {
-  const key = composioKey(env);
-  // Without a key, Composio's toolkits aren't in the catalog at all.
-  if (key === undefined) {
-    return null;
-  }
-  const listed = await lastListedToolkits(key);
-  const logoSource = listed.find(({ entry }) => entry.id === id)?.logoSource;
-  return logoSource === undefined
-    ? null
-    : await cachedLogo(
-        logoSource.href,
-        now,
-        async () => await fetchLogo(logoSource, now)
-      );
-};
-
 /** One entry's logo, as `ConnectApi.catalogLogo` describes it. */
 export const catalogLogo = async (
   env: Env,
@@ -991,16 +954,9 @@ export const catalogLogo = async (
   const now = Date.now();
   try {
     // A native entry has none: the page draws the product's own mark.
-    if (source === "native") {
-      return null;
-    }
-    return source === "composio"
-      ? await toolkitLogo(env, id, now)
-      : await connectorLogo(env, id, now);
+    return source === "native" ? null : await connectorLogo(env, id, now);
   } catch (error) {
-    if (!(
-      error instanceof ComposioError || error instanceof LogoUnavailableError
-    )) {
+    if (!(error instanceof LogoUnavailableError)) {
       throw error;
     }
     log.warn("catalog.logo_unavailable", errorFields(error));

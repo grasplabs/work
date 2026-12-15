@@ -185,8 +185,7 @@ describe("parseConnectorContract and tool mapping", () => {
     ).toStrictEqual(["gmail.users.messages.list", "gmail.users.messages.get"]);
   });
 
-  it("parses Composio, MCP connector, and other native contracts", () => {
-    const composio = parseConnectorContract("composio.hubspot@1");
+  it("parses MCP connector and other native contracts", () => {
     const mcp = parseConnectorContract("connector.linear@1");
     const urlMcp = parseConnectorContract(
       "connector.mcp_779f118c28fe4d5abc44822751adce18@1"
@@ -194,15 +193,6 @@ describe("parseConnectorContract and tool mapping", () => {
     const custom = parseConnectorContract("sample-crm.deals.followers@1");
 
     expect({
-      composio: composio && {
-        source: composio.source,
-        provider: composio.provider,
-        family: composio.family,
-        iconId: composio.iconId,
-        label: composio.label,
-        integrationKey: composio.integrationKey,
-        tools: toolNamesForContract(composio, ["HUBSPOT_LIST_DEALS"]),
-      },
       mcp: mcp && {
         source: mcp.source,
         provider: mcp.provider,
@@ -225,15 +215,6 @@ describe("parseConnectorContract and tool mapping", () => {
         tools: toolNamesForContract(custom, ["list"]),
       },
     }).toStrictEqual({
-      composio: {
-        source: "composio",
-        provider: "hubspot",
-        family: null,
-        iconId: "hubspot",
-        label: "HubSpot",
-        integrationKey: "composio:hubspot",
-        tools: ["HUBSPOT_LIST_DEALS"],
-      },
       mcp: {
         source: "connector",
         provider: "linear",
@@ -268,18 +249,17 @@ describe("parseConnectorContract and tool mapping", () => {
   });
 
   it("resolves catalog name and logo over connection name and fallback label", () => {
-    const parsed = parseConnectorContract("composio.hubspot@1");
+    const parsed = parseConnectorContract("connector.hubspot@1");
     if (parsed === null) {
       throw new Error("Expected parsed contract");
     }
     const entry: CatalogEntry = {
-      source: "composio",
+      source: "connector",
       id: "hubspot",
       name: "HubSpot CRM",
       categories: [],
       toolCount: 5,
       logo: "/api/logos/hubspot.svg",
-      description: null,
       group: "CRM",
       auth: "managed",
       offered: true,
@@ -292,7 +272,7 @@ describe("parseConnectorContract and tool mapping", () => {
     expect(
       connectorDisplay(parsed, null, [
         connectionOf({
-          source: "composio",
+          source: "connector",
           provider: "hubspot",
           name: "HubSpot",
         }),

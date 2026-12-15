@@ -159,16 +159,18 @@ export const openHome = async ({
     scope: "personal" | "shared";
     status: "active" | "needs_reauth" | "disconnected";
     provider?: string;
-    source?: "native" | "composio" | "connector";
+    source?: "native" | "connector";
     accountName?: string;
   }[];
   /** Apps besides the two suites in core's catalog, offered unless said. */
   apps?: {
     id: string;
     name: string;
-    source: "native" | "composio" | "connector";
+    source: "native" | "connector";
     auth: "managed" | "key";
     offered?: boolean;
+    /** Only an admin connects it, for everyone. */
+    sharedOnly?: boolean;
   }[];
   /** The apps people asked for, by name, each by one person. */
   requests?: string[];

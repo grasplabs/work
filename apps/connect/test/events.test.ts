@@ -473,7 +473,7 @@ describe("connector events", () => {
 
   it("listen nowhere a listener's permission doesn't cover", async () => {
     const outlook = await connected();
-    const composio = connectionIdSchema.parse(await addConnection());
+    const connector = connectionIdSchema.parse(await addConnection());
     const gone = await connected();
     await exports.default.disconnect({
       person: gone.person,
@@ -499,7 +499,7 @@ describe("connector events", () => {
       // An event type nothing reports.
       listener(outlook, { type: "m365.mail.sent" }),
       // A connection no native Microsoft 365 connector carries.
-      listener(outlook, { connection: composio }),
+      listener(outlook, { connection: connector }),
       // A disconnected connection, and one that doesn't exist.
       listener(gone),
       listener(outlook, {
@@ -529,11 +529,11 @@ describe("connector events", () => {
 
   it("list the events a connection reports: Microsoft 365's own for its native connection, none for any other", async () => {
     const outlook = await connected();
-    const composio = await addConnection();
+    const connector = await addConnection();
 
     expect({
       outlook: await exports.default.connectionEvents(outlook.id),
-      composio: await exports.default.connectionEvents(composio),
+      connector: await exports.default.connectionEvents(connector),
       unknown: await exports.default.connectionEvents("connection-nowhere"),
     }).toStrictEqual({
       outlook: [
@@ -550,7 +550,7 @@ describe("connector events", () => {
           resource: "optional",
         },
       ],
-      composio: [],
+      connector: [],
       unknown: [],
     });
   });

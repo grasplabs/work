@@ -132,7 +132,7 @@ const contractOf = async (
     return served;
   } catch (error) {
     const code = connectErrors.codeOf(error);
-    // A Composio server that can't be reached to list the contract:
+    // A connector's server that can't be reached to list the contract:
     // nothing is checked against a contract no one could read, and nothing
     // is known to have changed, so this request alone is refused.
     if (code === "connect.server_unavailable") {
@@ -177,7 +177,7 @@ const boundActions = (
 
 /**
  * What a connection serves of `contract`, for a review: `unchecked` when
- * its provider can't be reached (a Composio server that is down), so one
+ * its provider can't be reached (a connector's server that is down), so one
  * outage marks only what depends on that connection, and never fails the
  * whole review. A request still refuses it (`contractOf`).
  */

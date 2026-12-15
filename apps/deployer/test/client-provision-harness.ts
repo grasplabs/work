@@ -62,7 +62,6 @@ export const secrets: DeploySecrets = {
   adminKey: "test-admin-key",
   shared: {
     connect: {
-      COMPOSIO_API_KEY: "composio",
       // Grasp's OpenAI key, which the platform AI's defaults use.
       OPENAI_API_KEY: "grasp-openai-key",
     },
@@ -523,11 +522,7 @@ export const wanted = {
     "ADMIN_CALL_SECRET",
     "ERASURE_KEY",
   ],
-  connect: [
-    "CAPABILITY_SIGNING_KEY",
-    "TOKEN_ENCRYPTION_KEY",
-    "COMPOSIO_API_KEY",
-  ],
+  connect: ["CAPABILITY_SIGNING_KEY", "TOKEN_ENCRYPTION_KEY", "OPENAI_API_KEY"],
 };
 
 /** Everything a finished provisioning leaves of client `clientId`, in `account`. */

@@ -45,8 +45,8 @@ const deciderSchema = z.string().regex(/^(?:person|team|role):[\w.-]{1,128}$/u);
  * - `model`: one model the deployment allows, called through the model
  *   gateway (its rules and accounting apply on every call);
  * - `connector`: one of the subject's own connection permissions, and the
- *   contract connect serves for that connection (`<connector>.<family>@1`
- *   or `composio.<toolkit>@1`): for an App, the contract it declares; for
+ *   contract connect serves for that connection (`<connector>.<family>@1`):
+ *   for an App, the contract it declares; for
  *   a workflow, one whose actions serve the catalog contract it declares;
  * - `brain`: one of the subject's own `{ type: "platform" }` permissions
  *   to read the Brain (`brain`), checked on every call;

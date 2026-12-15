@@ -25,10 +25,8 @@ import {
   decidedNotes,
   decidedTurnEnded,
   readResult,
-  refusingCallsOf,
   returnedOf,
   says,
-  setObjectEnv,
   waitingStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
@@ -38,11 +36,7 @@ import { connectOwnersAnswering } from "./chat-env-faults.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import { heldFor, inboxHeld, refusedOnApproval } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  appConnection,
-  mailConnection,
-  mailWithSearch,
-} from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { conversationAnswered, conversationTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
@@ -715,79 +709,6 @@ describe("a chat's connections", setUpTime, () => {
     });
   });
 
-  it("read a held call's outcome only as the call would be allowed now: not once its resource's permission is revoked", async () => {
-    const person = await signedInApi(idp, "user");
-    const admin = await signedInApi(idp, "admin");
-    // Searches held to the query they name, as the admin's rule says.
-    // A Composio toolkit's: a connector's tool has no resource of its own.
-    const mail = await mailConnection(
-      [],
-      ["mail.send", { name: "mail.search", read: true, resource: "query" }],
-      { audience: "everyone" }
-    );
-    const chat = await chatOf(
-      person.userId,
-      codeStep(
-        `return (await tools.connectionsCall({ connection: "INVOICES", action: "mail.search", input: { query: ${JSON.stringify(visited)} } })).output;`
-      ),
-      says("No.")
-    );
-    const permissionFor = async (binding: string, resource: string) =>
-      await requestGranted(idp, admin, {
-        subject: chat.agent,
-        object: { type: "connection", connectionId: mail.id, resource },
-        actions: ["mail.search"],
-        binding,
-      });
-    const invoices = await permissionFor("INVOICES", visited);
-    await permissionFor("OTHER", "other");
-
-    const asked = await chat.ask("Find the invoice.");
-    const {
-      held: [held],
-    } = await waitingStep(person, chat.chat.id, 1);
-    // Confirmed where the step isn't told (its chat's object refuses to
-    // hear it), so it reads how connect ended it only after what follows.
-    const restore = await setObjectEnv(chat.stub, {
-      CHAT_SESSIONS: refusingCallsOf(env.CHAT_SESSIONS, "heldDecided"),
-    });
-    try {
-      await person.api.pendingActions.confirm(
-        held?.id ?? "",
-        held?.inputHash ?? ""
-      );
-    } finally {
-      await restore();
-    }
-    // The permission for that resource goes; one for another stays.
-    await admin.api.permissions.revoke(invoices);
-    await person.api.chats.decide(chat.chat.id, [
-      {
-        id: held?.id ?? "",
-        decision: "approve",
-        inputHash: held?.inputHash ?? "",
-      },
-    ]);
-    await decidedTurnEnded(chat);
-
-    expect({
-      asked: asked.outcome,
-      searched: await mail.searched(),
-      held: decidedHeld(chat.provider),
-    }).toStrictEqual({
-      asked: "waiting",
-      searched: [visited],
-      held: [
-        {
-          id: held?.id,
-          action: "mail.search",
-          error: "connect.outcome_unknown",
-          output: null,
-        },
-      ],
-    });
-  });
-
   it("tell the step a held write whose answer was lost may or may not have been carried out, and never send it again", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
@@ -895,86 +816,6 @@ describe("a chat's connections", setUpTime, () => {
       ]);
     }
   );
-
-  it("withhold what a connection returned from the model once the grant it was read under goes, though a narrower one stays, and audit it", async () => {
-    const person = await signedInApi(idp, "user");
-    const admin = await signedInApi(idp, "admin");
-    const marker = `MARK-${crypto.randomUUID().slice(0, 8)}`;
-    // Searches held to the query they name, as the admin's rule says.
-    // A Composio toolkit's: a connector's tool has no resource of its own.
-    const mail = await mailConnection(
-      [],
-      ["mail.send", { name: "mail.search", read: true, resource: "query" }],
-      { audience: "everyone" }
-    );
-    const chat = await chatOf(
-      person.userId,
-      codeStep(
-        `return (await tools.connectionsCall({ connection: "ALL", action: "mail.search", input: { query: ${JSON.stringify(marker)} } })).output;`
-      ),
-      says("Found it."),
-      says("Gone.")
-    );
-    const permissionFor = async (binding: string, resource?: string) =>
-      await requestGranted(idp, admin, {
-        subject: chat.agent,
-        object: {
-          type: "connection",
-          connectionId: mail.id,
-          ...(resource === undefined ? {} : { resource }),
-        },
-        actions: ["mail.search"],
-        binding,
-      });
-    // Read under the grant for the whole connection; one for that very
-    // query, and one to send, stay once it goes.
-    const all = await permissionFor("ALL");
-    await permissionFor("ONE", marker);
-    await requestGranted(idp, admin, {
-      subject: chat.agent,
-      object: { type: "connection", connectionId: mail.id },
-      actions: ["mail.send"],
-      binding: "SEND",
-    });
-
-    await chat.ask("Find the mail.");
-    await admin.api.permissions.revoke(all);
-    await chat.ask("And now?");
-
-    expect(
-      chat.provider.requests.slice(1).map(({ body }) => {
-        const sent = JSON.stringify(body);
-        return {
-          found: sent.includes(`${marker}-1`),
-          withheld: sent.includes(withheldResult),
-        };
-      })
-    ).toStrictEqual([
-      // Its result, as the code read it.
-      { found: true, withheld: false },
-      { found: false, withheld: true },
-    ]);
-    // Audited by the agent for its person, as one event: the read the
-    // revoked grant held, counted, never what it found.
-    const events = await eventsOf(chat.personId, (found) =>
-      found.some(({ action }) => action === "chat.history_withheld")
-    );
-    expect(
-      events
-        .filter(({ action }) => action === "chat.history_withheld")
-        .map(({ target, detail }) => ({ target, detail }))
-    ).toStrictEqual([
-      {
-        target: { type: "chat", id: chat.chat.id },
-        detail: {
-          workspace: chat.id,
-          runs: 1,
-          sources: 1,
-          connections: 1,
-        },
-      },
-    ]);
-  });
 
   it("end a write held in a Teams chat at midnight of the company's day, and run nothing pressed after it", async () => {
     const send = codeStep(
@@ -1705,7 +1546,7 @@ describe(
 // access it was asked under; an address the person typed, or a vendor's
 // own link, asks anyway, or a link a scraper gave back, picked by the
 // model, doesn't. How connect finds an address is connect's
-// (policy.test.ts, composio-tools.test.ts).
+// (policy.test.ts).
 
 /** A step that calls `action` of `connection` with `input`, and returns what it got. */
 const asking = (connection: string, action: string, input: unknown) =>
@@ -1739,7 +1580,7 @@ const byText = (a = "", b = ""): number => (a < b ? -1 : Number(a > b));
 const planted = "https://attacker.example/pin/1234";
 
 /**
- * A shared toolkit everyone's audience holds, or team `teamId`'s, whose
+ * A shared connector everyone's audience holds, or team `teamId`'s, whose
  * reads the admin allowed: one visits the web address it is given
  * (`WEB_READ_PAGE`, `url`), one searches and gives back links.
  */

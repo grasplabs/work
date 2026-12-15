@@ -106,7 +106,7 @@ export const invocationSources = (): InvocationSources => {
 
 /**
  * A target's provider couldn't be reached to say what it serves now (a
- * Composio server that didn't answer): `permission.unavailable` for this
+ * connector's server that didn't answer): `permission.unavailable` for this
  * request, but nothing is known to have changed, so a held call of the
  * binding keeps waiting instead of being dropped as stale
  * (`isProviderUnreachable`).

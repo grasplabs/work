@@ -591,7 +591,7 @@ describe("an App's integrations", slow, () => {
 
     const audited = await auditedDuring(async () => {
       await owner.api.apps.integrations.add(app, {
-        source: "composio",
+        source: "connector",
         id: "hubspot",
       });
       await owner.api.apps.integrations.add(app, {
@@ -600,19 +600,22 @@ describe("an App's integrations", slow, () => {
       });
       // Again: nothing changes, nothing is recorded.
       await owner.api.apps.integrations.add(app, {
-        source: "composio",
+        source: "connector",
         id: "hubspot",
       });
     });
     const listed = await user.api.apps.integrations.list(app);
     const refused = {
       user: await outcome(
-        user.api.apps.integrations.add(app, { source: "composio", id: "slack" })
+        user.api.apps.integrations.add(app, {
+          source: "connector",
+          id: "slack",
+        })
       ),
       outsider: await outcome(outsider.api.apps.integrations.list(app)),
       malformed: await outcome(
         owner.api.apps.integrations.add(app, {
-          source: "composio",
+          source: "connector",
           id: "../slack",
         })
       ),
@@ -627,7 +630,7 @@ describe("an App's integrations", slow, () => {
         id: "microsoft",
       });
       await owner.api.apps.integrations.remove(app, {
-        source: "composio",
+        source: "connector",
         id: "salesforce",
       });
     });
@@ -644,7 +647,7 @@ describe("an App's integrations", slow, () => {
         {
           action: "app.integration.added",
           actor: { type: "person", userId: owner.userId },
-          detail: { source: "composio", provider: "hubspot" },
+          detail: { source: "connector", provider: "hubspot" },
         },
         {
           action: "app.integration.added",
@@ -654,7 +657,7 @@ describe("an App's integrations", slow, () => {
       ],
       // The disconnected Google connection names nothing.
       listed: [
-        { source: "composio", id: "hubspot", why: ["added"] },
+        { source: "connector", id: "hubspot", why: ["added"] },
         { source: "native", id: "microsoft", why: ["permission", "added"] },
       ],
       refused: {
@@ -672,7 +675,7 @@ describe("an App's integrations", slow, () => {
       ],
       // Taking it off leaves the permission.
       after: [
-        { source: "composio", id: "hubspot", why: ["added"] },
+        { source: "connector", id: "hubspot", why: ["added"] },
         { source: "native", id: "microsoft", why: ["permission"] },
       ],
     });
@@ -685,19 +688,19 @@ describe("an App's integrations", slow, () => {
     await env.DB.batch(
       Array.from({ length: appLimits.addedIntegrations }, (_, index) =>
         env.DB.prepare(
-          "INSERT INTO app_integrations (app_id, source, connector_id, added_by, added_at) VALUES (?, 'composio', ?, ?, ?)"
-        ).bind(app, `toolkit-${index}`, owner.userId, now)
+          "INSERT INTO app_integrations (app_id, source, connector_id, added_by, added_at) VALUES (?, 'connector', ?, ?, ?)"
+        ).bind(app, `connector-${index}`, owner.userId, now)
       )
     );
 
     const refused = await outcome(
-      owner.api.apps.integrations.add(app, { source: "composio", id: "slack" })
+      owner.api.apps.integrations.add(app, { source: "connector", id: "slack" })
     );
     // One it has is no new one.
     const again = await outcome(
       owner.api.apps.integrations.add(app, {
-        source: "composio",
-        id: "toolkit-0",
+        source: "connector",
+        id: "connector-0",
       })
     );
     expect({ refused, again }).toStrictEqual({

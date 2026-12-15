@@ -394,12 +394,11 @@ interface PostureOption {
   recommended: boolean;
 }
 
-/** The postures an app's tools can take: no Read & ask without changes, no Off where one must stay. */
+/** The postures an app's tools can take: no Read & ask without changes. */
 const postureOptions = (
   tools: readonly AppTool[],
   perms: Permissions,
-  words: AppIntegrationWords,
-  keepsOne: boolean
+  words: AppIntegrationWords
 ): PostureOption[] => {
   const settable = tools.filter((tool) => perms.canSet(tool));
   const writes = settable.some((tool) => tool.kind !== "read");
@@ -425,19 +424,15 @@ const postureOptions = (
           },
         ]
       : []),
-    ...(keepsOne
-      ? []
-      : [
-          {
-            posture: "off" as const,
-            name: words.off,
-            note:
-              perms.surface === "block"
-                ? words.postureOffBlockNote
-                : words.postureOffNote,
-            recommended: false,
-          },
-        ]),
+    {
+      posture: "off" as const,
+      name: words.off,
+      note:
+        perms.surface === "block"
+          ? words.postureOffBlockNote
+          : words.postureOffNote,
+      recommended: false,
+    },
   ];
 };
 
@@ -447,69 +442,64 @@ const Postures = ({
   tools,
   perms,
   words,
-  keepsOne,
   labelledBy,
 }: {
   services: readonly Service[];
   tools: readonly AppTool[];
   perms: Permissions;
   words: AppIntegrationWords;
-  keepsOne: boolean;
   labelledBy: string;
 }) => {
   const standing = standingOf(perms.surface, tools);
   const holds = standing.except.length === 0 ? standing.posture : null;
-  const options = postureOptions(tools, perms, words, keepsOne);
+  const options = postureOptions(tools, perms, words);
   const name = useId();
   return (
-    <>
-      <fieldset
-        aria-labelledby={labelledBy}
-        data-slot="postures"
-        {...stylex.props(styles.postures, styles.columns(options.length))}
-      >
-        {options.map((option) => {
-          const on = holds === option.posture;
-          return (
-            <label
-              key={option.posture}
-              {...stylex.props(
-                styles.posture,
-                on && styles.postureOn,
-                focusWithin
-              )}
-            >
-              <input
-                type="radio"
-                name={name}
-                value={option.posture}
-                checked={on}
-                onChange={() => {
-                  perms.setPosture(services, option.posture);
-                }}
-                {...stylex.props(visuallyHidden)}
-              />
-              <span {...stylex.props(styles.postureTop)}>
-                <span
-                  aria-hidden="true"
-                  {...stylex.props(styles.radio, on && styles.radioOn)}
-                >
-                  {on ? <span {...stylex.props(styles.radioDot)} /> : null}
-                </span>
-                <span {...stylex.props(styles.postureName)}>{option.name}</span>
-                {option.recommended ? (
-                  <Badge size="sm" variant="success">
-                    {words.recommended}
-                  </Badge>
-                ) : null}
+    <fieldset
+      aria-labelledby={labelledBy}
+      data-slot="postures"
+      {...stylex.props(styles.postures, styles.columns(options.length))}
+    >
+      {options.map((option) => {
+        const on = holds === option.posture;
+        return (
+          <label
+            key={option.posture}
+            {...stylex.props(
+              styles.posture,
+              on && styles.postureOn,
+              focusWithin
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={option.posture}
+              checked={on}
+              onChange={() => {
+                perms.setPosture(services, option.posture);
+              }}
+              {...stylex.props(visuallyHidden)}
+            />
+            <span {...stylex.props(styles.postureTop)}>
+              <span
+                aria-hidden="true"
+                {...stylex.props(styles.radio, on && styles.radioOn)}
+              >
+                {on ? <span {...stylex.props(styles.radioDot)} /> : null}
               </span>
-              <span {...stylex.props(styles.postureNote)}>{option.note}</span>
-            </label>
-          );
-        })}
-      </fieldset>
-      {keepsOne ? <p {...stylex.props(styles.line)}>{words.keepsOne}</p> : null}
-    </>
+              <span {...stylex.props(styles.postureName)}>{option.name}</span>
+              {option.recommended ? (
+                <Badge size="sm" variant="success">
+                  {words.recommended}
+                </Badge>
+              ) : null}
+            </span>
+            <span {...stylex.props(styles.postureNote)}>{option.note}</span>
+          </label>
+        );
+      })}
+    </fieldset>
   );
 };
 
@@ -888,7 +878,6 @@ export const PosturePermissions = ({
   onBlock,
   head,
   notes,
-  requiresOneTool,
 }: {
   app: App;
   editable: boolean;
@@ -905,8 +894,6 @@ export const PosturePermissions = ({
   head: ReactNode;
   /** The host's notices, under the heading: what to do before anything works. */
   notes: ReactNode;
-  /** A connection keeps at least one tool allowed: no Off for the whole app. */
-  requiresOneTool: boolean;
 }) => {
   const titleId = useId();
   const connected = app.chosen ?? app.connection !== undefined;
@@ -952,7 +939,6 @@ export const PosturePermissions = ({
               tools={tools}
               perms={perms}
               words={words}
-              keepsOne={surface === "choose" && requiresOneTool}
               labelledBy={titleId}
             />
           ) : null}

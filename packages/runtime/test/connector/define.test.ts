@@ -616,7 +616,7 @@ describe("a connector's definition", () => {
   });
 
   it("classes a server's tool by its name and input alone: one shaped as a native mail tool reaches others", () => {
-    // A server's tool, an MCP server's or a Composio one, declares neither
+    // A server's tool, an MCP server's, declares neither
     // `mail` nor a resource the rules could read: only a native connector's
     // manifest does.
     expect(

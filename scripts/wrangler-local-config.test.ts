@@ -21,7 +21,7 @@ describe(localConfig, () => {
       "# Local only.",
       "CAPABILITY_SIGNING_KEY=local-signing-value",
       "TOKEN_ENCRYPTION_KEY=local-sealing-value",
-      "COMPOSIO_API_KEY=local-composio-value",
+      "LOGO_DEV_SECRET_KEY=local-logo-value",
       "OPENAI_API_KEY=",
     ].join("\n");
     const local = localConfig(connect, { added, devVars });
@@ -35,7 +35,7 @@ describe(localConfig, () => {
         required: [
           "CAPABILITY_SIGNING_KEY",
           "TOKEN_ENCRYPTION_KEY",
-          "COMPOSIO_API_KEY",
+          "LOGO_DEV_SECRET_KEY",
           "OPENAI_API_KEY",
         ],
       },
@@ -46,13 +46,13 @@ describe(localConfig, () => {
   it("keeps the config's required secrets when .dev.vars sets only some, or is missing", () => {
     const partial = localConfig(connect, {
       added,
-      devVars: "COMPOSIO_API_KEY=local-composio-value\n",
+      devVars: "LOGO_DEV_SECRET_KEY=local-logo-value\n",
     });
     expect(Reflect.get(partial, "secrets")).toStrictEqual({
       required: [
         "CAPABILITY_SIGNING_KEY",
         "TOKEN_ENCRYPTION_KEY",
-        "COMPOSIO_API_KEY",
+        "LOGO_DEV_SECRET_KEY",
       ],
     });
     const missing = localConfig(connect, {
@@ -65,13 +65,13 @@ describe(localConfig, () => {
   it("reads the first key of a .dev.vars saved with a BOM", () => {
     const local = localConfig(connect, {
       added,
-      devVars: "\uFEFFCOMPOSIO_API_KEY=local-composio-value\n",
+      devVars: "\uFEFFLOGO_DEV_SECRET_KEY=local-logo-value\n",
     });
     expect(Reflect.get(local, "secrets")).toStrictEqual({
       required: [
         "CAPABILITY_SIGNING_KEY",
         "TOKEN_ENCRYPTION_KEY",
-        "COMPOSIO_API_KEY",
+        "LOGO_DEV_SECRET_KEY",
       ],
     });
   });

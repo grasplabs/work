@@ -1,5 +1,5 @@
 /**
- * The apps the companies asked Grasp to add, as Composio's catalog doesn't
+ * The apps the companies asked Grasp to add, as Grasp's catalog doesn't
  * have them, for every organization at once (`askedApps`): each app once,
  * with who asked for it and when. A row opens it (`?app=`), listing each
  * company that asked with a link to its integrations.
@@ -157,8 +157,8 @@ const NothingAsked = () => (
       <EmptyMedia illustration="nothing" />
       <EmptyTitle>Nothing asked for yet</EmptyTitle>
       <EmptyDescription>
-        When a company asks for an app Composio does not have, it shows here,
-        with who asked for it.
+        When a company asks for an app Grasp does not have, it shows here, with
+        who asked for it.
       </EmptyDescription>
     </EmptyHeader>
   </Empty>
@@ -166,7 +166,7 @@ const NothingAsked = () => (
 
 const appsTitle = "Apps asked for";
 const appsAbout =
-  "Apps the companies asked Grasp to add that Composio does not have, each listed once however many companies asked.";
+  "Apps the companies asked Grasp to add that it does not have yet, each listed once however many companies asked.";
 
 /** The page: the apps asked for, and the one open. */
 const AppsAskedPage = ({

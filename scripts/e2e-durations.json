@@ -34,7 +34,7 @@
   "[chromium] › chat.e2e.ts › the chat on every other page carries on the open chat, and Chat starts afresh": 7.1,
   "[chromium] › connections.e2e.ts › a person comes back from connecting Microsoft 365, sees each account on its page, and signs in again to or disconnects one whose access ran out from its row": 14.1,
   "[chromium] › connections.e2e.ts › a person reaches their account on a connector's page while the catalog or its tools don't come": 10.3,
-  "[chromium] › connections.e2e.ts › an admin sees which Apps can use a shared connection, revokes a permission there, and reads a Composio connection's consent": 7.6,
+  "[chromium] › connections.e2e.ts › an admin sees which Apps can use a shared connection and revokes a permission there": 7.6,
   "[chromium] › connectors-by-url.e2e.ts › an admin adds Linear's server by its URL, a person connects it, and their chat reads their issues through it": 23.7,
   "[chromium] › erasure.e2e.ts › an admin removes someone, erases them by typing their name, follows it to the end, and releases their address": 5.6,
   "[chromium] › export.e2e.ts › a brain note and a chat each export as Markdown and as a page to print": 7.2,

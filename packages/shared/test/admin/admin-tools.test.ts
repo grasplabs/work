@@ -304,7 +304,7 @@ describe("the apps asked for, in a chat", () => {
 
   it("says so when nothing is asked for", () => {
     expect(call("apps_asked").text).toBe(
-      "No company asked for an app Composio does not have."
+      "No company asked for an app Grasp’s catalog does not have."
     );
   });
 

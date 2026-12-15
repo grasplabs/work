@@ -181,7 +181,6 @@ export const homeReachOf = async (
   const [others, on] = await Promise.all([
     toolsClassedOn(
       env,
-      authority,
       new Map(owners.map((owner) => [owner.id, owner])),
       owners.filter(({ source }) => source !== "native").flatMap(toolsOf)
     ),

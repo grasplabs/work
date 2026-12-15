@@ -801,11 +801,11 @@ describe("shared secrets as desired state", () => {
       await startedOf(first.clientId),
       await startedOf(second.clientId),
     ];
-    // Deploy platform copied a new Composio key into the store.
+    // Deploy platform copied a new OpenAI key into the store.
     await setStoreSecret(
-      env.COMPOSIO_API_KEY,
-      "COMPOSIO_API_KEY",
-      "composio-key-rotated"
+      env.OPENAI_API_KEY,
+      "OPENAI_API_KEY",
+      "grasp-openai-key-rotated"
     );
 
     await runs.converge();
@@ -826,11 +826,11 @@ describe("shared secrets as desired state", () => {
       revocable:
         typeof revocation === "string"
           ? revocation
-          : revocation.revocable.includes("COMPOSIO_API_KEY"),
+          : revocation.revocable.includes("OPENAI_API_KEY"),
       behind:
         typeof revocation === "string"
           ? revocation
-          : revocation.behind.COMPOSIO_API_KEY,
+          : revocation.behind.OPENAI_API_KEY,
     }).toStrictEqual({
       before: [0, 0],
       started: [1, 1],
@@ -850,26 +850,25 @@ describe("shared secrets as desired state", () => {
     const original = await printsOf(client.clientId);
     await using runs = followRuns();
     await setStoreSecret(
-      env.COMPOSIO_API_KEY,
-      "COMPOSIO_API_KEY",
-      "composio-key-new"
+      env.OPENAI_API_KEY,
+      "OPENAI_API_KEY",
+      "grasp-openai-key-new"
     );
     await runs.converge();
     const changed = await printsOf(client.clientId);
 
     // Put back as it was.
     await setStoreSecret(
-      env.COMPOSIO_API_KEY,
-      "COMPOSIO_API_KEY",
-      "composio-key"
+      env.OPENAI_API_KEY,
+      "OPENAI_API_KEY",
+      "grasp-openai-key"
     );
     await runs.converge();
     await runs.converge();
 
     expect({
       changedAway:
-        changed.connect?.COMPOSIO_API_KEY !==
-        original.connect?.COMPOSIO_API_KEY,
+        changed.connect?.OPENAI_API_KEY !== original.connect?.OPENAI_API_KEY,
       restored: await printsOf(client.clientId),
       started: await startedOf(client.clientId),
     }).toStrictEqual({ changedAway: true, restored: original, started: 2 });
@@ -941,9 +940,9 @@ describe("shared secrets as desired state", () => {
     const client = await live(release);
     await using runs = followRuns();
     await setStoreSecret(
-      env.COMPOSIO_API_KEY,
-      "COMPOSIO_API_KEY",
-      "composio-key-rotated"
+      env.OPENAI_API_KEY,
+      "OPENAI_API_KEY",
+      "grasp-openai-key-rotated"
     );
     // The secrets deploy's first upload is refused: nothing is delivered.
     cloudflare.failNext(await uploadOf(client), 400);
@@ -1015,8 +1014,8 @@ describe("shared secrets as desired state", () => {
         .parse(JSON.parse(operation?.progress ?? "{}"));
       // Its connect in the namespace: drift reads it, as its core, through
       // core's health, which names the version connect answers as. Its
-      // operation delivered the store's Composio key, as on record.
-      expect(shared.connect).toHaveProperty("COMPOSIO_API_KEY");
+      // operation delivered the store's OpenAI key, as on record.
+      expect(shared.connect).toHaveProperty("OPENAI_API_KEY");
 
       // A version of connect's other than the one its operation recorded.
       const earlier = "an-earlier-version";
@@ -1041,8 +1040,8 @@ describe("shared secrets as desired state", () => {
         typeof revocation === "string"
           ? revocation
           : {
-              revocable: revocation.revocable.includes("COMPOSIO_API_KEY"),
-              behind: revocation.behind.COMPOSIO_API_KEY,
+              revocable: revocation.revocable.includes("OPENAI_API_KEY"),
+              behind: revocation.behind.OPENAI_API_KEY,
             }
       ).toStrictEqual({ revocable: !held, behind: held ? [clientId] : [] });
     }

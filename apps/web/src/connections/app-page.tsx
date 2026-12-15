@@ -41,7 +41,7 @@ import type { Loaded } from "../load-from-core.tsx";
 import { useAppActions } from "./app-actions.tsx";
 import { useAppOf } from "./app-of.tsx";
 import { ConnectedButton } from "./app/connected-button.tsx";
-import type { App, AppState, AppToolChoice } from "./app/model.ts";
+import type { App, AppState } from "./app/model.ts";
 import { AppPage } from "./app/page.tsx";
 import { headSaysAdminConnects, StateWord } from "./app/parts.tsx";
 import type { AppActions } from "./app/parts.tsx";
@@ -61,12 +61,6 @@ import { ConnectorFacts, useConnectorMeta } from "./connector-information.tsx";
 import { FollowLinks } from "./follow-links.tsx";
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
-import {
-  allowedOf,
-  changeableConnectionOf,
-  toolRules,
-  withChoices,
-} from "./tool-choices.ts";
 import { useChange } from "./use-change.ts";
 
 // An app's own page, as its app page (app/page.tsx) draws it, in one column
@@ -81,12 +75,8 @@ import { useChange } from "./use-change.ts";
 // overview: a row for each account (who connected it and when, who can use it, where
 // it stands, where one reached through the company network goes, and
 // signing in again and disconnecting from its own buttons), what Grasp may
-// do with each group of its tools, and under them what the host adds. An admin changes what Grasp
-// may do in a shared Composio connection (GRA-993): each change goes to
-// core at once with what the page showed (connect refuses it when that
-// changed meanwhile, and the page is read again), and the last tool
-// allowed can't be taken away (disconnect instead). Everyone else reads
-// it. A connector's or a suite's tools are chosen on each connection, and
+// do with each group of its tools, and under them what the host adds. A
+// connector's or a suite's tools are chosen on each connection, and
 // blocked over all of them, in the same card (connection-tools.tsx).
 
 const styles = stylex.create({
@@ -418,13 +408,10 @@ export const IntegrationAppPage = ({
   const words = useAppIntegrationWords();
   const appOf = useAppOf(identity);
   const { busy, change } = useChange();
-  // The connection a change of tools goes to: its tools are the ones shown.
-  const changeable = changeableConnectionOf(integration, identity);
   const app = appOf(integration, {
     size: "lg",
     tools: tools?.state === "ready" ? tools.data : undefined,
     uses: uses?.state === "ready" ? uses.data : undefined,
-    toolsOf: changeable,
   });
   // A connector's or a suite's: each connection's choices, in the card.
   const chosen = useConnectionTools({
@@ -433,13 +420,14 @@ export const IntegrationAppPage = ({
     blockable,
     audiences,
   });
+  const { onToolsChange, onBlock } = chosen;
   // In the catalog's order, as the card shows them before anything is
   // picked, so the groups keep their places from one connection to the
   // next; a tool the catalog doesn't list goes last.
   const rank = new Map((app.tools ?? []).map(({ id }, index) => [id, index]));
   const rankOf = (id: string): number => rank.get(id) ?? rank.size;
   const shown =
-    chosen?.tools === undefined
+    chosen.tools === undefined
       ? app
       : {
           ...app,
@@ -449,7 +437,6 @@ export const IntegrationAppPage = ({
   const { actions, dialogs } = useAppActions({
     integration,
     identity,
-    uses: uses?.state === "ready" ? uses.data : undefined,
   });
   // Each account row's own Sign in again and Disconnect, so their dialogs
   // grow from them.
@@ -493,44 +480,6 @@ export const IntegrationAppPage = ({
       ];
     })
   );
-  const changeTools = async (
-    changes: readonly { id: string; choice: AppToolChoice }[]
-  ): Promise<void> => {
-    if (changeable === undefined || busy) {
-      return;
-    }
-    const allowed = allowedOf(changeable);
-    const next = withChoices(
-      allowed,
-      changes,
-      tools?.state === "ready" ? tools.data : []
-    );
-    if (
-      JSON.stringify(toolRules(next)) === JSON.stringify(toolRules(allowed))
-    ) {
-      return;
-    }
-    if (next.length === 0) {
-      toast.error(
-        t`A connection allows at least one tool. Disconnect it instead.`
-      );
-      return;
-    }
-    await change(
-      async (session) => {
-        await session.connections.changeTools({
-          connectionId: changeable.id,
-          tools: toolRules(next),
-          // What this page shows: a change since makes it refused, and the
-          // page is read again (`useChange`).
-          expected: toolRules(allowed),
-        });
-      },
-      (reason) => {
-        toast.error(reason);
-      }
-    );
-  };
   const member = waitsForAdmin(integration, identity);
   // Whether the app is offered: the organization's admins choose.
   const offers = integration.listed && isAdmin(identity.role);
@@ -601,22 +550,12 @@ export const IntegrationAppPage = ({
           />
         }
         app={shown}
-        editable={
-          chosen === undefined
-            ? changeable !== undefined && !busy
-            : chosen.editable
-        }
-        onToolsChange={
-          chosen === undefined ? changeTools : chosen.onToolsChange
-        }
-        {...(chosen === undefined
-          ? {}
-          : {
-              toolsHead: chosen.head,
-              toolsNotes: chosen.notes,
-              toolsOf: chosen.of,
-              onBlock: chosen.onBlock,
-            })}
+        editable={chosen.editable}
+        onToolsChange={onToolsChange}
+        toolsHead={chosen.head}
+        toolsNotes={chosen.notes}
+        toolsOf={chosen.of}
+        onBlock={onBlock}
         {...actions}
         accountActions={(row) => rowActions.get(row.id ?? "")}
         accountNote={(row) => rowNotes.get(row.id ?? "")}
@@ -628,8 +567,6 @@ export const IntegrationAppPage = ({
               membersConnect: membersConnect(integration),
             }
           : {})}
-        // Core keeps at least one tool allowed on a toolkit's connection.
-        requiresOneTool={integration.source === "composio"}
       >
         {children}
       </AppPage>

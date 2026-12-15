@@ -10,7 +10,7 @@ import { outcome } from "./connect.ts";
 // - a schema like a connector's, its pattern swapped for a backtracking one;
 // - a schema loosened, or a keyword added, anywhere in it;
 // - a native action's schemas under another tool's name;
-// - a Composio tool, or a request that isn't one.
+// - a tool no native connector has, or a request that isn't one.
 
 /** `microsoft-365`'s action `tool`, as its manifest declares it. */
 const declaredOf = (tool: string) => {
@@ -99,7 +99,7 @@ describe("a native operation's schemas", () => {
       otherTool: await outcome(
         confirm("users.sendMail", contract.input, contract.output)
       ),
-      composio: await outcome(
+      unknownTool: await outcome(
         confirm("HUBSPOT_LIST_CONTACTS", { type: "object" }, { type: "object" })
       ),
       notJson: await outcome(
@@ -135,7 +135,7 @@ describe("a native operation's schemas", () => {
       loosened: "connect.contract_not_found",
       keywordAdded: "connect.contract_not_found",
       otherTool: "connect.contract_not_found",
-      composio: "connect.contract_not_found",
+      unknownTool: "connect.contract_not_found",
       notJson: "connect.contract_not_found",
       invalid: "connect.invalid",
     });

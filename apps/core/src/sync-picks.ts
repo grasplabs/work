@@ -72,8 +72,7 @@ const requireCompanyAdmin = async (
  * with whether each is picked, read whole: connect answers a read at a
  * time, and the picks an admin saves replace the whole set, so the page
  * must see every place before it saves. Null when the connection has no
- * sync of picked places (a personal one, a Composio one, a connector
- * without one).
+ * sync of picked places (a personal one, a connector without one).
  */
 export const readSyncPlaces = async (
   env: Env,

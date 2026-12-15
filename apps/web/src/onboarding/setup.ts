@@ -70,7 +70,9 @@ export const documentSources: readonly DocumentSource[] = [
     id: "confluence",
     name: "Confluence",
     suite: null,
-    integration: { source: "composio", id: "confluence" },
+    // A built-in by the name it would take: none of this release, so the
+    // catalog lists none and Confluence is noted, never connected here.
+    integration: { source: "connector", id: "confluence" },
   },
   {
     id: "notion",

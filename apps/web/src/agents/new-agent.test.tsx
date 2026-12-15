@@ -79,7 +79,6 @@ const catalogEntry = (
   name,
   categories: ["Email and calendar"],
   group: "Email and calendar",
-  description: null,
   auth: "managed",
   logo: null,
   toolCount: 5,

@@ -39,12 +39,7 @@ export const useChange = ({
           const { pathname, searchStr } = router.state.location;
           const params = new URLSearchParams(searchStr);
           params.delete("connection");
-          for (const name of [
-            "connectionError",
-            "connectionReason",
-            "connectionRelease",
-            "connectionVersion",
-          ]) {
+          for (const name of ["connectionError", "connectionRelease"]) {
             params.delete(name);
           }
           const left = params.toString();

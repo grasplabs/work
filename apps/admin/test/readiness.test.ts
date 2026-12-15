@@ -83,7 +83,6 @@ describe("Platform's Readiness", () => {
         secrets: "ready",
         // No account of Grasp's on the fake: the token reaches nothing.
         deployer: "blocked",
-        composio: "ready",
       },
       blocking: 2,
       release:
@@ -179,39 +178,6 @@ describe("Platform's Readiness", () => {
       failed: `Cloudflare failed the check of ${namespace} for now (cloudflare_502). Reload the page to check again.`,
       secret: `Secrets Store has no DEPLOYER_API_TOKEN, so ${namespace} wasn't checked: add it (Deploy platform copies the store's secrets from 1Password), then reload the page.`,
       unfinished: `The check of ${namespace} didn't finish (unexpected): it timed out or failed in the admin. Reload the page to check again; the admin Worker's logs say why if it keeps failing.`,
-    });
-  });
-
-  it("names each permission a Composio connection needs that Composio refuses the key, what to give it and where, asking with the shared key alone", async () => {
-    cloudflare.composio.refused = new Set(["session_configs"]);
-
-    const read = await withVars(production, readiness);
-    cloudflare.composio.refused = new Set();
-    const ready = await withVars(production, readiness);
-
-    expect({
-      composio: statuses(read).composio,
-      words: wordsOf(read, "composio"),
-      asked: cloudflare.composio.paths.toSorted(),
-      keys: [...new Set(cloudflare.composio.keys)],
-      // An optional feature: onboarding isn't held by it.
-      required: read.checks.find(({ id }) => id === "composio")?.required,
-      ready: statuses(ready).composio,
-    }).toStrictEqual({
-      composio: "blocked",
-      words:
-        "Composio refuses this key Session management (403), so every Composio connection fails. In Composio's dashboard, give the project a default API key, or a scoped one with Auth configs, Connected accounts and Session management each Read and write, Session tool execution Write only, and Toolkits and Tools Read only; MCP (Legacy) isn't needed, put it in the stage's 1Password Environment as COMPOSIO_API_KEY, then run Deploy platform and redeploy the organizations, so their connect gets it.",
-      asked: [
-        "auth_configs?limit=1",
-        "auth_configs?limit=1",
-        "connected_accounts?limit=1",
-        "connected_accounts?limit=1",
-        "session_configs?limit=1",
-        "session_configs?limit=1",
-      ],
-      keys: ["composio-key"],
-      required: false,
-      ready: "ready",
     });
   });
 

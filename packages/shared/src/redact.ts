@@ -548,16 +548,6 @@ export const redact = (text: string): string =>
   redactedJson(text, jsonMaxDepth, jsonTextsInTexts) ?? redactText(text);
 
 /**
- * `text` redacted by its values when it is JSON (above), redacted whole
- * when it opens arrays and objects more than `jsonMaxDepth` deep, whether
- * JSON or not, and as it was otherwise: for a text joined with others
- * before `redact` reads the whole, so a credential's name at the end of
- * one and its value at the start of the next still meet, as text.
- */
-export const redactJson = (text: string): string =>
-  redactedJson(text, jsonMaxDepth, jsonTextsInTexts) ?? text;
-
-/**
  * Whether `text` holds a credential in one of the known formats
  * ({@link credentialFormats}), whatever names it: a scan for secrets
  * written into source, never a guarantee that there are none.

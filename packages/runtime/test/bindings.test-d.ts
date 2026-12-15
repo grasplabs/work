@@ -23,7 +23,7 @@ import type {
 } from "../src/app/index.ts";
 import { serverModule } from "../src/app/server.ts";
 import type { ActionCtx } from "../src/app/server.ts";
-import type { JsonValue } from "../src/common/value-descriptor.ts";
+import type { MemberName } from "../src/common/member-names.ts";
 import { v } from "../src/common/values.ts";
 
 const mail = binding.connector("mail", {
@@ -169,48 +169,15 @@ expectTypeOf(sent.threadId).toBeString();
 // @ts-expect-error -- `id` is a string, not a number
 expectTypeOf(sent.id).toBeNumber();
 
-// A Composio toolkit's contract (`composio.<toolkit>@1`): its tools change
-// without a release, so it isn't in the catalog and its calls are untyped
-// JSON, checked by the host against the contract its binding pinned.
-const crm = binding.connector("crm", {
-  contract: "composio.hubspot@1",
-  actions: ["HUBSPOT_LIST_CONTACTS"],
-});
-expectTypeOf<"composio.hubspot@1">().toExtend<ConnectorContract>();
-expectTypeOf<ConnectorAction<"composio.hubspot@1">>().toEqualTypeOf<string>();
-declare const crmCtx: ActionCtx<typeof crm>;
-const contacts = await crmCtx.connections.crm.HUBSPOT_LIST_CONTACTS({
-  limit: 5,
-});
-expectTypeOf(contacts).toEqualTypeOf<JsonValue>();
-// @ts-expect-error -- arguments are a JSON object
-await crmCtx.connections.crm.HUBSPOT_LIST_CONTACTS("all");
-// Only the actions it declares.
-expectTypeOf(crmCtx.connections.crm).not.toHaveProperty(
-  "HUBSPOT_CREATE_CONTACT"
-);
-
 // An action name with `-` is a camel-case member; the host still gets
 // the name as declared.
-const tools = binding.connector("tools", {
-  contract: "composio.tools@1",
-  actions: ["send-mail", "get-v2"],
-});
-declare const toolsCtx: ActionCtx<typeof tools>;
-expectTypeOf(
-  toolsCtx.connections.tools.sendMail({})
-).resolves.toEqualTypeOf<JsonValue>();
-expectTypeOf(toolsCtx.connections.tools.getV2).toBeFunction();
-expectTypeOf(toolsCtx.connections.tools).not.toHaveProperty("send-mail");
+expectTypeOf<MemberName<"send-mail">>().toEqualTypeOf<"sendMail">();
+expectTypeOf<MemberName<"get-v2">>().toEqualTypeOf<"getV2">();
 
-binding.connector("old", {
-  // @ts-expect-error -- Composio contracts are generated at version 1 only
-  contract: "composio.hubspot@2",
-  actions: ["X"],
-});
 binding.connector("lookalike", {
-  // @ts-expect-error -- not a Composio contract: a family of no native connector
+  // @ts-expect-error -- a family of no native connector
   contract: "hubspot.crm@1",
+  // @ts-expect-error -- and so no actions
   actions: ["X"],
 });
 

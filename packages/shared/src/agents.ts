@@ -184,7 +184,7 @@ export interface AgentDocument {
 
 /**
  * An app an agent may use, by its catalog entry: `<source>:<id>`, such as
- * `native:google` or `composio:hubspot` ({@link agentAppOf}).
+ * `native:google` or `connector:mcp_…` ({@link agentAppOf}).
  */
 export interface AgentApp {
   app: string;

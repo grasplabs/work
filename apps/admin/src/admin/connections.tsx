@@ -3,7 +3,7 @@
  * chats still need, as its core's snapshot says it (`integrations`), for
  * its Connectors (src/admin/connectors.tsx) and the workflows waiting on
  * a connection. Only what core sends: an app's name as its catalog says
- * it isn't in the snapshot, so a Composio toolkit is named after its slug.
+ * it isn't in the snapshot, so a connector is named after its provider.
  */
 
 import type {
@@ -23,7 +23,6 @@ import * as stylex from "@stylexjs/stylex";
 
 import { Attention } from "./marks.tsx";
 import { PartNote } from "./page-part.tsx";
-import { plural } from "./words.ts";
 
 const styles = stylex.create({
   // Each binding it waits on, a line each.
@@ -36,7 +35,7 @@ const nativeNames: Record<string, string> = {
   google: "Google Workspace",
 };
 
-/** An app's name: a native connector's own, or a Composio toolkit's slug in words. */
+/** An app's name: a native connector's own, or its provider in words. */
 export const appName = ({
   source,
   provider,
@@ -59,8 +58,10 @@ export const appName = ({
 export const connectionWords: Record<AdminConnection["state"], string> = {
   works: "Works",
   again: "Needs signing in again",
-  stopped: "Stopped at Composio",
-  unread: "Composio didn’t say",
+  // What a core of a release before Composio was removed still reports
+  // (src/admin-snapshot.ts in packages/shared), until it is updated.
+  stopped: "Stopped",
+  unread: "Not known",
 };
 
 /** Why a workflow's binding isn't served, in words. */
@@ -71,14 +72,9 @@ export const needWords: Record<AdminNeeded["state"], string> = {
   hidden: "Hidden by its admin",
 };
 
-/** What Grasp may do there, as the connection says it. */
-export const accessOf = (connection: AdminConnection): string => {
-  if (connection.tools === null) {
-    return connection.account ?? "Its own account";
-  }
-  const count = connection.tools.length;
-  return `${count} ${plural(count, "tool", "tools")} its admin allowed`;
-};
+/** The account Grasp acts as there. */
+export const accessOf = (connection: AdminConnection): string =>
+  connection.account ?? "Its own account";
 
 /** An app the workflows need, with the workflows that need it and why. */
 interface NeededApp {

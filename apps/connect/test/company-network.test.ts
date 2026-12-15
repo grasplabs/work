@@ -566,7 +566,7 @@ describe("a connector made from the URL of a server inside the network", () => {
       entry: entries.find(({ id }) => id === provider)?.companyNetwork,
       row: await shownAddress(connectionId),
       company: sent.map(({ method, path }) => `${method} ${path}`),
-      // The catalog reads Composio's toolkits there; nothing of the server.
+      // Nothing of the server goes over the internet.
       internet: internet.sent.filter(({ path }) => path === "/mcp"),
       added: events
         .filter(({ action }) => action === "connector.added")

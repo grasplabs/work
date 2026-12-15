@@ -14,8 +14,8 @@
  * the local config carries it instead.
  *
  * For the same reason connect saw none of its optional secrets: a key in
- * its `.dev.vars` that the config doesn't require (COMPOSIO_API_KEY, the
- * AI providers' keys) never reached it, so Composio was never offered
+ * its `.dev.vars` that the config doesn't require (the AI providers'
+ * keys, logo.dev's) never reached it, so what needs one was never offered
  * locally. The local config requires every secret its `.dev.vars` sets
  * that isn't a var. Only the names go into it, never a value.
  *

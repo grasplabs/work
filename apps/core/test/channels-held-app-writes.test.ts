@@ -28,7 +28,7 @@ import { heldCallsOf } from "./chat-follow.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
-import type { ToolkitServer } from "./mail-server.ts";
+import type { ToolServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
@@ -1336,7 +1336,7 @@ describe("a held write to an App in Teams", () => {
 });
 
 /** What the mail the agent reads says, and a reply to it. */
-const mailTools: ToolkitServer = {
+const mailTools: ToolServer = {
   list: [
     {
       name: "MAIL_READ",

@@ -77,12 +77,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   idempotent_calls: { erased: "connect" },
   pending_actions: { erased: "connect" },
   oauth_flows: { erased: "connect" },
-  composio_flows: { erased: "connect" },
   call_changes: { erased: "connect" },
-  composio_cleanups: { kept: "what Composio still has to delete, by its IDs" },
-  composio_tool_sends: {
-    kept: "tool lists sent to Composio, by connection ID, gone once answered",
-  },
   token_revocations: {
     kept: "revokes still owed at a provider, by connection ID: the erasure waits for them",
   },
@@ -131,9 +126,6 @@ export const reviewedPersonColumns: Readonly<
   Record<string, readonly string[]>
 > = {
   call_changes: ["on_behalf_of"],
-  // `composio_user_id` is the deployment's host, Composio's one user of
-  // it, never a person; the flow, with `user_id`, is erased whole.
-  composio_flows: ["composio_user_id", "user_id"],
   connection_tool_choices: ["chosen_by"],
   connectors: ["created_by"],
   connector_versions: ["approved_by", "created_by"],

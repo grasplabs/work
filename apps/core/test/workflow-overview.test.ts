@@ -421,7 +421,7 @@ describe("the Workflows page", buildTime, () => {
 
   it("lists an independent workflow that uses a connection through its approved binding, for those who can open it, until the approval goes", async () => {
     const by = await connectingAdmin(idp);
-    const [hubspot, builder] = await Promise.all([
+    const [{ id: hubspot }, builder] = await Promise.all([
       connectHubspot(by),
       personApi("builder"),
     ]);

@@ -37,7 +37,7 @@ import {
   linearVersionsUrl,
 } from "./linear-service.ts";
 import { objectIn } from "./loaded-object.ts";
-import { appConnection, mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
@@ -970,23 +970,6 @@ describe("a press that mustn't run anything", setUpTime, () => {
     );
   });
 
-  it("says why a confirmed write failed when it can: its connection stopped working since the card showed it", async () => {
-    // A Composio toolkit's. What it shows holds for any connection; a
-    // connector's that needs signing in again says its action isn't
-    // allowed, so this moves to a connector once a connector says so.
-    const turn = await heldTurn(idp, [], undefined, mailConnection);
-    await connectDb()
-      .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
-      .bind(turn.mail.id)
-      .run();
-    await post(pressOn(turn.person.teams, turn));
-    const edits = await editsOf(turn);
-    expect({
-      mail: await mailOf(turn.mail),
-      said: edits.at(-1)?.includes(inJson(say("stoppedConnection", "en"))),
-    }).toStrictEqual({ mail: { calls: 0, to: [] }, said: true });
-  });
-
   it.each<[string, (connectionId: string) => Promise<void>, LineName]>([
     [
       "its server moved to a version it wasn't read in, which may be tried again",
@@ -1194,23 +1177,11 @@ describe("the person's own press", setUpTime, () => {
     });
   });
 
-  it("runs nothing on a card whose write's tool an admin took away, which dropped it: the press says so and asks its conversation after it, whose turn hears it and goes on", async () => {
+  it("runs nothing on a card whose write's connection an admin disconnected, which dropped it: the press says so and asks its conversation after it, whose turn hears it and goes on", async () => {
     const admin = await signedInApi(idp, "admin");
-    // A Composio toolkit's, whose tools an admin changes on it. Goes with
-    // Composio.
-    const turn = await heldTurn(idp, [], undefined, mailConnection);
+    const turn = await heldTurn(idp);
     const [write] = await heldFor(turn.person, "chat_app");
-    // The account every Composio connection has, which the tests' own
-    // connection leaves out, as a change of its tools needs one.
-    await connectDb()
-      .prepare("UPDATE connections SET account_id = ? WHERE id = ?")
-      .bind(`ca_${turn.mail.id}`, turn.mail.id)
-      .run();
-    await admin.api.connections.changeTools({
-      connectionId: turn.mail.id,
-      tools: [{ name: "MAIL_SEARCH", read: true }],
-      expected: ["MAIL_SEND"],
-    });
+    await admin.api.connections.disconnect(turn.mail.id);
     const status = await post(pressOn(turn.person.teams, turn));
     const carried = await carriedOn(
       turn.person.teams.conversation,
@@ -1235,7 +1206,7 @@ describe("the person's own press", setUpTime, () => {
         {
           id: write?.id,
           action: "MAIL_SEND",
-          error: "connection.tools_changed",
+          error: "connection.disconnected",
           output: null,
         },
       ],

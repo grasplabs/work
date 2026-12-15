@@ -96,7 +96,7 @@ const secrets: DeploySecrets = {
   routerKey: "test-router-key",
   clientKey: "test-client-key",
   adminKey: "test-admin-key",
-  shared: { connect: { COMPOSIO_API_KEY: "composio" } },
+  shared: { connect: { OPENAI_API_KEY: "grasp-openai-key" } },
 };
 
 describe("creating an organization", () => {

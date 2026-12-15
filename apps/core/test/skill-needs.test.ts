@@ -13,11 +13,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  appConnection,
-  mailConnection,
-  mailWithSearch,
-} from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { holding, holdsNothing } from "./stored-skills.ts";
 import { conversationTurn } from "./teams-door.ts";
@@ -93,11 +89,14 @@ describe("what a skill needs", setUpTime, () => {
     const needing = `send-the-tender-${suffix}`;
     const plain = `plan-the-tender-${suffix}`;
     const elsewhere = `book-the-tender-${suffix}`;
+    // A shared mailbox nobody may use yet, which the skill names by its
+    // connector.
+    const mail = await appConnection([], mailWithSearch);
     await author.api.skills.save(
       skillText(
         needing,
         "Send the tender",
-        "requires:\n  connections: [mail]\n  tools: [mail.send]\n"
+        `requires:\n  connections: [${mail.connector}]\n  tools: [mail.send]\n`
       )
     );
     await author.api.skills.save(skillText(plain, "Plan the tender"));
@@ -126,10 +125,13 @@ describe("what a skill needs", setUpTime, () => {
       says("Done.")
     );
     await chat.ask("Send the tender.");
-    // A shared mailbox everyone may use: the agent holds it with no grant
-    // (GRA-2322), as `tools.connectionsList()` lists it. A Composio
-    // toolkit's, which a skill names by its slug. Goes with Composio.
-    await mailConnection([], mailWithSearch, { audience: "everyone" });
+    // Now everyone may use it: the agent holds it with no grant
+    // (GRA-2322), as `tools.connectionsList()` lists it.
+    await env.DB.prepare(
+      "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, 'test-admin', ?)"
+    )
+      .bind(mail.id, Date.now())
+      .run();
     await chat.ask("Send the tender.");
     const results = await codeResults(chat.stub, chat.chat.id);
     const listedIn = (name: string) =>

@@ -9,9 +9,8 @@ import { parse } from "tldts";
 
 // The logos of connectors an admin made from an MCP server's URL, from
 // logo.dev by the company domain of the server's host, else the icon that
-// domain's own website serves. Grasp draws its
-// own connectors' marks itself and Composio serves its toolkits'; a
-// connector made from a URL had only its first letter. Connect alone asks
+// domain's own website serves. Grasp draws its own connectors' marks
+// itself; a connector made from a URL had only its first letter. Connect alone asks
 // logo.dev, with Grasp's secret key, and core serves the picture from the
 // deployment's own origin (`ConnectApi.catalogLogo`, src/logos.ts), so no
 // browser calls logo.dev or the website, and the page's policy stays shut

@@ -2,12 +2,13 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { fakeComposioServer } from "./composio-api.ts";
 import {
   addConnection,
   agentFor,
   callAs,
   capabilityFor,
+  choose,
+  mailConnector,
   outcome,
   serverUrl,
 } from "./connect.ts";
@@ -16,9 +17,8 @@ import { fakeMcpServer } from "./mcp-server.ts";
 import type { FakeTool } from "./mcp-server.ts";
 
 // Which connection a call may reach and what it may do there: only a
-// connection that is active, a personal one only for its owner, only the
-// exact action the capability names, and only what connect can vouch for
-// on a Composio server, whatever the server says about its own tools.
+// connection that is active, a personal one only for its owner, and only
+// the exact action the capability names, on a connector's server.
 
 const messages = ["message-1", "message-2"];
 
@@ -51,7 +51,7 @@ const tools: FakeTool[] = [
   },
 ];
 
-const server = fakeComposioServer(serverUrl, tools, "mail");
+const server = fakeMcpServer(serverUrl, tools);
 
 const anna = agentFor("user-anna");
 const ben = agentFor("user-ben");
@@ -69,14 +69,16 @@ const write = (
 });
 
 describe("a call on a connection", () => {
-  it("runs the action and returns its output and the resources it read", async () => {
+  it("runs the action and returns its output, known by its connector and tool rather than by what its server says it read", async () => {
     const connectionId = await addConnection();
     const result = await callAs(
       anna,
       write(connectionId, "mail.list", { top: 10 })
     );
     expect(JSON.parse(result.output)).toStrictEqual({ messages });
-    expect(result.provenance).toStrictEqual(messages);
+    expect(result.provenance).toStrictEqual([`${mailConnector}/mail.list`]);
+    // Nor may core keep it as the item its server names.
+    expect(result.keep).toBeUndefined();
     expect(server.ran).toStrictEqual([
       { tool: "mail.list", input: { top: 10 } },
     ]);
@@ -143,10 +145,11 @@ describe("a call on a connection", () => {
     const connectionId = await addConnection();
     const others = ["MAIL.LIST", "Mail.List", "mail.lis", "mail.list.all"];
     const refused = await Promise.all(
-      others.map(
-        async (action) =>
-          await outcome(callAs(anna, write(connectionId, action)))
-      )
+      others.map(async (action) => {
+        // Chosen all the same: the server's own names decide.
+        await choose(connectionId, action, "write");
+        return await outcome(callAs(anna, write(connectionId, action)));
+      })
     );
     expect(refused).toStrictEqual(others.map(() => "connect.action_not_found"));
     expect(server.ran).toStrictEqual([]);
@@ -161,29 +164,6 @@ describe("a call on a connection", () => {
         exports.default.call({ ...call, action: "MAIL.LIST", capability })
       )
     ).resolves.toBe("capability.invalid");
-  });
-
-  it("treats every tool of a Composio server as a side effect, whatever it declares", async () => {
-    const connectionId = await addConnection();
-    const { idempotencyKey: _key, ...withoutKey } = write(connectionId);
-    await expect(outcome(callAs(anna, withoutKey))).resolves.toBe(
-      "connect.idempotency_key_required"
-    );
-    expect(server.ran).toStrictEqual([]);
-  });
-
-  it("holds no Composio call to one resource, whatever the server declares", async () => {
-    const connectionId = await addConnection();
-    const resource = "anna@acme.test";
-    await expect(
-      outcome(
-        callAs(anna, {
-          ...write(connectionId, "mail.read", { mailbox: resource }),
-          resource,
-        })
-      )
-    ).resolves.toBe("connect.resource_out_of_scope");
-    expect(server.ran).toStrictEqual([]);
   });
 
   it("holds a side effect from chat until the person confirms it", async () => {
@@ -203,11 +183,9 @@ describe("a call on a connection", () => {
   });
 
   it("reports a read's own error with its output", async () => {
-    // A side effect's error on Composio is of unknown outcome
+    // A side effect's error on a connector's server is of unknown outcome
     // (idempotency.test.ts); a read's is the action's failure.
-    const connectionId = await addConnection({
-      tools: JSON.stringify([{ name: "mail.search", read: true }]),
-    });
+    const connectionId = await addConnection();
     const failed = await callAs(
       anna,
       write(connectionId, "mail.search", { query: "" })
@@ -220,6 +198,7 @@ describe("a call on a connection", () => {
 
   it("is refused when its input isn't an object of arguments, or is too large", async () => {
     const connectionId = await addConnection();
+    const requestsBefore = server.requests;
     const inputs = [[], "query", 1, null];
     const refused = await Promise.all(
       inputs.map(
@@ -236,7 +215,7 @@ describe("a call on a connection", () => {
         )
       )
     ).resolves.toBe("connect.input_too_large");
-    expect(server.requests).toBe(0);
+    expect(server.requests).toBe(requestsBefore);
   });
 
   it("goes nowhere on a native connection while native connectors aren't loaded", async () => {
@@ -247,37 +226,6 @@ describe("a call on a connection", () => {
     await expect(outcome(callAs(anna, write(connectionId)))).resolves.toBe(
       "connect.server_unavailable"
     );
-    expect(server.requests).toBe(0);
-  });
-
-  it("goes nowhere but its own session's MCP endpoint on Composio's API host, over HTTPS, without credentials", async () => {
-    const withCredentials = new URL(serverUrl);
-    withCredentials.username = "user";
-    withCredentials.password = "not-a-real-password";
-    const forUser = new URL(serverUrl);
-    forUser.searchParams.set("user_id", "someone-else");
-    const path = new URL(serverUrl).pathname;
-    const servers = [
-      serverUrl.replace("https:", "http:"),
-      withCredentials.href,
-      forUser.href,
-      `https://mcp.attacker.example${path}`,
-      `https://backend.composio.dev.attacker.example${path}`,
-      `https://127.0.0.1${path}`,
-      // Another session's endpoint than the one stored for it.
-      "https://backend.composio.dev/api/v3/tool_router/session/trs_other/mcp",
-      "https://backend.composio.dev/tool_router/trs_other/mcp",
-      "https://backend.composio.dev/api/v3/connected_accounts",
-      // Composio's legacy per-server MCP URL.
-      "https://backend.composio.dev/v3/mcp/server-mail?user_id=grasp",
-    ];
-    const ends = await Promise.all(
-      servers.map(async (url) => {
-        const connectionId = await addConnection({ server: url });
-        return await outcome(callAs(anna, write(connectionId)));
-      })
-    );
-    expect(ends).toStrictEqual(servers.map(() => "connect.server_unavailable"));
     expect(server.requests).toBe(0);
   });
 });
@@ -293,7 +241,7 @@ describe("a call to a server that answers in event streams", () => {
     const started = Date.now();
     const result = await callAs(anna, write(connectionId));
     expect(Date.now() - started).toBeLessThan(5000);
-    expect(result.provenance).toStrictEqual(messages);
+    expect(JSON.parse(result.output)).toStrictEqual({ messages });
     expect(streaming.ran).toHaveLength(1);
   });
 });

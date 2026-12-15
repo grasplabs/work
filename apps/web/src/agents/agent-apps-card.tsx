@@ -56,7 +56,7 @@ export interface AgentAppsShown {
 /** An app the company offers, as the catalog has it. */
 type Offered = Pick<
   CatalogEntry,
-  "source" | "id" | "name" | "categories" | "description" | "logo"
+  "source" | "id" | "name" | "categories" | "logo"
 >;
 
 const wordBreak = /[^\p{L}\p{N}]+/u;

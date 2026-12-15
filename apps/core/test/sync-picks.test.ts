@@ -241,7 +241,7 @@ describe("picking a shared connection's places to sync", setUpTime, () => {
       shared: await admin.api.connections.syncPlaces(shared),
       personal: await admin.api.connections.syncPlaces(personal),
       // Picks only on a connection whose connector syncs picked places.
-      pickedOnToolkit: await outcome(
+      pickedWithoutFeed: await outcome(
         admin.api.connections.pickSyncPlaces(pick)
       ),
       // A place that steps out of one path segment never leaves core.
@@ -251,7 +251,7 @@ describe("picking a shared connection's places to sync", setUpTime, () => {
     }).toStrictEqual({
       shared: null,
       personal: null,
-      pickedOnToolkit: "sync.not_found",
+      pickedWithoutFeed: "sync.not_found",
       outOfPlace: "sync.invalid",
     });
   });

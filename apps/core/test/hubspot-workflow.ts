@@ -1,8 +1,8 @@
-// An independent workflow bound to HubSpot through Composio, as an admin
-// connects it and approves the binding: what Grasp's admin snapshot and
-// Integrations read of the workflows that use a connection.
+// An independent workflow bound to HubSpot, a connector an admin added by
+// its URL, as an admin connects it and approves the binding: what Grasp's
+// admin snapshot and Integrations read of the workflows that use a
+// connection.
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
-import { composioConsentText } from "@grasp-os/shared/connect";
 import type { ConnectorContract } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -15,6 +15,7 @@ import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import type { Idp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
+import { addedConnector, serverControls } from "./mail-connection.ts";
 import { openRpc, routed, signedInWithRole, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -42,7 +43,7 @@ export const connectingAdmin = async (idp: Idp) => {
 
 type Admin = Awaited<ReturnType<typeof connectingAdmin>>;
 
-/** The provider, or Composio, sending `session`'s browser back to core. */
+/** The provider sending `session`'s browser back to core. */
 export const backFromProvider = async (
   session: string,
   query: Record<string, string>
@@ -53,25 +54,32 @@ export const backFromProvider = async (
   );
 };
 
-/** HubSpot, connected through Composio by `by`: the new connection's ID. */
-export const connectHubspot = async (by: Admin): Promise<string> => {
-  const { url } = await by.connections.connectToolkit({
-    toolkit: "hubspot",
-    tools: ["HUBSPOT_LIST_CONTACTS"],
-    consent: composioConsentText,
+/**
+ * HubSpot's MCP server, added by an admin as a connector by its URL and
+ * connected by `by` with a key, for the company: the new connection's ID,
+ * and its connector's, which the connection's provider is.
+ */
+export const connectHubspot = async (
+  by: Admin
+): Promise<{ id: string; connector: string }> => {
+  const name = `hubspot-${crypto.randomUUID()}`;
+  const connector = await addedConnector(name, "HubSpot");
+  await serverControls(name).serves([
+    { name: "HUBSPOT_LIST_CONTACTS", inputSchema: { type: "object" } },
+  ]);
+  await by.connections.connectWithKey({
+    source: "connector",
+    provider: connector,
+    scope: "shared",
+    key: `key-${name}`,
     returnTo: "/connectors",
   });
-  // Composio's redirect: the callback, with its own query appended.
-  await backFromProvider(
-    by.session,
-    Object.fromEntries(new URL(url).searchParams)
-  );
   const listed = await by.connections.list();
-  const hubspot = listed.find(({ provider }) => provider === "hubspot");
+  const hubspot = listed.find(({ provider }) => provider === connector);
   if (hubspot === undefined) {
     throw new Error("HubSpot wasn't connected");
   }
-  return hubspot.id;
+  return { id: hubspot.id, connector };
 };
 
 /** The descriptor of an object with no fields, and of null. */
@@ -166,10 +174,10 @@ export const crmWorkflow = async (
     }
   );
   await grantPermission(env, by.identity, asked.id, { version: null });
-  // What connect serves the connection as: HubSpot's tool, as Composio's
-  // server would list it.
+  // What connect serves the connection as: HubSpot's tool, as its server
+  // lists it.
   const served: ConnectorContract = {
-    contract: "composio.hubspot@1",
+    contract: "connector.hubspot@1",
     actions: {
       HUBSPOT_LIST_CONTACTS: {
         tool: "HUBSPOT_LIST_CONTACTS",
@@ -205,7 +213,7 @@ export const crmWorkflow = async (
       target: {
         kind: "connector",
         permissionId: asked.id,
-        contract: "composio.hubspot@1",
+        contract: "connector.hubspot@1",
       },
       reviewed: { version: 1 },
     }

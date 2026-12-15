@@ -18,7 +18,7 @@ import type { McpToolResult } from "./mcp.ts";
 // their hash, in the call's own event. Only a native connector's are
 // taken: its code says what it changed after reading it, the release's
 // ours and reviewed, a client's connector's its builder's, which an admin
-// approved, and kept as what that code said; whatever a Composio server
+// approved, and kept as what that code said; whatever a remote server
 // says of itself is never kept as the record of a change.
 
 const changeSchema = z.strictObject({ before: z.json(), after: z.json() });

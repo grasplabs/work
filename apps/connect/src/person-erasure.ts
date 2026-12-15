@@ -6,12 +6,10 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { recordEvents } from "./audit.ts";
-import { dropToolkitFlowsOf } from "./composio-connections.ts";
 import {
   brainListedPlaces,
   brainListings,
   callChanges,
-  composioCleanups,
   connections,
   connectionToolChoices,
   connectionTools,
@@ -39,9 +37,6 @@ import { revokeOwedOf } from "./revocations.ts";
 //   as is one owed for a grant asked to connect again: this
 //   asks again for every revoke of theirs still owed, since their removal
 //   too, and refuses (`connection.erase_pending`) while any is.
-// - A Composio connection is deleted at Composio after it is stopped, by
-//   a cleanup the cron trigger retries (composio-connections.ts): while
-//   one for theirs is outstanding, this refuses.
 //
 // First of all, connect marks that their erasure began (`erased_people`),
 // and from then makes nothing of theirs again: no connection a flow of
@@ -80,22 +75,6 @@ const theirConnections = (ownerUserId: string) =>
 /** Refuses: something of theirs may still be live at a provider. */
 const pending = (): Error =>
   connectionErrors.create("connection.erase_pending");
-
-/** Whether a Composio cleanup of `ownerUserId`'s connections is outstanding. */
-const cleaningUp = async (env: Env, ownerUserId: string): Promise<boolean> => {
-  const [left] = await drizzle(env.DB)
-    .select({ id: composioCleanups.id })
-    .from(composioCleanups)
-    .where(
-      sql`${composioCleanups.sessionId} IN (
-        SELECT ${connections.composioSessionId} FROM ${connections}
-        WHERE ${theirConnections(ownerUserId)}
-          AND ${connections.composioSessionId} IS NOT NULL
-      )`
-    )
-    .limit(1);
-  return left !== undefined;
-};
 
 /** Whether a connection of `ownerUserId`'s is live. */
 const anyLive = async (env: Env, ownerUserId: string): Promise<boolean> => {
@@ -154,14 +133,10 @@ export const erasePersonal = async (
   await disconnectPersonal(env, { person: null, ownerUserIds: [ownerUserId] });
   if (
     (await revokeOwedOf(env, ownerUserId)) ||
-    (await anyLive(env, ownerUserId)) ||
-    (await cleaningUp(env, ownerUserId))
+    (await anyLive(env, ownerUserId))
   ) {
     throw pending();
   }
-  // Their Composio flows, handed over to cleanup rows, never deleted: what
-  // each made at Composio is deleted there by the clock.
-  await dropToolkitFlowsOf(env, [ownerUserId]);
   const db = drizzle(env.DB);
   // Their sources that may have a sync index: no source of theirs starts
   // once their erasure began (events.ts), so these are all there are.

@@ -1881,7 +1881,7 @@ describe(
           target: {
             kind: "connector",
             permissionId,
-            contract: "composio.mail@1",
+            contract: "connector.mail@1",
           },
           reviewed: { version: 1 },
         }

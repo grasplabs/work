@@ -34,7 +34,7 @@ import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl } from "./linear-service.ts";
 import { appConnection } from "./mail-connection.ts";
-import type { ToolkitServer } from "./mail-server.ts";
+import type { ToolServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { routed, signedInApi, unique } from "./sign-in.ts";
@@ -72,8 +72,8 @@ const readMail = {
   ],
 };
 
-/** The mail toolkit's server: a read, and a reply that changes something. */
-const mailTools: ToolkitServer = {
+/** The mail app's server: a read, and a reply that changes something. */
+const mailTools: ToolServer = {
   list: [
     {
       name: "MAIL_READ",
@@ -217,7 +217,7 @@ const crmGranted = async (): Promise<void> => {
     [{ name: "CRM_LIST_CONTACTS", read: true }],
     { name: "crm", audience: "everyone" }
   );
-  const crmTools: ToolkitServer = {
+  const crmTools: ToolServer = {
     list: [
       {
         name: "CRM_LIST_CONTACTS",

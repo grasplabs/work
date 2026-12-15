@@ -262,7 +262,7 @@ export const servingMail = (
   input: { descriptor: unknown } = mailInput
 ): Env => {
   const contract: ConnectorContract = {
-    contract: "composio.mail@1",
+    contract: "connector.mail@1",
     actions: {
       send: {
         tool: "mail.send",
@@ -386,7 +386,7 @@ export const mailingWorkflow = async (
     { type: "workflow", id: workflow.id },
     {
       alias: "mail",
-      target: { kind: "connector", permissionId, contract: "composio.mail@1" },
+      target: { kind: "connector", permissionId, contract: "connector.mail@1" },
       reviewed: { version: 1 },
     }
   );
@@ -400,7 +400,7 @@ export const mailingWorkflow = async (
         target: {
           kind: "connector",
           permissionId,
-          contract: "composio.mail@1",
+          contract: "connector.mail@1",
         },
         reviewed: { version: 1 },
       }

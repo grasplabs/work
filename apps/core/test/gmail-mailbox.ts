@@ -1,0 +1,167 @@
+/**
+ * A person's, or the company's, own Gmail for core's tests: a mailbox in
+ * the fake Google (test/stephen-google-fake.ts), and a connection to it
+ * made through connect's own sign-in, for tests whose people have no
+ * session.
+ */
+import { env } from "cloudflare:workers";
+import { z } from "zod";
+
+import {
+  askedAnd,
+  consentCode,
+  stephenGoogleUrl,
+} from "./connect-providers.ts";
+import { suiteToolsChosen } from "./mail-connection.ts";
+import { clientOrigin, signInConfig } from "./sign-in-config.ts";
+import { unique } from "./sign-in.ts";
+import { testBinding } from "./test-env.ts";
+
+/** What reached the fake Google (test/stephen-google-fake.ts `control`). */
+const readsSchema = z.object({ reads: z.array(z.string()) });
+
+/** The rights a person gives to have their mail read. */
+export const gmailRights =
+  "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.readonly";
+
+const isFetcher = (value: unknown): value is Fetcher =>
+  typeof value === "object" && value !== null && "fetch" in value;
+
+/** The outside systems connect reaches (test/connect-providers.ts). */
+const providers = (): Fetcher => {
+  const fetcher = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(fetcher)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  return fetcher;
+};
+
+/** Sets a world in the fake Google or Graph at `controlUrl`. */
+export const worldHolds = async (
+  controlUrl: string,
+  world: unknown
+): Promise<void> => {
+  await providers().fetch(controlUrl, {
+    method: "POST",
+    body: JSON.stringify(world),
+  });
+};
+
+/** Text as Gmail's API encodes a part's data: its UTF-8 in base64url, unpadded. */
+const base64Url = (text: string): string => {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(text)) {
+    binary += String.fromCodePoint(byte);
+  }
+  return btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+};
+
+/**
+ * A message as Gmail holds it (`format=full`): `subject`, and `body`, and
+ * with `attachment` a text file in its part `1` too.
+ */
+export const gmailMessage = (
+  id: string,
+  subject: string,
+  body: string,
+  attachment?: { name: string; text: string }
+) => {
+  const headers = [
+    { name: "From", value: "Ben <ben@acme.test>" },
+    { name: "Subject", value: subject },
+    { name: "Message-ID", value: `<${id}@mail.gmail.com>` },
+  ];
+  const text = {
+    mimeType: "text/plain",
+    body: {
+      size: new TextEncoder().encode(body).byteLength,
+      data: base64Url(body),
+    },
+  };
+  return {
+    id,
+    threadId: id,
+    labelIds: ["INBOX"],
+    snippet: subject,
+    internalDate: String(Date.parse("2026-11-12T09:00:00Z")),
+    payload:
+      attachment === undefined
+        ? { ...text, headers }
+        : {
+            mimeType: "multipart/mixed",
+            headers,
+            parts: [
+              { partId: "0", ...text },
+              {
+                partId: "1",
+                filename: attachment.name,
+                mimeType: "text/plain",
+                body: {
+                  size: new TextEncoder().encode(attachment.text).byteLength,
+                  data: base64Url(attachment.text),
+                },
+              },
+            ],
+          },
+  };
+};
+
+/**
+ * `owner`'s own connection to their Gmail, or without one a shared
+ * connection an admin makes to a Gmail of the company's, each tool as what
+ * it is (`suiteToolsChosen`), through connect's own sign-in. `holds` sets
+ * the messages its mailbox holds, and `read` tells what was read of it.
+ */
+export const gmailConnection = async (owner?: string) => {
+  const subject = owner ?? `company-${unique()}`;
+  const mailbox = `${subject}@acme.test`;
+  const person = {
+    userId: owner ?? "test-admin",
+    role: owner === undefined ? ("admin" as const) : ("user" as const),
+    staff: false,
+    email: owner === undefined ? "test-admin@acme.test" : mailbox,
+    accounts: [],
+  };
+  const { url } = await env.CONNECT.startConnection({
+    person,
+    provider: "google",
+    scope: owner === undefined ? "shared" : "personal",
+    origin: clientOrigin,
+    tenant: signInConfig.google.hostedDomain,
+    returnTo: "/",
+    classes: [],
+  });
+  const authorization = new URL(url);
+  const { connectionId: id } = await env.CONNECT.finishConnection({
+    person,
+    state: authorization.searchParams.get("state") ?? "",
+    code: consentCode(
+      authorization,
+      signInConfig.google.hostedDomain,
+      subject,
+      askedAnd(authorization, gmailRights)
+    ),
+    classes: [],
+    sharedMailbox: false,
+  });
+  await suiteToolsChosen(id, "google");
+  return {
+    id,
+    mailbox,
+    holds: async (
+      messages: readonly ReturnType<typeof gmailMessage>[]
+    ): Promise<void> => {
+      await worldHolds(stephenGoogleUrl, { mailbox, events: [], messages });
+    },
+    /** The path of each read that reached the mailbox, oldest first. */
+    read: async (): Promise<string[]> => {
+      const answer = await providers().fetch(stephenGoogleUrl);
+      return readsSchema
+        .parse(await answer.json())
+        .reads.filter((path) => path.includes(mailbox));
+    },
+  };
+};

@@ -185,11 +185,6 @@
       "secret_name": "ADMIN_KEY",
     },
     {
-      "binding": "COMPOSIO_API_KEY",
-      "store_id": "account-secrets-store",
-      "secret_name": "COMPOSIO_API_KEY",
-    },
-    {
       "binding": "APP_OAUTH_CLIENTS",
       "store_id": "account-secrets-store",
       "secret_name": "APP_OAUTH_CLIENTS",
@@ -400,11 +395,6 @@
           "binding": "ADMIN_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "ADMIN_KEY_STAGING",
-        },
-        {
-          "binding": "COMPOSIO_API_KEY",
-          "store_id": "account-secrets-store",
-          "secret_name": "COMPOSIO_API_KEY_STAGING",
         },
         {
           "binding": "APP_OAUTH_CLIENTS",

@@ -587,7 +587,7 @@ describe("a chat's tool search", setUpTime, () => {
     });
   });
 
-  it("shows and counts only the tools whose class is on for the person, and a toolkit's as its admin allowed them", async () => {
+  it("shows and counts only the tools whose class is on for the person, and a connector's as its admin chose them", async () => {
     const [person, admin] = await Promise.all([
       signedInApi(idp, "user"),
       signedInApi(idp, "admin"),

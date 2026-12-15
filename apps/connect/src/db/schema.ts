@@ -1,8 +1,8 @@
 import { auditRejectReasons } from "@grasp-os/shared/audit";
 import { connectorVersionStatuses } from "@grasp-os/shared/connect";
 /**
- * Connect D1 schema: the connection registry, OAuth and Composio flows under
- * way, the connections' sealed tokens, the stored answers of side effects, the side
+ * Connect D1 schema: the connection registry, OAuth flows under way, the
+ * connections' sealed tokens, the stored answers of side effects, the side
  * effects held for their person, the audit outbox, the old and new values
  * of what side effects changed, and where connect
  * listens for events and the events it read.
@@ -42,9 +42,8 @@ export interface ReaderGroupsReading {
 /**
  * One connection to an outside system, and the MCP server that carries out
  * its actions: a native connector of ours (`server` names it), a connector
- * made from an MCP server's URL (`server` and `provider` are its ID in
- * `connectors`), or a Composio server scoped to one toolkit (`server` is
- * its HTTPS URL).
+ * made from an MCP server's URL or a vendor's MCP built-in (`server` and
+ * `provider` are its ID in `connectors`).
  *
  * A personal connection is one person's own account: only calls acting for
  * `owner_user_id` may use it. A shared one (a service account or an
@@ -63,7 +62,7 @@ export const connections = sqliteTable(
       enum: ["active", "needs_reauth", "disconnected"],
     }).notNull(),
     serverKind: text("server_kind", {
-      enum: ["native", "composio", "connector"],
+      enum: ["native", "connector"],
     }).notNull(),
     server: text().notNull(),
     /**
@@ -162,49 +161,6 @@ export const connections = sqliteTable(
     syncPicksVersion: integer("sync_picks_version"),
     connectedBy: text("connected_by"),
     /**
-     * No longer read or written: the MCP server Composio's legacy API made
-     * for a Composio connection, before sessions. Migration 0044 cleared
-     * it and asked those connections to be connected again; the column is
-     * dropped in the next release (expand, then contract).
-     */
-    composioServerId: text("composio_server_id"),
-    /**
-     * For a Composio connection: the session and the auth config Composio
-     * made for it, which disconnecting deletes with its account, and the
-     * tools the admin allowed, as a JSON array of names, or of rules
-     * saying which tools only read and which input property names a
-     * tool's resource (`ComposioToolRule`). A call of any other tool is
-     * refused, and a Composio connection without them takes no calls.
-     */
-    composioSessionId: text("composio_session_id"),
-    composioAuthConfigId: text("composio_auth_config_id"),
-    /**
-     * How a Composio connection was made, and so which consent the admin
-     * gave: signing in with Composio's app (`managed`), or with a key they
-     * typed in (`key`). Null where it wasn't recorded.
-     */
-    composioAuth: text("composio_auth", { enum: ["managed", "key"] }),
-    tools: text(),
-    /**
-     * Sends of a tool list to Composio, counted: the count goes up before
-     * each send (src/composio-connections.ts `sendTools`), so a send a
-     * crash cuts short is still counted.
-     */
-    toolsSentSeq: integer("tools_sent_seq").notNull().default(0),
-    /**
-     * The send after which Composio was seen to match `tools`. Out of sync
-     * while below `tools_sent_seq`: connect's clock reconciles it.
-     */
-    toolsSettledSeq: integer("tools_settled_seq").notNull().default(0),
-    /** Reconciles that failed in a row since Composio last matched. */
-    toolsSyncFailures: integer("tools_sync_failures").notNull().default(0),
-    /**
-     * Not before when connect's clock reconciles it again: after a failure,
-     * backing off as failures add up, or while a send Composio didn't
-     * answer may still land there; null for one not yet tried.
-     */
-    toolsSyncRetryAt: timestamp("tools_sync_retry_at"),
-    /**
      * For a connection to a connector made from a URL: when its server's
      * tool list was last read (`connection_tools`), and until when that
      * read is fresh, as the server's `ttlMs` said, a minute at least and
@@ -238,13 +194,6 @@ export const connections = sqliteTable(
       .on(table.provider, table.accountId)
       .where(
         sql`${table.accountId} IS NOT NULL AND ${table.status} <> 'disconnected'`
-      ),
-    // One live key connection per toolkit (composio-connections.ts
-    // `serveAndStore`): of two connects at once, the second fails whole.
-    uniqueIndex("connections_key_toolkit_idx")
-      .on(table.provider)
-      .where(
-        sql`${table.composioAuth} = 'key' AND ${table.status} <> 'disconnected'`
       ),
     // Offboarding disconnects a removed person's personal connections.
     index("connections_owner_user_id_idx").on(table.ownerUserId),
@@ -489,8 +438,7 @@ export const suiteBlockedTools = sqliteTable(
  * connection and by its owner for a personal one (src/tool-choices.ts). A
  * tool with no row is refused, as one set to `never` is. A connector's
  * tool's row goes with the first read of its list kept that doesn't hold
- * it (src/mcp-connectors.ts `currentList`). Composio's own
- * choices stay in `connections.tools` until GRA-2329 deletes them.
+ * it (src/mcp-connectors.ts `currentList`).
  */
 export const connectionToolChoices = sqliteTable(
   "connection_tool_choices",
@@ -788,93 +736,6 @@ export const oauthFlows = sqliteTable(
     // Offboarding spends a removed person's open flows.
     index("oauth_flows_user_id_idx").on(table.userId),
   ]
-);
-
-/**
- * Composio flows under way: one row from the moment an admin consents to
- * connecting a Composio toolkit until Composio sends them back, at most ten
- * minutes. Keyed by the SHA-256 of the flow's `state`, like an OAuth flow,
- * and taken (deleted) the first time its state comes back. The auth config
- * and the connected account are the ones connect made at Composio for this
- * flow: finishing checks the account is that one, active, for that
- * toolkit. `tools` are the tools the admin allowed, as `connections.tools`
- * holds them. `flow_id` ties the admin's consent to the connection it led
- * to, in the audit log.
- */
-export const composioFlows = sqliteTable(
-  "composio_flows",
-  {
-    stateHash: text("state_hash").primaryKey(),
-    flowId: text("flow_id").notNull(),
-    /** The admin who consented: only they can finish it. */
-    userId: text("user_id").notNull(),
-    toolkit: text().notNull(),
-    authConfigId: text("auth_config_id").notNull(),
-    connectedAccountId: text("connected_account_id").notNull(),
-    tools: text().notNull(),
-    returnTo: text("return_to").notNull(),
-    expiresAt: timestamp("expires_at").notNull(),
-    /**
-     * The Composio user the account is made for (this deployment's host):
-     * the session that serves it must be that user's. Null for a flow
-     * started before sessions, which can't finish.
-     */
-    composioUserId: text("composio_user_id"),
-  },
-  (table) => [
-    index("composio_flows_expires_idx").on(table.expiresAt),
-    index("composio_flows_user_id_idx").on(table.userId),
-  ]
-);
-
-/**
- * What connect made at Composio and still has to delete there: a flow
- * that didn't finish, or a connection that was disconnected, while
- * Composio didn't take the deletion or connect had no Composio key. The
- * clock tries again at `retry_at`, waiting longer after each failed
- * `attempts`, until everything is gone. An account left there may hold
- * tokens, so nothing is forgotten.
- */
-export const composioCleanups = sqliteTable(
-  "composio_cleanups",
-  {
-    id: text().primaryKey(),
-    /**
-     * No longer read or written: a legacy MCP server to delete, before
-     * sessions. Migration 0044 cleared it; dropped in the next release.
-     */
-    serverId: text("server_id"),
-    connectedAccountId: text("connected_account_id"),
-    authConfigId: text("auth_config_id"),
-    sessionId: text("session_id"),
-    /**
-     * For a flow's cleanup: the marker everything the flow made at Composio
-     * carries in its name, which finds what no ID column names (an ID whose
-     * write failed after Composio made it).
-     */
-    marker: text(),
-    attempts: integer().notNull().default(0),
-    retryAt: timestamp("retry_at").notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [index("composio_cleanups_retry_idx").on(table.retryAt)]
-);
-
-/**
- * Sends of a tool list to Composio not yet answered, by connection and
- * count (`connections.tools_sent_seq`): one may still land at Composio
- * after a later send, so a send counted while one sent shortly before it
- * is here settles nothing (src/composio-connections.ts). Removed once
- * answered, or once a later send settles.
- */
-export const composioToolSends = sqliteTable(
-  "composio_tool_sends",
-  {
-    connectionId: text("connection_id").notNull(),
-    seq: integer().notNull(),
-    sentAt: timestamp("sent_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.connectionId, table.seq] })]
 );
 
 /**

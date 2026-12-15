@@ -92,16 +92,6 @@ import type { McpTool } from "./mcp.ts";
 // write of choices made with one version's tools is refused once the
 // connector's revision moved on from the one read with them (`toolsAsRead`):
 // another version, or none, made live since, even one live again.
-//
-// Composio's own choices stay in `connections.tools`, read by
-// connections.ts, until GRA-2329 deletes Composio: this covers
-// connections to connectors and native suites only.
-
-/** Whether `connection`'s tools are chosen here: a connector's or a suite's. */
-export const choosesTools = ({
-  serverKind,
-}: Pick<Connection, "serverKind">): boolean =>
-  serverKind === "connector" || serverKind === "native";
 
 /**
  * The stored choices of `ids`' tools, by connection, then tool, each as
@@ -239,11 +229,10 @@ export const toolChoicesFor = async (
     })
     .from(connections)
     .where(inArray(connections.id, ids));
-  const chosenRows = rows.filter(choosesTools);
   // One read of the blocks of each connector or suite, however many of
   // its connections are asked for (`blocksOf`).
   const reads = new Map<string, Promise<Set<string>>>();
-  for (const row of chosenRows) {
+  for (const row of rows) {
     if (!reads.has(blocksOf(row))) {
       reads.set(blocksOf(row), blockedOver(env.DB, row));
     }
@@ -251,14 +240,14 @@ export const toolChoicesFor = async (
   const [chosen, blocked] = await Promise.all([
     choicesOf(
       env.DB,
-      chosenRows.map(({ id }) => id)
+      rows.map(({ id }) => id)
     ),
     Promise.all(
       [...reads].map(async ([key, read]) => [key, await read] as const)
     ).then((read) => new Map(read)),
   ]);
   return Object.fromEntries(
-    chosenRows.map((row) => {
+    rows.map((row) => {
       const { id } = row;
       const over = blocked.get(blocksOf(row)) ?? new Set<string>();
       return [
@@ -276,14 +265,11 @@ export const toolChoicesFor = async (
 
 /**
  * Whether a call by `claims` is held to its connection's choices: the
- * chat's agent's, as core's gate is, on a connection to a connector or a
- * native suite. Apps' and workflows' calls go by their approved grants.
+ * chat's agent's, as core's gate is. Apps' and workflows' calls go by
+ * their approved grants.
  */
-const heldToChoices = (
-  claims: Pick<CapabilityClaims, "authority">,
-  connection: Pick<Connection, "serverKind">
-): boolean =>
-  claims.authority.subject.type === "agent" && choosesTools(connection);
+const heldToChoices = (claims: Pick<CapabilityClaims, "authority">): boolean =>
+  claims.authority.subject.type === "agent";
 
 /**
  * The choice of `action` on `connection` a call by `claims` goes by, read
@@ -300,7 +286,7 @@ export const requireChosen = async (
   connection: Pick<Connection, "id" | "serverKind">,
   action: string
 ): Promise<Exclude<ToolChoice, "never"> | undefined> => {
-  if (!heldToChoices(claims, connection)) {
+  if (!heldToChoices(claims)) {
     return undefined;
   }
   const choice = await choiceOf(db, connection.id, action);
@@ -435,11 +421,7 @@ const choosableConnection = async (
     .from(connections)
     .where(eq(connections.id, connectionId))
     .get();
-  if (
-    connection === undefined ||
-    connection.status === "disconnected" ||
-    !choosesTools(connection)
-  ) {
+  if (connection === undefined || connection.status === "disconnected") {
     throw connectErrors.create("connect.connection_not_found");
   }
   return connection;

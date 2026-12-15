@@ -27,7 +27,7 @@ const tracker: ChatPlanNeed = {
   name: "Tracker",
 };
 const hubspot: ChatPlanNeed = {
-  source: "composio",
+  source: "connector",
   provider: "hubspot",
   name: "HubSpot",
 };
@@ -37,9 +37,6 @@ describe("a plan's needs", () => {
     expect({
       nativeByConnector: unmetNeeds(planNeeding(outlook), [
         { source: "connector", provider: "microsoft", status: "active" },
-      ]),
-      nativeByComposio: unmetNeeds(planNeeding(outlook), [
-        { source: "composio", provider: "microsoft", status: "active" },
       ]),
       connectorByNative: unmetNeeds(planNeeding(tracker), [
         { source: "native", provider: tracker.provider, status: "active" },
@@ -52,7 +49,6 @@ describe("a plan's needs", () => {
       ]),
     }).toStrictEqual({
       nativeByConnector: [outlook],
-      nativeByComposio: [outlook],
       connectorByNative: [tracker],
       native: [],
       connector: [],
@@ -68,27 +64,20 @@ describe("a plan's needs", () => {
           provider: tracker.provider,
           status: "disconnected",
         },
-        { source: "composio", provider: "hubspot", status: "needs_reauth" },
+        { source: "connector", provider: "hubspot", status: "needs_reauth" },
       ])
     ).toStrictEqual([outlook, tracker, hubspot]);
   });
 
-  // A stored plan's need of a Composio toolkit stays met by a connection
-  // that isn't native of the same provider, a connector's too: when a
-  // built-in replaces the toolkit under its name, plans proposed before
-  // don't wait again.
-  it("meets a stored Composio need by a toolkit's or a connector's connection of its provider", () => {
+  it("meets a connector's need only by a connection of its provider", () => {
     expect({
-      toolkit: unmetNeeds(planNeeding(hubspot), [
-        { source: "composio", provider: "hubspot", status: "active" },
-      ]),
       connector: unmetNeeds(planNeeding(hubspot), [
         { source: "connector", provider: "hubspot", status: "active" },
       ]),
       other: unmetNeeds(planNeeding(hubspot), [
-        { source: "composio", provider: "salesforce", status: "active" },
+        { source: "connector", provider: "salesforce", status: "active" },
       ]),
-    }).toStrictEqual({ toolkit: [], connector: [], other: [hubspot] });
+    }).toStrictEqual({ connector: [], other: [hubspot] });
   });
 
   it("names each unmet need once, however many parts need it", () => {

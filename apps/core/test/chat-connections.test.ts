@@ -33,11 +33,7 @@ import { grantReviewed, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionRequestsOf, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  appConnection,
-  mailConnection,
-  mailWithSearch,
-} from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -84,23 +80,6 @@ const searches = (binding = "MAIL") =>
 /** A mail connection `owner` holds as their personal one. */
 const personalMail = async (owner: string) =>
   await appConnection([], mailWithSearch, { owner });
-
-/**
- * A Composio toolkit's mail connection `owner` holds as their personal
- * one. What it shows holds for any connection; a connector's that is no
- * longer active says its action isn't allowed rather than that it
- * stopped, so this moves to a connector once a connector says so.
- */
-const composioMail = async (owner: string) => {
-  const mail = await mailConnection([], mailWithSearch);
-  await connectDb()
-    .prepare(
-      "UPDATE connections SET scope = 'personal', owner_user_id = ? WHERE id = ?"
-    )
-    .bind(owner, mail.id)
-    .run();
-  return mail;
-};
 
 /** Hides the catalog entry of the connector `connector`. */
 const hideMail = async (admin: string, connector: string) => {
@@ -358,7 +337,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
 
   it("once granted, still holds its writes for the person, and stops with the connection", async () => {
     const person = await signedInApi(idp, "user");
-    const mail = await composioMail(person.userId);
+    const mail = await personalMail(person.userId);
     const invoice = { to: "ben@acme.test", subject: "Invoice INV-7" };
     const chats = await personalChatsOf(
       person.userId,
@@ -414,8 +393,9 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       answer: "Sent.",
       sent: { calls: 1, sent: [invoice] },
       held: [{ id: anId, action: "mail.send", output: answered }],
+      // A connection that isn't active serves no tool connect can class.
       search: refusedWith(
-        connectErrors.create("connect.connection_inactive").message
+        connectErrors.create("connect.class_unknown").message
       ),
     });
   });

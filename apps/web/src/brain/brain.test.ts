@@ -727,7 +727,6 @@ describe("a brain of a deployment that holds nothing yet", () => {
       {
         name: "Microsoft 365",
         status: "available",
-        via: "direct",
         matches: ["Microsoft 365"],
       },
     ],

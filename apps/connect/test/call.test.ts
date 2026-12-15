@@ -7,6 +7,7 @@ import {
   addConnection,
   agentFor,
   capabilityFor,
+  choose,
   outcome,
   serverUrl,
 } from "./connect.ts";
@@ -19,7 +20,7 @@ import { fakeMcpServer } from "./mcp-server.ts";
 
 const server = fakeMcpServer(serverUrl, [
   {
-    name: "mail.list",
+    name: "mail.read",
     readOnly: true,
     run: () => ({ output: { messages: [] } }),
   },
@@ -28,6 +29,8 @@ const server = fakeMcpServer(serverUrl, [
 const anna = agentFor("user-anna");
 
 let call: Call;
+/** What had reached the server before the test: its tool list, as it was connected. */
+let before: number;
 
 const callWith = async (capability: unknown, request: object = call) =>
   await outcome(exports.default.call({ ...request, capability }));
@@ -36,10 +39,12 @@ describe("calls to connect", () => {
   beforeEach(async () => {
     call = {
       connectionId: await addConnection(),
-      action: "mail.list",
+      action: "mail.read",
       input: { top: 10 },
-      idempotencyKey: "run-1:list",
+      idempotencyKey: "run-1:read",
     };
+    await choose(call.connectionId, call.action, "read");
+    before = server.requests;
   });
 
   it("go through with a capability for exactly that call", async () => {
@@ -85,7 +90,7 @@ describe("calls to connect", () => {
       )
     );
     expect(refused).toStrictEqual(refused.map(() => "capability.invalid"));
-    expect(server.requests).toBe(0);
+    expect(server.requests).toBe(before);
   });
 
   it("are refused with an expired capability, or one from the future", async () => {
@@ -101,23 +106,24 @@ describe("calls to connect", () => {
       [expired, future].map(async (capability) => await callWith(capability))
     );
     expect(refused).toStrictEqual(["capability.invalid", "capability.invalid"]);
-    expect(server.requests).toBe(0);
+    expect(server.requests).toBe(before);
   });
 
   it("are refused with a capability for another action, connection, resource or key", async () => {
     const capability = await capabilityFor(anna, call);
     const otherCalls = [
       { ...call, action: "mail.send" },
-      { ...call, action: "MAIL.LIST" },
+      { ...call, action: "MAIL.READ" },
       { ...call, connectionId: await addConnection() },
       { ...call, resource: "ceo@acme.test" },
-      { ...call, idempotencyKey: "run-2:list" },
+      { ...call, idempotencyKey: "run-2:read" },
     ];
+    before = server.requests;
     const refused = await Promise.all(
       otherCalls.map(async (other) => await callWith(capability, other))
     );
     expect(refused).toStrictEqual(otherCalls.map(() => "capability.invalid"));
-    expect(server.requests).toBe(0);
+    expect(server.requests).toBe(before);
   });
 
   it("are refused when they aren't a call", async () => {

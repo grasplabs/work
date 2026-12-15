@@ -141,9 +141,6 @@ const capabilityFor = async (
       ...(authority.subject.type === "agent"
         ? { mailboxes: await mailboxesFor(env, authority.onBehalfOf) }
         : {}),
-      ...(classed.resources === undefined
-        ? {}
-        : { resources: classed.resources }),
       ...(classed.toolClass === undefined
         ? {}
         : { toolClass: classed.toolClass }),

@@ -27,7 +27,7 @@ type Entry = OfferedCatalog["entries"][number];
 const entry = (
   id: string,
   name: string,
-  source: Entry["source"] = "composio"
+  source: Entry["source"] = "connector"
 ): Entry => ({
   source,
   id,
@@ -35,7 +35,6 @@ const entry = (
   categories: [],
   toolCount: 1,
   logo: null,
-  description: null,
   group: "Other",
   auth: "managed",
   offered: true,
@@ -50,9 +49,9 @@ const catalog: Entry[] = [
 ];
 
 const integrations: AppIntegration[] = [
-  { source: "composio", id: "hubspot", why: ["permission"] },
-  { source: "composio", id: "notion", why: ["added"] },
-  { source: "composio", id: "slack", why: ["permission", "added"] },
+  { source: "connector", id: "hubspot", why: ["permission"] },
+  { source: "connector", id: "notion", why: ["added"] },
+  { source: "connector", id: "slack", why: ["permission", "added"] },
 ];
 
 let root: Root | undefined;
@@ -179,7 +178,7 @@ describe("an App's connectors in its settings", () => {
       changes: asked.changes,
       readAgain: asked.loads > before,
     }).toStrictEqual({
-      changes: [["remove", "app-1", { source: "composio", id: "notion" }]],
+      changes: [["remove", "app-1", { source: "connector", id: "notion" }]],
       readAgain: true,
     });
   });
@@ -223,7 +222,7 @@ describe("an App's connectors in its settings", () => {
       googlePickerHasBrandSvg: true,
       googlePickerHasFallbackLetter: false,
       rowBrandsUseSvg: true,
-      changes: [["add", "app-1", { source: "composio", id: "jira" }]],
+      changes: [["add", "app-1", { source: "connector", id: "jira" }]],
       readAgain: true,
     });
   });

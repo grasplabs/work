@@ -59,7 +59,7 @@ const noCatalog: StepCatalog = new Map();
  * else the product's own mark by its ID, else none.
  */
 const logoOf = (entry: CatalogEntry): Logo | undefined => {
-  // Served: only a Composio toolkit has one (connect's logos.ts).
+  // Served: only a connector made from a URL has one (connect's logos.ts).
   if (entry.logo?.startsWith(`${catalogLogoPath}/`) === true) {
     return { src: entry.logo };
   }

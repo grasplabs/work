@@ -30,12 +30,9 @@ const entry = (
   {
     source = "native",
     group = "Other",
-    description = null,
     name = id.toUpperCase(),
     offered = true,
-  }: Partial<
-    Pick<Entry, "source" | "group" | "description" | "name" | "offered">
-  > = {}
+  }: Partial<Pick<Entry, "source" | "group" | "name" | "offered">> = {}
 ): Entry => ({
   source,
   id,
@@ -43,7 +40,6 @@ const entry = (
   categories,
   toolCount: 3,
   logo: null,
-  description,
   group,
   auth: "managed",
   offered,
@@ -170,7 +166,7 @@ describe(connectionNames, () => {
     const directory = connection("microsoft-directory", "shared", "active");
     const gmail = {
       ...connection("gmail", "personal", "active"),
-      source: "composio" as const,
+      source: "connector" as const,
     };
     const names = connectionNames([], [directory, gmail]);
     expect([names.get(directory.id), names.get(gmail.id)]).toStrictEqual([
@@ -257,7 +253,7 @@ describe("filters, search and sections", () => {
           ...entry("google", ["Email"], { name: "Google Workspace" }),
           products: ["Gmail", "Google Calendar", "Google Drive"],
         },
-        entry("outlook", ["Email"], { name: "Outlook", source: "composio" }),
+        entry("outlook", ["Email"], { name: "Outlook", source: "connector" }),
       ],
       []
     );
@@ -266,7 +262,7 @@ describe("filters, search and sections", () => {
       calendar: find(suites, "google calendar").map(({ key }) => key),
       products: suites.map(({ products }) => products),
     }).toStrictEqual({
-      outlook: ["composio:outlook", "native:microsoft"],
+      outlook: ["connector:outlook", "native:microsoft"],
       calendar: ["native:google"],
       products: [
         ["Outlook", "OneDrive", "SharePoint"],
@@ -291,8 +287,8 @@ describe("filters, search and sections", () => {
 
 describe(parseIntegrationKey, () => {
   it("reads a source and an ID, and nothing else", () => {
-    expect(parseIntegrationKey("composio:hubspot")).toStrictEqual({
-      source: "composio",
+    expect(parseIntegrationKey("connector:hubspot")).toStrictEqual({
+      source: "connector",
       id: "hubspot",
     });
     expect(parseIntegrationKey("hubspot")).toBeUndefined();
@@ -305,10 +301,16 @@ describe("beyond and nearestApps", () => {
   const listed = integrationsOf(
     [
       entry("microsoft", [], { name: "Microsoft 365" }),
-      entry("microsoft_365", [], { source: "composio", name: "Microsoft 365" }),
-      entry("hubspot", [], { source: "composio", name: "HubSpot" }),
-      entry("hubspot_ads", [], { source: "composio", name: "HubSpot Ads" }),
-      entry("google_sheets", [], { source: "composio", name: "Google Sheets" }),
+      entry("microsoft_365", [], {
+        source: "connector",
+        name: "Microsoft 365",
+      }),
+      entry("hubspot", [], { source: "connector", name: "HubSpot" }),
+      entry("hubspot_ads", [], { source: "connector", name: "HubSpot Ads" }),
+      entry("google_sheets", [], {
+        source: "connector",
+        name: "Google Sheets",
+      }),
     ],
     [connection("microsoft", "shared", "active")]
   );
@@ -339,7 +341,7 @@ describe("beyond and nearestApps", () => {
     const unoffered = integrationsOf(
       [
         entry("hubspot", [], {
-          source: "composio",
+          source: "connector",
           name: "HubSpot",
           offered: false,
         }),
@@ -352,7 +354,7 @@ describe("beyond and nearestApps", () => {
   it("keeps the app named exactly, however many shorter names it holds", () => {
     const many = integrationsOf(
       ["Sales", "Force", "Sale", "Salesforce"].map((name) =>
-        entry(name.toLowerCase(), [], { source: "composio", name })
+        entry(name.toLowerCase(), [], { source: "connector", name })
       ),
       []
     );

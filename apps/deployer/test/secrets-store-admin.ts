@@ -58,7 +58,6 @@ export const adminSecrets = (tokens: {
   [env.ROUTER_KEY, "test-router-key"],
   [env.CLIENT_KEY, "test-client-key"],
   [env.ADMIN_KEY, "test-admin-key"],
-  [env.COMPOSIO_API_KEY, "composio-key"],
   [env.APP_OAUTH_CLIENTS, "{}"],
   // Grasp's OpenAI key, which the platform AI's transcription uses; the
   // other providers' empty, as a store nobody put them in reads.

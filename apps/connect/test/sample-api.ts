@@ -8,7 +8,8 @@
  * as a 403, `refusingWrites`), carry them out and answer a refusal all the
  * same (`actingRefusals`), fail its next reads (`failingReads`), and hold
  * its next reads, writes or account lookups unanswered (`holdingReads`,
- * `holdingWrites`, `holdingLookups`) until they answer each (`held`).
+ * `holdingWrites`, `holdingLookups`) until they answer each (`held`), and
+ * have its reads list more items than one (`listing`).
  */
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { beforeEach } from "vite-plus/test";
@@ -98,7 +99,11 @@ const storage = (url: URL): Response => {
   }
 };
 
-const answer = (method: string, url: URL): Response => {
+/**
+ * The provider's answer to `method` at `url`, its item reads listing
+ * `listing` items: `item-1` first, then the others by their number.
+ */
+const answer = (method: string, url: URL, listing: number): Response => {
   const redirected = download(url);
   if (redirected !== undefined) {
     return redirected;
@@ -108,9 +113,10 @@ const answer = (method: string, url: URL): Response => {
     return method === "POST"
       ? Response.json({ id: `${mailbox}-sent` })
       : Response.json({
-          items: [
-            { id: `${decodeURIComponent(mailbox)}/item-1`, subject: "Invoice" },
-          ],
+          items: Array.from({ length: listing }, (_, index) => ({
+            id: `${decodeURIComponent(mailbox)}/item-${index + 1}`,
+            subject: "Invoice",
+          })),
         });
   }
   switch (url.pathname) {
@@ -180,6 +186,8 @@ export const fakeSampleApi = () => {
      * holds for the test to answer (`held`), its status the test's.
      */
     holdingLookups: 0,
+    /** How many items its item reads list. */
+    listing: 1,
   };
   /**
    * The held reads, in the order they arrived: a test answers one by
@@ -198,6 +206,7 @@ export const fakeSampleApi = () => {
     counters.holdingWrites = 0;
     counters.dealsWritten = 0;
     counters.holdingLookups = 0;
+    counters.listing = 1;
     held.length = 0;
   });
   const answerItems = async (method: string, url: URL): Promise<Response> => {
@@ -247,7 +256,7 @@ export const fakeSampleApi = () => {
     if (isWrite) {
       counters.written += 1;
     }
-    return answer(method, url);
+    return answer(method, url, counters.listing);
   };
   /**
    * The account a client connector's key is for: one of its own for each

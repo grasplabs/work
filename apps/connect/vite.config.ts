@@ -8,12 +8,7 @@ import {
   testConnectorsFile,
   testUrlConnectorFile,
 } from "./test/global-setup.ts";
-import {
-  appClients,
-  clients,
-  teamsBot,
-  testComposioKey,
-} from "./test/provider-config.ts";
+import { appClients, clients, teamsBot } from "./test/provider-config.ts";
 
 const migrations = await readD1Migrations(
   `${import.meta.dirname}/src/db/migrations`
@@ -47,14 +42,6 @@ const smokeBindings = Object.fromEntries(
     return value === undefined || value === "" ? [] : [[name, value]];
   })
 );
-
-/**
- * `CONNECT_WALK_ALL=1` walks every order of the Composio tool-sync tests
- * (test/composio-connections.test.ts) instead of a sample: minutes, so
- * for local runs.
- */
-const walkAll: Record<string, string> =
-  process.env.CONNECT_WALK_ALL === "1" ? { CONNECT_WALK_ALL: "1" } : {};
 
 /**
  * The system inside the client's network the tests reach through the
@@ -131,8 +118,6 @@ export default defineProject({
           GOOGLE_DOCUMENTS_CLIENT_SECRET: clients.googleDocuments.secret,
           // Grasp's apps at the apps, as test/app-provider.ts knows them.
           APP_OAUTH_CLIENTS: JSON.stringify(appClients),
-          // Grasp's key for Composio, as test/composio-api.ts checks it.
-          COMPOSIO_API_KEY: testComposioKey,
           // The client's own Teams bot, as test/bot-connector.ts knows it.
           TEAMS_BOT_ID: teamsBot.id,
           TEAMS_BOT_TENANT_ID: teamsBot.tenant,
@@ -140,7 +125,6 @@ export default defineProject({
           CONNECT_MIGRATIONS: migrations,
           COMPANY_NETWORK_TEST_ORIGIN: companyNetworkOrigin,
           ...smokeBindings,
-          ...walkAll,
         },
         // The route into the company network, as on-prem: a workerd network
         // of its own that allows only the approved address

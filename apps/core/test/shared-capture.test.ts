@@ -18,8 +18,8 @@ import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-next-leaks-harness.ts";
 import { afterFirstRead } from "./d1-after-first-read.ts";
+import { gmailConnection, gmailMessage } from "./gmail-mailbox.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -30,8 +30,8 @@ import { connectDb } from "./test-env.ts";
 // the one held; one kept during an erasure or after a disconnect; a read
 // of others' things kept; the same record kept twice, once per member;
 // someone who made an agent read it reading it back from outside the
-// audience. Through the real connect for a chat, with only the toolkit's
-// MCP server faked; races through the capture itself, with the
+// audience. Through the real connect for a chat, with only Google
+// faked; races through the capture itself, with the
 // competing change landing between its claim and its add.
 
 const idp = mockIdp();
@@ -53,39 +53,6 @@ const step = (...calls: string[]) =>
   codeStep(
     `let last; ${calls.map((call) => `last = ${call};`).join(" ")} return last;`
   );
-
-/** The toolkit's tools: a read of the company's deals, and one of others' mail. */
-const listed = [
-  {
-    name: "mail.search",
-    inputSchema: {
-      type: "object",
-      properties: { query: { type: "string" } },
-    },
-  },
-  {
-    name: "mail.others",
-    inputSchema: {
-      type: "object",
-      properties: { mailbox: { type: "string" } },
-    },
-  },
-];
-
-/**
- * Both marked as reads by the admin, and tagged read-only by Composio
- * (test/composio-api.ts): each a read of what the connection holds.
- */
-const allowed = [
-  { name: "mail.search", read: true },
-  { name: "mail.others", read: true },
-];
-
-/** A toolkit's answer as structured content, its text beside it. */
-const structured = (content: Record<string, unknown>) => ({
-  content: [{ type: "text", text: JSON.stringify(content) }],
-  structuredContent: content,
-});
 
 /** Grants the chat's agent `actions` on `connectionId` under `binding`. */
 const grant = async (
@@ -149,32 +116,37 @@ const shown = ({ action, actor, detail }: AuditEvent) => ({
   reason: detail.reason ?? null,
 });
 
-/** The key a shared read of `mail.search` for `query` is kept under. */
-const keyOf = async (connectionId: string, query: string): Promise<string> =>
-  `connected:${connectionId}/0/${await sharedReadHashOf("mail.search", {
-    input: { query },
-  })}`;
+/** The tool each test reads with: one message of a mailbox. */
+const readTool = "gmail.users.messages.get";
+
+/** The key a shared read of the message `id` is kept under, in `generation`. */
+const keyOf = async (
+  connectionId: string,
+  id: string,
+  generation = 0
+): Promise<string> =>
+  `connected:${connectionId}/${generation}/${await sharedReadHashOf(readTool, id)}`;
 
 /** The shared store's state of `key`: free, held or erased. */
 const keyState = async (key: string): Promise<string> =>
   await brainOf(inJurisdiction(env, env.BRAIN_STORE)).keyState(key);
 
-/** A shared toolkit connection in connect's registry, its search a read the admin allowed. */
+/** A shared Google Workspace connection in connect's registry. */
 const sharedMail = async (): Promise<string> => {
   const id = `connection-mail-${unique()}`;
   const now = Date.now();
   await connectDb()
     .prepare(
-      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, composio_session_id, tools, created_at, updated_at) VALUES (?, 'mail', 'shared', NULL, 'active', 'composio', 'https://mail.test/mcp', 'trs_fixture', ?, ?, ?)"
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'google', 'shared', NULL, 'active', 'native', 'google-workspace', ?, ?)"
     )
-    .bind(id, JSON.stringify([{ name: "mail.search", read: true }]), now, now)
+    .bind(id, now, now)
     .run();
   return id;
 };
 
 /**
- * `reader`'s chat's agent's search of `connectionId` for `marker`,
- * captured with `between` landing right after the record was named
+ * `reader`'s chat's agent's read of the message `marker` through
+ * `connectionId`, captured with `between` landing right after the record was named
  * (`claimSharedRead`) and before the Brain is given it.
  */
 const capturedWith = async (
@@ -198,12 +170,12 @@ const capturedWith = async (
       runId: crypto.randomUUID(),
     },
     connectionId,
-    "mail.search",
-    { query: marker },
+    readTool,
+    { userId: "sales@acme.test", id: marker },
     {
       result: {
-        output: JSON.stringify(`Deal ${marker}`),
-        provenance: [],
+        output: JSON.stringify({ subject: `Deal ${marker}` }),
+        provenance: [marker],
         keep: true,
       },
       readAt,
@@ -254,13 +226,8 @@ describe("what agents read through a shared connection", setUpTime, () => {
     ]);
     const sales = await newTeam(ann.userId, bea.userId, dana.userId);
     const deal = markerOf();
-    const company = await mailConnection([], allowed, {
-      provider: "mail_own",
-    });
-    await company.serves(listed);
-    await company.answers({
-      "mail.search": structured({ deals: [`Deal ${deal}`] }),
-    });
+    const company = await gmailConnection();
+    await company.holds([gmailMessage(deal, `Deal ${deal}`, "Signed.")]);
     await chooseAudience(admin.api, company.id, {
       kind: "team",
       teamId: sales,
@@ -269,16 +236,15 @@ describe("what agents read through a shared connection", setUpTime, () => {
     // audience, is refused it,
     // though his agent was granted it (GRA-2322). One chat at a time: the
     // tests' model answers whichever asks.
-    const search = calling("MAIL", "mail.search", { query: deal });
-    for (const [person, code, actions] of [
-      [ann, step(search), ["mail.search"]],
-      [bea, step(search), ["mail.search"]],
-      [carl, step(search), ["mail.search"]],
-    ] as const) {
+    const read = calling("MAIL", readTool, {
+      userId: company.mailbox,
+      id: deal,
+    });
+    for (const person of [ann, bea, carl]) {
       // oxlint-disable-next-line no-await-in-loop -- one chat at a time
-      const chat = await chatOf(person.userId, code, says("Read it."));
+      const chat = await chatOf(person.userId, step(read), says("Read it."));
       // oxlint-disable-next-line no-await-in-loop -- one chat at a time
-      await grant(chat, company.id, "MAIL", [...actions]);
+      await grant(chat, company.id, "MAIL", [readTool]);
       // oxlint-disable-next-line no-await-in-loop -- one chat at a time
       await chat.ask("Read it.");
     }
@@ -314,10 +280,12 @@ describe("what agents read through a shared connection", setUpTime, () => {
       "efgh",
       crypto.randomUUID().replaceAll("-", ""),
     ].join("");
-    // A toolkit's block of JSON whose string has the cookie on the line
-    // after a password, where a line break is `\n` (GRA-1880).
-    const body = JSON.stringify({ body: `password: x\nCookie: sid=${token}` });
-    const query = markerOf();
+    // JSON whose string has the cookie on the line after a password, where
+    // a line break is `\n` (GRA-1880).
+    const output = JSON.stringify({
+      body: `password: x\nCookie: sid=${token}`,
+    });
+    const message = markerOf();
     await captureRead(
       env,
       {
@@ -328,19 +296,15 @@ describe("what agents read through a shared connection", setUpTime, () => {
         runId: crypto.randomUUID(),
       },
       connectionId,
-      "mail.search",
-      { query },
+      readTool,
+      { userId: "sales@acme.test", id: message },
       {
-        result: {
-          output: JSON.stringify([{ type: "text", text: body }]),
-          provenance: [],
-          keep: true,
-        },
+        result: { output, provenance: [message], keep: true },
         readAt: new Date(),
       }
     );
     await captures(connectionId, 1);
-    const key = await keyOf(connectionId, query);
+    const key = await keyOf(connectionId, message);
     const kept = await readSourceVersionAs(env, member, {
       source: { producer: "connected", id: key.slice("connected:".length) },
       version: 1,
@@ -350,7 +314,7 @@ describe("what agents read through a shared connection", setUpTime, () => {
       text: kept?.text,
       token: kept?.text.includes(token),
     }).toStrictEqual({
-      text: String.raw`{"body":"password: [redacted] [redacted]"}`,
+      text: String.raw`{"body":"password: [redacted]\nCookie: [redacted]"}`,
       token: false,
     });
   });
@@ -463,11 +427,7 @@ describe("what agents read through a shared connection", setUpTime, () => {
       found: [await finds(member, before), await finds(member, after)],
       keys: [
         await keyState(await keyOf(connectionId, before)),
-        await keyState(
-          `connected:${connectionId}/1/${await sharedReadHashOf("mail.search", {
-            input: { query: after },
-          })}`
-        ),
+        await keyState(await keyOf(connectionId, after, 1)),
       ],
     }).toStrictEqual({
       events: [

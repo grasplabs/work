@@ -129,8 +129,7 @@ import type { Kept } from "./idempotency.ts";
 // bytes that differ (a file deleted or not the same) leave it waiting, and
 // the only bytes sent are those its person was shown.
 //
-// The account fence (CN15) compares the connection's provider account; a
-// Composio connection has none recorded, so it never trips there.
+// The account fence (CN15) compares the connection's provider account.
 
 type Row = typeof pendingActions.$inferSelect;
 
@@ -238,7 +237,7 @@ type ToolDescribe = NonNullable<
  * tool does, in the manifest `manifests` finds (connector-lookup.ts
  * `manifestFor`): the release's, ours and reviewed, or a client's
  * connector's live version, its builder's words, which an admin approved.
- * Whatever a Composio server says of its tools never is.
+ * Whatever a remote server says of its tools never is.
  */
 const describedBy = async (
   manifests: Manifests,

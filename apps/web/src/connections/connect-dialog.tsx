@@ -1,17 +1,13 @@
 import {
   canConnect,
   canSignInAgain,
-  composioConsentText,
-  composioKeyConsentText,
   connectionErrors,
 } from "@grasp-os/shared/connect";
 import type {
   CatalogHost,
   CatalogLogin,
-  CatalogTool,
   ConnectionScope,
   ListedConnection,
-  ToolkitKeyField,
 } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -45,22 +41,12 @@ import type { ComponentProps, ReactNode } from "react";
 
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
-import { LoadingLines } from "../frame/page-states.tsx";
-import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import type { Integration } from "./integrations.ts";
-import { sortTools, startingChoice } from "./permissions/model.ts";
-import type { SortedTool } from "./permissions/model.ts";
-import { TrustLine, useTallyWords } from "./permissions/parts.tsx";
-import { PermissionChoice } from "./permissions/permission-choice.tsx";
+import { TrustLine } from "./permissions/parts.tsx";
 import { ProviderMark } from "./provider-mark.tsx";
 import { RedirectAddress } from "./redirect-address.tsx";
 import { ScopeCards } from "./scope-cards.tsx";
-import { SupportDetails, supportOfError } from "./support-details.tsx";
-import type { Support } from "./support-details.tsx";
-import { allowedOf, toolRules } from "./tool-choices.ts";
-import type { AllowedTool } from "./tool-choices.ts";
 
 // Connecting an app, in one dialog wherever it opens (onboarding, the
 // Integrations page, an app's page): the app's logo and name, what
@@ -69,9 +55,7 @@ import type { AllowedTool } from "./tool-choices.ts";
 // uses it, then signs in. A connector an admin made from a URL is connected
 // as a native suite is: signing in at its server, or typing the key it
 // takes; one whose server is inside the company's own network only by an
-// admin, for everyone. A Composio toolkit asks an admin what Grasp may
-// do (`PermissionChoice`), with the consent word for word behind the trust
-// line, then signs in, or takes the key typed in here. Signing in again to
+// admin, for everyone. Signing in again to
 // a connection whose access ran out is the same sign-in for its provider and
 // scope. Core and connect check every step: the dialog offers only what the
 // role can do. The corner's close cancels.
@@ -100,8 +84,8 @@ export const membersConnect = (integration: Integration): boolean =>
 
 /**
  * Whether an admin connects it for this person: they can't connect it, and
- * an admin could. Not where no one can (an entry not offered, one Grasp
- * still has to set up): that isn't waiting for an admin.
+ * an admin could. Not where no one can (an entry not offered): that isn't
+ * waiting for an admin.
  */
 export const waitsForAdmin = (
   integration: Integration,
@@ -142,7 +126,7 @@ const styles = stylex.create({
   part: { display: "grid", gap: space[2] },
   // A secondary action on its own line: as wide as its words.
   aside: { justifySelf: "start" },
-  // What the choice adds up to gives way to the button: one line, cut short.
+  // The space before the button, which keeps it at the footer's end.
   foot: {
     overflow: "hidden",
     flexBasis: 0,
@@ -178,7 +162,6 @@ const useSignInStart = () => {
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
-  const [support, setSupport] = useState<Support>();
   const newest = useRef(0);
   // Closed, the dialog's attempts count no more: one that answers later
   // neither sends the browser away nor says it failed.
@@ -199,7 +182,6 @@ const useSignInStart = () => {
     setAttempt(mine);
     setBusy(true);
     setFailure(undefined);
-    setSupport(undefined);
     try {
       const started = await core.withSession(action);
       if (current()) {
@@ -213,12 +195,11 @@ const useSignInStart = () => {
     } catch (error) {
       if (current()) {
         setFailure(onFailed?.(error) ?? failureText(error));
-        setSupport(supportOfError(error));
         setBusy(false);
       }
     }
   };
-  return { attempt, begin, busy, failure, support };
+  return { attempt, begin, busy, failure };
 };
 
 /** How long a start may take before the dialog offers to try again. */
@@ -396,9 +377,7 @@ const Parts = ({
   description,
   children,
   failure,
-  support,
   trust,
-  foot,
   action,
 }: {
   integration: Integration;
@@ -407,11 +386,7 @@ const Parts = ({
   children?: ReactNode;
   /** Why something failed, over the trust line. */
   failure: string | undefined;
-  /** What a refusal names for support, under why it failed. */
-  support?: Support | undefined;
   trust: ReactNode;
-  /** A line beside the action, such as what the choice adds up to. */
-  foot?: string;
   action: ReactNode;
 }) => (
   <>
@@ -433,20 +408,13 @@ const Parts = ({
         {failure === undefined ? null : (
           <Alert variant="destructive">
             <AlertTitle>{failure}</AlertTitle>
-            {support === undefined ? null : <SupportDetails {...support} />}
           </Alert>
         )}
         {trust}
       </div>
     </DialogBody>
     <DialogFooter>
-      <span {...stylex.props(styles.foot)}>
-        {foot === undefined ? null : (
-          <Text as="span" color="muted" size="sm" truncate>
-            {foot}
-          </Text>
-        )}
-      </span>
+      <span {...stylex.props(styles.foot)} />
       {action}
     </DialogFooter>
   </>
@@ -602,9 +570,21 @@ const ClientEntry = ({
   );
 };
 
+/**
+ * A field an admin types in to connect with more than a key: its name, its
+ * label, what it is for, whether it is needed, and whether it is secret.
+ */
+interface KeyField {
+  name: string;
+  label: string;
+  description: string | null;
+  required: boolean;
+  secret: boolean;
+}
+
 /** Whether every field of `fields` that is needed has something typed in it. */
 const filledIn = (
-  fields: readonly ToolkitKeyField[],
+  fields: readonly KeyField[],
   values: Readonly<Record<string, string>>
 ): boolean =>
   fields.every(
@@ -617,7 +597,7 @@ const filledIn = (
  * declares, which is not translated; the one that names the account shown
  * as it is typed, every other hidden.
  */
-const loginFields = (login: CatalogLogin): ToolkitKeyField[] =>
+const loginFields = (login: CatalogLogin): KeyField[] =>
   login.fields.map((name) => ({
     name,
     label: name,
@@ -627,9 +607,8 @@ const loginFields = (login: CatalogLogin): ToolkitKeyField[] =>
   }));
 
 /**
- * What an admin types to connect with more than a key: a Composio
- * toolkit's fields, as Composio describes each, or a native app's login
- * fields. A secret one is a password, never filled back in; the others
+ * What an admin types to connect with more than a key: a native app's
+ * login fields. A secret one is a password, never filled back in; the others
  * are typed in the clear; nothing is suggested in either. Each value goes
  * on exactly as typed or pasted. The values
  * stay in this form until they go to core, and the form never submits
@@ -648,7 +627,7 @@ const KeyFields = ({
   children,
 }: {
   id?: string;
-  fields: readonly ToolkitKeyField[];
+  fields: readonly KeyField[];
   values: Readonly<Record<string, string>>;
   disabled: boolean;
   /**
@@ -873,7 +852,7 @@ const NativeConnect = ({
   newClient: boolean;
   returnTo: string;
 }) => {
-  const { attempt, begin, busy, failure, support } = useSignInStart();
+  const { attempt, begin, busy, failure } = useSignInStart();
   const { t } = useLingui();
   const address = integration.companyNetwork;
   const { login, hosts, sharedOnly } = integration;
@@ -1036,7 +1015,6 @@ const NativeConnect = ({
       }
       description={description()}
       failure={failure}
-      support={support}
       integration={integration}
       title={titleOf()}
       trust={<TrustLine words={trust()} />}
@@ -1100,254 +1078,6 @@ const NativeConnect = ({
 };
 
 /**
- * Disconnects the connections a toolkit's new one replaces, first:
- * Composio's account can't be signed in to again, and the same account
- * can't be connected twice.
- */
-const disconnectReplaced = async (
-  session: Session,
-  replacing: readonly ListedConnection[]
-): Promise<void> => {
-  await Promise.all(
-    replacing.map(async ({ id }) => await session.connections.disconnect(id))
-  );
-};
-
-/** A toolkit's tools, sorted, or why core couldn't list them. */
-const useSortedTools = (
-  integration: Integration
-): {
-  sorted: SortedTool[] | undefined;
-  failure: string | undefined;
-} => {
-  const { i18n } = useLingui();
-  const { source, id } = integration;
-  const core = useCore();
-  const [listed, setListed] = useState<Loaded<CatalogTool[]>>();
-  useEffect(() => {
-    const left = new AbortController();
-    const read = async (): Promise<void> => {
-      const loaded = await loadFromCore(
-        core,
-        async (session) => await session.connections.catalogTools(source, id),
-        left.signal
-      );
-      if (!left.signal.aborted) {
-        setListed(loaded);
-      }
-    };
-    void read();
-    return () => {
-      left.abort();
-    };
-  }, [core, source, id]);
-  const tools = listed?.state === "ready" ? listed.data : undefined;
-  const sorted = tools === undefined ? undefined : sortTools(tools, id);
-  const failure =
-    listed === undefined || listed.state === "ready"
-      ? undefined
-      : (notLoadedText(listed, i18n) ?? undefined);
-  return { sorted, failure };
-};
-
-/** The fields a toolkit that takes a key asks for; none read for one that signs in. */
-const useKeyFields = (
-  id: string,
-  key: boolean
-): Loaded<ToolkitKeyField[]> | undefined => {
-  const core = useCore();
-  const [loaded, setLoaded] = useState<Loaded<ToolkitKeyField[]>>();
-  useEffect(() => {
-    const left = new AbortController();
-    const read = async (): Promise<void> => {
-      const answer = await loadFromCore(
-        core,
-        async (session) => await session.connections.keyFields(id),
-        left.signal
-      );
-      if (!left.signal.aborted) {
-        setLoaded(answer);
-      }
-    };
-    if (key) {
-      void read();
-    }
-    return () => {
-      left.abort();
-    };
-  }, [core, id, key]);
-  return loaded;
-};
-
-/** A key toolkit's fields, what is typed in them, and whether every one it needs is filled. */
-const useKeyEntry = (id: string, key: boolean) => {
-  const { i18n } = useLingui();
-  const loaded = useKeyFields(id, key);
-  const [values, setValues] = useState<Record<string, string>>({});
-  const fields = loaded?.state === "ready" ? loaded.data : undefined;
-  const filled = !key || (fields !== undefined && filledIn(fields, values));
-  const failure =
-    loaded === undefined || loaded.state === "ready"
-      ? undefined
-      : (notLoadedText(loaded, i18n) ?? undefined);
-  const handleChange = (name: string, value: string): void => {
-    setValues((current) => ({ ...current, [name]: value }));
-  };
-  return {
-    fields,
-    values,
-    filled,
-    failure,
-    loading: key && loaded === undefined,
-    handleChange,
-  };
-};
-
-/**
- * Where a toolkit's choice starts: what `from`, a connection that stopped
- * working, allowed of what the toolkit still lists, each tool keeping the
- * resource it was held to, and a read only where Composio tags the tool
- * read-only; otherwise every tool that only looks.
- */
-const startOf = (
-  sorted: readonly SortedTool[],
-  from: ListedConnection | undefined
-): AllowedTool[] => {
-  if (from === undefined) {
-    return startingChoice(sorted);
-  }
-  const readOnly = new Map(
-    sorted.map(({ tool }) => [tool.name, tool.readOnly] as const)
-  );
-  // A read only where Composio tags the tool read-only: connect refuses
-  // any other, so one the stopped connection held as a read starts as
-  // a write.
-  return allowedOf(from)
-    .filter(({ name }) => readOnly.has(name))
-    .map((tool) =>
-      tool.read && readOnly.get(tool.name) !== true
-        ? { ...tool, read: false }
-        : tool
-    );
-};
-
-/**
- * Connecting a Composio toolkit, for an admin: what Grasp may do, the
- * consent as written behind the trust line, then signing in, or, for one
- * that takes a key, the key typed in here. A Read tool runs without asking;
- * a call of any other waits for its person to confirm it wherever a person
- * is there (chat, an App they use), and a workflow's run makes it as a step.
- */
-const ToolkitConnect = ({
-  integration,
-  replacing,
-  startFrom,
-  returnTo,
-}: {
-  integration: Integration;
-  replacing: readonly ListedConnection[];
-  startFrom: ListedConnection | undefined;
-  returnTo: string;
-}) => {
-  const { attempt, begin, busy, failure, support } = useSignInStart();
-  const { t } = useLingui();
-  const [chosen, setChosen] = useState<AllowedTool[]>();
-  const app = integration.name;
-  const { id } = integration;
-  const key = integration.auth === "key";
-  const { sorted, failure: notListed } = useSortedTools(integration);
-  const entry = useKeyEntry(id, key);
-  const allowed =
-    chosen ?? (sorted === undefined ? [] : startOf(sorted, startFrom));
-  const tally = useTallyWords(allowed);
-  const connect = async (): Promise<void> => {
-    await begin(async (session) => {
-      await disconnectReplaced(session, replacing);
-      // The consent word for word as the dialog holds it: core records its hash.
-      return key
-        ? await session.connections.connectToolkitWithKey({
-            toolkit: id,
-            tools: toolRules(allowed),
-            consent: composioKeyConsentText,
-            values: entry.values,
-            returnTo,
-          })
-        : await session.connections.connectToolkit({
-            toolkit: id,
-            tools: toolRules(allowed),
-            consent: composioConsentText,
-            returnTo,
-          });
-    });
-  };
-  return (
-    <Parts
-      action={
-        <MainAction
-          app={app}
-          attempt={attempt}
-          busy={busy}
-          disabled={allowed.length === 0 || !entry.filled}
-          onStart={() => {
-            void connect();
-          }}
-          retries={!key}
-        >
-          {key ? t`Allow and connect` : t`Allow and sign in`}
-        </MainAction>
-      }
-      description={
-        key
-          ? t`Choose what Grasp may do in ${app}, then enter its key.`
-          : t`Choose what Grasp may do in ${app}, then sign in there.`
-      }
-      failure={failure ?? notListed ?? entry.failure}
-      support={failure === undefined ? undefined : support}
-      foot={tally}
-      integration={integration}
-      title={
-        startFrom === undefined ? t`Connect ${app}` : t`Connect ${app} again`
-      }
-      trust={
-        <TrustLine
-          consent={key ? composioKeyConsentText : composioConsentText}
-          words={
-            key
-              ? t`Composio keeps the key in its cloud. Grasp uses it only for what you allow.`
-              : t`You sign in at ${app}. Composio keeps the access in its cloud, and Grasp uses it only for what you allow.`
-          }
-        />
-      }
-    >
-      {sorted === undefined && notListed === undefined ? (
-        <LoadingLines />
-      ) : null}
-      {sorted === undefined ? null : (
-        <div {...stylex.props(fadeIn)}>
-          <PermissionChoice
-            allowed={allowed}
-            app={app}
-            onAllowed={setChosen}
-            sorted={sorted}
-          />
-        </div>
-      )}
-      {entry.loading ? <LoadingLines /> : null}
-      {entry.fields === undefined ? null : (
-        <KeyFields
-          disabled={busy}
-          fields={entry.fields}
-          onChange={entry.handleChange}
-          values={entry.values}
-        />
-      )}
-    </Parts>
-  );
-};
-
-const noneReplaced: readonly ListedConnection[] = [];
-
-/**
  * The dialog: connecting `integration`, or signing in again to `again`.
  * Open only for someone `canConnect` or `canReconnect` allows. The flow
  * sends the browser back to `returnTo`: by default the integration's page.
@@ -1356,8 +1086,6 @@ export const ConnectDialog = ({
   integration,
   identity,
   again,
-  replacing = noneReplaced,
-  startFrom,
   newClient = false,
   returnTo,
   open,
@@ -1378,16 +1106,6 @@ export const ConnectDialog = ({
    * the one it has (`companyClient` "entered"): an admin's.
    */
   newClient?: boolean;
-  /**
-   * A toolkit's key connections that stopped working, disconnected as its
-   * new key is added: connect keeps one key connection of a toolkit.
-   */
-  replacing?: readonly ListedConnection[];
-  /**
-   * A toolkit's connection that stopped working, which this one is
-   * connected again beside: the choice starts from what it allowed.
-   */
-  startFrom?: ListedConnection;
   returnTo?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -1401,7 +1119,7 @@ export const ConnectDialog = ({
     <DialogContent finalFocus={finalFocus}>
       <Leaving value={onLeaving}>
         {/* Only while open, so each opening starts afresh. */}
-        {open && integration.source !== "composio" ? (
+        {open ? (
           <NativeConnect
             again={again}
             identity={identity}
@@ -1410,14 +1128,6 @@ export const ConnectDialog = ({
             returnTo={
               returnTo ?? returnToOf(integration.key, again !== undefined)
             }
-          />
-        ) : null}
-        {open && integration.source === "composio" ? (
-          <ToolkitConnect
-            integration={integration}
-            replacing={replacing}
-            returnTo={returnTo ?? returnToOf(integration.key)}
-            startFrom={startFrom}
           />
         ) : null}
       </Leaving>

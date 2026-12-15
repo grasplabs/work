@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A connector binding names a contract of Grasp's catalog only
+
+Surface: 489d8595f7df4dd5
+
+- Composio is gone, and with it its contracts and types: before `binding.connector("calendar", { contract: "composio.googlecalendar@1", actions: ["GOOGLECALENDAR_EVENTS_LIST"] })` → after `binding.connector("calendar", { contract: "google-workspace.calendar.calendars.events@1", actions: ["list"] })`: a contract the release's catalog lists (`ConnectorContract`), with its own actions. An app with no such contract has none to bind. `ComposioContract` and `ComposioCall` are gone: before `const call: ComposioCall = …` → after the action's own type, as `ctx.connections.<alias>.<action>` returns it.
+- Behaviour: a binding to a `composio.<toolkit>@1` contract is served by nothing, and its calls fail as a missing connection's do.
+
 ## A run is never `compensating`
 
 Surface: 3b4d956739defc89

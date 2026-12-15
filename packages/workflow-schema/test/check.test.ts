@@ -655,7 +655,7 @@ describe("checking a workflow", () => {
   });
 
   it("passes two actions of a connection that nest only without their contract's group, each read by its whole name", () => {
-    // Of `composio.mail@1`, group `mail`: `notes` and `notes.add` without
+    // Of `connector.mail@1`, group `mail`: `notes` and `notes.add` without
     // it, `mail.notes` and `notes.add` whole.
     expect(
       codesOf(
@@ -713,7 +713,7 @@ describe("checking a workflow", () => {
         ...document,
         bindings: {
           ...document.bindings,
-          connectors: { mail: { contract: "composio.mail@1", state: {} } },
+          connectors: { mail: { contract: "connector.mail@1", state: {} } },
         },
       }),
       into: codesAt(

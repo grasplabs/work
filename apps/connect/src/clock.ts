@@ -3,11 +3,6 @@ import { ClockObject } from "@grasp-os/workerflow/clock";
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
 
 import { resealAiProviderKeys } from "./ai-providers.ts";
-import {
-  purgeExpiredToolkitFlows,
-  reconcileUnsyncedTools,
-  retryComposioCleanups,
-} from "./composio-connections.ts";
 import { resealConnectorSecrets } from "./connector-providers.ts";
 import { purgeExpiredFlows, resealFlows } from "./oauth.ts";
 import { expireHeldActions } from "./pending.ts";
@@ -23,28 +18,10 @@ import { resealTokens } from "./tokens.ts";
 
 /** Every task connect's clock runs. */
 export const clockTasks: readonly ClockTask<Env>[] = [
-  // OAuth and Composio flows nobody finished.
+  // OAuth flows nobody finished.
   { name: "oauth.flows", period: "minute", run: purgeExpiredFlows },
-  {
-    name: "composio.flows",
-    period: "minute",
-    run: purgeExpiredToolkitFlows,
-  },
-  // Deletions at Composio earlier tries couldn't make.
-  {
-    name: "composio.cleanups",
-    period: "minute",
-    run: retryComposioCleanups,
-  },
   // Revokes at a provider a disconnect couldn't make (src/revocations.ts).
   { name: "oauth.revocations", period: "minute", run: retryRevocations },
-  // Composio's tools brought to connect's, where a change's reconcile
-  // didn't finish.
-  {
-    name: "composio.tools",
-    period: "minute",
-    run: reconcileUnsyncedTools,
-  },
   // Given-up revokes listed long enough (src/revocations-by-hand.ts).
   { name: "oauth.given_up", period: "minute", run: pruneGivenUpRevocations },
   // Held writes from a chat platform whose company's day is over.

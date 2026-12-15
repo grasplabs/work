@@ -80,8 +80,8 @@ import { callTool } from "./tool-calls.ts";
 //      at the start.
 // AP16 A provider ID taking another's place: a suite's client (its entry
 //      in APP_OAUTH_CLIENTS), the directory's, the documents', an HR
-//      platform's, Composio's or a URL connector's; two connectors for
-//      one provider.
+//      platform's or a URL connector's; two connectors for one
+//      provider.
 // AP17 Revoking one token where the grant is the account's: an owed
 //      revoke ending the grant the same account consented to again.
 // AP18 A grant connect can't read counted as held: a consent whose answer

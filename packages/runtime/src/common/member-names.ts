@@ -6,7 +6,7 @@
 // except `-`, so the mapping only touches that. The name is split on `-`,
 // the first part is kept, and each later part starts with a capital:
 // `send-mail` is `sendMail`, `get-v2` is `getV2`, and a trailing or doubled
-// `-` adds nothing. Every other name, such as a Composio tool
+// `-` adds nothing. Every other name, such as a server's tool
 // (`MAIL_SEND_EMAIL`), stays exactly as declared. A declaration that
 // lists two names with the same member (`send-mail` and `sendMail`) is
 // refused (`binding.connector`). The member only finds the call:

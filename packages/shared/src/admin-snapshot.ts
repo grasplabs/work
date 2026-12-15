@@ -37,7 +37,7 @@ import { roleSchema } from "./roles.ts";
 // steps, and what each person told of it as counts and yes or no, never
 // the example they shared. Nor is any interview link here:
 // a link is a credential. Nor any connection's: what the company connected
-// comes without tokens, server URLs or what Composio knows an account by,
+// comes without tokens or server URLs,
 // and people's own connections, and chats' requests, only as counts by app.
 //
 // Objects in the answer are read with `z.object`, which drops what it
@@ -202,20 +202,24 @@ const setupReadSchema = z.object({
 });
 
 /**
- * Who carries out a connection's actions: a native connector, Composio, or
- * a connector made from a URL. `http` is what a core of a release before
- * HTTP connections were removed (#3182) still reports for one, until it is
- * updated. It goes, with the admin's `http: "HTTP"` label
- * (apps/admin/src/admin/connectors.tsx `throughWords`), in the pull
- * request that follows the first release every client's core runs
- * without HTTP connections.
+ * Who carries out a connection's actions: a native connector, or a
+ * connector made from a URL or built in. `http` is what a core of a
+ * release before HTTP connections were removed (#3182) still reports for
+ * one, and `composio` what a core of a release before Composio was removed
+ * still reports for a connection made through it, until it is updated.
+ * Each goes, with the admin's label for it (apps/admin/src/admin/
+ * connectors.tsx `throughWords`), in the pull request that follows the
+ * first release every client's core runs without it.
  */
 const sourceSchema = z.enum(["native", "composio", "http", "connector"]);
 
 /**
- * How a connection stands: it `works`; it needs someone at the company to
- * sign in `again`; Composio says its account `stopped`; or Composio
- * couldn't be asked now (`unread`).
+ * How a connection stands: it `works`, or it needs someone at the company
+ * to sign in `again`. `stopped` (Composio said its account stopped) and
+ * `unread` (Composio couldn't be asked) are what a core of a release
+ * before Composio was removed still reports, until it is updated: they go
+ * with `composio` above, and the admin's words for them
+ * (apps/admin/src/admin/connections.tsx `connectionWords`).
  */
 export const adminConnectionStates = [
   "works",
@@ -226,12 +230,12 @@ export const adminConnectionStates = [
 
 /**
  * One shared connection the company made: a service account, or an app an
- * admin consented to. What it is and how it stands, never its tokens, its
- * server's URL or anything Composio knows it by.
+ * admin consented to. What it is and how it stands, never its tokens or
+ * its server's URL.
  */
 export const adminConnectionSchema = z.object({
   source: sourceSchema,
-  /** A native provider (`microsoft`), or a Composio toolkit's slug. */
+  /** A native provider (`microsoft`), or a connector's ID. */
   provider: z.string(),
   state: z.enum(adminConnectionStates),
   /** An admin took it out of what the company's people may connect. */
@@ -241,8 +245,6 @@ export const adminConnectionSchema = z.object({
   connectedAt: isoTime,
   /** The account at the provider, such as a service mailbox's address. */
   account: z.string().nullable(),
-  /** A Composio connection's allowed tools, by name: what Grasp may do there. */
-  tools: z.array(z.string()).nullable(),
 });
 export type AdminConnection = z.output<typeof adminConnectionSchema>;
 
@@ -258,8 +260,8 @@ export const adminPersonalConnectionsSchema = z.object({
  * Why a workflow can't run as it is: one of its current version's
  * connector bindings has no connection an admin approved (`unbound`), or
  * the approved one isn't connected any more (`missing`), stopped
- * (`stopped`: someone must sign in again, or Composio says its account
- * stopped), or is of an app an admin hid (`hidden`).
+ * (`stopped`: someone must sign in again), or is of an app an admin hid
+ * (`hidden`).
  */
 export const adminNeedStates = [
   "unbound",
@@ -303,7 +305,7 @@ export const adminIntegrationsSchema = z.object({
 export type AdminIntegrations = z.output<typeof adminIntegrationsSchema>;
 
 /**
- * An app the company asked Grasp to add, as Composio's catalog doesn't
+ * An app the company asked Grasp to add, as Grasp's catalog doesn't
  * have it (core's app-requests): the name it was asked by, and when. Never
  * why, its link, or who asked: what someone typed, and a person.
  */

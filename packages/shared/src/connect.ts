@@ -106,19 +106,18 @@ export interface ConnectResult {
   /**
    * The IDs of the resources the action read (messages, files, events), as
    * its connector names them, so callers can label what they build from the
-   * output. Empty when a native connector names none; a Composio tool that
-   * names none is known by its toolkit and tool instead
-   * (`hubspot/HUBSPOT_LIST_CONTACTS`).
+   * output. Empty when a native connector names none; a connector's tool
+   * that names none is known by its connector and tool instead
+   * (`linear/list_issues`).
    */
   provenance: string[];
   /**
    * Set when core may keep `output` as a source in the Brain: a native
    * connector's as the source of the one item `provenance` names
-   * (GRA-1730), a toolkit's as the whole answer of the call (GRA-1845).
-   * Only on a read connect carried out just now (no side effect, never
-   * held, never a stored answer), from a connection whose provider's
-   * terms allow copies; for any but a toolkit, only when its server named
-   * the items it read. Absent, nothing of the call is kept.
+   * (GRA-1730). Only on a read connect carried out just now (no side
+   * effect, never held, never a stored answer), from a connection whose
+   * provider's terms allow copies, and only when its server named the
+   * items it read. Absent, nothing of the call is kept.
    */
   keep?: true;
   /**
@@ -147,14 +146,12 @@ export interface PendingReference {
 /**
  * Names no app may take: the directory's, the documents' and the HR
  * platform's admin connections (`./directory.ts`, `./document-places.ts`,
- * `./hr.ts`), which no connector's calls may use; and Composio, whose
- * connections are another kind.
+ * `./hr.ts`), which no connector's calls may use.
  */
 const reservedProviderIds: ReadonlySet<string> = new Set([
   ...directoryProviderSchema.options,
   ...placesProviderSchema.options,
   ...hrProviderSchema.options,
-  "composio",
 ]);
 
 /**
@@ -414,7 +411,7 @@ export interface ConnectorToolView {
  * when the chat's agent calls it (GRA-2383): nothing (`never`), read
  * (`read`, only for a tool that only reads), or change, each time held
  * for its person (`write`). A tool with no choice is refused, as `never`
- * is. Composio's tools keep theirs in the connection until GRA-2329.
+ * is.
  */
 export const toolChoices = ["never", "read", "write"] as const;
 export const toolChoiceSchema = z.enum(toolChoices);
@@ -700,17 +697,6 @@ export const finishConnectionSchema = z.strictObject({
    */
   iss: z.string().min(1).max(2048).optional(),
   /**
-   * Composio's `status` on its redirect, `success` or `failed`: a hint
-   * only, never proof the account is connected (connect reads it at
-   * Composio).
-   */
-  status: z.string().min(1).max(64).optional(),
-  /**
-   * The connected account Composio's redirect names
-   * (`connected_account_id`): it must be the one the flow made.
-   */
-  connectedAccountId: identifierSchema.optional(),
-  /**
    * What a consent asks for now, as it comes back: a suite's grant must
    * hold its rights, or nothing is connected (connect's oauth.ts).
    */
@@ -725,60 +711,6 @@ export const flowReturnSchema = finishConnectionSchema.pick({
 });
 export type FlowReturn = z.input<typeof flowReturnSchema>;
 /**
- * Why a Composio connection didn't start or finish, for support: one word of a
- * fixed set, never Composio's text, an ID or anything from the browser.
- * Connect gives it with the refusal (its `details.reason`) and in the
- * audit log (`why`); core's callback passes it on as `connectionReason`,
- * and the Connectors page shows it under the refusal.
- *
- * - `redirect_said_failed`: Composio's redirect said `status=failed`.
- * - `pending`: Composio was still completing the account at the end of
- *   the wait.
- * - `status:<word>`: Composio holds the account in that status
- *   (`other` for one not listed).
- * - `mismatch:<part>`: the account Composio holds isn't the flow's: its
- *   ID, toolkit or auth config differs.
- * - `<step>:<how>`: a request failed. The step is making the auth config
- *   (`auth_config`), the hosted link (`link`) or, with a key, the
- *   connected account (`account`), all while starting; or, finishing,
- *   reading the account (`read`) or making its Composio session
- *   (`session`). How is `unanswered` (no answer in time), `unreadable`
- *   (an answer connect can't read) or `http_<status>`, with Composio's
- *   number for the error after it when its answer gave one
- *   (`http_403:1234`): a stable code, never its message.
- * - `session:config`: the session Composio made isn't the one asked for:
- *   for another user or account, or with Composio's own tools for
- *   connecting or searching switched on.
- * - `url:<problem>`: the session's MCP URL isn't one connect calls: not
- *   Composio's API host (`host`), not this session's path (`path`), or
- *   naming a user or account of its own (`user`).
- */
-export const composioReasonSchema = z.union([
-  z.enum([
-    "redirect_said_failed",
-    "pending",
-    "status:FAILED",
-    "status:EXPIRED",
-    "status:INACTIVE",
-    "status:REVOKED",
-    "status:other",
-    "mismatch:id",
-    "mismatch:toolkit",
-    "mismatch:auth_config",
-    "session:config",
-    "url:host",
-    "url:path",
-    "url:user",
-  ]),
-  z
-    .string()
-    .regex(
-      /^(?:auth_config|link|account|read|session):(?:unanswered|unreadable|http_[1-5]\d\d(?::\d{1,6})?)$/u
-    ),
-]);
-export type ComposioReason = z.infer<typeof composioReasonSchema>;
-
-/**
  * The release a deployment runs, as core's callback names it beside a
  * refusal (`connectionRelease`) to the person who started the flow: for
  * support, to see which code answered. Only a release's own form,
@@ -786,12 +718,6 @@ export type ComposioReason = z.infer<typeof composioReasonSchema>;
  * can put no words of its own on the page.
  */
 export const releaseNameSchema = z.string().regex(/^\d{2}\.\d{2}\.\d{1,6}$/u);
-
-/**
- * The first eight hex digits of connect's version ID, as core's callback
- * names it beside a Composio refusal (`connectionVersion`).
- */
-export const connectVersionSchema = z.string().regex(/^[0-9a-f]{8}$/u);
 
 /** Longest API key connect takes. */
 export const apiKeyMaxLength = 4096;
@@ -954,11 +880,12 @@ export interface RevocationToDo extends RevocationByHand {
 export interface ConnectionSummary {
   id: string;
   /**
-   * Who holds its tokens and carries out its actions: connect (a native
-   * connector, or a connector made from a URL), or Composio.
+   * What carries out its actions: a native connector, or a connector made
+   * from a URL or serving its vendor's MCP server. Connect holds its
+   * tokens either way.
    */
   source: CatalogSource;
-  /** A native provider (`microsoft`), a Composio toolkit's slug, or a connector's ID. */
+  /** A native provider (`microsoft`), or a connector's ID. */
   provider: string;
   /**
    * Set on a native connection to one of the release's suites, a provider
@@ -969,8 +896,8 @@ export interface ConnectionSummary {
   suite?: true;
   /**
    * What it reaches, as people know it (connect's `reachedName`): its
-   * connector's name, a native suite's catalog name, or a Composio
-   * toolkit's slug. Never its account: `accountName`.
+   * connector's name, or a native suite's catalog name. Never its
+   * account: `accountName`.
    */
   name: string;
   scope: ConnectionScope;
@@ -988,51 +915,13 @@ export interface ConnectionSummary {
    * address its requests go to, as an origin.
    */
   companyNetwork?: string;
-  /**
-   * How a Composio connection was made, and so which consent was given:
-   * signing in (`managed`, {@link composioConsentText}) or with a key
-   * (`key`, {@link composioKeyConsentText}). Absent for a native
-   * connection, and for one where it wasn't recorded.
-   */
-  composioAuth?: "managed" | "key";
-  /**
-   * A Composio connection's allowed tools, by name, as the admin who
-   * connected it consented to them. Absent for a native connection, and
-   * from a connect that predates it.
-   */
-  tools?: string[];
-  /**
-   * Those of `tools` on offer: all the admin allowed, but for what Grasp
-   * never runs (by name, as for every connection). Absent for a native
-   * connection.
-   */
-  offeredTools?: string[];
-  /**
-   * Those of `tools` the admin marked as only reading, which run without
-   * asking. Absent for a native connection.
-   */
-  readTools?: string[];
-  /**
-   * The input property naming the one resource a call of each tool acts
-   * on, for the tools the admin gave one, by tool name: kept by whatever
-   * changes the tools. Absent for a native connection.
-   */
-  toolResources?: Record<string, string>;
 }
-
-/**
- * Whether Composio says a Composio connection's account still works:
- * `stopped` once its account there isn't active (expired, failed, or gone),
- * which connect's own status never shows, as Composio holds the tokens;
- * `unread` when Composio couldn't be asked now.
- */
-export type ComposioAccountState = "active" | "stopped" | "unread";
 
 /**
  * One of the organization's connections, as Grasp's staff read it through
  * core's admin snapshot (`ConnectApi.organizationConnections`): what it is
- * and whether it works, never its tokens, its server's URL or what
- * Composio knows it by. A personal one says nothing of its owner or
+ * and whether it works, never its tokens or its server's URL. A personal
+ * one says nothing of its owner or
  * account: only that someone connected their own.
  */
 export interface OrganizationConnection {
@@ -1041,16 +930,12 @@ export interface OrganizationConnection {
   provider: string;
   scope: ConnectionScope;
   status: "active" | "needs_reauth";
-  /** Composio's word on a Composio connection; null for a native one. */
-  composio: ComposioAccountState | null;
   /** Who connected a shared one; null for a personal one. */
   connectedBy: string | null;
   /** A shared one's account at the provider; null for a personal one. */
   accountName: string | null;
   /** ISO 8601. */
   createdAt: string;
-  /** A shared Composio connection's allowed tools, by name; null otherwise. */
-  tools: string[] | null;
 }
 
 /** A connection as core lists it to people: who connected it, by name too. */
@@ -1167,11 +1052,11 @@ export interface ConnectionOwner {
    */
   status: "active" | "needs_reauth" | "disconnected";
   /**
-   * Who carries out its actions: a native connector, a connector made from
-   * a URL, or Composio.
+   * Who carries out its actions: a native connector, or a connector made
+   * from a URL or serving its vendor's MCP server.
    */
   source: CatalogSource;
-  /** A native provider (`microsoft`), or a Composio toolkit's slug. */
+  /** A native provider (`microsoft`), or a connector's ID. */
   provider: string;
   /** The account's ID at the provider (Microsoft: its Entra object ID). */
   accountId: string | null;
@@ -1197,11 +1082,8 @@ export interface ConnectionOwner {
    */
   accountSenders: string[];
   /**
-   * For a Composio connection: the class connect takes each tool it
-   * offers to be (its review's, and the admin's rule: connect's
-   * `allowedTool`), by the tool's name. For a connection to a connector
-   * made from a URL: each tool's class by the rules, from its server's
-   * tool list as connect last read it. Core's gate reads them beside each
+   * For a connection to a connector: each tool's class by the rules, from
+   * its server's tool list as connect last read it, by the tool's name. Core's gate reads them beside each
    * tool's choice (tool-classes.ts). Absent for a native connection, whose
    * classes core reads from the release.
    */
@@ -1371,9 +1253,9 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   list: () => Promise<ListedConnection[]>;
   disconnect: (connectionId: string) => Promise<{ revoked: boolean }>;
   /**
-   * What can be connected: the native providers, and Composio's
-   * toolkits while connect has a Composio key. Admins see every entry,
-   * each saying whether it is offered; everyone else only the offered ones.
+   * What can be connected: the native providers and the connectors.
+   * Admins see every entry, each saying whether it is offered; everyone
+   * else only the offered ones.
    */
   catalog: () => Promise<OfferedCatalog>;
   /**
@@ -1382,9 +1264,7 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * included, while connections already made go on, and permissions on
    * them are still requested and granted (blueprint copies' too). One that
    * needs reconnecting (`needs_reauth`) can't be until the entry is offered
-   * again. Hiding a Composio toolkit needs Composio to list it, so it is
-   * `connection.provider_unavailable` while Composio isn't listed.
-   * Every entry is offered until an admin says otherwise. Admins only;
+   * again. Every entry is offered until an admin says otherwise. Admins only;
    * audited.
    */
   setOffered: (
@@ -1398,55 +1278,6 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * as for an entry there isn't).
    */
   catalogTools: (source: CatalogSource, id: string) => Promise<CatalogTool[]>;
-  /**
-   * Starts connecting a Composio toolkit, for an admin who consented: the
-   * Composio URL to send their browser to. Composio sends it back to the
-   * same callback as a provider's OAuth flow. A toolkit whose `auth` is
-   * `own` is refused (`connection.own_auth_required`), and recorded.
-   */
-  connectToolkit: (request: {
-    toolkit: string;
-    /** The tools the admin allows, each by name or with its rule. */
-    tools: (string | ComposioToolRule)[];
-    /** Exactly {@link composioConsentText}, as the admin was shown it. */
-    consent: string;
-    returnTo?: string;
-  }) => Promise<{ url: string }>;
-  /**
-   * What an admin types to connect a toolkit whose `auth` is `key`, as
-   * Composio describes it now: admins only.
-   */
-  keyFields: (toolkit: string) => Promise<ToolkitKeyField[]>;
-  /**
-   * Connects a toolkit whose `auth` is `key` with what the admin typed
-   * (`values`, by field name), for an admin who consented to
-   * {@link composioKeyConsentText}: connect passes the values to Composio
-   * once and keeps none of them. No browser leaves Grasp: the answer is
-   * where to send it next, the integration's page by default. A key the
-   * provider rejects is `connection.key_rejected`.
-   */
-  connectToolkitWithKey: (request: {
-    toolkit: string;
-    tools: (string | ComposioToolRule)[];
-    /** Exactly {@link composioKeyConsentText}, as the admin was shown it. */
-    consent: string;
-    values: Record<string, string>;
-    returnTo?: string;
-  }) => Promise<{ url: string }>;
-  /**
-   * Changes which tools a shared Composio connection allows, and which of
-   * them only read, for an admin, audited (GRA-993): only tools the
-   * toolkit has. A held action of a tool taken away is dropped. Someone
-   * changing them at the same moment makes it `connection.tools_changed`.
-   * The tools it allows now.
-   */
-  changeTools: (request: {
-    connectionId: string;
-    /** The tools to allow, each by name or with its rule. */
-    tools: (string | ComposioToolRule)[];
-    /** The tools the page showed allowed, which the change was made from. */
-    expected: (string | ComposioToolRule)[];
-  }) => Promise<{ tools: string[] }>;
   /**
    * Asks for an app the catalog doesn't have, audited. An app asked for
    * already, by its name in any case, isn't asked for again: that
@@ -1471,14 +1302,6 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     toolClass: CompanyToolClass,
     audience: ToolClassAudience
   ) => Promise<void>;
-  /** The company apps Stephen is pointed at, and for whom. Admins only. */
-  appPointers: () => Promise<AppPointerSetting[]>;
-  /**
-   * Points Stephen at a company app's connection (a Composio one), for
-   * everyone or some teams, or for nobody: its reads there, only within
-   * `resources` when it names any. Admins only; audited.
-   */
-  pointApp: (request: PointApp) => Promise<void>;
   /** The shared mailboxes Stephen is pointed at, and for whom. Admins only. */
   sharedMailboxes: () => Promise<SharedMailboxSetting[]>;
   /**
@@ -1576,17 +1399,15 @@ export interface SharedSyncPlaces {
 }
 
 // The catalog: everything an admin can connect, in one list. Native
-// providers (our own connectors, whose tokens connect holds), the
-// connectors an admin made from an MCP server's URL (GRA-1375, whose
-// tokens connect holds too) and Composio's toolkits, whose tokens sit in
-// Composio's cloud. Each entry says which it is, so people can tell who
-// holds the tokens before they connect anything.
+// providers (our own connectors) and the connectors served through an MCP
+// server, a vendor's built-in or one an admin made from its URL
+// (GRA-1375). Connect holds the tokens of each.
 
 /**
- * Who carries out a catalog entry's actions: our connector, a connector
- * made from an MCP server's URL, or Composio.
+ * Who carries out a catalog entry's actions: our connector, or a
+ * connector served through an MCP server.
  */
-export const catalogSourceSchema = z.enum(["native", "composio", "connector"]);
+export const catalogSourceSchema = z.enum(["native", "connector"]);
 export type CatalogSource = z.infer<typeof catalogSourceSchema>;
 
 /**
@@ -1642,21 +1463,14 @@ export type ChatConnectionProposal = z.infer<
   typeof chatConnectionProposalSchema
 >;
 
-/** A Composio toolkit's slug, such as `hubspot`. */
-export const composioToolkitSchema = z
-  .string()
-  .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/u);
-
 /**
  * A catalog entry by its source and its ID there, as something other than
- * a connection names it (an App's integrations): a native provider, a
- * Composio toolkit's slug, or a connector's ID. Checked for form only, so
- * it stays valid while the catalog doesn't list it (Composio not
- * answering, say).
+ * a connection names it (an App's integrations): a native provider, or a
+ * connector's ID. Checked for form only, so it stays valid while the
+ * catalog doesn't list it.
  */
 export const catalogEntryRefSchema = z.discriminatedUnion("source", [
   z.strictObject({ source: z.literal("native"), id: appProviderSchema }),
-  z.strictObject({ source: z.literal("composio"), id: composioToolkitSchema }),
   z.strictObject({ source: z.literal("connector"), id: connectorIdSchema }),
 ]);
 export type CatalogEntryRef = z.infer<typeof catalogEntryRefSchema>;
@@ -1664,7 +1478,7 @@ export type CatalogEntryRef = z.infer<typeof catalogEntryRefSchema>;
 /** One thing that can be connected. */
 export interface CatalogEntry {
   source: CatalogSource;
-  /** A native provider (`microsoft`), or a Composio toolkit's slug. */
+  /** A native provider (`microsoft`), or a connector's ID. */
   id: string;
   /**
    * Set on a native entry of one of the release's suites (runtime/connector's
@@ -1688,21 +1502,13 @@ export interface CatalogEntry {
    */
   logo: string | null;
   /**
-   * What it is for, in its provider's words: the first sentence of its
-   * description ({@link firstSentence}), or `null` when it has none. Always
-   * `null` for a connector of the release, native or serving its vendor's
-   * MCP server: the web words those in each of its languages, by their
-   * source and id.
-   */
-  description: string | null;
-  /**
    * The products a connector of the release reaches, as its manifest names
    * them, by their own names, which are never translated: a routine naming
-   * one of them is in it. A Composio toolkit or a connector made from a URL
-   * has none; its name is all it is known by.
+   * one of them is in it. A connector made from a URL has none; its name
+   * is all it is known by.
    */
   products?: string[];
-  /** Which of Grasp's kinds of app it is ({@link catalogGroupOf}). */
+  /** Which of Grasp's kinds of app it is: `Other` where it says none. */
   group: CatalogGroup;
   /** Whose sign-in app connecting it takes ({@link CatalogAuth}). */
   auth: CatalogAuth;
@@ -1769,136 +1575,13 @@ export interface CatalogLogin {
 
 /**
  * What connecting an entry takes. `managed`: signing in, with an app Grasp
- * or Composio holds, or one a connector's server registered, so connecting
- * needs nothing but consent; every native suite is. `key`: a Composio
- * toolkit Composio connects with a key, a token or a username and password,
- * which an admin types into Grasp's own form (`ConnectionsApi.keyFields`),
- * a connector whose server takes a key in a header, which each person
- * types as they connect it, or a native app that signs in with a login,
- * whose fields an admin types (`CatalogEntry.login`), both with
- * `ConnectionsApi.connectWithKey`. `own`: a Composio toolkit that only
- * signs in with an OAuth app nobody registered for this deployment, which
- * Grasp can't take yet, so connecting it is refused
- * (`connection.own_auth_required`).
+ * holds, or one a connector's server registered, so connecting needs
+ * nothing but consent; every native suite is. `key`: a connector whose
+ * server takes a key in a header, which each person types as they connect
+ * it, or a native app that signs in with a login, whose fields an admin
+ * types (`CatalogEntry.login`), both with `ConnectionsApi.connectWithKey`.
  */
-export type CatalogAuth = "managed" | "key" | "own";
-
-/**
- * One thing an admin types to connect a toolkit with a key, as Composio
- * describes it: its `name` is what Composio takes it as, its `label` and
- * `description` are Composio's text, rendered as text. A `secret` one is
- * never shown as it is typed; one Composio doesn't say of counts as
- * secret.
- */
-export interface ToolkitKeyField {
-  name: string;
-  label: string;
-  description: string | null;
-  required: boolean;
-  secret: boolean;
-}
-
-/**
- * Which group a category is in, by its words in lower case. The first
- * group that fits wins, so the order is the precedence: "payroll" is HR
- * before it is finance, "e-signature" signing before documents. These are
- * the design prototype's words for Composio's categories.
- */
-const groupWords: readonly (readonly [CatalogGroup, RegExp])[] = [
-  ["Signing", /signature/u],
-  ["HR", /human resources|hr talent|recruit|payroll/u],
-  [
-    "Finance and accounting",
-    /accounting|payment|invoic|tax|fundraising|banking|finance|proposal & invoice/u,
-  ],
-  ["CRM", /crm|contact management|sales/u],
-  ["Support", /customer support|help ?desk|customer appreciation|reviews/u],
-  [
-    "Marketing",
-    /marketing|newsletter|social media|ads|url shortener|seo|drip email|webinar/u,
-  ],
-  ["Email and calendar", /email|calendar|scheduling/u],
-  [
-    "Chat",
-    /chat|communication|phone|sms|notification|video conferencing|team collaboration/u,
-  ],
-  ["Forms and surveys", /form|survey/u],
-  [
-    "Projects and tasks",
-    /project|task|productivity|time tracking|event management|notes|bookmark/u,
-  ],
-  [
-    "Files and documents",
-    /document|file|spreadsheet|content|transcription|pdf/u,
-  ],
-  ["Data and analytics", /analytics|business intelligence|database|dashboard/u],
-  ["AI", /artificial intelligence|^ai |ai$|model context protocol/u],
-  ["Commerce", /commerce|fulfil|shipping|inventory/u],
-  [
-    "Design and media",
-    /image|design|video|audio|website builder|photo|music|gaming/u,
-  ],
-  [
-    "Developer tools",
-    /developer|server|it operations|security|internet of things|devops|app builder|cloud/u,
-  ],
-];
-
-/** The group one category is in, if any fits it. */
-const groupOfCategory = (category: string): CatalogGroup | undefined => {
-  const words = category.trim().toLowerCase();
-  return groupWords.find(([, pattern]) => pattern.test(words))?.[0];
-};
-
-/**
- * The group of an app with these categories, as its provider names them
- * (Composio's, its main one first): that of the first category a group
- * fits, or `Other` when none does.
- */
-export const catalogGroupOf = (categories: readonly string[]): CatalogGroup => {
-  for (const category of categories) {
-    const group = groupOfCategory(category);
-    if (group !== undefined) {
-      return group;
-    }
-  }
-  return "Other";
-};
-
-/** Longest description a catalog entry carries: one line a row can show. */
-const descriptionMaxLength = 140;
-
-const whitespace = /\s+/gu;
-/**
- * Up to the first sentence's end: a stop, possibly inside closing quotes,
- * followed by a space or the end, but not the stop of a common
- * abbreviation ("Acme Inc. makes…").
- */
-const firstSentenceOf =
-  /^.*?(?<!\b(?:Inc|Ltd|Co|Corp|LLC|etc|vs|e\.g|i\.e|approx|St|Dr|Mr|Mrs|Ms|No))[.!?]["'”’)]?(?= |$)/u;
-const lastWord = /\s+\S*$/u;
-const trailingPause = /[,;:]$/u;
-
-/**
- * A description as a catalog entry carries it: its first sentence, its
- * whitespace collapsed, cut at a word with an ellipsis where it is longer
- * than {@link descriptionMaxLength}; `null` when nothing is left.
- */
-export const firstSentence = (text: string): string | null => {
-  const clean = text.replaceAll(whitespace, " ").trim();
-  if (clean === "") {
-    return null;
-  }
-  const sentence = firstSentenceOf.exec(clean)?.[0] ?? clean;
-  if (sentence.length <= descriptionMaxLength) {
-    return sentence;
-  }
-  const cut = sentence
-    .slice(0, descriptionMaxLength - 2)
-    .replace(lastWord, "")
-    .replace(trailingPause, "");
-  return `${cut}…`;
-};
+export type CatalogAuth = "managed" | "key";
 
 /**
  * Where core serves catalog entries' logos, which connect fetches from
@@ -1926,20 +1609,12 @@ export const catalogLogoTypes = [
   "image/gif",
   "image/webp",
   "image/x-icon",
-  "image/svg+xml",
 ] as const;
 export type CatalogLogoType = (typeof catalogLogoTypes)[number];
 
-/**
- * The catalog, native entries first. `composio` says whether Composio's
- * toolkits are in it: `listed`, `off` (connect has no Composio key), or `unavailable` (Composio didn't answer,
- * or not completely: the native entries are listed all the same). Listed
- * are the toolkits that have tools and take an account, whether Composio
- * holds an app for them or not (`auth`).
- */
+/** The catalog, native entries first. */
 export interface Catalog {
   entries: CatalogEntry[];
-  composio: "listed" | "off" | "unavailable";
 }
 
 /** The catalog as core hands it out: each entry says whether it is offered. */
@@ -1949,12 +1624,10 @@ export interface OfferedCatalog extends Catalog {
 
 /**
  * Whether this person can start connecting `entry`: never an entry
- * that isn't offered (core refuses admins too), never one that needs the
- * organization's own sign-in app (connect refuses it);
- * a native suite's (`suite`), a native app that signs in with a key or a
- * connector made from a URL for anyone, a Composio toolkit, a connector
- * reached through the company network and a native app that connects
- * shared only (`sharedOnly`: a login, or a whole host) for admins
+ * that isn't offered (core refuses admins too); a native suite's
+ * (`suite`), a native app that signs in with a key or a connector for
+ * anyone; a connector reached through the company network and a native app
+ * that connects shared only (`sharedOnly`: a login, or a whole host) for admins
  * (connect takes only a shared connection there, which only admins make),
  * and a built-in that needs the company's client for admins, who enter it.
  */
@@ -1970,7 +1643,7 @@ export const canConnect = (
   > & { auth?: CatalogAuth | undefined },
   person: { role: string }
 ): boolean => {
-  if (!entry.offered || entry.auth === "own") {
+  if (!entry.offered) {
     return false;
   }
   if (
@@ -1980,10 +1653,9 @@ export const canConnect = (
   ) {
     return isAdmin(person.role);
   }
-  if (entry.source === "native") {
-    return entry.suite === true || entry.auth === "key";
-  }
-  return entry.source === "connector" || isAdmin(person.role);
+  return (
+    entry.source === "connector" || entry.suite === true || entry.auth === "key"
+  );
 };
 
 /** One tool of a catalog entry. */
@@ -1991,17 +1663,11 @@ export interface CatalogTool {
   /** The action a call names, exactly. */
   name: string;
   description: string | null;
-  /**
-   * The properties its input takes, as its provider declares them: the
-   * input property that names a Composio tool's resource is one of these.
-   */
+  /** The properties its input takes, as its provider declares them. */
   inputs: string[];
   /**
-   * Whether its provider declares that it only reads. A native tool's
-   * manifest says so and connect goes by it. A Composio tool's is only a
-   * hint (its `readOnlyHint` tag), the default for the admin's own choice
-   * (`ComposioToolRule.read`): a tool without the hint counts as one that
-   * changes things.
+   * Whether its provider declares that it only reads: a native tool's
+   * manifest says so and connect goes by it.
    */
   readOnly: boolean;
 }
@@ -2212,36 +1878,6 @@ export interface SharedMailboxSetting {
   changedAt: string;
 }
 
-/** Most resources one app pointer names. */
-export const appPointerResourcesMax = 50;
-
-/** What an admin points Stephen at in a company app (`pointApp`). */
-export const pointAppSchema = z.strictObject({
-  connectionId: identifierSchema,
-  /**
-   * The resources his reads there may name, as the admin's rule for a
-   * tool names its resource property (a pipeline, a ticket queue, a
-   * register); none is the whole app.
-   */
-  resources: z.array(identifierSchema).max(appPointerResourcesMax),
-  audience: toolClassAudienceSchema,
-});
-export type PointApp = z.input<typeof pointAppSchema>;
-
-/**
- * A company app Stephen is pointed at: he reads there (Read company) for
- * the people `audience` takes in, within `resources` when it names any.
- */
-export interface AppPointerSetting {
-  connectionId: string;
-  resources: string[];
-  audience: ToolClassAudience;
-  /** The admin who last changed it. */
-  changedBy: string;
-  /** ISO 8601. */
-  changedAt: string;
-}
-
 /** One class, as the company has it now. */
 export interface ToolClassSetting {
   toolClass: CompanyToolClass;
@@ -2251,127 +1887,6 @@ export interface ToolClassSetting {
   /** ISO 8601; `null` while it is the default. */
   changedAt: string | null;
 }
-
-/**
- * What an admin consents to before connecting a Composio toolkit: shown to
- * them word for word, sent back with the request, and recorded (as its
- * SHA-256) with who consented, in the audit log. Changing it changes what
- * the next consent records.
- */
-export const composioConsentText =
-  "Composio, a third party, will hold this connection's tokens in its own cloud, outside this deployment, and Grasp won't see them. Grasp calls only the tools you allow, through Composio, which acts for your organization with those tokens. Disconnecting deletes the account at Composio.";
-
-/**
- * What an admin consents to before connecting a Composio toolkit with a
- * key they type in: as {@link composioConsentText}, shown word for word,
- * sent back and recorded as its SHA-256. Deleting a key at Composio doesn't
- * revoke it at its provider, so it says so.
- */
-export const composioKeyConsentText =
-  "Composio, a third party, will hold the key you enter in its own cloud, outside this deployment. Grasp passes it on once and keeps no copy. Grasp calls only the tools you allow, through Composio, which acts for your organization with that key. Disconnecting deletes the key at Composio, but doesn't revoke it: revoke it at its provider too. Use a key made for Grasp alone, with no more access than it needs.";
-
-/** Most tools an admin may allow on one Composio connection. */
-export const composioToolsMax = 1000;
-
-/**
- * What the admin says about one tool they allow on a Composio connection,
- * in place of anything its server declares (threat model CN16): whether a
- * call of it only reads (`read`; otherwise it is a side effect, held for
- * its person as every write is), and which input property names the one
- * resource a call of it acts on (`resource`; otherwise it can't be called
- * for one resource).
- */
-export const composioToolRuleSchema = z.strictObject({
-  name: permissionActionSchema,
-  read: z.boolean().optional(),
-  /** A plain property name, one the tool's input takes. */
-  resource: z
-    .string()
-    .regex(/^[A-Za-z_]\w{0,127}$/u)
-    .optional(),
-});
-export type ComposioToolRule = z.infer<typeof composioToolRuleSchema>;
-
-/** One allowed tool: by name alone (a side effect, no resource), or its rule. */
-const composioToolSchema = z.union([
-  permissionActionSchema,
-  composioToolRuleSchema,
-]);
-
-/** The name of an allowed tool, however it was given. */
-export const composioToolName = (
-  tool: z.infer<typeof composioToolSchema>
-): string => (typeof tool === "string" ? tool : tool.name);
-
-/**
- * The tools an admin allows on a Composio connection, once each: names a
- * call can name as its action, each alone or with its rule.
- */
-export const composioToolsSchema = z
-  .array(composioToolSchema)
-  .min(1)
-  .max(composioToolsMax)
-  .refine(
-    (tools) => new Set(tools.map(composioToolName)).size === tools.length,
-    { message: "Each tool once" }
-  );
-
-/**
- * Starts connecting a Composio toolkit as a shared connection, for an
- * admin who consented to Composio holding its tokens.
- */
-export const startToolkitConnectionSchema = z.strictObject({
-  person: connectionPersonSchema,
-  toolkit: composioToolkitSchema,
-  tools: composioToolsSchema,
-  /** Exactly {@link composioConsentText}, as the admin was shown it. */
-  consent: z.string().refine((text) => text === composioConsentText),
-  /** The deployment's origin, from its config: Composio returns there. */
-  origin: z.url(),
-  /** A path on the deployment's origin; core checks it. */
-  returnTo: z.string().startsWith("/").max(returnPathMaxLength),
-});
-export type StartToolkitConnection = z.input<
-  typeof startToolkitConnectionSchema
->;
-
-/** Asks for what an admin types to connect a toolkit with a key. */
-export const toolkitKeyFieldsSchema = z.strictObject({
-  person: connectionPersonSchema,
-  toolkit: composioToolkitSchema,
-});
-export type ToolkitKeyFieldsRequest = z.input<typeof toolkitKeyFieldsSchema>;
-
-/**
- * Connects a toolkit with a key, for an admin who consented to Composio
- * holding it. `values` are what they typed, by field name: connect takes
- * only the names Composio lists for the toolkit, and passes the values on
- * to Composio without keeping, logging or answering any of them.
- */
-export const connectToolkitWithKeySchema = z.strictObject({
-  person: connectionPersonSchema,
-  toolkit: composioToolkitSchema,
-  tools: composioToolsSchema,
-  /** Exactly {@link composioKeyConsentText}, as the admin was shown it. */
-  consent: z.string().refine((text) => text === composioKeyConsentText),
-  values: z.record(z.string(), z.string()),
-  /** The deployment's origin, from its config: its Composio user. */
-  origin: z.url(),
-});
-export type ConnectToolkitWithKey = z.input<typeof connectToolkitWithKeySchema>;
-
-/** Changes the tools a shared Composio connection allows (GRA-993). */
-export const changeToolkitToolsSchema = z.strictObject({
-  person: connectionPersonSchema,
-  connectionId: identifierSchema,
-  tools: composioToolsSchema,
-  /**
-   * The tools the admin's page showed allowed: a change made from a page
-   * another change made stale is refused (`connection.tools_changed`).
-   */
-  expected: composioToolsSchema,
-});
-export type ChangeToolkitTools = z.input<typeof changeToolkitToolsSchema>;
 
 /** Lists one entry's tools. */
 export const catalogToolsRequestSchema = z.strictObject({
@@ -2603,8 +2118,7 @@ export interface PendingAction {
   connectionId: string;
   /**
    * The connection as people know it, by what it reaches and its account,
-   * such as "Microsoft 365 (anna@acme.test)"; a Composio connection by its
-   * toolkit's slug, whatever that is, never by a native connector's name.
+   * such as "Microsoft 365 (anna@acme.test)".
    * `null` when connect no longer has the connection.
    */
   connectionName: string | null;
@@ -2612,7 +2126,7 @@ export interface PendingAction {
   action: string;
   /**
    * The call as its tool describes it. Absent for a tool that describes
-   * none (every Composio tool): show the action's name and `input`.
+   * none (every connector's tool): show the action's name and `input`.
    */
   description?: ActionDescription;
   /** The key its answer is kept under: a repeat of the call gets it. */
@@ -3405,8 +2919,7 @@ export interface ConnectApi
   listConnections: (person: ConnectionPerson) => Promise<ConnectionSummary[]>;
   /**
    * Every connection that isn't disconnected, for core's staff-only admin
-   * snapshot, with Composio asked whether each Composio account still
-   * works: nothing in it is a token or a URL.
+   * snapshot: nothing in it is a token or a URL.
    */
   organizationConnections: () => Promise<OrganizationConnection[]>;
   /**
@@ -3486,7 +2999,7 @@ export interface ConnectApi
    * native suite in `connectionIds` (at most `connectionOwnersMax`), by
    * connection, then tool (GRA-2383); `blocked` for a tool an admin
    * blocked over it, whatever its choice. A tool with none is absent:
-   * refused as Never is. Composio connections and unknown IDs are left out.
+   * refused as Never is. Unknown IDs are left out.
    */
   toolChoices: (
     connectionIds: readonly string[]
@@ -3603,63 +3116,17 @@ export interface ConnectApi
    * flow that isn't theirs, isn't live, or isn't one; it is only read.
    */
   flowReturn: (request: FlowReturn) => Promise<string | undefined>;
-  /**
-   * The catalog: the native providers, the connectors admins made from a
-   * URL, then Composio's toolkits if connect has a Composio key. Composio
-   * failing to answer leaves the others listed.
-   */
+  /** The catalog: the native providers, then the connectors. */
   catalog: () => Promise<Catalog>;
   /**
-   * Starts connecting a Composio toolkit for an admin who consented, and
-   * records their consent: the Composio URL to send their browser to.
-   * `finishConnection` finishes it, as it does an OAuth flow, once
-   * Composio sends the browser back. One whose `auth` is `own` is refused
-   * and recorded before anything is made at Composio
-   * (`connection.own_auth_required`).
-   */
-  startToolkitConnection: (
-    request: StartToolkitConnection
-  ) => Promise<{ url: string }>;
-  /**
-   * What an admin types to connect a toolkit whose `auth` is `key`, as
-   * Composio describes it now. Admins only.
-   */
-  toolkitKeyFields: (
-    request: ToolkitKeyFieldsRequest
-  ) => Promise<ToolkitKeyField[]>;
-  /**
-   * Connects a toolkit whose `auth` is `key` with what the admin typed,
-   * passed to Composio once and kept by connect nowhere: not stored, not
-   * logged, not in an audit event or an error. Admins only; their consent
-   * and the connection are recorded, the names of
-   * the fields given but none of their values. A key the provider rejects
-   * is `connection.key_rejected`, and nothing is left at Composio.
-   */
-  connectToolkitWithKey: (
-    request: ConnectToolkitWithKey
-  ) => Promise<{ connectionId: string }>;
-  /**
-   * Changes the tools a shared Composio connection allows, for an admin:
-   * Composio's server first, then connect's own list, which every call
-   * goes by, only if it is still the one read (`connection.tools_changed`
-   * otherwise, Composio set back). Audited, failed attempts too.
-   */
-  changeToolkitTools: (
-    request: ChangeToolkitTools
-  ) => Promise<{ tools: string[] }>;
-  /**
    * One catalog entry's tools, or `connect.catalog_entry_not_found` for
-   * anything `catalog` doesn't list. Composio's toolkits are listed only if
-   * `composio` and connect has a Composio key, and only those that have
-   * tools and take an account. `connect.catalog_unavailable` when
-   * Composio doesn't list the catalog or the toolkit's tools completely.
+   * anything `catalog` doesn't list.
    */
   catalogTools: (request: CatalogToolsRequest) => Promise<CatalogTool[]>;
   /**
-   * One catalog entry's logo, fetched and checked: a Composio toolkit's
-   * from Composio's logo host, a connector made from a URL's from logo.dev
-   * by its server's domain, else the icon that domain's website serves.
-   * `null` when the catalog lists none for it, or
+   * One catalog entry's logo, fetched and checked: a connector made from
+   * a URL's from logo.dev by its server's domain, else the icon that
+   * domain's website serves. `null` when the catalog lists none for it, or
    * the one fetched isn't an image connect serves (`catalogLogoTypes`,
    * size-capped) or doesn't come.
    */
@@ -3669,12 +3136,12 @@ export interface ConnectApi
    * `connectionId` serves it now, each action with the JSON Schemas of its
    * input and output. A native connection serves `<connector>.<family>@1`,
    * its connector's actions of that family, read from the release's
-   * manifests: nothing is loaded and no token is read. A Composio
-   * connection serves `composio.<toolkit>@1`, its own toolkit's allowed
-   * tools, as its server lists them now. `connect.contract_not_found` for
+   * manifests: nothing is loaded and no token is read. A connection to a
+   * connector serves `connector.<connector>@1`, its server's tools as it
+   * lists them now. `connect.contract_not_found` for
    * any other contract, or one with no actions it can serve;
-   * `connect.server_unavailable` when a Composio server can't be reached
-   * to read it.
+   * `connect.server_unavailable` when a connector's server can't be
+   * reached to read it.
    */
   connectorContract: (
     request: ConnectorContractRequest
@@ -3682,7 +3149,7 @@ export interface ConnectApi
   /**
    * The IDs of the generated contracts connection `connectionId` could
    * serve, by its kind alone: a native connection its connector's
-   * families, a Composio connection its toolkit's, a connection to a
+   * families, a connection to a
    * connector made from a URL its connector's; none for one that is gone.
    * Nothing is loaded and no server is asked: `connectorContract` reads
    * each as it is served now.
@@ -3704,7 +3171,7 @@ export interface ConnectApi
    * Whether an action of a connection only reads, the input properties it
    * takes and the connection's provider (`ActionShape`), by the rules a
    * call of it goes by. `connect.action_not_found` for one the connection
-   * doesn't allow; `connect.server_unavailable` when a Composio server
+   * doesn't allow; `connect.server_unavailable` when a connector's server
    * can't be reached to list its tools.
    */
   actionShape: (request: ActionShapeRequest) => Promise<ActionShape>;
@@ -3715,7 +3182,7 @@ export interface ConnectApi
    * contract describe an operation by JSON Schema, every pattern in it
    * then one a connector reviewed in this repository makes (GRA-982).
    * Read from the release's manifests alone. `connect.contract_not_found`
-   * when no native action is exactly that; never a Composio tool's.
+   * when no native action is exactly that; never a connector's tool.
    */
   nativeOperation: (
     request: NativeOperationRequest
@@ -3931,9 +3398,8 @@ export const connectionErrors = defineErrorFamily({
     "The Brain is still erasing what it kept from this connection. Choose who can use it once that's finished.",
   /**
    * This deployment can't connect it, or change its tools, now: no
-   * sign-in, client, vault or Composio key set up for it, a tenant it
-   * doesn't serve, Composio's catalog not listed, or a login its service
-   * didn't answer.
+   * sign-in, client or vault set up for it, a tenant it doesn't serve, or
+   * a login its service didn't answer.
    */
   "connection.provider_unavailable":
     "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support.",
@@ -3944,20 +3410,13 @@ export const connectionErrors = defineErrorFamily({
   "connection.flow_invalid":
     "This connection attempt can't be finished. Try connecting again.",
   /**
-   * The provider or Composio didn't complete the connection or change: the
+   * The provider didn't complete the connection or change: the
    * person cancelled at the provider, the answer came from another issuer,
    * the exchange failed, no refresh token came, or a key login was turned
    * away.
    */
   "connection.provider_refused":
     "This didn't finish at the service, so nothing changed. Try again.",
-  /** Composio refused connect's own key (401 or 403): trying again won't help. */
-  "connection.provider_forbidden":
-    "Grasp couldn't finish this because its own access was refused, so nothing changed. Contact Grasp support.",
-  "connection.provider_pending":
-    "The service is still finishing the connection. Try connecting again in a minute.",
-  "connection.provider_not_answering":
-    "The service isn't responding, so nothing was connected. Try again in a minute.",
   "connection.wrong_account":
     "This account isn't from your company. Connect your work account.",
   "connection.refresh_failed":
@@ -3995,11 +3454,6 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.scopes_refused":
     "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again.",
-  /** It signs in only with an app of its own, which nobody registered for Grasp yet. */
-  "connection.own_auth_required":
-    "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.",
-  "connection.key_rejected":
-    "The service didn't accept these details. Check them and try again.",
   /**
    * A host given for one of an app's host templates
    * (`connectWithKeySchema.hosts`) that isn't one it stands for: not a
@@ -4013,8 +3467,6 @@ export const connectionErrors = defineErrorFamily({
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",
   "connection.tools_changed":
     "This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again.",
-  "connection.no_tools":
-    "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.",
   "connection.tool_not_read_only":
     "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never.",
   /** A read-only tool of a person's own connection set to Write. */
@@ -4110,15 +3562,14 @@ export type AppDropRequest = z.input<typeof appDropRequestSchema>;
 // resource is bound to. A native connector's actions of one family (its
 // tools named `<family>.<action>`, such as `mail.send`) make the contract
 // `<connector>.<family>@1`, whose shape is the tools' own input and output
-// schemas. A Composio connection's allowed tools make `composio.<toolkit>@1`
-// (a toolkit slug that starts with a letter), whose shape is what its
-// server lists now. Core fingerprints what it gets, so a connector release,
-// or Composio, changing any of it is a drifted contract an admin approves
-// again.
+// schemas. A connection to a connector served through an MCP server makes
+// `connector.<connector>@1`, whose shape is what its server lists now.
+// Core fingerprints what it gets, so a connector release, or a server,
+// changing any of it is a drifted contract an admin approves again.
 
 /**
- * A generated contract's ID: `<connector>.<family>@<major>`, or
- * `composio.<toolkit>@1`. The connector is a release's by its name, or a
+ * A generated contract's ID: `<connector>.<family>@<major>`. The
+ * connector is a release's by its name, or a
  * client's by its ID (`clientConnectorIdSchema`), never any other name with
  * an underscore. A family is a tool's name but its last part, so it is
  * written as tool names are, and may have parts of its own
@@ -4203,8 +3654,8 @@ export interface ActionShape {
   provider: string;
   /**
    * It reads or changes mail, which other people wrote: as a native
-   * connector's manifest says (`mail`), or, for a read of a Composio tool
-   * or of a server connected by its URL, by the rules (`readsMailByRules`).
+   * connector's manifest says (`mail`), or, for a read of a server
+   * connected by its URL, by the rules (`readsMailByRules`).
    */
   mail?: true;
 }
@@ -4215,12 +3666,12 @@ export interface ConnectorContractAction {
   tool: string;
   /**
    * Whether it only reads: as a native connector declares, or as the
-   * admin's rule for a Composio tool says (never Composio's hint).
+   * class connect takes a connector's tool to be.
    */
   readOnly: boolean;
   /**
-   * The class connect takes a Composio tool to be, as its admin allowed
-   * it (a read or a change of what the connection holds). In the
+   * The class connect takes a connector's tool to be (a read or a change
+   * of what the connection holds). In the
    * contract, so an admin's change of it is a changed contract an admin
    * approves again. A native action's class is in its connector's
    * manifest, so its contract carries none: one more field would change
@@ -4229,7 +3680,7 @@ export interface ConnectorContractAction {
   class?: Exclude<ToolClass, "never">;
   /**
    * The JSON Schemas of its input and output, as the connector makes them
-   * or a Composio server lists them (closed, composio-contracts.ts), each
+   * or a connector's server lists them (`servedSchema`), each
    * as JSON text: a type for any JSON value is too deep for the RPC types
    * to follow.
    */
@@ -4238,7 +3689,7 @@ export interface ConnectorContractAction {
   /**
    * It reads a file and answers its content (the connector runtime's `contentAs`),
    * which a workflow action may have core keep as a file of its run
-   * (GRA-886). Only a native connector's read declares it; never Composio's.
+   * (GRA-886). Only a native connector's read declares it.
    */
   answersFile?: true;
   /**
@@ -4282,7 +3733,7 @@ export interface ConnectorContract {
   contract: string;
   /**
    * Each action, by its name in the contract: `send`, not `mail.send`, for
-   * a native one; its tool, such as `HUBSPOT_LIST_CONTACTS`, for Composio.
+   * a native one; its tool, such as `list_issues`, for a connector's server.
    */
   actions: Record<string, ConnectorContractAction>;
 }
@@ -4303,7 +3754,7 @@ export const connectErrors = defineErrorFamily({
     "This is someone's personal connection: only calls for its owner can use it.",
   "connect.action_not_found": "This connection has no such action.",
   "connect.contract_not_found":
-    "This connection doesn't serve that contract: it isn't a connection of that connector or toolkit, or it has no such actions to serve.",
+    "This connection doesn't serve that contract: it isn't a connection of that connector, or it has no such actions to serve.",
   "connect.input_too_large": "This call's input is too large.",
   "connect.answer_too_large":
     "This call's answer is larger than connect reads: ask for less, such as a smaller page or fewer fields.",
@@ -4381,9 +3832,6 @@ export const connectErrors = defineErrorFamily({
   "connect.server_unsupported":
     "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support.",
   "connect.catalog_entry_not_found": "This connector isn't available.",
-  /** Composio's toolkits can't be listed or described right now. */
-  "connect.catalog_unavailable":
-    "Some connectors can't be loaded right now. Try again in a few minutes.",
   /**
    * The class of action is off: for a Microsoft 365 or Google Workspace
    * tool, off for everyone, so Grasp asks the suite for none of its
@@ -4425,10 +3873,6 @@ export const connectErrors = defineErrorFamily({
   /** Whatever is allowed. */
   "connect.never":
     "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done.",
-  "connect.app_reads_limited":
-    "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors.",
-  "connect.resource_not_pointed":
-    "You have access to other parts of this service, not this one, so nothing was read.",
   "connect.mailbox_not_pointed":
     "This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access.",
 });

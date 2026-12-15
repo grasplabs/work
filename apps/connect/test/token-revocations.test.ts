@@ -305,7 +305,6 @@ describe("a disconnect's revoke at the provider, owed until it goes", () => {
       provider: "google-directory",
       serverKind: "native",
       server: "google-directory",
-      tools: null,
       tenant: account.tenant,
       accountId: named?.id ?? null,
       accountEmail: named?.email ?? null,

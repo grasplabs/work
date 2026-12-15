@@ -905,13 +905,12 @@ export type ChatStart = z.infer<typeof chatStartSchema>;
 /**
  * A connection a part of a plan needs to do what it says (sending mail
  * through Outlook, say), as the integrations name it: who carries it out
- * (`native` connect; a `connector`, one made from its server's URL or a
- * vendor's MCP built-in; or `composio`, a Composio toolkit, until Composio
- * goes), its provider (`microsoft`, a connector's ID, a toolkit's slug)
+ * (`native` connect, or a `connector`, one made from its server's URL or
+ * a vendor's MCP built-in), its provider (`microsoft`, a connector's ID)
  * and the name the person knows it by.
  */
 const planNeedSchema = z.strictObject({
-  source: z.enum(["native", "connector", "composio"]),
+  source: z.enum(["native", "connector"]),
   provider: askLine(chatMakeLimits.providerLength),
   name: askLine(chatMakeLimits.needNameLength),
 });
@@ -990,9 +989,6 @@ export interface ChatAppPlanned extends ChatAppPlan {
  * met by an active connection of its provider the person can use, a
  * native one's by a native connection, any other's by a connection that
  * isn't. Build it waits until there are none (`agent.plan_needs_connection`).
- * A `composio` need and a `connector` one of the same provider meet each
- * other's connections: a stored plan stays met when a built-in replaces a
- * toolkit under its name.
  */
 export const unmetNeeds = (
   plan: ChatPlan,

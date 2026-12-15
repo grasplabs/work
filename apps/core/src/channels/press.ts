@@ -360,8 +360,6 @@ const stopReasons: Readonly<Record<string, PressLine>> = {
   "connect.tool_off": "stoppedNotAllowed",
   "connect.tool_not_read_only": "stoppedNotAllowed",
   "connect.never": "stoppedNotAllowed",
-  "connect.app_reads_limited": "stoppedNotAllowed",
-  "connect.resource_not_pointed": "stoppedNotAllowed",
   "connect.mailbox_not_pointed": "stoppedNotAllowed",
   "permission.denied": "stoppedNotAllowed",
   "permission.person_inactive": "stoppedNotAllowed",

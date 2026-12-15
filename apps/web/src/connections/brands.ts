@@ -18,8 +18,8 @@ import {
 } from "./brand-logos.ts";
 
 // The marks the product draws itself, for Grasp's own connectors: core
-// serves no logo for them (their `CatalogEntry.logo` is null), unlike a
-// Composio toolkit's. Keyed by the connector's id, the one thing that
+// serves no logo for them (their `CatalogEntry.logo` is null). Keyed by
+// the connector's id, the one thing that
 // picks one (provider-mark.tsx); Recommended draws a suite's beside its
 // reason. The suites' marks are the ones sign-in draws (brand-logos.ts).
 
@@ -30,11 +30,10 @@ const suites = {
 } as const satisfies Record<string, { logo: IconData; name: string }>;
 
 /**
- * Each mark the product draws, by the connector's or toolkit's id exactly:
+ * Each mark the product draws, by the connector's id exactly:
  * the suites', the built-ins' that serve their vendor's MCP server, and
  * HubSpot's for a HubSpot connection the catalog doesn't list (core serves
- * its logo only with the catalog), as #2503 draws it. A Composio toolkit
- * of the same slug shows the logo core serves for it, which wins.
+ * its logo only with the catalog), as #2503 draws it.
  */
 export const brands = {
   ...suites,

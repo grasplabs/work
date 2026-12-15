@@ -40,7 +40,8 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "connection.consent", text: msg`Gave consent for a connection` },
   {
     // Recorded with the consent, naming the tools of its allowlist the
-    // admin marked as reads (connect's composio-connections.ts).
+    // admin marked as reads: no longer recorded, kept for the events
+    // already in the log.
     action: "connection.consent.read_tools",
     text: msg`Marked which tools of a connected app only read`,
   },
@@ -116,6 +117,10 @@ export const actionWordList: readonly ActionWords[] = [
   {
     action: "connection.http_removed",
     text: msg`Removed the HTTP connections, which Grasp no longer has, with a release`,
+  },
+  {
+    action: "connection.toolkits_removed",
+    text: msg`Removed the third-party app connections, which Grasp no longer has, with a release`,
   },
   { action: "connection", text: msg`Changed a connection` },
   { action: "knowledge.search", text: msg`Searched knowledge` },

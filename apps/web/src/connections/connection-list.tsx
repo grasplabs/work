@@ -1,9 +1,4 @@
-import {
-  canConnect,
-  composioConsentText,
-  composioKeyConsentText,
-  signsInAgainHere,
-} from "@grasp-os/shared/connect";
+import { canConnect, signsInAgainHere } from "@grasp-os/shared/connect";
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
@@ -21,11 +16,6 @@ import {
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@grasp-os/ui/components/collapsible";
-import {
   Item,
   ItemActions,
   ItemContent,
@@ -35,8 +25,7 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
-import { Text } from "@grasp-os/ui/components/text";
-import { colors, size as sizes, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -46,7 +35,7 @@ import { Fragment, useState } from "react";
 import { holderName } from "../activity/pending.tsx";
 import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
-import { FactRow, RowAlert, SettingsRows } from "./app/rows.tsx";
+import { RowAlert, SettingsRows } from "./app/rows.tsx";
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { AudienceChoice } from "./connection-audience.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
@@ -58,8 +47,8 @@ import { useChange } from "./use-change.ts";
 // What an app's page says of each connection beyond its row (its app page,
 // app/page.tsx, lists the accounts): signing in again and disconnecting from the
 // row, and under the page's sections what each connection holds besides:
-// why one whose access ran out can't be signed in to again, the consent a
-// Composio one was made with, who may use a shared one (its audience), and which Apps and agents hold a permission for it.
+// why one whose access ran out can't be signed in to again, who may use a
+// shared one (its audience), and which Apps and agents hold a permission for it.
 // Connect and core check every reconnect, disconnect and revoke; the page
 // leaves out only what the role can't do.
 
@@ -69,14 +58,6 @@ const styles = stylex.create({
     marginInline: space["4"],
     marginBlockStart: space["3"],
     marginBlockEnd: space["1"],
-  },
-  // The consent, quoted as it was given.
-  quote: {
-    margin: 0,
-    paddingInlineStart: space["3"],
-    borderInlineStartWidth: sizes.hairline,
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: colors.border,
   },
 });
 
@@ -187,57 +168,6 @@ const Holders = ({
         ))}
       </ItemGroup>
     </section>
-  );
-};
-
-/**
- * A Composio connection's consent: who gave it, and the tools they allowed.
- * The text is the consent as this release words it, and says so; the audit
- * log keeps the SHA-256 of the exact text they were shown
- * (`connection.consent`).
- */
-const ConsentRecord = ({ connection }: { connection: ListedConnection }) => {
-  const { t } = useLingui();
-  const who = connection.connectedByName ?? t`An admin`;
-  const tools =
-    connection.tools === undefined || connection.tools.length === 0
-      ? t`Tools allowed: none recorded`
-      : t`Tools allowed: ${ph({ tools: formatList(connection.tools) })}`;
-  // The consent for how it was made, as connect recorded it; none where it
-  // wasn't recorded.
-  const consent =
-    connection.composioAuth === undefined
-      ? undefined
-      : {
-          managed: composioConsentText,
-          key: composioKeyConsentText,
-        }[connection.composioAuth];
-  if (consent === undefined) {
-    return (
-      <FactRow label={t`Consent`}>
-        <Text size="sm">{tools}</Text>
-      </FactRow>
-    );
-  }
-  return (
-    <FactRow
-      help={t`This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown.`}
-      label={t`Consent`}
-    >
-      <Collapsible>
-        <CollapsibleTrigger>
-          {t`${who} consented to this before connecting it`}
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <blockquote {...stylex.props(styles.quote)}>
-            <Text color="muted" size="sm">
-              {consent}
-            </Text>
-          </blockquote>
-          <Text size="sm">{tools}</Text>
-        </CollapsibleContent>
-      </Collapsible>
-    </FactRow>
   );
 };
 
@@ -446,9 +376,8 @@ export const mayDisconnect = (
 
 /**
  * Whether `other` is the same account as `connection`, as far as the page
- * can tell: the same name where both name one. A Composio connection names
- * none (Grasp never learns its account there), so one of a toolkit stands
- * for another; a suite's (Microsoft's, Google's) always names its account.
+ * can tell: the same name where both name one; one that names none stands
+ * for another. A suite's (Microsoft's, Google's) always names its account.
  */
 const sameAccount = (
   other: ListedConnection,
@@ -572,7 +501,7 @@ export const AccountActions = ({
 /**
  * What each of an app's connections holds beyond its row on the app's
  * page: why one whose access ran out can't be signed in to again by this
- * person; the consent a Composio one was made with; for the company's
+ * person; for the company's
  * admins on a shared one, who may use it (its audience); and, for admins and builders, the Apps and agents holding a
  * permission for it. A card for each connection with any of these, named
  * by its account where there are several; nothing for the rest.
@@ -599,11 +528,10 @@ export const ConnectionsAccess = ({
     const stuck =
       connection.status === "needs_reauth" &&
       !canReconnect(connection, integration, identity);
-    const consented = connection.source === "composio";
     const chooses = choosesAudience(connection, identity);
     const holding =
       holders === undefined ? [] : holdingOf(holders, connection.id);
-    if (!stuck && !consented && !chooses && holding.length === 0) {
+    if (!stuck && !chooses && holding.length === 0) {
       return null;
     }
     return (
@@ -612,19 +540,16 @@ export const ConnectionsAccess = ({
         key={connection.id}
         title={several ? label : t`Access`}
       >
-        {stuck || consented ? (
+        {stuck ? (
           <SettingsRows>
-            {stuck ? (
-              <RowAlert variant="warning">
-                {ranOutText(
-                  signsInAgainHere(connection, integration),
-                  integration.offered,
-                  mayDisconnect(connection, identity) &&
-                    canConnect(integration, identity)
-                )}
-              </RowAlert>
-            ) : null}
-            {consented ? <ConsentRecord connection={connection} /> : null}
+            <RowAlert variant="warning">
+              {ranOutText(
+                signsInAgainHere(connection, integration),
+                integration.offered,
+                mayDisconnect(connection, identity) &&
+                  canConnect(integration, identity)
+              )}
+            </RowAlert>
           </SettingsRows>
         ) : null}
         {chooses ? (

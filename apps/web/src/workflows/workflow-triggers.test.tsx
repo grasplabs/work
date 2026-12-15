@@ -308,7 +308,7 @@ const shown = async (
           }),
           connection("connection-slack", "slack", "team@acme.test", {
             name: "Slack",
-            source: "composio",
+            source: "connector",
           }),
         ]
       );
@@ -886,7 +886,7 @@ describe("when a workflow runs, in its Settings", () => {
     const noneConnected = await saysWith([]);
     const slack = connection("connection-slack", "slack", "team@acme.test", {
       name: "Slack",
-      source: "composio",
+      source: "connector",
     });
     // Connected, but none can start one: an app whose server tells Grasp
     // nothing of what changes.

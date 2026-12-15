@@ -534,7 +534,7 @@ describe("an independent workflow's triggers over /rpc", () => {
     const now = Date.now();
     await connectDb()
       .prepare(
-        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', 'personal', ?, 'active', 'native', 'microsoft-365', '[]', ?, ?, ?, ?)"
+        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', 'personal', ?, 'active', 'native', 'microsoft-365', ?, ?, ?, ?)"
       )
       .bind(connectionId, owner.userId, "Mail", "mail@acme.test", now, now)
       .run();
@@ -577,7 +577,7 @@ describe("an independent workflow's triggers over /rpc", () => {
       const now = Date.now();
       await connectDb()
         .prepare(
-          "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', ?, ?, 'active', 'native', 'microsoft-365', '[]', ?, ?, ?, ?)"
+          "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', ?, ?, 'active', 'native', 'microsoft-365', ?, ?, ?, ?)"
         )
         .bind(
           connectionId,
@@ -738,7 +738,7 @@ describe("an independent workflow's triggers over /rpc", () => {
     const now = Date.now();
     await connectDb()
       .prepare(
-        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', 'personal', ?, 'active', 'native', 'microsoft-365', '[]', ?, ?, ?, ?)"
+        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', 'personal', ?, 'active', 'native', 'microsoft-365', ?, ?, ?, ?)"
       )
       .bind(connectionId, owner.userId, "Mail", "mail@acme.test", now, now)
       .run();

@@ -2,9 +2,8 @@
  * Connections in connect's registry for core's tests, each to a fake
  * company app's server of its own (test/mail-server.ts), which serves
  * mail tools unless a test gives it others: a connector added by its URL
- * (`appConnection`), or a Composio toolkit's (`mailConnection`), which
- * only Composio's own tests use. Its admin allowed `mail.send`, a side
- * effect, and may allow `mail.search` too.
+ * (`appConnection`). Its admin allowed `mail.send`, a side effect, and may
+ * allow `mail.search` too.
  */
 import { compilerVersion } from "@grasp-os/compiler";
 import { mcpConnectorSource } from "@grasp-os/compiler/connector-source";
@@ -19,10 +18,9 @@ import {
   appServerKeyHeader,
   appServerUrl,
   mailControlUrl,
-  mailServerUrl,
   mailTools,
 } from "./mail-server.ts";
-import type { MailAnswer, ToolkitServer } from "./mail-server.ts";
+import type { MailAnswer, ToolServer } from "./mail-server.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 const isFetcher = (value: unknown): value is Fetcher =>
@@ -60,23 +58,19 @@ export const mailForApps = [
 ];
 
 /**
- * A company that lets the chat's agent work in the mail app `connectionId`
- * (GRA-725): an admin pointed it at the app for everyone, and turned on
- * changing the company's things and reaching others. The classes' defaults
- * are tested in tool-classes.test.ts and app-pointers.test.ts.
+ * A company that lets the chat's agent work in its apps (GRA-725): an
+ * admin turned on changing the company's things and reaching others. The
+ * classes' defaults are tested in tool-classes.test.ts.
  */
-const agentMayUse = async (connectionId: string): Promise<void> => {
+const agentMayUse = async (): Promise<void> => {
   const now = Date.now();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT OR REPLACE INTO app_pointers (connection_id, resources, who, teams, changed_by, changed_at) VALUES (?, '[]', 'everyone', '[]', 'test-admin', ?)"
-    ).bind(connectionId, now),
-    ...["change-company", "reach-others"].map((toolClass) =>
+  await env.DB.batch(
+    ["change-company", "reach-others"].map((toolClass) =>
       env.DB.prepare(
         "INSERT OR REPLACE INTO tool_class_settings (tool_class, who, teams, changed_by, changed_at) VALUES (?, 'everyone', '[]', 'test-admin', ?)"
       ).bind(toolClass, now)
-    ),
-  ]);
+    )
+  );
 };
 
 /**
@@ -141,7 +135,7 @@ export const nativeMailConnection = async (): Promise<{ id: string }> => {
     )
     .bind(id, now, now)
     .run();
-  await agentMayUse(id);
+  await agentMayUse();
   await suiteToolsChosen(id, "microsoft");
   return { id };
 };
@@ -192,7 +186,7 @@ export const connectorConnection = async (
         .bind(id, name, description, JSON.stringify(inputSchema))
     ),
   ]);
-  await agentMayUse(id);
+  await agentMayUse();
   await toolsChosen(
     id,
     Object.fromEntries(
@@ -217,7 +211,7 @@ export const connectorConnection = async (
  * `listChanged` runs once it lists other tools, `unlisted` once it can't
  * be reached.
  */
-const serverControls = (
+export const serverControls = (
   name: string,
   {
     listChanged,
@@ -264,7 +258,7 @@ const serverControls = (
     await unlisted?.();
   },
   /** Lists and answers as `server` says from now on. */
-  serve: async (server: ToolkitServer) => {
+  serve: async (server: ToolServer) => {
     await providers().fetch(mailControlUrl(name), {
       method: "POST",
       body: JSON.stringify(server),
@@ -304,66 +298,6 @@ const serverControls = (
       .parse(await response.json()).searched;
   },
 });
-
-/**
- * A mail connection in connect's registry, shared unless `owner` is
- * given, as a Composio toolkit's, for Composio's own tests: allowing
- * `tools`, to a mail server of its own that answers its next calls as
- * `plan` says (then sends mail), and tells what it did. The chat's agent
- * may use it (`agentMayUse`). A shared one is for nobody, as one no admin
- * chose an audience for (connection-audiences.ts), unless `audience` is
- * everyone in the company or one team. Goes with Composio; every other
- * test uses `appConnection`.
- */
-export const mailConnection = async (
-  plan: MailAnswer[] = [],
-  tools: unknown[] = ["mail.send"],
-  {
-    provider = "mail",
-    owner,
-    audience = "nobody",
-  }: {
-    /** Its toolkit, whose read-only tools test/composio-api.ts lists. */
-    provider?: string;
-    /** The person whose own connection it is: none for a shared one. */
-    owner?: string;
-    /** A shared one's audience: nobody until a test chooses, everyone, or a team. */
-    audience?: "everyone" | "nobody" | { teamId: string };
-  } = {}
-) => {
-  const name = `mail-${crypto.randomUUID()}`;
-  const id = `connection-${name}`;
-  const now = Date.now();
-  await connectDb()
-    .prepare(
-      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, composio_session_id, tools, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', 'composio', ?, ?, ?, ?, ?)"
-    )
-    .bind(
-      id,
-      provider,
-      owner === undefined ? "shared" : "personal",
-      owner ?? null,
-      mailServerUrl(name),
-      name,
-      JSON.stringify(tools),
-      now,
-      now
-    )
-    .run();
-  await agentMayUse(id);
-  if (owner === undefined && audience !== "nobody") {
-    await env.DB.prepare(
-      "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, ?, 'test-admin', ?)"
-    )
-      .bind(id, audience === "everyone" ? null : audience.teamId, now)
-      .run();
-  }
-  await providers().fetch(mailControlUrl(name), {
-    method: "POST",
-    body: JSON.stringify({ plan }),
-  });
-  return { id, ...serverControls(name) };
-};
 
 /** Who connects a test's app: its owner, or an admin for a shared one. */
 const connectingPerson = (owner: string | undefined) => ({
@@ -475,9 +409,8 @@ export const appConnection = async (
   const name = `app-${crypto.randomUUID()}`;
   const scope = owner === undefined ? "shared" : "personal";
   const connector = await addedConnector(name, title);
-  // It lists only the mail tools it allows, as Composio listed only the
-  // tools an admin allowed, and each one a test gives with its schema: any
-  // other is no action of it.
+  // It lists only the mail tools it allows, and each one a test gives with
+  // its schema: any other is no action of it.
   const allowed = new Set(
     tools.map((tool) => (typeof tool === "string" ? tool : tool.name))
   );

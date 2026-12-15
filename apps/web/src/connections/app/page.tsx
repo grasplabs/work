@@ -321,11 +321,6 @@ export interface AppPageProps extends AppActions {
    * use the connections an admin shares. @default false
    */
   membersConnect?: boolean;
-  /**
-   * A connection keeps at least one tool allowed (a Composio toolkit's): no Off posture for the
-   * whole app, and a word that disconnecting stops it. @default false
-   */
-  requiresOneTool?: boolean;
   /** Which view the page shows: its overview, or its settings alone. @default "overview" */
   view?: "overview" | "settings";
   /**
@@ -688,7 +683,6 @@ export const AppPage = ({
   offered,
   onOfferedChange,
   membersConnect,
-  requiresOneTool,
   view = "overview",
   settingsLink,
   back,
@@ -717,7 +711,6 @@ export const AppPage = ({
           head={toolsHead}
           notes={toolsNotes}
           onBlock={onBlock}
-          requiresOneTool={requiresOneTool === true}
         />
       </div>
     );

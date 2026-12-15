@@ -413,9 +413,8 @@ const saysOf = ({ name, products = [] }: CatalogEntry): string =>
  * What the company has connected for everyone, as the catalog says it: a
  * shared connection, active, as connect lists it for `admin`, by its name
  * and, for a connector of the release, the products it reaches (Microsoft 365's Outlook,
- * OneDrive and SharePoint). A Composio toolkit's description is its
- * provider's words about itself, which may name other products it works
- * with, so only its name counts.
+ * OneDrive and SharePoint). A connector made from a URL counts by its
+ * name alone.
  */
 const connectedSystemsOf = async (
   env: Env,

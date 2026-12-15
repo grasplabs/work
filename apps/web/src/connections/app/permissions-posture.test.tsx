@@ -399,18 +399,6 @@ describe("what Grasp may do with a connection, posture first", () => {
     });
   });
 
-  it("offers no Off where a connection keeps one tool, and says how to stop it", async () => {
-    await shown(workspace(), { requiresOneTool: true });
-
-    expect({
-      postures: postures(),
-      note: document.querySelector('[data-slot="postures"] + p')?.textContent,
-    }).toStrictEqual({
-      postures: ["Read & ask (on)", "Read only"],
-      note: "Disconnect to stop Grasp using this account.",
-    });
-  });
-
   it("offers an app that only reads Read only and Off, Read only recommended", async () => {
     await shown(workspace().filter((each) => each.kind === "read"));
 

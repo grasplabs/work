@@ -5,7 +5,7 @@ import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
-import { descriptionOf, taglineOf } from "./descriptions.ts";
+import { descriptionOf } from "./descriptions.ts";
 import type { Integration } from "./integrations.ts";
 
 // What the Integrations pages say about one app, in the same words
@@ -28,7 +28,7 @@ export const useNotOfferedTip = (identity: Pick<Identity, "role">): string => {
 
 /** What the app is for, in a short tagline for list rows where there is one, else its kind. */
 export const aboutOf = (integration: Integration): string | undefined =>
-  taglineOf(integration) ?? integration.categories[0];
+  descriptionOf(integration) ?? integration.categories[0];
 
 /**
  * What the app is for, always in a sentence, for its own page: its own
@@ -52,17 +52,14 @@ export const sentenceOf = (integration: Integration): string => {
 
 /**
  * Why this person can't connect it, where no one can: an entry not
- * offered, or one that needs the organization's own sign-in app. That an
- * admin connects it, the page says itself (app-page.tsx).
+ * offered. That an admin connects it, the page says itself
+ * (app-page.tsx).
  */
 export const useWhyNoConnect = () => {
   const { t } = useLingui();
   return (integration: Integration, identity: Identity): string | undefined => {
     if (canConnect(integration, identity)) {
       return undefined;
-    }
-    if (integration.auth === "own") {
-      return t`This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.`;
     }
     // An app the catalog doesn't list can't be offered: its own notice says so.
     if (!integration.offered && integration.listed) {

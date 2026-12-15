@@ -7,7 +7,7 @@ import { signInAgainTarget } from "./connect-dialog.tsx";
 import type { Integration } from "./integrations.ts";
 
 // Who is offered Connect: the page shows the button only where core and
-// connect would start a flow, so nobody consents to a toolkit that is then
+// connect would start a flow, so nobody is sent to sign in only to be
 // refused.
 
 const integration = (
@@ -21,7 +21,6 @@ const integration = (
   name: id,
   categories: [],
   group: "Other",
-  description: null,
   auth,
   logo: null,
   toolCount: 1,
@@ -43,21 +42,17 @@ const someone = (role: Identity["role"]): Identity => ({
 });
 
 describe("connecting from the Connectors page", () => {
-  it("is offered for a toolkit an admin connects with Composio's app, and a native provider for anyone", () => {
+  it("is offered for a connector and a native suite to anyone", () => {
     expect([
       canConnect(
-        integration("composio", "hubspot", "managed"),
-        someone("admin")
-      ),
-      canConnect(
-        integration("composio", "hubspot", "managed"),
+        integration("connector", "hubspot", "managed"),
         someone("user")
       ),
       canConnect(
         integration("native", "microsoft", "managed"),
         someone("user")
       ),
-    ]).toStrictEqual([true, false, true]);
+    ]).toStrictEqual([true, true]);
   });
 
   it("isn't offered for a native entry the catalog doesn't mark as a suite's", () => {
@@ -72,24 +67,15 @@ describe("connecting from the Connectors page", () => {
     ]).toStrictEqual([false, false]);
   });
 
-  it("isn't offered to anyone for a toolkit that needs the organization's own sign-in app", () => {
+  it("isn't offered to anyone for an entry that isn't offered", () => {
+    const hidden = {
+      ...integration("connector", "hubspot", "managed"),
+      offered: false,
+    };
     expect([
-      canConnect(integration("composio", "acme_erp", "own"), someone("admin")),
-      canConnect(integration("composio", "acme_erp", "own"), someone("user")),
+      canConnect(hidden, someone("admin")),
+      canConnect(hidden, someone("user")),
     ]).toStrictEqual([false, false]);
-  });
-
-  it("is offered to admins alone for a toolkit that takes a key", () => {
-    expect([
-      canConnect(integration("composio", "pipedesk", "key"), someone("admin")),
-      canConnect(integration("composio", "pipedesk", "key"), someone("user")),
-    ]).toStrictEqual([true, false]);
-  });
-
-  it("is offered as before while connect doesn't say whose app it takes", () => {
-    expect(
-      canConnect(integration("composio", "hubspot"), someone("admin"))
-    ).toBeTruthy();
   });
 
   it("is offered to admins alone for a connector reached through the company network", () => {

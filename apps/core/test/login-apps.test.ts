@@ -164,7 +164,6 @@ describe("an app that signs in with a login", () => {
           group: "Other",
           toolCount: 7,
           logo: null,
-          description: null,
           auth: "key",
           login: { fields: ["userName", "password"], account: "userName" },
           sharedOnly: true,

@@ -1,8 +1,4 @@
-import {
-  composioConsentText,
-  composioKeyConsentText,
-  connectErrors,
-} from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
 import {
   readRelayRequest,
   relayStateValid,
@@ -12,8 +8,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { requestGranted } from "./apps.ts";
-import { allEvents } from "./audit-events.ts";
-import { acmeCrmKey, hubspotLogo } from "./composio-api.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -23,7 +17,7 @@ import {
   siteIconDomain,
   siteIconIco,
 } from "./logo-dev-fake.ts";
-import { addedConnector } from "./mail-connection.ts";
+import { addedConnector, appConnection } from "./mail-connection.ts";
 import { acmeTenant, clientOrigin, otherTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -143,8 +137,6 @@ describe("connecting an account", () => {
       connectedBy: anna.userId,
       connectedByName: anna.name,
     });
-    // Only a Composio connection has tools the admin allowed.
-    expect(connection).not.toHaveProperty("tools");
   });
 
   it("never hands core a token, nor logs the code", async () => {
@@ -496,14 +488,12 @@ const userConnections = async () => {
 };
 
 describe("the catalog", () => {
-  it("lists Composio's toolkits next to the native providers, each toolkit described, in one of Grasp's groups, and saying whose sign-in app it takes", async () => {
+  it("lists the connectors next to the native providers, each in one of Grasp's groups, and saying whose sign-in it takes", async () => {
     const connections = await userConnections();
-    const { entries, composio } = await connections.catalog();
-    expect(composio).toBe("listed");
+    const { entries } = await connections.catalog();
     expect(
-      entries.map(({ source, id, description, group, auth }) => ({
+      entries.map(({ source, id, group, auth }) => ({
         entry: `${source}:${id}`,
-        description,
         group,
         auth,
       }))
@@ -513,164 +503,76 @@ describe("the catalog", () => {
       // server-address-apps.test.ts).
       {
         entry: "native:pipedrive",
-        description: null,
         group: "Other",
         auth: "key",
       },
       {
         entry: "native:microsoft",
-        description: null,
         group: "Email and calendar",
         auth: "managed",
       },
       {
         entry: "native:google",
-        description: null,
         group: "Email and calendar",
         auth: "managed",
       },
       {
         entry: "native:sample-login",
-        description: null,
         group: "Other",
         auth: "key",
       },
       {
         entry: "native:sample-deals",
-        description: null,
         group: "Other",
         auth: "key",
       },
       {
         entry: "native:sample-key",
-        description: null,
         group: "Other",
         auth: "key",
       },
       {
         entry: "native:sample-host",
-        description: null,
         group: "Other",
         auth: "key",
       },
       {
         entry: "native:sample-login-host",
-        description: null,
         group: "Other",
         auth: "key",
       },
       {
         entry: "connector:canva",
-        description: null,
         group: "Design and media",
         auth: "managed",
       },
       {
         entry: "connector:linear",
-        description: null,
         group: "Projects and tasks",
         auth: "managed",
       },
       {
         entry: "connector:notion",
-        description: null,
         group: "Files and documents",
         auth: "managed",
       },
       {
         entry: "connector:sentry",
-        description: null,
         group: "Developer tools",
         auth: "managed",
       },
-      {
-        entry: "composio:hubspot",
-        description:
-          "HubSpot is a CRM platform for marketing, sales and service.",
-        group: "CRM",
-        auth: "managed",
-      },
-      {
-        entry: "composio:acme_erp",
-        description: null,
-        group: "Other",
-        auth: "own",
-      },
-      {
-        entry: "composio:acme_crm",
-        description: null,
-        group: "CRM",
-        auth: "key",
-      },
-      // The toolkits of the tests' mail connections (test/composio-api.ts).
-      {
-        entry: "composio:mail",
-        description: null,
-        group: "Other",
-        auth: "managed",
-      },
-      {
-        entry: "composio:mail_own",
-        description: null,
-        group: "Other",
-        auth: "managed",
-      },
-      {
-        entry: "composio:crm",
-        description: null,
-        group: "Other",
-        auth: "managed",
-      },
-      {
-        entry: "composio:bulk",
-        description: null,
-        group: "Other",
-        auth: "managed",
-      },
-      {
-        entry: "composio:web",
-        description: null,
-        group: "Other",
-        auth: "managed",
-      },
     ]);
-  });
-
-  it("serves an entry's logo from the deployment's own origin, running none of its script", async () => {
-    const { session } = await signedInWithRole(idp, "user");
-    const { core } = await openRpc(session);
-    const { entries } = await core.authenticate().connections.catalog();
-    const logo = entries.find(({ id }) => id === "hubspot")?.logo ?? "";
-    const response = await routed(logo, { headers: { cookie: session } });
-    expect({
-      logo,
-      status: response.status,
-      type: response.headers.get("content-type"),
-      sniffing: response.headers.get("x-content-type-options"),
-      body: await response.text(),
-    }).toStrictEqual({
-      logo: "/api/catalog/logos/composio/hubspot",
-      status: 200,
-      type: "image/svg+xml",
-      sniffing: "nosniff",
-      body: hubspotLogo,
-    });
-    // Opened on its own, the SVG runs nothing, with no origin of its own.
-    const policy = response.headers.get("content-security-policy") ?? "";
-    expect(policy).toContain("default-src 'none'");
-    expect(policy).toContain("sandbox");
-    expect(policy).not.toContain("script-src");
   });
 
   it("serves a logo only to someone signed in, and none for an entry without one", async () => {
     const { session } = await signedInWithRole(idp, "user");
     const statuses = await Promise.all(
       [
-        ["/api/catalog/logos/composio/hubspot", undefined],
+        ["/api/catalog/logos/connector/linear", undefined],
         ["/api/catalog/logos/native/microsoft", session],
-        ["/api/catalog/logos/composio/nobody", session],
-        ["/api/catalog/logos/elsewhere/hubspot", session],
-        ["/api/catalog/logos/composio/hub%2Fspot", session],
+        ["/api/catalog/logos/connector/nobody", session],
+        ["/api/catalog/logos/elsewhere/linear", session],
+        ["/api/catalog/logos/connector/lin%2Fear", session],
       ].map(async ([path = "", cookie]) => {
         const response = await routed(
           path,
@@ -773,88 +675,7 @@ describe("the catalog", () => {
   });
 });
 
-/** An admin's `connections`. */
-const signedInAdmin = async () => {
-  const { session, userId } = await signedInWithRole(idp, "admin");
-  const { core } = await openRpc(session);
-  return {
-    session,
-    userId,
-    coreEnv: env,
-    connections: core.authenticate().connections,
-  };
-};
-
-describe("connecting a Composio toolkit", () => {
-  const request = {
-    toolkit: "hubspot",
-    // Each tool by name, or with the admin's rule for it.
-    tools: [
-      { name: "HUBSPOT_LIST_CONTACTS", read: true },
-      "HUBSPOT_CREATE_CONTACT",
-    ],
-    consent: composioConsentText,
-    returnTo: "/connectors?tab=shared",
-  };
-
-  it("goes from the admin's consent through Composio and back, to one shared connection", async () => {
-    const admin = await signedInAdmin();
-    const { url } = await admin.connections.connectToolkit(request);
-    // Composio sends the browser straight back to the callback it was
-    // given, with its own query appended.
-    const response = await backFromProvider(
-      admin.session,
-      Object.fromEntries(new URL(url).searchParams),
-      admin.coreEnv
-    );
-    const listed = await admin.connections.list();
-    const connection = listed.find(({ provider }) => provider === "hubspot");
-    expect(response.headers.get("location")).toBe(
-      `${clientOrigin}/connectors?tab=shared&connection=${connection?.id}`
-    );
-    // What the admin consented to: by them, for exactly these tools.
-    expect(connection).toMatchObject({
-      source: "composio",
-      scope: "shared",
-      connectedBy: admin.userId,
-      tools: ["HUBSPOT_LIST_CONTACTS", "HUBSPOT_CREATE_CONTACT"],
-    });
-  });
-
-  it("names why Composio's flow was refused and the release that refused it, for support, and nothing else", async () => {
-    const admin = await signedInAdmin();
-    const { url } = await admin.connections.connectToolkit(request);
-    const response = await backFromProvider(
-      admin.session,
-      { ...Object.fromEntries(new URL(url).searchParams), status: "failed" },
-      {
-        ...admin.coreEnv,
-        PLATFORM_CHANGE: JSON.stringify({
-          by: "rollout",
-          what: "release",
-          release: "26.11.900",
-          at: new Date().toISOString(),
-        }),
-      }
-    );
-    const location = new URL(response.headers.get("location") ?? "");
-    expect({
-      path: location.pathname,
-      query: Object.fromEntries(
-        [...location.searchParams].filter(
-          ([name]) => name !== "connectionVersion"
-        )
-      ),
-    }).toStrictEqual({
-      path: "/connectors",
-      query: {
-        connectionError: "connection.provider_refused",
-        connectionReason: "redirect_said_failed",
-        connectionRelease: "26.11.900",
-      },
-    });
-  });
-
+describe("coming back from a provider", () => {
   it("names nothing for support to someone not signed in, nor for a callback without a state", async () => {
     const coreEnv = {
       ...env,
@@ -875,129 +696,6 @@ describe("connecting a Composio toolkit", () => {
       ])
     ).toStrictEqual([["connectionError"], ["connectionError"]]);
   });
-
-  it("names the release and why with a start connect refused, for the page to show", async () => {
-    const { session } = await signedInWithRole(idp, "admin");
-    const coreEnv = {
-      ...env,
-      PLATFORM_CHANGE: JSON.stringify({
-        by: "rollout",
-        what: "release",
-        release: "26.11.900",
-        at: new Date().toISOString(),
-      }),
-    };
-    const { core } = await openRpc(session, { coreEnv });
-    const refused = await core
-      .authenticate()
-      .connections.connectToolkit({
-        ...request,
-        toolkit: "acme_erp",
-        tools: ["ACME_ERP_LIST_ORDERS"],
-      })
-      .then(() => {})
-      .catch((error: unknown) => error);
-    expect(refused).toMatchObject({
-      code: "connection.own_auth_required",
-      details: { release: "26.11.900" },
-    });
-  });
-
-  it("leaves out an empty or overlong hint on Composio's redirect, and still connects", async () => {
-    const admin = await signedInAdmin();
-    const { url } = await admin.connections.connectToolkit(request);
-    const response = await backFromProvider(
-      admin.session,
-      {
-        ...Object.fromEntries(new URL(url).searchParams),
-        status: "",
-        connected_account_id: "a".repeat(10_000),
-      },
-      admin.coreEnv
-    );
-    expect(response.headers.get("location")).toMatch(
-      /^[^?]+\?tab=shared&connection=[^&]+$/u
-    );
-  });
-
-  it("is refused for a toolkit Composio holds no app for, connecting nothing", async () => {
-    const admin = await signedInAdmin();
-    await expect(
-      outcome(
-        admin.connections.connectToolkit({
-          ...request,
-          toolkit: "acme_erp",
-          tools: ["ACME_ERP_LIST_ORDERS"],
-        })
-      )
-    ).resolves.toBe("connection.own_auth_required");
-    // Recorded in the deployment's one log, as connect records it.
-    const events = await allEvents();
-    expect(
-      events.filter(
-        ({ action, actor, detail }) =>
-          action === "connection.connect" &&
-          actor?.type === "person" &&
-          actor.userId === admin.userId &&
-          detail.provider === "acme_erp"
-      )
-    ).toMatchObject([
-      {
-        source: "connect",
-        detail: { outcome: "refused", reason: "connection.own_auth_required" },
-      },
-    ]);
-  });
-
-  it("connects a toolkit that takes a key from Grasp's own form, and sends the browser back to its page here", async () => {
-    const admin = await signedInAdmin();
-    await expect(
-      admin.connections.keyFields("acme_crm")
-    ).resolves.toMatchObject([
-      { name: "generic_api_key", label: "API key", secret: true },
-    ]);
-    const wrong = await outcome(
-      admin.connections.connectToolkitWithKey({
-        toolkit: "acme_crm",
-        tools: ["ACME_CRM_LIST_DEALS"],
-        consent: composioKeyConsentText,
-        values: { generic_api_key: "not-the-key" },
-        returnTo: "/connectors/composio:acme_crm",
-      })
-    );
-    const { url } = await admin.connections.connectToolkitWithKey({
-      toolkit: "acme_crm",
-      tools: ["ACME_CRM_LIST_DEALS"],
-      consent: composioKeyConsentText,
-      values: { generic_api_key: acmeCrmKey },
-      returnTo: "/connectors/composio:acme_crm",
-    });
-    const listed = await admin.connections.list();
-    const connection = listed.find(({ provider }) => provider === "acme_crm");
-    expect({ wrong, url, connection }).toMatchObject({
-      wrong: "connection.key_rejected",
-      url: `${clientOrigin}/connectors/composio:acme_crm?connection=${connection?.id}`,
-      connection: {
-        source: "composio",
-        scope: "shared",
-        connectedBy: admin.userId,
-        tools: ["ACME_CRM_LIST_DEALS"],
-      },
-    });
-    expect(JSON.stringify(await allEvents())).not.toContain(acmeCrmKey);
-  });
-
-  it("sends the browser back nowhere but this origin", async () => {
-    const admin = await signedInAdmin();
-    await expect(
-      outcome(
-        admin.connections.connectToolkit({
-          ...request,
-          returnTo: "//evil.test/integrations",
-        })
-      )
-    ).resolves.toBe("connection.invalid");
-  });
 });
 
 /** The catalog `connections` lists, each entry as `source:id`. */
@@ -1008,37 +706,43 @@ const listed = async (connections: {
   return entries.map(({ source, id }) => `${source}:${id}`);
 };
 
-describe("offering catalog entries", () => {
-  const toolkitRequest = {
-    toolkit: "hubspot",
-    tools: ["HUBSPOT_LIST_CONTACTS"],
-    consent: composioConsentText,
-  };
+/** The entries of `list` but the connectors other tests added by URL, and `connector`. */
+const builtIn = (list: readonly string[], connector: string) =>
+  list.filter((entry) => !entry.includes("mcp_") || entry.includes(connector));
 
+describe("offering catalog entries", () => {
   it("hides an entry from everyone but admins, refuses and records starting it, keeps what is connected, and offers it again", async () => {
     const admin = await person("admin");
     const anna = await person();
-    // Connected before it is hidden.
-    const { url } = await admin.connections.connectToolkit(toolkitRequest);
-    const back = await backFromProvider(
-      admin.session,
-      Object.fromEntries(new URL(url).searchParams)
+    // Connected before it is hidden: a connector an admin added by its URL.
+    const { id: connectionId, connector } = await appConnection(
+      [],
+      ["mail.send"]
     );
-    const connectionId =
-      new URL(
-        back.headers.get("location") ?? "",
-        clientOrigin
-      ).searchParams.get("connection") ?? "";
+    const connectWithKey = async () =>
+      await outcome(
+        admin.connections.connectWithKey({
+          source: "connector",
+          provider: connector,
+          scope: "shared",
+          key: "key-again",
+          returnTo: "/connectors",
+        })
+      );
     const hidden = await auditedDuring(async () => {
       await admin.connections.setOffered("native", "google", false);
-      await admin.connections.setOffered("composio", "hubspot", false);
+      await admin.connections.setOffered("connector", connector, false);
       // Hiding what is hidden changes nothing, and records nothing.
       await admin.connections.setOffered("native", "google", false);
     });
     const { entries } = await admin.connections.catalog();
     expect({
-      admin: entries.map(({ id, offered }) => `${id}:${offered}`),
-      anna: await listed(anna.connections),
+      admin: builtIn(
+        entries.map(({ id, offered }) => `${id}:${offered}`),
+        connector
+      ).filter((entry) => !entry.startsWith(connector)),
+      ours: entries.find(({ id }) => id === connector)?.offered,
+      anna: builtIn(await listed(anna.connections), connector),
     }).toStrictEqual({
       admin: [
         "pipedrive:true",
@@ -1053,15 +757,8 @@ describe("offering catalog entries", () => {
         "linear:true",
         "notion:true",
         "sentry:true",
-        "hubspot:false",
-        "acme_erp:true",
-        "acme_crm:true",
-        "mail:true",
-        "mail_own:true",
-        "crm:true",
-        "bulk:true",
-        "web:true",
       ],
+      ours: false,
       anna: [
         "native:pipedrive",
         "native:microsoft",
@@ -1074,13 +771,6 @@ describe("offering catalog entries", () => {
         "connector:linear",
         "connector:notion",
         "connector:sentry",
-        "composio:acme_erp",
-        "composio:acme_crm",
-        "composio:mail",
-        "composio:mail_own",
-        "composio:crm",
-        "composio:bulk",
-        "composio:web",
       ],
     });
     const refused = await auditedDuring(async () => {
@@ -1090,19 +780,17 @@ describe("offering catalog entries", () => {
         )
       ).resolves.toBe("connection.not_offered");
       // Admins included: hidden is hidden, until an admin offers it again.
-      await expect(
-        outcome(admin.connections.connectToolkit(toolkitRequest))
-      ).resolves.toBe("connection.not_offered");
+      await expect(connectWithKey()).resolves.toBe("connection.not_offered");
     });
     // What was connected goes on: still active, and an App is still asked
     // for it and granted it.
     const builder = await signedInApi(idp, "builder");
-    const { id: app } = await builder.api.apps.create({ name: "CRM" });
+    const { id: app } = await builder.api.apps.create({ name: "Mail" });
     const granted = await requestGranted(idp, builder, {
       subject: { type: "app", appId: app },
       object: { type: "connection", connectionId },
-      actions: ["HUBSPOT_LIST_CONTACTS"],
-      binding: "HUBSPOT",
+      actions: ["mail.send"],
+      binding: "MAIL",
     });
     const [connected, asked] = await Promise.all([
       admin.connections.list(),
@@ -1117,7 +805,7 @@ describe("offering catalog entries", () => {
     });
     const offered = await auditedDuring(async () => {
       await admin.connections.setOffered("native", "google", true);
-      await admin.connections.setOffered("composio", "hubspot", true);
+      await admin.connections.setOffered("connector", connector, true);
     });
     const byAdmin = { type: "person", userId: admin.userId };
     expect(
@@ -1135,7 +823,7 @@ describe("offering catalog entries", () => {
       {
         actor: byAdmin,
         action: "connection.offer_changed",
-        detail: { source: "composio", provider: "hubspot", offered: false },
+        detail: { source: "connector", provider: connector, offered: false },
       },
       {
         actor: { type: "person", userId: anna.userId },
@@ -1152,8 +840,8 @@ describe("offering catalog entries", () => {
         actor: byAdmin,
         action: "connection.connect",
         detail: {
-          source: "composio",
-          provider: "hubspot",
+          source: "connector",
+          provider: connector,
           scope: "shared",
           outcome: "refused",
           reason: "connection.not_offered",
@@ -1167,10 +855,12 @@ describe("offering catalog entries", () => {
       {
         actor: byAdmin,
         action: "connection.offer_changed",
-        detail: { source: "composio", provider: "hubspot", offered: true },
+        detail: { source: "connector", provider: connector, offered: true },
       },
     ]);
-    await expect(listed(anna.connections)).resolves.toStrictEqual([
+    const annaAfter = await listed(anna.connections);
+    await removeConnectors([connector]);
+    expect(builtIn(annaAfter, connector)).toStrictEqual([
       "native:pipedrive",
       "native:microsoft",
       "native:google",
@@ -1183,42 +873,38 @@ describe("offering catalog entries", () => {
       "connector:linear",
       "connector:notion",
       "connector:sentry",
-      "composio:hubspot",
-      "composio:acme_erp",
-      "composio:acme_crm",
-      "composio:mail",
-      "composio:mail_own",
-      "composio:crm",
-      "composio:bulk",
-      "composio:web",
+      `connector:${connector}`,
     ]);
-    await expect(
-      outcome(admin.connections.connectToolkit(toolkitRequest))
-    ).resolves.toBe("ok");
   });
 
   it("keeps a hidden entry's tools from everyone but admins, as for an entry there isn't", async () => {
     const admin = await person("admin");
     const anna = await person();
+    const { connector } = await appConnection([], ["mail.send"]);
     await admin.connections.setOffered("native", "google", false);
-    await admin.connections.setOffered("composio", "hubspot", false);
+    await admin.connections.setOffered("connector", connector, false);
     const hidden = await Promise.all(
       [anna, admin].flatMap(({ connections }) => [
         outcome(connections.catalogTools("native", "google")),
-        outcome(connections.catalogTools("composio", "hubspot")),
+        outcome(connections.catalogTools("connector", connector)),
       ])
     );
     await admin.connections.setOffered("native", "google", true);
-    await admin.connections.setOffered("composio", "hubspot", true);
-    expect(hidden).toStrictEqual([
-      "connect.catalog_entry_not_found",
-      "connect.catalog_entry_not_found",
-      "ok",
-      "ok",
-    ]);
-    await expect(
-      anna.connections.catalogTools("composio", "hubspot")
-    ).resolves.toHaveLength(4);
+    await admin.connections.setOffered("connector", connector, true);
+    const offered = [
+      await outcome(anna.connections.catalogTools("native", "google")),
+      await outcome(anna.connections.catalogTools("connector", connector)),
+    ];
+    await removeConnectors([connector]);
+    expect({ hidden, offered }).toStrictEqual({
+      hidden: [
+        "connect.catalog_entry_not_found",
+        "connect.catalog_entry_not_found",
+        "ok",
+        "ok",
+      ],
+      offered: ["ok", "ok"],
+    });
   });
 
   it("is changed by the organization's admins only, and only for entries there can be", async () => {
@@ -1228,16 +914,13 @@ describe("offering catalog entries", () => {
       Promise.all([
         outcome(anna.connections.setOffered("native", "microsoft", false)),
         outcome(admin.connections.setOffered("native", "hubspot", false)),
-        outcome(admin.connections.setOffered("composio", "Not A Slug", false)),
-        // A slug, but of no toolkit Composio lists: a typo hides nothing.
-        outcome(admin.connections.setOffered("composio", "hubsopt", false)),
+        outcome(admin.connections.setOffered("connector", "Not A Slug", false)),
         // SAFETY: a source no catalog has, as a client could send it.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
         outcome(admin.connections.setOffered("other" as never, "x", false)),
       ])
     ).resolves.toStrictEqual([
       "role.forbidden",
-      "connection.invalid",
       "connection.invalid",
       "connection.invalid",
       "connection.invalid",

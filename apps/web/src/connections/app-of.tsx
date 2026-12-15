@@ -128,11 +128,6 @@ interface AppOptions {
   tools?: readonly CatalogTool[] | undefined;
   /** Which workflows use each connection, once read. */
   uses?: readonly ConnectionWorkflows[] | undefined;
-  /**
-   * The connection whose tools are shown, where a change of them goes to
-   * it (an admin's page); else the one the parts speak of.
-   */
-  toolsOf?: ListedConnection | undefined;
   /** The mark's size: `sm` on a tile, `default` in the panel, `lg` on the page. */
   size: MarkSize;
 }
@@ -140,10 +135,7 @@ interface AppOptions {
 /** The parts' App for an integration, in this person's words. */
 export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
   const { t } = useLingui();
-  return (
-    integration: Integration,
-    { tools, uses, toolsOf, size }: AppOptions
-  ): App => {
+  return (integration: Integration, { tools, uses, size }: AppOptions): App => {
     const primary = primaryOf(integration, uses);
     // Each account, in its own state: the page's rows.
     const rows = integration.connections.map((each): AppConnection => ({
@@ -191,15 +183,10 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
       ...(tools === undefined
         ? {}
         : {
-            tools: appToolsOf(
-              tools,
-              integration,
-              toolsOf ?? primary,
-              t`No longer offered`
-            ),
+            tools: appToolsOf(tools, integration.id),
             // A connector's or a suite's choices are each connection's,
             // read on its page (app-page.tsx): counts alone here.
-            ...(integration.source === "composio" ? {} : { chosen: false }),
+            chosen: false,
           }),
       ...(integration.toolCount === undefined
         ? {}

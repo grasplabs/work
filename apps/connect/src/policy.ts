@@ -2,44 +2,25 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
 import { z } from "zod";
 
-import type { Connection, ToolRule } from "./connections.ts";
-import type { McpServerTool, McpTool, McpToolResult } from "./mcp.ts";
+import type { Connection } from "./connections.ts";
+import type { McpTool, McpToolResult } from "./mcp.ts";
 
 // What connect takes a tool to be. A native connector's tool is what its
 // manifest says: the release's, ours and reviewed, or a client's
 // connector's live version's, which an admin approved and connect holds
-// to v1's rules (client-connectors.ts). A Composio server's tool
-// is what the admin's allowlist says (`composioTool`, threat model CN16),
-// whatever the server declares about it: one the admin didn't allow isn't
-// run at all (`allowedTool`), a read only if the admin allowed it as one,
-// and held to one resource only by the input property the admin named.
+// to v1's rules (client-connectors.ts). A connector's made from a URL is
+// what its kept list and the admin's choice for it say (tool-choices.ts).
 
 type ServerKind = Connection["serverKind"];
 
 /**
  * Whether a server of `kind` is someone else's, run where connect can't
- * see: Composio's, or a connector's made from a URL (mcp-connectors.ts).
+ * see: a connector's made from a URL (mcp-connectors.ts).
  */
-export const isRemote = (kind: ServerKind): boolean =>
-  kind === "composio" || kind === "connector";
+export const isRemote = (kind: ServerKind): boolean => kind === "connector";
 
 /** A plain identifier: no dots, brackets or other paths into the input. */
 const resourceFieldPattern = /^[A-Za-z_]\w*$/u;
-
-/**
- * A Composio server's tool as the admin's rule for it says. The server's
- * own hints aren't even read (`McpServerTool`): only the input properties
- * its schema declares are kept, to hold a call to them.
- */
-export const composioTool = (
-  { name, inputProperties }: McpServerTool,
-  rule: ToolRule
-): McpTool => ({
-  name,
-  inputProperties,
-  readOnly: rule.read,
-  resourceField: rule.resource,
-});
 
 /**
  * Whether a call of `tool`, as connect takes it to be (above), is handled
@@ -138,20 +119,15 @@ export const freesKey = (result: McpToolResult): boolean =>
  * whatever its code marked (connectors.ts `takenAsSaid`).
  *
  * Every error of a remote server's tool that may act is unknown (GRA-539,
- * GRA-1375): a connector's server is as unseen as Composio's.
- * Composio runs the tool remotely and may answer a provider's 5xx, a
- * timeout or a dropped connection after the provider acted, in a result
- * that looks like any other error. Its documented answer (`successful`,
- * `error`, `data`) carries no provider status, and toolkits put one, if at
- * all, in their own `data` or message text, so nothing in it proves the
- * provider refused before acting. When in doubt, unknown: a stored failure
- * tells every repeat the action failed, and code that read that as
- * "nothing was sent" would send it again under a fresh key. The cost is
- * that an input the provider rejected outright is unknown too. Recorded
- * Composio answers, per toolkit, can narrow this later to a shape that
- * does prove a refusal (a 4xx it passes on, or its own validation error
- * before running the tool). A tool the admin marked read-only can't have
- * acted, so its error stays a failure, as on a read.
+ * GRA-1375): a connector's server runs the tool where connect can't see,
+ * and may answer a provider's 5xx, a timeout or a dropped connection
+ * after the provider acted, in a result that looks like any other error,
+ * so nothing in it proves the provider refused before acting. When in
+ * doubt, unknown: a stored failure tells every repeat the action failed,
+ * and code that read that as "nothing was sent" would send it again under
+ * a fresh key. The cost is that an input the provider rejected outright
+ * is unknown too. A tool that only reads can't have acted, so its error
+ * stays a failure, as on a read.
  */
 export const uncertainFailure = (
   kind: ServerKind,
@@ -162,10 +138,9 @@ export const uncertainFailure = (
 
 /**
  * The result as connect passes it on, with the resources it read. A
- * Composio server's tools name none (`provenanceMetaKey` is ours), so
- * a call there that names none is known by its toolkit and tool, such as
- * `hubspot/HUBSPOT_LIST_CONTACTS`: what its output came from, if not
- * which record.
+ * remote server's tools may name none (`provenanceMetaKey` is ours), so
+ * a call there that names none is known by its provider and tool, such as
+ * `linear/list_issues`: what its output came from, if not which record.
  */
 export const withProvenance = (
   connection: Pick<Connection, "serverKind" | "provider">,

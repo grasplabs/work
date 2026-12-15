@@ -370,7 +370,6 @@ export default defineConfig({
           "apps/connect/test/fixtures/sample-connector.ts",
           "apps/connect/test/fixtures/sample-sync-connector.ts",
           "apps/connect/test/fixtures/sample-oauth-connector.ts",
-          "apps/connect/test/fixtures/composio-named-connector.ts",
         ],
         rules: {
           "no-restricted-imports": [

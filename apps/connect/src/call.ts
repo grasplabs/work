@@ -28,18 +28,12 @@ import { toBase64 } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { redact } from "@grasp-os/shared/redact";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
-import { requirePointedResource } from "./app-pointers.ts";
 import { changeOf } from "./changes.ts";
 import type { CallChange } from "./changes.ts";
-import {
-  allowedToolNow,
-  composioServer,
-  usableConnection,
-} from "./connections.ts";
+import { usableConnection } from "./connections.ts";
 import type { Connection } from "./connections.ts";
 import { manifestsFor } from "./connector-lookup.ts";
 import { nativeAction, nativeServer } from "./connectors.ts";
@@ -58,12 +52,7 @@ import { mailboxOfCall, requirePointedMailbox } from "./mailboxes.ts";
 import type { CallMailbox } from "./mailboxes.ts";
 import { connectorAction } from "./mcp-connectors.ts";
 import { McpError } from "./mcp.ts";
-import type {
-  McpServer,
-  McpServerTool,
-  McpTool,
-  McpToolResult,
-} from "./mcp.ts";
+import type { McpServer, McpTool, McpToolResult } from "./mcp.ts";
 import {
   declinedAs,
   heldFilesOf,
@@ -74,7 +63,6 @@ import {
 import type { HeldAction } from "./pending.ts";
 import {
   checkResourceScope,
-  composioTool,
   didNothing,
   hasSideEffect,
   isAccessDenied,
@@ -159,57 +147,6 @@ const refusedForRights = async (
   return await markIfGrantLacks(env, connection.id, { ...rights, classesOn });
 };
 
-/** Most characters of a tool's error text connect logs. */
-const maxLoggedErrorChars = 500;
-
-/**
- * What a tool's error said, as the server sent it: each text block's own
- * text, or its structured content as JSON. Never the output as connect
- * stores it, where text is JSON-quoted once more and a credential's name
- * and quotes come escaped (`\"password\"`). Content other than text (an
- * image, a resource) is left out, and only noted.
- */
-const errorParts = (output: string): string[] => {
-  let said: unknown;
-  try {
-    said = JSON.parse(output);
-  } catch {
-    return [output];
-  }
-  if (typeof said === "string") {
-    return [said];
-  }
-  if (!Array.isArray(said)) {
-    return [output];
-  }
-  // Blocks as `resultOf` keeps them when not every one is text.
-  const texts = said.flatMap((block: unknown) =>
-    typeof block === "object" &&
-    block !== null &&
-    "type" in block &&
-    block.type === "text" &&
-    "text" in block &&
-    typeof block.text === "string"
-      ? [block.text]
-      : []
-  );
-  return texts.length < said.length
-    ? [...texts, "(content other than text)"]
-    : texts;
-};
-
-/**
- * A tool's error as connect logs it: what it said ({@link errorParts}),
- * credentials redacted, then cut to {@link maxLoggedErrorChars}, so
- * neither a secret it echoed nor its size reaches the log.
- */
-const loggedError = (output: string): string => {
-  const redacted = redact(errorParts(output).join("\n"));
-  return redacted.length > maxLoggedErrorChars
-    ? `${redacted.slice(0, maxLoggedErrorChars)}…`
-    : redacted;
-};
-
 /**
  * A call connect carried out, or answered from its stored answer: its
  * result, or the tool's error (`failed`), which goes back to the caller as
@@ -291,32 +228,12 @@ const answerOf = ({
   failed: isError,
 });
 
-/** Finds the action's tool, exactly as named. */
-const toolFor = async (
-  server: McpServer,
-  action: string
-): Promise<McpServerTool> => {
-  let tool: McpServerTool | undefined;
-  try {
-    tool = await server.tool(action);
-  } catch (error) {
-    if (error instanceof McpError) {
-      throw connectErrors.create("connect.server_unavailable");
-    }
-    throw error;
-  }
-  if (tool === undefined) {
-    throw connectErrors.create("connect.action_not_found");
-  }
-  return tool;
-};
-
 /**
  * The tool a call names, and how to reach its server. A native connector's
  * tool comes from its manifest, and its server (an isolate, with the
  * connection's token for its egress) is only opened once the call passed
- * every check. A Composio server is asked for its tools, and only for one
- * its admin allowed, which is what the admin's rule says it is.
+ * every check. A connector's server is asked for the tool, which is what
+ * the rules and its choice make of it.
  */
 const actionFor = async (
   env: Env,
@@ -378,48 +295,22 @@ const actionFor = async (
         ),
     };
   }
-  if (connection.serverKind === "connector") {
-    // A tool its server lists now, taken to be what the rules make of it.
-    const { tool, choice, open } = await connectorAction(
-      env,
-      connection,
-      action,
-      claims.toolClass,
-      chosenNow
-    );
-    // A remote server's call of unknown outcome is never recovered.
-    return {
-      tool: asChosen(tool, choice),
-      recovery: "none",
-      release: null,
-      takesFiles: false,
-      open,
-      openLookup: open,
-    };
-  }
-  // Only a tool the admin allowed, asked for before anything goes out:
-  // a read only if Composio tags it read-only now too.
-  const rule = await allowedToolNow(env, connection, action);
-  if (rule === undefined) {
-    throw connectErrors.create("connect.action_not_found");
-  }
-  // Core let it through as the class it read (`connectionOwners`), and held
-  // it to pointers only as a read: one Composio's tag made otherwise since
-  // is refused, so a read core took for a change never runs unpointed.
-  if (claims.toolClass !== undefined && claims.toolClass !== rule.class) {
-    throw connectErrors.create("connect.class_changed");
-  }
-  const server = composioServer(env, connection);
-  const tool = composioTool(await toolFor(server, action), rule);
-  // A remote server's call of unknown outcome is never recovered: we
-  // can't know what its tools do with a key, or whether a lookup is true.
+  // A tool its server lists now, taken to be what the rules make of it.
+  const { tool, choice, open } = await connectorAction(
+    env,
+    connection,
+    action,
+    claims.toolClass,
+    chosenNow
+  );
+  // A remote server's call of unknown outcome is never recovered.
   return {
-    tool,
+    tool: asChosen(tool, choice),
     recovery: "none",
     release: null,
     takesFiles: false,
-    open: async () => await Promise.resolve(server),
-    openLookup: async () => await Promise.resolve(server),
+    open,
+    openLookup: open,
   };
 };
 
@@ -714,19 +605,12 @@ const requireAllowedEffect = (
 
 /**
  * Whether core may keep what a read answered as sources in the Brain
- * (`ConnectResult.keep`). A native connector's only when its server named
- * the items it read (a name `withProvenance` makes up from the tool is no
- * item); a toolkit's whatever it named, as core keeps its whole answer as
- * one source, keyed by the call (GRA-1845).
+ * (`ConnectResult.keep`): only when its server named the items it read (a
+ * name `withProvenance` makes up from the tool is no item).
  * An error answer goes back as `connect.action_failed`, never as a result.
  */
-const keepOf = (
-  connection: Pick<Connection, "serverKind">,
-  answered: McpToolResult
-): ConnectResult["keep"] =>
-  connection.serverKind === "composio" || answered.provenance.length > 0
-    ? true
-    : undefined;
+const keepOf = (answered: McpToolResult): ConnectResult["keep"] =>
+  answered.provenance.length > 0 ? true : undefined;
 
 /** What a refused call is weighed with (`refusedForRights`). */
 interface Refusable {
@@ -797,7 +681,7 @@ const readOnce = async (
   if (await refusedForRights(called, read)) {
     throw connectErrors.create("connect.connection_inactive");
   }
-  const keep = keepOf(connection, answered);
+  const keep = keepOf(answered);
   return {
     ...answerOf(read),
     replayed: false,
@@ -881,7 +765,7 @@ const sendClaimed = async (
   server: CallServer,
   recovering = false
 ): Promise<Omit<CallDone, "sideEffect">> => {
-  const { env, callId, connection, tool, input, meta, files, store } = sent;
+  const { env, connection, tool, input, meta, files, store } = sent;
   let done: McpToolResult;
   try {
     done = withProvenance(
@@ -907,8 +791,7 @@ const sendClaimed = async (
     }
     // ...or the session the call needed (an older revision's handshake, a
     // native connector's isolate) didn't start, so its tool was never
-    // called (mcp.ts `unsent`). Never on a Composio call: its session
-    // started as its tool was looked up, before the key was claimed.
+    // called (mcp.ts `unsent`).
     if (error instanceof McpError && error.unsent) {
       const unsent = await errorOf(unsentAnswer(env, connection, error));
       await (recovering
@@ -923,21 +806,11 @@ const sendClaimed = async (
     throw connectErrors.create("connect.outcome_unknown");
   }
   // Its error is kept as the answer to every repeat, unless it leaves open
-  // whether the write took effect (the tool says so, or it is a Composio
-  // tool's, which can't tell): then, as for an answer lost on its way to
+  // whether the write took effect (the tool says so, or it is a remote
+  // server's, which can't tell): then, as for an answer lost on its way to
   // connect, the key is spent, and the error isn't kept, which would tell
   // every repeat the action failed when it may have happened.
   if (uncertainFailure(connection.serverKind, tool, done)) {
-    if (done.isError && connection.serverKind === "composio") {
-      // Nobody is told what it said, as it would read as a failure: kept
-      // for whoever looks into the call, never replayed or audited.
-      log.warn("connect.composio_error_unknown", {
-        callId,
-        connectionId: connection.id,
-        action: tool.name,
-        error: loggedError(done.output),
-      });
-    }
     await store.spend();
     throw connectErrors.create("connect.outcome_unknown");
   }
@@ -1258,7 +1131,6 @@ const carryOutCall = async (
   requireAllowedEffect(claims, tool);
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, mailbox);
-  requirePointedResource(claims, connection, call.action, input);
   const files = await requireFiles(takesFiles, input, call.attachments);
   if (recovering !== undefined) {
     // Refused here, it is answered as the repeat it is: the earlier call's

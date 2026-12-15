@@ -590,7 +590,6 @@ const theOldKit: OldKit = {
       "sample-connector.ts",
       "sample-sync-connector.ts",
       "sample-oauth-connector.ts",
-      "composio-named-connector.ts",
     ].map((file) => path.join(root, "test/fixtures", file)),
   ],
   declared: ["google-workspace", "microsoft-365"].map((name) =>

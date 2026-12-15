@@ -7,8 +7,7 @@ import type { Integration } from "./integrations.ts";
 // What a person might ask Grasp of a connector, three questions each, as its page's hero offers them
 // (connector-hero.tsx): each stands after the connector's name, which says where it is asked, and a
 // press starts it in Grasp's chat. Grasp's own connectors have questions of their own, written for
-// what they reach; every other connector, a Composio toolkit or a connector made from a URL, has its
-// kind's. Each is one plain request, the kind someone asks on a working day, never a feature list.
+// what they reach; every other connector, such as one made from a URL, has its kind's. Each is one plain request, the kind someone asks on a working day, never a feature list.
 
 /** A connector's three questions. */
 type Prompts = readonly [
@@ -146,8 +145,7 @@ const ofKind: Readonly<Record<CatalogGroup, Prompts>> = {
 };
 
 /**
- * The three questions a connector's page offers: its own, by its id (a Composio toolkit of the same
- * product's slug shares them), else its kind's.
+ * The three questions a connector's page offers: its own, by its id, else its kind's.
  */
 export const promptsOf = (
   integration: Pick<Integration, "id" | "group">

@@ -712,19 +712,11 @@ const healthOf = (row: Row): { tone: BadgeVariant; words: string } => {
     // Connect didn't answer its core.
     return { tone: "warning", words: "Connectors not read" };
   }
-  if (connectors !== undefined) {
-    if (connectors.stopped > 0) {
-      return {
-        tone: "destructive",
-        words: `${connectors.stopped} ${plural(connectors.stopped, "connector", "connectors")} stopped`,
-      };
-    }
-    if (connectors.again > 0) {
-      return {
-        tone: "warning",
-        words: `${connectors.again} ${plural(connectors.again, "connector waits", "connectors wait")} for a sign-in`,
-      };
-    }
+  if (connectors !== undefined && connectors.again > 0) {
+    return {
+      tone: "warning",
+      words: `${connectors.again} ${plural(connectors.again, "connector waits", "connectors wait")} for a sign-in`,
+    };
   }
   if (client.rollout.behind > 0) {
     return {

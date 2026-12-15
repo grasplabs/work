@@ -116,7 +116,7 @@ const askSchema = z.strictObject({
 /** A connection the chat's agent may ask for, as its code reads it. */
 export interface AskableConnection {
   connectionId: string;
-  /** A native provider (`microsoft`), or a catalog toolkit's slug. */
+  /** A native provider (`microsoft`), or a connector's ID. */
   provider: string;
   /** The account at the provider, such as an email address. */
   account: string | null;
@@ -156,8 +156,7 @@ const decisionActions = {
  * its server's list as connect keeps it that the rules class, answered at
  * once and read again for the next ask once stale
  * (`offeredConnectorTools`), so a tool its server just added is offered
- * from the ask after, and a toolkit's those the admin allowed as they
- * connected it.
+ * from the ask after.
  */
 const actionsOf = async (
   env: Env,
@@ -193,15 +192,10 @@ const actionsOf = async (
   );
   const listed = new Map(offers.flatMap((page) => Object.entries(page)));
   return new Map(
-    offered.map(({ id, source, provider, offeredTools }) => {
-      if (source === "native") {
-        return [id, manifests.get(provider) ?? []];
-      }
-      if (source === "connector") {
-        return [id, listed.get(id) ?? []];
-      }
-      return [id, offeredTools ?? []];
-    })
+    offered.map(({ id, source, provider }) => [
+      id,
+      (source === "native" ? manifests.get(provider) : listed.get(id)) ?? [],
+    ])
   );
 };
 

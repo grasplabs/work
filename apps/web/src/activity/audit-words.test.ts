@@ -67,13 +67,16 @@ describe("an audit entry's words", () => {
     });
   });
 
-  it("say a release removed the HTTP connections, apart from someone disconnecting one", () => {
+  it("say a release removed the HTTP or third-party app connections, apart from someone disconnecting one", () => {
     expect({
       removed: said("connection.http_removed"),
+      toolkits: said("connection.toolkits_removed"),
       disconnected: said("connection.disconnect"),
     }).toStrictEqual({
       removed:
         "Removed the HTTP connections, which Grasp no longer has, with a release",
+      toolkits:
+        "Removed the third-party app connections, which Grasp no longer has, with a release",
       disconnected: "Disconnected an account",
     });
   });

@@ -17,7 +17,7 @@ import { z } from "zod";
 // size cap and validated before anything uses it.
 //
 // It talks through a `fetch` it is given, so any MCP server connect can
-// send a Request to fits: a Composio server over the internet, or a native
+// send a Request to fits: a vendor's server over the internet, or a native
 // connector in its own isolate. One client makes one call: it starts a
 // fresh session and leaves nothing behind for the next call to trip over.
 // A vendor's server is told when the call is done with its session
@@ -48,7 +48,7 @@ export const callTimeoutMs = 30_000;
  */
 export const closeTimeoutMs = 5000;
 
-/** Most `tools/list` pages read while looking for a tool. */
+/** Most `tools/list` pages read for one list. */
 const maxToolPages = 20;
 
 /** Sends one request to the server. */
@@ -56,8 +56,9 @@ type McpFetch = (request: Request) => Promise<Response>;
 
 /**
  * A tool, as far as connect decides anything by it: as a native
- * connector's manifest declares it, or as the admin's rule for a Composio
- * tool says (policy.ts). Never as a server declares it.
+ * connector's manifest declares it, or as the rules and its choice make a
+ * connector's tool (policy.ts, tool-rules.ts). Never as a server declares
+ * it.
  */
 export interface McpTool {
   name: string;
@@ -69,28 +70,6 @@ export interface McpTool {
   inputProperties: readonly string[] | undefined;
   /** It reads, changes or sends email, as a native connector's manifest says (`mail`). */
   mail?: true;
-}
-
-/**
- * A tool as a server lists it, as far as connect reads it: its name and
- * the properties its input schema declares. What a server says of its own
- * tools (`readOnlyHint`, a resource `_meta`) isn't read at all: only our
- * own word decides whether a tool is a read, or where its resource is.
- */
-export type McpServerTool = Pick<McpTool, "name" | "inputProperties">;
-
-/**
- * A tool as a server lists it, with its schemas as it declares them, for a
- * contract to be made of (composio-contracts.ts): untrusted values, not
- * yet read at all, so nothing here recurses into them however deep they
- * nest.
- */
-export interface McpListedTool {
-  name: string;
-  /** Its input's schema; undefined if it lists none, which MCP requires. */
-  inputSchema: unknown;
-  /** Its output's schema, if it declares one. */
-  outputSchema: unknown;
 }
 
 /** What a tool call returned. */
@@ -236,37 +215,6 @@ type RpcResponse = z.infer<typeof rpcResponseSchema>;
 const initializeResultSchema = z.object({ protocolVersion: z.string().min(1) });
 
 const metaSchema = z.record(z.string(), z.unknown()).optional();
-
-const toolsPageSchema = z.object({
-  tools: z.array(
-    z.object({
-      name: z.string(),
-      inputSchema: z
-        .object({ properties: z.record(z.string(), z.unknown()).optional() })
-        .optional(),
-    })
-  ),
-  nextCursor: z.string().optional(),
-});
-
-/** A page of tools, each read on its own (`listedToolSchema`). */
-const listedPageSchema = z.object({
-  tools: z.array(z.unknown()),
-  nextCursor: z.string().optional(),
-});
-
-/**
- * A tool with its schemas, which are taken as they are: read with
- * `z.json()`, a schema nested deep enough would overflow the stack. One
- * without a name is left out of the list, as nothing can call it; one
- * without an input schema stays in it, so a name it shares with another
- * entry is still seen to be listed twice.
- */
-const listedToolSchema = z.object({
-  name: z.string(),
-  inputSchema: z.unknown().optional(),
-  outputSchema: z.unknown().optional(),
-});
 
 const callResultSchema = z.object({
   content: z.array(z.record(z.string(), z.json())).default([]),
@@ -423,17 +371,6 @@ const readResponse = async (
   return message?.id === id ? message : undefined;
 };
 
-const toolOf = (
-  tool: z.infer<typeof toolsPageSchema>["tools"][number]
-): McpServerTool => {
-  const properties = tool.inputSchema?.properties;
-  return {
-    name: tool.name,
-    inputProperties:
-      properties === undefined ? undefined : Object.keys(properties),
-  };
-};
-
 const resultOf = (result: unknown): McpToolResult => {
   const parsed = callResultSchema.safeParse(result);
   const provenance = reportedProvenanceSchema.safeParse(
@@ -472,20 +409,6 @@ const resultOf = (result: unknown): McpToolResult => {
 
 /** The one MCP server a connection's calls go to. */
 export interface McpServer {
-  /**
-   * The tool named exactly `name`, or undefined if the server has none.
-   * Throws {@link McpError} if it lists the name more than once.
-   */
-  tool: (name: string) => Promise<McpServerTool | undefined>;
-  /**
-   * Every tool the server lists with its schemas, as far as `maxToolPages`
-   * goes and at most `maxTools` of them; a tool listed without a name is
-   * left out, one without schemas isn't (`listedToolSchema`). Throws
-   * {@link McpError} if it didn't answer, lists more than
-   * that (half a list would look like all of it), or anything else goes
-   * wrong reading the list.
-   */
-  tools: (maxTools: number) => Promise<McpListedTool[]>;
   /**
    * Calls the tool once, with `meta` as the call's `_meta` when given (an
    * effect key, a lookup: native connectors only). Throws
@@ -580,7 +503,7 @@ interface Handshake {
 }
 
 /**
- * A native connector's or Composio's handshake: 2025-06-18, whatever the
+ * A native connector's handshake: 2025-06-18, whatever the
  * server answers, with no header but the protocol's own.
  */
 const nativeHandshake: Handshake = {
@@ -807,77 +730,6 @@ export const mcpServer = (
   };
 
   return {
-    tool: async (name) => {
-      await started();
-      let found: McpServerTool | undefined;
-      let cursor: string | undefined;
-      let pages = 0;
-      // The whole list is read: a name listed twice is ambiguous, so which
-      // of the two a call would reach is unknown, and it reaches neither
-      // (as no contract serves it; composio-contracts.ts).
-      do {
-        const tools = toolsPageSchema.safeParse(
-          // oxlint-disable-next-line no-await-in-loop -- pages come one after another
-          await request("tools/list", cursor === undefined ? {} : { cursor })
-        );
-        if (!tools.success) {
-          throw new McpError("The server's tool list isn't readable");
-        }
-        // Names match exactly: no case folding, no normalising.
-        for (const tool of tools.data.tools) {
-          if (tool.name === name) {
-            if (found !== undefined) {
-              throw new McpError(`The server lists ${name} more than once`);
-            }
-            found = toolOf(tool);
-          }
-        }
-        cursor = tools.data.nextCursor;
-        pages += 1;
-      } while (cursor !== undefined && pages < maxToolPages);
-      return found;
-    },
-    tools: async (maxTools) => {
-      try {
-        await started();
-        const listed: McpListedTool[] = [];
-        let count = 0;
-        let cursor: string | undefined;
-        for (let page = 0; page < maxToolPages; page += 1) {
-          const tools = listedPageSchema.safeParse(
-            // oxlint-disable-next-line no-await-in-loop -- pages come one after another
-            await request("tools/list", cursor === undefined ? {} : { cursor })
-          );
-          if (!tools.success) {
-            throw new McpError("The server's tool list isn't readable");
-          }
-          count += tools.data.tools.length;
-          if (count > maxTools) {
-            throw new McpError(
-              "The server lists more tools than connect reads"
-            );
-          }
-          for (const item of tools.data.tools) {
-            const tool = listedToolSchema.safeParse(item);
-            if (tool.success) {
-              const { name, inputSchema, outputSchema } = tool.data;
-              listed.push({ name, inputSchema, outputSchema });
-            }
-          }
-          cursor = tools.data.nextCursor;
-          if (cursor === undefined) {
-            return listed;
-          }
-        }
-        throw new McpError("The server lists more pages than connect reads");
-      } catch (error) {
-        // Whatever a crafted list makes go wrong is the server's failure,
-        // never an unexpected one of connect's.
-        throw error instanceof McpError
-          ? error
-          : new McpError("The server's tool list isn't readable", error);
-      }
-    },
     call: async (name, input, meta) => {
       await started();
       return resultOf(
@@ -946,8 +798,8 @@ export const mcpServer = (
 // and what it can do in its `_meta`, and its method and tool in the
 // `Mcp-Method` and `Mcp-Name` headers. Answers are read as the client
 // above reads them: capped, and validated before anything uses them.
-// Native connectors and Composio keep the 2025-06-18 handshake above until
-// they move onto this kind (GRA-1374) or go (GRA-2329).
+// Native connectors keep the 2025-06-18 handshake above until they move
+// onto this kind (GRA-1374).
 //
 // A server that speaks only older revisions, which begin with that
 // handshake, is spoken to through the client above, once its answer to a

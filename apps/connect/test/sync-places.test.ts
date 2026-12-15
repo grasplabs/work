@@ -684,7 +684,7 @@ describe("a shared connection's picked places", () => {
   it("finds a connection's sync of picked places for a page that names none, and answers none where there is none", async () => {
     const { admin, connectionId } = await sharedConnection();
     const own = await ownConnection();
-    const toolkit = await addConnection();
+    const connector = await addConnection();
     // Disconnected: nothing to pick, so the page shows nothing.
     const { connectionId: disconnected } = await sharedConnection();
     await drizzle(env.DB)
@@ -700,7 +700,7 @@ describe("a shared connection's picked places", () => {
     expect({
       shared: await choicesOf(connectionId),
       own: await choicesOf(own),
-      toolkit: await choicesOf(toolkit),
+      connector: await choicesOf(connector),
       disconnected: await choicesOf(disconnected),
     }).toStrictEqual({
       shared: {
@@ -714,7 +714,7 @@ describe("a shared connection's picked places", () => {
         cursor: null,
       },
       own: null,
-      toolkit: null,
+      connector: null,
       disconnected: null,
     });
   });
