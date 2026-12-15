@@ -947,7 +947,7 @@ interface Described {
   source: string;
   id: string;
   name?: string;
-  description: string | null;
+  description?: string | null;
 }
 
 const lookupIn = (
@@ -969,7 +969,7 @@ const lookupIn = (
  */
 export const descriptionOf = (entry: Described): string | null => {
   const own = lookupIn(ownBuiltInDescriptions, entry);
-  return own === undefined ? entry.description : i18n._(own.words);
+  return own === undefined ? (entry.description ?? null) : i18n._(own.words);
 };
 
 /**
@@ -982,7 +982,7 @@ export const taglineOf = (entry: Described): string | null => {
   if (curated !== undefined) {
     return i18n._(curated.words);
   }
-  if (entry.description === null) {
+  if (entry.description === null || entry.description === undefined) {
     return null;
   }
   const shortened = shortTagline(entry.description, entry.name);

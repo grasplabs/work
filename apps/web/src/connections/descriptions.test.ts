@@ -223,15 +223,25 @@ describe(taglineOf, () => {
     expect(mismatches).toStrictEqual([]);
   });
 
-  it("returns null for empty or whitespace-only descriptions", () => {
-    expect(
+  it("returns null for empty, whitespace-only, or missing descriptions", () => {
+    expect([
       taglineOf({
         source: "composio",
         id: "unknown_tool",
         name: "Unknown",
         description: "   ",
-      })
-    ).toBeNull();
+      }),
+      taglineOf({
+        source: "connector",
+        id: `mcp_${"a".repeat(32)}`,
+        name: "Custom Connector",
+      }),
+      descriptionOf({
+        source: "connector",
+        id: `mcp_${"a".repeat(32)}`,
+        name: "Custom Connector",
+      }),
+    ]).toStrictEqual([null, null, null]);
   });
 });
 
