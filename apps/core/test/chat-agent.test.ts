@@ -1026,7 +1026,7 @@ describe("compaction", () => {
   it("is pi's own while the chat may read what it holds", async () => {
     const chat = await openChat(
       {},
-      { contextWindow: 4000, settings: compacting }
+      { contextWindow: 5000, settings: compacting }
     );
     await chat.ask("Read", [
       chat.reply(
@@ -1046,7 +1046,7 @@ describe("compaction", () => {
   it("is declined once a run the chat rests on is revoked, and no summary of it is sent", async () => {
     const chat = await openChat(
       {},
-      { contextWindow: 4000, settings: compacting }
+      { contextWindow: 5000, settings: compacting }
     );
     await chat.ask("Read", [
       chat.reply(
@@ -1068,7 +1068,7 @@ describe("compaction", () => {
   it("replaces a summary made before a revocation by a note, and summarizes again from what may be read, after a restart and once access came back", async () => {
     const chat = await openChat(
       {},
-      { contextWindow: 4000, settings: compacting }
+      { contextWindow: 5000, settings: compacting }
     );
     await chat.ask("Read", [
       chat.reply(
@@ -1128,7 +1128,7 @@ describe("compaction", () => {
             new Set(summaries.length > before ? ["run-1"] : [])
           ),
       },
-      { contextWindow: 4000, settings: compacting }
+      { contextWindow: 5000, settings: compacting }
     );
     ({ summaries } = chat);
     await chat.ask("Read", [
