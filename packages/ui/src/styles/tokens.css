@@ -990,8 +990,8 @@
   --damsko-sidebar-row-gap: 2px;
   /* A row's padding at its sides. */
   --damsko-sidebar-row-inline: 8px;
-  /* A row's corner, and a group's label's: the squircle that reads like the original frame's round 6px, which is what a browser with no squircle draws. Its own token, not the row corner: the frame's rows are tighter than a list's. */
-  --damsko-sidebar-row-radius: 11px;
+  /* A row's corner, and a group's label's: the squircle that reads like a round 9px, which is what a browser with no squircle draws. Its own token, not radius-lg: without a squircle that is only a round 5px. */
+  --damsko-sidebar-row-radius: 16px;
   /* The corner of the menu that opens from the sidebar's foot: the squircle that reads like a round 8px, tighter than a popup's. */
   --damsko-sidebar-menu-radius: 14px;
   /* A large row's corner (the person at the sidebar's foot), so it nests in the sidebar's foot: the squircle that reads like the original's round 10px, which is what a browser with no squircle draws. */
@@ -1323,7 +1323,7 @@
     --damsko-radius-2xl: 11px;
     --damsko-radius-md: 12px;
     --damsko-sidebar-menu-radius: 8px;
-    --damsko-sidebar-row-radius: 6px;
+    --damsko-sidebar-row-radius: 9px;
     --damsko-sidebar-row-radius-lg: 10px;
     --damsko-tree-view-guide-elbow: 12px;
   }

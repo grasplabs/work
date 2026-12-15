@@ -175,9 +175,6 @@ const FORCED = media.forcedColors;
 const HOVER = media.hover;
 const COARSE = media.pointerCoarse;
 
-// A segment's corner nests inside the track's: the one corner less the track's padding.
-const SEGMENT_CORNER = `calc(${radius.xl} - ${space.toggleTrackPadding})`;
-
 const styles = stylex.create({
   root: {
     display: "grid",
@@ -257,7 +254,7 @@ const styles = stylex.create({
 
   // ---- The segmented control: three equal segments on the segmented track (segmentedStyles), the
   // pill, drawn as the track's chosen one, moves by a whole segment ----
-  // The pill and each segment nest inside the track, the track's corner less its padding.
+  // The pill and each segment are capsules inside the track's, concentric with it.
   segments: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
@@ -270,8 +267,8 @@ const styles = stylex.create({
     insetBlock: space.toggleTrackPadding,
     insetInlineStart: space.toggleTrackPadding,
     width: `calc((100% - 2 * ${space.toggleTrackPadding}) / 3)`,
-    borderRadius: SEGMENT_CORNER,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
     transitionProperty: "transform",
     transitionDuration: motionVars.mark,
     transitionTimingFunction: duration.ease,
@@ -300,8 +297,8 @@ const styles = stylex.create({
     paddingInline: space[3],
     borderWidth: 0,
     backgroundColor: "transparent",
-    borderRadius: SEGMENT_CORNER,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,

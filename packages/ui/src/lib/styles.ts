@@ -1402,11 +1402,12 @@ export const disclosureStyles = stylex.create({
 //   stylex.props(chosen && segmentedStyles.chosen)
 
 export const segmentedStyles = stylex.create({
-  // The same room on every side, so the chosen one stands evenly inside the track.
+  // A capsule, with the same room on every side: its items are capsules too, so the chosen one's
+  // ends run concentric with the track's.
   track: {
     padding: space.toggleTrackPadding,
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
     backgroundColor: colors.muted,
     // Forced colours drop the fill: a line keeps the track.
     outline: { default: "none", [FORCED]: "1px solid CanvasText" },

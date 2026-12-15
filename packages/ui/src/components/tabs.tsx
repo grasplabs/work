@@ -289,9 +289,12 @@ const styles = stylex.create({
   // The track's room above and below holds each tab's 44px target on a touch screen, so the row's scrolling never cuts it.
   listDefault: {
     gap: space["1"],
-    // Half a tab gap at its sides, as the original's track: more than above and below, so the
-    // first and last tab stand clear of the track's rounded ends. Long forms, as the base list's.
-    paddingInline: `calc(${space.tabGap} / 2)`,
+    // The same room at its sides as above and below, so the first and last tab's round ends run
+    // concentric with the track's. Long forms, as the base list's.
+    paddingInline: {
+      default: space["1"],
+      [COARSE]: `calc((${size.tapTarget} - ${size.controlSm}) / 2)`,
+    },
     paddingBlock: {
       default: space["1"],
       [COARSE]: `calc((${size.tapTarget} - ${size.controlSm}) / 2)`,
@@ -376,8 +379,8 @@ const styles = stylex.create({
     paddingBlock: 0,
     paddingInline: space["3"],
     borderBottomWidth: 0,
-    borderRadius: `min(${radius.xl}, calc(${size.controlSm} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
     transitionProperty: "color, background-color",
   },
   // Under a pointer, a segment that is not chosen takes a faint fill.
