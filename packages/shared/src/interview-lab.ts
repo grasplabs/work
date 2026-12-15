@@ -194,14 +194,6 @@ const identifier = z
   .refine((value) => value === value.trim() && value !== "unspecified");
 
 /**
- * An interviewer version as staff add it: its label, never reused, the
- * ElevenLabs agent it runs (never the one client interviews use) and the
- * public labels of its configuration. Staff attest that the provider
- * records nothing and keeps a conversation at most
- * `providerRetentionDays`, as the participant notice says: confirm both
- * with the provider before adding one.
- */
-/**
  * Whether `agent` may run a research interview: an ElevenLabs agent ID the
  * token query takes as it is, and never the one client interviews use.
  */
@@ -209,6 +201,14 @@ export const researchAgent = (agent: string): boolean =>
   agent !== productionInterviewAgent &&
   agentTokenQuery.test(`?agent_id=${agent}`);
 
+/**
+ * An interviewer version as staff add it: its label, never reused, the
+ * ElevenLabs agent it runs (never the one client interviews use) and the
+ * public labels of its configuration. Staff attest that the provider
+ * records nothing and keeps a conversation at most
+ * `providerRetentionDays`, as the participant notice says: confirm both
+ * with the provider before adding one.
+ */
 export const interviewerVersionInputSchema = z.strictObject({
   label,
   agentId: z.string().refine(researchAgent),

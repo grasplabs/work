@@ -129,8 +129,8 @@ export const LabRevoked = ({
               }
             />
             {failed === null ? null : <TopError>{failed}</TopError>}
-            <Actions>
-              {done === null ? (
+            {done === null ? (
+              <Actions>
                 <Button
                   disabled={busy}
                   onClick={() => {
@@ -141,18 +141,18 @@ export const LabRevoked = ({
                 >
                   {t`Withdraw`}
                 </Button>
-              ) : null}
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  setAsking(true);
-                }}
-                size="lg"
-                variant="destructive"
-              >
-                {t`Delete my interview`}
-              </Button>
-            </Actions>
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    setAsking(true);
+                  }}
+                  size="lg"
+                  variant="destructive"
+                >
+                  {t`Delete my interview`}
+                </Button>
+              </Actions>
+            ) : null}
           </>
         )}
       </Page>
