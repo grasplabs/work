@@ -214,7 +214,7 @@ const SettingsForm = ({
                 }}
               />
               <FieldDescription>
-                {`The default for new invites and every public enrollment. At most ${labRetentionDays} days (five years); then the interview is deleted, and a completed one leaves only anonymous statistics. Contact details are deleted after ${labContactRetentionDays} days.`}
+                {`The default for new invites and every public enrollment. At most ${labRetentionDays} days (five years); then the interview is deleted. Only a completed interview agreed to under the current notice that runs its full course, never revoked, withdrawn or deleted, leaves anonymous statistics. Contact details are deleted after ${labContactRetentionDays} days.`}
               </FieldDescription>
             </Field>
           </div>

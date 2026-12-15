@@ -62,6 +62,7 @@ import {
   resultsOf,
   rowOf,
   noticeFor,
+  profileErased,
   requiresRecording,
   withdrawn,
 } from "./record.ts";
@@ -203,19 +204,22 @@ export class InterviewLab extends DurableObject<Settings> {
     sql.exec(`CREATE TABLE IF NOT EXISTS interviews(
       seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, review INTEGER, contact_expires INTEGER
     )`);
-    // Interviews from before contact erasure are checked at the next alarm.
-    if (
+    // Interviews from before contact erasure are due at once: the alarm then
+    // erases what is past its 30 days and schedules the rest. 1 is the
+    // earliest time an alarm takes.
+    const migrating =
       sql
         .exec(
           "SELECT 1 FROM pragma_table_info('interviews') WHERE name='contact_expires'"
         )
-        .toArray().length === 0
-    ) {
+        .toArray().length === 0;
+    if (migrating) {
       sql.exec(`ALTER TABLE interviews ADD COLUMN contact_expires INTEGER;
-      UPDATE interviews SET contact_expires=0`);
+      UPDATE interviews SET contact_expires=1`);
     }
-    // Nothing here links back to an interview or a participant.
-    sql.exec(`CREATE TABLE IF NOT EXISTS anonymous_benchmarks(seq INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
+    // Nothing here links back to an interview or a participant: a random
+    // key, so not even the storage order follows when interviews expired.
+    sql.exec(`CREATE TABLE IF NOT EXISTS anonymous_benchmarks(id TEXT PRIMARY KEY, data TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS recipients(id TEXT PRIMARY KEY, email TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS recipient_email ON recipients(email);
     CREATE INDEX IF NOT EXISTS expiry ON interviews(expires);
@@ -224,6 +228,9 @@ export class InterviewLab extends DurableObject<Settings> {
     CREATE TABLE IF NOT EXISTS access_log(at INTEGER NOT NULL, staff TEXT NOT NULL, action TEXT NOT NULL, interview TEXT);
     CREATE INDEX IF NOT EXISTS recent_access ON access_log(interview,at);
     CREATE INDEX IF NOT EXISTS log_age ON access_log(at);`);
+    if (migrating) {
+      this.#arm();
+    }
   }
 
   #arm() {
@@ -237,13 +244,13 @@ export class InterviewLab extends DurableObject<Settings> {
     if (next !== null || cleanup !== null) {
       this.ctx.waitUntil(
         this.ctx.storage.setAlarm(
-          Math.min(next ?? Infinity, cleanup ?? Infinity)
+          Math.max(1, Math.min(next ?? Infinity, cleanup ?? Infinity))
         )
       );
     }
   }
 
-  #write(record: StudyInterview) {
+  #write(record: StudyInterview, schedule = true) {
     const { storage } = this.ctx;
     storage.kv.put(record.id, record);
     storage.kv.put(`row:${record.id}`, rowOf(record));
@@ -254,7 +261,9 @@ export class InterviewLab extends DurableObject<Settings> {
       record.reviewAt,
       contactExpiresAt(record)
     );
-    this.#arm();
+    if (schedule) {
+      this.#arm();
+    }
   }
 
   #erase(id: string, schedule = true) {
@@ -911,6 +920,9 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #voiceSession(who: Participant) {
     const record = this.#authorized(who);
+    if (profileErased(record, Date.now())) {
+      throw interviewErrors.create("interview.ended");
+    }
     if (this.#catalog.settings().paused || !this.#canUseVoice(record)) {
       throw interviewErrors.create("interview.voice_not_started");
     }
@@ -1344,13 +1356,16 @@ export class InterviewLab extends DurableObject<Settings> {
       .toArray()) {
       const expired = kv.get<StudyInterview>(id);
       const benchmark = expired && benchmarkOf(expired);
-      if (benchmark) {
-        sql.exec(
-          "INSERT INTO anonymous_benchmarks(data) VALUES(?)",
-          JSON.stringify(benchmark)
-        );
-      }
-      this.#erase(id, false);
+      this.ctx.storage.transactionSync(() => {
+        if (benchmark) {
+          sql.exec(
+            "INSERT INTO anonymous_benchmarks(id,data) VALUES(?,?)",
+            crypto.randomUUID(),
+            JSON.stringify(benchmark)
+          );
+        }
+        this.#erase(id, false);
+      });
     }
   }
 
@@ -1364,14 +1379,18 @@ export class InterviewLab extends DurableObject<Settings> {
       )
       .toArray()) {
       const record = this.#read(id);
-      if (record) {
-        const due = contactExpiresAt(record);
-        if (due !== null && due <= now) {
-          eraseContact(record);
-          sql.exec("DELETE FROM recipients WHERE id=?", id);
-        }
-        this.#write(record);
+      if (!record) {
+        // An index row without its interview must never stay due.
+        sql.exec("UPDATE interviews SET contact_expires=NULL WHERE id=?", id);
+        continue;
       }
+      const due = contactExpiresAt(record);
+      if (due !== null && due <= now) {
+        eraseContact(record);
+        sql.exec("DELETE FROM recipients WHERE id=?", id);
+      }
+      // The alarm schedules the next run once it is done.
+      this.#write(record, false);
     }
   }
 

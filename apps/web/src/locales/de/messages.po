@@ -3047,8 +3047,8 @@ msgid "After"
 msgstr "Nachher"
 
 #: src/interview/research.tsx
-msgid "After {date}, Grasp keeps only anonymous statistics that can’t be linked to you: scores, duration and conversation measurements, with no audio, transcript or personal details. Delete your interview before then, from your private link in this browser or by writing to info@joingrasp.com, and nothing is kept, not even these statistics. Backups may keep a copy for up to 30 days after deletion."
-msgstr "Nach dem {date} behält Grasp nur anonyme Statistiken, die sich nicht mit dir verknüpfen lassen: Punktzahlen, Dauer und Messwerte des Gesprächs, ohne Audio, Transkript oder persönliche Angaben. Löschst du dein Interview vorher, über deinen privaten Link in diesem Browser oder mit einer Nachricht an info@joingrasp.com, bleibt nichts erhalten, auch nicht diese Statistiken. In Sicherungskopien kann nach dem Löschen noch bis zu 30 Tage eine Kopie erhalten bleiben."
+msgid "After {date}, Grasp keeps only anonymous statistics that can’t be linked to you: scores, your rating, review grades, how many facts were found and corrected, duration, conversation measurements, device type, language and the month you were invited, with no audio, transcript or personal details. Delete your interview before then, from your private link in this browser or by writing to info@joingrasp.com, and nothing is kept, not even these statistics. Backups may keep a copy for up to 30 days after deletion."
+msgstr "Nach dem {date} behält Grasp nur anonyme Statistiken, die sich nicht mit dir verknüpfen lassen: Punktzahlen, deine Bewertung, die Einstufungen der Prüfung, wie viele Fakten gefunden und korrigiert wurden, Dauer, Messwerte des Gesprächs, Gerätetyp, Sprache und den Monat deiner Einladung, ohne Audio, Transkript oder persönliche Angaben. Löschst du dein Interview vorher, über deinen privaten Link in diesem Browser oder mit einer Nachricht an info@joingrasp.com, bleibt nichts erhalten, auch nicht diese Statistiken. In Sicherungskopien kann nach dem Löschen noch bis zu 30 Tage eine Kopie erhalten bleiben."
 
 #: src/drafts/share-with-team.tsx
 msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
@@ -10519,12 +10519,12 @@ msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the c
 msgstr "Grasp bewahrt auf, was Sie Stephen in einer Chat-App schreiben, damit er der Unterhaltung folgen und daraus lernen kann."
 
 #: ../research/client/info.tsx
-msgid "Grasp keeps your interview, feedback, review notes, measurements and recordings for a fixed period of up to five years, then deletes them. You see the exact date before you agree. Your email address and name are deleted within 30 days. An invite nobody agrees to is deleted within 30 days."
-msgstr "Grasp bewahrt dein Interview, dein Feedback, Prüfnotizen, Messwerte und Aufnahmen für einen festen Zeitraum von höchstens fünf Jahren auf und löscht sie dann. Du siehst das genaue Datum, bevor du zustimmst. Deine E-Mail-Adresse und dein Name werden innerhalb von 30 Tagen gelöscht. Eine Einladung, der niemand zustimmt, wird innerhalb von 30 Tagen gelöscht."
+msgid "Grasp keeps your interview, feedback, review notes, measurements and recordings for a fixed period of up to five years, then deletes them. You see the exact date before you agree. Your contact details, your email address and invite details, are deleted within 30 days. Anything you say in the interview, your name included if you use it, stays in the transcript until the interview expires or you delete it. An invite nobody agrees to is deleted within 30 days."
+msgstr "Grasp bewahrt dein Interview, dein Feedback, Prüfnotizen, Messwerte und Aufnahmen für einen festen Zeitraum von höchstens fünf Jahren auf und löscht sie dann. Du siehst das genaue Datum, bevor du zustimmst. Deine Kontaktdaten, also deine E-Mail-Adresse und die Angaben deiner Einladung, werden innerhalb von 30 Tagen gelöscht. Alles, was du im Interview sagst, auch dein Name, wenn du ihn nennst, bleibt im Transkript, bis das Interview abläuft oder du es löschst. Eine Einladung, der niemand zustimmt, wird innerhalb von 30 Tagen gelöscht."
 
 #: src/interview/research.tsx
-msgid "Grasp keeps your interview, transcript and recordings until {date}, at most five years. Your email address and name are deleted within 30 days. If you don’t agree, everything is deleted within 30 days."
-msgstr "Grasp bewahrt dein Interview, dein Transkript und deine Aufnahmen bis zum {date} auf, höchstens fünf Jahre. Deine E-Mail-Adresse und dein Name werden innerhalb von 30 Tagen gelöscht. Wenn du nicht zustimmst, wird alles innerhalb von 30 Tagen gelöscht."
+msgid "Grasp keeps your interview, transcript and recordings until {date}, at most five years. Your contact details, your email address and invite details, are deleted within 30 days. Anything you say in the interview, your name included if you use it, stays in the transcript until {date} or until you delete it. If you don’t agree, everything is deleted within 30 days."
+msgstr "Grasp bewahrt dein Interview, dein Transkript und deine Aufnahmen bis zum {date} auf, höchstens fünf Jahre. Deine Kontaktdaten, also deine E-Mail-Adresse und die Angaben deiner Einladung, werden innerhalb von 30 Tagen gelöscht. Alles, was du im Interview sagst, auch dein Name, wenn du ihn nennst, bleibt bis zum {date} im Transkript oder bis du es löschst. Wenn du nicht zustimmst, wird alles innerhalb von 30 Tagen gelöscht."
 
 #: src/brain/work-knowledge.tsx
 msgid "Grasp knows nothing about this work in its own words yet."
@@ -10608,8 +10608,8 @@ msgid "Grasp Research couldn’t load. Check your connection and try again."
 msgstr "Grasp Research konnte nicht geladen werden. Prüfe deine Verbindung und versuch es erneut."
 
 #: ../research/client/enroll.tsx
-msgid "Grasp Research uses your address to send your link and keeps it no longer than your interview. Taking part means your interview is recorded. You decide whether to take part when you open the link. Read more about <0>privacy</0>."
-msgstr "Grasp Research nutzt deine Adresse, um dir deinen Link zu senden, und speichert sie nicht länger als dein Interview. Wenn du teilnimmst, wird dein Interview aufgezeichnet. Ob du teilnehmen möchtest, entscheidest du beim Öffnen des Links. Mehr zum <0>Datenschutz</0>."
+msgid "Grasp Research uses your address to send your link and deletes it within 30 days. Taking part means your interview is recorded. You decide whether to take part when you open the link. Read more about <0>privacy</0>."
+msgstr "Grasp Research nutzt deine Adresse, um dir deinen Link zu senden, und löscht sie innerhalb von 30 Tagen. Wenn du teilnimmst, wird dein Interview aufgezeichnet. Ob du teilnehmen möchtest, entscheidest du beim Öffnen des Links. Mehr zum <0>Datenschutz</0>."
 
 #: ../research/client/info.tsx
 msgid "Grasp researchers can read your transcript, facts and feedback as you go. For fictional roles, only researchers can see estimates of how the role was played. They never use these estimates to judge you. Nothing goes to your employer or to any company’s Grasp."
@@ -15551,8 +15551,8 @@ msgid "Once it has a version, it can be copied."
 msgstr "Sobald sie eine Version hat, kann sie kopiert werden."
 
 #: ../research/client/info.tsx
-msgid "Once that period ends, Grasp keeps only anonymous statistics of a completed interview, to compare interviewer versions over time: scores, duration and conversation measurements. They contain no audio, transcript or personal details and can’t be linked to you."
-msgstr "Wenn dieser Zeitraum endet, behält Grasp von einem abgeschlossenen Interview nur anonyme Statistiken, um Versionen des Interviewers über die Zeit zu vergleichen: Punktzahlen, Dauer und Messwerte des Gesprächs. Sie enthalten kein Audio, kein Transkript und keine persönlichen Angaben und lassen sich nicht mit dir verknüpfen."
+msgid "Once that period ends, Grasp keeps only anonymous statistics of a completed interview, to compare interviewer versions over time: scores, your rating, review grades, how many facts were found and corrected, duration, conversation measurements, device type, language and the month you were invited. They contain no audio, transcript or personal details and can’t be linked to you."
+msgstr "Wenn dieser Zeitraum endet, behält Grasp von einem abgeschlossenen Interview nur anonyme Statistiken, um Versionen des Interviewers über die Zeit zu vergleichen: Punktzahlen, deine Bewertung, die Einstufungen der Prüfung, wie viele Fakten gefunden und korrigiert wurden, Dauer, Messwerte des Gesprächs, Gerätetyp, Sprache und den Monat deiner Einladung. Sie enthalten kein Audio, kein Transkript und keine persönlichen Angaben und lassen sich nicht mit dir verknüpfen."
 
 #: src/agents/agent-templates.ts
 msgid "One briefing per meeting, starting with its time and title."
@@ -23535,6 +23535,10 @@ msgstr "Das enthält dieselben Änderungen wie eine Version, die abgeschaltet wu
 #: src/error-words.ts
 msgid "This has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "Das muss nach einem Grasp-Update erneut veröffentlicht werden. Das kann jemand tun, der es baut."
+
+#: src/error-words.ts
+msgid "This interview can no longer continue: its details were deleted after 30 days. You can still read it, withdraw or delete it."
+msgstr "Dieses Interview kann nicht mehr weitergehen: Seine Angaben wurden nach 30 Tagen gelöscht. Du kannst es weiterhin lesen, dich zurückziehen oder es löschen."
 
 #: src/interview/lab.tsx
 #: src/interview/route.tsx

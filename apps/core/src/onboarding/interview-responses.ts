@@ -24,6 +24,7 @@ const statusFor: Record<InterviewErrorCode, number> = {
   "interview.notice_changed": 409,
   "interview.withdrawn": 410,
   "interview.finished": 409,
+  "interview.ended": 410,
   "interview.no_address": 409,
   "interview.no_mail": 409,
   "interview.voice_elsewhere": 409,

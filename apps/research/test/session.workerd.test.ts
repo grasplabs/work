@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { StudyInterview } from "../src/record.ts";
+import { InterviewLab } from "../src/store.ts";
 import { join, upload } from "./audio.ts";
 import {
   origin,
@@ -259,6 +260,26 @@ const complete = async (browser: Browser) =>
       input: { ...save, progress: { ...save.progress, person: "completed" } },
     })
   );
+/** An own-work interview invited by email and agreed to: its link, and the claim's cookie. */
+const emailed = async (retentionDays: number) => {
+  const messages = await mailbox();
+  await manage({
+    action: "email",
+    invite: { ...invite, retentionDays },
+    emails: ["alex@example.com"],
+    message: "Thanks for helping",
+  });
+  const own = fromMessage(messages.at(-1));
+  const claimed = await post(own, "session", { token: own.token });
+  await success(
+    await post(own, "interview", {
+      action: "participate",
+      record: true,
+      input: labNotice,
+    })
+  );
+  return { own, cookie: claimed.headers.get("set-cookie") ?? "" };
+};
 /** Lets every interview of the default invite run its course. */
 const expireAll = async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -1434,6 +1455,147 @@ describe("Grasp Research sessions", () => {
     }
   });
 
+  it("erases the contact details of interviews kept from before contact erasure at once, in batches, and schedules the rest", async () => {
+    const { own } = await emailed(365);
+    const store = env.LAB.getByName("research");
+    const now = Date.now();
+    const orphan = crypto.randomUUID();
+    const migrated = await runInDurableObject(store, async (_, ctx) => {
+      const record = ctx.storage.kv.get<StudyInterview>(own.id);
+      if (!record) {
+        throw new Error("Missing interview");
+      }
+      // More past their 30 days than one alarm erases.
+      const old = Array.from({ length: 120 }, () => crypto.randomUUID());
+      for (const id of old) {
+        ctx.storage.kv.put(id, { ...record, id, createdAt: now - 40 * day });
+        ctx.storage.sql.exec(
+          "INSERT INTO interviews(id,expires) VALUES(?,?)",
+          id,
+          record.expiresAt
+        );
+      }
+      ctx.storage.kv.put(own.id, { ...record, createdAt: now - 10 * day });
+      // An index row whose interview is gone.
+      ctx.storage.sql.exec(
+        "INSERT INTO interviews(id,expires) VALUES(?,?)",
+        orphan,
+        record.expiresAt
+      );
+      // The table as it was, then a restart, as a deploy brings.
+      ctx.storage.sql.exec(
+        "DROP INDEX contact_due; ALTER TABLE interviews DROP COLUMN contact_expires"
+      );
+      expect(new InterviewLab(ctx, env)).toBeInstanceOf(InterviewLab);
+      return {
+        old,
+        alarm: await ctx.storage.getAlarm(),
+        // A past alarm is due now.
+        at: Date.now(),
+        due: ctx.storage.sql
+          .exec("SELECT DISTINCT contact_expires FROM interviews")
+          .toArray(),
+      };
+    });
+    expect(migrated.alarm).toBeGreaterThanOrEqual(1);
+    expect(migrated.alarm).toBeLessThanOrEqual(migrated.at);
+    expect(migrated.due).toStrictEqual([{ contact_expires: 1 }]);
+    await runDurableObjectAlarm(store);
+    await runDurableObjectAlarm(store);
+    const after = await runInDurableObject(store, async (_, ctx) => ({
+      alarm: await ctx.storage.getAlarm(),
+      due: Object.fromEntries(
+        ctx.storage.sql
+          .exec<{
+            id: string;
+            contact_expires: number | null;
+          }>("SELECT id,contact_expires FROM interviews")
+          .toArray()
+          .map(({ id, contact_expires }) => [id, contact_expires])
+      ),
+      kept: migrated.old.filter((id) =>
+        /Alex Smith|alex@example\.com|Thanks for helping/u.test(
+          JSON.stringify(ctx.storage.kv.get(id))
+        )
+      ),
+      young: ctx.storage.kv.get<StudyInterview>(own.id)?.email,
+    }));
+    expect({
+      ...after,
+      due: {
+        old: [...new Set(migrated.old.map((id) => after.due[id]))],
+        own: after.due[own.id],
+        orphan: after.due[orphan],
+      },
+      alarm: (after.alarm ?? 0) > now,
+    }).toStrictEqual({
+      alarm: true,
+      due: { old: [null], own: now - 10 * day + 30 * day, orphan: null },
+      kept: [],
+      young: "alex@example.com",
+    });
+  });
+
+  it("never erases the contact details of an interview kept less than 30 days before it expires, and its cookie lasts no longer", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.now();
+      const store = env.LAB.getByName("research");
+      const { own, cookie } = await emailed(14);
+      const maxAge = Number(
+        /Max-Age=(?<seconds>\d+)/u.exec(cookie)?.groups?.seconds
+      );
+      expect(maxAge).toBeLessThanOrEqual(14 * 86_400);
+      expect(maxAge).toBeGreaterThan(13 * 86_400);
+      await expect(
+        runInDurableObject(store, (_, ctx) =>
+          ctx.storage.sql
+            .exec("SELECT contact_expires FROM interviews WHERE id=?", own.id)
+            .toArray()
+        )
+      ).resolves.toStrictEqual([{ contact_expires: null }]);
+      vi.setSystemTime(start + 14 * day - 1);
+      await runDurableObjectAlarm(store);
+      await expect(readInterview(own.id)).resolves.toMatchObject({
+        name: invite.name,
+        email: "alex@example.com",
+      });
+      vi.setSystemTime(start + 14 * day);
+      await runDurableObjectAlarm(store);
+      await expect(
+        manage({ action: "read", id: own.id })
+      ).resolves.toMatchObject({ type: "error" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never resumes an unfinished interview on the participant's own work once its details are erased, and still lets them read or delete it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.now();
+      const { own } = await emailed(365);
+      await recordCall(own);
+      await success(
+        await post(own, "interview", { action: "save", input: save })
+      );
+      const { browser: role } = await startRole(365);
+      vi.setSystemTime(start + 30 * day);
+      await runDurableObjectAlarm(env.LAB.getByName("research"));
+      await refused(await post(own, "interview", openVoice), "interview.ended");
+      await expect(
+        success(await post(own, "interview", { action: "open" }))
+      ).resolves.toMatchObject({ progress: { lines: save.progress.lines } });
+      // A role's profile is fictional and stays: it goes on.
+      await expect(join(role)).resolves.toStrictEqual(expect.any(String));
+      await expect(
+        success(await post(own, "interview", { action: "delete" }))
+      ).resolves.toStrictEqual({ deleted: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps only anonymous statistics of a completed interview once it runs its course", async () => {
     const { browser, text, store } = await scoredRole();
     const interview = await readInterview(browser.id);
@@ -1457,7 +1619,7 @@ describe("Grasp Research sessions", () => {
         rating: null,
         facts: 1,
         corrections: 0,
-        durationMs: interview.durationMs,
+        durationMs: Math.round(interview.durationMs / 1000) * 1000,
         review: interview.review,
         roleReview: interview.roleReview,
         month: new Date(interview.createdAt).toISOString().slice(0, 7),
@@ -1481,7 +1643,7 @@ describe("Grasp Research sessions", () => {
       linked: [],
       list: { rows: [] },
       audio: { objects: [] },
-      columns: ["seq", "data"],
+      columns: ["id", "data"],
     });
   });
 

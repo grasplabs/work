@@ -109,6 +109,17 @@ export const contactExpiresAt = (record: StudyInterview) => {
   return record.expiresAt > at && hasContact(record) ? at : null;
 };
 
+/**
+ * An unfinished interview on the participant's own work can't go on once
+ * its contact details are due for erasure: the interviewer would only
+ * have the erased profile to greet. Its transcript stays to read,
+ * withdraw from or delete. A persona's profile is fictional and stays.
+ */
+export const profileErased = (record: StudyInterview, now: number) =>
+  record.personaVersion === undefined &&
+  record.state.completedAt === null &&
+  now >= record.createdAt + labContactRetentionDays * day;
+
 /** Erases contact details only: the interview, its transcript and recordings stay. */
 export const eraseContact = (record: StudyInterview) => {
   record.email = undefined;
@@ -203,9 +214,13 @@ export const detailOf = (
   };
 };
 
+// Exact milliseconds could single an interview out; whole seconds do not.
+const toSecond = (ms: number) => Math.round(ms / 1000) * 1000;
+
 /**
  * What an expired interview leaves for comparisons, only when it was
  * completed under the "benchmarked" terms and never revoked or withdrawn.
+ * Its times are rounded to whole seconds.
  */
 export const benchmarkOf = (
   record: StudyInterview
@@ -230,10 +245,17 @@ export const benchmarkOf = (
     rating: row.rating,
     facts: row.facts,
     corrections: row.corrections,
-    durationMs: row.durationMs,
+    durationMs: toSecond(row.durationMs),
     review: row.review,
     roleReview: row.roleReview,
-    metrics: row.metrics,
+    metrics: row.metrics && {
+      ...row.metrics,
+      participantMs: toSecond(row.metrics.participantMs),
+      interviewerMs: toSecond(row.metrics.interviewerMs),
+      silenceMs: toSecond(row.metrics.silenceMs),
+      overlapMs: toSecond(row.metrics.overlapMs),
+      responseMs: toSecond(row.metrics.responseMs),
+    },
     month: new Date(record.createdAt).toISOString().slice(0, 7),
   };
 };

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { labNotice, labNoticeFor } from "@grasp-os/shared/interview-lab";
+import { labNoticeFor } from "@grasp-os/shared/interview-lab";
 import type { PersonaBrief } from "@grasp-os/shared/interview-lab";
 import type {
   InterviewApi,
@@ -23,6 +23,7 @@ import { recordVoice, useRecordingStatus } from "./research-audio.ts";
 import { fakeInterview, refusedWith } from "./test-interview.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const labNotice = labNoticeFor();
 const expiresAt = Date.parse("2030-10-12T10:15:00Z");
 const session: InterviewSession = {
   state: "open",
@@ -289,7 +290,7 @@ describe("lab participation", () => {
     });
     // Adults only, by their own statement: the agreement says so and no birth date is asked.
     expect(document.body.textContent).toMatch(
-      /18 or older.*never to train AI models.*Grasp keeps no audio.*measurements contain no audio.*at most five years.*email address and name are deleted within 30 days.*only anonymous statistics that can’t be linked to you.*info@joingrasp\.com, and nothing is kept, not even these statistics.*30 days after deletion/su
+      /18 or older.*never to train AI models.*Grasp keeps no audio.*measurements contain no audio.*at most five years.*contact details, your email address and invite details, are deleted within 30 days.*your name included if you use it, stays in the transcript.*only anonymous statistics that can’t be linked to you: scores, your rating, review grades.*device type, language and the month you were invited.*info@joingrasp\.com, and nothing is kept, not even these statistics.*30 days after deletion/su
     );
     expect(document.body.textContent).not.toContain(
       "Only Grasp researchers see these estimates"

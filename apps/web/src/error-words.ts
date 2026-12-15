@@ -468,6 +468,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "interview.notice_changed": msg`What this interview is for has changed. Read it again before you go on.`,
   "interview.withdrawn": msg`You withdrew from this interview. Nothing more is taken from it.`,
   "interview.finished": msg`You talked with Stephen already. There is nothing to remind you of.`,
+  "interview.ended": msg`This interview can no longer continue: its details were deleted after 30 days. You can still read it, withdraw or delete it.`,
   "interview.no_address": msg`We have no email address to remind you at. Your interview stays open: come back when it suits you.`,
   "interview.no_mail": msg`Grasp sends no email here, so it can't remind you. Your interview stays open: come back when it suits you.`,
   "interview.voice_elsewhere": msg`Your interview is already open in another window. Close it there, then try again.`,

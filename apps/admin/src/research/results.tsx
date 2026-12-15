@@ -37,6 +37,7 @@ import {
 import {
   anyValue,
   cellText,
+  expiredLabel,
   playsRole,
   roleNote,
   roleRows,
@@ -105,16 +106,28 @@ const outOf = (count: number, total: number, none: string) =>
 const outOf100 = (score: number | null, scored: number, none: string) =>
   score === null ? none : `${Math.round(score)} / 100 (${scored})`;
 
+// Completion counts current invites only: an expired interview left
+// statistics only because it was completed.
+const completion = (summary: Summary) => {
+  if (summary.invited > 0) {
+    return `${summary.completed} of ${summary.invited}`;
+  }
+  return summary.archived === 0 ? "No interviews yet" : "No current invites";
+};
+
 const figuresOf = (
   summary: Summary,
   showRoleReview: boolean
 ): [string, string][] => [
-  [
-    "Completed",
-    summary.invited === 0
-      ? "No interviews yet"
-      : `${summary.completed} of ${summary.invited}`,
-  ],
+  ["Completed", completion(summary)],
+  ...(summary.archived === 0
+    ? []
+    : [
+        [expiredLabel, `${summary.archived} completed`] satisfies [
+          string,
+          string,
+        ],
+      ]),
   [
     "Average raw score",
     outOf100(summary.score, summary.scored, "No scores yet"),
@@ -352,7 +365,7 @@ export const Results = ({
         {statusOverview(data.rows)}
         {data.benchmarks.length === 0 ? null : (
           <PartNote>
-            {`The results below also count ${data.benchmarks.length} expired ${plural(data.benchmarks.length, "interview", "interviews")}, kept only as anonymous statistics.`}
+            {`The scores, reviews and measurements below also count ${data.benchmarks.length} completed ${plural(data.benchmarks.length, "interview", "interviews")} that expired, kept only as anonymous statistics. Completion rates count current invites only.`}
           </PartNote>
         )}
       </PagePart>

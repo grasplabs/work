@@ -133,7 +133,11 @@ export const matching = (
 export interface VersionFigures {
   version: string;
   interviews: number;
-  /** Interviews the participant agreed to and started, completed ones included. */
+  /**
+   * Current interviews the participant agreed to and started, completed
+   * ones included. Expired ones leave statistics only when completed, so
+   * they never count toward the completion rate.
+   */
   started: number;
   summary: ReturnType<typeof summarize>;
   variants: (readonly [PersonaVariant, number])[];
@@ -182,7 +186,9 @@ export const figuresOf = (
     version,
     interviews: rows.length,
     started: rows.filter(
-      (row) => row.status === "started" || row.status === "completed"
+      (row) =>
+        row.archived !== true &&
+        (row.status === "started" || row.status === "completed")
     ).length,
     summary: summarize(rows),
     variants: personaVariants.map(
@@ -382,6 +388,8 @@ export const roleNote = (
     : `${off} ${plural(off, "interview was", "interviews were")} off script according to the AI review. ${plural(off, "It stays", "They stay")} in these figures. Choose “Played as assigned only” to leave ${plural(off, "it", "them")} out.`;
 };
 
+/** Expired interviews, apart from the completion rate they never count toward. */
+export const expiredLabel = "Expired, kept as statistics";
 const notMeasured: Cell = { value: "Not measured" };
 const ofMeasured = (figures: VersionFigures, value: string | null): Cell =>
   value === null
@@ -426,8 +434,15 @@ export const measuresOf = (
         })),
         row("Completed", (figures) => ({
           ...outOf(figures.summary.completed, figures.started, "None started"),
-          basis: figures.started === 0 ? undefined : "started",
+          basis: figures.started === 0 ? undefined : "started, current",
         })),
+        ...(versions.some(({ summary }) => summary.archived > 0)
+          ? [
+              row(expiredLabel, ({ summary }) => ({
+                value: `${summary.archived} completed`,
+              })),
+            ]
+          : []),
         row("Conversation measured", (figures) => ({
           value: `${figures.measured} of ${figures.interviews}`,
           basis:
@@ -523,10 +538,10 @@ export const measuresOf = (
       title: "Quality",
       measures: [
         row("Participant corrected facts", (figures) =>
-          figures.summary.completed === 0
+          figures.summary.finished === 0
             ? { value: "None completed" }
             : {
-                value: `${figures.corrected} of ${figures.summary.completed}`,
+                value: `${figures.corrected} of ${figures.summary.finished}`,
                 basis: `${figures.corrections} ${plural(figures.corrections, "correction", "corrections")}`,
               }
         ),

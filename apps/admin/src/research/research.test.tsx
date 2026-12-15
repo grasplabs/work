@@ -297,6 +297,27 @@ const matrix = (term: string) =>
     })
   );
 
+// An own-work interview, started and maybe completed.
+const ownWork = (index: number, completed: boolean): LabRow => ({
+  ...row,
+  id: `b${String(index).padStart(7, "0")}-0000-4000-8000-000000000000`,
+  status: completed ? "completed" : "started",
+  completedAt: completed ? 200 : null,
+  score: completed ? 50 : undefined,
+});
+
+// One figure of the own-work results, by its term.
+const ownFigure = (term: string) =>
+  [...document.querySelectorAll('[aria-label="Own work results"] dt')].find(
+    (each) => each.textContent === term
+  )?.nextElementSibling?.textContent;
+
+// The latest version's cell of the comparison's measure with this label.
+const measure = (label: string) =>
+  [...document.querySelectorAll("tbody tr")].find(
+    (each) => each.firstElementChild?.textContent === label
+  )?.lastElementChild?.textContent;
+
 describe("Research", () => {
   it("compares weighted discovery and filters the matrix on both role estimates", async () => {
     const roleReview = {
@@ -457,6 +478,7 @@ describe("Research", () => {
     expect({
       score: matrix("Average raw score"),
       completed: matrix("Completed"),
+      expired: matrix("Expired, kept as statistics"),
       rating: matrix("Average rating"),
     }).toStrictEqual({
       score: {
@@ -465,9 +487,14 @@ describe("Research", () => {
         Distracted: "No scores yet",
       },
       completed: {
-        Open: "2 of 2",
-        Reserved: "1 of 1",
+        Open: "1 of 1",
+        Reserved: "No current invites",
         Distracted: "No interviews yet",
+      },
+      expired: {
+        Open: "1 completed",
+        Reserved: "1 completed",
+        Distracted: "",
       },
       rating: {
         Open: "3.0 / 5 (2)",
@@ -477,7 +504,7 @@ describe("Research", () => {
     });
     expect(
       missing(page.main(), [
-        "The results below also count 2 expired interviews, kept only as anonymous statistics.",
+        "also count 2 completed interviews that expired, kept only as anonymous statistics. Completion rates count current invites only.",
         "German",
       ])
     ).toStrictEqual([]);
@@ -492,6 +519,99 @@ describe("Research", () => {
         each.textContent.includes("Ines · Open")
       )
     ).toStrictEqual([true]);
+  });
+
+  it("keeps completion rates to current invites while expired interviews still count in the averages", async () => {
+    const archived: AnonymousBenchmark = {
+      version: "Stephen v1",
+      locale: "en",
+      kind: "own",
+      score: 90,
+      rating: 4,
+      facts: 1,
+      corrections: 0,
+      durationMs: 60_000,
+      review: null,
+      month: "2026-11",
+    };
+    const page = await openAdmin("/research", {
+      manageInterview: research({
+        rows: Array.from({ length: 10 }, (_, index) =>
+          ownWork(index, index < 6)
+        ),
+        benchmarks: Array.from({ length: 4 }, () => archived),
+      }),
+    });
+    await choose('select[name="results-persona"]', "none");
+    await choose('select[name="results-version"]', "Stephen v1");
+    expect({
+      completed: ownFigure("Completed"),
+      expired: ownFigure("Expired, kept as statistics"),
+      score: ownFigure("Average raw score"),
+      compared: measure("Completed"),
+      comparedExpired: measure("Expired, kept as statistics"),
+      corrected: measure("Participant corrected facts"),
+      nan: page.main().includes("NaN"),
+    }).toStrictEqual({
+      completed: "6 of 10",
+      expired: "4 completed",
+      score: "66 / 100 (10)",
+      compared: "6 of 10started, current",
+      comparedExpired: "4 completed",
+      corrected: "6 of 106 corrections",
+      nan: false,
+    });
+  });
+
+  it("shows only what expired interviews left when no invite is current", async () => {
+    const page = await openAdmin("/research", {
+      manageInterview: research({
+        benchmarks: [
+          {
+            version: "Stephen v1",
+            locale: "en",
+            kind: "own",
+            persona: { id: personaId, version: 1, variant: "open" },
+            personaName: "Ines",
+            score: 80,
+            rating: null,
+            facts: 1,
+            corrections: 0,
+            durationMs: 0,
+            review: null,
+            month: "2026-11",
+          },
+        ],
+      }),
+    });
+    await choose('select[name="results-persona"]', `${personaId}:1`);
+    await choose('select[name="results-version"]', "Stephen v1");
+    expect({
+      nan: page.main().includes("NaN"),
+      broken: [...document.querySelectorAll("main a")]
+        .map((link) => link.getAttribute("href") ?? "")
+        .filter((href) => href === "" || href.includes("undefined")),
+      completed: matrix("Completed"),
+      score: matrix("Average raw score").Open,
+      stand: document
+        .querySelector('[aria-label="Where interviews stand"]')
+        ?.textContent?.includes("No invites yet"),
+      missing: missing(page.main(), [
+        "also count 1 completed interview that expired",
+        "Interviewer versions compared",
+      ]),
+    }).toMatchObject({
+      nan: false,
+      broken: [],
+      completed: {
+        Open: "No current invites",
+        Reserved: "No interviews yet",
+        Distracted: "No interviews yet",
+      },
+      score: "80 / 100 (1)",
+      stand: true,
+      missing: [],
+    });
   });
 
   it("saves an edit of a revision without topics as a new revision, still without topics, and keeps every earlier one readable", async () => {

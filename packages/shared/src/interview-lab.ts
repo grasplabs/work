@@ -22,7 +22,6 @@ const labNotices = {
   benchmarked: [10, 11],
 } as const;
 export type LabTerms = keyof typeof labNotices;
-export const [labNotice] = labNotices.optional;
 // Compare interviewer versions over several years. Invites without consent
 // lapse sooner. Neither opening a link nor editing a transcript renews a
 // deadline.

@@ -282,18 +282,23 @@ export const ResearchConsent = ({
       <Text>
         <Trans>
           Grasp keeps your interview, transcript and recordings until {date}, at
-          most five years. Your email address and name are deleted within 30
-          days. If you don’t agree, everything is deleted within 30 days.
+          most five years. Your contact details, your email address and invite
+          details, are deleted within 30 days. Anything you say in the
+          interview, your name included if you use it, stays in the transcript
+          until {date} or until you delete it. If you don’t agree, everything is
+          deleted within 30 days.
         </Trans>
       </Text>
       <Text>
         <Trans>
           After {date}, Grasp keeps only anonymous statistics that can’t be
-          linked to you: scores, duration and conversation measurements, with no
-          audio, transcript or personal details. Delete your interview before
-          then, from your private link in this browser or by writing to
-          info@joingrasp.com, and nothing is kept, not even these statistics.
-          Backups may keep a copy for up to 30 days after deletion.
+          linked to you: scores, your rating, review grades, how many facts were
+          found and corrected, duration, conversation measurements, device type,
+          language and the month you were invited, with no audio, transcript or
+          personal details. Delete your interview before then, from your private
+          link in this browser or by writing to info@joingrasp.com, and nothing
+          is kept, not even these statistics. Backups may keep a copy for up to
+          30 days after deletion.
         </Trans>
       </Text>
       {recordingRequired ? (

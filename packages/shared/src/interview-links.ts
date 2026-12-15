@@ -604,6 +604,8 @@ export const interviewErrors = defineErrorFamily({
     "You withdrew from this interview. Nothing more is taken from it.",
   "interview.finished":
     "You talked with Stephen already. There is nothing to remind you of.",
+  "interview.ended":
+    "This interview can no longer continue: its details were deleted after 30 days. You can still read it, withdraw or delete it.",
   "interview.no_address":
     "We have no email address to remind you at. Your interview stays open: come back when it suits you.",
   "interview.no_mail":
