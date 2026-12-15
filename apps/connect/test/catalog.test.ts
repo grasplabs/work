@@ -1,8 +1,13 @@
+import { mcpServerKey } from "@grasp-os/runtime/connector";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { catalog } from "../src/catalog.ts";
+import { builtIn } from "../src/connector-providers.ts";
+import { connectors } from "../src/db/schema.ts";
 import { fakeComposioApi, hugeAnswerBytes } from "./composio-api.ts";
 import type { FakeToolkit } from "./composio-api.ts";
 import { outcome } from "./connect.ts";
@@ -47,15 +52,15 @@ const toolkits: FakeToolkit[] = [
     ],
   },
   {
-    slug: "linear",
-    name: "Linear",
+    slug: "asana",
+    name: "Asana",
     // Composio holds no app for it, but it takes a username and password.
     managed: false,
     keyAuth: { scheme: "BASIC", fields: [], accepts: {} },
     // Its main category fits no group; the next one does.
     categories: ["News & lifestyle", "Project management"],
     description: null,
-    tools: [{ slug: "LINEAR_LIST_ISSUES" }],
+    tools: [{ slug: "ASANA_LIST_TASKS" }],
   },
   // Composio holds no app for it: listed, as needing the organization's own.
   {
@@ -68,25 +73,25 @@ const toolkits: FakeToolkit[] = [
   // No tools: connecting it couldn't do anything.
   { slug: "empty_kit", name: "Empty", tools: [] },
   {
-    slug: "notion",
-    name: "Notion",
+    slug: "airtable",
+    name: "Airtable",
     // A category none of Grasp's groups fits.
     categories: ["Fitness"],
     // A description connect can't read leaves it listed, with none.
     description: 42,
     tools: [
-      { slug: "NOTION_SEARCH", tags: ["readOnlyHint"] },
+      { slug: "AIRTABLE_SEARCH", tags: ["readOnlyHint"] },
       // Tags connect can't read, each beside the read-only tag.
-      { slug: "NOTION_NOT_STRINGS", tags: ["readOnlyHint", 7] },
-      { slug: "NOTION_TOO_LONG", tags: ["readOnlyHint", "t".repeat(129)] },
+      { slug: "AIRTABLE_NOT_STRINGS", tags: ["readOnlyHint", 7] },
+      { slug: "AIRTABLE_TOO_LONG", tags: ["readOnlyHint", "t".repeat(129)] },
       {
-        slug: "NOTION_TOO_MANY",
+        slug: "AIRTABLE_TOO_MANY",
         tags: Array.from({ length: 65 }, () => "readOnlyHint"),
       },
-      { slug: "NOTION_NOT_A_LIST", tags: "readOnlyHint" },
+      { slug: "AIRTABLE_NOT_A_LIST", tags: "readOnlyHint" },
       // A deprecation mark connect can't read: taken for none.
       {
-        slug: "NOTION_UNCLEAR",
+        slug: "AIRTABLE_UNCLEAR",
         tags: ["readOnlyHint"],
         isDeprecated: "soon",
       },
@@ -148,9 +153,9 @@ describe("the catalog", () => {
       ["connector", "sample-tracker", "Sample tracker"],
       ["connector", "sample-chat", "Sample chat"],
       ["composio", "hubspot", "HubSpot"],
-      ["composio", "linear", "Linear"],
+      ["composio", "asana", "Asana"],
       ["composio", "acme_erp", "Acme ERP"],
-      ["composio", "notion", "Notion"],
+      ["composio", "airtable", "Airtable"],
     ]);
     // The suites, as their connectors say they are: no other entry.
     expect(
@@ -226,14 +231,14 @@ describe("the catalog", () => {
         ["CRM", "Marketing"],
       ],
       [
-        "linear",
+        "asana",
         null,
         undefined,
         "Projects and tasks",
         ["News & lifestyle", "Project management"],
       ],
       ["acme_erp", "Acme ERP toolkit", undefined, "Other"],
-      ["notion", null, undefined, "Other", ["Fitness"]],
+      ["airtable", null, undefined, "Other", ["Fitness"]],
     ]);
   });
 
@@ -379,9 +384,9 @@ describe("the catalog", () => {
       ["sample-tracker", "key"],
       ["sample-chat", "managed"],
       ["hubspot", "managed"],
-      ["linear", "key"],
+      ["asana", "key"],
       ["acme_erp", "own"],
-      ["notion", "managed"],
+      ["airtable", "managed"],
     ]);
   });
 
@@ -491,6 +496,69 @@ describe("the catalog", () => {
   });
 });
 
+/** The entries of `apps`, by source and ID, in the catalog's order. */
+const listedOf = async (...apps: string[]): Promise<string[]> => {
+  const { entries } = await exports.default.catalog();
+  return entries
+    .filter(({ id }) => apps.includes(id))
+    .map(({ source, id }) => `${source}:${id}`);
+};
+
+describe("an app both the release and Composio connect to", () => {
+  fakeComposioApi([
+    { slug: "canva", name: "Canva", tools: [{ slug: "CANVA_LIST" }] },
+    { slug: "hubspot", name: "HubSpot", tools: [{ slug: "HUBSPOT_LIST" }] },
+    { slug: "linear", name: "Linear", tools: [{ slug: "LINEAR_LIST" }] },
+    { slug: "notion", name: "Notion", tools: [{ slug: "NOTION_LIST" }] },
+    { slug: "pipedrive", name: "Pipedrive", tools: [{ slug: "PIPE_LIST" }] },
+    { slug: "sentry", name: "Sentry", tools: [{ slug: "SENTRY_LIST" }] },
+  ]);
+
+  it("is listed once, as the release's own", async () => {
+    await expect(
+      listedOf("hubspot", "linear", "notion", "pipedrive", "sentry")
+    ).resolves.toStrictEqual([
+      "native:pipedrive",
+      "connector:linear",
+      "connector:notion",
+      "connector:sentry",
+      "composio:hubspot",
+    ]);
+  });
+
+  it("stays listed as Composio's too while the release's own needs the company's client, until an admin entered it", async () => {
+    const db = drizzle(env.DB);
+    const url = builtIn("canva")?.mcp.url ?? "";
+    const needed = await listedOf("canva");
+    // Canva's row as an admin's client leaves it (mcp-built-ins.test.ts
+    // enters one).
+    await db.insert(connectors).values({
+      id: "canva",
+      url,
+      server: mcpServerKey(url),
+      auth: "oauth",
+      registration: "preregistered",
+      clientId: "acme-grasp",
+      createdBy: "release",
+      createdAt: new Date(),
+    });
+    const entered = await listedOf("canva");
+    await db.delete(connectors).where(eq(connectors.id, "canva"));
+    expect({ needed, entered }).toStrictEqual({
+      needed: ["connector:canva", "composio:canva"],
+      entered: ["connector:canva"],
+    });
+  });
+
+  it("keeps its Composio tools readable, for the connections already made there", async () => {
+    const tools = await exports.default.catalogTools({
+      source: "composio",
+      id: "linear",
+    });
+    expect(tools.map(({ name }) => name)).toStrictEqual(["LINEAR_LIST"]);
+  });
+});
+
 /** The tool lists connect asked Composio for, by path. */
 const toolRequests = (): string[] =>
   composio.requests
@@ -541,15 +609,15 @@ describe("a catalog entry's tools", () => {
   it("lists a tool whose tags it can't read as one that changes things", async () => {
     const tools = await exports.default.catalogTools({
       source: "composio",
-      id: "notion",
+      id: "airtable",
     });
     expect(tools.map(({ name, readOnly }) => [name, readOnly])).toStrictEqual([
-      ["NOTION_SEARCH", true],
-      ["NOTION_NOT_STRINGS", false],
-      ["NOTION_TOO_LONG", false],
-      ["NOTION_TOO_MANY", false],
-      ["NOTION_NOT_A_LIST", false],
-      ["NOTION_UNCLEAR", true],
+      ["AIRTABLE_SEARCH", true],
+      ["AIRTABLE_NOT_STRINGS", false],
+      ["AIRTABLE_TOO_LONG", false],
+      ["AIRTABLE_TOO_MANY", false],
+      ["AIRTABLE_NOT_A_LIST", false],
+      ["AIRTABLE_UNCLEAR", true],
     ]);
   });
 
@@ -560,13 +628,13 @@ describe("a catalog entry's tools", () => {
     });
     const tools = await exports.default.catalogTools({
       source: "composio",
-      id: "notion",
+      id: "airtable",
     });
-    expect(tools.map(({ name }) => name)).toContain("NOTION_UNCLEAR");
+    expect(tools.map(({ name }) => name)).toContain("AIRTABLE_UNCLEAR");
     const logged = JSON.stringify(lines);
     expect(logged).toContain("catalog.tool_deprecation_unreadable");
-    expect(logged).toContain("NOTION_UNCLEAR");
-    expect(logged).not.toContain("NOTION_SEARCH");
+    expect(logged).toContain("AIRTABLE_UNCLEAR");
+    expect(logged).not.toContain("AIRTABLE_SEARCH");
   });
 
   it("keeps a toolkit's tools for ten minutes, for that toolkit only", async () => {
@@ -578,11 +646,11 @@ describe("a catalog entry's tools", () => {
     await expect(exports.default.catalogTools(hubspot)).resolves.toStrictEqual(
       first
     );
-    await exports.default.catalogTools({ ...hubspot, id: "linear" });
+    await exports.default.catalogTools({ ...hubspot, id: "asana" });
     expect(toolRequests()).toStrictEqual([
       "/tools?toolkit_slug=hubspot&limit=200",
       "/tools?toolkit_slug=hubspot&limit=200&cursor=2",
-      "/tools?toolkit_slug=linear&limit=200",
+      "/tools?toolkit_slug=asana&limit=200",
     ]);
   });
 

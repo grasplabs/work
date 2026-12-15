@@ -8,7 +8,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
@@ -80,7 +79,8 @@ const card = keptWord("grasp.home.connect-more", "shown");
  * The apps to offer: those this person can connect and the company hasn't,
  * first the ones recommended to them, then the best known. None until the
  * person's own work account works; never an app a suite covers (Outlook's
- * toolkit beside Microsoft 365).
+ * toolkit beside Microsoft 365), and each app once, by its name: the first
+ * in the catalog's order, so a connector before a Composio toolkit.
  */
 const moreOf = (
   entries: OfferedCatalog["entries"],
@@ -107,10 +107,17 @@ const moreOf = (
       !covered.has(plain(integration.name)) &&
       canConnect(integration, identity)
   );
-  const recommended = recommendedOf(open, known).map(
+  const names = new Set<string>();
+  const apps = open.filter((integration) => {
+    const name = plain(integration.name);
+    const isFirst = !names.has(name);
+    names.add(name);
+    return isFirst;
+  });
+  const recommended = recommendedOf(apps, known).map(
     ({ integration }) => integration
   );
-  return [...new Set([...recommended, ...find(open)])].slice(0, shownAtMost);
+  return [...new Set([...recommended, ...find(apps)])].slice(0, shownAtMost);
 };
 
 /** An app's row: its mark, its name, what it is for, and Connect. */
@@ -229,9 +236,6 @@ const ConnectMore = ({
           <section {...stylex.props(arrival.fade)}>
             <CardHeader>
               <CardTitle level={2}>{title}</CardTitle>
-              <CardDescription>
-                {t`Other apps Grasp can use for you.`}
-              </CardDescription>
               <CardAction>
                 <Button onClick={onDismiss} size="xs" variant="ghost">
                   {t`Dismiss`}

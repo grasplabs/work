@@ -16164,10 +16164,6 @@ msgctxt "the team for people a staff list gives no team"
 msgid "Other"
 msgstr "Sonstige"
 
-#: src/home/home-connect-more.tsx
-msgid "Other apps Grasp can use for you."
-msgstr "Weitere Apps, die Grasp für Sie nutzen kann."
-
 #: src/onboarding/send-plan-form.tsx
 msgid "Other day"
 msgstr "Anderer Tag"
