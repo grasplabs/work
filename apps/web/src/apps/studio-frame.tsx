@@ -19,25 +19,26 @@ import type { ReactNode, RefObject } from "react";
 
 import { canvasBar } from "../frame/canvas-bar.stylex.ts";
 import { ItemShell } from "../frame/item-shell.tsx";
+import { ownCard } from "../frame/own-card.stylex.ts";
 
-// An App's workspace as a studio (app-workspace.tsx): while its builder
-// edits it, the bar stands on the studio's own soft surface, with no line
-// under it, and the App sits a little in from the surface's edges on a
-// stage of its own, its corners round and a hairline round it. "View app"
-// folds the bar away and lets the stage take the whole card, edge to edge,
-// the App alone as its people use it, with "Edit app" floating over its
-// corner to bring the studio back.
+// An App's workspace as a studio (app-workspace.tsx), on the window's
+// ground as Bolt's is: the page draws the frame's card itself
+// (frame/own-card.stylex.ts), so its bar stands on the ground beside the
+// sidebar, with no card or line round it, and the card is the stage under
+// it, the App on it: one card, exactly where every other page's stands,
+// its corners, edge and ground. "View app" folds the bar away and the card
+// rises to the card's whole height, the App alone as its people use it,
+// with "Edit app" floating over its corner to bring the bar back.
 //
-// One tree throughout: the bar folds and the stage grows in place, so the
-// App's frame inside never starts again. Between the two the bar's row
-// opens from nothing to its height as the stage settles in from the edges
-// and rounds, in the time of a panel opening (`motionVars.open`), and
-// folds faster than it came (`motionVars.leave`). Under reduced motion
-// both are instant (`motionVars` is 0s there): nothing slides or grows.
-// On a phone the stage keeps the whole width either way: a frame there
-// would only take the App's room.
+// One tree throughout: the bar's row folds in place, so the App's frame on
+// the card never starts again. Between the two the row opens from nothing
+// to its height as the card's top glides down, in the time of a panel
+// opening (`motionVars.open`), and folds faster than it came
+// (`motionVars.leave`). Under reduced motion both are instant (`motionVars`
+// is 0s there): nothing slides or grows. Under lg, where the frame's page
+// is the window's whole width, so is the stage, as every page's is.
 
-/** The App lifted in from where the bar was, the time of a popup opening. */
+/** "Edit app" lifted in from where the bar was, the time of a popup opening. */
 const arrive = stylex.keyframes({
   from: {
     opacity: 0,
@@ -46,14 +47,13 @@ const arrive = stylex.keyframes({
 });
 
 const styles = stylex.create({
-  // The studio's surface, under the bar and round the stage.
-  surface: {
+  // The page, marked as one that draws the frame's card itself.
+  page: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
     minWidth: 0,
-    backgroundColor: colors.muted,
   },
   // The bar's row: its whole height while editing, nothing while the App
   // is used (`folded`). The row's height eases, never the bar's own: what
@@ -75,53 +75,23 @@ const styles = stylex.create({
     minHeight: 0,
     overflow: "clip",
   },
-  // Round the stage: the surface a little in from the card's edges, the
-  // bar over it giving the room above.
-  studio: {
+  // The stage: the frame's card, as the frame draws it (app-frame.tsx,
+  // own-card.stylex.ts), with what the workspace shows on it. Its edge is
+  // a border, inside its box, so nothing on it ever covers the line.
+  stage: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     boxSizing: "border-box",
     minHeight: 0,
     minWidth: 0,
-    paddingInline: { default: space[2], [media.maxSm]: 0 },
-    paddingBlockEnd: { default: space[2], [media.maxSm]: 0 },
-    transitionProperty: "padding",
-    transitionDuration: motionVars.open,
-    transitionTimingFunction: duration.easeDrawer,
-  },
-  studioUsed: {
-    paddingInline: 0,
-    paddingBlockEnd: 0,
-    transitionDuration: motionVars.leave,
-  },
-  // The stage: what the workspace shows, on the App's own ground, round
-  // and with a hairline (a ring, never a border, so nothing in it moves as
-  // it comes and goes) that reads the same in light and dark.
-  stage: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    minHeight: 0,
-    minWidth: 0,
     overflow: "hidden",
-    borderRadius: { default: radius.xl, [media.maxSm]: 0 },
+    backgroundColor: ownCard.ground,
+    borderWidth: { default: 0, [media.lg]: size.hairline },
+    borderStyle: "solid",
+    borderColor: { default: ownCard.edge, [media.forcedColors]: "CanvasText" },
+    borderRadius: { default: 0, [media.lg]: radius.md },
     cornerShape: radius.shape,
-    backgroundColor: colors.background,
-    boxShadow: {
-      default: `0 0 0 ${size.hairline} ${colors.border}`,
-      [media.maxSm]: "none",
-    },
-    outline: { default: "none", [media.forcedColors]: "1px solid CanvasText" },
-    transitionProperty: "border-radius, box-shadow",
-    transitionDuration: motionVars.open,
-    transitionTimingFunction: duration.easeDrawer,
-  },
-  stageUsed: {
-    borderRadius: 0,
-    boxShadow: `0 0 0 0 ${colors.border}`,
-    outline: "none",
-    transitionDuration: motionVars.leave,
   },
   // "Edit app", floating over the App's corner where the bar's actions
   // stood, as a canvas's own tools float (frame/canvas-bar.tsx).
@@ -226,9 +196,10 @@ const EditApp = ({ name, onEdit }: { name: string; onEdit: () => void }) => {
 };
 
 /**
- * The App's workspace as a studio: its bar (`bar`) on the studio's
- * surface, then the stage (`children`), framed while `editing`, the whole
- * card otherwise, with "Edit app" (`onEdit`) over it.
+ * The App's workspace as a studio: its bar (`bar`) on the window's ground
+ * while `editing`, then the stage (`children`), the frame's one card,
+ * which takes the card's whole height otherwise, with "Edit app"
+ * (`onEdit`) over it.
  */
 export const StudioShell = ({
   bar,
@@ -244,7 +215,7 @@ export const StudioShell = ({
   onEdit?: () => void;
   children: ReactNode;
 }) => (
-  <div {...stylex.props(styles.surface)}>
+  <div data-own-card="" {...stylex.props(styles.page)}>
     <ItemShell
       bar={
         <div
@@ -256,14 +227,12 @@ export const StudioShell = ({
         </div>
       }
     >
-      <div {...stylex.props(styles.studio, !editing && styles.studioUsed)}>
-        <div
-          data-slot="studio-stage"
-          data-editing={editing || undefined}
-          {...stylex.props(styles.stage, !editing && styles.stageUsed)}
-        >
-          {children}
-        </div>
+      <div
+        data-slot="studio-stage"
+        data-editing={editing || undefined}
+        {...stylex.props(styles.stage)}
+      >
+        {children}
       </div>
       {editing || onEdit === undefined ? null : (
         <EditApp name={name} onEdit={onEdit} />
