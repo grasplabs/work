@@ -36,9 +36,10 @@ class ResearchAudio extends AudioWorkletProcessor {
         // Handed over, not copied: each batch fills buffers of its own.
         const theirs = this.#person;
         const his = this.#agent;
+        const size = theirs.length;
         this.port.postMessage([theirs, his], [theirs.buffer, his.buffer]);
-        this.#person = new Float32Array(theirs.length);
-        this.#agent = new Float32Array(theirs.length);
+        this.#person = new Float32Array(size);
+        this.#agent = new Float32Array(size);
         this.#pending += 1;
         this.#filled = 0;
       }

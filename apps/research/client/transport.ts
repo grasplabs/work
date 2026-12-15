@@ -265,7 +265,8 @@ export const labTransport = (
       if (
         response.status >= 400 &&
         response.status < 500 &&
-        response.status !== 408
+        response.status !== 408 &&
+        response.status !== 409
       ) {
         throw new ClipRefusedError(response.status);
       }
@@ -307,10 +308,13 @@ let catalog: Promise<ResearchCatalog> | undefined;
  */
 export const loadCatalog = async (): Promise<ResearchCatalog> => {
   catalog ??= fetchCatalog();
+  const current = catalog;
   try {
-    return await catalog;
+    return await current;
   } catch (error) {
-    catalog = undefined;
+    if (catalog === current) {
+      catalog = undefined;
+    }
     throw error;
   }
 };

@@ -58,6 +58,10 @@ interface Consent {
   /** Clips waiting to be sent, the one being sent first: sent one at a time, in order. */
   queue: Clip[];
   sending: boolean;
+  /** Aborted when this consent ends, fails, or fills: stops in-flight uploads and retry waits. */
+  uploads: AbortController;
+  /** The upload currently on the wire, so discarding its call aborts it without stopping others. */
+  activeUpload?: { pass: string; controller: AbortController };
   cancel?: () => void;
   /** Ends the running capture as `stop` does: its last clip is sent. */
   finish?: () => void;
@@ -79,6 +83,8 @@ interface Clip {
   wav: Blob;
   /** Told when the clip can't be saved. */
   failed: (error: unknown) => void;
+  /** True once its call was intentionally discarded (`notThem`). */
+  discarded: () => boolean;
 }
 
 /** About two minutes of audio: more waiting than that is a connection that isn't coming back. */
@@ -94,11 +100,16 @@ const fresh = (upload: Upload, required: boolean, saved: boolean): Consent => ({
   saved,
   queue: [],
   sending: false,
+  uploads: new AbortController(),
 });
 
-/** Ends capture under `owner` and lets go of its audio. */
+/** Ends capture under `owner`, aborts queued uploads, and lets go of its audio. */
 const release = (owner: Consent) => {
   owner.cancel?.();
+  owner.uploads.abort();
+  owner.activeUpload?.controller.abort();
+  owner.activeUpload = undefined;
+  owner.queue.length = 0;
   const { context } = owner;
   owner.context = undefined;
   owner.worklet = undefined;
@@ -146,7 +157,7 @@ export const configureRecording = (
 };
 
 const fail = (owner: Consent) => {
-  if (owner === consent) {
+  if (owner === consent && status !== "full") {
     release(owner);
     publish("failed");
     tellSettled();
@@ -184,12 +195,15 @@ export const retryRecording = (): void => {
  */
 export const recordingSaved = async (): Promise<boolean> => {
   const owner = consent;
-  if (owner?.required !== true) {
+  if (!owner || !recordingRequired()) {
     return true;
   }
   owner.finish?.();
   const done = () =>
-    owner !== consent || status === "failed" || owner.queue.length === 0;
+    owner !== consent ||
+    status === "failed" ||
+    status === "full" ||
+    owner.queue.length === 0;
   if (!done()) {
     const { promise, resolve } = Promise.withResolvers<null>();
     const waiter = () => {
@@ -203,6 +217,9 @@ export const recordingSaved = async (): Promise<boolean> => {
     } finally {
       settled.delete(waiter);
     }
+  }
+  if (owner === consent && status === "full") {
+    return true;
   }
   if (owner !== consent || status === "failed") {
     return false;
@@ -241,7 +258,15 @@ const audioOf = (owner: Consent): AudioContext => {
  */
 const loadWorklet = async (owner: Consent, audio: AudioContext) => {
   owner.worklet ??= audio.audioWorklet.addModule(workletUrl);
-  await owner.worklet;
+  const pending = owner.worklet;
+  try {
+    await pending;
+  } catch (error) {
+    if (owner.worklet === pending) {
+      owner.worklet = undefined;
+    }
+    throw error;
+  }
 };
 
 /**
@@ -292,22 +317,50 @@ export const readyToRecord = (): boolean => {
   return false;
 };
 
-const wait = async (ms: number) => {
-  const { promise, resolve } = Promise.withResolvers<null>();
-  window.setTimeout(() => {
-    resolve(null);
+const wait = async (ms: number, signal: AbortSignal): Promise<boolean> => {
+  if (signal.aborted) {
+    return false;
+  }
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  let timer = 0;
+  const onAbort = () => {
+    window.clearTimeout(timer);
+    resolve(false);
+  };
+  timer = window.setTimeout(() => {
+    signal.removeEventListener("abort", onAbort);
+    resolve(true);
   }, ms);
-  await promise;
+  signal.addEventListener("abort", onAbort, { once: true });
+  return await promise;
 };
 
-/** One attempt at a clip, given up after `clipTimeoutMs` whether or not the upload heeds its signal. */
+/** One attempt at a clip, given up after `clipTimeoutMs` or when aborted. */
 const attempt = async (owner: Consent, clip: Clip) => {
   const controller = new AbortController();
   const late = Promise.withResolvers<never>();
-  const timer = window.setTimeout(() => {
-    const error = new Error("Recording upload timed out");
+  const stop = (error: unknown) => {
     controller.abort(error);
     late.reject(error);
+  };
+  const onConsentAbort = () => {
+    stop(new Error("Recording upload cancelled"));
+  };
+  const onAttemptAbort = () => {
+    late.reject(
+      controller.signal.reason ?? new Error("Recording upload cancelled")
+    );
+  };
+  if (owner.uploads.signal.aborted || clip.discarded()) {
+    throw new Error("Recording upload cancelled");
+  }
+  owner.activeUpload = { pass: clip.pass, controller };
+  owner.uploads.signal.addEventListener("abort", onConsentAbort, {
+    once: true,
+  });
+  controller.signal.addEventListener("abort", onAttemptAbort, { once: true });
+  const timer = window.setTimeout(() => {
+    stop(new Error("Recording upload timed out"));
   }, clipTimeoutMs);
   try {
     await Promise.race([
@@ -316,23 +369,44 @@ const attempt = async (owner: Consent, clip: Clip) => {
     ]);
   } finally {
     window.clearTimeout(timer);
+    owner.uploads.signal.removeEventListener("abort", onConsentAbort);
+    controller.signal.removeEventListener("abort", onAttemptAbort);
+    if (owner.activeUpload?.controller === controller) {
+      owner.activeUpload = undefined;
+    }
   }
 };
 
-/** Sends a clip, again after a moment while it fails for a moment: null once saved, else why not. */
-const deliver = async (owner: Consent, clip: Clip): Promise<unknown> => {
+type Delivery =
+  | { kind: "saved" }
+  | { kind: "cancelled" }
+  | { kind: "failed"; error: unknown };
+
+/** Sends a clip, again after a moment while it fails for a moment. */
+const deliver = async (owner: Consent, clip: Clip): Promise<Delivery> => {
   for (let tries = 0; ; tries += 1) {
+    if (owner.uploads.signal.aborted || clip.discarded()) {
+      return { kind: "cancelled" };
+    }
     try {
       // oxlint-disable-next-line no-await-in-loop -- each try waits on the one before
       await attempt(owner, clip);
-      return null;
+      return owner.uploads.signal.aborted || clip.discarded()
+        ? { kind: "cancelled" }
+        : { kind: "saved" };
     } catch (error) {
+      if (owner.uploads.signal.aborted || clip.discarded()) {
+        return { kind: "cancelled" };
+      }
       const delay = retryDelaysMs[tries];
       if (error instanceof ClipRefusedError || delay === undefined) {
-        return error;
+        return { kind: "failed", error };
       }
       // oxlint-disable-next-line no-await-in-loop -- each try waits on the one before
-      await wait(delay);
+      const waited = await wait(delay, owner.uploads.signal);
+      if (!waited || clip.discarded()) {
+        return { kind: "cancelled" };
+      }
     }
   }
 };
@@ -343,27 +417,43 @@ const drain = async (owner: Consent) => {
     return;
   }
   owner.sending = true;
-  let [clip] = owner.queue;
-  while (clip) {
-    // oxlint-disable-next-line no-await-in-loop -- one clip at a time, in order
-    const error = await deliver(owner, clip);
-    owner.queue.shift();
-    if (error === null) {
-      owner.saved = true;
-    } else {
-      clip.failed(error);
+  try {
+    let [clip] = owner.queue;
+    while (clip && !owner.uploads.signal.aborted) {
+      // oxlint-disable-next-line no-await-in-loop -- one clip at a time, in order
+      const result = await deliver(owner, clip);
+      const index = owner.queue.indexOf(clip);
+      if (index !== -1) {
+        owner.queue.splice(index, 1);
+      }
+      if (result.kind === "saved") {
+        owner.saved = true;
+      } else if (result.kind === "failed") {
+        clip.failed(result.error);
+      }
+      if (
+        owner === consent &&
+        owner.queue.length === 0 &&
+        status === "saving"
+      ) {
+        publish("ready");
+      }
+      tellSettled();
+      [clip] = owner.queue;
     }
-    if (owner === consent && owner.queue.length === 0 && status === "saving") {
-      publish("ready");
+    if (owner.uploads.signal.aborted) {
+      owner.queue.length = 0;
     }
-    tellSettled();
-    [clip] = owner.queue;
+  } finally {
+    owner.sending = false;
   }
-  owner.sending = false;
 };
 
 /** Queues a clip to be sent; a backlog past `clipBacklog` fails it at once. */
 const saveClip = (owner: Consent, clip: Clip) => {
+  if (owner.uploads.signal.aborted || clip.discarded()) {
+    return;
+  }
   if (owner.queue.length >= clipBacklog) {
     clip.failed(new Error("Recording backlog"));
     return;
@@ -442,7 +532,7 @@ export const recordVoice = (
   let discarded = false;
   /** Fails the recording under this consent, if it still is the one there is. */
   const lost = () => {
-    if (owner === consent) {
+    if (owner === consent && status !== "full") {
       fail(owner);
       failedNow?.();
     }
@@ -463,9 +553,12 @@ export const recordVoice = (
   let clips: ReturnType<typeof stereoClips> | undefined;
   let flowing = false;
   const lifetime = new AbortController();
+  let micWatch: AbortController | undefined;
   let waiting: number | undefined;
   let watchdog: number | undefined;
   const cancel = () => {
+    micWatch?.abort();
+    micWatch = undefined;
     lifetime.abort();
     window.clearInterval(waiting);
     window.clearTimeout(watchdog);
@@ -508,6 +601,8 @@ export const recordVoice = (
     if (!active() || !tap || !context) {
       return;
     }
+    micWatch?.abort();
+    micWatch = undefined;
     microphone?.disconnect();
     microphone = undefined;
     if (!held) {
@@ -518,8 +613,9 @@ export const recordVoice = (
       }
       try {
         // A track's end is what every browser fires; Firefox never fires the stream's own.
+        micWatch = new AbortController();
         for (const track of stream.getAudioTracks()) {
-          track.addEventListener("ended", failed, { signal: lifetime.signal });
+          track.addEventListener("ended", failed, { signal: micWatch.signal });
         }
         microphone = context.createMediaStreamSource(stream);
         microphone.connect(tap, 0, 0);
@@ -573,6 +669,7 @@ export const recordVoice = (
               at,
               wav,
               failed: uploadFailed,
+              discarded: () => discarded,
             });
           });
           // A phone may never come back to a page sent to the background: what is buffered goes now.
@@ -621,12 +718,22 @@ export const recordVoice = (
     started: started.promise,
     discard() {
       discarded = true;
+      // Drop queued clips from this call and abort any in-flight upload for it.
+      for (let i = owner.queue.length - 1; i >= 0; i -= 1) {
+        if (owner.queue[i]?.pass === pass) {
+          owner.queue.splice(i, 1);
+        }
+      }
+      if (owner.activeUpload?.pass === pass) {
+        owner.activeUpload.controller.abort();
+      }
       if (active()) {
         cancel();
         if (status !== "failed" && status !== "full") {
           publish(owner.queue.length > 0 ? "saving" : "ready");
         }
       }
+      tellSettled();
     },
     stop,
   };

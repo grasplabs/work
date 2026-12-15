@@ -387,7 +387,7 @@ describe("Research voice recording", () => {
         }
       }
       recording?.[end]();
-      expect(read()).toBe("saving");
+      expect(read()).toBe(end === "discard" ? "ready" : "saving");
       upload.reject(new ClipRefusedError(403));
       await vi.waitFor(() => {
         expect(read()).toBe(end === "discard" ? "ready" : "failed");
@@ -589,7 +589,10 @@ describe("Research voice recording", () => {
     await vi.waitFor(() => {
       expect(taps.connected).toBe(1);
     });
-    batch();
+    // Ten seconds of 20 ms frames starts an upload before the track ends.
+    for (let frame = 0; frame < 500; frame += 1) {
+      batch();
+    }
     await first?.started;
     remote.dispatchEvent(new Event("ended"));
     const failed = { status: read(), failures: [...failures] };
@@ -607,7 +610,7 @@ describe("Research voice recording", () => {
     });
     batch();
     const started = await second?.started;
-    // The failed capture's last clip, still in flight, can no longer fail the retry.
+    // The failed capture's in-flight clip was aborted and can no longer fail the retry.
     const inFlight = sent.map(({ pass }) => pass);
     answer("first", false);
     await settledYet(Promise.resolve());
@@ -725,5 +728,150 @@ describe("Research voice recording", () => {
       started: await recording?.started,
       saved: await recordingSaved(),
     }).toStrictEqual({ started: false, saved: true });
+  });
+
+  it("drops remaining queued clips on 429 full, lets completion succeed, and never flips back to failed", async () => {
+    const { conversation, batch, connected } = await setup();
+    const read = statusShown();
+    const sent: string[] = [];
+    const signals: AbortSignal[] = [];
+    const upload = async (
+      _pass: string,
+      id: string,
+      _at: number,
+      _wav: Blob,
+      signal: AbortSignal
+    ) => {
+      sent.push(id);
+      signals.push(signal);
+      await Promise.resolve();
+      throw new ClipRefusedError(429);
+    };
+    configureRecording(upload, true);
+    const failures: string[] = [];
+    const recording = recordVoice(conversation, "pass", false, () => {
+      failures.push("failed");
+    });
+    await connected;
+    // Two full ten-second clips queue behind the first upload.
+    for (let frame = 0; frame < 1000; frame += 1) {
+      batch();
+    }
+    await recording?.started;
+    await vi.waitFor(() => {
+      expect(read()).toBe("full");
+    });
+    expect({
+      sentCount: sent.length,
+      failures,
+      required: recordingRequired(),
+      saved: await recordingSaved(),
+      status: read(),
+    }).toStrictEqual({
+      sentCount: 1,
+      failures: [],
+      required: false,
+      saved: true,
+      status: "full",
+    });
+  });
+
+  it("aborts in-flight uploads and drops queued clips when consent is revoked", async () => {
+    const { conversation, batch, connected } = await setup();
+    const signals: AbortSignal[] = [];
+    const started: string[] = [];
+    const upload = async (
+      _pass: string,
+      id: string,
+      _at: number,
+      _wav: Blob,
+      signal: AbortSignal
+    ) => {
+      started.push(id);
+      signals.push(signal);
+      const pending = Promise.withResolvers<undefined>();
+      signal.addEventListener("abort", () => {
+        pending.reject(new Error("aborted"));
+      });
+      await pending.promise;
+    };
+    configureRecording(upload, true);
+    const recording = recordVoice(conversation, "pass", false);
+    await connected;
+    for (let frame = 0; frame < 1000; frame += 1) {
+      batch();
+    }
+    await recording?.started;
+    expect(started).toHaveLength(1);
+    configureRecording(null);
+    await settledYet(Promise.resolve());
+    expect({
+      aborted: signals[0]?.aborted,
+      startedCount: started.length,
+    }).toStrictEqual({ aborted: true, startedCount: 1 });
+  });
+
+  it("detaches microphone track ended listeners while muted", async () => {
+    const { conversation, microphoneTrack, batch, connected } = await setup();
+    const read = statusShown();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    const recording = recordVoice(conversation, "pass", false);
+    await connected;
+    batch();
+    await recording?.started;
+    recording?.mute(true);
+    microphoneTrack.dispatchEvent(new Event("ended"));
+    expect(read()).toBe("recording");
+    recording?.stop();
+  });
+
+  it("keeps full worklet batch length after transferring buffers to the main thread", async () => {
+    const channel = new MessageChannel();
+    onTestFinished(() => {
+      channel.port1.close();
+      channel.port2.close();
+    });
+    const received: number[] = [];
+    channel.port2.addEventListener(
+      "message",
+      (event: MessageEvent<[Float32Array, Float32Array]>) => {
+        received.push(event.data[0].length);
+        channel.port2.postMessage(null);
+      }
+    );
+    channel.port2.start();
+    type ProcessorCtor = new () => {
+      process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean;
+    };
+    const registered: ProcessorCtor[] = [];
+    const BaseProcessor = function BaseProcessor(this: { port: MessagePort }) {
+      this.port = channel.port1;
+    };
+    vi.stubGlobal("AudioWorkletProcessor", BaseProcessor);
+    vi.stubGlobal("sampleRate", 16_000);
+    vi.stubGlobal(
+      "registerProcessor",
+      (_name: string, processor: ProcessorCtor) => {
+        registered.push(processor);
+      }
+    );
+    vi.resetModules();
+    await import("./research-audio.worklet.ts");
+    const [Registered] = registered;
+    if (!Registered) {
+      throw new Error("Expected worklet processor to register");
+    }
+    const instance = new Registered();
+    const block = new Float32Array(128).fill(0.25);
+    const out = [[new Float32Array(128)]];
+    // 16 kHz / 50 = 320 samples per batch; 6 blocks = 768 samples -> two full batches.
+    for (let i = 0; i < 6; i += 1) {
+      instance.process([[block], [block]], out);
+    }
+    await vi.waitFor(() => {
+      expect(received).toStrictEqual([320, 320]);
+    });
   });
 });

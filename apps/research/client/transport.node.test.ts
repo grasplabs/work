@@ -320,6 +320,29 @@ describe("Interview lab transport", () => {
     expect(request.mock.calls[1]?.[1]?.keepalive).toBeTruthy();
   });
 
+  it("treats 408 and 409 clip upload responses as retryable, not permanent refusals", async () => {
+    const { request, upload } = setup();
+    const wav = new Blob([new Uint8Array(44)], { type: "audio/wav" });
+    const checkRetryable = async (status: number) => {
+      request.mockResolvedValueOnce(new Response(null, { status }));
+      const caught = await upload(
+        "p1",
+        "clip-1",
+        0,
+        wav,
+        new AbortController().signal
+      ).catch((error: unknown) => error);
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(ClipRefusedError);
+    };
+    await checkRetryable(408);
+    await checkRetryable(409);
+    request.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expect(
+      upload("p1", "clip-1", 0, wav, new AbortController().signal)
+    ).rejects.toBeInstanceOf(ClipRefusedError);
+  });
+
   it("says how a sign-up went without telling whether an address is known", async () => {
     const { request } = setup();
     const input = {
