@@ -838,12 +838,12 @@ describe("a deleted chat", () => {
     const core = producersOf(env);
     // The chat is deleted after its turn was read, before it is added.
     const racing: Producers = {
-      attempt: async (source) => {
-        const attempt = await core.attempt(source);
-        if (source.producer === "chat") {
+      attempt: async (sources) => {
+        const page = await core.attempt(sources);
+        if (sources.some(({ producer }) => producer === "chat")) {
           await person.api.chats.remove(chatId);
         }
-        return attempt;
+        return page;
       },
     };
 

@@ -71,9 +71,9 @@ const modelOf = (role: ModelRequest["role"]): string => `test/${role}`;
 
 /** No hand-overs: none is queued in these tests. */
 const noHandOvers: HandOvers = {
-  handOver: async () => {
+  handOver: async (sources) => {
     await Promise.resolve();
-    return { kind: "nothing" };
+    return sources.map(() => ({ kind: "nothing" as const }));
   },
 };
 

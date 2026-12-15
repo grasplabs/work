@@ -85,22 +85,15 @@ export const holdsWorkflowSql = (
     WHERE live.id = ${workflow} AND live.deleted_at IS NULL)
   AND ${workflowRoleSql(env, person, workflow)})`;
 
-/** That run `run` (an ID, or a column holding one) was started by an App, as SQL. */
-const appStartedSql = (run: string | SQLiteColumn): SQL =>
+/**
+ * That run `run` (an ID, or a column holding one) was started by an App
+ * for its person, as SQL: its result shown on the App's page to whoever
+ * uses the App, so the workflow's role decides nothing of it.
+ */
+export const appStartedSql = (run: string | SQLiteColumn): SQL =>
   sql`EXISTS (SELECT 1 FROM ${workflowStartReceipts}
     WHERE ${workflowStartReceipts.id} = ${run}
       AND ${workflowStartReceipts.invokerType} = 'app')`;
-
-/** Whether run `runId` was started by an App for its person (above). */
-export const appStarted = async (
-  env: Pick<Env, "DB">,
-  runId: string
-): Promise<boolean> => {
-  const [row] = await drizzle(env.DB).all<{ app: number }>(
-    sql`SELECT ${appStartedSql(runId)} AS app`
-  );
-  return row?.app === 1;
-};
 
 /**
  * The statement that records run `runId`'s person and workflow as holding

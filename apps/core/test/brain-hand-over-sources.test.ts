@@ -6,8 +6,10 @@ import {
 } from "@grasp-os/brain-next/contract";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { permissionIdSchema } from "@grasp-os/shared/ids";
 import { redact } from "@grasp-os/shared/redact";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -34,11 +36,18 @@ import type {
   SourceRef,
 } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { brainHandOvers, personErasures } from "../src/db/core/schema.ts";
+import {
+  brainHandOvers,
+  personErasures,
+  runBrainVersions,
+} from "../src/db/core/schema.ts";
 import { statementsWithin } from "../src/db/d1.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { countedWork } from "../src/workflows/clock-batch.ts";
+import { brainDefaultId } from "../src/workflows/resource-authority.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
+import { recordRunVersions } from "../src/workflows/run-evidence.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import { refusingNotes } from "./refused-notes.ts";
@@ -167,14 +176,17 @@ const answerLostOnce = (
   return {
     lost,
     producers: {
-      attempt: async (source) => {
-        const attempt = await core.attempt(source);
+      attempt: async (sources) => {
+        const page = await core.attempt(sources);
         return {
-          ...attempt,
-          ended: async (outcome) => {
-            await attempt.ended(outcome);
-            if (!lost.has(source.id)) {
-              lost.add(source.id);
+          ...page,
+          ended: async (ends) => {
+            await page.ended(ends);
+            const answered = ends.flatMap(({ at }) => sources[at]?.id ?? []);
+            if (answered.some((id) => !lost.has(id))) {
+              for (const id of answered) {
+                lost.add(id);
+              }
               throw new Error("The answer was lost");
             }
           },
@@ -197,13 +209,13 @@ const betweenReadAndWrite = (
   const core = producersOf(into);
   let ran = false;
   return {
-    attempt: async (source) => {
-      const attempt = await core.attempt(source);
-      if (source.id === id && !ran) {
+    attempt: async (sources) => {
+      const page = await core.attempt(sources);
+      if (sources.some((source) => source.id === id) && !ran) {
         ran = true;
         await between();
       }
-      return attempt;
+      return page;
     },
   };
 };
@@ -324,6 +336,26 @@ const endedRun = async (
   const { runId } = await start(by, workflow.id);
   await ended(by, workflow.id, runId);
   return runId ?? "";
+};
+
+/** `count` runs of one new workflow `by` publishes, each ended: their ids. */
+const endedRuns = async (
+  by: Awaited<ReturnType<typeof builder>>,
+  count: number
+): Promise<string[]> => {
+  const workflow = await published(
+    by,
+    definitionOf([idleStep], { value: { status: word() } })
+  );
+  const ids: string[] = [];
+  for (let at = 0; at < count; at += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one run after the other
+    const { runId } = await start(by, workflow.id);
+    // oxlint-disable-next-line no-await-in-loop -- one run after the other
+    await ended(by, workflow.id, runId);
+    ids.push(runId ?? "");
+  }
+  return ids;
 };
 
 /** Puts the noted hand-overs on the Brain's queue, as the clock does. */
@@ -863,22 +895,25 @@ describe("how a hand-over fails closed", () => {
     const blank: Producers = {
       attempt: async (asked) => {
         await Promise.resolve();
-        reads.push(asked.id);
+        reads.push(...asked.map(({ id }) => id));
         return {
-          handed: {
-            kind: "source",
-            change: "v1",
-            text: " \n\t ",
-            whenTooLarge: "\n",
-            readers: { kind: "everyone" },
-          },
-          started: async () => {
+          handed: asked.map(() => ({
+            status: "fulfilled",
+            value: {
+              kind: "source",
+              change: "v1",
+              text: " \n\t ",
+              whenTooLarge: "\n",
+              readers: { kind: "everyone" },
+            },
+          })),
+          started: async (at) => {
             await Promise.resolve();
-            return true;
+            return at.map(() => true);
           },
-          ended: async (outcome) => {
+          ended: async (page) => {
             await Promise.resolve();
-            ends.push(outcome);
+            ends.push(...page.map(({ outcome }) => outcome));
           },
         };
       },
@@ -1134,9 +1169,12 @@ describe("how a hand-over fails closed", () => {
       env,
       later(),
       betweenReadAndWrite(env, missing, async () => {
-        const other = await producersOf(env).attempt(source);
-        if (other.handed.kind === "gone") {
-          await other.ended({ kind: "skipped", reason: other.handed.skipped });
+        const other = await producersOf(env).attempt([source]);
+        const [read] = other.handed;
+        if (read?.status === "fulfilled" && read.value.kind === "gone") {
+          await other.ended([
+            { at: 0, outcome: { kind: "skipped", reason: read.value.skipped } },
+          ]);
         }
       })
     );
@@ -1634,5 +1672,243 @@ describe("a hand-over whose note keeps failing", () => {
         noted: { open: [refusedRun], unrelayed: [refusedRun] },
       },
     });
+  });
+});
+
+/** One tick's queries, as D1 charges an invocation (drains at their most), handing `count` runs over. */
+const spentOn = async (count: number) => {
+  const runner = await builder();
+  const ids = await endedRuns(runner, count);
+  await relayNow();
+  const { counted, spent } = countedWork(env);
+  await tick(counted, later());
+  return {
+    spent: spent(),
+    ended: await Promise.all(ids.map(async (id) => await outcomesFor(id))),
+  };
+};
+
+/**
+ * Adds to run `runId`'s evidence that it read version 1 of `source`, as a
+ * recall the Brain gave it by default would.
+ */
+const readByRun = async (
+  runId: string,
+  source: { producer: string; id: string }
+): Promise<void> => {
+  await recordRunVersions(
+    env,
+    runId,
+    permissionIdSchema.parse(brainDefaultId),
+    [{ source, version: 1 }]
+  );
+};
+
+/** How the hand-over of each of `ids` stands: its events, and whether it is still open. */
+const standing = async (ids: readonly string[]) => {
+  const { open } = await openAmong(ids);
+  return await Promise.all(
+    ids.map(async (id) => ({
+      outcomes: await outcomesFor(id),
+      open: open.includes(id),
+    }))
+  );
+};
+
+/** A hand-over that ended once: its start and its add. */
+const handedOnce = {
+  outcomes: ["brain.source.handover_started", "brain.source.handed_over"],
+  open: false,
+};
+
+/** A hand-over its page left to be tried again: nothing recorded, still open. */
+const leftOpen = { outcomes: [], open: true };
+
+describe("a page of hand-overs", () => {
+  it("hands a page of runs over in the database queries of the page, not a few of each run's", async () => {
+    // Nothing earlier left waiting: the ticks below count their own page.
+    await handOverNow();
+    const one = await spentOn(1);
+    const page = await spentOn(8);
+
+    expect({
+      ended: page.ended,
+      // Seven runs more cost fewer queries than seven: none of their own.
+      moreThanOne: page.spent - one.spent < 7,
+    }).toStrictEqual({
+      ended: page.ended.map(() => [
+        "brain.source.handover_started",
+        "brain.source.handed_over",
+      ]),
+      moreThanOne: true,
+    });
+  });
+
+  it("ends each run of a page on its own: one whose person's erasure began as the page was read is refused and its key closed, the other handed over", async () => {
+    const [keeps, leaves] = await Promise.all([builder(), builder()]);
+    const said = word();
+    const kept = await endedRun(keeps, said);
+    const erased = await endedRun(leaves, said);
+    await relayNow();
+    // Core's record of one person's erasure lands once the page read both
+    // runs, before it records their starts and adds them.
+    await tick(
+      {
+        ...env,
+        DB: racing(env.DB, auditWrite, async () => {
+          await erasureRecorded(leaves.userId);
+        }),
+      },
+      later()
+    );
+    const closed = await keyStatesOf(
+      { producer: "run", id: erased },
+      leaves.userId
+    );
+    const outcomes = {
+      kept: await outcomesFor(kept),
+      erased: await endingsFor(erased),
+    };
+    await Promise.allSettled([
+      erasePerson(env, { personId: leaves.userId, reason: "person_erased" }),
+    ]);
+
+    expect({
+      outcomes,
+      closed,
+      recalled: await recalled(keeps.userId, said),
+    }).toStrictEqual({
+      outcomes: {
+        kept: ["brain.source.handover_started", "brain.source.handed_over"],
+        erased: ["brain.source.handover_refused:erased"],
+      },
+      closed: { shared: "erased", own: "erased" },
+      recalled: [{ source: { producer: "run", id: kept }, version: 1 }],
+    });
+  });
+
+  it("fails alone a run of the page whose evidence can't be checked, though it shares its person with the others, and hands it over once it can be", async () => {
+    const runner = await builder();
+    const [poisoned, ...healthy] = await endedRuns(runner, 3);
+    // Each read something the company may no longer read, so what it
+    // returned is withheld; one also holds a stored row of a producer the
+    // Brain doesn't know, which fails the check of its person's runs.
+    for (const runId of healthy) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      await readByRun(runId ?? "", { producer: "upload", id: word() });
+    }
+    await readByRun(poisoned ?? "", { producer: "nonsense", id: word() });
+    await relayNow();
+    await tick(env, later());
+    const once = await standing([poisoned ?? "", ...healthy]);
+    await drizzle(env.DB)
+      .delete(runBrainVersions)
+      .where(eq(runBrainVersions.producer, "nonsense"));
+    // Past the failed attempt's backoff.
+    await tick(env, later(2 * 60_000));
+
+    expect({
+      once,
+      after: await standing([poisoned ?? ""]),
+    }).toStrictEqual({
+      once: [leftOpen, handedOnce, handedOnce],
+      after: [handedOnce],
+    });
+  });
+
+  it("fails alone a run of the page whose kept state can't be read, beside others' runs, and hands it over once it can be", async () => {
+    const [one, other] = await Promise.all([builder(), builder()]);
+    const beside = await endedRun(one, word());
+    const another = await endedRun(other, word());
+    // A run of `one`'s that failed, having frozen as it started a state
+    // whose stored snapshot can't be read: its failure is its row's, so
+    // reading it asks no engine.
+    const workflow = await published(
+      one,
+      definitionOf([idleStep], { value: { status: word() } })
+    );
+    const poisoned = crypto.randomUUID();
+    const hash = word();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO workflow_state_snapshots (hash, body, created_at) VALUES (?, 'not a snapshot', ?)"
+      ).bind(hash, Date.now()),
+      env.DB.prepare(
+        "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, state_hash, created_at) VALUES (?, 'person', ?, ?, ?, 1, 'manifest', ?, 0, 'input', ?, ?)"
+      ).bind(
+        poisoned,
+        one.userId,
+        word(),
+        workflow.id,
+        one.userId,
+        hash,
+        Date.now()
+      ),
+      env.DB.prepare(
+        "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, failure_code, created_at, ended_at) VALUES (?, ?, 1, 'manifest', 'build', ?, 'failed', 'step.failed', ?, ?)"
+      ).bind(poisoned, workflow.id, one.userId, Date.now(), Date.now()),
+    ]);
+    await noteRun(poisoned);
+    await relayNow();
+    await tick(env, later());
+    const once = await standing([poisoned, beside, another]);
+    await env.DB.prepare(
+      "UPDATE workflow_state_snapshots SET body = '{}' WHERE hash = ?"
+    )
+      .bind(hash)
+      .run();
+    // Past the failed attempt's backoff.
+    await tick(env, later(2 * 60_000));
+
+    expect({
+      once,
+      after: await standing([poisoned]),
+    }).toStrictEqual({
+      once: [leftOpen, handedOnce, handedOnce],
+      after: [handedOnce],
+    });
+  });
+
+  it("ends each run of a page as its own noting stands: one noted anew between the page's read and its write is left to the newer noting, the other handed over", async () => {
+    const runner = await builder();
+    const [renoted, kept] = await endedRuns(runner, 2);
+    await relayNow();
+    await workBrain(
+      env,
+      later(),
+      betweenReadAndWrite(env, renoted ?? "", async () => {
+        await noteRun(renoted ?? "");
+      })
+    );
+    const once = await standing([renoted ?? "", kept ?? ""]);
+    await relayHandOvers(env);
+    await tick(env, later());
+
+    expect({
+      once,
+      after: await standing([renoted ?? ""]),
+    }).toStrictEqual({
+      once: [leftOpen, handedOnce],
+      after: [handedOnce],
+    });
+  });
+
+  it("fails alone a key of the page that names no source, and hands the rest over", async () => {
+    const runner = await builder();
+    const id = await endedRun(runner, word());
+    await relayNow();
+    const unnamed = `nonsense:${word()}`;
+    await store().handOver({
+      items: [{ source: unnamed, priority: "conversation" }],
+    });
+    await tick(env, later());
+    const { waiting } = await store().workOverview();
+
+    expect({
+      handed: await standing([id]),
+      unnamedWaits: waiting.some(
+        ({ kind, count }) => kind === "source.handover" && count > 0
+      ),
+    }).toStrictEqual({ handed: [handedOnce], unnamedWaits: true });
   });
 });

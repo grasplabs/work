@@ -56,6 +56,7 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
+import { inList } from "../db/d1.ts";
 import { loadWorkflowBuild } from "../workflow-builds.ts";
 import { requireWorkflowRole, versionContract } from "../workflow-resources.ts";
 import { aiWaitsOf } from "./ai-waits.ts";
@@ -82,7 +83,7 @@ import { admitAttempt, triggeredAccountOf } from "./quotas.ts";
 import { callingRunOf } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";
 import {
-  endedRunResultWithheld,
+  endedRunsResultWithheld,
   requireResourceRunEvidenceReadable,
 } from "./resource-reads.ts";
 import { detailsRemoved, removedText } from "./retention.ts";
@@ -1284,6 +1285,128 @@ export const keptFailureOf = (code: string): WorkflowResourceRun["error"] => {
 };
 
 /**
+ * `resultOf` for each of `rows` at once, by run ID: what it returned or
+ * why it failed, or why that could not be read for it, that run's alone.
+ * Their receipts are read in one statement and their evidence checked
+ * together (`endedRunsResultWithheld`); the engine is asked for each.
+ */
+export const resultsOf = async (
+  env: Env,
+  rows: readonly RunRow[]
+): Promise<
+  Map<
+    string,
+    PromiseSettledResult<Pick<WorkflowResourceRun, "result" | "error">>
+  >
+> => {
+  // The sweep's mark on its receipt too: details removed once stay removed,
+  // whatever the retention says after.
+  const read = await drizzle(env.DB)
+    .select({
+      id: workflowStartReceipts.id,
+      detailsRemovedAt: workflowStartReceipts.detailsRemovedAt,
+      stateHash: workflowStartReceipts.stateHash,
+    })
+    .from(workflowStartReceipts)
+    .where(
+      inList(
+        workflowStartReceipts.id,
+        rows.map(({ id }) => id)
+      )
+    );
+  const receipts = new Map(read.map((receipt) => [receipt.id, receipt]));
+  const removed = (row: RunRow): boolean =>
+    detailsRemoved({
+      endedAt: row.endedAt,
+      detailsRemovedAt: receipts.get(row.id)?.detailsRemovedAt ?? null,
+    });
+  // Only what the row's own end says: an output for a completed run, why
+  // for a failed one, nothing for any other, whatever the engine holds (a
+  // late start of a run core ended runs on to a failure of its own). A
+  // completed run past its retention keeps nothing to say: the engine
+  // isn't asked for an output nobody may read.
+  const says = (row: RunRow): boolean =>
+    (row.status === "completed" || row.status === "failed") &&
+    !(removed(row) && row.status === "completed");
+  // What it returned or why it failed may hold what it recalled, or what
+  // the kept state it started from copied: withheld once the company may
+  // no longer read that, as before it ended, or once the runs that set
+  // that state weren't recorded (`endedRunResultWithheld`, GRA-1996).
+  const checked = rows.filter((row) => says(row) && !removed(row));
+  const withheld =
+    checked.length === 0
+      ? new Map<string, PromiseSettledResult<boolean>>()
+      : await endedRunsResultWithheld(
+          env,
+          checked.map((row) => ({
+            runId: row.id,
+            workflowId: row.workflowResourceId,
+            principal: row.principalId,
+            stateHash: receipts.get(row.id)?.stateHash ?? null,
+          }))
+        );
+  const results = await Promise.allSettled(
+    rows.map(
+      async (row): Promise<Pick<WorkflowResourceRun, "result" | "error">> => {
+        if (!says(row)) {
+          return {};
+        }
+        // Past its retention, a failed run says only the code its row
+        // kept, if any: the engine, which may be unreachable, or no longer
+        // hold it, isn't asked.
+        if (removed(row)) {
+          return { error: { code: row.failureCode, message: removedText } };
+        }
+        const held = withheld.get(row.id);
+        if (held?.status === "rejected") {
+          throw held.reason;
+        }
+        if (held?.value === true) {
+          return {
+            error: {
+              code: "brain.revoked",
+              message: workflowResourceErrors.create("brain.revoked").message,
+            },
+          };
+        }
+        let engine: Pick<WorkflowResourceRun, "result" | "error">;
+        try {
+          engine = await engineResultOf(env, row.id);
+        } catch (error) {
+          // The engine unreachable: a failure its row keeps the code of is
+          // read from the row, a start core abandoned the same as any.
+          if (row.status === "failed" && row.failureCode !== null) {
+            return { error: keptFailureOf(row.failureCode) };
+          }
+          throw error;
+        }
+        if (row.status === "completed") {
+          return engine.result === undefined ? {} : { result: engine.result };
+        }
+        // Core's reason for a run it ended, or the engine's code once the
+        // engine no longer has the run: as the row keeps it.
+        if (
+          row.failureCode !== null &&
+          engine.error?.code !== row.failureCode
+        ) {
+          return { error: keptFailureOf(row.failureCode) };
+        }
+        return engine.error === undefined ? {} : { error: engine.error };
+      }
+    )
+  );
+  return new Map(
+    rows.map((row, at) => [
+      row.id,
+      results[at] ?? {
+        status: "rejected",
+        reason: new Error("The run's result was not read"),
+      },
+    ])
+  );
+};
+
+/**
  * What run `row` returned or why it failed: where the engine has its
  * result, or else why its row says it failed (its `failureCode`: core's
  * reason, or the engine's code, kept as it ended). Once its retention, as
@@ -1297,79 +1420,12 @@ export const resultOf = async (
   env: Env,
   row: RunRow
 ): Promise<Pick<WorkflowResourceRun, "result" | "error">> => {
-  // The sweep's mark on its receipt too: details removed once stay removed,
-  // whatever the retention says after.
-  const receipt = await drizzle(env.DB)
-    .select({
-      detailsRemovedAt: workflowStartReceipts.detailsRemovedAt,
-      stateHash: workflowStartReceipts.stateHash,
-    })
-    .from(workflowStartReceipts)
-    .where(eq(workflowStartReceipts.id, row.id))
-    .get();
-  const removed = detailsRemoved({
-    endedAt: row.endedAt,
-    detailsRemovedAt: receipt?.detailsRemovedAt ?? null,
-  });
-  // Only what the row's own end says: an output for a completed run, why
-  // for a failed one, nothing for any other, whatever the engine holds (a
-  // late start of a run core ended runs on to a failure of its own). A
-  // completed run past its retention keeps nothing to say: the engine
-  // isn't asked for an output nobody may read.
-  if (
-    (row.status !== "completed" && row.status !== "failed") ||
-    (removed && row.status === "completed")
-  ) {
-    return {};
+  const results = await resultsOf(env, [row]);
+  const settled = results.get(row.id);
+  if (settled?.status !== "fulfilled") {
+    throw settled?.reason ?? new Error("The run's result was not read");
   }
-  // Past its retention, a failed run says only the code its row kept, if
-  // any: the engine, which may be unreachable, or no longer hold it, isn't
-  // asked.
-  if (removed) {
-    return { error: { code: row.failureCode, message: removedText } };
-  }
-  // What it returned or why it failed may hold what it recalled, or what
-  // the kept state it started from copied: withheld once the company may
-  // no longer read that, as before it ended, or once the runs that set
-  // that state weren't recorded (`endedRunResultWithheld`, GRA-1996).
-  if (
-    await endedRunResultWithheld(
-      env,
-      {
-        runId: row.id,
-        workflowId: row.workflowResourceId,
-        principal: row.principalId,
-      },
-      receipt?.stateHash ?? null
-    )
-  ) {
-    return {
-      error: {
-        code: "brain.revoked",
-        message: workflowResourceErrors.create("brain.revoked").message,
-      },
-    };
-  }
-  let engine: Pick<WorkflowResourceRun, "result" | "error">;
-  try {
-    engine = await engineResultOf(env, row.id);
-  } catch (error) {
-    // The engine unreachable: a failure its row keeps the code of is read
-    // from the row, a start core abandoned the same as any.
-    if (row.status === "failed" && row.failureCode !== null) {
-      return { error: keptFailureOf(row.failureCode) };
-    }
-    throw error;
-  }
-  if (row.status === "completed") {
-    return engine.result === undefined ? {} : { result: engine.result };
-  }
-  // Core's reason for a run it ended, or the engine's code once the engine
-  // no longer has the run: as the row keeps it.
-  if (row.failureCode !== null && engine.error?.code !== row.failureCode) {
-    return { error: keptFailureOf(row.failureCode) };
-  }
-  return engine.error === undefined ? {} : { error: engine.error };
+  return settled.value;
 };
 
 /**

@@ -34,9 +34,9 @@ export const tick = async (): Promise<void> => {
       },
     },
     handOvers: {
-      handOver: async () => {
+      handOver: async (sources) => {
         await Promise.resolve();
-        return { kind: "nothing" };
+        return sources.map(() => ({ kind: "nothing" as const }));
       },
     },
     contextTokens: null,

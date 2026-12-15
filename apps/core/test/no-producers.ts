@@ -7,10 +7,13 @@ import type { Producers } from "../src/brain-next.ts";
  * records nothing.
  */
 export const noProducers: Producers = {
-  attempt: async () =>
+  attempt: async (sources) =>
     await Promise.resolve({
-      handed: { kind: "gone", skipped: "deleted" },
-      started: async () => await Promise.resolve(false),
+      handed: sources.map(() => ({
+        status: "fulfilled" as const,
+        value: { kind: "gone" as const, skipped: "deleted" as const },
+      })),
+      started: async (at) => await Promise.resolve(at.map(() => false)),
       ended: async () => {
         await Promise.resolve();
       },

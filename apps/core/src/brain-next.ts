@@ -82,6 +82,7 @@ import type {
   ExportStatus,
   Finding,
   KeyState,
+  HandOverAnswer,
   HandOverPriority,
   HandOverRequest,
   HandOverResult,
@@ -168,7 +169,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberFrom, memberOf, memberReads } from "./auth/identity.ts";
-import { erasureBegun } from "./brain-hand-overs.ts";
+import { erasuresBegun } from "./brain-hand-overs.ts";
 import {
   forgetOwnStoreHealth,
   keepOwnStoreHealth,
@@ -4576,32 +4577,44 @@ export type HandOverOutcome =
   | { kind: "skipped"; reason: HandOverSkip };
 
 /**
- * One attempt at a hand-over, as its producer answers it: the source as
- * its records hold it now, and the records of the one noted hand-over
- * this attempt may end, read before the source was.
+ * A page of attempts at hand-overs, as core's producers answer it: each
+ * source as its records hold it now, and the records of the noted
+ * hand-overs this page may end, read before the sources were.
  */
-export interface HandOverAttempt {
-  handed: Handed;
+export interface HandOverPage {
   /**
-   * Records that the source's text leaves core now, if its noted hand-over
-   * is still open as this attempt read it: false when it is not (an
-   * earlier attempt ended it, its answer lost; or it was noted anew,
-   * which a later item hands over), and then nothing may leave.
+   * Each source's attempt, in the page's order: its source as its
+   * producer reads it now, or why that read failed, and it is tried again.
    */
-  started: () => Promise<boolean>;
+  handed: readonly PromiseSettledResult<Handed>[];
   /**
-   * Records how it ended and ends its noted hand-over, both or neither:
-   * nothing when that is not open as this attempt read it, so a noted
-   * hand-over ends in exactly one outcome. Throws when it can't, so the
-   * item is tried again.
+   * Records, in one write, that the texts of the sources at `at` (their
+   * places in the page) leave core now, each only if its noted hand-over
+   * is still open as this page read it; answers whether each was, in that
+   * order. Nothing may leave of one that was not (an earlier attempt ended
+   * it, its answer lost; or it was noted anew, which a later item hands
+   * over).
    */
-  ended: (outcome: HandOverOutcome) => Promise<void>;
+  started: (at: readonly number[]) => Promise<boolean[]>;
+  /**
+   * Records, in one write, how each of `ends` ended and ends its noted
+   * hand-over, both or neither for each: nothing for one not open as this
+   * page read it, so a noted hand-over ends in exactly one outcome.
+   * Throws when it can't, so each is tried again.
+   */
+  ended: (ends: readonly PageEnd[]) => Promise<void>;
+}
+
+/** How the source at `at` (its place in its page) ended. */
+export interface PageEnd {
+  at: number;
+  outcome: HandOverOutcome;
 }
 
 /** Core's producers, as the Brain's hand-overs reach them (brain-sources.ts). */
 export interface Producers {
-  /** Begins an attempt at handing `source` over. */
-  attempt: (source: SourceRef) => Promise<HandOverAttempt>;
+  /** Begins the attempts at handing each of `sources` over: a page, no source twice. */
+  attempt: (sources: readonly SourceRef[]) => Promise<HandOverPage>;
 }
 
 /** The class of the Brain's work every hand-over takes. */
@@ -4638,70 +4651,41 @@ const closedRefusalOf = (error: unknown): "erased" | "removed" | undefined => {
 };
 
 /**
- * Refuses the hand-over `attempt` is at for `reason`: recorded first,
- * then, when its one reader's erasure began (`closing`), its key closed.
- * In that order, as closing the key takes this item off the queue with
- * every other of its key: a refusal recorded after could, failing, never
- * be tried again. A close that fails fails the item, which is tried again
- * and closes it then, its refusal recorded once.
+ * What a page does with a source as its producer answered it, before any
+ * is added: ends it (skipped with its producer's reason, or refused for
+ * good, and when its one reader's erasure began, its key closed after),
+ * or adds its text, or its `whenTooLarge` when the text is past a
+ * source's bound as given or as indexed (`fitsSourceText`).
  */
-const refuse = async (
-  env: Env,
-  attempt: HandOverAttempt,
-  source: SourceRef,
-  reason: HandOverEnd & { kind: "refused" },
-  closing?: SourceReaders
-): Promise<HandOverResult> => {
-  await attempt.ended(reason);
-  if (closing !== undefined) {
-    await closeKey(env, source, closing);
-  }
-  return reason;
-};
+type Decided =
+  | { kind: "end"; outcome: HandOverOutcome; closing?: SourceReaders }
+  | {
+      kind: "add";
+      handed: Handed & { kind: "source" };
+      text: string;
+      readers: SourceReaders;
+    };
 
-/**
- * Hands `source` over as its producer's records hold it now, through
- * `addSource`, which takes it to the store its readers belong in, and says
- * how it ended (`HandOverResult`), which settles the item as done:
- *
- * - nothing, when the producer has nothing to hand over: skipped, with
- *   its producer's reason;
- * - refused as `invalid`, when the producer's answer can't be added (no
- *   readers, a text that isn't one): never tried again;
- * - its text, or its `whenTooLarge` when the text is past a source's
- *   bound as given or as indexed (`fitsSourceText`); refused as
- *   `too_large` when neither fits;
- * - refused as `erased` when what it adds was erased, and as `removed`
- *   when it was removed (`removeSource`): final.
- *
- * Each records its outcome, which ends the noted hand-over: once, as a
- * repeat of an attempt that ended it records nothing (`HandOverAttempt`).
- *
- * A source for one person alone whose erasure has begun is erased (its key
- * closed), never left: when the producer says so (`erased`), as an add of
- * it may have landed after the Brain's erasure (began before it, the add's
- * erasure failed or never ran), and when it was added while that erasure
- * began (core's record of it is written before the Brain's erasure, and
- * the producer checked it before the add). Only a throw tries it again: a
- * store out of reach, an audit write or a close that failed.
- */
-const handOver = async (
-  env: Env,
-  producers: Producers,
-  source: SourceRef
-): Promise<HandOverResult> => {
-  const attempt = await producers.attempt(source);
-  const { handed } = attempt;
+/** Refused for good for `reason`, its key closed after when `closing`. */
+const refusedFor = (
+  reason: (HandOverEnd & { kind: "refused" })["reason"],
+  closing?: SourceReaders
+): Decided & { kind: "end" } => ({
+  kind: "end",
+  outcome: { kind: "refused", reason },
+  ...(closing === undefined ? {} : { closing }),
+});
+
+/** What a page does with `handed` (`Decided`). */
+const decidedOf = (handed: Handed): Decided => {
   if (handed.kind === "gone") {
-    await attempt.ended({ kind: "skipped", reason: handed.skipped });
-    return { kind: "nothing" };
+    return {
+      kind: "end",
+      outcome: { kind: "skipped", reason: handed.skipped },
+    };
   }
-  const refused = async (
-    reason: (HandOverEnd & { kind: "refused" })["reason"],
-    closing?: SourceReaders
-  ) => await refuse(env, attempt, source, { kind: "refused", reason }, closing);
   if (handed.kind === "erased") {
-    return await refused("erased", handed.readers);
+    return refusedFor("erased", handed.readers);
   }
   const readers = sourceReadersSchema.safeParse(handed.readers);
   // The store's own rule for a text (`isSourceText`): a text of
@@ -4711,53 +4695,177 @@ const handOver = async (
     isSourceText(text)
   );
   if (!readers.success || texts.length < 2) {
-    return await refused("invalid");
+    return refusedFor("invalid");
   }
   const text = texts.find((each) => fitsSourceText(each));
   if (text === undefined) {
-    return await refused("too_large");
+    return refusedFor("too_large");
   }
-  if (!(await attempt.started())) {
-    return { kind: "nothing" };
-  }
-  let version: number;
-  try {
-    ({ version } = await addSource(env, {
-      source,
-      change: handed.change,
-      text,
-      readers: readers.data,
-      ...(handed.group === undefined ? {} : { group: handed.group }),
-    }));
-  } catch (error) {
-    const closed = closedRefusalOf(error);
-    if (closed === undefined) {
-      throw error;
-    }
-    return await refused(closed);
-  }
-  if (
-    readers.data.kind === "owner" &&
-    (await erasureBegun(env, readers.data.personId))
-  ) {
-    return await refused("erased", readers.data);
-  }
-  if (handed.filed !== undefined) {
-    await fileOnVersion(env, {
-      source,
-      version,
-      readers: readers.data,
-      filed: handed.filed,
-    });
-  }
-  const added: HandOverResult = { kind: "added", version };
-  await attempt.ended(added);
-  return added;
+  return { kind: "add", handed, text, readers: readers.data };
 };
 
-/** Core's producers as the Brain's work reaches them, by its keys. */
+/** What the Brain is told of a hand-over that ended as `outcome`. */
+const answerOf = (outcome: HandOverOutcome): HandOverResult =>
+  outcome.kind === "skipped" ? { kind: "nothing" } : outcome;
+
+/**
+ * Hands a page of sources over (`keys`), each as its producer's records
+ * hold it now, through `addSource`, which takes it to the store its
+ * readers belong in, and says how each ended (`HandOverAnswer`), which
+ * settles its item as done:
+ *
+ * - nothing, when the producer has nothing to hand over: skipped, with
+ *   its producer's reason;
+ * - refused as `invalid`, when the producer's answer can't be added (no
+ *   readers, a text that isn't one): never tried again;
+ * - its text, or its `whenTooLarge` (`Decided`); refused as `too_large`
+ *   when neither fits;
+ * - refused as `erased` when what it adds was erased, and as `removed`
+ *   when it was removed (`removeSource`): final.
+ *
+ * What a page reads and records it does once for all its sources: their
+ * noted hand-overs and sources (`Producers`), the starts of those whose
+ * texts leave core, in one write before any does, their readers'
+ * erasures after every add, and every outcome, each ending its noted
+ * hand-over, in one write. Each is still recorded only while its own
+ * noted hand-over is open as the page read it, once
+ * (`HandOverPage`). One at a time, the adds are never more at once than
+ * the queue's items were.
+ *
+ * A source for one person alone whose erasure has begun is erased (its key
+ * closed, after its refusal is recorded), never left: when the producer
+ * says so (`erased`), as an add of it may have landed after the Brain's
+ * erasure (began before it, the add's erasure failed or never ran), and
+ * when it was added while that erasure began (core's record of it is
+ * written before the Brain's erasure, and the producer checked it before
+ * the add). A source fails alone, and is tried again, when its key names
+ * no source, its read (a stored row of its own that can't be read
+ * included), its add or its filing failed, or its close; the whole page,
+ * only when a read or write of the page's failed: a store out of reach,
+ * an audit write.
+ */
+const handOverPage = async (
+  env: Env,
+  producers: Producers,
+  keys: readonly SourceId[]
+): Promise<HandOverAnswer[]> => {
+  // A key that names no source answers `failed` alone (below): tried
+  // again by the queue's rules, and parked, as its item alone.
+  const named = [...new Set(keys)].flatMap((key) => {
+    try {
+      return [{ key, source: sourceRefOf(key) }];
+    } catch {
+      return [];
+    }
+  });
+  const unique = named.map(({ key }) => key);
+  const sources = named.map(({ source }) => source);
+  const page = await producers.attempt(sources);
+  const ends: (PageEnd & { source: SourceRef; closing?: SourceReaders })[] = [];
+  /** How the sources at those places ended with nothing to record. */
+  const unrecorded = new Map<number, HandOverResult>();
+  /** What is added, of the sources at those places. */
+  interface Add {
+    at: number;
+    source: SourceRef;
+    decided: Decided & { kind: "add" };
+  }
+  const adds: Add[] = [];
+  for (const [at, source] of sources.entries()) {
+    const read = page.handed[at];
+    if (read?.status === "fulfilled") {
+      const decided = decidedOf(read.value);
+      if (decided.kind === "end") {
+        ends.push({ at, source, ...decided });
+      } else {
+        adds.push({ at, source, decided });
+      }
+    }
+  }
+  const open =
+    adds.length === 0 ? [] : await page.started(adds.map(({ at }) => at));
+  const added: (Add & { version: number })[] = [];
+  for (const [index, add] of adds.entries()) {
+    const { at, source, decided } = add;
+    if (open[index] === true) {
+      const { handed, text, readers } = decided;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one add at a time (above)
+        const { version } = await addSource(env, {
+          source,
+          change: handed.change,
+          text,
+          readers,
+          ...(handed.group === undefined ? {} : { group: handed.group }),
+        });
+        added.push({ ...add, version });
+      } catch (error) {
+        const closed = closedRefusalOf(error);
+        // Any other failure leaves it unanswered: tried again.
+        if (closed !== undefined) {
+          ends.push({ at, source, ...refusedFor(closed) });
+        }
+      }
+    } else {
+      unrecorded.set(at, { kind: "nothing" });
+    }
+  }
+  const erased = await erasuresBegun(
+    env,
+    added.flatMap(({ decided: { readers } }) =>
+      readers.kind === "owner" ? [readers.personId] : []
+    )
+  );
+  for (const { at, source, decided, version } of added) {
+    const { handed, readers } = decided;
+    if (readers.kind === "owner" && erased.has(readers.personId)) {
+      ends.push({ at, source, ...refusedFor("erased", readers) });
+    } else {
+      try {
+        if (handed.filed !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- one at a time, as the adds
+          await fileOnVersion(env, {
+            source,
+            version,
+            readers,
+            filed: handed.filed,
+          });
+        }
+        ends.push({ at, source, outcome: { kind: "added", version } });
+      } catch {
+        // Unanswered: tried again, and filed then.
+      }
+    }
+  }
+  if (ends.length > 0) {
+    await page.ended(ends.map(({ at, outcome }) => ({ at, outcome })));
+  }
+  const answers = new Map(unrecorded);
+  for (const { at, source, outcome, closing } of ends) {
+    if (closing === undefined) {
+      answers.set(at, answerOf(outcome));
+    } else {
+      // After its refusal is recorded: closing the key takes its item off
+      // the queue with every other of its key, so a refusal recorded after
+      // could, failing, never be tried again. A close that fails leaves it
+      // unanswered: tried again, it finds nothing open, and closes it then.
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one at a time, as the adds
+        await closeKey(env, source, closing);
+        answers.set(at, answerOf(outcome));
+      } catch {
+        // Unanswered: tried again.
+      }
+    }
+  }
+  return keys.map(
+    (key) => answers.get(unique.indexOf(key)) ?? { kind: "failed" }
+  );
+};
+
+/** Core's producers as the Brain's work reaches them, by its keys, a page at a time. */
 const handOversOf = (env: Env, producers: Producers): HandOvers => ({
-  handOver: async (key) => await handOver(env, producers, sourceRefOf(key)),
+  handOver: async (keys) => await handOverPage(env, producers, keys),
 });
 
 /**

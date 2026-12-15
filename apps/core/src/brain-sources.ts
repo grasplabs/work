@@ -7,12 +7,12 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxedWhere } from "./audit-outbox.ts";
-import { memberRole } from "./auth/identity.ts";
+import { membersAmong } from "./auth/identity.ts";
 import {
   endedHandOver,
-  erasureBegun,
+  erasuresBegun,
   handOverProducers,
-  openNoting,
+  openNotings,
   pendingHandOvers,
   settleRelay,
   stillOpen,
@@ -27,17 +27,21 @@ import {
 import { queueHandOvers } from "./brain-next.ts";
 import type {
   Handed,
-  HandOverAttempt,
   HandOverOutcome,
   Producers,
   SourceRef,
 } from "./brain-next.ts";
 import {
-  appStarted,
+  appStartedSql,
   holdsWorkflowSql,
   runSourceInUse,
 } from "./brain-run-sources.ts";
-import { brainHandOvers, workflowStartReceipts } from "./db/core/schema.ts";
+import {
+  brainHandOvers,
+  workflowResourceRuns,
+  workflowStartReceipts,
+} from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
 import { channelConversation, workspace } from "./durable-objects.ts";
 import { opinionSource } from "./onboarding/company-opinions.ts";
 import {
@@ -55,10 +59,10 @@ import {
   channelWorkspaceId,
   personalWorkspaceId,
 } from "./personal-workspace.ts";
-import { proposeAfterRun } from "./skill-proposals.ts";
-import { resultOf, runOf } from "./workflows/resource-runs.ts";
+import { proposeAfterRuns } from "./skill-proposals.ts";
+import { resultsOf } from "./workflows/resource-runs.ts";
 import { detailsRemoved } from "./workflows/retention.ts";
-import { readAnything } from "./workflows/run-evidence.ts";
+import { readAnythingOf } from "./workflows/run-evidence.ts";
 
 // What core hands over to the new Brain (GRA-1727), each source with who
 // may read it, read from core's own records when the Brain's work queue
@@ -84,14 +88,14 @@ import { readAnything } from "./workflows/run-evidence.ts";
 //   the workflow's role decides nothing of it: it is handed over as on its
 //   own, and its App's rule for taking it out of use is GRA-1926. A run that
 //   read anything that may be withheld later (run-evidence.ts
-//   `readAnything`: a version its recalls were handed, a memory its entity
+//   `readAnythingOf`: a version its recalls were handed, a memory its entity
 //   reads rested on, what the chat that started it had read, a read it
 //   kept through a connection, GRA-1828) hands over
 //   only how it ended, never what it returned: the Brain never holds a
 //   second copy of what it read, which would outlive that source being
 //   narrowed or erased, or a person's erasure (GRA-1731, GRA-1996). So
 //   does a run that took in what came from outside the company, or whose
-//   kept state came from one that did (`readAnything` too: a read through
+//   kept state came from one that did (`readAnythingOf` too: a read through
 //   a connection, kept or not; an answer of an App that may hold such
 //   data; an event from outside; a start by a trigger that isn't a
 //   schedule, a mail to an email trigger's address or a webhook's body
@@ -144,79 +148,142 @@ const endedStatuses: ReadonlySet<string> = new Set([
   "cancelled",
 ]);
 
-/** Run `id`, ended, as it ended: how, and what it returned or failed with. */
-const runOfId = async (env: Env, id: string): Promise<Handed> => {
-  const row = await runOf(env, id);
-  if (row === undefined) {
-    return { kind: "gone", skipped: "deleted" };
-  }
-  if (!endedStatuses.has(row.status)) {
-    // Only a run's end notes it, and an ended run never runs again: tried
-    // again by the queue's rules, never read as gone.
-    throw new Error("The run has not ended: handed over later");
-  }
-  const readers = { kind: "owner", personId: row.principalId } as const;
-  if (await erasureBegun(env, row.principalId)) {
-    return { kind: "erased", readers };
-  }
-  // Only while its person still holds the workflow, as the run page shows
-  // its result: a hand-over that read the role before they lost it is of a
-  // run their revocation covers (brain-run-sources.ts). Not for a run an
-  // App started for them, whose result its App shows them whether or not
-  // they hold the workflow.
-  if (!(await appStarted(env, row.id))) {
-    const [held] = await drizzle(env.DB).all<{ held: number }>(
-      sql`SELECT ${holdsWorkflowSql(env, row.principalId, row.workflowResourceId)} AS held`
+/** A source's read that failed with `reason`: its item is tried again. */
+const failedRead = (reason: unknown): PromiseSettledResult<Handed> => ({
+  status: "rejected",
+  reason,
+});
+
+/** A source's read that answered `handed`. */
+const read = (handed: Handed): PromiseSettledResult<Handed> => ({
+  status: "fulfilled",
+  value: handed,
+});
+
+/**
+ * Runs `ids`, each ended, as it ended: how, and what it returned or failed
+ * with; in their order. Read together: their rows, receipts, whether an
+ * App started each and whether its person still holds its workflow in
+ * one statement, their persons' erasures in one, and what they returned
+ * (`resultsOf`) and whether they read anything (`readAnythingOf`) a few
+ * statements for all.
+ */
+const runsOfIds = async (
+  env: Env,
+  ids: readonly string[]
+): Promise<PromiseSettledResult<Handed>[]> => {
+  const runs = workflowResourceRuns;
+  const rows = await drizzle(env.DB)
+    .select({
+      row: runs,
+      detailsRemovedAt: workflowStartReceipts.detailsRemovedAt,
+      app: sql<number>`${appStartedSql(runs.id)}`,
+      held: sql<number>`${holdsWorkflowSql(env, runs.principalId, runs.workflowResourceId)}`,
+    })
+    .from(runs)
+    .leftJoin(workflowStartReceipts, eq(workflowStartReceipts.id, runs.id))
+    .where(inList(runs.id, ids));
+  const byId = new Map(rows.map((each) => [each.row.id, each]));
+  const erased = await erasuresBegun(
+    env,
+    rows.map(({ row }) => row.principalId)
+  );
+  const handed = new Map<string, PromiseSettledResult<Handed>>();
+  const kept: (typeof rows)[number]["row"][] = [];
+  /** Each source as read, in order. */
+  const inOrder = () =>
+    ids.map(
+      (id) => handed.get(id) ?? failedRead(new Error("The run was not read"))
     );
-    if (held?.held !== 1) {
-      return { kind: "gone", skipped: "no_role" };
+  for (const id of ids) {
+    const found = byId.get(id);
+    if (found === undefined) {
+      handed.set(id, read({ kind: "gone", skipped: "deleted" }));
+    } else if (endedStatuses.has(found.row.status)) {
+      const { row } = found;
+      const readers = { kind: "owner", personId: row.principalId } as const;
+      if (erased.has(row.principalId)) {
+        handed.set(id, read({ kind: "erased", readers }));
+      } else if (found.app !== 1 && found.held !== 1) {
+        // Only while its person still holds the workflow, as the run page
+        // shows its result: a hand-over that read the role before they
+        // lost it is of a run their revocation covers
+        // (brain-run-sources.ts). Not for a run an App started for them,
+        // whose result its App shows them whether or not they hold the
+        // workflow.
+        handed.set(id, read({ kind: "gone", skipped: "no_role" }));
+      } else if (
+        detailsRemoved({
+          endedAt: row.endedAt,
+          detailsRemovedAt: found.detailsRemovedAt ?? null,
+        })
+      ) {
+        handed.set(id, read({ kind: "gone", skipped: "past_retention" }));
+      } else {
+        kept.push(row);
+      }
+    } else {
+      // Only a run's end notes it, and an ended run never runs again:
+      // tried again by the queue's rules, never read as gone.
+      handed.set(
+        id,
+        failedRead(new Error("The run has not ended: handed over later"))
+      );
     }
   }
-  const receipt = await drizzle(env.DB)
-    .select({ detailsRemovedAt: workflowStartReceipts.detailsRemovedAt })
-    .from(workflowStartReceipts)
-    .where(eq(workflowStartReceipts.id, row.id))
-    .get();
-  if (
-    detailsRemoved({
-      endedAt: row.endedAt,
-      detailsRemovedAt: receipt?.detailsRemovedAt ?? null,
-    })
-  ) {
-    return { kind: "gone", skipped: "past_retention" };
+  if (kept.length === 0) {
+    return inOrder();
   }
-  const [{ result, error }, read] = await Promise.all([
-    resultOf(env, row),
-    readAnything(env, row.id),
-  ]);
-  const returned = read ? undefined : result;
-  // How it ended, and a failure by its code alone, which the run's row
-  // keeps: the same text whether the engine still answers or not.
-  const ending = [
-    `Workflow run ${row.status}.`,
-    ...(error?.code === undefined || error.code === null
-      ? []
-      : [`Failed: ${error.code}`]),
-  ];
-  return {
-    kind: "source",
-    change: "end",
-    // Credentials redacted once, over exactly the text kept: what a run
-    // returns may copy an outside system's answer (GRA-2002). The run
-    // itself still shows what it returned.
-    text: redact(
-      [
-        ...ending,
-        ...(returned === undefined ? [] : [JSON.stringify(returned)]),
-      ].join("\n\n")
+  const [results, readAny] = await Promise.all([
+    resultsOf(env, kept),
+    readAnythingOf(
+      env,
+      kept.map(({ id }) => id)
     ),
-    // Never a cut part of a result, which would read as half a document.
-    whenTooLarge: [...ending, "Its result was too large to keep."].join("\n\n"),
-    readers,
-  };
+  ]);
+  for (const row of kept) {
+    const result = results.get(row.id);
+    if (result?.status === "fulfilled") {
+      const { result: returned, error } = result.value;
+      // How it ended, and a failure by its code alone, which the run's
+      // row keeps: the same text whether the engine still answers or not.
+      const ending = [
+        `Workflow run ${row.status}.`,
+        ...(error?.code === undefined || error.code === null
+          ? []
+          : [`Failed: ${error.code}`]),
+      ];
+      const shown = readAny.has(row.id) ? undefined : returned;
+      handed.set(
+        row.id,
+        read({
+          kind: "source",
+          change: "end",
+          // Credentials redacted once, over exactly the text kept: what a
+          // run returns may copy an outside system's answer (GRA-2002).
+          // The run itself still shows what it returned.
+          text: redact(
+            [
+              ...ending,
+              ...(shown === undefined ? [] : [JSON.stringify(shown)]),
+            ].join("\n\n")
+          ),
+          // Never a cut part of a result, which would read as half a
+          // document.
+          whenTooLarge: [...ending, "Its result was too large to keep."].join(
+            "\n\n"
+          ),
+          readers: { kind: "owner", personId: row.principalId },
+        })
+      );
+    } else {
+      handed.set(row.id, failedRead(result?.reason));
+    }
+  }
+  return inOrder();
 };
 
-/** How a producer of a person's own conversation turns reads one (`ownTurnOfId`). */
+/** How a producer of a person's own conversation turns reads one (`ownTurnsOf`). */
 interface OwnTurns {
   said: (
     env: Env,
@@ -231,46 +298,71 @@ interface OwnTurns {
 }
 
 /**
- * Turn `id` of one of a person's own conversations with the platform's
- * assistant, as `said` reads it where it is kept now: a chat, by their
- * Workspace, or a direct message in a chat app, by its own object.
+ * Turns `ids` of people's own conversations with the platform's
+ * assistant, in their order, each as `said` reads it where it is kept
+ * now: a chat, by their Workspace, or a direct message in a chat app, by
+ * its own object. Their people's erasures and memberships are read once
+ * for all.
  */
-const ownTurnOfId = async (
+const ownTurnsOf = async (
   env: Env,
-  id: string,
+  ids: readonly string[],
   { said, group, whenTooLarge }: OwnTurns
-): Promise<Handed> => {
-  const turn = chatTurnOf(id);
-  if (turn === undefined) {
-    return { kind: "gone", skipped: "deleted" };
-  }
-  const { personId, chatId } = turn;
-  const readers = { kind: "owner", personId } as const;
-  if (await erasureBegun(env, personId)) {
-    return { kind: "erased", readers };
-  }
-  if ((await memberRole(env, personId)) === undefined) {
-    return { kind: "gone", skipped: "not_a_member" };
-  }
-  const read = await said(env, turn);
-  if (read.kind === "deleting") {
-    // Neither kept nor gone yet: a throw, so the queue tries it again by
-    // its own rules (later, and parked after too many), and it ends as
-    // the deletion did: skipped as `deleted`, or handed over.
-    throw new Error("The chat is being deleted: handed over later");
-  }
-  if (read.kind === "skipped") {
-    return { kind: "gone", skipped: read.reason };
-  }
-  return {
-    kind: "source",
-    change: "answer",
-    text: read.question,
-    whenTooLarge,
-    readers,
-    group: group(personId, chatId),
-  };
+): Promise<PromiseSettledResult<Handed>[]> => {
+  const turns = ids.map((id) => chatTurnOf(id));
+  const people = [
+    ...new Set(
+      turns.flatMap((turn) => (turn === undefined ? [] : [turn.personId]))
+    ),
+  ];
+  const erased = await erasuresBegun(env, people);
+  const members = await membersAmong(
+    env,
+    people.filter((personId) => !erased.has(personId))
+  );
+  return await Promise.allSettled(
+    turns.map(async (turn): Promise<Handed> => {
+      if (turn === undefined) {
+        return { kind: "gone", skipped: "deleted" };
+      }
+      const { personId, chatId } = turn;
+      const readers = { kind: "owner", personId } as const;
+      if (erased.has(personId)) {
+        return { kind: "erased", readers };
+      }
+      if (!members.has(personId)) {
+        return { kind: "gone", skipped: "not_a_member" };
+      }
+      const answer = await said(env, turn);
+      if (answer.kind === "deleting") {
+        // Neither kept nor gone yet: a throw, so the queue tries it again
+        // by its own rules (later, and parked after too many), and it ends
+        // as the deletion did: skipped as `deleted`, or handed over.
+        throw new Error("The chat is being deleted: handed over later");
+      }
+      if (answer.kind === "skipped") {
+        return { kind: "gone", skipped: answer.reason };
+      }
+      return {
+        kind: "source",
+        change: "answer",
+        text: answer.question,
+        whenTooLarge,
+        readers,
+        group: group(personId, chatId),
+      };
+    })
+  );
 };
+
+/** `read` for a page: each source read on its own, all at once. */
+const eachAlone =
+  (one: (env: Env, id: string) => Promise<Handed>) =>
+  async (
+    env: Env,
+    ids: readonly string[]
+  ): Promise<PromiseSettledResult<Handed>[]> =>
+    await Promise.allSettled(ids.map(async (id) => await one(env, id)));
 
 /** A person's own chats' turns, as their Workspace holds them now. */
 const chatTurns: OwnTurns = {
@@ -297,46 +389,61 @@ const channelTurns: OwnTurns = {
 
 /**
  * Every producer (brain-hand-overs.ts `handOverProducers`): its source
- * for an id it noted (brain-next-origins.ts), how that source is read as
- * its records hold it now, and what the ids of its sources that name a
- * person start with (`ofPerson`), for that person's erasure
- * (`endHandOversOf`): null when its ids name nobody.
+ * for an id it noted (brain-next-origins.ts), how a page of its sources is
+ * read as their records hold them now, in order, and what the ids of its
+ * sources that name a person start with (`ofPerson`), for that person's
+ * erasure (`endHandOversOf`): null when its ids name nobody.
  */
 const producers: Record<
   HandOverProducer,
   {
     source: (id: string) => SourceRef;
-    read: (env: Env, id: string) => Promise<Handed>;
+    read: (
+      env: Env,
+      ids: readonly string[]
+    ) => Promise<PromiseSettledResult<Handed>[]>;
     ofPerson: ((personId: string) => string) | null;
   }
 > = {
   // A run's id is its own: the person it acted for is its row's.
-  run: { source: runSource, read: runOfId, ofPerson: null },
+  run: { source: runSource, read: runsOfIds, ofPerson: null },
   chat: {
     // The id as noted: its parts are read back when it is handed over.
     source: (id) => ({ producer: "chat", id }),
-    read: async (env, id) => await ownTurnOfId(env, id, chatTurns),
+    read: async (env, ids) => await ownTurnsOf(env, ids, chatTurns),
     ofPerson: chatsOf,
   },
   channel: {
     source: (id) => ({ producer: "channel", id }),
-    read: async (env, id) => await ownTurnOfId(env, id, channelTurns),
+    read: async (env, ids) => await ownTurnsOf(env, ids, channelTurns),
     ofPerson: chatsOf,
   },
   // A team claim's id is minted by the onboarding and names nobody. A
   // person's interview is no producer here: core adds it itself
   // (onboarding/new-brain.ts), as the hand-over's audit events would tell
   // the company about it.
-  claim: { source: claimSource, read: claimOf, ofPerson: null },
+  claim: { source: claimSource, read: eachAlone(claimOf), ofPerson: null },
   // A drawing's id is minted by the onboarding too, and names nobody.
-  drawing: { source: drawingSource, read: drawingOf, ofPerson: null },
+  drawing: {
+    source: drawingSource,
+    read: eachAlone(drawingOf),
+    ofPerson: null,
+  },
   // An opinion's id is minted by the onboarding too, and names nobody.
-  opinion: { source: opinionSource, read: opinionOf, ofPerson: null },
+  opinion: {
+    source: opinionSource,
+    read: eachAlone(opinionOf),
+    ofPerson: null,
+  },
   // The kickoff's id is minted by the onboarding, one a kickoff, and names
   // nobody.
-  kickoff: { source: kickoffSource, read: kickoffOf, ofPerson: null },
+  kickoff: {
+    source: kickoffSource,
+    read: eachAlone(kickoffOf),
+    ofPerson: null,
+  },
   // The company's teams: one source, named by the store, naming nobody.
-  roster: { source: rosterSource, read: rosterOf, ofPerson: null },
+  roster: { source: rosterSource, read: eachAlone(rosterOf), ofPerson: null },
 };
 
 /** Whether `kind` is a producer's: a source of any other has nothing to hand over. */
@@ -394,63 +501,132 @@ const ending = (
     endedHandOver(db, taken),
   ] as const;
 
-/** An attempt with nothing open to end: it records nothing. */
-const nothingOpen = (handed: Handed): HandOverAttempt => ({
-  handed,
-  started: async () => await Promise.resolve(false),
-  ended: async () => {
-    await Promise.resolve();
-  },
+/** The audit entry of a hand-over's start, for `source`: its id alone. */
+const startedEntry = (
+  source: SourceRef & { producer: HandOverProducer }
+): AuditEntry => ({
+  actor: { type: "system" },
+  action: "brain.source.handover_started",
+  target: targetOf(source),
+  detail: { producer: source.producer },
 });
 
 /**
- * Core's producers, as the Brain's hand-overs reach them: each attempt
- * reads the noted hand-over it may end, then the source from core's
- * records now, and records, in core's outbox, its start before its text
- * leaves core and its one outcome, each only while that noted hand-over
- * is still open as it read it (brain-hand-overs.ts). The clock gives them
- * to the Brain's tick (brain-next.ts `workBrain`).
+ * Core's producers, as the Brain's hand-overs reach them, a page at a
+ * time: each page reads the noted hand-overs it may end, in one
+ * statement, then its sources from core's records now, each producer's
+ * together, and records, in core's outbox, the starts of those whose texts
+ * leave core, in one batch before any does, and their outcomes, in one
+ * batch, each only while its noted hand-over is still open as the page
+ * read it (brain-hand-overs.ts). The clock gives them to the Brain's tick
+ * (brain-next.ts `workBrain`).
  */
 export const producersOf = (env: Env): Producers => ({
-  attempt: async (source) => {
-    const { producer, id } = source;
-    if (!isProducer(producer)) {
-      // None noted it (the relay drops what no producer registers).
-      return nothingOpen({ kind: "gone", skipped: "deleted" });
-    }
-    const known = { producer, id };
-    // Before the source: a noting made after this read stays open, and
+  attempt: async (sources) => {
+    const known = sources.map(({ producer, id }) =>
+      isProducer(producer) ? { producer, id } : undefined
+    );
+    // Before the sources: a noting made after this read stays open, and
     // its own item reads the source again.
-    const noting = await openNoting(env, { producer, sourceId: id });
-    const handed = await producers[producer].read(env, id);
-    if (noting === undefined) {
-      return nothingOpen(handed);
+    const notings = await openNotings(
+      env,
+      known.flatMap((each) =>
+        each === undefined
+          ? []
+          : [{ producer: each.producer, sourceId: each.id }]
+      )
+    );
+    // None noted one of no producer's (the relay drops what no producer
+    // registers): gone.
+    const handed: PromiseSettledResult<Handed>[] = sources.map(() =>
+      read({ kind: "gone", skipped: "deleted" })
+    );
+    const places = new Map<HandOverProducer, number[]>();
+    for (const [at, each] of known.entries()) {
+      if (each !== undefined) {
+        places.set(each.producer, [...(places.get(each.producer) ?? []), at]);
+      }
     }
-    const taken = { producer, sourceId: id, noting };
+    await Promise.all(
+      [...places].map(async ([producer, at]) => {
+        let answers: PromiseSettledResult<Handed>[];
+        try {
+          answers = await producers[producer].read(
+            env,
+            at.map((place) => sources[place]?.id ?? "")
+          );
+        } catch (error) {
+          answers = at.map(() => failedRead(error));
+        }
+        for (const [index, place] of at.entries()) {
+          handed[place] =
+            answers[index] ?? failedRead(new Error("The source was not read"));
+        }
+      })
+    );
+    /** The noted hand-over the source at `at` may end, if one is open. */
+    const takenAt = (
+      at: number
+    ): (TakenHandOver & { producer: HandOverProducer }) | undefined => {
+      const each = known[at];
+      const noting =
+        each === undefined
+          ? undefined
+          : notings.get(each.producer)?.get(each.id);
+      return each === undefined || noting === undefined
+        ? undefined
+        : { producer: each.producer, sourceId: each.id, noting };
+    };
     const db = drizzle(env.DB);
     return {
       handed,
-      started: async () => {
-        const [stored] = await auditedBatch(env, db, [
-          outboxedWhere(
-            db,
-            {
-              actor: { type: "system" },
-              action: "brain.source.handover_started",
-              target: targetOf(known),
-              detail: { producer },
-            },
-            stillOpen(taken)
-          ),
-        ]);
-        return stored.meta.changes > 0;
+      started: async (at) => {
+        const taken = at.map((place) => takenAt(place));
+        const [first, ...rest] = taken.flatMap((each) =>
+          each === undefined
+            ? []
+            : [
+                outboxedWhere(
+                  db,
+                  startedEntry({ producer: each.producer, id: each.sourceId }),
+                  stillOpen(each)
+                ),
+              ]
+        );
+        const stored =
+          first === undefined
+            ? []
+            : await auditedBatch(env, db, [first, ...rest]);
+        let next = 0;
+        return taken.map((each) => {
+          if (each === undefined) {
+            return false;
+          }
+          const changes = stored[next]?.meta.changes ?? 0;
+          next += 1;
+          return changes > 0;
+        });
       },
-      ended: async (outcome) => {
-        await auditedBatch(env, db, ending(db, taken, outcome));
+      ended: async (ends) => {
+        const open = ends.flatMap(({ at, outcome }) => {
+          const taken = takenAt(at);
+          return taken === undefined ? [] : [{ taken, outcome }];
+        });
+        const [first, ...rest] = open.flatMap(({ taken, outcome }) =>
+          ending(db, taken, outcome)
+        );
+        if (first !== undefined) {
+          await auditedBatch(env, db, [first, ...rest]);
+        }
         // A run that landed in its person's own store may be one more of
         // a streak that proposes a skill to them (skill-proposals.ts).
-        if (producer === "run" && outcome.kind === "added") {
-          await proposeAfterRun(env, id);
+        const runs = open.flatMap(({ taken, outcome }) =>
+          taken.producer === "run" && outcome.kind === "added"
+            ? [taken.sourceId]
+            : []
+        );
+        if (runs.length > 0) {
+          await proposeAfterRuns(env, runs);
         }
       },
     };

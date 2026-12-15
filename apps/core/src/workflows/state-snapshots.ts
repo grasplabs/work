@@ -1,7 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -12,6 +12,7 @@ import {
   workflowStartReceipts,
   workflowStateSnapshots,
 } from "../db/core/schema.ts";
+import { inList } from "../db/d1.ts";
 
 // The snapshot of what a workflow kept between its runs, frozen as a run
 // starts (workflow-state.ts, `readableStateOf`), which every activation of
@@ -65,19 +66,50 @@ export const snapshotStored = (
 
 const snapshotSchema = z.record(z.string(), z.json());
 
+/** A stored snapshot's body as read: it, or why it isn't one. */
+const parsedSnapshot = (
+  body: string
+): PromiseSettledResult<Record<string, Json>> => {
+  try {
+    return {
+      status: "fulfilled",
+      value: snapshotSchema.parse(JSON.parse(body)),
+    };
+  } catch (error) {
+    return { status: "rejected", reason: error };
+  }
+};
+
+/**
+ * The snapshots `hashes` name that are stored, by hash: one statement
+ * however many, the list bound as one value. Each read on its own: one
+ * whose body isn't a snapshot is that hash's failure alone.
+ */
+export const snapshotsOf = async (
+  env: Env,
+  hashes: readonly string[]
+): Promise<Map<string, PromiseSettledResult<Record<string, Json>>>> => {
+  const rows = await drizzle(env.DB)
+    .select({
+      hash: workflowStateSnapshots.hash,
+      body: workflowStateSnapshots.body,
+    })
+    .from(workflowStateSnapshots)
+    .where(inList(workflowStateSnapshots.hash, hashes));
+  return new Map(rows.map(({ hash, body }) => [hash, parsedSnapshot(body)]));
+};
+
 /** The snapshot `hash` names, if it is stored. */
 export const snapshotOf = async (
   env: Env,
   hash: string
 ): Promise<Record<string, Json> | undefined> => {
-  const row = await drizzle(env.DB)
-    .select({ body: workflowStateSnapshots.body })
-    .from(workflowStateSnapshots)
-    .where(eq(workflowStateSnapshots.hash, hash))
-    .get();
-  return row === undefined
-    ? undefined
-    : snapshotSchema.parse(JSON.parse(row.body));
+  const snapshots = await snapshotsOf(env, [hash]);
+  const snapshot = snapshots.get(hash);
+  if (snapshot?.status === "rejected") {
+    throw snapshot.reason;
+  }
+  return snapshot?.value;
 };
 
 /**

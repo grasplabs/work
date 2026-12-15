@@ -30,7 +30,6 @@ import {
   fileGraceMs,
   isInGroup,
   handOverRequestSchema,
-  handOverResultSchema,
   isWholeKey,
   memoriesRequestSchema,
   newEventsSchema,
@@ -1713,15 +1712,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           : { proposalSources }),
         ...(handOvers === undefined || this.#kind.kind !== "shared"
           ? {}
-          : {
-              handOvers: {
-                handOver: async (source) =>
-                  checked(
-                    handOverResultSchema,
-                    await handOvers.handOver(source)
-                  ),
-              },
-            }),
+          : { handOvers }),
       },
       tickAt
     );

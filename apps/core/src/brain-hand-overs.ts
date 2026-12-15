@@ -1,13 +1,13 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { errorName, log } from "@grasp-os/shared/log";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { Held, Outbox } from "./audit-outbox.ts";
 import { brainHandOvers, personErasures } from "./db/core/schema.ts";
-import { queriesPerInvocationMax, statementsWithin } from "./db/d1.ts";
+import { inList, queriesPerInvocationMax, statementsWithin } from "./db/d1.ts";
 
 // What core has still to hand over to the new Brain: a source by its
 // producer and id, never its content (brain-sources.ts reads that when the
@@ -351,24 +351,46 @@ export const settleRelay = async (
 };
 
 /**
- * The noting of `intent` whose hand-over is open: the ID of the event that
- * noted it, or `undefined` when none is (its hand-over ended).
+ * The notings of `intents` whose hand-overs are open, each the ID of the
+ * event that noted it, by producer and then source ID: one statement
+ * however many, each producer's IDs bound as one value. An intent whose
+ * hand-over ended has none.
  */
-export const openNoting = async (
+export const openNotings = async (
   env: Pick<Env, "DB">,
-  intent: HandOverIntent
-): Promise<string | undefined> => {
-  const row = await drizzle(env.DB)
-    .select({ noting: brainHandOvers.noting })
+  intents: readonly HandOverIntent[]
+): Promise<Map<string, Map<string, string>>> => {
+  const byProducer = new Map<string, string[]>();
+  for (const { producer, sourceId } of intents) {
+    byProducer.set(producer, [...(byProducer.get(producer) ?? []), sourceId]);
+  }
+  const open = new Map<string, Map<string, string>>();
+  if (byProducer.size === 0) {
+    return open;
+  }
+  const rows = await drizzle(env.DB)
+    .select({
+      producer: brainHandOvers.producer,
+      sourceId: brainHandOvers.sourceId,
+      noting: brainHandOvers.noting,
+    })
     .from(brainHandOvers)
     .where(
-      and(
-        eq(brainHandOvers.producer, intent.producer),
-        eq(brainHandOvers.sourceId, intent.sourceId)
+      or(
+        ...[...byProducer].map(([producer, ids]) =>
+          and(
+            eq(brainHandOvers.producer, producer),
+            inList(brainHandOvers.sourceId, ids)
+          )
+        )
       )
-    )
-    .get();
-  return row?.noting;
+    );
+  for (const { producer, sourceId, noting } of rows) {
+    const ofProducer = open.get(producer) ?? new Map<string, string>();
+    ofProducer.set(sourceId, noting);
+    open.set(producer, ofProducer);
+  }
+  return open;
 };
 
 /** That `taken`'s hand-over is still open, as noted then, as SQL. */
@@ -378,6 +400,24 @@ export const stillOpen = (taken: TakenHandOver): SQL =>
 /** The statement that ends `taken`'s hand-over, if it is still open as noted then. */
 export const endedHandOver = (db: DrizzleD1Database, taken: TakenHandOver) =>
   db.delete(brainHandOvers).where(stillNoted(taken));
+
+/**
+ * Of `personIds`, those whose erasure core's records say has begun: one
+ * statement however many, the list bound as one value.
+ */
+export const erasuresBegun = async (
+  env: Pick<Env, "DB">,
+  personIds: readonly string[]
+): Promise<Set<string>> => {
+  if (personIds.length === 0) {
+    return new Set();
+  }
+  const rows = await drizzle(env.DB)
+    .select({ userId: personErasures.userId })
+    .from(personErasures)
+    .where(inList(personErasures.userId, [...new Set(personIds)]));
+  return new Set(rows.map(({ userId }) => userId));
+};
 
 /** Whether core's records say `personId`'s erasure has begun. */
 export const erasureBegun = async (

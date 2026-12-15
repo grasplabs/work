@@ -695,7 +695,10 @@ describe("skill proposals", setUpTime, () => {
         embed: async () => await Promise.resolve({ kind: "unavailable" }),
       },
       handOvers: {
-        handOver: async () => await Promise.resolve({ kind: "nothing" }),
+        handOver: async (sources) =>
+          await Promise.resolve(
+            sources.map(() => ({ kind: "nothing" as const }))
+          ),
       },
       contextTokens: null,
       proposalSources: async () =>
