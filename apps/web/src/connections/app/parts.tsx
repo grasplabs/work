@@ -1,8 +1,7 @@
-// The small parts an app's panel, page and connect dialog share: its mark
-// and its colour, the words of what Grasp may do (Never, Read, Write, Mixed, each with an icon, so
-// colour is never the only mark), a group's tools set to one choice, how many tools read and change
-// as one line over a two-tone bar, a connection's state as a dot and a word, whether the app is
-// offered, and the Manage menu.
+// The small parts an app's page and connect dialog share: its mark, the words of what Grasp may do
+// (Never, Read, Write, Mixed, each with an icon, so colour is never the only mark), a group's tools
+// set to one choice, a connection's state as a dot and a word, whether the app is offered, and the
+// Manage menu.
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -22,30 +21,20 @@ import {
   TableIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
-  duration,
   font,
   media,
-  radius,
   size as sizes,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { useMarkTint } from "./mark-tint.ts";
-import type {
-  App,
-  AppConnection,
-  AppState,
-  AppTool,
-  AppToolChoice,
-} from "./model.ts";
-import { choiceUnder, presetOf } from "./tools.ts";
+import type { App, AppConnection, AppState, AppToolChoice } from "./model.ts";
+import { choiceUnder } from "./tools.ts";
 import type { ToolGroup } from "./tools.ts";
 import type { AppIntegrationWords } from "./words.ts";
 
@@ -96,52 +85,6 @@ const styles = stylex.create({
   },
   // Allowed in some way: the word in ink, so what Grasp may use stands out from the rest.
   wordOn: { color: colors.foreground },
-  // How many read and change: the line, then the bar.
-  balance: { display: "grid", gap: space["2"], minWidth: 0 },
-  balanceLine: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: space["3"],
-    rowGap: space["1"],
-    margin: 0,
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.foreground,
-    fontVariantNumeric: "tabular-nums",
-  },
-  key: { display: "inline-flex", alignItems: "center", gap: space["1"] },
-  // The bar: reading solid, changing hatched, a gap between, so the two read apart in shape too.
-  bar: { display: "flex", gap: "2px", height: space["2"], minWidth: 0 },
-  part: { minWidth: "2px", borderRadius: "999px", forcedColorAdjust: "none" },
-  grow: (share: number) => ({ flexGrow: share }),
-  reads: {
-    backgroundColor: {
-      default: colors.foreground,
-      [media.forcedColors]: "CanvasText",
-    },
-  },
-  writes: {
-    backgroundColor: "transparent",
-    backgroundImage: {
-      default: `repeating-linear-gradient(135deg, ${colors.mutedForeground} 0 2px, transparent 2px 4px)`,
-      [media.forcedColors]:
-        "repeating-linear-gradient(135deg, CanvasText 0 2px, transparent 2px 4px)",
-    },
-    boxShadow: {
-      default: `inset 0 0 0 1px ${colors.mutedForeground}`,
-      [media.forcedColors]: "inset 0 0 0 1px CanvasText",
-    },
-  },
-  // The bar's key: a small swatch of each part before its count.
-  swatch: {
-    display: "inline-block",
-    width: space["2"],
-    height: space["2"],
-    borderRadius: "2px",
-    forcedColorAdjust: "none",
-  },
   // A connection's state: a dot and its word.
   state: {
     display: "inline-flex",
@@ -168,32 +111,6 @@ const styles = stylex.create({
       [media.forcedColors]: "CanvasText",
     },
   },
-  // A description cut at its lines, and the quiet button that shows it whole.
-  clampText: { display: "block", whiteSpace: "pre-line", textWrap: "pretty" },
-  clamped: {
-    display: "-webkit-box",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 2,
-    overflow: "hidden",
-  },
-  more: {
-    display: "inline-flex",
-    marginBlockStart: space["1"],
-    marginInlineStart: `calc(-1 * ${space["1"]})`,
-    paddingBlock: 0,
-    paddingInline: space["1"],
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: "transparent",
-    color: { default: colors.mutedForeground, ":hover": colors.foreground },
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
-    cursor: "pointer",
-    transitionProperty: "color",
-    transitionDuration: duration.hover,
-  },
   none: {
     boxShadow: {
       default: `inset 0 0 0 1px ${colors.mutedForeground}`,
@@ -217,12 +134,6 @@ export const AppMark = ({
       {app.mark}
     </span>
   );
-
-/** The app's own colour for the dither behind its head: the host's, else read from its mark, else none (the mint). */
-export const useAppTint = (app: App) => {
-  const read = useMarkTint(app.tint === undefined ? app.markSrc : undefined);
-  return app.tint ?? read;
-};
 
 /** A choice's icon: a lock for Never, an eye for Read, a pen for Write, rows for Mixed. */
 const iconOf: Record<GroupChoice, IconData> = {
@@ -255,12 +166,6 @@ export const ChoiceWord = ({
   </span>
 );
 
-/** A group's choice: its preset in Never, Read, Write, or Mixed where its tools differ. */
-export const groupChoice = (group: ToolGroup): GroupChoice =>
-  ({ off: "never", read: "read", all: "write", mixed: "mixed" } as const)[
-    presetOf(group.tools)
-  ];
-
 /** The tools of a group that can be chosen set to one choice: Never, reads only, or reads and asked changes. */
 export const underChoice = (group: ToolGroup, choice: AppToolChoice) => {
   const preset = ({ never: "off", read: "read", write: "all" } as const)[
@@ -270,51 +175,6 @@ export const underChoice = (group: ToolGroup, choice: AppToolChoice) => {
     id: tool.id,
     choice: choiceUnder(preset, tool),
   }));
-};
-
-/** How many tools read and how many change: one line, then a thin bar of the two, reading solid and changing hatched. */
-export const Balance = ({
-  tools,
-  words,
-}: {
-  tools: readonly AppTool[];
-  words: AppIntegrationWords;
-}) => {
-  const reads = tools.filter((tool) => tool.kind === "read").length;
-  const writes = tools.length - reads;
-  return (
-    <div data-slot="app-balance" {...stylex.props(styles.balance)}>
-      <p {...stylex.props(styles.balanceLine)}>
-        <span {...stylex.props(styles.key)}>
-          <span
-            aria-hidden="true"
-            {...stylex.props(styles.swatch, styles.reads)}
-          />
-          {words.readCount(reads)}
-        </span>
-        <span {...stylex.props(styles.key)}>
-          <span
-            aria-hidden="true"
-            {...stylex.props(styles.swatch, styles.writes)}
-          />
-          {words.changeCount(writes)}
-        </span>
-      </p>
-      {/* The line above says the counts; the bar shows their share. */}
-      <div aria-hidden="true" {...stylex.props(styles.bar)}>
-        {reads > 0 ? (
-          <span
-            {...stylex.props(styles.part, styles.reads, styles.grow(reads))}
-          />
-        ) : null}
-        {writes > 0 ? (
-          <span
-            {...stylex.props(styles.part, styles.writes, styles.grow(writes))}
-          />
-        ) : null}
-      </div>
-    </div>
-  );
 };
 
 /** A connection's state as a quiet dot and its word; Not connected without one. */
@@ -346,64 +206,6 @@ export const StateWord = ({
       <span aria-hidden="true" {...stylex.props(styles.dot, look)} />
       {word}
     </span>
-  );
-};
-
-/**
- * The app's description cut at two lines, with Show more under it where it runs longer (a press,
- * not a hover, so a touch screen reaches it too), and Show less once it is whole.
- */
-export const Clamped = ({
-  text,
-  words,
-}: {
-  text: string;
-  words: AppIntegrationWords;
-}) => {
-  const [whole, setWhole] = useState(false);
-  const [cut, setCut] = useState(false);
-  const box = useRef<HTMLSpanElement>(null);
-  const id = useId();
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (element === null || whole) {
-      return () => {
-        // Whole, it is not measured.
-      };
-    }
-    const measure = () => {
-      setCut(text !== "" && element.scrollHeight > element.clientHeight + 1);
-    };
-    measure();
-    const seen = new ResizeObserver(measure);
-    seen.observe(element);
-    return () => {
-      seen.disconnect();
-    };
-  }, [text, whole]);
-  return (
-    <>
-      <span
-        ref={box}
-        id={id}
-        {...stylex.props(styles.clampText, !whole && styles.clamped)}
-      >
-        {text}
-      </span>
-      {cut || whole ? (
-        <button
-          type="button"
-          aria-expanded={whole}
-          aria-controls={id}
-          onClick={() => {
-            setWhole(!whole);
-          }}
-          {...stylex.props(styles.more, focusRing)}
-        >
-          {whole ? words.showLess : words.showMore}
-        </button>
-      ) : null}
-    </>
   );
 };
 
@@ -467,8 +269,8 @@ export interface AppActions {
   onDisconnect?: (app: App, connection?: AppConnection) => void;
   /**
    * The person is a member, who cannot connect apps: where the app waits to be connected, the page
-   * and the panel say "An admin connects this" in place of Connect. Left out, a missing Connect shows
-   * nothing (the host still loading what it needs), never that line.
+   * says "An admin connects this" in place of Connect. Left out, a missing Connect shows nothing
+   * (the host still loading what it needs), never that line.
    * @default false
    */
   member?: boolean;
@@ -480,19 +282,15 @@ export const ManageMenu = ({
   actions,
   words,
   size,
-  asState = false,
   icon = false,
 }: {
   app: App;
   actions: AppActions;
   words: AppIntegrationWords;
   size: "xs" | "sm";
-  asState?: boolean;
   /** The trigger is a quiet ⋯ named Manage, where the line beside it already says the state (the page's head). */
   icon?: boolean;
 }) => {
-  // With `asState` the trigger is the connection's state ("Connected"), so no Status line repeats it.
-  const state = <StateWord state={app.connection?.state} words={words} />;
   const items: { label: string; run: (app: App) => void; danger?: boolean }[] =
     [];
   if (actions.onSignIn !== undefined) {
@@ -512,14 +310,11 @@ export const ManageMenu = ({
     });
   }
   if (items.length === 0) {
-    return asState ? state : null;
+    return null;
   }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        asChild
-        {...(asState ? { "aria-label": words.manage } : {})}
-      >
+      <DropdownMenuTrigger asChild>
         {icon ? (
           <Button
             aria-label={words.manage}
@@ -530,7 +325,7 @@ export const ManageMenu = ({
           </Button>
         ) : (
           <Button size={size} variant="outline">
-            {asState ? state : words.manage}
+            {words.manage}
             <Icon icon={ChevronDownIcon} />
           </Button>
         )}
@@ -597,10 +392,10 @@ export const asksConnect = (app: App, actions: AppActions) =>
       (actions.member === true && app.connection.forWhom === "everyone")));
 
 /**
- * Whether the head of the app's page and panel says "An admin connects
- * this", in place of Connect: for a member, where the app asks to be
- * connected. The page's notice reads it too, so it says it only where the
- * head doesn't (app-page.tsx).
+ * Whether the head of the app's page says "An admin connects this", in
+ * place of Connect: for a member, where the app asks to be connected. The
+ * page's notice reads it too, so it says it only where the head doesn't
+ * (app-page.tsx).
  */
 export const headSaysAdminConnects = (app: App, actions: AppActions) =>
   actions.member === true && asksConnect(app, actions);

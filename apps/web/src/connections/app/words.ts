@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
-// The words an app's tile, panel, page and connect dialog show or say, in
+// The words an app's row, page and connect dialog show or say, in
 // the page's language: the product's own parts, so their words come
 // straight from Lingui, as #2503's catalogue gave them to its library
 // blocks (`frame/part-words.tsx`, `appIntegration` and `connectApp`).
@@ -11,7 +11,7 @@ export interface AppIntegrationWords {
   connect: string;
   connectAgain: string;
   manage: string;
-  /** The panel's way to the app's own page. */
+  /** The app's settings view. */
   settings: string;
   signInAgain: string;
   connectAnother: string;
@@ -19,16 +19,11 @@ export interface AppIntegrationWords {
   newClient: string;
   disconnect: string;
   close: string;
-  /** How many tools an app has, where they aren't read yet. */
-  tools: (count: number) => string;
   /** Asks for attention on a connector's row: it has to be connected again. */
   needsConnect: string;
   /** An app that works but has an account that needs someone: its row, its state. */
   needsYou: string;
-  account: string;
   connection: string;
-  signedInAs: string;
-  forWhom: string;
   forYou: string;
   forEveryone: string;
   works: string;
@@ -37,14 +32,10 @@ export interface AppIntegrationWords {
   notConnected: string;
   /** Why a member sees no Connect: only an admin may connect the app. */
   adminConnects: string;
-  /** What Grasp may do with the app's tools: the page's main card and the panel's section. */
+  /** What Grasp may do with the app's tools: the page's main card. */
   mayDo: string;
   /** How many tools read and how many change. */
   counts: (reads: number, writes: number) => string;
-  /** The bar's key: how many read, how many change. */
-  readCount: (count: number) => string;
-  changeCount: (count: number) => string;
-  allTools: (count: number) => string;
   usedBy: string;
   workflow: string;
   agent: string;
@@ -81,9 +72,6 @@ export interface AppIntegrationWords {
   changesHint: string;
   /** Shows each tool's own id beside its name, for whoever knows the app's API. */
   developerIds: string;
-  /** A description cut at its lines: show it whole, then cut it again. */
-  showMore: string;
-  showLess: string;
   /**
    * Whether the app is offered in the organization: the setting's title (and its switch's name),
    * and the line under it. `membersConnect` is whether a member connects an account of their own,
@@ -187,14 +175,9 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     newClient: t`Enter the client again`,
     disconnect: t`Disconnect`,
     close: t`Close`,
-    tools: (toolCount) =>
-      t`${plural(toolCount, { one: "# tool", other: "# tools" })}`,
     needsConnect: t`Connect again`,
     needsYou: t({ message: "Needs you", context: "state of one app" }),
-    account: t`Account`,
     connection: t`Connection`,
-    signedInAs: t`Signed in as`,
-    forWhom: t`For`,
     forYou: t`Only you`,
     forEveryone: t`Everyone`,
     works: t({ message: "Connected", context: "state of one app" }),
@@ -209,18 +192,6 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
         comment:
           "How many of an app's tools only read, and how many change something.",
       }),
-    readCount: (count) =>
-      t({
-        message: `${count} read`,
-        comment: "How many of an app's tools only read.",
-      }),
-    changeCount: (count) =>
-      t({
-        message: `${count} change`,
-        comment: "How many of an app's tools change something.",
-      }),
-    allTools: (count) =>
-      t`${plural(count, { one: "The # tool", other: "All # tools" })}`,
     usedBy: t`Used by`,
     workflow: t`Workflow`,
     agent: t`Agent`,
@@ -250,8 +221,6 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
       comment:
         "A toggle that shows each tool's own id, as the app's API names it, beside its name.",
     }),
-    showMore: t`Show more`,
-    showLess: t`Show less`,
     teamAccess: t`Team access`,
     teamAccessLine: (app, membersConnect) =>
       membersConnect

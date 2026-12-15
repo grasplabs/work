@@ -14,7 +14,6 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
-  useNavigate,
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -38,9 +37,9 @@ import type { Known } from "./recommended.ts";
 
 // The Connectors overview as people meet it: Recommended names the apps
 // to connect first, each with its reason; every app is one row that opens
-// its own page, saying beside its name only what needs someone, with one
-// control at its end: ⋯ opens a connected one over the page, + connects
-// one, a lock says an admin does.
+// its own page, saying beside its name only what needs someone, with no
+// trailing control on connected rows, + to connect an unconnected one, and
+// a lock where an admin connects it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -101,34 +100,23 @@ let root: Root | undefined;
 const admin = person({ role: "admin", userId: "u1" });
 const member = person({ role: "user", userId: "u2" });
 
-/** The rows, each opening its app over the page as the overview does (`?app=`). */
+/** The rows, each opening its app's own page directly. */
 const Rows = ({
   integrations,
   identity,
 }: {
   integrations: readonly Integration[];
   identity: Identity;
-}) => {
-  const navigate = useNavigate({ from: "/connectors/" });
-  return (
-    <ConnectorRows
-      label="Apps"
-      rows={integrations.map((integration) => ({
-        key: integration.key,
-        name: integration.name,
-        row: (
-          <ConnectorRow
-            identity={identity}
-            integration={integration}
-            onOpen={(key) => {
-              void navigate({ search: { app: key } });
-            }}
-          />
-        ),
-      }))}
-    />
-  );
-};
+}) => (
+  <ConnectorRows
+    label="Apps"
+    rows={integrations.map((integration) => ({
+      key: integration.key,
+      name: integration.name,
+      row: <ConnectorRow identity={identity} integration={integration} />,
+    }))}
+  />
+);
 
 const opened = async (
   connections: ListedConnection[],
@@ -154,9 +142,6 @@ const opened = async (
       <>
         <RecommendedApps
           identity={identity}
-          onOpen={() => {
-            // Opening is the rows' own, tested below.
-          }}
           recommended={recommendedOf(integrations, known)}
         />
         <Rows identity={identity} integrations={integrations} />
@@ -405,12 +390,19 @@ describe("the Connectors overview", () => {
     });
   });
 
-  it("opens a row's own page, and a connected one over the page from its ⋯", async () => {
+  it("opens both connected and unconnected rows directly to their own page, with no trailing control on connected rows", async () => {
     const { host, router } = await opened([connection("google")]);
     const google = rowOf(host, "Apps", "Google");
+    expect(endOf(google)).toStrictEqual([]);
     await expect(
-      pressed(router, google?.querySelector("button"))
-    ).resolves.toStrictEqual({ path: "/connectors", app: "native:google" });
+      pressed(router, google?.querySelector("a"))
+    ).resolves.toStrictEqual({
+      path: "/connectors/native%3Agoogle",
+      app: null,
+    });
+    await act(async () => {
+      await router.navigate({ to: "/connectors" });
+    });
     await expect(
       pressed(router, rowOf(host, "Apps", "Acme")?.querySelector("a"))
     ).resolves.toStrictEqual({
@@ -419,7 +411,7 @@ describe("the Connectors overview", () => {
     });
   });
 
-  it("offers + to connect what this person may connect, and a lock where only an admin connects it", async () => {
+  it("offers + to connect what this person may connect, a lock where only an admin connects it, and no trailing control once connected", async () => {
     const { host } = await opened([connection("google")], member);
     expect({
       microsoft: endOf(rowOf(host, "Apps", "Microsoft")),
@@ -427,7 +419,7 @@ describe("the Connectors overview", () => {
       acme: endOf(rowOf(host, "Apps", "Acme")),
     }).toStrictEqual({
       microsoft: ["Connect Microsoft 365"],
-      google: ["Quick view Google Workspace"],
+      google: [],
       acme: ["An admin connects this for the company."],
     });
   });
@@ -642,7 +634,7 @@ describe("the Connectors overview", () => {
       ),
     }).toStrictEqual({
       connectedMuted: false,
-      connectedEnd: ["Quick view Notion"],
+      connectedEnd: [],
       itemHasNotOfferedBadge: false,
       itemHasKeyBadge: false,
       itemNativeTitle: null,

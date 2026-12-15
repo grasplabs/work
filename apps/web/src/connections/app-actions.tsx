@@ -6,19 +6,15 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import type { AppActions } from "./app/parts.tsx";
-import {
-  canConnect,
-  ConnectDialog,
-  signInAgainTarget,
-} from "./connect-dialog.tsx";
-import { DisconnectDialog, mayDisconnect } from "./connection-list.tsx";
+import { canConnect, ConnectDialog } from "./connect-dialog.tsx";
 import { fixOf } from "./fix.ts";
 import type { Integration } from "./integrations.ts";
-import { connectionLabel, reliedOnLapsed } from "./integrations.ts";
+import { reliedOnLapsed } from "./integrations.ts";
 
-// What can be done to an app from its panel and its page, as its app
-// parts offer it (`AppActions`, app/parts.tsx): connect it, sign in to it again,
-// connect another account, or disconnect it. Core and connect check every
+// What can be done to an app from its page, as its app parts offer it
+// (`AppActions`, app/parts.tsx): connect it, connect another account, or
+// enter the company's client again. Signing in again and disconnecting
+// live on each account's row on the page. Core and connect check every
 // one; this offers only what the person's role can do.
 //
 // Every app connects in the one connect dialog (connect-dialog.tsx), as
@@ -32,23 +28,6 @@ import { connectionLabel, reliedOnLapsed } from "./integrations.ts";
 // says it can go once one of the same account works, connection-list.tsx).
 // Only a toolkit that takes a key replaces its stopped key as the new one
 // is added: connect keeps one key connection of a toolkit.
-
-/**
- * The connection this person may disconnect from the app panel's Manage
- * menu: its only one, where they may disconnect it. With more, each is
- * disconnected from its own row on the app's page.
- */
-const removableOf = (
-  integration: Integration,
-  identity: Identity
-): ListedConnection | undefined => {
-  const [only, ...more] = integration.connections;
-  return only !== undefined &&
-    more.length === 0 &&
-    mayDisconnect(only, identity)
-    ? only
-    : undefined;
-};
 
 /**
  * A toolkit's connections that stopped working, which an admin connects
@@ -83,55 +62,40 @@ const connectsNow = (
     (integration.source === "composio" && stopped.length > 0));
 
 /**
- * What the dialog is open for: connecting (again, beside `from`), signing
- * in again to one connection, or entering the company's client again.
+ * What the dialog is open for: connecting (again, beside `from`), or
+ * entering the company's client again.
  */
 type Open =
   | {
-      again: ListedConnection | undefined;
       from?: ListedConnection;
       newClient?: true;
     }
   | undefined;
 
 /**
- * The actions an app's panel or page offers this person, and the dialogs
- * they open, to draw beside the part.
+ * The actions an app's page offers this person, and the dialog they open,
+ * to draw beside the part.
  */
 export const useAppActions = ({
   integration,
   identity,
   uses,
-  accountRows,
 }: {
   integration: Integration;
   identity: Identity;
   /** Which workflows use each connection, once read: one they use is relied on. */
   uses: readonly ConnectionWorkflows[] | undefined;
-  /**
-   * Whether the host draws a row for each account, which offers signing in
-   * again to it: the app's page does, so its Manage menu doesn't; the panel
-   * has no rows.
-   */
-  accountRows: boolean;
 }): { actions: AppActions; dialogs: ReactNode } => {
   const [native, setNative] = useState<Open>();
   const connectable = canConnect(integration, identity);
   const none = integration.connections.length === 0;
-  const again = signInAgainTarget(integration, identity);
-  const openNative = (target?: ListedConnection) => () => {
-    setNative({ again: target });
-  };
   const actions: AppActions = {};
   const stopped = stoppedOf(integration, identity, uses);
   if (connectsNow(integration, identity, stopped)) {
     const [from] = stopped;
     actions.onConnect = () => {
-      setNative({ again: undefined, ...(from === undefined ? {} : { from }) });
+      setNative(from === undefined ? {} : { from });
     };
-  }
-  if (again !== undefined && !accountRows) {
-    actions.onSignIn = openNative(again);
   }
   // The client the company registered at a built-in's vendor, entered
   // by an admin: again, when the vendor turned it down or it was rotated
@@ -143,7 +107,7 @@ export const useAppActions = ({
     isAdmin(identity.role)
   ) {
     actions.onNewClient = () => {
-      setNative({ again: undefined, newClient: true });
+      setNative({ newClient: true });
     };
   }
   // A second account: a native connector's, or a toolkit's that signs in
@@ -155,11 +119,12 @@ export const useAppActions = ({
     (integration.source !== "composio" ||
       (integration.auth === "managed" && stopped.length === 0))
   ) {
-    actions.onConnectAnother = openNative();
+    actions.onConnectAnother = () => {
+      setNative({});
+    };
   }
   const dialogs = (
     <ConnectDialog
-      {...(native?.again === undefined ? {} : { again: native.again })}
       identity={identity}
       integration={integration}
       onOpenChange={(open) => {
@@ -175,35 +140,4 @@ export const useAppActions = ({
     />
   );
   return { actions, dialogs };
-};
-
-/**
- * Disconnect in the app panel's Manage menu, and the dialog it opens. The
- * app's page has none there: each of its account rows has its own.
- */
-export const useMenuDisconnect = (
-  integration: Integration,
-  identity: Identity
-): { actions: Pick<AppActions, "onDisconnect">; dialog: ReactNode } => {
-  const [open, setOpen] = useState(false);
-  const removable = removableOf(integration, identity);
-  if (removable === undefined) {
-    return { actions: {}, dialog: null };
-  }
-  return {
-    actions: {
-      onDisconnect: () => {
-        setOpen(true);
-      },
-    },
-    dialog: (
-      <DisconnectDialog
-        connection={removable}
-        label={connectionLabel(removable, integration)}
-        last={!integration.listed}
-        onOpenChange={setOpen}
-        open={open}
-      />
-    ),
-  };
 };

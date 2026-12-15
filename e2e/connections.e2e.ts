@@ -50,8 +50,9 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
   const page = await pageOf(user);
 
   // The list: one of their Microsoft 365 connections ran out beside ones
-  // that work, so its tile says it needs someone, not how to fix one
-  // account. Opened beside the list, its Manage menu offers to sign in again.
+  // that work, so its row says it needs someone, not how to fix one
+  // account. Connected rows have no trailing button and open their own page
+  // directly when clicked.
   await page.goto("/connectors");
   const search = page.getByRole("searchbox", { name: "Search connectors" });
   await search.fill("micro");
@@ -62,19 +63,17 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
     .filter({ hasText: "Microsoft 365" });
   await expect(tile).toContainText("Needs you");
   await expect(tile).not.toContainText("Sign in again");
-  await tile.getByRole("button", { name: "Quick view Microsoft 365" }).click();
-  await expect(page).toHaveURL(/[?&]app=native%3Amicrosoft/u);
-  const panel = page.getByRole("complementary", { name: "Microsoft 365" });
-  await panel.getByRole("button", { name: "Manage", exact: true }).click();
-  await expect(
-    page.getByRole("menuitem", { name: "Sign in again" })
-  ).toBeVisible();
-  await page.keyboard.press("Escape");
-  await panel.getByRole("button", { name: "Close" }).click();
-  await expect(panel).toHaveCount(0);
+  await expect(tile.getByRole("button")).toHaveCount(0);
   // A search that matches nothing says so.
   await search.fill("no such app at all");
   await expect(page.getByText("No apps match your search")).toBeVisible();
+  // Clicking a connected row opens its own page directly.
+  await search.fill("micro");
+  await tile.getByRole("link", { name: /Microsoft 365/u }).click();
+  await expect(page).toHaveURL(/\/connectors\/native(?::|%3A)microsoft$/u);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Microsoft 365" })
+  ).toBeVisible();
 
   // A link can name any ID: only a connection the page lists is news.
   await page.goto(

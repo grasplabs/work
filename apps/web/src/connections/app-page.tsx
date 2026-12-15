@@ -450,7 +450,6 @@ export const IntegrationAppPage = ({
     integration,
     identity,
     uses: uses?.state === "ready" ? uses.data : undefined,
-    accountRows: true,
   });
   // Each account row's own Sign in again and Disconnect, so their dialogs
   // grow from them.
