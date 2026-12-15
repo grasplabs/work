@@ -1,10 +1,5 @@
 import type { OwnAgentsUsage } from "@grasp-os/shared/agents";
 import type { Member } from "@grasp-os/shared/members";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-} from "@grasp-os/ui/components/empty";
 import { FieldGroup } from "@grasp-os/ui/components/field";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { plural } from "@lingui/core/macro";
@@ -12,10 +7,14 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 
 import type { Session } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
 import { formatDollars } from "../format.ts";
 import { orNull } from "../load-from-core.tsx";
-import { FactRow, SettingRow, SettingsGroup } from "../settings/section.tsx";
+import {
+  FactRow,
+  RowAlert,
+  SettingRow,
+  SettingsGroup,
+} from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
 // People's own agents, in Settings › Workspace for the company's admins
@@ -23,8 +22,8 @@ import { useCoreAction } from "../use-core-action.ts";
 // whether people may have agents of their own
 // (core's own-agents-switch.ts), and per person who has any, how many
 // and what they cost this month. Never what they are called or told:
-// those are their owners' alone. A Section card of rows, as Settings has
-// its settings: the switch first, then a fact row per person.
+// those are their owners' alone. A card of rows, as Settings has its
+// settings: the switch first, then a fact row per person who has any.
 
 /** What an admin reads of people's own agents. */
 export interface OwnAgentsAdmin {
@@ -57,50 +56,6 @@ export const readOwnAgentsAdmin = async (
   };
 };
 
-/** A row per person with agents of their own, or why there are none to show. */
-const UsageRows = ({
-  usage,
-  nameOf,
-}: {
-  usage: readonly OwnAgentsUsage[] | undefined;
-  nameOf: (personId: string) => string;
-}) => {
-  const { t } = useLingui();
-  if (usage === undefined || usage.length === 0) {
-    return (
-      <Empty
-        size="sm"
-        variant={usage === undefined ? "destructive" : "default"}
-      >
-        <EmptyHeader>
-          <EmptyDescription>
-            {usage === undefined
-              ? t`What they cost couldn't be loaded.`
-              : t`Nobody has an agent of their own yet.`}
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-  return (
-    <FieldGroup>
-      {usage.map((each) => {
-        const spent = formatDollars(each.spent);
-        const count = each.agents;
-        return (
-          <FactRow
-            help={t`${spent} this month`}
-            key={each.personId}
-            label={nameOf(each.personId)}
-          >
-            {plural(count, { one: "# agent", other: "# agents" })}
-          </FactRow>
-        );
-      })}
-    </FieldGroup>
-  );
-};
-
 /** The card of people's own agents; `editable` for the company's admins. */
 export const OwnAgentsCard = ({
   admin,
@@ -125,22 +80,22 @@ export const OwnAgentsCard = ({
   };
   return (
     <SettingsGroup
+      description={t`Let team members create private agents for their own work. Admins see counts and monthly spend, never prompts or chats.`}
       flush
-      // Behind the info mark: what an admin sees of them, and never.
-      info={t`Agents people make for themselves. Only their owner sees and asks them, and they do at most what Grasp may do for that person. You see how many each person has and what they cost, never what they are told.`}
-      title={t`People's own agents`}
+      title={t`Personal agents`}
     >
-      <FieldGroup>
+      <FieldGroup controls="fit">
         <SettingRow
-          info={
+          error={failure}
+          help={
             admin.on
-              ? t`Anyone in the company can make agents of their own.`
-              : t`Nobody can make one, and those people have don't answer until you turn this back on.`
+              ? undefined
+              : t`Paused — existing personal agents won't run until turned back on.`
           }
-          label={t`Let people make agents of their own`}
+          label={t`Allow personal agents`}
         >
           <Switch
-            aria-label={t`Let people make agents of their own`}
+            aria-label={t`Allow personal agents`}
             checked={admin.on}
             disabled={!editable || busy}
             onCheckedChange={(next) => {
@@ -151,9 +106,25 @@ export const OwnAgentsCard = ({
             }}
           />
         </SettingRow>
+        {admin.usage?.map((each) => {
+          const spent = formatDollars(each.spent);
+          const count = each.agents;
+          return (
+            <FactRow
+              help={t`${spent} this month`}
+              key={each.personId}
+              label={nameOf(each.personId)}
+            >
+              {plural(count, { one: "# agent", other: "# agents" })}
+            </FactRow>
+          );
+        })}
       </FieldGroup>
-      <UsageRows nameOf={nameOf} usage={admin.usage} />
-      <ErrorText>{failure}</ErrorText>
+      {admin.usage === undefined ? (
+        <RowAlert variant="warning">
+          {t`The number of personal agents and their spend couldn't be loaded. Reload the page to try again.`}
+        </RowAlert>
+      ) : null}
     </SettingsGroup>
   );
 };

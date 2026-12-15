@@ -25,7 +25,7 @@ test("Grasp's staff sign in as an admin while the company lets them, and are sig
     // An admin's change: people's own agents, off and on again.
     await staffPage.goto("/settings/workspace");
     const ownAgents = staffPage.getByRole("switch", {
-      name: "Let people make agents of their own",
+      name: "Allow personal agents",
     });
     await ownAgents.click();
     await expect(ownAgents).toHaveAttribute("aria-checked", "false");
@@ -33,15 +33,15 @@ test("Grasp's staff sign in as an admin while the company lets them, and are sig
     await expect(ownAgents).toHaveAttribute("aria-checked", "true");
     // The one they can't: whether Grasp's staff may be here.
     await expect(
-      staffPage.getByRole("switch", { name: "Let Grasp staff sign in" })
+      staffPage.getByRole("switch", { name: "Allow support access" })
     ).toBeDisabled();
 
     await adminPage.goto("/settings/workspace");
     await adminPage
-      .getByRole("switch", { name: "Let Grasp staff sign in" })
+      .getByRole("switch", { name: "Allow support access" })
       .click();
     await expect(
-      adminPage.getByText("Grasp's team can't sign in.")
+      adminPage.getByText("Grasp's team cannot sign in")
     ).toBeVisible();
     await expect(
       staffPage.getByRole("link", { name: "Invited as a guest? Use a code" })

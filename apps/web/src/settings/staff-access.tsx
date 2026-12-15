@@ -5,11 +5,10 @@ import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
 import { Link, useRouter } from "@tanstack/react-router";
 
-import { ErrorText } from "../error-text.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { SettingRow, SettingsGroup } from "./section.tsx";
 
-// Settings › Workspace › Grasp staff access, for the company's admins:
+// Settings › Workspace › Grasp support access, for the company's admins:
 // whether Grasp's staff may sign in (core's staff-access.ts), on until an
 // admin turns it off, and the way to what they did, the audit log with
 // only their events. Turning it off signs every staff member out at once.
@@ -36,24 +35,26 @@ export const StaffAccessSection = ({
       actions={
         <Button asChild size="sm" variant="outline">
           <Link search={{ by: "staff" }} to="/settings/audit">
-            {t`See what Grasp staff did`}
+            {t`View audit log`}
           </Link>
         </Button>
       }
+      description={t`Allow Grasp's support team to sign in as an admin for setup or troubleshooting. Every action is recorded in your audit log.`}
       flush
-      title={t`Grasp staff access`}
+      title={t`Grasp support access`}
     >
-      <FieldGroup>
+      <FieldGroup controls="fit">
         <SettingRow
+          error={failure}
           help={
             access.on
-              ? t`Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log.`
-              : t`Grasp's team can't sign in.`
+              ? undefined
+              : t`Off — Grasp's team cannot sign in, and any active support sessions are signed out immediately.`
           }
-          label={t`Let Grasp staff sign in`}
+          label={t`Allow support access`}
         >
           <Switch
-            aria-label={t`Let Grasp staff sign in`}
+            aria-label={t`Allow support access`}
             checked={access.on}
             disabled={!editable || busy}
             onCheckedChange={(on) => {
@@ -65,7 +66,6 @@ export const StaffAccessSection = ({
           />
         </SettingRow>
       </FieldGroup>
-      <ErrorText>{failure}</ErrorText>
     </SettingsGroup>
   );
 };

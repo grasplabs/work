@@ -69,7 +69,7 @@ const StaffAccess = ({
     return <StaffAccessSection access={read.data} editable={editable} />;
   }
   return (
-    <SettingsGroup title={t`Grasp staff access`}>
+    <SettingsGroup title={t`Grasp support access`}>
       <NotLoadedState heading="h3" page={read} />
     </SettingsGroup>
   );
@@ -88,7 +88,7 @@ const OwnAgents = ({
     return <OwnAgentsCard admin={read.data} editable={editable} />;
   }
   return (
-    <SettingsGroup title={t`People's own agents`}>
+    <SettingsGroup title={t`Personal agents`}>
       <NotLoadedState heading="h3" page={read} />
     </SettingsGroup>
   );
@@ -124,7 +124,7 @@ const WorkspacePending = () => {
   return (
     <>
       <OrgCardLoading canChange={isAdmin(identity.role)} />
-      <PageSkeletonSettings sections={[2, 2, 1]} />
+      <PageSkeletonSettings sections={[2, 1, 1]} />
     </>
   );
 };
