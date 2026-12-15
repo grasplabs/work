@@ -1048,8 +1048,8 @@ describe("Interviews", () => {
     );
     expect(
       missing(page.main(), [
-        "Removed by the participant, which ended the interview",
-        "The transcript stays until the interview is deleted.",
+        "Removed by participant (interview ended)",
+        "the transcript stays until deletion or expiry.",
         "Who signs off?",
       ])
     ).toStrictEqual([]);
@@ -1078,7 +1078,7 @@ describe("Interviews", () => {
       }
     );
     expect(page.main()).toContain("Map the approval steps.");
-    expect(page.main()).not.toContain("Persona results");
+    expect(page.main()).not.toContain("Discovery results");
   });
 
   it("shows feedback, persona results and connects suggestions to transcript lines, saving notes on the intended turn", async () => {
@@ -1191,7 +1191,7 @@ describe("Interviews", () => {
     expect(
       missing(page.main(), [
         "Sign-ups closed",
-        "Configure email, Turnstile, and audio storage",
+        "Configure email, Turnstile, ElevenLabs, and audio storage",
       ])
     ).toStrictEqual([]);
   });
@@ -1284,7 +1284,7 @@ describe("Interviews", () => {
     available = true;
     await press("Try again");
     expect(page.main()).toContain(
-      "Add an interviewer version in Settings before inviting anyone."
+      "Add an interviewer version in Settings before inviting participants."
     );
     expect(
       [...document.querySelectorAll("button")].find(

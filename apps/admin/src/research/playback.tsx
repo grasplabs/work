@@ -36,7 +36,7 @@ import type { LineMark, Session } from "./recording.ts";
 export type ClipRead = { wav: Blob } | { error: string };
 export type ReadClip = (clip: LabRecordingClip) => Promise<ClipRead>;
 
-const unplayable = "This part of the recording couldn’t be played.";
+const unplayable = "Couldn’t play this clip. Try again.";
 
 /** How the admin asks Research: `requestLab`. */
 export type AskResearch = (command: LabCommand) => Promise<LabResult>;
@@ -258,7 +258,7 @@ export class RecordingPlayback {
       }
       this.#fail(
         error instanceof DOMException && error.name === "NotAllowedError"
-          ? "The browser didn’t allow playing. Press play again."
+          ? "Your browser blocked playback. Press play again."
           : unplayable
       );
     }
@@ -522,7 +522,7 @@ export const RecordingPlayer = ({
           {`${clock(shown * 1000)} / ${clock(session.total)}`}
         </Text>
         <Slider
-          thumbLabels={["Place in recording"]}
+          thumbLabels={["Playback position"]}
           min={0}
           max={Math.max(total, 1)}
           step={1}
@@ -550,7 +550,7 @@ export const RecordingPlayer = ({
       {marks.length === 0 ? null : (
         <div {...stylex.props(styles.stack)}>
           <Text size="sm" weight="medium">
-            Hear a transcript line
+            Jump to transcript line
           </Text>
           <ul
             {...stylex.props(styles.marks)}

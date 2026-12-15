@@ -219,10 +219,10 @@ export const linesNearAudio = (
 export const channelWords = (clips: readonly PlacedClip[]): string => {
   const stereo = clips.filter(({ clip }) => clip.channels === 2).length;
   if (stereo === clips.length) {
-    return "Stereo: participant left, Stephen right";
+    return "Stereo (participant left, Stephen right)";
   }
   if (stereo === 0) {
-    return "Mono: one channel";
+    return "Mono (single channel)";
   }
-  return `Stereo (participant left, Stephen right) in ${stereo} of ${clips.length} clips, mono in the rest`;
+  return `Stereo in ${stereo} of ${clips.length} clips, mono in the rest`;
 };

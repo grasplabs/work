@@ -381,7 +381,7 @@ const Directory = ({
   return (
     <ResearchPage
       title="Interviews"
-      description="Invite people, follow each interview and review what it found."
+      description="Invite participants, track progress, and review transcripts, audio, and scores."
       paused={settings.paused}
       action={
         <div {...stylex.props(styles.actions)}>
@@ -392,11 +392,11 @@ const Directory = ({
     >
       {versions.length === 0 ? (
         <Alert variant="warning">
-          <AlertTitle>No interviewer version to invite with</AlertTitle>
+          <AlertTitle>No active interviewer version</AlertTitle>
           <AlertDescription>
             Add an interviewer version in{" "}
             <Link to="/research/settings">Settings</Link> before inviting
-            anyone.
+            participants.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -406,16 +406,15 @@ const Directory = ({
             <EmptyMedia illustration="nothing" />
             <EmptyTitle>No interviews yet</EmptyTitle>
             <EmptyDescription>
-              Invite someone by email, or create a personal link to share
-              yourself. Each interview, its feedback and its results appear
-              here.
+              Send an email invitation or create a personal link. Interviews,
+              recordings, feedback, and scores will appear here.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
         <PagePart
           title="All interviews"
-          description="Newest first. Open one to read its transcript, hear its recording and review its results."
+          description="Newest first."
           action={
             <Button
               aria-label="Refresh interviews"
@@ -434,7 +433,7 @@ const Directory = ({
                   {`${failed} ${plural(failed, "invitation", "invitations")} couldn’t be delivered`}
                 </AlertTitle>
                 <AlertDescription>
-                  Open each one to check the address and send it again.
+                  Open each interview to check the address and resend.
                 </AlertDescription>
                 <AlertAction>
                   <Button
@@ -444,7 +443,7 @@ const Directory = ({
                       setFilters({ ...all, stage: undelivered });
                     }}
                   >
-                    Show them
+                    Show failed
                   </Button>
                 </AlertAction>
               </Alert>
@@ -453,7 +452,7 @@ const Directory = ({
               <Input
                 type="search"
                 aria-label="Search interviews"
-                placeholder="Search by name, email, company or team"
+                placeholder="Search name, email, company, or team"
                 value={filters.query}
                 onChange={(event) => {
                   change({ query: event.target.value });
@@ -515,10 +514,7 @@ const Directory = ({
               </span>
             </div>
             {shown.length === 0 ? (
-              <EmptyPart>
-                No interviews match these filters. Clear them to see every
-                interview.
-              </EmptyPart>
+              <EmptyPart>No interviews match these filters.</EmptyPart>
             ) : (
               <DataRows
                 label="Interviews"
@@ -579,7 +575,7 @@ const InterviewFailed = ({ result }: { result: LabResult }) => {
         <AlertTitle>
           {result.type === "error"
             ? result.message
-            : "Couldn’t load the interview."}
+            : "Couldn’t load this interview."}
         </AlertTitle>
       </Alert>
       <Button variant="outline" onClick={refresh}>

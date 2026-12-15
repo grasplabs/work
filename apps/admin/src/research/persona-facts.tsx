@@ -47,9 +47,9 @@ const depthNames: Record<FactDepth, string> = {
 
 /** What each topic holds, to prompt the facts staff write under it. */
 export const topicHints: Record<PersonaTopic, string> = {
-  responsibilities: "What they own, decide and answer for.",
+  responsibilities: "What they own, decide, and answer for.",
   workflow: "The steps of their work, in order.",
-  tools: "The systems, files and apps they use.",
+  tools: "The systems, files, and apps they use.",
   handoffs: "Who they get work from, and who they pass it to.",
   exceptions: "What happens when things don’t go to plan.",
   workarounds: "Unofficial fixes and shortcuts.",

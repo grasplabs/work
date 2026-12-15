@@ -33,19 +33,19 @@ const itemsOf = (
   return [
     {
       id: "adherence",
-      label: `Manner, assigned ${variantWords[variant].label.toLowerCase()}`,
+      label: `Speaking style (assigned ${variantWords[variant].label.toLowerCase()})`,
       value: adherenceWords[review.adherence],
       group: "role",
     },
     {
       id: "consistency",
-      label: "Persona facts",
+      label: "Persona consistency",
       value: consistencyWords[review.consistency],
       group: "role",
     },
     {
       id: "revealed",
-      label: "How found facts first came up",
+      label: "How facts surfaced",
       value:
         found === 0
           ? "No facts found"
@@ -61,7 +61,7 @@ const itemsOf = (
     },
     {
       id: "supported",
-      label: "Notes supported by the participant",
+      label: "Notes supported by transcript",
       value:
         checked === 0
           ? uncheckedNotes(review.uncertain)
@@ -74,7 +74,7 @@ const itemsOf = (
       value:
         review.unsupported === 0
           ? "None"
-          : `${notes(review.unsupported)}: check against the transcript`,
+          : `${notes(review.unsupported)} — check against transcript`,
       group: "notes",
     },
   ];
@@ -87,7 +87,7 @@ export const RoleReviewPart = ({ interview }: { interview: LabDetail }) => {
   }
   return (
     <PagePart
-      title="Role play, AI estimate"
+      title="Role play (AI estimate)"
       description={estimateNote}
       action={
         rolePlayOf(interview) === "off" ? (
@@ -99,8 +99,8 @@ export const RoleReviewPart = ({ interview }: { interview: LabDetail }) => {
         <PartNote>
           {interview.reviewStatus === "pending" &&
           interview.personaVersion?.factGuides
-            ? "The role review is pending. Refresh to check again."
-            : "No role review for this interview. It counts as unknown in every figure."}
+            ? "Role review is in progress. Refresh in a moment."
+            : "No role review for this interview. Excluded from role-play aggregates."}
         </PartNote>
       ) : (
         <>
@@ -111,9 +111,9 @@ export const RoleReviewPart = ({ interview }: { interview: LabDetail }) => {
           />
           {rolePlayOf(interview) === "off" ? (
             <PartNote>
-              Off script: a different manner, or the persona contradicted. The
-              interview stays in every figure unless results show only
-              interviews played as assigned.
+              Flagged off script due to a different speaking style or a
+              contradiction. Still included in overall results unless filtered
+              to “Played as assigned only”.
             </PartNote>
           ) : null}
         </>

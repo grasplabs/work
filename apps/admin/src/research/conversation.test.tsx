@@ -534,8 +534,8 @@ describe("one interview's measurements", () => {
         "prompt 3",
         "Stephen v1 and Stephen v2",
         "Assigned at random",
-        "Off, no audio kept",
-        "The participant didn’t opt in to audio recording, which was optional when they agreed.",
+        "Off — no audio kept",
+        "The participant declined optional audio recording under an earlier notice.",
         "Audio training for StephenNot allowed",
       ].filter((words) => !text.includes(words))
     ).toStrictEqual([]);
@@ -576,7 +576,7 @@ describe("one interview's measurements", () => {
     const root = await show(<ConversationDetails interview={interview({})} />);
     const text = document.body.textContent;
     expect(text).toContain("Not measured.");
-    expect(text).not.toContain("Off, no audio kept");
+    expect(text).not.toContain("Off — no audio kept");
     expect(text).toContain("Not recorded");
     expect(text).toContain("Audio training for StephenNot allowed");
     await act(async () => {
@@ -604,15 +604,15 @@ describe("one interview's role play", () => {
     const text = document.body.textContent;
     expect(
       [
-        "Role play, AI estimate",
+        "Role play (AI estimate)",
         "never to judge a participant",
         "Off script",
-        "Manner, assigned reserved",
+        "Speaking style (assigned reserved)",
         "Matched style",
         "Contradicted persona",
         "2 volunteered, 1 on first question, and 1 on follow-up",
         "3 of 4 notes (75%), 1 uncertain excluded",
-        "1 note: check against the transcript",
+        "1 note — check against transcript",
       ].filter((words) => !text.includes(words))
     ).toStrictEqual([]);
     await act(async () => {
@@ -642,7 +642,7 @@ describe("one interview's role play", () => {
         })}
       />
     );
-    expect(document.body.textContent).toContain("The role review is pending.");
+    expect(document.body.textContent).toContain("Role review is in progress.");
     await act(async () => {
       root.unmount();
       await Promise.resolve();
@@ -677,7 +677,7 @@ describe("one interview's role play", () => {
     const text = document.body.textContent;
     expect(text).toContain("No role review for this interview.");
     expect(text).not.toContain("Off script");
-    expect(text.match(/Role play, AI estimate/gu)).toHaveLength(1);
+    expect(text.match(/Role play \(AI estimate\)/gu)).toHaveLength(1);
     await act(async () => {
       root.unmount();
       await Promise.resolve();

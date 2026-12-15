@@ -282,10 +282,10 @@ describe("playing an interview's recording", () => {
     const root = await show(interview(), lab.ask);
     expect(
       [
-        "36 s in 4 clips",
-        "Stereo: participant left, Stephen right",
+        "36 s (4 clips)",
+        "Stereo (participant left, Stephen right)",
         "Audio training for StephenNot allowed",
-        "On by opt-in, for staff quality review",
+        "Optional opt-in (staff quality review)",
       ].filter((words) => !text().includes(words))
     ).toStrictEqual([]);
     const steps = [look(lab)];
@@ -498,27 +498,27 @@ describe("playing an interview's recording", () => {
           "Required to take part",
           "Audio training for StephenAllowed",
           "Agreed",
-          "36 s in 4 clips",
+          "36 s (4 clips)",
           "10 min",
-          "Lines saved near audio2 of 3",
-          "The interview isn’t finished.",
-          "check the transcript for what the audio misses",
+          "Transcript lines near audio2 of 3",
+          "Interview in progress.",
+          "check the transcript for missing moments",
         ],
       ],
       [
         interview({}),
         [
-          "Optional, opted in on an earlier notice",
+          "Optional (earlier notice opt-in)",
           "Opted in",
-          "On by opt-in, for staff quality review",
+          "Optional opt-in (staff quality review)",
         ],
       ],
       [
         interview({ recordingRequired: true, recording: undefined }),
         [
-          "Removed by the participant, which ended the interview",
+          "Removed by participant (interview ended)",
           "Audio training for StephenNot allowed",
-          "The transcript stays until the interview is deleted.",
+          "the transcript stays until deletion or expiry.",
         ],
       ],
       [
@@ -528,8 +528,8 @@ describe("playing an interview's recording", () => {
           configuration: configuration(false),
         }),
         [
-          "Required, not agreed yet",
-          "The participant hasn’t agreed to the current notice",
+          "Required — awaiting consent",
+          "The participant hasn’t agreed to the current notice yet",
         ],
       ],
     ] as const;
@@ -560,15 +560,15 @@ describe("playing an interview's recording", () => {
           recording: undefined,
           configuration: configuration(false),
         }),
-        "The participant didn’t opt in to audio recording, which was optional when they agreed.",
+        "The participant declined optional audio recording under an earlier notice.",
       ],
       [
         interview({ recording: { consentedAt: start, clips: [] } }),
-        "No audio kept. Audio is recorded only while the participant talks with Stephen",
+        "No audio clips saved yet. Audio captures only live conversation with Stephen",
       ],
       [
         interview({ recording: undefined, configuration: undefined }),
-        "Held before audio could be recorded.",
+        "Held before audio recording was available.",
       ],
     ] as const;
     const shown: boolean[] = [];

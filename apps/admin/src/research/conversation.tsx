@@ -520,20 +520,20 @@ const recordingWords = (recording: RecordingState): string => {
       return notRecorded;
     }
     case "declined": {
-      return "Off, no audio kept";
+      return "Off — no audio kept";
     }
     case "awaiting": {
-      return "Required, not agreed yet";
+      return "Required — awaiting consent";
     }
     case "removed": {
       return recording.required
-        ? "Removed by the participant, which ended the interview"
-        : "Removed by the participant";
+        ? "Removed by participant (interview ended)"
+        : "Removed by participant";
     }
     case "kept": {
       return recording.required
-        ? "Required to take part, for staff quality review"
-        : "On by opt-in, for staff quality review";
+        ? "Required to take part (staff quality review)"
+        : "Optional opt-in (staff quality review)";
     }
     default: {
       return recording satisfies never;
@@ -587,13 +587,13 @@ const configurationItems = (
           ),
           item(
             "assignment",
-            "How the version was chosen",
+            "Version assignment",
             assignmentWords[configuration.assignmentMode],
             "assignment"
           ),
           item(
             "active",
-            "Versions in use then",
+            "Active versions at invite",
             configuration.activeVersions.length === 0
               ? notRecorded
               : formatList(configuration.activeVersions),
@@ -609,18 +609,18 @@ const recordingNote = (
 ): string => {
   switch (recording.kind) {
     case "unknown": {
-      return "Held before audio could be recorded. No audio is kept.";
+      return "Held before audio recording was available. No audio is kept.";
     }
     case "declined": {
-      return "The participant didn’t opt in to audio recording, which was optional when they agreed. No audio is kept.";
+      return "The participant declined optional audio recording under an earlier notice. No audio is kept.";
     }
     case "awaiting": {
-      return "Audio recording is required to take part. The participant hasn’t agreed to the current notice, so the interview can’t go on until they do. No audio is kept.";
+      return "Audio recording is required to take part. The participant hasn’t agreed to the current notice yet, so no audio is kept.";
     }
     case "removed": {
       return recording.required
-        ? "The participant removed the recording, which ended the interview. Its audio is deleted and nothing more is recorded. The transcript stays until the interview is deleted."
-        : "The participant removed the recording. Its audio is deleted and nothing more is recorded.";
+        ? "The participant stopped recording, which ended the interview. All audio is deleted; the transcript stays until deletion or expiry."
+        : "The participant removed the recording. All audio is deleted and nothing more is recorded.";
     }
     default: {
       return recording satisfies never;
@@ -630,10 +630,12 @@ const recordingNote = (
 
 // Never promise the audio holds the whole conversation: say where it can't.
 const whenRecorded =
-  "Audio is recorded only while the participant talks with Stephen: not the sound check, the guide or pauses, nor after they leave. While they’re muted, their microphone isn’t recorded. A dropped connection or a clip that didn’t upload leaves a gap, and at most an hour of audio is kept, so check the transcript for what the audio misses.";
+  "Audio captures only live conversation with Stephen — never the sound check, guide, pauses, or time after leaving. Muting excludes the participant’s mic. Dropped connections or failed uploads leave gaps, and at most 1 hour of audio is stored, so check the transcript for missing moments.";
 
 const unfinished =
-  "The interview isn’t finished. The audio holds only what was uploaded so far: the participant may have left early, or the last clips may still be on their way.";
+  "Interview in progress. Audio includes only clips uploaded so far; final clips may still be arriving.";
+const endedEarly =
+  "This interview ended before completion. Audio includes only clips uploaded before the link was revoked.";
 
 const keptItems = (
   interview: LabDetail,
@@ -648,10 +650,10 @@ const keptItems = (
   return [
     item(
       "terms",
-      "Recording",
+      "Recording terms",
       recording.required
         ? "Required to take part"
-        : "Optional, opted in on an earlier notice",
+        : "Optional (earlier notice opt-in)",
       "consent"
     ),
     item(
@@ -664,13 +666,13 @@ const keptItems = (
       "kept",
       "Audio kept",
       clips.length === 0
-        ? "None"
-        : `${duration(total)} in ${clips.length} ${plural(clips.length, "clip", "clips")}`,
+        ? "None yet"
+        : `${duration(total)} (${clips.length} ${plural(clips.length, "clip", "clips")})`,
       "audio"
     ),
     item(
       "time",
-      "Time in the interview",
+      "Active interview time",
       interview.durationMs === 0 ? "Not timed" : duration(interview.durationMs),
       "audio"
     ),
@@ -679,7 +681,7 @@ const keptItems = (
       : [
           item(
             "lines",
-            "Lines saved near audio",
+            "Transcript lines near audio",
             `${near.near} of ${near.timed}`,
             "audio"
           ),
@@ -689,8 +691,8 @@ const keptItems = (
       : [item("channels", "Channels", channelWords(clips), "audio")]),
     item(
       "deleted",
-      "Deleted",
-      `With the interview, by ${formatTime(new Date(interview.expiresAt))} UTC`,
+      "Scheduled deletion",
+      `With interview, by ${formatTime(new Date(interview.expiresAt))} UTC`,
       "uses"
     ),
     trainingPermission(interview),
@@ -710,7 +712,7 @@ const Recording = ({
     return (
       <PagePart
         title="Recording"
-        description="Grasp staff can listen for research and quality review."
+        description="Private to Grasp staff for research and quality review. Streams on demand; never downloadable."
       >
         <PartNote>{recordingNote(recording)}</PartNote>
       </PagePart>
@@ -726,7 +728,7 @@ const Recording = ({
   return (
     <PagePart
       title="Recording"
-      description="Grasp staff can listen for research and quality review."
+      description="Private to Grasp staff for research and quality review. Streams on demand; never downloadable."
     >
       <KeyValueList
         orientation="horizontal"
@@ -734,10 +736,12 @@ const Recording = ({
         items={keptItems(interview, recording)}
       />
       {interview.completedAt === null ? (
-        <PartNote>{unfinished}</PartNote>
+        <PartNote>
+          {interview.status === "revoked" ? endedEarly : unfinished}
+        </PartNote>
       ) : null}
       {session.clips.length === 0 ? (
-        <PartNote>{`No audio kept. ${whenRecorded}`}</PartNote>
+        <PartNote>{`No audio clips saved yet. ${whenRecorded}`}</PartNote>
       ) : (
         <>
           <RecordingPlayer
@@ -747,7 +751,7 @@ const Recording = ({
             marks={marks}
           />
           <PartNote>
-            {`${whenRecorded} The player joins the clips and skips what wasn’t recorded. Lines are timed when they were saved, not when spoken, and clip times come from the participant’s device, so a line plays from about ${leadMs / 1000} seconds before it was saved.`}
+            {`${whenRecorded} Clips play end to end; because lines are timestamped when saved and clips use device time, jumping to a line starts about ${leadMs / 1000} seconds before it was saved.`}
           </PartNote>
         </>
       )}
@@ -798,7 +802,7 @@ export const ConversationDetails = ({
     </PagePart>
     <PagePart
       title="Version and allowed uses"
-      description="What ran this interview, and what its record may be used for."
+      description="Configuration snapshot and consent terms for this interview."
     >
       <KeyValueList
         orientation="horizontal"
@@ -807,10 +811,10 @@ export const ConversationDetails = ({
       />
       <PartNote>
         Recording is required for new interviews. Grasp may use audio to train
-        and improve Stephen only with separate permission. Earlier agreements
-        don’t qualify. Participants can withdraw training permission and still
-        take part. Removing audio or deleting the interview also stops future
-        training use.
+        Stephen only with separate opt-in permission (earlier agreements never
+        qualify). Participants can stop training use without ending the
+        interview; removing audio, revoking the link, or deleting the interview
+        also stops future training.
       </PartNote>
     </PagePart>
   </>

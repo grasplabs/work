@@ -52,7 +52,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { formatDate, formatList, plural } from "../admin/words.ts";
+import { formatDate, formatList, plural, whole } from "../admin/words.ts";
 import { requestLab } from "./manage.ts";
 import { kindWords, languages, textOf, variantWords } from "./words.ts";
 
@@ -167,20 +167,20 @@ const InviteFields = ({
       ].cue;
     }
     return count > 0 && count <= emailBatch
-      ? `The addresses take the variants in turn: ${spreadWords(count)}.`
-      : "The addresses take the variants in turn, so each gets as many.";
+      ? `Assigned evenly across variants: ${spreadWords(count)}.`
+      : "Assigned evenly across Open, Reserved, and Distracted.";
   };
   const addressNote = () => {
     if (count === 0) {
-      return `One address per line, up to ${emailBatch}. Each person gets their own private link.`;
+      return `One per line or comma-separated, up to ${emailBatch}. Each person receives a unique private link.`;
     }
     if (count > emailBatch) {
-      return `${count} addresses: send at most ${emailBatch} at once.`;
+      return `${count} addresses — send at most ${emailBatch} at once.`;
     }
     if (chosen === undefined && count > 1) {
-      return `${count} addresses. Without a persona, invite one person at a time, or choose a persona.`;
+      return `${count} addresses. Own-work invites carry one name — invite one address at a time, or select a persona.`;
     }
-    return `${count} ${plural(count, "address", "addresses")}, each with their own private link.`;
+    return `${count} ${plural(count, "address", "addresses")}, each with a unique private link.`;
   };
   return (
     <>
@@ -209,9 +209,9 @@ const InviteFields = ({
               <FieldLabel>Participant name</FieldLabel>
               <Input name="name" required maxLength={80} />
               <FieldDescription>
-                {email
-                  ? "Used in the invitation and to find the interview here."
-                  : "Only staff see it; it helps you find the interview here."}
+                {chosen === undefined
+                  ? "Stephen uses this to greet them, and staff use it to find the interview."
+                  : "Only staff see this, to identify the interview."}
               </FieldDescription>
             </Field>
           )}
@@ -231,7 +231,7 @@ const InviteFields = ({
                 }}
               >
                 <NativeSelectOption value="">
-                  None: their own work
+                  Own work (no persona)
                 </NativeSelectOption>
                 {setup.personas.map((option) => (
                   <NativeSelectOption key={option.id} value={option.id}>
@@ -252,7 +252,7 @@ const InviteFields = ({
                 >
                   {email ? (
                     <NativeSelectOption value={spread}>
-                      Spread across all three
+                      Spread evenly across all three
                     </NativeSelectOption>
                   ) : null}
                   {personaVariants.map((option) => (
@@ -270,7 +270,7 @@ const InviteFields = ({
             </FieldDescription>
           ) : (
             <FieldDescription>
-              {`${[chosen.title, chosen.company, chosen.team].filter(Boolean).join(" · ")}. The participant plays this persona; the interviewer sees only its name, role and company. `}
+              {`${[chosen.title, chosen.company, chosen.team].filter(Boolean).join(" · ")}${[chosen.title, chosen.company, chosen.team].some(Boolean) ? ". " : ""}The participant plays this role; Stephen sees only the profile, never the background or facts. `}
               {variantNote()}
             </FieldDescription>
           )}
@@ -333,7 +333,7 @@ const InviteFields = ({
               <FieldLabel>Personal message (optional)</FieldLabel>
               <Textarea name="message" rows={3} maxLength={2000} />
               <FieldDescription>
-                Shown as plain text above the invitation.
+                Appears as plain text above the invitation.
               </FieldDescription>
             </Field>
           ) : null}
@@ -356,17 +356,16 @@ const InviteFields = ({
             <FieldDescription>
               <span {...stylex.props(styles.figure)}>
                 {kept === null
-                  ? `From 1 to ${labRetentionDays} days, counted from today. Choose the shortest period that works.`
-                  : `The interview and its audio are deleted on ${daysFrom(now, kept)}. If they haven’t agreed to take part by ${daysFrom(now, Math.min(labInviteDays, kept))}, the link stops working and the invitation is deleted then. Choose the shortest period that works.`}
+                  ? `From 1 to ${whole(labRetentionDays)} days (5 years max), counted from today. Choose the shortest period you need.`
+                  : `Deleted on ${daysFrom(now, kept)} (max ${whole(labRetentionDays)} days / 5 years). Unaccepted invites expire on ${daysFrom(now, Math.min(labInviteDays, kept))}. Choose the shortest period you need.`}
               </span>
             </FieldDescription>
           </Field>
           <Alert>
             <AlertTitle>Recording is required to take part</AlertTitle>
             <AlertDescription>
-              Grasp staff can listen for research and quality review. Training
-              Stephen on the audio needs the participant’s separate permission,
-              which is optional.
+              Grasp staff can listen for research and quality review. Audio
+              training for Stephen is optional and requires separate permission.
             </AlertDescription>
           </Alert>
         </FieldGroup>
@@ -391,9 +390,8 @@ const PersonalLink = ({ url, close }: { url: string; close: () => void }) => {
       <DialogHeader>
         <DialogTitle>Personal link ready</DialogTitle>
         <DialogDescription>
-          Copy it now: for security, it’s shown only once. Anyone with the link
-          can open this interview, so share it privately and only with the
-          participant.
+          Copy this link now — it’s shown only once. Anyone with it can open
+          this interview, so share it privately with this participant.
         </DialogDescription>
       </DialogHeader>
       <DialogBody>
@@ -408,7 +406,9 @@ const PersonalLink = ({ url, close }: { url: string; close: () => void }) => {
         />
         {failed ? (
           <Alert variant="destructive">
-            <AlertTitle>Select the link and copy it manually.</AlertTitle>
+            <AlertTitle>
+              Copy failed — select the link above and copy it manually.
+            </AlertTitle>
           </Alert>
         ) : null}
       </DialogBody>
@@ -432,11 +432,11 @@ const PersonalLink = ({ url, close }: { url: string; close: () => void }) => {
 
 const deliverySummary = (failed: number, refused?: string) => {
   if (failed > 0) {
-    return `${failed} couldn’t be delivered. Open the interview to check the address and send it again.`;
+    return `${failed} couldn’t be delivered. Open ${plural(failed, "that interview", "those interviews")} from the list to check the address and resend.`;
   }
   return refused === undefined
     ? "Each person received their own private link."
-    : "The invitations that went through each received their own private link.";
+    : "The invitations that went through each received a private link.";
 };
 
 // What was sent, and why the rest of the batch wasn't: those that went
@@ -467,8 +467,8 @@ const Delivered = ({
           <AlertTitle>{refused}</AlertTitle>
           <AlertDescription>
             {unsent && unsent.length > 0
-              ? `Not sent: ${unsent.join(", ")}. Invite only those addresses again.`
-              : "The rest weren’t sent. Check the interview list, then invite only the addresses missing from it."}
+              ? `Not sent: ${unsent.join(", ")}. Retry only these addresses.`
+              : "The remaining addresses weren’t sent. Check the interview list before retrying so you don’t duplicate invites."}
           </AlertDescription>
         </Alert>
       </DialogBody>
@@ -516,7 +516,7 @@ const send = async (
   );
   const variant = textOf(form.get("variant"));
   const single = personaVariants.find((option) => option === variant) ?? "open";
-  const retention = `Enter a name and choose a version and a retention period of 1 to ${labRetentionDays} days.`;
+  const retention = `Enter a name, choose a version, and set retention between 1 and ${whole(labRetentionDays)} days.`;
   if (!email) {
     const invite = labInviteSchema.safeParse(inviteOf(form, persona, single));
     if (!invite.success) {
@@ -535,7 +535,7 @@ const send = async (
     return `Enter 1 to ${emailBatch} email addresses.`;
   }
   if (persona === undefined && addresses.length > 1) {
-    return "Without a persona, the invitation carries one person’s name. Invite one address at a time, or choose a persona.";
+    return "Own-work invitations carry one person’s name. Invite one address at a time, or select a persona.";
   }
   const message = textOf(form.get("message"));
   const batches: { invite: LabInvite; emails: string[] }[] = [];
@@ -565,7 +565,7 @@ const send = async (
   const reason =
     refused.type === "error"
       ? refused.message
-      : "Couldn’t send the invitations.";
+      : "Couldn’t send the invitations. Try again.";
   const unsent = batches.flatMap((batch, index) =>
     results[index]?.type === "delivery" ? [] : batch.emails
   );
@@ -612,7 +612,9 @@ export const Invite = ({
     change(false);
     refresh();
   };
-  const title = email ? "Invite by email" : "New personal link";
+  const title = email ? "Invite by email" : "Create personal link";
+  const submitLabel = email ? "Send invitations" : "Create link";
+  const busyLabel = email ? "Sending…" : "Creating…";
   return (
     <Dialog
       open={open}
@@ -647,8 +649,8 @@ export const Invite = ({
               <DialogTitle>{title}</DialogTitle>
               <DialogDescription>
                 {email
-                  ? "Each person gets an email with their own private link to a voice interview with Stephen."
-                  : "Create a private link to a voice interview with Stephen, for one person. You share it yourself. Only the name is required."}
+                  ? "Send each person a private voice interview link with Stephen."
+                  : "Create a private voice interview link to share yourself. Only a name is required."}
               </DialogDescription>
             </DialogHeader>
             <form
@@ -682,7 +684,7 @@ export const Invite = ({
                   Cancel
                 </Button>
                 <Button type="submit" disabled={busy}>
-                  {email ? "Send invitations" : "Create link"}
+                  {busy ? busyLabel : submitLabel}
                 </Button>
               </DialogFooter>
             </form>

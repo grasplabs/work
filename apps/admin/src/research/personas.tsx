@@ -275,7 +275,7 @@ const PersonaDetail = ({
       ) : null}
       <PagePart
         title={`Revision ${current.version}`}
-        description={`Active since ${sinceWords(current)} · ${interviewsWords(usedRevision(rows, current).length)}`}
+        description={`${current.archived ? "Created" : "Active since"} ${sinceWords(current)} · ${interviewsWords(usedRevision(rows, current).length)}`}
         action={
           current.archived ? <Badge variant="warning">Archived</Badge> : null
         }
@@ -437,7 +437,7 @@ const Directory = ({
             <Input
               type="search"
               aria-label="Search personas"
-              placeholder="Search by name, job title, company or team"
+              placeholder="Search name, job title, company, or team"
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
@@ -498,7 +498,7 @@ const Directory = ({
             </EmptyTitle>
             <EmptyDescription>
               {filtered
-                ? "Try another name, job title, company or team, or clear the filters."
+                ? "Try another name, job title, company, or team, or clear the filters."
                 : "Show all personas to see the rest."}
             </EmptyDescription>
           </EmptyHeader>

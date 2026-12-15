@@ -114,13 +114,13 @@ export const closedBecause = (
     return "Interviews are paused.";
   }
   if (versions.length === 0) {
-    return "Add an interviewer version above first.";
+    return "Add an interviewer version first.";
   }
   if (!settings.versions.some((version) => versions.includes(version))) {
-    return "Select at least one active version for public sign-ups below.";
+    return "Select at least one active version for public sign-ups.";
   }
   if (!enrollmentConfigured) {
-    return "Configure email, Turnstile, and audio storage for this environment first.";
+    return "Configure email, Turnstile, ElevenLabs, and audio storage for this environment first.";
   }
   return null;
 };
@@ -196,7 +196,7 @@ const signUpChecks = (
   },
   {
     id: "configured",
-    label: "Email, Turnstile, and audio storage configured",
+    label: "Email, Turnstile, ElevenLabs, and audio storage configured",
     done: data.enrollmentConfigured,
     detail: data.enrollmentConfigured
       ? undefined
@@ -257,7 +257,8 @@ const Readiness = ({
   /** The form has changes not yet saved, which the readiness already shows. */
   changed: boolean;
 }) => {
-  const open = closedBecause(settings, data) === null;
+  const closed = closedBecause(settings, data);
+  const open = closed === null;
   const invites = inviteChecks(settings, data);
   const inviteReady = invites.every(
     ({ done, optional }) => done || optional === true
@@ -290,7 +291,10 @@ const Readiness = ({
           title="Public sign-ups"
           ready={open}
           state={open ? "Open" : "Closed"}
-          next="Anyone can request a private interview link on Grasp Research."
+          next={
+            closed ??
+            "Anyone can request a private interview link on Grasp Research."
+          }
           checks={signUpChecks(settings, data)}
         />
       </div>
@@ -310,7 +314,7 @@ const retentionWords = (days: number): string | null => {
   } else if (days >= 60) {
     about = `, about ${Math.round(days / 30)} months`;
   }
-  return `New interviews are deleted ${whole(days)} ${plural(days, "day", "days")} after the invitation${about}.`;
+  return `New interviews and audio are deleted ${whole(days)} ${plural(days, "day", "days")} after invitation${about}.`;
 };
 
 /** How public sign-ups are shared over the checked active versions, in words. */
@@ -509,7 +513,7 @@ const SettingsForm = ({
                   }}
                 />
                 <FieldDescription>
-                  {`Default for new invites and public sign-ups (max ${whole(labRetentionDays)} days / 5 years). Interviews and audio are deleted by this deadline.`}
+                  {`Default for new invites and public sign-ups (1–${whole(labRetentionDays)} days / 5 years max).`}
                 </FieldDescription>
               </Field>
             </div>
@@ -525,16 +529,15 @@ const SettingsForm = ({
               <CollapsibleContent>
                 <ul {...stylex.props(styles.steps, styles.details)}>
                   <li>
-                    {`Contact details (email, name, and invite note) are deleted within ${whole(labContactRetentionDays)} days of invitation.`}
+                    {`Contact details (email, name, personal message, and own-work profile) are deleted within ${whole(labContactRetentionDays)} days of invitation.`}
                   </li>
                   <li>
-                    {`Unaccepted invites expire after ${whole(labInviteDays)} days.`}
+                    {`Unaccepted invites expire within ${whole(labInviteDays)} days.`}
                   </li>
                   <li>
                     When a completed interview reaches its deletion date, Grasp
                     keeps anonymous statistics only if its consent terms allow
-                    it and neither the participant nor staff ended participation
-                    early.
+                    it and it wasn’t withdrawn, revoked, or deleted before then.
                   </li>
                   <li>
                     Withdrawing audio training permission alone does not affect

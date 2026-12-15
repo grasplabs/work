@@ -45,8 +45,8 @@ export const RevokeLink = ({ interview, refresh }: DetailProps) => (
         Revoke link
       </Button>
     }
-    title={`Revoke the link for ${interview.name}?`}
-    description={`${interview.name} can no longer open the link, starting now. Staff can still read what was recorded until the interview is deleted.`}
+    title={`Revoke link for ${interview.name}?`}
+    description="The participant loses access to continue immediately, audio training stops, and no anonymous statistics will be kept. Staff can still read the interview until it is deleted or expires."
     confirm="Revoke link"
     command={{ action: "revoke", id: interview.id }}
     done={refresh}
@@ -65,8 +65,8 @@ export const DeleteInterview = ({
           Delete interview
         </Button>
       }
-      title={`Delete the interview with ${interview.name}?`}
-      description="This permanently deletes the link, transcript, audio, facts, feedback, reviews and staff notes. It can’t be undone."
+      title={`Delete interview with ${interview.name}?`}
+      description="Permanently deletes the link, recordings, transcript, facts, feedback, reviews, and staff notes. No anonymous statistics will be kept. This can’t be undone."
       confirm="Delete interview"
       command={{ action: "delete", id: interview.id }}
       done={async () => {
@@ -173,8 +173,8 @@ export const AddNote = ({
           </DialogTitle>
           <DialogDescription>
             {line === null
-              ? "About the whole interview. Only Grasp staff can read it."
-              : "Shown under the line in the transcript. Only Grasp staff can read it."}
+              ? "About the whole interview. Private to Grasp staff — participants never see staff notes."
+              : "Shown under the line in the transcript. Private to Grasp staff — participants never see staff notes."}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
