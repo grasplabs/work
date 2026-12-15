@@ -382,7 +382,7 @@ export const PageFailed = ({
    * no Try again: nothing the person does here would help.
    */
   onRetry?: (() => Promise<void> | void) | undefined;
-  /** A quiet way on beside Try again: Go to Chat, Fix with Grasp. */
+  /** A quiet way on beside Try again: Go to Chat. */
   wayOn?: ReactNode;
   /** Whether Grasp can be reached; the line is left out without it. */
   reach?: CoreReach | undefined;
