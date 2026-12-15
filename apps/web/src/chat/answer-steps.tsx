@@ -152,6 +152,23 @@ const pillArrives = stylex.keyframes({
   to: { opacity: 1, transform: "none" },
 });
 
+// Over words already there, the line makes its own room, the gap under it
+// (MessageContent's) too, rather than push them down at once.
+const unfold = stylex.keyframes({
+  from: {
+    height: 0,
+    marginBlockEnd: `calc(-1 * ${space["2"]})`,
+    overflow: "clip",
+    opacity: 0,
+  },
+  to: {
+    height: size.controlDefault,
+    marginBlockEnd: 0,
+    overflow: "clip",
+    opacity: 1,
+  },
+});
+
 const styles = stylex.create({
   // What a step opens to, under its line: the panel's own room above it,
   // none under (the step's own room ends the row). As wide as its longest
@@ -243,6 +260,11 @@ const styles = stylex.create({
   // The line itself, always as tall, so nothing under it moves as it goes
   // from a pill to plain words: the container its words are fitted to.
   work: { containerType: "inline-size" },
+  workUnfolds: {
+    animationName: { default: unfold, [media.reducedMotion]: "none" },
+    animationDuration: duration.ui,
+    animationTimingFunction: duration.ease,
+  },
   line: {
     position: "relative",
     display: "inline-flex",
@@ -276,13 +298,18 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   lineWorking: {
-    paddingInline: space["4"],
-    backgroundColor: colors.accent,
     color: colors.bodyForeground,
     animationName: { default: pillArrives, [media.reducedMotion]: "none" },
     animationDuration: duration.mark,
     animationTimingFunction: duration.ease,
     animationFillMode: "backwards",
+  },
+  // On one line while the width around it still glides to it.
+  said: { whiteSpace: "nowrap" },
+  saidComes: {
+    animationName: { default: pillArrives, [media.reducedMotion]: "none" },
+    animationDuration: duration.ui,
+    animationTimingFunction: duration.ease,
   },
   lineChevron: {
     [iconVars.size]: `calc(${size.iconSm} - ${space["1"]} / 2)`,
@@ -732,6 +759,7 @@ export const AnswerSteps = ({
   line,
   working,
   sourceNames,
+  late,
 }: {
   work: readonly AnswerWork[];
   line: string;
@@ -739,8 +767,12 @@ export const AnswerSteps = ({
   working: { words: string; says: boolean } | undefined;
   /** The connections' names, by ID, which name where a step read from. */
   sourceNames: ReadonlyMap<string, SourceName>;
+  /** The answer had words before its first step: the line comes over them. */
+  late: boolean;
 }) => {
   const { t } = useLingui();
+  // oxlint-disable-next-line react/hook-use-state -- as the line first came, never replaced
+  const [unfolds] = useState(late);
   const [open, setOpen] = useState(false);
   // Opened once: the lines are drawn from then on, so they close as they opened.
   const [opened, setOpened] = useState(false);
@@ -750,11 +782,16 @@ export const AnswerSteps = ({
     shows = working.says ? working.words : "";
   }
   const trigger = useGliding<HTMLButtonElement>(shows, "width");
+  // Seen at work: what it says once it is done comes into focus in the dots' place.
+  const [worked, setWorked] = useState(working !== undefined);
+  if (working !== undefined && !worked) {
+    setWorked(true);
+  }
   return (
     <section
       aria-busy={working !== undefined || undefined}
       aria-label={t`What Grasp did`}
-      {...stylex.props(styles.work)}
+      {...stylex.props(styles.work, unfolds && styles.workUnfolds)}
     >
       <Trace size="sm">
         <TraceCollapsible
@@ -778,7 +815,12 @@ export const AnswerSteps = ({
             >
               {working === undefined ? (
                 <>
-                  {said}
+                  <span
+                    key={said}
+                    {...stylex.props(styles.said, worked && styles.saidComes)}
+                  >
+                    {said}
+                  </span>
                   <span
                     aria-hidden="true"
                     {...stylex.props(styles.lineChevron)}

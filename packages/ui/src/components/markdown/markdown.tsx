@@ -60,6 +60,7 @@ import {
 } from "../../lib/utils";
 import type { LayoutStyle } from "../../lib/utils";
 import { iconVars, motionVars } from "../../lib/vars.stylex";
+import { UNSPACED } from "../../lib/word-beat";
 import { Alert, AlertDescription, AlertTitle } from "../alert";
 import type { AlertVariant } from "../alert";
 import { Button } from "../button";
@@ -186,6 +187,7 @@ const focus = stylex.keyframes({
   from: { opacity: 0, filter: `blur(${space["1"]})` },
   to: { opacity: 1, filter: "none" },
 });
+const inked = stylex.keyframes({ from: { color: "transparent" } });
 
 const styles = stylex.create({
   root: {
@@ -222,8 +224,8 @@ const styles = stylex.create({
   // finished one holds no animation the page keeps weighing.
   word: {
     animationName: { default: focus, [media.reducedMotion]: "none" },
-    animationDuration: duration.ui,
-    animationTimingFunction: duration.ease,
+    animationDuration: duration.open,
+    animationTimingFunction: "ease-out",
     animationFillMode: "backwards",
   },
   heading: {
@@ -295,6 +297,13 @@ const styles = stylex.create({
   item: {
     paddingInlineStart: space["1"],
     "::marker": { color: colors.mutedForeground },
+  },
+  itemComes: {
+    "::marker": {
+      animationName: inked,
+      animationDuration: duration.open,
+      animationTimingFunction: "ease-out",
+    },
   },
   itemBody: { display: "flex", flexDirection: "column", gap: space["2"] },
   // A task: Checkbox's box, read only, before the words.
@@ -994,9 +1003,6 @@ const anchor = (node: Linked, shared: Shared, kids: Kids) => (
       : (node.alt ?? "")}
   </Anchor>
 );
-// Scripts written without spaces (Chinese, Japanese, Korean, and their punctuation): each character
-// is a word, as Streamdown animates them.
-const UNSPACED = String.raw`\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\u3000-\u303F\uFF00-\uFFEF`;
 // A word with what follows it.
 const WORDS = new RegExp(
   String.raw`[${UNSPACED}]\s*|[^\s${UNSPACED}]+\s*|\s+`,
@@ -1022,7 +1028,7 @@ const Words = ({
   // ranges); past many words, all but what came since the last read (`shown`).
   const [kept, setKept] = useState({
     length: value.length,
-    plain: [0, Math.max(shown, 0)],
+    plain: [0, shared.streaming ? Math.max(shown, 0) : value.length],
     shown,
     many,
   });
@@ -1032,6 +1038,10 @@ const Words = ({
     const plain =
       end > kept.length ? [...kept.plain, kept.length, end] : kept.plain;
     next = { ...next, length: value.length, plain };
+  }
+  // Written, at least for now: what it has never fades in again, also when the answer goes on.
+  if (!shared.streaming && next.plain[1] !== value.length) {
+    next = { ...next, plain: [0, value.length] };
   }
   if (many && (!kept.many || shown > kept.shown)) {
     next = { ...next, shown, many };
@@ -1076,7 +1086,13 @@ const Words = ({
   fading(at, value.length);
   return parts;
 };
-const framed = new Set(["code", "math", "table", "thematicBreak"]);
+const framed = new Set([
+  "blockquote",
+  "code",
+  "math",
+  "table",
+  "thematicBreak",
+]);
 
 /** Draws `tex` into `box` with KaTeX, loaded the first time; false once the formula has gone. */
 const drawFormula = async (
@@ -1162,14 +1178,36 @@ const Placed = ({
   node: Node;
   shared: Shared;
   children: ReactElement;
-}) =>
-  node.type === "section" ? (
+}) => {
+  // Once: an answer that goes on after a pause never fades what it had in again.
+  // oxlint-disable-next-line react/hook-use-state -- as it was first drawn, never replaced
+  const [comes] = useState(shared.streaming && framed.has(node.type));
+  return node.type === "section" ? (
     children
   ) : (
-    <div {...stylex.props(shared.streaming && framed.has(node.type) && fadeIn)}>
-      {children}
-    </div>
+    <div {...stylex.props(comes && fadeIn)}>{children}</div>
   );
+};
+
+/** A list's item: while written, its mark fades in beside its first word. */
+const Item = ({ node, shared, kids }: Part<Of<"list">["children"][number]>) => {
+  const reduced = useReducedMotion();
+  // oxlint-disable-next-line react/hook-use-state -- as it was first drawn, never replaced
+  const [comes] = useState(shared.streaming && !reduced);
+  const task = typeof node.checked === "boolean";
+  const children = (
+    <>
+      {task && <TaskBox done={node.checked === true} />}
+      {body(node.children, kids)}
+    </>
+  );
+  return part(shared, "li", node, { dir: dirOf(shared), children }, [
+    styles.indent,
+    styles.item,
+    comes && styles.itemComes,
+    task && styles.task,
+  ]);
+};
 
 /**
  * A section (parse.ts): the chevron before its summary, its blocks under the summary's first letter,
@@ -1401,20 +1439,9 @@ const draw: { [T in Node["type"]]?: Draw<T> } = {
         ])
       : part(shared, "ul", node, { children }, [styles.list, styles.unordered]);
   },
-  listItem: (node, shared, kids) => {
-    const task = typeof node.checked === "boolean";
-    const children = (
-      <>
-        {task && <TaskBox done={node.checked === true} />}
-        {body(node.children, kids)}
-      </>
-    );
-    return part(shared, "li", node, { dir: dirOf(shared), children }, [
-      styles.indent,
-      styles.item,
-      task && styles.task,
-    ]);
-  },
+  listItem: (node, shared, kids) => (
+    <Item node={node} shared={shared} kids={kids} />
+  ),
   blockquote: (node, shared, kids) => (
     <Quote node={node} shared={shared} kids={kids} />
   ),
@@ -1770,7 +1797,8 @@ const useBlocks = (
   const nodes = code ?? ending.nodes;
   // Words shown before are never faded again: a block shown whole before is shown (Infinity).
   const reach = last + ending.whole.length;
-  const [seen, setSeen] = useState({ reach: 0, before: 0 });
+  // What is there when it is first drawn (an answer opened part way) was shown before, too.
+  const [seen, setSeen] = useState({ reach, before: reach });
   if (seen.reach !== reach) {
     setSeen({ reach, before: seen.reach });
   }

@@ -16,6 +16,7 @@ import {
   Message,
   MessageAction,
   MessageActions,
+  MessageAfter,
   MessageContent,
   MessageFooter,
   MessageResponse,
@@ -1286,23 +1287,6 @@ interface AnswerContext extends StepContext {
   sources: ReactNode;
 }
 
-/** What follows a stored reply: the plan it proposed. */
-const AnswerAfter = ({
-  reply,
-  context,
-}: {
-  reply: Answer;
-  context: AnswerContext;
-}) =>
-  reply.planned === undefined ? null : (
-    <ThreadPlan
-      build={context.build}
-      chatId={context.chatId}
-      plan={reply.planned}
-      waiting={context.waiting === reply.planned.callId}
-    />
-  );
-
 /**
  * How long the model thought for an answer, all its replies' together:
  * only once no round being written has thought, as that one isn't timed
@@ -1403,15 +1387,31 @@ const AnswerBody = ({
       {text === "" && status !== "stopped" ? null : (
         <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
       )}
-      <AnswerEnding
-        ending={ending}
-        retry={context.onRetry}
-        thinkingControl={context.thinkingControl}
-      />
-      {context.sources}
-      {replies.map((reply) => (
-        <AnswerAfter context={context} key={reply.id} reply={reply} />
-      ))}
+      {/* What comes with it, each once the last word is out. */}
+      {ending.cutOff || ending.providerMissing ? (
+        <MessageAfter>
+          <AnswerEnding
+            ending={ending}
+            retry={context.onRetry}
+            thinkingControl={context.thinkingControl}
+          />
+        </MessageAfter>
+      ) : null}
+      {context.sources === undefined ? null : (
+        <MessageAfter>{context.sources}</MessageAfter>
+      )}
+      {replies.map((reply) =>
+        reply.planned === undefined ? null : (
+          <MessageAfter key={reply.id}>
+            <ThreadPlan
+              build={context.build}
+              chatId={context.chatId}
+              plan={reply.planned}
+              waiting={context.waiting === reply.planned.callId}
+            />
+          </MessageAfter>
+        )
+      )}
     </div>
   );
 };
@@ -1693,6 +1693,7 @@ const AnswerRow = ({
           them it goes on under them, where the next ones come. */}
         {work.length === 0 && (working === undefined || written) ? null : (
           <AnswerSteps
+            late={written && turn.live}
             line={line}
             sourceNames={context.sourceNames}
             work={work}
@@ -1707,7 +1708,11 @@ const AnswerRow = ({
             turn={turn}
           />
         )}
-        {written && working !== undefined ? <WorkingPill {...working} /> : null}
+        {written && working !== undefined ? (
+          <MessageAfter>
+            <WorkingPill {...working} />
+          </MessageAfter>
+        ) : null}
         {status === "error" ? (
           <AnswerFailure
             failure={last?.failure}
@@ -1715,7 +1720,9 @@ const AnswerRow = ({
             onContinue={onContinue}
           />
         ) : null}
-        {turn.forYou}
+        {turn.forYou === undefined ? null : (
+          <MessageAfter>{turn.forYou}</MessageAfter>
+        )}
         <AnswerFoot
           at={last?.at}
           copyText={status === "error" ? "" : copyText}

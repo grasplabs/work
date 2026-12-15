@@ -41,7 +41,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { useI18n } from "../lib/i18n";
 import {
@@ -60,9 +60,10 @@ import {
   size,
   space,
 } from "../lib/tokens.stylex";
-import { announce, lazyPart, nothing, useReducedMotion } from "../lib/utils";
+import { announce, lazyPart, nothing } from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
 import { iconVars } from "../lib/vars.stylex";
+import { useWordBeat } from "../lib/word-beat";
 import { Bubble, BubbleContent } from "./bubble";
 import { Button } from "./button";
 import { messageVars } from "./message.stylex";
@@ -160,6 +161,12 @@ export interface MessageResponseProps {
   style?: LayoutStyle;
 }
 
+/** Every prop a MessageAfter takes. */
+export interface MessageAfterProps {
+  /** What comes with the answer, laid out as if it stood beside its words. */
+  children: ReactNode;
+}
+
 /** Every prop a MessageActions takes. */
 export interface MessageActionsProps {
   /** Its buttons: a CopyButton, MessageAction. */
@@ -238,6 +245,11 @@ export interface MessageSkeletonProps {
 const breathe = stylex.keyframes({
   "0%, 100%": { opacity: 1 },
   "50%": { opacity: 0.5 },
+});
+
+// What comes under an answer's last words rises a hair into its place.
+const rise = stylex.keyframes({
+  from: { opacity: 0, transform: `translateY(${space["1"]})` },
 });
 
 const styles = stylex.create({
@@ -409,9 +421,18 @@ const styles = stylex.create({
     marginInlineStart: 0,
     marginInlineEnd: `calc(-1 * (${size.controlSm} - ${size.iconSm}) / 2)`,
   },
-  // While the answer is written its actions keep their room, unseen and out of reach; they fade in
-  // where they stand once it is done.
+  // While the answer is written its actions keep their room, unseen and out of reach; once it is,
+  // they come in last, after what stands under its words.
   waiting: { opacity: 0, visibility: "hidden" },
+  actionsCome: {
+    animationName: { default: rise, [media.reducedMotion]: "none" },
+    animationDuration: duration.open,
+    animationTimingFunction: "ease-out",
+    animationDelay: `calc(3 * ${duration.stagger})`,
+    animationFillMode: "backwards",
+  },
+  // What comes with the answer is laid out by what holds it, as its words are.
+  after: { display: "contents" },
   // Small and muted at the message's own edge. Where a pointer hovers it shows while the message
   // is hovered or holds the focus; on touch always. Its line keeps its room, so nothing moves.
   footer: {
@@ -472,6 +493,10 @@ const styles = stylex.create({
 
 const AlignContext = createContext<Align>("start");
 const StatusContext = createContext<MessageStatus>("done");
+/** Whether words of the Message's responses are still to come, and how each says so for itself. */
+const ComingContext = createContext(false);
+const SayComingContext =
+  createContext<Dispatch<SetStateAction<number>>>(nothing);
 
 const isLive = (status: MessageStatus) =>
   status === "thinking" || status === "streaming";
@@ -505,12 +530,15 @@ export const MessageGroup = ({ children, style }: MessageGroupProps) => (
 export const Message = ({
   children,
   align = "start",
-  status = "done",
+  status: given = "done",
   "aria-label": label,
   "aria-labelledby": labelledBy,
   style,
 }: MessageProps) => {
   const words = useI18n().message;
+  const [coming, setComing] = useState(0);
+  // Its last words are still let out (useWordBeat): written to the eye, so to all its parts too.
+  const status = given === "done" && coming > 0 ? "streaming" : given;
   const was = useRef<MessageStatus | null>(null);
   const { streaming, done, stopped } = words;
   // Said once as the status changes; a message drawn done or stopped (from history) says nothing.
@@ -530,28 +558,32 @@ export const Message = ({
   return (
     <AlignContext value={align}>
       <StatusContext value={status}>
-        <article
-          tabIndex={end ? undefined : -1}
-          aria-label={
-            labelledBy === undefined
-              ? (label ?? (end ? words.user : words.assistant))
-              : label
-          }
-          aria-labelledby={labelledBy}
-          data-slot="message"
-          data-align={align}
-          data-status={status}
-          {...stylex.props(
-            stylex.defaultMarker(),
-            styles.root,
-            end && styles.end,
-            !end && styles.start,
-            !end && focusRingText,
-            style
-          )}
-        >
-          {children}
-        </article>
+        <SayComingContext value={setComing}>
+          <ComingContext value={coming > 0}>
+            <article
+              tabIndex={end ? undefined : -1}
+              aria-label={
+                labelledBy === undefined
+                  ? (label ?? (end ? words.user : words.assistant))
+                  : label
+              }
+              aria-labelledby={labelledBy}
+              data-slot="message"
+              data-align={align}
+              data-status={status}
+              {...stylex.props(
+                stylex.defaultMarker(),
+                styles.root,
+                end && styles.end,
+                !end && styles.start,
+                !end && focusRingText,
+                style
+              )}
+            >
+              {children}
+            </article>
+          </ComingContext>
+        </SayComingContext>
       </StatusContext>
     </AlignContext>
   );
@@ -607,83 +639,6 @@ export const MessageFooter = ({ children, style }: MessageFooterProps) => {
   );
 };
 
-// ---- Smooth text --------------------------------------------------------------------------------
-
-/** The time it takes to catch up with what has arrived: a burst is spread over about this long. */
-const CATCH_UP = 300;
-
-/** Runs `step` once a frame with the share of CATCH_UP since the last one; returns what stops it. */
-const everyFrame = (step: (share: number) => void) => {
-  let last = performance.now();
-  let frame = 0;
-  const tick = (now: number) => {
-    step(Math.min(1, (now - last) / CATCH_UP));
-    last = now;
-    frame = requestAnimationFrame(tick);
-  };
-  frame = requestAnimationFrame(tick);
-  return () => {
-    cancelAnimationFrame(frame);
-  };
-};
-
-/**
- * The text of an answer still being written, let out over time so a chunk never lands as a lump:
- * each frame takes a share of what is still to show, so a large burst comes quickly and a trickle
- * at about a frame a character. Markdown shows only its whole words, so the words come one after
- * another, each whole. Once the stream ends, what is left goes on at the same pace, over within a
- * breath, so the end never lands as a lump either; with reduced motion the whole text shows at once.
- * Nothing runs while caught up, so the answer is drawn again (and its last block read again) at most
- * once a frame.
- */
-const useSmoothText = (
-  text: string,
-  streaming: boolean
-): { shown: string; writing: boolean } => {
-  const reduced = useReducedMotion();
-  // Words there when it is first drawn are not news: they show at once.
-  const [shown, setShown] = useState(text.length);
-  // Seen being written: its last words are let out, and fade in, as the others did.
-  const [seen, setSeen] = useState(streaming);
-  if (streaming && !seen) {
-    setSeen(true);
-  }
-  const paced = seen && !reduced;
-  // Not paced, or the text was replaced by a shorter one (an answer written again): in step.
-  if ((!paced && shown !== text.length) || shown > text.length) {
-    setShown(text.length);
-  }
-  const behind = paced && shown < text.length;
-  useEffect(() => {
-    if (!behind) {
-      return nothing;
-    }
-    const end = text.length;
-    return everyFrame((share) => {
-      setShown((at) =>
-        Math.min(end, at + Math.max(1, Math.ceil((end - at) * share)))
-      );
-    });
-  }, [behind, text.length]);
-  // All of it is out: once its last words have faded in, it is an answer like any other.
-  const over = seen && !streaming && !behind;
-  useEffect(() => {
-    if (!over) {
-      return nothing;
-    }
-    const timer = setTimeout(() => {
-      setSeen(false);
-    }, CATCH_UP);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [over]);
-  return {
-    shown: paced ? text.slice(0, Math.min(shown, text.length)) : text,
-    writing: streaming || paced,
-  };
-};
-
 // -------------------------------------------------------------------------------------------------
 
 // Markdown (its parser, CodeBlock, Table and Link) is fetched only once an answer is drawn, so a
@@ -708,10 +663,21 @@ export const MessageResponse = ({
 }: MessageResponseProps) => {
   const status = use(StatusContext);
   const words = useI18n().message;
-  const { shown, writing } = useSmoothText(
+  const { shown, writing, coming } = useWordBeat(
     children,
-    given ?? status === "streaming"
+    given ?? status === "streaming",
+    status === "stopped" || status === "error"
   );
+  const setComing = use(SayComingContext);
+  useLayoutEffect(() => {
+    if (!coming) {
+      return nothing;
+    }
+    setComing((count) => count + 1);
+    return () => {
+      setComing((count) => count - 1);
+    };
+  }, [coming, setComing]);
   return (
     <>
       <div
@@ -742,8 +708,32 @@ export const MessageResponse = ({
 };
 
 /**
+ * What comes with an answer, under its words (its sources, what it made): put in while words are
+ * still coming, it waits for the last of them. Once there it stays, also while the answer goes on.
+ */
+export const MessageAfter = ({ children }: MessageAfterProps) => {
+  const written = !use(ComingContext);
+  // What stood from the start (an answer from history) is no news: only what came moves in.
+  const [place, setPlace] = useState<"waits" | "came" | "stood">(
+    written ? "stood" : "waits"
+  );
+  if (written && place === "waits") {
+    setPlace("came");
+  }
+  return place === "waits" ? null : (
+    <div
+      data-slot="message-after"
+      data-new={place === "came" ? "" : undefined}
+      {...stylex.props(styles.after)}
+    >
+      {children}
+    </div>
+  );
+};
+
+/**
  * A named row of quiet buttons: hidden and out of reach (its room kept) while the answer is
- * written. A stopped answer's Stopped stands at its start.
+ * written, and in a moment after its last words. A stopped answer's Stopped stands at its start.
  */
 export const MessageActions = ({
   children,
@@ -754,6 +744,11 @@ export const MessageActions = ({
   const status = use(StatusContext);
   const words = useI18n().message;
   const waiting = isLive(status);
+  // Seen waiting: they come in once the answer is written, after what it stands on.
+  const [waited, setWaited] = useState(waiting);
+  if (waiting && !waited) {
+    setWaited(true);
+  }
   return (
     <fieldset
       aria-label={label ?? words.actions}
@@ -764,6 +759,7 @@ export const MessageActions = ({
         status === "stopped" && styles.actionsStopped,
         align === "end" && styles.actionsEnd,
         waiting && styles.waiting,
+        waited && !waiting && styles.actionsCome,
         style
       )}
     >

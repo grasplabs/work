@@ -176,6 +176,15 @@ const HOVER = media.hover;
 const COARSE = media.pointerCoarse;
 const FORCED = media.forcedColors;
 
+// Under an answer just written (MessageAfter) the marks come in one after another, each rising a
+// hair into its place, then the count; anywhere else they stand.
+const rise = stylex.keyframes({
+  from: { opacity: 0, transform: `translateY(${space["1"]})` },
+});
+const JUST_WRITTEN = ":is([data-slot='message-after'][data-new] *)";
+/** Between one mark and the next. */
+const STEP = `calc(${duration.stagger} * 2 / 3)`;
+
 const styles = stylex.create({
   // The pile: its own width, not the column's. The room before the first mark hangs outside the
   // column, so at rest the first mark shares the column's start edge with the words above and below
@@ -227,11 +236,30 @@ const styles = stylex.create({
   },
   // "6 sources" is one label: it never breaks between the number and the word.
   count: {
+    display: "inline-block",
     whiteSpace: "nowrap",
     fontWeight: font.weightMedium,
     color: colors.foreground,
   },
   // Points down while folded and turns up as the list opens.
+  comes: {
+    animationName: {
+      default: "none",
+      [JUST_WRITTEN]: { default: rise, [media.reducedMotion]: "none" },
+    },
+    animationDuration: duration.open,
+    animationTimingFunction: "ease-out",
+    animationFillMode: "backwards",
+  },
+  comesInTurn: {
+    animationDelay: {
+      default: STEP,
+      ":nth-child(2)": `calc(2 * ${STEP})`,
+      ":nth-child(3)": `calc(3 * ${STEP})`,
+      ":nth-child(n + 4)": `calc(4 * ${STEP})`,
+    },
+  },
+  comesLast: { animationDelay: `calc(4 * ${STEP})` },
   chevron: {
     display: "inline-flex",
     flexShrink: 0,
@@ -425,10 +453,17 @@ export const SourcesTrigger = ({
                 <PileContext value>{children}</PileContext>
               </span>
             )}
-            <span {...stylex.props(styles.count)}>{words.count(count)}</span>
+            <span
+              {...stylex.props(styles.count, styles.comes, styles.comesLast)}
+            >
+              {words.count(count)}
+            </span>
           </TraceTitle>
         </TraceLine>
-        <span aria-hidden="true" {...stylex.props(styles.chevron)}>
+        <span
+          aria-hidden="true"
+          {...stylex.props(styles.chevron, styles.comes, styles.comesLast)}
+        >
           <Icon icon={ChevronDownIcon} />
         </span>
       </button>
@@ -612,6 +647,8 @@ export const SourceIcon = ({ children, style }: SourceIconProps) => {
         styles.tile,
         tileEdge,
         inPile ? styles.tilePile : styles.tileRow,
+        inPile && styles.comes,
+        inPile && styles.comesInTurn,
         access !== "open" && styles.tileQuiet,
         style
       )}
