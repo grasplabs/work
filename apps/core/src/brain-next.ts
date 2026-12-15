@@ -204,7 +204,7 @@ import { refusedOr } from "./refused.ts";
 import { shippedSkills } from "./shipped-skills.ts";
 import { skillCards, skillCardsKept } from "./skill-cards.ts";
 import type { SkillCardText } from "./skill-cards.ts";
-import { skillNeedsOf } from "./skill-needs.ts";
+import { homeSkillMetaOf, skillNeedsOf } from "./skill-needs.ts";
 import type { SkillNeeds } from "./skill-needs.ts";
 import {
   directoryGroupsRead,
@@ -3585,12 +3585,13 @@ const skillTextOf = (name: string, text: unknown): string => {
     instructionsTextSchema,
     text
   );
-  // Its card names it, and what it says it needs is the format's
-  // (skill-needs.ts): a declaration that can't be read is refused here,
-  // never read later as needing nothing.
+  // Its card names it, and what it says it needs, and of itself for Home,
+  // is the format's (skill-needs.ts): a declaration that can't be read is
+  // refused here, never read later as needing nothing.
   if (
     skillCardOf(checkedText)?.name !== name ||
-    skillNeedsOf(checkedText) === null
+    skillNeedsOf(checkedText) === null ||
+    homeSkillMetaOf(checkedText) === null
   ) {
     throw skillErrors.create("skills.invalid");
   }

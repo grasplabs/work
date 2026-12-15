@@ -77,3 +77,52 @@ export const needsAnything = (needs: SkillNeeds): boolean =>
 export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean =>
   needs.connections.every((provider) => held.connections.has(provider)) &&
   needs.tools.every((tool) => held.tools.has(tool));
+
+// What a skill says of itself for Home (home-skills.ts), in its
+// frontmatter beside what it needs, by the names connections already give
+// their tools:
+//
+//   home:
+//     readTools: [attio.search_records]  # it may look things up with these
+//     writeTools: [attio.create_note]    # it may offer these as follow-ups
+//     alwaysInclude: true                # a policy every Home prompt holds
+//
+// Like a need, it grants nothing: each tool is still the caller's own to
+// call, checked when it is called. Checked when a skill is written
+// (brain-next.ts), so a malformed one is refused there; read here, a
+// malformed one is null, and Home leaves that skill out.
+
+const homeMetaSchema = z
+  .strictObject({
+    readTools: z.array(permissionActionSchema).min(1).optional(),
+    writeTools: z.array(permissionActionSchema).min(1).optional(),
+    alwaysInclude: z.boolean().optional(),
+  })
+  .optional();
+
+/** What a skill says of itself for Home; nothing of either when it says nothing. */
+export interface HomeSkillMeta {
+  readTools: readonly string[];
+  writeTools: readonly string[];
+  alwaysInclude: boolean;
+}
+
+/**
+ * What the skill `text` says of itself for Home, or null when it isn't a
+ * skill or what it says isn't the format's (above).
+ */
+export const homeSkillMetaOf = (text: string): HomeSkillMeta | null => {
+  const frontmatter = skillFrontmatterOf(text);
+  if (frontmatter === null) {
+    return null;
+  }
+  const parsed = homeMetaSchema.safeParse(frontmatter.home);
+  if (!parsed.success) {
+    return null;
+  }
+  return {
+    readTools: parsed.data?.readTools ?? [],
+    writeTools: parsed.data?.writeTools ?? [],
+    alwaysInclude: parsed.data?.alwaysInclude ?? false,
+  };
+};
