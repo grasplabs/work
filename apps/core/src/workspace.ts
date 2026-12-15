@@ -19,6 +19,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { toHex } from "@grasp-os/shared/encoding";
 import { authErrors, internalErrors } from "@grasp-os/shared/errors";
 import {
+  homeBriefLimits,
   homeBriefSchema,
   homePreferencesErrors,
   homePreferencesLimits,
@@ -88,12 +89,22 @@ import {
   chats,
   deletedChats,
   homeBriefs,
+  homeBriefThreads,
   homePreferences,
   keptEventPayloads,
   memoryUses,
 } from "./db/workspace/schema.ts";
 import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
 import { brainMemorySchema } from "./history-access.ts";
+import {
+  homeBriefAutoMinIntervalMs,
+  homeBriefMailWindowMs,
+  homeBriefThreadDecisionSchema,
+} from "./home-brief-cache.ts";
+import type {
+  AutoBriefClaim,
+  HomeBriefThreadDecision,
+} from "./home-brief-cache.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
   acceptPersonSocket,
@@ -2565,6 +2576,52 @@ export class Workspace extends CoreObject {
   }
 
   /**
+   * Cached per-thread triage decisions (`home_brief_threads`) still within
+   * `homeBriefMailWindowMs`: avoids re-sending unchanged mail threads to the
+   * model on repeated "Look again" or background auto-refresh runs. Any row
+   * that fails validation is skipped silently (treated as a cache miss).
+   */
+  homeBriefThreads(personId: string): HomeBriefThreadDecision[] {
+    this.#ownPersonal(personId);
+    const cutoff = new Date(Date.now() - homeBriefMailWindowMs);
+    const rows = this.#db
+      .select()
+      .from(homeBriefThreads)
+      .where(gt(homeBriefThreads.updatedAt, cutoff))
+      .all();
+    const cached: HomeBriefThreadDecision[] = [];
+    for (const row of rows) {
+      try {
+        const entry: unknown =
+          row.verdict === "reply" && row.entryJson !== null
+            ? JSON.parse(row.entryJson)
+            : null;
+        const candidate =
+          row.verdict === "reply"
+            ? {
+                threadKey: row.threadKey,
+                fingerprint: row.fingerprint,
+                verdict: "reply" as const,
+                entry,
+              }
+            : {
+                threadKey: row.threadKey,
+                fingerprint: row.fingerprint,
+                verdict: "ignore" as const,
+                entry: null,
+              };
+        const parsed = homeBriefThreadDecisionSchema.safeParse(candidate);
+        if (parsed.success) {
+          cached.push(parsed.data);
+        }
+      } catch {
+        // Corrupt or legacy cache row: treated as a miss.
+      }
+    }
+    return cached;
+  }
+
+  /**
    * Takes the claim to make `personId`'s next brief as `claim`, if no
    * other run holds one that still holds: found and taken in the one
    * statement, so of two presses at once only one runs. A claim older
@@ -2592,24 +2649,126 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Keeps `brief` as `personId`'s brief in place of the last, and lets go
-   * of the claim, if `claim` is still the claim held and their Home
-   * choices are still at `choices`, the version the run read them at: a
-   * run whose claim lapsed and was taken over keeps nothing (`lapsed`),
-   * and one made for choices saved again since keeps nothing and lets go
-   * of its claim (`changed`), both in the one transaction.
+   * Atomically claims a debounced background auto-refresh of `personId`'s Home
+   * brief, returning why it was not claimed so the caller (`home.auto_refresh`)
+   * can drop ineligible users or reschedule cooldown/busy users without losing
+   * mail that arrived during the cooldown window:
+   * - `ineligible`: neither an existing Home brief nor saved Home preferences;
+   * - `busy`: another run holds a live claim (`retryAt` in one minute);
+   * - `cooldown`: within `minIntervalMs` of `auto_refreshed_at` (`retryAt` at
+   *   `auto_refreshed_at + minIntervalMs`);
+   * - `claimed`: claim taken and `auto_refreshed_at` stamped to `now`.
+   * Never blocks manual "Look again" (`claimHomeBrief`).
+   */
+  claimAutoHomeBrief(
+    personId: string,
+    claim: string,
+    minIntervalMs: number = homeBriefAutoMinIntervalMs,
+    now: number = Date.now()
+  ): AutoBriefClaim {
+    this.#ownPersonal(personId);
+    const claimCutoff = new Date(now - homeBriefClaimMs);
+    const autoCutoff = new Date(now - minIntervalMs);
+    return this.ctx.storage.transactionSync((): AutoBriefClaim => {
+      const existing = this.#db
+        .select({
+          brief: homeBriefs.brief,
+          claim: homeBriefs.claim,
+          claimedAt: homeBriefs.claimedAt,
+          autoRefreshedAt: homeBriefs.autoRefreshedAt,
+        })
+        .from(homeBriefs)
+        .where(eq(homeBriefs.id, 1))
+        .get();
+      const hasBrief = existing !== undefined && existing.brief !== null;
+      if (!hasBrief) {
+        const hasPrefs =
+          this.#db
+            .select({ id: homePreferences.id })
+            .from(homePreferences)
+            .where(eq(homePreferences.id, 1))
+            .get() !== undefined;
+        if (!hasPrefs) {
+          return { status: "ineligible" };
+        }
+      }
+      if (
+        existing?.claim !== null &&
+        existing?.claimedAt !== null &&
+        existing !== undefined &&
+        existing.claimedAt.getTime() > claimCutoff.getTime()
+      ) {
+        return { status: "busy", retryAt: now + 60_000 };
+      }
+      if (
+        existing?.autoRefreshedAt !== null &&
+        existing !== undefined &&
+        existing.autoRefreshedAt.getTime() > autoCutoff.getTime()
+      ) {
+        return {
+          status: "cooldown",
+          retryAt: existing.autoRefreshedAt.getTime() + minIntervalMs,
+        };
+      }
+      const taken = this.#db
+        .insert(homeBriefs)
+        .values({
+          id: 1,
+          claim,
+          claimedAt: new Date(now),
+          autoRefreshedAt: new Date(now),
+        })
+        .onConflictDoUpdate({
+          target: homeBriefs.id,
+          set: {
+            claim,
+            claimedAt: new Date(now),
+            autoRefreshedAt: new Date(now),
+          },
+          setWhere: and(
+            or(
+              isNull(homeBriefs.claim),
+              lte(homeBriefs.claimedAt, claimCutoff)
+            ),
+            or(
+              isNull(homeBriefs.autoRefreshedAt),
+              lte(homeBriefs.autoRefreshedAt, autoCutoff)
+            )
+          ),
+        })
+        .returning({ id: homeBriefs.id })
+        .all();
+      return taken.length > 0
+        ? { status: "claimed" }
+        : { status: "busy", retryAt: now + 60_000 };
+    });
+  }
+
+  /**
+   * Keeps `brief` as `personId`'s brief in place of the last, persists the
+   * run's per-thread triage cache (`threadDecisions`), prunes stale cache rows
+   * older than `homeBriefMailWindowMs`, and lets go of the claim, if `claim`
+   * is still the claim held and their Home choices are still at `choices`, the
+   * version the run read them at: a run whose claim lapsed and was taken over
+   * keeps nothing (`lapsed`), and one made for choices saved again since keeps
+   * nothing and lets go of its claim (`changed`), both in the one transaction.
    */
   async publishHomeBrief(
     personId: string,
     claim: string,
     brief: unknown,
-    choices: unknown
+    choices: unknown,
+    threadDecisions: unknown = []
   ): Promise<
     { status: "kept"; itemIds: string[] } | { status: "lapsed" | "changed" }
   > {
     this.#ownPersonal(personId);
     const parsed = homeBriefSchema.parse(brief);
     const madeFor = homePreferencesVersionSchema.parse(choices);
+    const decisions = z
+      .array(homeBriefThreadDecisionSchema)
+      .max(homeBriefLimits.maxEntries)
+      .parse(threadDecisions);
     const outcome = this.ctx.storage.transactionSync(
       (): "kept" | "lapsed" | "changed" => {
         let now: number | null = null;
@@ -2633,7 +2792,45 @@ export class Workspace extends CoreObject {
           .where(and(eq(homeBriefs.id, 1), eq(homeBriefs.claim, claim)))
           .returning({ id: homeBriefs.id })
           .all();
-        return kept.length > 0 ? "kept" : "lapsed";
+        if (kept.length === 0) {
+          return "lapsed";
+        }
+        const updatedAt = new Date();
+        for (const decision of decisions) {
+          const entryJson =
+            decision.verdict === "reply"
+              ? JSON.stringify(decision.entry)
+              : null;
+          this.#db
+            .insert(homeBriefThreads)
+            .values({
+              threadKey: decision.threadKey,
+              fingerprint: decision.fingerprint,
+              verdict: decision.verdict,
+              entryJson,
+              updatedAt,
+            })
+            .onConflictDoUpdate({
+              target: homeBriefThreads.threadKey,
+              set: {
+                fingerprint: decision.fingerprint,
+                verdict: decision.verdict,
+                entryJson,
+                updatedAt,
+              },
+            })
+            .run();
+        }
+        this.#db
+          .delete(homeBriefThreads)
+          .where(
+            lte(
+              homeBriefThreads.updatedAt,
+              new Date(updatedAt.getTime() - homeBriefMailWindowMs)
+            )
+          )
+          .run();
+        return "kept";
       }
     );
     if (outcome !== "kept") {
@@ -2657,11 +2854,21 @@ export class Workspace extends CoreObject {
     });
   }
 
-  /** Lets go of `claim`, as `releaseHomeBrief`, inside the caller's transaction. */
+  /**
+   * Lets go of `claim`, as `releaseHomeBrief`, inside the caller's transaction.
+   * Preserves `auto_refreshed_at` even when no brief has been published yet, so
+   * a failing auto-refresh for a prefs-only user still respects its cooldown.
+   */
   #letGo(claim: string): void {
     this.#db
       .delete(homeBriefs)
-      .where(and(eq(homeBriefs.claim, claim), isNull(homeBriefs.brief)))
+      .where(
+        and(
+          eq(homeBriefs.claim, claim),
+          isNull(homeBriefs.brief),
+          isNull(homeBriefs.autoRefreshedAt)
+        )
+      )
       .run();
     this.#db
       .update(homeBriefs)
@@ -2683,14 +2890,24 @@ export class Workspace extends CoreObject {
       throw authErrors.create("auth.unauthenticated");
     }
     this.ctx.storage.transactionSync(() => {
-      this.#db
+      const forgotten = this.#db
         .update(homeBriefs)
         .set({ brief: null, madeBy: null })
         .where(eq(homeBriefs.madeBy, claim))
-        .run();
+        .returning({ id: homeBriefs.id })
+        .all();
+      if (forgotten.length > 0) {
+        this.#db.delete(homeBriefThreads).run();
+      }
       this.#db
         .delete(homeBriefs)
-        .where(and(isNull(homeBriefs.brief), isNull(homeBriefs.claim)))
+        .where(
+          and(
+            isNull(homeBriefs.brief),
+            isNull(homeBriefs.claim),
+            isNull(homeBriefs.autoRefreshedAt)
+          )
+        )
         .run();
     });
   }
@@ -2713,6 +2930,7 @@ export class Workspace extends CoreObject {
       }
       if (forget.has("brief")) {
         this.#db.delete(homeBriefs).run();
+        this.#db.delete(homeBriefThreads).run();
       }
     });
   }

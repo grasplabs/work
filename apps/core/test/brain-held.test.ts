@@ -40,8 +40,8 @@ describe("the Brain's work in core's tests", () => {
         (name) => heldClockTasks.has(name) && runningClockTasks.has(name)
       ),
       stale: listed.filter((name) => !names.includes(name)),
-      // What `brainWorkedNow` runs is held: native sync alone is held and
-      // left to the tests that sync.
+      // What `brainWorkedNow` runs is held: native sync and Home brief
+      // auto-refresh are held too and left to the tests that run them.
       heldNotRun: [...heldClockTasks].filter(
         (name) => !brainWorkTasks.has(name)
       ),
@@ -52,7 +52,7 @@ describe("the Brain's work in core's tests", () => {
       unlisted: [],
       both: [],
       stale: [],
-      heldNotRun: ["brain.sync"],
+      heldNotRun: ["brain.sync", "home.auto_refresh"],
       runNotHeld: [],
     });
   });

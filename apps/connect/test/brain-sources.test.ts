@@ -1758,4 +1758,112 @@ describe("the Brain's sources", () => {
       ],
     });
   });
+
+  it("syncBrainDelta wakes quiet personal sources immediately while respecting rate-limit, failure, and ownership boundaries", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const colleague = {
+      ...owner,
+      userId: "user-colleague",
+      email: "colleague@acme.test",
+    };
+    const personal = await connected("personal", owner, "owner-key");
+    const otherPersonal = await connected(
+      "personal",
+      colleague,
+      "colleague-key"
+    );
+    const shared = await connected("shared", owner, "shared-key");
+    await pickSites(shared, ["s1"]);
+
+    // Drain initial listing for owner's personal connection so it enters quiet backoff.
+    await runs(personal, 4);
+    await syncBrain([personal, otherPersonal, shared]);
+
+    // Put owner's source deep into quiet backoff (15 min ahead), colleague's due now.
+    const now = Date.now();
+    await env.DB.prepare(
+      "UPDATE event_sources SET quiet = 5, poll_at = ?, failures = 0, limited_since = NULL WHERE connection_id = ? AND type = ?"
+    )
+      .bind(now + 15 * 60_000, personal, notes)
+      .run();
+
+    // Add a new note that the connector returns on its next delta poll (`from=end`).
+    notePages.end = { ids: ["n4"], next: null };
+
+    // Owner's delta sync wakes ONLY their quiet personal source, never colleague's or shared's.
+    const woken = await exports.default.syncBrainDelta({
+      ownerUserId: owner.userId,
+      connections: [personal, otherPersonal, shared],
+      syncs: [notes],
+    });
+    const wokenParts = partsOf(woken.pages);
+    await exports.default.ackBrainPages({
+      done: idsOf(woken.pages),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+
+    // Put owner's source in rate-limited backoff (`limited_since` set): delta MUST NOT wake or poll it.
+    notePages.end = { ids: ["n5"], next: null };
+    await env.DB.prepare(
+      "UPDATE event_sources SET poll_at = ?, limited_since = ? WHERE connection_id = ? AND type = ?"
+    )
+      .bind(now + 10 * 60_000, now, personal, notes)
+      .run();
+    const whileLimited = await exports.default.syncBrainDelta({
+      ownerUserId: owner.userId,
+      connections: [personal],
+      syncs: [notes],
+    });
+
+    // Put owner's source in failure backoff (`failures > 0`): delta MUST NOT wake or poll it.
+    await env.DB.prepare(
+      "UPDATE event_sources SET poll_at = ?, limited_since = NULL, failures = 2 WHERE connection_id = ? AND type = ?"
+    )
+      .bind(now + 10 * 60_000, personal, notes)
+      .run();
+    const whileFailing = await exports.default.syncBrainDelta({
+      ownerUserId: owner.userId,
+      connections: [personal],
+      syncs: [notes],
+    });
+
+    // Source currently leased by an in-flight regular sync (`poll_at <= now + readLeaseMs`):
+    // delta MUST NOT break the active lease or double-poll it.
+    await env.DB.prepare(
+      "UPDATE event_sources SET poll_at = ?, limited_since = NULL, failures = 0, quiet = 0 WHERE connection_id = ? AND type = ?"
+    )
+      .bind(now + 90_000, personal, notes)
+      .run();
+    const whileLeased = await exports.default.syncBrainDelta({
+      ownerUserId: owner.userId,
+      connections: [personal],
+      syncs: [notes],
+    });
+
+    expect({
+      wokenPolled: woken.polled,
+      wokenParts,
+      whileLimited: {
+        polled: whileLimited.polled,
+        pages: whileLimited.pages.length,
+      },
+      whileFailing: {
+        polled: whileFailing.polled,
+        pages: whileFailing.pages.length,
+      },
+      whileLeased: {
+        polled: whileLeased.polled,
+        pages: whileLeased.pages.length,
+      },
+    }).toStrictEqual({
+      wokenPolled: 1,
+      wokenParts: [["changes", false, ["n4"], []]],
+      whileLimited: { polled: 0, pages: 0 },
+      whileFailing: { polled: 0, pages: 0 },
+      whileLeased: { polled: 0, pages: 0 },
+    });
+  });
 });

@@ -1,9 +1,13 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import type {
+  ConnectionOwner,
+  ConnectionPerson,
+} from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefFormat,
   homeBriefLimits,
+  homePreferencesLimits,
 } from "@grasp-os/shared/home-preferences";
 import type {
   BriefAttendee,
@@ -12,15 +16,24 @@ import type {
   HomeBrief,
   HomeBriefEntry,
   HomePreferences,
+  HomePreferencesView,
+  ReplyBriefEntry,
 } from "@grasp-os/shared/home-preferences";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SyncAbout } from "@grasp-os/shared/sync";
+import { and, asc, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { defaultTreeAdapter, parse } from "parse5";
 import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
 import { z } from "zod";
 
+import { aiRoutesOf, readAiSettings, smallModelOf } from "./ai-model-choice.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain-next.ts";
 import type {
   AboutAfter,
@@ -29,14 +42,43 @@ import type {
   OwnSyncedReader,
 } from "./brain-next.ts";
 import { companyMidnightsBetween } from "./company-day.ts";
-import { connectionOwnersOf } from "./connections.ts";
-import { modelSettings, models } from "./models.ts";
+import {
+  connectionOwnersOf,
+  memberOf,
+  offeredConnections,
+  personOf,
+} from "./connections.ts";
+import {
+  homeBriefDue,
+  homeItemState,
+  personErasures,
+} from "./db/core/schema.ts";
+import { holds } from "./db/d1.ts";
+import { workspace } from "./durable-objects.ts";
+import {
+  homeBriefAutoMinIntervalMs,
+  homeBriefMailWindowMs,
+} from "./home-brief-cache.ts";
+import type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
+import { models } from "./models.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 
-// A person's Home brief, made when they press for one (home-rpc.ts): their
-// meetings today and tomorrow, and the mail that waits for their answer,
-// from the connections they chose for Home and can still use. Theirs
-// alone, kept only in their own Workspace object.
+export {
+  homeBriefAutoMinIntervalMs,
+  homeBriefMailWindowMs,
+} from "./home-brief-cache.ts";
+export type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
+
+// A person's Home brief, refreshed when they ask ("Look again", preceded by a
+// bounded live delta sync in home-rpc.ts) and proactively in the background on
+// the dedicated `home.auto_refresh` clock task when `brain.sync` ingests new
+// personal mail or calendar items for people who already have a brief or saved
+// Home preferences (debounced to `homeBriefAutoMinIntervalMs`): their meetings
+// today and tomorrow, and the mail that waits for their answer, from the
+// connections they chose for Home and can still use. Theirs alone, kept only
+// in their own Workspace object alongside its per-thread triage cache
+// (`home_brief_threads`).
 //
 // What it reads: the facts a person's own mail and calendar syncs keep
 // with each item (`SyncAbout`: a message's thread, sender, recipients,
@@ -130,8 +172,8 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   the brief is kept; a read of their store after it began fails, and the
 //   last brief stays as it was.
 
-/** How far back a brief reads mail: the last two weeks. */
-export const homeBriefMailWindowMs = 14 * 24 * 60 * 60 * 1000;
+/** Version of the mail-triage prompt and output shape; bump to invalidate cached verdicts. */
+const briefPromptVersion = 1;
 
 /** Most threads the model is asked about: the most recent that may wait. */
 const shortlistMax = 12;
@@ -1732,15 +1774,231 @@ const fitted = (head: Head, bytes: number): Head => {
   return fits(fewer) ? fewer : { ...fewer, subject: "" };
 };
 
-type ReplyBriefEntry = Extract<HomeBriefEntry, { kind: "reply" }>;
+/** Formats `at` as `YYYY-MM-DD` in `timeZone`, for day-scoped triage cache invalidation. */
+const companyDayOf = (at: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at);
+
+/** The organization's active small model ID right now, or undefined when no model is configured. */
+const activeSmallModel = async (env: Env): Promise<string | undefined> => {
+  const [routes, { choice, source, small, grasp }] = await Promise.all([
+    aiRoutesOf(env),
+    readAiSettings(env),
+  ]);
+  return smallModelOf(routes, choice, source, small, grasp);
+};
+
+/**
+ * Hashes the triage context that can change a thread's verdict or wording
+ * without the thread itself changing: active Home rules, the organization's
+ * current calendar day (so relative deadlines like "before 17:00 today"
+ * re-evaluate on a new day), the person's own addresses, the active small
+ * model ID, and the prompt version.
+ */
+const triageContextHashOf = async (context: {
+  focusRules: readonly string[];
+  muteRules: readonly string[];
+  companyDay: string;
+  own: ReadonlySet<string>;
+  modelId: string;
+}): Promise<string> =>
+  await sha256Hex(
+    JSON.stringify({
+      v: briefPromptVersion,
+      focusRules: topicsWithin(context.focusRules),
+      muteRules: topicsWithin(context.muteRules),
+      companyDay: context.companyDay,
+      ownAddressesHash: await sha256Hex(
+        JSON.stringify([...context.own].toSorted())
+      ),
+      modelId: context.modelId,
+    })
+  );
+
+/** Stable fingerprint of a shortlisted thread under the active triage context. */
+const threadFingerprintOf = async (
+  thread: Thread,
+  contextHash: string
+): Promise<string> =>
+  await sha256Hex(
+    JSON.stringify({
+      at: new Date(thread.latest.about.at).toISOString(),
+      messages: thread.messages,
+      latestCiteKey: thread.cites[0] ?? "",
+      latestVersion: thread.latest.source.version,
+      contextHash,
+    })
+  );
+
+/** Splits shortlisted threads into cache hits (reply or ignore) and uncached threads needing model triage. */
+const partitionCachedThreads = (
+  fingerprinted: readonly { thread: Thread; fingerprint: string }[],
+  cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision>,
+  priorOrder: ReadonlyMap<string, number>
+): {
+  cachedReplies: ReplyBriefEntry[];
+  decisions: HomeBriefThreadDecision[];
+  uncached: { thread: Thread; fingerprint: string }[];
+} => {
+  const decisions: HomeBriefThreadDecision[] = [];
+  const cachedReplies: ReplyBriefEntry[] = [];
+  const uncached: { thread: Thread; fingerprint: string }[] = [];
+  for (const item of fingerprinted) {
+    const cached = cachedThreads.get(item.thread.key);
+    if (cached === undefined || cached.fingerprint !== item.fingerprint) {
+      uncached.push(item);
+      continue;
+    }
+    if (cached.verdict === "reply") {
+      const refreshed: ReplyBriefEntry = {
+        ...cached.entry,
+        cites: item.thread.cites.map((key) => ({
+          key,
+          connectionId: item.thread.connection.id,
+        })),
+      };
+      cachedReplies.push(refreshed);
+      decisions.push({
+        threadKey: item.thread.key,
+        fingerprint: item.fingerprint,
+        verdict: "reply",
+        entry: refreshed,
+      });
+    } else {
+      decisions.push({
+        threadKey: item.thread.key,
+        fingerprint: item.fingerprint,
+        verdict: "ignore",
+        entry: null,
+      });
+    }
+  }
+  cachedReplies.sort((a, b) => {
+    const orderA = priorOrder.get(a.key);
+    const orderB = priorOrder.get(b.key);
+    if (orderA !== undefined && orderB !== undefined) {
+      return orderA - orderB;
+    }
+    if (orderA !== undefined) {
+      return -1;
+    }
+    if (orderB !== undefined) {
+      return 1;
+    }
+    return Date.parse(b.at ?? "") - Date.parse(a.at ?? "");
+  });
+  return { cachedReplies, decisions, uncached };
+};
+
+interface ReadableThread {
+  thread: Thread;
+  fingerprint: string;
+  latest: ListedMessage;
+  parsed: ParsedMailText;
+}
+
+/** Maps model output thread selections into cleaned reply entries and cache decisions. */
+const collectModelDecisions = (
+  threads: readonly ReadableThread[],
+  selected: readonly z.output<typeof answerSchema>["threads"][number][],
+  priorReplies: ReadonlyMap<string, ReplyBriefEntry>
+): {
+  newReplies: ReplyBriefEntry[];
+  modelDecisions: HomeBriefThreadDecision[];
+} => {
+  const seen = new Set<number>();
+  const newReplies: ReplyBriefEntry[] = [];
+  const pickedEntries = new Map<string, ReplyBriefEntry>();
+  for (const { thread, title, summary } of selected) {
+    // Only numbers core listed, each once, as core's own keys.
+    const item = threads[thread - 1];
+    const picked = item?.thread;
+    if (
+      thread < 1 ||
+      item === undefined ||
+      picked === undefined ||
+      seen.has(thread)
+    ) {
+      continue;
+    }
+    const { latest, parsed } = item;
+    const at = new Date(latest.about.at).toISOString();
+    const prior = priorReplies.get(picked.key);
+    const unchanged =
+      prior !== undefined &&
+      prior.at === at &&
+      prior.messages === picked.messages &&
+      prior.cites[0]?.key === picked.cites[0];
+    const cleanTitle = unchanged
+      ? prior.text
+      : shownBounded(
+          title,
+          homeBriefLimits.maxReplyTitleLength,
+          homeBriefLimits.maxEntryLength
+        );
+    if (cleanTitle === null) {
+      continue;
+    }
+    const cleanSummary = unchanged
+      ? prior.summary
+      : shownBounded(
+          summary,
+          homeBriefLimits.maxSummaryLength,
+          homeBriefLimits.maxSummaryLength * 2
+        );
+    seen.add(thread);
+    const entry: ReplyBriefEntry = {
+      kind: "reply",
+      key: picked.key,
+      text: cleanTitle,
+      at,
+      from: mailSenderOf(parsed.from, latest.about.from),
+      subject: shownLine(latest.about.title, homeBriefLimits.maxSubjectLength),
+      summary: cleanSummary,
+      mailUrl: mailUrlOf(picked.connection, latest.about.thread, parsed.link),
+      messages: picked.messages,
+      cites: picked.cites.map((key) => ({
+        key,
+        connectionId: picked.connection.id,
+      })),
+    };
+    newReplies.push(entry);
+    pickedEntries.set(picked.key, entry);
+  }
+  const modelDecisions: HomeBriefThreadDecision[] = threads.map(
+    ({ thread, fingerprint }) => {
+      const entry = pickedEntries.get(thread.key);
+      return entry === undefined
+        ? {
+            threadKey: thread.key,
+            fingerprint,
+            verdict: "ignore",
+            entry: null,
+          }
+        : {
+            threadKey: thread.key,
+            fingerprint,
+            verdict: "reply",
+            entry,
+          };
+    }
+  );
+  return { newReplies, modelDecisions };
+};
 
 /**
  * Of `threads`, those that wait for `person`'s answer as the small model
- * reads their latest messages, each as an entry; none asked when there is
- * none to ask about. A thread whose latest message is gone by the time it
- * is read (deleted, erased) is left out, before the model is told of it.
- * When a selected thread's latest message has not changed since `priorReplies`,
- * its title and summary stay the same across "Look again" runs.
+ * reads their latest messages, each as an entry, plus the per-thread triage
+ * decisions to persist in `Workspace`'s cache. Any thread whose fingerprint
+ * matches `cachedThreads` reuses its cached verdict (`reply` or `ignore`) with
+ * zero Brain version reads and zero model tokens. When every shortlisted thread
+ * is cached, the model call is skipped completely. A thread whose latest
+ * message is gone by the time it is read (deleted, erased) is left out before
+ * the model is told of it.
  */
 const repliesOf = async (
   env: Env,
@@ -1750,13 +2008,44 @@ const repliesOf = async (
   fixed: {
     now: string;
     timeZone: string;
+    companyDay: string;
+    modelId: string;
     own: ReadonlySet<string>;
     show: readonly string[];
     leaveOut: readonly string[];
   },
-  priorReplies: ReadonlyMap<string, ReplyBriefEntry>
-): Promise<HomeBriefEntry[]> => {
-  const reads = await inTurns(listed, async (thread) => {
+  priorReplies: ReadonlyMap<string, ReplyBriefEntry>,
+  priorOrder: ReadonlyMap<string, number>,
+  cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision>
+): Promise<{
+  replies: ReplyBriefEntry[];
+  decisions: HomeBriefThreadDecision[];
+}> => {
+  if (listed.length === 0) {
+    return { replies: [], decisions: [] };
+  }
+  const contextHash = await triageContextHashOf({
+    focusRules: fixed.show,
+    muteRules: fixed.leaveOut,
+    companyDay: fixed.companyDay,
+    own: fixed.own,
+    modelId: fixed.modelId,
+  });
+  const fingerprinted = await Promise.all(
+    listed.map(async (thread) => ({
+      thread,
+      fingerprint: await threadFingerprintOf(thread, contextHash),
+    }))
+  );
+  const { cachedReplies, decisions, uncached } = partitionCachedThreads(
+    fingerprinted,
+    cachedThreads,
+    priorOrder
+  );
+  if (uncached.length === 0) {
+    return { replies: cachedReplies, decisions };
+  }
+  const reads = await inTurns(uncached, async ({ thread, fingerprint }) => {
     const { latest } = thread;
     const read = await reader.version({
       source: latest.source.source,
@@ -1767,6 +2056,7 @@ const repliesOf = async (
       : [
           {
             thread,
+            fingerprint,
             latest,
             parsed: parseMailText(read.text, latest.about.title),
           },
@@ -1774,7 +2064,7 @@ const repliesOf = async (
   });
   const threads = reads.flat();
   if (threads.length === 0) {
-    return [];
+    return { replies: cachedReplies, decisions };
   }
   const heads = threads.map(({ thread, latest }, index) => {
     const to = latest.about.to.map((address) => addressOf(address));
@@ -1833,72 +2123,15 @@ const repliesOf = async (
     input: `<data>\n${fencedJson({ ...asked, threads: shown })}\n</data>`,
     schema: answerSchema,
   });
-  const seen = new Set<number>();
-  return output.threads.flatMap(
-    ({ thread, title, summary }): HomeBriefEntry[] => {
-      // Only numbers core listed, each once, as core's own keys.
-      const item = threads[thread - 1];
-      const picked = item?.thread;
-      if (
-        thread < 1 ||
-        item === undefined ||
-        picked === undefined ||
-        seen.has(thread)
-      ) {
-        return [];
-      }
-      const { latest, parsed } = item;
-      const at = new Date(latest.about.at).toISOString();
-      const prior = priorReplies.get(picked.key);
-      const unchanged =
-        prior !== undefined &&
-        prior.at === at &&
-        prior.messages === picked.messages &&
-        prior.cites[0]?.key === picked.cites[0];
-      const cleanTitle = unchanged
-        ? prior.text
-        : shownBounded(
-            title,
-            homeBriefLimits.maxReplyTitleLength,
-            homeBriefLimits.maxEntryLength
-          );
-      if (cleanTitle === null) {
-        return [];
-      }
-      const cleanSummary = unchanged
-        ? prior.summary
-        : shownBounded(
-            summary,
-            homeBriefLimits.maxSummaryLength,
-            homeBriefLimits.maxSummaryLength * 2
-          );
-      seen.add(thread);
-      return [
-        {
-          kind: "reply",
-          key: picked.key,
-          text: cleanTitle,
-          at,
-          from: mailSenderOf(parsed.from, latest.about.from),
-          subject: shownLine(
-            latest.about.title,
-            homeBriefLimits.maxSubjectLength
-          ),
-          summary: cleanSummary,
-          mailUrl: mailUrlOf(
-            picked.connection,
-            latest.about.thread,
-            parsed.link
-          ),
-          messages: picked.messages,
-          cites: picked.cites.map((key) => ({
-            key,
-            connectionId: picked.connection.id,
-          })),
-        },
-      ];
-    }
+  const { newReplies, modelDecisions } = collectModelDecisions(
+    threads,
+    output.threads,
+    priorReplies
   );
+  return {
+    replies: [...newReplies, ...cachedReplies],
+    decisions: [...decisions, ...modelDecisions],
+  };
 };
 
 /**
@@ -1953,6 +2186,12 @@ const ownAddressesOf = (
     )
   );
 
+/** Result of building a Home brief: the brief itself and the per-thread triage cache entries to persist. */
+export interface MadeHomeBrief {
+  brief: HomeBrief;
+  threadDecisions: HomeBriefThreadDecision[];
+}
+
 /**
  * Makes `person`'s brief from the connections of `preferences` they can
  * use now (`usable`, by ID), as of `now`: their meetings today and
@@ -1968,15 +2207,17 @@ export const makeHomeBrief = async (
   preferences: HomePreferences,
   usable: ReadonlyMap<string, BriefUsableConnection>,
   now: Date,
-  previous: HomeBrief | null = null
-): Promise<HomeBrief> => {
+  previous: HomeBrief | null = null,
+  cachedThreads: ReadonlyMap<string, HomeBriefThreadDecision> = new Map(),
+  resolvedModelId?: string
+): Promise<MadeHomeBrief> => {
   // The brief's one model call is a small one (`models(env).small`: the
   // organization's model for small tasks, `smallModelOf`), which has a
   // model exactly when the organization has any. So none is made while it
   // has none, whatever there is to brief on, and nothing is read first:
   // the rule `HomeBriefView.canMake` shows.
-  const settings = await modelSettings(env);
-  if (settings.models.length === 0) {
+  const modelId = resolvedModelId ?? (await activeSmallModel(env));
+  if (modelId === undefined) {
     throw modelErrors.create("model.no_provider");
   }
   const ids = preferences.enabledConnectionIds.filter((id) => usable.has(id));
@@ -2056,12 +2297,16 @@ export const makeHomeBrief = async (
       (a, b) => Date.parse(b.latest.about.at) - Date.parse(a.latest.about.at)
     )
     .slice(0, shortlistMax);
-  const priorReplies = new Map<string, ReplyBriefEntry>(
-    (previous?.entries ?? []).flatMap((entry) =>
-      entry.kind === "reply" ? [[entry.key, entry] as const] : []
-    )
+  const priorReplyEntries = (previous?.entries ?? []).filter(
+    (entry): entry is ReplyBriefEntry => entry.kind === "reply"
   );
-  const replies = await repliesOf(
+  const priorReplies = new Map<string, ReplyBriefEntry>(
+    priorReplyEntries.map((entry) => [entry.key, entry] as const)
+  );
+  const priorOrder = new Map<string, number>(
+    priorReplyEntries.map((entry, index) => [entry.key, index] as const)
+  );
+  const { replies, decisions } = await repliesOf(
     env,
     person,
     reader,
@@ -2069,35 +2314,365 @@ export const makeHomeBrief = async (
     {
       now: now.toISOString(),
       timeZone: days.timeZone,
+      companyDay: companyDayOf(now, days.timeZone),
+      modelId,
       own: new Set(chosen.flatMap(({ own }) => [...own])),
       show: preferences.focusRules,
       leaveOut: preferences.muteRules,
     },
-    priorReplies
+    priorReplies,
+    priorOrder,
+    cachedThreads
   );
   const listedMeetings = new Set(meetings.map(({ key }) => key));
   const weighedThreads = new Set(threads);
   return {
-    format: homeBriefFormat,
-    madeAt: now.toISOString(),
-    since: since.toISOString(),
-    entries: [...meetings, ...replies],
-    sources: reads.map(({ connection, meetings: met, mail, synced }) => {
-      const shownMeetings = met.entries.filter(({ key }) =>
-        listedMeetings.has(key)
-      ).length;
-      const weighed = mail.threads.filter((thread) =>
-        weighedThreads.has(thread)
-      ).length;
-      return {
-        connectionId: connection.id,
-        name: connection.name,
-        items: shownMeetings + weighed,
-        synced,
-        more: mail.more || weighed < mail.threads.length,
-        meetingsLeft: met.left + met.entries.length - shownMeetings,
-      };
-    }),
-    unreachable: preferences.enabledConnectionIds.length - chosen.length,
+    brief: {
+      format: homeBriefFormat,
+      madeAt: now.toISOString(),
+      since: since.toISOString(),
+      entries: [...meetings, ...replies],
+      sources: reads.map(({ connection, meetings: met, mail, synced }) => {
+        const shownMeetings = met.entries.filter(({ key }) =>
+          listedMeetings.has(key)
+        ).length;
+        const weighed = mail.threads.filter((thread) =>
+          weighedThreads.has(thread)
+        ).length;
+        return {
+          connectionId: connection.id,
+          name: connection.name,
+          items: shownMeetings + weighed,
+          synced,
+          more: mail.more || weighed < mail.threads.length,
+          meetingsLeft: met.left + met.entries.length - shownMeetings,
+        };
+      }),
+      unreachable: preferences.enabledConnectionIds.length - chosen.length,
+    },
+    threadDecisions: decisions,
   };
+};
+
+/** The connections `person` may have Home read now, by ID. */
+export const usableConnectionsFor = async (
+  env: Env,
+  connectionPerson: ConnectionPerson,
+  userId: string
+): Promise<Map<string, BriefUsableConnection>> => {
+  const offered = await offeredConnections(env, connectionPerson);
+  return new Map(
+    offered.flatMap((connection) => {
+      const id = connectionIdSchema.safeParse(connection.id);
+      return id.success && ownedBy(connection, userId)
+        ? [
+            [
+              id.data,
+              {
+                id: id.data,
+                name: connection.name,
+                account: connection.accountName,
+                source: connection.source,
+                provider: connection.provider,
+              },
+            ] as const,
+          ]
+        : [];
+    })
+  );
+};
+
+/** The connections `person` may have Home read now, by ID. */
+export const usableBy = async (
+  env: Env,
+  person: Identity
+): Promise<Map<string, BriefUsableConnection>> =>
+  await usableConnectionsFor(env, await personOf(env, person), person.userId);
+
+/**
+ * What Home reads for a person: before their first save (version 0),
+ * every connection of their own they may use now; after it, what they kept,
+ * and an empty list is none.
+ */
+export const homeChoicesOf = (
+  kept: HomePreferencesView,
+  usable: ReadonlyMap<string, ChoosableConnection>
+): HomePreferences =>
+  kept.version === 0
+    ? {
+        ...kept.preferences,
+        enabledConnectionIds: [...usable.values()]
+          .map(({ id }) => id)
+          .slice(0, homePreferencesLimits.maxConnections),
+      }
+    : kept.preferences;
+
+/** That an erasure of `userId` is recorded, as SQL. */
+export const erasedSql = (userId: string): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${personErasures}
+    WHERE ${personErasures.userId} = ${userId})`;
+
+/** Whether `userId` may act now, and no erasure of theirs is recorded. */
+export const standing = async (env: Env, userId: string): Promise<boolean> =>
+  await holds(
+    env,
+    sql`(${activeMember(env, userId)} AND NOT ${erasedSql(userId)})`
+  );
+
+/**
+ * Deletes `userId`'s D1 `home_item_state` rows for brief items that are
+ * absent from the just-published brief (`keptIds`), older than
+ * `homeBriefMailWindowMs`, and not currently snoozed.
+ */
+export const pruneBriefStates = async (
+  env: Env,
+  userId: string,
+  keptIds: readonly string[]
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - homeBriefMailWindowMs);
+  const notSnoozed = or(
+    isNull(homeItemState.snoozeUntil),
+    lte(homeItemState.snoozeUntil, now)
+  );
+  const condition =
+    keptIds.length === 0
+      ? and(
+          eq(homeItemState.userId, userId),
+          sql`${homeItemState.itemId} LIKE 'brief:%'`,
+          lte(homeItemState.updatedAt, cutoff),
+          notSnoozed
+        )
+      : and(
+          eq(homeItemState.userId, userId),
+          sql`${homeItemState.itemId} LIKE 'brief:%'`,
+          lte(homeItemState.updatedAt, cutoff),
+          notSnoozed,
+          notInArray(homeItemState.itemId, [...keptIds])
+        );
+  try {
+    await db.delete(homeItemState).where(condition);
+  } catch (error) {
+    log.warn("home.brief_states_prune_failed", errorFields(error));
+  }
+};
+
+/**
+ * Post-write erasure guard for background auto-refresh: cleans up the user's
+ * Home on recorded erasure (or forgets only this run's brief if D1 could not
+ * be read) without ever throwing into `brain-sync`.
+ */
+const checkAutoBriefErasure = async (
+  env: Env,
+  personId: string,
+  claim: string
+): Promise<boolean> => {
+  let erased: boolean | undefined;
+  try {
+    erased = await holds(env, erasedSql(personId));
+  } catch (error) {
+    log.warn("home.auto_refresh_erasure_check_failed", errorFields(error));
+  }
+  try {
+    if (erased === true) {
+      await workspace(env, personalWorkspaceId(personId)).forgetHome(personId, [
+        "preferences",
+        "brief",
+      ]);
+      return false;
+    }
+    if (erased === undefined) {
+      await workspace(env, personalWorkspaceId(personId)).forgetHomeBrief(
+        personId,
+        claim
+      );
+      return false;
+    }
+  } catch (error) {
+    log.warn("home.auto_refresh_cleanup_failed", errorFields(error));
+    return false;
+  }
+  return true;
+};
+
+/** Outcome of one person's background Home brief auto-refresh attempt. */
+export type AutoRefreshOutcome =
+  | { status: "refreshed" }
+  | { status: "ineligible" }
+  | { status: "failed" }
+  | { status: "reschedule"; retryAt: number };
+
+/**
+ * Debounced background refresh of `personId`'s Home brief triggered by the
+ * dedicated `home.auto_refresh` clock task. Runs only when the org has models
+ * configured, the person is an active non-erased member, they already have an
+ * existing Home brief or saved Home preferences, no other brief run holds a
+ * live claim, and at least `homeBriefAutoMinIntervalMs` has elapsed since the
+ * last background refresh. Strictly non-fatal.
+ */
+export const autoRefreshHomeBrief = async (
+  env: Env,
+  personId: string,
+  now: Date = new Date(),
+  resolvedModelId?: string
+): Promise<AutoRefreshOutcome> => {
+  try {
+    const modelId = resolvedModelId ?? (await activeSmallModel(env));
+    if (modelId === undefined) {
+      return { status: "ineligible" };
+    }
+    if (!(await standing(env, personId))) {
+      return { status: "ineligible" };
+    }
+    const resolved = await memberOf(env, personId);
+    if (resolved === null) {
+      return { status: "ineligible" };
+    }
+    const own = workspace(env, personalWorkspaceId(personId));
+    const claim = crypto.randomUUID();
+    const claimed = await own.claimAutoHomeBrief(
+      personId,
+      claim,
+      homeBriefAutoMinIntervalMs,
+      now.getTime()
+    );
+    if (claimed.status === "ineligible") {
+      return { status: "ineligible" };
+    }
+    if (claimed.status === "busy" || claimed.status === "cooldown") {
+      return { status: "reschedule", retryAt: claimed.retryAt };
+    }
+    let published:
+      | { status: "kept"; itemIds: string[] }
+      | { status: "lapsed" | "changed" };
+    try {
+      const [kept, priorBrief, cached, usable] = await Promise.all([
+        own.homePreferences(personId),
+        own.homeBrief(personId),
+        own.homeBriefThreads(personId),
+        usableConnectionsFor(env, resolved.person, personId),
+      ]);
+      const cachedMap = new Map(
+        cached.map((decision) => [decision.threadKey, decision] as const)
+      );
+      const { brief, threadDecisions } = await makeHomeBrief(
+        env,
+        resolved.identity,
+        homeChoicesOf(kept, usable),
+        usable,
+        now,
+        priorBrief.brief,
+        cachedMap,
+        modelId
+      );
+      published = await own.publishHomeBrief(
+        personId,
+        claim,
+        brief,
+        kept.version,
+        threadDecisions
+      );
+    } catch (error) {
+      try {
+        await workspace(env, personalWorkspaceId(personId)).releaseHomeBrief(
+          personId,
+          claim
+        );
+      } catch (releaseError) {
+        log.warn("home.brief_release_failed", errorFields(releaseError));
+      }
+      await checkAutoBriefErasure(env, personId, claim);
+      log.warn("home.auto_refresh_failed", errorFields(error));
+      return { status: "failed" };
+    }
+    const alive = await checkAutoBriefErasure(env, personId, claim);
+    if (!alive || published.status !== "kept") {
+      return { status: "failed" };
+    }
+    await pruneBriefStates(env, personId, published.itemIds);
+    return { status: "refreshed" };
+  } catch (error) {
+    log.warn("home.auto_refresh_failed", errorFields(error));
+    return { status: "failed" };
+  }
+};
+
+/**
+ * Most full Home briefs refreshed in a single `home.auto_refresh` minute tick.
+ * Sized for wall-time safety inside `clockLeaseMs` and model-cost pacing (each
+ * brief takes up to `briefTimeoutMs` and ~160 subrequests worst-case, a small
+ * share of Cloudflare's 10,000 Workers Paid default / 1,000,000 admin-configured
+ * limit — see `shared-reads.ts`).
+ */
+const autoRefreshBriefsPerTick = 8;
+/** Most due rows inspected per tick so ineligible/cooldown skips do not starve ready users. */
+const autoRefreshBatchMax = 25;
+
+/**
+ * Clock task `home.auto_refresh`: drains due rows from `home_brief_due` in
+ * FIFO order (`due_at ASC`), bounded to `maxBriefs` full brief refreshes per
+ * minute tick. Users in their 5-minute cooldown or with a brief already running
+ * are rescheduled in place (`due_at = max(due_at, retryAt)`) so mail arriving
+ * during cooldown is never dropped; completed rows are deleted conditionally on
+ * `marked_at <= row.markedAt` so mail arriving mid-refresh stays queued without
+ * ever pushing an already-queued user to the back of the line.
+ */
+export const drainDueHomeBriefs = async (
+  env: Env,
+  now: Date = new Date(),
+  maxBriefs: number = autoRefreshBriefsPerTick
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const due = await db
+    .select({
+      userId: homeBriefDue.userId,
+      markedAt: homeBriefDue.markedAt,
+    })
+    .from(homeBriefDue)
+    .where(lte(homeBriefDue.dueAt, now))
+    .orderBy(asc(homeBriefDue.dueAt))
+    .limit(autoRefreshBatchMax);
+  if (due.length === 0) {
+    return;
+  }
+  const modelId = await activeSmallModel(env);
+  if (modelId === undefined) {
+    return;
+  }
+  let briefsRun = 0;
+  for (const { userId, markedAt } of due) {
+    if (briefsRun >= maxBriefs) {
+      log.info("home.auto_refresh_tick_capped", {
+        pending: due.length,
+        briefsRun,
+      });
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one person at a time within tick bound
+    const outcome = await autoRefreshHomeBrief(env, userId, now, modelId);
+    if (outcome.status === "reschedule") {
+      // oxlint-disable-next-line no-await-in-loop -- preserve queued refresh until cooldown/claim clears
+      await db
+        .update(homeBriefDue)
+        .set({
+          dueAt: sql`max(${homeBriefDue.dueAt}, ${outcome.retryAt})`,
+        })
+        .where(eq(homeBriefDue.userId, userId));
+    } else {
+      // Only remove the row if no newer mail updated `marked_at` while this run ran.
+      // oxlint-disable-next-line no-await-in-loop -- one person at a time
+      await db
+        .delete(homeBriefDue)
+        .where(
+          and(
+            eq(homeBriefDue.userId, userId),
+            lte(homeBriefDue.markedAt, markedAt)
+          )
+        );
+      if (outcome.status !== "ineligible") {
+        briefsRun += 1;
+      }
+    }
+  }
 };

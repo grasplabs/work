@@ -231,6 +231,25 @@ const httpsUrlSchema = z
   .max(homeBriefLimits.maxUrlLength)
   .nullable();
 
+/** One mail reply entry on a brief: a thread that waits for the person's answer. */
+export const replyBriefEntrySchema = z.strictObject({
+  ...briefEntryBase,
+  kind: z.literal("reply"),
+  /** Short one-line title naming what to do or reply to. */
+  text: z.string().min(1).max(homeBriefLimits.maxReplyTitleLength),
+  /** Cleaned display name of who sent the latest message, or their email address, or null. */
+  from: z.string().min(1).max(homeBriefLimits.maxSenderLength).nullable(),
+  /** Cleaned thread subject, or null. */
+  subject: z.string().min(1).max(homeBriefLimits.maxSubjectLength).nullable(),
+  /** One or two plain sentences summarizing what the latest message asks, or null. */
+  summary: z.string().min(1).max(homeBriefLimits.maxSummaryLength).nullable(),
+  /** Validated HTTPS link to open the email in Gmail or Outlook, or null. */
+  mailUrl: httpsUrlSchema,
+  /** How many messages of the thread were read. */
+  messages: z.int().min(1),
+});
+export type ReplyBriefEntry = z.output<typeof replyBriefEntrySchema>;
+
 /** One line of a brief: a meeting today or tomorrow, or a mail thread that waits for a reply. */
 const briefEntrySchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -267,22 +286,7 @@ const briefEntrySchema = z.discriminatedUnion("kind", [
       .max(homeBriefLimits.maxDescriptionLength)
       .nullable(),
   }),
-  z.strictObject({
-    ...briefEntryBase,
-    kind: z.literal("reply"),
-    /** Short one-line title naming what to do or reply to. */
-    text: z.string().min(1).max(homeBriefLimits.maxReplyTitleLength),
-    /** Cleaned display name of who sent the latest message, or their email address, or null. */
-    from: z.string().min(1).max(homeBriefLimits.maxSenderLength).nullable(),
-    /** Cleaned thread subject, or null. */
-    subject: z.string().min(1).max(homeBriefLimits.maxSubjectLength).nullable(),
-    /** One or two plain sentences summarizing what the latest message asks, or null. */
-    summary: z.string().min(1).max(homeBriefLimits.maxSummaryLength).nullable(),
-    /** Validated HTTPS link to open the email in Gmail or Outlook, or null. */
-    mailUrl: httpsUrlSchema,
-    /** How many messages of the thread were read. */
-    messages: z.int().min(1),
-  }),
+  replyBriefEntrySchema,
 ]);
 export type HomeBriefEntry = z.output<typeof briefEntrySchema>;
 

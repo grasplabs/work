@@ -59,6 +59,7 @@ import m0056 from './0056_projects_removed.sql';
 import m0057 from './0057_kept_event_payloads.sql';
 import m0058 from './0058_home_preferences.sql';
 import m0059 from './0059_home_briefs.sql';
+import m0060 from './0060_home_brief_threads.sql';
 
   export default {
     journal,
@@ -122,7 +123,8 @@ m0055,
 m0056,
 m0057,
 m0058,
-m0059
+m0059,
+m0060
     }
   }
   

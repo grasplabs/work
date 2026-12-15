@@ -21,6 +21,7 @@ import {
   markTaken,
 } from "@grasp-os/shared/connect";
 import type {
+  BrainDeltaResult,
   BrainSourcesHeld,
   ActionShape,
   Catalog,
@@ -167,6 +168,7 @@ import {
   ackConnectorEvents,
   connectionEvents,
   listensOn,
+  syncBrainDelta,
   syncBrainSources,
   syncEventSources,
   takeBrainPages,
@@ -456,6 +458,10 @@ export default class Connect
 
   async syncBrainSources(sources: unknown): Promise<BrainSourcesHeld> {
     return await syncBrainSources(this.env, sources);
+  }
+
+  async syncBrainDelta(request: unknown): Promise<BrainDeltaResult> {
+    return await syncBrainDelta(this.env, request);
   }
 
   async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {

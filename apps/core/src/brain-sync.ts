@@ -11,6 +11,7 @@ import type {
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import {
   brainConnectionsMax,
+  brainDeltaConnectionsMax,
   brainDroppedMax,
   brainPagePartSchema,
   connectorEventsTakeMax,
@@ -87,6 +88,9 @@ import {
   brainSyncSources,
   connectionAudiences,
   connectionBrainErasures,
+  homeBriefDue,
+  personErasures,
+  users,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
@@ -1265,7 +1269,21 @@ const clearedFor = async (
   return await finishLeaving(applying, row);
 };
 
-// Only a primary text of a personal mail or calendar sync. The kind
+/**
+ * Whether `item`'s content is primary message/event content eligible for
+ * personal Brain `about` facts: plain text, or an HTML mail body that
+ * `textOf` extracted into Markdown (such as Gmail's HTML messages from
+ * `mime.ts`). Attachments have `partOf !== null` and are excluded by
+ * `privateFacts`.
+ */
+const isPrivateFactContent = (item: PresentItem): boolean =>
+  item.content?.type === "text" ||
+  (item.kind === "mail" &&
+    item.content?.type === "file" &&
+    item.content.contentType.split(";", 1)[0]?.trim().toLowerCase() ===
+      "text/html");
+
+// Only a primary message or event of a personal mail or calendar sync. The kind
 // comes from the declared feed, independently of what the item says.
 const privateFacts = (
   applying: Applying,
@@ -1276,7 +1294,7 @@ const privateFacts = (
   applying.mode === "declared" &&
   applying.routes === "owner" &&
   item.partOf === null &&
-  item.content?.type === "text" &&
+  isPrivateFactContent(item) &&
   item.kind === applying.kind &&
   item.about !== undefined &&
   item.kind === ("pending" in item.about ? "event" : "mail")
@@ -4260,7 +4278,8 @@ const applyBrainPage = async (
   page: BrainPage,
   { kind, routes, versions }: Taken,
   taken: Source,
-  leaseId: string
+  leaseId: string,
+  onPersonalHomeChanged?: (personId: string) => void
 ): Promise<PageOutcome> => {
   const write = pageWritesOf(db, taken, leaseId);
   spend(budget, 1);
@@ -4341,6 +4360,14 @@ const applyBrainPage = async (
     { listingOpen: source.listingOpen && !swept },
     sequenceWrite(write, page)
   );
+  if (
+    onPersonalHomeChanged !== undefined &&
+    source.personId !== null &&
+    (kind === "mail" || kind === "event") &&
+    applying.counts.added + applying.counts.changed > 0
+  ) {
+    onPersonalHomeChanged(source.personId);
+  }
   return "applied";
 };
 
@@ -4358,7 +4385,8 @@ const applyTaken = async (
   page: BrainPage,
   taken: Taken,
   { named, personal }: AtConnect,
-  leaseId: string
+  leaseId: string,
+  onPersonalHomeChanged?: (personId: string) => void
 ): Promise<PageOutcome> => {
   if (!named.has(page.connectionId)) {
     return "waits";
@@ -4384,7 +4412,8 @@ const applyTaken = async (
       page,
       taken,
       source,
-      leaseId
+      leaseId,
+      onPersonalHomeChanged
     );
     if (outcome === "waits") {
       await pageWritesOf(db, source, leaseId).update(
@@ -4638,6 +4667,97 @@ const syncAtConnect = async (
   };
 };
 
+/** Declared sync types read by Home (personal mail and calendar feeds only). */
+const homeDeltaSyncTypes: readonly string[] = Object.entries(
+  brainSyncsTaken
+).flatMap(([type, { kind }]) =>
+  kind === "mail" || kind === "event" ? [type] : []
+);
+
+/** Tight bounds for an on-demand Home delta sync (`syncPersonalHomeDelta`). */
+const homeDeltaCallsMax = 150;
+const homeDeltaMaxPasses = 2;
+
+/**
+ * Applies one batch of outboxed Brain pages (`outboxed`), settles them with
+ * `ackBrainPages`, and reports how many events were settled and whether any
+ * applied page still has more pages waiting (`more`).
+ */
+const applyOutboxedBrainPages = async (
+  env: Env,
+  db: Database,
+  budget: Budget,
+  leaseId: string,
+  atConnect: AtConnect,
+  outboxed: readonly OutboxedConnectorEvent[],
+  onPersonalHomeChanged?: (personId: string) => void
+): Promise<{ settled: number; appliedWithMore: boolean }> => {
+  const { pages, unreadable } = pagesOf(outboxed);
+  const done: string[] = [];
+  const failed: string[] = [];
+  let appliedWithMore = false;
+  let stopped: SyncStoppedError | undefined;
+  for (const page of pages) {
+    if (page.events.size < page.parts || stopped !== undefined) {
+      continue;
+    }
+    const ids = [...page.events.values()];
+    const taken = Object.hasOwn(brainSyncsTaken, page.type)
+      ? brainSyncsTaken[page.type]
+      : undefined;
+    // A sync core doesn't take (connect stops reading one core no longer
+    // names, but a stop can fail), or a page whose parts name different
+    // owners: refused before anything of it is added or read.
+    if (taken === undefined || page.mixed) {
+      unreadable.push(...ids);
+      continue;
+    }
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      const outcome = await applyTaken(
+        env,
+        db,
+        budget,
+        page,
+        taken,
+        atConnect,
+        leaseId,
+        onPersonalHomeChanged
+      );
+      if (outcome === "applied" && page.more) {
+        appliedWithMore = true;
+      }
+      ({ applied: done, waits: failed, refused: unreadable })[outcome].push(
+        ...ids
+      );
+    } catch (error) {
+      if (error instanceof SyncStoppedError && error.why === "budget") {
+        stopped = error;
+        continue;
+      }
+      log.warn("brain.sync.page_failed", {
+        connectionId: page.connectionId,
+        errorName: errorName(error),
+      });
+      failed.push(...ids);
+    }
+  }
+  const settled = done.length + failed.length + unreadable.length;
+  if (settled > 0) {
+    await env.CONNECT.ackBrainPages({
+      done,
+      failed,
+      triggered: [],
+      expired: [],
+      rejected: unreadable,
+    });
+  }
+  if (stopped !== undefined) {
+    throw stopped;
+  }
+  return { settled, appliedWithMore };
+};
+
 /**
  * Takes what connect read of the declared syncs of Brain items on the
  * connections core named (`named`), applies each page
@@ -4656,76 +4776,122 @@ const applyBrainPages = async (
   db: Database,
   budget: Budget,
   leaseId: string,
-  atConnect: AtConnect
+  atConnect: AtConnect,
+  onPersonalHomeChanged?: (personId: string) => void
 ): Promise<void> => {
   for (;;) {
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
     const outboxed = await env.CONNECT.takeBrainPages();
-    const { pages, unreadable } = pagesOf(outboxed);
-    const done: string[] = [];
-    const failed: string[] = [];
-    let stopped: SyncStoppedError | undefined;
-    for (const page of pages) {
-      if (page.events.size < page.parts || stopped !== undefined) {
-        continue;
-      }
-      const ids = [...page.events.values()];
-      const taken = Object.hasOwn(brainSyncsTaken, page.type)
-        ? brainSyncsTaken[page.type]
-        : undefined;
-      // A sync core doesn't take (connect stops reading one core no longer
-      // names, but a stop can fail), or a page whose parts name different
-      // owners: refused before anything of it is added or read.
-      if (taken === undefined || page.mixed) {
-        unreadable.push(...ids);
-        continue;
-      }
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one page at a time
-        const outcome = await applyTaken(
-          env,
-          db,
-          budget,
-          page,
-          taken,
-          atConnect,
-          leaseId
-        );
-        ({ applied: done, waits: failed, refused: unreadable })[outcome].push(
-          ...ids
-        );
-      } catch (error) {
-        if (error instanceof SyncStoppedError && error.why === "budget") {
-          stopped = error;
-          continue;
-        }
-        log.warn("brain.sync.page_failed", {
-          connectionId: page.connectionId,
-          errorName: errorName(error),
-        });
-        failed.push(...ids);
-      }
-    }
-    if (done.length + failed.length + unreadable.length > 0) {
-      // oxlint-disable-next-line no-await-in-loop -- a take after each ack
-      await env.CONNECT.ackBrainPages({
-        done,
-        failed,
-        triggered: [],
-        expired: [],
-        rejected: unreadable,
-      });
-    }
-    if (stopped !== undefined) {
-      throw stopped;
-    }
-    if (
-      done.length + failed.length + unreadable.length === 0 ||
-      outboxed.length < connectorEventsTakeMax
-    ) {
+    // oxlint-disable-next-line no-await-in-loop -- a take after each ack
+    const { settled } = await applyOutboxedBrainPages(
+      env,
+      db,
+      budget,
+      leaseId,
+      atConnect,
+      outboxed,
+      onPersonalHomeChanged
+    );
+    if (settled === 0 || outboxed.length < connectorEventsTakeMax) {
       return;
     }
+  }
+};
+
+/**
+ * Fast, bounded on-demand delta sync for one person's Home-enabled personal
+ * mail and calendar connections (`HomeRpc.makeBrief`): wakes quiet sources in
+ * connect (respecting rate-limit and error backoff), pulls at most 2 pages per
+ * source within a tight subrequest budget, and applies them straight into the
+ * person's personal Brain store. Strictly non-fatal: logs and returns on any
+ * error or budget limit so "Look again" always proceeds on existing Brain state.
+ */
+export const syncPersonalHomeDelta = async (
+  env: Env,
+  personId: string,
+  connectionIds: readonly string[]
+): Promise<void> => {
+  const connections = [...new Set(connectionIds)].slice(
+    0,
+    brainDeltaConnectionsMax
+  );
+  if (connections.length === 0 || homeDeltaSyncTypes.length === 0) {
+    return;
+  }
+  const db = drizzle(env.DB);
+  const budget: Budget = { left: homeDeltaCallsMax };
+  const leaseId = crypto.randomUUID();
+  const atConnect: AtConnect = {
+    named: new Set(connections),
+    personal: new Map(),
+    erasable: new Set(),
+  };
+  try {
+    for (let pass = 0; pass < homeDeltaMaxPasses; pass += 1) {
+      spend(budget, 1);
+      // oxlint-disable-next-line no-await-in-loop -- at most 2 bounded delta passes
+      const { pages } = await env.CONNECT.syncBrainDelta({
+        ownerUserId: personId,
+        connections,
+        syncs: [...homeDeltaSyncTypes],
+      });
+      if (pages.length === 0) {
+        return;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- apply and ack before checking page 2
+      const { settled, appliedWithMore } = await applyOutboxedBrainPages(
+        env,
+        db,
+        budget,
+        leaseId,
+        atConnect,
+        pages
+      );
+      if (settled === 0 || !appliedWithMore) {
+        return;
+      }
+    }
+  } catch (error) {
+    if (stoppedFor(error, "budget")) {
+      log.info("home.delta_sync_budget_spent", { personId });
+      return;
+    }
+    log.warn("home.delta_sync_failed", {
+      personId,
+      ...errorFields(error),
+    });
+  }
+};
+
+/**
+ * Records durably in `home_brief_due` that each person in `people` received
+ * new or changed personal mail/calendar items during `brain.sync`, so the
+ * dedicated `home.auto_refresh` clock task refreshes their Home brief on its
+ * own lease without stalling `brain.sync` or dropping mail arriving during
+ * the 5-minute cooldown. On conflict, `due_at` stays untouched (preserving
+ * FIFO queue order and any active cooldown/busy reschedule) while `marked_at`
+ * advances so mail arriving mid-refresh prevents the finishing run from
+ * deleting the row. Strictly non-fatal.
+ */
+const markHomeBriefsDue = async (
+  db: Database,
+  people: ReadonlySet<string>
+): Promise<void> => {
+  if (people.size === 0) {
+    return;
+  }
+  const now = Date.now();
+  try {
+    await db.run(
+      sql`INSERT INTO ${homeBriefDue} (user_id, due_at, marked_at)
+        SELECT value, ${now}, ${now} FROM json_each(${JSON.stringify([...people])})
+        WHERE EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = value)
+          AND NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = value)
+        ON CONFLICT (user_id) DO UPDATE SET marked_at = max(marked_at, excluded.marked_at)`
+    );
+  } catch (error) {
+    log.warn("home.mark_due_failed", errorFields(error));
   }
 };
 
@@ -4734,12 +4900,16 @@ const applyBrainPages = async (
  * sources connect lists, then pages of the sources due, each claimed in
  * turn, the one due longest first, until none is due or the run's
  * `budget` (`syncCallsPerTick`) is spent. A source whose page failed is
- * logged and left due again later; the others go on.
+ * logged and left due again later; the others go on. Any person whose
+ * personal mail or calendar received new/changed items is marked in
+ * `home_brief_due` in `finally` (even if the tick stopped on budget) for the
+ * dedicated `home.auto_refresh` clock task.
  */
 export const runSync = async (env: Env, given?: Budget): Promise<void> => {
   const budget = given ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
   const leaseId = crypto.randomUUID();
+  const homeRefreshPeople = new Set<string>();
   try {
     await completeSyncErasures(env, budget, leaseId);
     await refreshSources(env, db, budget);
@@ -4754,13 +4924,15 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
       atConnect?.erasable ?? new Set()
     );
     if (atConnect !== undefined) {
-      await applyBrainPages(env, db, budget, leaseId, atConnect);
+      await applyBrainPages(env, db, budget, leaseId, atConnect, (personId) => {
+        homeRefreshPeople.add(personId);
+      });
     }
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- one source at a time
       const claimed = await claimNext(db, budget, leaseId);
       if (claimed === undefined) {
-        return;
+        break;
       }
       const { source, stream } = claimed;
       try {
@@ -4806,5 +4978,7 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
     }
     // Spent before any page was claimed: what is owed waits for the next.
     log.info("brain.sync.budget_spent", {});
+  } finally {
+    await markHomeBriefsDue(db, homeRefreshPeople);
   }
 };
