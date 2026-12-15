@@ -128,3 +128,55 @@ export const chooseThemeId = (userId: string, id: ThemeId): void => {
   }
   applyThemeId(id);
 };
+
+// The accent: the colour of what acts and what is chosen (buttons, focus
+// rings, checks, the person's own chat bubbles), over any theme's, chosen
+// in Settings › Appearance and kept as the theme's colours are. "default"
+// is no accent: each theme keeps its own. theme.js puts any other on the
+// root as `data-accent`, which Damsko's themes.css reads.
+
+export const accentIds = [
+  "default",
+  "emerald",
+  "cobalt",
+  "violet",
+  "amber",
+  "rose",
+  "graphite",
+] as const;
+export type AccentId = (typeof accentIds)[number];
+
+/** The accent theme.js applies. */
+const appliedAccentKey = "grasp-accent";
+
+const personAccentKey = (userId: string): string => `grasp-accent:${userId}`;
+
+/** The accent `userId` chose in this browser; the theme's own until they choose. */
+export const readAccent = (userId: string): AccentId => {
+  try {
+    const kept = localStorage.getItem(personAccentKey(userId));
+    return accentIds.find((id) => id === kept) ?? "default";
+  } catch {
+    return "default";
+  }
+};
+
+/** Has theme.js apply `accent` now, and on the next load before first paint. */
+export const applyAccent = (accent: AccentId): void => {
+  try {
+    localStorage.setItem(appliedAccentKey, accent);
+  } catch {
+    // Storage blocked: theme.js keeps the theme's own.
+  }
+  document.dispatchEvent(new Event("grasp-theme"));
+};
+
+/** Keeps `accent` as `userId`'s in this browser, and applies it. */
+export const chooseAccent = (userId: string, accent: AccentId): void => {
+  try {
+    localStorage.setItem(personAccentKey(userId), accent);
+  } catch {
+    // Storage blocked: theme.js keeps the theme's own whatever is chosen.
+  }
+  applyAccent(accent);
+};

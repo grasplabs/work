@@ -1149,7 +1149,7 @@ const Question = ({
         {message.files === undefined || message.files.length === 0 ? null : (
           <FileCards files={message.files} />
         )}
-        <Bubble align="end" variant="secondary">
+        <Bubble align="end" variant="tinted">
           <BubbleContent>
             {answered === undefined ? (
               message.text

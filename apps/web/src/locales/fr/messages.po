@@ -2433,6 +2433,11 @@ msgstr "Environ deux semaines plus tard, nous concluons, une fois que j’ai ent
 msgid "About: {target}"
 msgstr "Concerne : {target}"
 
+#: src/settings/accent-settings.tsx
+msgctxt "the colour of buttons and selections"
+msgid "Accent"
+msgstr "Couleur d’accent"
+
 #: src/frame/ui-words.tsx
 msgid "Accept"
 msgstr "Accepter"
@@ -3301,6 +3306,11 @@ msgid "Always in your control"
 msgstr "Toujours sous votre contrôle"
 
 #: src/agents/agent-look.tsx
+msgid "Amber"
+msgstr "Ambre"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
 msgid "Amber"
 msgstr "Ambre"
 
@@ -5958,6 +5968,11 @@ msgstr "Se terminent le {close}"
 msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "Clôturer les comptes et produire les chiffres que regarde la direction."
 
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Cobalt"
+msgstr "Cobalt"
+
 #: src/apps/app-code.tsx
 #: src/guest-sign-in.tsx
 msgid "Code"
@@ -7222,6 +7237,11 @@ msgstr "Profond"
 msgid "Default"
 msgstr "Par défaut"
 
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Default"
+msgstr "Par défaut"
+
 #: src/settings/ai-providers.tsx
 msgid "Default model"
 msgstr "Modèle par défaut"
@@ -8469,6 +8489,11 @@ msgstr "Envoyés par e-mail par Grasp, depuis {domain}"
 #: src/agents/agent-look.tsx
 msgid "Ember"
 msgstr "Braise"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Emerald"
+msgstr "Émeraude"
 
 #: src/brain/brain.ts
 msgid "Employee interviews"
@@ -10149,6 +10174,11 @@ msgstr "L’accorder"
 #: src/activity/audit-words.ts
 msgid "Granted a permission"
 msgstr "A accordé une autorisation"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Graphite"
+msgstr "Graphite"
 
 #: src/apps/app-data.tsx
 msgid "Grasp"
@@ -18427,6 +18457,11 @@ msgstr "Rôles"
 msgid "Rome"
 msgstr "Rome"
 
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Rose"
+msgstr "Rose"
+
 #: src/settings/event-sources.tsx
 msgid "Rotate"
 msgstr "Renouveler"
@@ -21995,6 +22030,10 @@ msgstr "La bibliothèque de paquets de code est injoignable pour le moment. Rée
 msgid "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
 msgstr "Les paquets de code n’ont pas pu être installés. Demandez à Grasp dans le chat d’essayer autrement."
 
+#: src/settings/accent-settings.tsx
+msgid "The colour of buttons, selections and your messages. Default keeps the theme’s own."
+msgstr "La couleur des boutons, des sélections et de vos messages. « Par défaut » garde celle du thème."
+
 #: src/brain/skills-page.tsx
 msgid "The company has no skills of its own yet."
 msgstr "L'entreprise n'a pas encore de skills à elle."
@@ -25361,6 +25400,11 @@ msgstr "Vues"
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Views of this piece of work"
 msgstr "Vues de cette tâche"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Violet"
+msgstr "Violet"
 
 #: src/brain/brain.ts
 msgid "Vision"

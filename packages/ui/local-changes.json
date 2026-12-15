@@ -170,8 +170,18 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/prompt-input.tsx",
+    "reason": "A PromptInputMenuChip whose menu is open takes colors.bubbleTinted, the action's own wash, so it follows the theme's action and a person's accent; pine and paper look as before, where that is colors.accent.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/components/questionnaire.tsx",
     "reason": "A chosen answer has no second tick at its end: its tinted card and filled key say it. The key takes a firm edge (progress-bg) and, in forced colours, the system's Highlight, so the choice still never rests on a faint fill alone.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/questionnaire.tsx",
+    "reason": "A chosen answer's card, and the own-words card while it holds words, take colors.bubbleTinted, the action's own wash, so they follow the theme's action and a person's accent; pine and paper look as before, where that is colors.accent.",
     "since": "2026-12-15"
   },
   {
@@ -273,6 +283,11 @@
     "path": "src/styles/themes.css",
     "reason": "Switch the default evergreen theme's primary action to luminous glass emerald in both modes: a bright emerald fill with its own top-lit light at rest, hover and press (the new primary-light tokens), obsidian-emerald ink on it, a glass bevel with a soft emerald glow, an emerald focus ring, ink as ring-on-color, a deeper (light) or luminous (dark) progress-bg for what is drawn in the action's colour on the page itself, and a whisper-soft emerald bubble-tinted wash. primary-foreground-on-color stays near-white for danger and approve fills. Pine's and paper's blocks are untouched; a rule after them gives both no light, the sheen they had, and accent for bubble-tinted.",
     "since": "2026-12-14"
+  },
+  {
+    "path": "src/styles/themes.css",
+    "reason": "Accents (data-accent: emerald, cobalt, violet, amber, rose, graphite): a person's own colour for the action over any theme in either mode, in rules after the themes. Each gives the fill and its steps, the ink on it (7:1 on every step), focus ring, progress-bg (5:1 on every theme's grounds) and bubble-tinted; one shared rule draws the light, bevel and glow from those. Without data-accent every theme looks as before.",
+    "since": "2026-12-15"
   },
   {
     "path": "src/styles/tokens.css",

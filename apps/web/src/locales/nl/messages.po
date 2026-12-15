@@ -2433,6 +2433,11 @@ msgstr "Zo’n twee weken later ronden we af, als ik iedereen heb gesproken."
 msgid "About: {target}"
 msgstr "Over: {target}"
 
+#: src/settings/accent-settings.tsx
+msgctxt "the colour of buttons and selections"
+msgid "Accent"
+msgstr "Accentkleur"
+
 #: src/frame/ui-words.tsx
 msgid "Accept"
 msgstr "Accepteren"
@@ -3301,6 +3306,11 @@ msgid "Always in your control"
 msgstr "Altijd in eigen hand"
 
 #: src/agents/agent-look.tsx
+msgid "Amber"
+msgstr "Amber"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
 msgid "Amber"
 msgstr "Amber"
 
@@ -5958,6 +5968,11 @@ msgstr "Sluit op {close}"
 msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "De boeken afsluiten en de cijfers maken waar de directie naar kijkt."
 
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Cobalt"
+msgstr "Kobalt"
+
 #: src/apps/app-code.tsx
 #: src/guest-sign-in.tsx
 msgid "Code"
@@ -7222,6 +7237,11 @@ msgstr "Diep"
 msgid "Default"
 msgstr "Standaard"
 
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Default"
+msgstr "Standaard"
+
 #: src/settings/ai-providers.tsx
 msgid "Default model"
 msgstr "Standaardmodel"
@@ -8469,6 +8489,11 @@ msgstr "Gemaild door Grasp, vanaf {domain}"
 #: src/agents/agent-look.tsx
 msgid "Ember"
 msgstr "Gloed"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Emerald"
+msgstr "Smaragd"
 
 #: src/brain/brain.ts
 msgid "Employee interviews"
@@ -10149,6 +10174,11 @@ msgstr "Verlenen"
 #: src/activity/audit-words.ts
 msgid "Granted a permission"
 msgstr "Een toestemming verleend"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Graphite"
+msgstr "Grafiet"
 
 #: src/apps/app-data.tsx
 msgid "Grasp"
@@ -18427,6 +18457,11 @@ msgstr "Rollen"
 msgid "Rome"
 msgstr "Rome"
 
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Rose"
+msgstr "Roze"
+
 #: src/settings/event-sources.tsx
 msgid "Rotate"
 msgstr "Vernieuwen"
@@ -21995,6 +22030,10 @@ msgstr "De bibliotheek met codepakketten is nu niet bereikbaar. Probeer het over
 msgid "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
 msgstr "De codepakketten konden niet ingesteld worden. Vraag Grasp in de chat om het anders te proberen."
 
+#: src/settings/accent-settings.tsx
+msgid "The colour of buttons, selections and your messages. Default keeps the theme’s own."
+msgstr "De kleur van knoppen, selecties en je berichten. Standaard houdt de kleur van het thema aan."
+
 #: src/brain/skills-page.tsx
 msgid "The company has no skills of its own yet."
 msgstr "Het bedrijf heeft nog geen eigen skills."
@@ -25361,6 +25400,11 @@ msgstr "Weergaven"
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Views of this piece of work"
 msgstr "Weergaven van dit stuk werk"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Violet"
+msgstr "Violet"
 
 #: src/brain/brain.ts
 msgid "Vision"

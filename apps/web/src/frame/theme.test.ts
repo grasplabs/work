@@ -4,8 +4,13 @@ import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  accentIds,
+  applyAccent,
+  chooseAccent,
   chooseTheme,
   onResolvedThemeChange,
+  onThemeChange,
+  readAccent,
   readTheme,
   resolvedTheme,
 } from "./theme.ts";
@@ -55,7 +60,7 @@ const browser = ({
   localStorage = storage(blocked),
 } = {}) => {
   const classes = new Set<string>();
-  const dataset: { mode?: string } = {};
+  const dataset: { mode?: string; accent?: string } = {};
   const document = Object.assign(new EventTarget(), {
     documentElement: {
       dataset,
@@ -86,6 +91,12 @@ const browser = ({
     isDark: () => classes.has("dark"),
     /** What Damsko's components read the choice from: the root's `data-mode`. */
     mode: () => dataset.mode,
+    /** The accent on the root, over the theme's own colour; none by default. */
+    accent: () => dataset.accent,
+    /** Another tab of this browser wrote `key`. */
+    writtenElsewhere: (key: string) => {
+      window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    },
     /** Loads the page at `address`: theme.js runs, as in <head>. */
     load: (address = "/") => {
       const { pathname, search } = new URL(address, "https://grasp.test");
@@ -152,6 +163,35 @@ describe("a person's theme", () => {
   });
 });
 
+describe("a person's accent", () => {
+  afterEach(restoreGlobals);
+
+  it("is the theme's own until they choose, and kept for each person apart", () => {
+    const { localStorage } = browser();
+    chooseAccent("ada", "cobalt");
+    chooseAccent("grace", "rose");
+    localStorage.setItem("grasp-accent:alan", "sepia");
+    expect(
+      ["ada", "grace", "alan", "mary"].map((person) => readAccent(person))
+    ).toStrictEqual(["cobalt", "rose", "default", "default"]);
+  });
+
+  it("is told to the page as it is chosen, here or in another tab", () => {
+    const tab = browser();
+    let heard = 0;
+    const stop = onThemeChange(() => {
+      heard += 1;
+    });
+    chooseAccent("ada", "violet");
+    expect(heard).toBe(1);
+    tab.writtenElsewhere("grasp-accent:ada");
+    expect(heard).toBe(2);
+    stop();
+    chooseAccent("ada", "amber");
+    expect(heard).toBe(2);
+  });
+});
+
 describe("theme.js", () => {
   afterEach(restoreGlobals);
 
@@ -186,5 +226,50 @@ describe("theme.js", () => {
     expect(tab.mode()).toBe("dark");
     chooseTheme("ada", "system");
     expect(tab.isDark()).toBeFalsy();
+  });
+
+  it("applies every accent at once, and takes it off for the theme's own", () => {
+    const tab = browser();
+    tab.load();
+    const shown = accentIds.map((accent) => {
+      chooseAccent("ada", accent);
+      return tab.accent();
+    });
+    expect(shown).toStrictEqual(
+      accentIds.map((accent) => (accent === "default" ? undefined : accent))
+    );
+    chooseAccent("ada", "default");
+    expect(tab.accent()).toBeUndefined();
+  });
+
+  it("paints the accent applied last before the app runs, until whoever is signed in has theirs applied", () => {
+    const before = browser();
+    chooseAccent("ada", "cobalt");
+    const reloaded = browser({ localStorage: before.localStorage });
+    reloaded.load();
+    expect(reloaded.accent()).toBe("cobalt");
+    applyAccent(readAccent("grace"));
+    expect(reloaded.accent()).toBeUndefined();
+    expect(readAccent("ada")).toBe("cobalt");
+  });
+
+  it("takes an accent chosen in another tab", () => {
+    const tab = browser();
+    tab.load();
+    tab.localStorage.setItem("grasp-accent", "graphite");
+    tab.writtenElsewhere("grasp-accent");
+    expect(tab.accent()).toBe("graphite");
+  });
+
+  it("keeps the theme's own colour where what is kept is no accent, or storage is blocked", () => {
+    const tab = browser();
+    tab.localStorage.setItem("grasp-accent", "sepia");
+    tab.load();
+    expect(tab.accent()).toBeUndefined();
+    const blocked = browser({ blocked: true });
+    blocked.load();
+    chooseAccent("ada", "rose");
+    expect(readAccent("ada")).toBe("default");
+    expect(blocked.accent()).toBeUndefined();
   });
 });

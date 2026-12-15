@@ -1102,7 +1102,7 @@ const styles = stylex.create({
   },
   // The chip's words and chevron, a size down from a Button's, at regular weight. It lies over the
   // whole Button (its padding taken back), a pill: muted at rest; under the pointer and while its
-  // menu is open, in ink over a whisper of a tint.
+  // menu is open, in ink over a whisper of a tint (the action's own wash while open).
   chip: {
     display: "inline-flex",
     alignItems: "center",
@@ -1134,7 +1134,7 @@ const styles = stylex.create({
         [HOVER]: colors.accent,
       },
       [stylex.when.ancestor("[data-open]", buttonMarker)]: {
-        default: colors.accent,
+        default: colors.bubbleTinted,
         [FORCED]: "transparent",
       },
     },
