@@ -87,6 +87,10 @@ export const rolePlayOf = ({
 
 /** The filter value that keeps only interviews played as assigned. */
 export const playedAsAssigned = "assigned";
+/** The filter value of interviews without a persona: participants' own work. */
+export const ownWork = "none";
+/** The filter value that keeps every interview: no filter. */
+export const anyValue = "all";
 
 export const kindWords = { own: "Own work", lead: "Team lead" } as const;
 

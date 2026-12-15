@@ -7,8 +7,7 @@ import { ResultsPage } from "../../research/results.tsx";
 const Page = () => <ResultsPage loaded={Route.useLoaderData()} />;
 
 export const Route = createFileRoute("/research/")({
-  loader: async ({ abortController }) =>
-    await loadResearch(abortController.signal),
+  loader: loadResearch,
   head: () => ({ meta: [{ title: "Research" }] }),
   component: Page,
   pendingComponent: PageLoading,

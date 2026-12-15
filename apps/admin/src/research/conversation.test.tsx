@@ -23,6 +23,7 @@ import {
   ConversationDetails,
 } from "./conversation.tsx";
 import { RoleReviewPart } from "./role-review.tsx";
+import { archivedOutcome } from "./summary.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -95,6 +96,40 @@ const cellsOf = (rows: LabRow[], label: string) =>
     .find((measure) => measure.label === label)?.cells;
 
 describe("comparing interviewer versions", () => {
+  it("counts completion and kept audio against the same started interviews, never more than all of them", () => {
+    const measures = measuresOf(
+      compare([
+        row({ recordedMs: 60_000, metrics: undefined }),
+        // Completed, then revoked: still completed, and still started.
+        row({ status: "revoked", recordedMs: 60_000, metrics: undefined }),
+        row({ status: "revoked", recordedMs: 0, metrics: undefined }),
+        row({ status: "invited", completedAt: null, metrics: undefined }),
+        archivedOutcome({
+          version: "Stephen v1",
+          locale: "en",
+          kind: "own",
+          score: 80,
+          rating: null,
+          facts: 1,
+          corrections: 0,
+          durationMs: 60_000,
+          review: null,
+          month: "2026-11",
+        }),
+      ]),
+      false
+    ).flatMap((group) => group.measures);
+    const cells = (label: string) =>
+      measures.find((measure) => measure.label === label)?.cells;
+    expect({
+      completed: cells("Completed"),
+      audio: cells("Audio kept"),
+    }).toStrictEqual({
+      completed: [{ value: "3 of 3", basis: "started, current" }],
+      audio: [{ value: "2 of 3", basis: "2 min for quality review" }],
+    });
+  });
+
   it("pools each version's measured conversations and says what each figure rests on", () => {
     const rows = [
       row({ metrics: metrics(), corrections: 2, recordedMs: 540_000 }),

@@ -6,6 +6,10 @@
  * come from the participant's device clock and transcript lines are timed
  * when they were saved, so a line's place in the recording is only near.
  */
+import {
+  labRecording,
+  labRecordingMaxBytes,
+} from "@grasp-os/shared/interview-lab";
 import type {
   LabDetail,
   LabRecordingClip,
@@ -106,11 +110,6 @@ export const clock = (ms: number): string => {
     : `${minutes}:${seconds}`;
 };
 
-// What the participant's browser sends (apps/web research-wav.ts): a
-// 44-byte header, 16-bit PCM at 16 kHz, one or two channels, 10 s at most.
-const headerBytes = 44;
-const sampleRate = 16_000;
-const maxClipBytes = headerBytes + 10 * sampleRate * 2 * 2;
 const tag = (view: DataView, at: number) =>
   String.fromCodePoint(
     view.getUint8(at),
@@ -130,7 +129,12 @@ export const wavOf = (base64: string): Blob | null => {
   } catch {
     return null;
   }
-  if (binary.length <= headerBytes || binary.length > maxClipBytes) {
+  // The recorder's format (labRecording); clips recorded before stereo was
+  // required may have one channel.
+  if (
+    binary.length <= labRecording.headerBytes ||
+    binary.length > labRecordingMaxBytes
+  ) {
     return null;
   }
   const bytes = Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
@@ -142,8 +146,8 @@ export const wavOf = (base64: string): Blob | null => {
     tag(view, 36) === "data" &&
     view.getUint16(20, true) === 1 &&
     (channels === 1 || channels === 2) &&
-    view.getUint32(24, true) === sampleRate &&
-    view.getUint16(34, true) === 16
+    view.getUint32(24, true) === labRecording.sampleRate &&
+    view.getUint16(34, true) === labRecording.bitsPerSample
     ? new Blob([bytes], { type: "audio/wav" })
     : null;
 };

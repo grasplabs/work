@@ -12,12 +12,8 @@ export const Route = createFileRoute("/research/interviews")({
     return id.success ? { interview: id.data } : {};
   },
   loaderDeps: ({ search }) => ({ interview: search.interview }),
-  loader: async ({ deps, preload, abortController }) =>
-    await loadInterviews({
-      interview: deps.interview,
-      preload,
-      signal: abortController.signal,
-    }),
+  loader: async ({ deps, preload }) =>
+    await loadInterviews({ interview: deps.interview, preload }),
   // A preload of one interview read nothing: opened, it loads anew.
   preloadStaleTime: 0,
   head: () => ({ meta: [{ title: "Interviews" }] }),

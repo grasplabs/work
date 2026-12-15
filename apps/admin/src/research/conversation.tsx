@@ -40,7 +40,6 @@ import { formatTime } from "../admin/format.ts";
 import { EmptyPart, PagePart, PartNote } from "../admin/page-part.tsx";
 import { duration, formatList, formatMonth, plural } from "../admin/words.ts";
 import {
-  anyValue,
   compare,
   deviceWords,
   devices,
@@ -66,6 +65,7 @@ import {
 import type { RecordingState } from "./recording.ts";
 import type { Outcome } from "./summary.ts";
 import {
+  anyValue,
   estimateNote,
   languages,
   playedAsAssigned,
@@ -134,7 +134,7 @@ const howMeasured = [
   "The review estimates whether the participant volunteered each fact, shared it after a direct question or waited for a follow-up.",
   "The review checks each distinct note against what the participant said. The accuracy figure excludes uncertain notes. Check possibly unsupported notes against the transcript.",
   "Corrections include facts the participant edited, took out or added during read-back.",
-  "Audio kept: interviews with audio saved, and the length kept. New interviews require recording to take part; earlier ones kept audio only with a separate opt-in. Audio has gaps, so its length is not the length of the conversation. It is only for staff quality review, never used for training, and is deleted with the interview.",
+  "Audio kept: of the current interviews that started, those with audio saved, and the length kept. New interviews require recording to take part; earlier ones kept audio only with a separate opt-in. Audio has gaps, so its length is not the length of the conversation. It is only for staff quality review, never used for training, and is deleted with the interview.",
   "Small groups vary a lot by chance. Compare versions only once each has a fair number of completed interviews.",
 ];
 

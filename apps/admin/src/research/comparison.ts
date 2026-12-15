@@ -19,12 +19,14 @@ import {
   plural,
   reviewProblemWords,
 } from "../admin/words.ts";
-import { summarize } from "./summary.ts";
+import { startedOf, summarize } from "./summary.ts";
 import type { Outcome, Summary } from "./summary.ts";
 import {
   adherenceWords,
+  anyValue,
   consistencyWords,
   languages,
+  ownWork,
   playedAsAssigned,
   revealWords,
   reveals,
@@ -42,11 +44,6 @@ export const deviceWords: Record<Device, string> = {
   tablet: "Tablet",
   desktop: "Desktop",
 };
-
-/** The group key of interviews without a persona, as the results page names it. */
-export const ownWork = "none";
-/** Every value of a filter. */
-export const anyValue = "all";
 
 /** The group an interview belongs to: its persona revision, or own work. */
 export const groupOf = (row: Outcome): string =>
@@ -133,13 +130,7 @@ export const matching = (
 export interface VersionFigures {
   version: string;
   interviews: number;
-  /**
-   * Current interviews the participant agreed to and started, completed
-   * ones included. Expired ones leave statistics only when completed, so
-   * they never count toward the completion rate.
-   */
-  started: number;
-  summary: ReturnType<typeof summarize>;
+  summary: Summary;
   variants: (readonly [PersonaVariant, number])[];
   devices: (readonly [Device, number])[];
   measured: number;
@@ -157,7 +148,11 @@ export interface VersionFigures {
   /** Completed interviews in which the participant corrected at least one fact. */
   corrected: number;
   corrections: number;
-  /** Interviews with audio kept for quality review: opted in, not removed, some audio saved. */
+  /**
+   * Started current interviews (`startedOf`) with audio kept for quality
+   * review: opted in, not removed, some audio saved. Of as many as the
+   * completion rate counts.
+   */
   recorded: number;
   /** The audio kept of them, in ms. */
   recordedMs: number;
@@ -177,6 +172,7 @@ export const figuresOf = (
     row.metrics === undefined ? [] : [row.metrics]
   );
   const completed = rows.filter((row) => row.completedAt !== null);
+  const recorded = startedOf(rows).filter((row) => (row.recordedMs ?? 0) > 0);
   const responses = sum(metrics, "responses");
   const speaking =
     sum(metrics, "participantMs") + sum(metrics, "interviewerMs");
@@ -185,11 +181,6 @@ export const figuresOf = (
   return {
     version,
     interviews: rows.length,
-    started: rows.filter(
-      (row) =>
-        row.archived !== true &&
-        (row.status === "started" || row.status === "completed")
-    ).length,
     summary: summarize(rows),
     variants: personaVariants.map(
       (variant) =>
@@ -220,8 +211,11 @@ export const figuresOf = (
     ).length,
     corrected: completed.filter((row) => row.corrections > 0).length,
     corrections: completed.reduce((total, row) => total + row.corrections, 0),
-    recorded: rows.filter((row) => (row.recordedMs ?? 0) > 0).length,
-    recordedMs: rows.reduce((total, row) => total + (row.recordedMs ?? 0), 0),
+    recorded: recorded.length,
+    recordedMs: recorded.reduce(
+      (total, row) => total + (row.recordedMs ?? 0),
+      0
+    ),
   };
 };
 
@@ -252,18 +246,89 @@ export interface MeasureGroup {
 export const cellText = ({ value, basis }: Cell): string =>
   basis === undefined || basis === "" ? value : `${value} (${basis})`;
 
+/** "2 of 5", or `none` when there is nothing to count. */
+export const outOf = (count: number, total: number, none: string): Cell =>
+  total === 0 ? { value: none } : { value: `${count} of ${total}` };
+
 const outOf100 = (score: number | null, scored: number, none: string): Cell =>
   score === null
     ? { value: none }
     : { value: `${Math.round(score)} / 100`, basis: `${scored} scored` };
 
+/**
+ * A figure of a group of interviews: its label, and its cell of their
+ * summary. The results and the comparison show the same ones, so they
+ * never say a figure in different words.
+ */
+export type Figure = readonly [label: string, cell: (summary: Summary) => Cell];
+
+/** Expired interviews, apart from the completion rate they never count toward. */
+export const expiredLabel = "Expired, kept as statistics";
+
+/**
+ * Completed of started, both counted from the same current interviews
+ * (`startedOf`), so never more than all of them.
+ */
+export const completedFigure: Figure = [
+  "Completed",
+  ({ started, completed, invited, archived }) => {
+    if (started > 0) {
+      return { value: `${completed} of ${started}`, basis: "started, current" };
+    }
+    if (invited > 0) {
+      return { value: "None started" };
+    }
+    return {
+      value: archived === 0 ? "No interviews yet" : "No current invites",
+    };
+  },
+];
+export const expiredFigure: Figure = [
+  expiredLabel,
+  ({ archived }) => ({ value: `${archived} completed` }),
+];
+export const scoreFigure: Figure = [
+  "Average raw score",
+  ({ score, scored }) => outOf100(score, scored, "No scores yet"),
+];
 /** The weighted score: deeper facts count more. Older revisions have none. */
-export const weightedCell = ({
-  weighted,
-  weightedScored,
-  scored,
-}: Summary): Cell =>
-  outOf100(weighted, weightedScored, scored ? "Not weighted" : "No scores yet");
+export const weightedFigure: Figure = [
+  "Weighted score",
+  ({ weighted, weightedScored, scored }) =>
+    outOf100(
+      weighted,
+      weightedScored,
+      scored ? "Not weighted" : "No scores yet"
+    ),
+];
+export const ratingFigure: Figure = [
+  "Participant rating",
+  ({ rating, rated }) =>
+    rating === null
+      ? { value: "Unrated" }
+      : { value: `${rating.toFixed(1)} / 5`, basis: `${rated} rated` },
+];
+export const activeTimeFigure: Figure = [
+  "Active time",
+  ({ durationMs }) =>
+    durationMs === null
+      ? { value: "Not timed" }
+      : { value: duration(durationMs), basis: "average, completed" },
+];
+export const wellFigure: Figure = [
+  "Review went well",
+  ({ well, reviewed }) => outOf(well, reviewed, "No reviews"),
+];
+export const flaggedFigure: Figure = [
+  "Most flagged",
+  ({ problems: [top], reviewed }) =>
+    top === undefined
+      ? { value: reviewed === 0 ? "No reviews" : "Nothing flagged" }
+      : {
+          value: reviewProblemWords[top[0]],
+          basis: `${top[1]} of ${reviewed} reviews`,
+        },
+];
 
 const noReviews: Cell = { value: "No role reviews" };
 const fitsCell = (
@@ -288,13 +353,10 @@ const fitsCell = (
  * how well the participant's words support the interviewer's notes. Each
  * says how many reviews or facts it rests on.
  */
-export const roleRows: {
-  title: string;
-  rows: [string, (summary: Summary) => Cell][];
-}[] = [
+export const roleRows: { title: string; measures: Figure[] }[] = [
   {
     title: "Role play, AI estimate",
-    rows: [
+    measures: [
       [
         adherenceWords.consistent,
         ({ roles }) =>
@@ -309,28 +371,24 @@ export const roleRows: {
   },
   {
     title: "How found facts first came up, AI estimate",
-    rows: reveals.map((reveal) => [
+    measures: reveals.map((reveal): Figure => [
       revealWords[reveal],
-      ({ roles }) => {
-        const found = reveals.reduce(
-          (total, each) => total + roles.revealed[each],
-          0
-        );
-        if (roles.reviewed === 0) {
+      ({ roles: { reviewed, revealed, found } }) => {
+        if (reviewed === 0) {
           return noReviews;
         }
         return found === 0
           ? { value: "No facts found" }
           : {
-              value: formatPercent(roles.revealed[reveal] / found),
-              basis: `${roles.revealed[reveal]} of ${found}`,
+              value: formatPercent(revealed[reveal] / found),
+              basis: `${revealed[reveal]} of ${found}`,
             };
       },
     ]),
   },
   {
     title: "Interviewer’s notes, AI estimate",
-    rows: [
+    measures: [
       [
         "Supported by the participant",
         ({ roles }) => {
@@ -388,8 +446,6 @@ export const roleNote = (
     : `${off} ${plural(off, "interview was", "interviews were")} off script according to the AI review. ${plural(off, "It stays", "They stay")} in these figures. Choose “Played as assigned only” to leave ${plural(off, "it", "them")} out.`;
 };
 
-/** Expired interviews, apart from the completion rate they never count toward. */
-export const expiredLabel = "Expired, kept as statistics";
 const notMeasured: Cell = { value: "Not measured" };
 const ofMeasured = (figures: VersionFigures, value: string | null): Cell =>
   value === null
@@ -404,9 +460,6 @@ const mix = <Key extends string>(
       .filter(([, count]) => count > 0)
       .map(([key, count]) => `${count} ${words(key).toLowerCase()}`)
   );
-const outOf = (count: number, total: number, none: string): Cell =>
-  total === 0 ? { value: none } : { value: `${count} of ${total}` };
-
 /**
  * The comparison as rows of words, one cell per version. `persona` says
  * whether the group has a persona: only then are variants and found facts
@@ -418,10 +471,15 @@ export const measuresOf = (
 ): MeasureGroup[] => {
   const showRoleReview =
     persona && versions.some(({ summary }) => summary.roles.reviewed > 0);
+  const showWeighted = versions.some(
+    ({ summary }) => summary.weightedScored > 0
+  );
   const row = (label: string, cell: (figures: VersionFigures) => Cell) => ({
     label,
     cells: versions.map(cell),
   });
+  const of = ([label, cell]: Figure) =>
+    row(label, ({ summary }) => cell(summary));
   return [
     {
       title: "Sample",
@@ -432,16 +490,9 @@ export const measuresOf = (
             ? mix(figures.variants, (variant) => variantWords[variant].label)
             : undefined,
         })),
-        row("Completed", (figures) => ({
-          ...outOf(figures.summary.completed, figures.started, "None started"),
-          basis: figures.started === 0 ? undefined : "started, current",
-        })),
+        of(completedFigure),
         ...(versions.some(({ summary }) => summary.archived > 0)
-          ? [
-              row(expiredLabel, ({ summary }) => ({
-                value: `${summary.archived} completed`,
-              })),
-            ]
+          ? [of(expiredFigure)]
           : []),
         row("Conversation measured", (figures) => ({
           value: `${figures.measured} of ${figures.interviews}`,
@@ -450,13 +501,13 @@ export const measuresOf = (
               ? undefined
               : mix(figures.devices, (device) => deviceWords[device]),
         })),
-        row("Audio kept", (figures) => {
-          const value = `${figures.recorded} of ${figures.interviews}`;
-          return figures.recorded === 0
-            ? { value }
+        row("Audio kept", ({ recorded, recordedMs, summary }) => {
+          const kept = outOf(recorded, summary.started, "None started");
+          return recorded === 0
+            ? kept
             : {
-                value,
-                basis: `${duration(figures.recordedMs)} for quality review`,
+                ...kept,
+                basis: `${duration(recordedMs)} for quality review`,
               };
         }),
       ],
@@ -464,32 +515,10 @@ export const measuresOf = (
     {
       title: "Outcomes",
       measures: [
-        ...(persona
-          ? [
-              row("Average raw score", ({ summary }) =>
-                outOf100(summary.score, summary.scored, "No scores yet")
-              ),
-            ]
-          : []),
-        ...(showRoleReview
-          ? [row("Weighted score", ({ summary }) => weightedCell(summary))]
-          : []),
-        row("Participant rating", ({ summary }) =>
-          summary.rating === null
-            ? { value: "Unrated" }
-            : {
-                value: `${summary.rating.toFixed(1)} / 5`,
-                basis: `${summary.rated} rated`,
-              }
-        ),
-        row("Active time", ({ summary }) =>
-          summary.durationMs === null
-            ? { value: "Not timed" }
-            : {
-                value: duration(summary.durationMs),
-                basis: "average, completed",
-              }
-        ),
+        ...(persona ? [of(scoreFigure)] : []),
+        ...(persona && showWeighted ? [of(weightedFigure)] : []),
+        of(ratingFigure),
+        of(activeTimeFigure),
       ],
     },
     {
@@ -545,29 +574,14 @@ export const measuresOf = (
                 basis: `${figures.corrections} ${plural(figures.corrections, "correction", "corrections")}`,
               }
         ),
-        row("Review went well", ({ summary }) =>
-          outOf(summary.well, summary.reviewed, "No reviews")
-        ),
-        row("Most flagged", ({ summary }) => {
-          const [top] = summary.problems;
-          if (top === undefined) {
-            return {
-              value: summary.reviewed === 0 ? "No reviews" : "Nothing flagged",
-            };
-          }
-          return {
-            value: reviewProblemWords[top[0]],
-            basis: `${top[1]} of ${summary.reviewed} reviews`,
-          };
-        }),
+        of(wellFigure),
+        of(flaggedFigure),
       ],
     },
     ...(showRoleReview
-      ? roleRows.map(({ title, rows }) => ({
+      ? roleRows.map(({ title, measures }) => ({
           title,
-          measures: rows.map(([label, cell]) =>
-            row(label, (figures) => cell(figures.summary))
-          ),
+          measures: measures.map(of),
         }))
       : []),
   ];

@@ -6,7 +6,7 @@ import type {
 import { wentWell } from "@grasp-os/shared/interview-review";
 import type { ReviewProblem } from "@grasp-os/shared/interview-review";
 
-import { average, rolePlayOf } from "./words.ts";
+import { average, reveals, rolePlayOf } from "./words.ts";
 import type { Reveal } from "./words.ts";
 
 /**
@@ -75,6 +75,8 @@ export interface RoleSummary {
   off: number;
   /** Found facts by how each first came up. */
   revealed: Record<Reveal, number>;
+  /** Found facts, however they first came up. */
+  found: number;
   /** The interviewer's distinct notes, checked against the participant's words. */
   supported: number;
   unsupported: number;
@@ -96,17 +98,19 @@ export const summarizeRoles = (rows: readonly Outcome[]): RoleSummary => {
   );
   const total = (key: Reveal | "supported" | "unsupported" | "uncertain") =>
     reviews.reduce((sum, review) => sum + review[key], 0);
+  const revealed = {
+    volunteered: total("volunteered"),
+    prompted: total("prompted"),
+    probed: total("probed"),
+    unclassified: total("unclassified"),
+  };
   return {
     reviewed: reviews.length,
     adherence: fits(reviews.map((review) => review.adherence)),
     consistency: fits(reviews.map((review) => review.consistency)),
     off: rows.filter((row) => rolePlayOf(row) === "off").length,
-    revealed: {
-      volunteered: total("volunteered"),
-      prompted: total("prompted"),
-      probed: total("probed"),
-      unclassified: total("unclassified"),
-    },
+    revealed,
+    found: reveals.reduce((sum, reveal) => sum + revealed[reveal], 0),
     supported: total("supported"),
     unsupported: total("unsupported"),
     uncertain: total("uncertain"),
@@ -114,11 +118,26 @@ export const summarizeRoles = (rows: readonly Outcome[]): RoleSummary => {
   };
 };
 
+/**
+ * The current interviews the participant started, completed ones included,
+ * revoked ones too once completed: what completion rates and kept audio
+ * count against. Expired ones leave statistics only when completed, so
+ * they never count.
+ */
+export const startedOf = <Row extends Outcome>(rows: readonly Row[]): Row[] =>
+  rows.filter(
+    (row) =>
+      row.archived !== true &&
+      (row.completedAt !== null || row.status === "started")
+  );
+
 /** What a group of interviews shows, from what was recorded for each. */
 export interface Summary {
-  /** Current interviews: completion rates count only these. */
+  /** Current interviews, started or not. */
   invited: number;
-  /** Current interviews completed. */
+  /** Current interviews started (`startedOf`): what the completion rate counts against. */
+  started: number;
+  /** Of those, the ones completed: never more than `started`. */
   completed: number;
   /** Expired interviews kept as anonymous statistics, all completed. */
   archived: number;
@@ -145,6 +164,7 @@ export interface Summary {
 
 export const summarize = (rows: readonly Outcome[]): Summary => {
   const current = rows.filter((row) => row.archived !== true);
+  const started = startedOf(rows);
   const completed = rows.filter((row) => row.completedAt !== null);
   const reviews = rows.flatMap((row) =>
     row.review === null ? [] : [row.review]
@@ -167,7 +187,8 @@ export const summarize = (rows: readonly Outcome[]): Summary => {
     reviews.filter((review) => review[dimension] === "good").length;
   return {
     invited: current.length,
-    completed: current.filter((row) => row.completedAt !== null).length,
+    started: started.length,
+    completed: started.filter((row) => row.completedAt !== null).length,
     archived: rows.length - current.length,
     finished: completed.length,
     score: average(scores),
@@ -190,11 +211,15 @@ export const summarize = (rows: readonly Outcome[]): Summary => {
   };
 };
 
-/** Where interviews stand, across every invite: the operational picture. */
+/**
+ * Where interviews stand, across every invite: the operational picture.
+ * An invite was emailed when it has a delivery: the address itself is
+ * erased after the contact retention period, its delivery never.
+ */
 export const statusCounts = (rows: readonly LabRow[]) => {
   const count = (status: LabRow["status"]) =>
     rows.filter((row) => row.status === status).length;
-  const emailed = rows.filter((row) => row.email !== undefined);
+  const emailed = rows.filter((row) => row.delivery !== undefined);
   return {
     invited: count("invited"),
     opened: count("opened"),

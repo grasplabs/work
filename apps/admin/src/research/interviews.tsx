@@ -4,7 +4,11 @@
  * themselves. One interview opens in place, by its id in the address.
  */
 import type { LabResult, LabRow } from "@grasp-os/shared/interview-lab";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -38,7 +42,13 @@ import type { Loaded, ResearchData } from "./load.ts";
 import { requestLab } from "./manage.ts";
 import { ResearchLoad, ResearchPage, researchCrumb } from "./page.tsx";
 import { Delivery, Status, statusWords } from "./status.tsx";
-import { personasOf, rolePlayOf, variantWords } from "./words.ts";
+import {
+  anyValue,
+  ownWork,
+  personasOf,
+  rolePlayOf,
+  variantWords,
+} from "./words.ts";
 
 const styles = stylex.create({
   filters: {
@@ -155,20 +165,24 @@ interface Filters {
   persona: string;
   status: string;
 }
-const all: Filters = { query: "", version: "", persona: "", status: "" };
-const ownWork = "own";
+const all: Filters = {
+  query: "",
+  version: anyValue,
+  persona: anyValue,
+  status: anyValue,
+};
 
 const matches = (row: LabRow, filters: Filters) => {
   const query = filters.query.trim().toLowerCase();
   const persona =
-    filters.persona === "" ||
+    filters.persona === anyValue ||
     (filters.persona === ownWork
       ? row.persona === undefined
       : row.persona?.id === filters.persona);
   return (
     persona &&
-    (filters.version === "" || row.version === filters.version) &&
-    (filters.status === "" || row.status === filters.status) &&
+    (filters.version === anyValue || row.version === filters.version) &&
+    (filters.status === anyValue || row.status === filters.status) &&
     [
       row.name,
       row.company,
@@ -233,9 +247,12 @@ const Directory = ({
     >
       {versions.length === 0 ? (
         <Alert variant="warning">
-          <AlertTitle>
-            Configure an interviewer version before inviting anyone.
-          </AlertTitle>
+          <AlertTitle>No interviewer version to invite with</AlertTitle>
+          <AlertDescription>
+            Add an interviewer version in{" "}
+            <Link to="/research/settings">Settings</Link> before inviting
+            anyone.
+          </AlertDescription>
         </Alert>
       ) : null}
       {rows.length === 0 ? (
@@ -281,7 +298,9 @@ const Directory = ({
                 change({ persona: event.target.value });
               }}
             >
-              <NativeSelectOption value="">All personas</NativeSelectOption>
+              <NativeSelectOption value={anyValue}>
+                All personas
+              </NativeSelectOption>
               <NativeSelectOption value={ownWork}>Own work</NativeSelectOption>
               {personas.map(({ current }) => (
                 <NativeSelectOption key={current.id} value={current.id}>
@@ -296,7 +315,9 @@ const Directory = ({
                 change({ version: event.target.value });
               }}
             >
-              <NativeSelectOption value="">All versions</NativeSelectOption>
+              <NativeSelectOption value={anyValue}>
+                All versions
+              </NativeSelectOption>
               {options.map((version) => (
                 <NativeSelectOption key={version} value={version}>
                   {version}
@@ -310,7 +331,9 @@ const Directory = ({
                 change({ status: event.target.value });
               }}
             >
-              <NativeSelectOption value="">All statuses</NativeSelectOption>
+              <NativeSelectOption value={anyValue}>
+                All statuses
+              </NativeSelectOption>
               {statuses.map((status) => (
                 <NativeSelectOption key={status} value={status}>
                   {statusWords(status)}
@@ -359,14 +382,12 @@ export type InterviewsLoaded =
 export const loadInterviews = async ({
   interview,
   preload,
-  signal,
 }: {
   interview: string | undefined;
   preload: boolean;
-  signal: AbortSignal;
 }): Promise<InterviewsLoaded> => {
   if (interview === undefined) {
-    return { type: "list", loaded: await loadResearch(signal) };
+    return { type: "list", loaded: await loadResearch() };
   }
   return preload
     ? { type: "preload" }

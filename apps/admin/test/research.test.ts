@@ -1,10 +1,18 @@
 import { isLabService } from "@grasp-os/shared/interview-lab";
-import type { LabCommand, PersonaInput } from "@grasp-os/shared/interview-lab";
+import type {
+  LabCommand,
+  LabRow,
+  PersonaInput,
+} from "@grasp-os/shared/interview-lab";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
-import { manageInterview } from "../src/research/manage.ts";
+import {
+  manageInterview,
+  readAllInterviews,
+  readInterviews,
+} from "../src/research/manage.ts";
 import { callServerFn } from "./pages.ts";
 
 mockAccess();
@@ -105,6 +113,105 @@ describe("Research", () => {
     await callServerFn(manageInterview, { action: "delete", id });
   });
 
+  it("adds an interviewer version once, archives it and reads every page of interviews in one call", async () => {
+    const label = `Stephen ${crypto.randomUUID()}`;
+    const version = {
+      label,
+      agentId: "agent_paging",
+      promptVersion: "prompt-1",
+      model: "model-1",
+      voice: "voice-1",
+      conversationSettings: "settings-1",
+      providerRecordingOff: true,
+      providerRetentionDays: 7,
+    } as const;
+    const add = { action: "addVersion", version } as const;
+    await expect(callServerFn(manageInterview, add)).resolves.toStrictEqual({
+      type: "done",
+    });
+    // A label is never reused.
+    await expect(callServerFn(manageInterview, add)).resolves.toMatchObject({
+      type: "error",
+    });
+    // More than the lab's page of 100, so the list takes two pages.
+    const created = await Promise.all(
+      Array.from({ length: 101 }, async (_, index) => {
+        const result = await callServerFn(manageInterview, {
+          action: "create",
+          invite: {
+            name: `Participant ${index}`,
+            team: "",
+            company: "",
+            title: "",
+            kind: "own",
+            locale: "en",
+            version: label,
+            retentionDays: 30,
+          },
+        });
+        if (result.type !== "created") {
+          throw new Error("Could not issue a lab invite");
+        }
+        return result.id;
+      })
+    );
+    const first = await callServerFn(manageInterview, { action: "list" });
+    const all = await callServerFn(readInterviews);
+    const ids = all.type === "list" ? all.rows.map(({ id }) => id) : [];
+    expect({
+      paged: first.type === "list" && first.before !== null,
+      before: all.type === "list" ? all.before : "not a list",
+      missing: created.filter((id) => !ids.includes(id)),
+      once: new Set(ids).size === ids.length,
+    }).toStrictEqual({ paged: true, before: null, missing: [], once: true });
+    await expect(
+      callServerFn(readInterviews, undefined, { email: null })
+    ).rejects.toThrow("403");
+    const archive = await callServerFn(manageInterview, {
+      action: "archiveVersion",
+      label,
+    });
+    const research = await callServerFn(manageInterview, {
+      action: "research",
+    });
+    // An archived version takes no new invite.
+    const late = await callServerFn(manageInterview, {
+      action: "create",
+      invite: {
+        name: "Late",
+        team: "",
+        company: "",
+        title: "",
+        kind: "own",
+        locale: "en",
+        version: label,
+        retentionDays: 30,
+      },
+    });
+    expect({
+      archive,
+      archived:
+        research.type === "research"
+          ? research.versions.find((each) => each.label === label)
+          : undefined,
+      late: late.type,
+    }).toMatchObject({
+      archive: { type: "done" },
+      archived: {
+        ...version,
+        createdBy: "staff@grasp.test",
+        archivedBy: "staff@grasp.test",
+      },
+      late: "error",
+    });
+    await Promise.all(
+      created.map(
+        async (id) =>
+          await callServerFn(manageInterview, { action: "delete", id })
+      )
+    );
+  });
+
   it("saves each persona edit as a new revision through the staff binding and refuses a stale one", async () => {
     const persona: PersonaInput = {
       name: "Ines",
@@ -147,6 +254,53 @@ describe("Research", () => {
         facts: ["Closes the books on day five", "Reports to the CFO"],
       },
       { version: created.version, facts: ["Closes the books on day five"] },
+    ]);
+  });
+
+  it("stops paging on a stagnant cursor, empty non-terminal page, or page bound", async () => {
+    const row: LabRow = {
+      id: "row-1",
+      name: "Ada",
+      team: "",
+      title: "",
+      company: "",
+      locale: "en",
+      kind: "own",
+      version: "v1",
+      retentionDays: 30,
+      status: "invited",
+      createdAt: 1,
+      completedAt: null,
+      expiresAt: 2,
+      durationMs: 0,
+      rating: null,
+      facts: 0,
+      corrections: 0,
+      turns: 0,
+      review: null,
+    };
+    const stagnant = await readAllInterviews(
+      async () =>
+        await Promise.resolve({ type: "list", rows: [row], before: 50 }),
+      5
+    );
+    const empty = await readAllInterviews(
+      async () => await Promise.resolve({ type: "list", rows: [], before: 50 }),
+      5
+    );
+    let cursor = 100;
+    const bounded = await readAllInterviews(async () => {
+      cursor -= 1;
+      return await Promise.resolve({
+        type: "list",
+        rows: [row],
+        before: cursor,
+      });
+    }, 3);
+    expect([stagnant.type, empty.type, bounded.type]).toStrictEqual([
+      "error",
+      "error",
+      "error",
     ]);
   });
 });

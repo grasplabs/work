@@ -1,3 +1,4 @@
+import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
 // @vitest-environment happy-dom
 import type {
   AnonymousBenchmark,
@@ -9,7 +10,7 @@ import type {
   PersonaVersion,
   ResearchSettings,
 } from "@grasp-os/shared/interview-lab";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, openAdmin, settle } from "../../test/app.tsx";
 
@@ -153,7 +154,7 @@ const research =
       personas?: PersonaVersion[];
       current?: ResearchSettings;
       benchmarks?: AnonymousBenchmark[];
-      versions?: string[];
+      versions?: (string | InterviewerVersion)[];
       enrollmentConfigured?: boolean;
     },
     answer: (command: LabCommand) => LabResult | null = () => null
@@ -172,12 +173,26 @@ const research =
         personas,
         settings: current,
         benchmarks,
-        versions: versions.map(interviewer),
+        versions: versions.map((version) =>
+          typeof version === "string" ? interviewer(version) : version
+        ),
         enrollmentConfigured,
       };
     }
     return { type: "done" };
   };
+
+// The Research pages, their server functions answered by `manageInterview`:
+// the list too, which the admin reads whole in one call (`readInterviews`),
+// as the lab answers its own list command.
+const openResearch = async (
+  path: string,
+  { manageInterview }: { manageInterview: (command: LabCommand) => LabResult }
+) =>
+  await openAdmin(path, {
+    manageInterview,
+    readInterviews: () => manageInterview({ action: "list" }),
+  });
 
 // A button's accessible name: its label, or its words without the status
 // words a button keeps hidden until it shows them.
@@ -334,6 +349,13 @@ const ownFigure = (term: string) =>
     (each) => each.textContent === term
   )?.nextElementSibling?.textContent;
 
+// The open dialog's input named `name`.
+const field = (name: string) => `[role="dialog"] input[name="${name}"]`;
+
+// The calls a page made to Research's server functions.
+const researchCalls = ({ calls }: { calls: { fn: string }[] }) =>
+  calls.filter(({ fn }) => fn === "manageInterview" || fn === "readInterviews");
+
 // The latest version's cell of the comparison's measure with this label.
 const measure = (label: string) =>
   [...document.querySelectorAll("tbody tr")].find(
@@ -377,18 +399,18 @@ describe("Research", () => {
         roleReview: { ...roleReview, consistency: "different" },
       },
     ];
-    await openAdmin("/research", { manageInterview: research({ rows }) });
+    await openResearch("/research", { manageInterview: research({ rows }) });
     await choose('select[name="results-persona"]', `${personaId}:1`);
     await choose('select[name="results-version"]', "Stephen v1");
     expect(matrix("Weighted score")).toStrictEqual({
-      Open: "70 / 100 (1)",
-      Reserved: "30 / 100 (1)",
+      Open: "70 / 100 (1 scored)",
+      Reserved: "30 / 100 (1 scored)",
       Distracted: "No scores yet",
     });
     expect(matrix("Matched style").Open).toBe("1 of 1");
     await choose('select[name="results-role"]', "assigned");
     expect(matrix("Completed")).toStrictEqual({
-      Open: "1 of 1",
+      Open: "1 of 1 (started, current)",
       Reserved: "No interviews yet",
       Distracted: "No interviews yet",
     });
@@ -427,7 +449,7 @@ describe("Research", () => {
         99
       ),
     ];
-    const page = await openAdmin("/research", {
+    const page = await openResearch("/research", {
       manageInterview: research({ rows }),
     });
     await choose('select[name="results-persona"]', `${personaId}:1`);
@@ -439,25 +461,25 @@ describe("Research", () => {
       ])
     ).toStrictEqual([]);
     expect(matrix("Average raw score")).toStrictEqual({
-      Open: "80 / 100 (1)",
-      Reserved: "40 / 100 (1)",
+      Open: "80 / 100 (1 scored)",
+      Reserved: "40 / 100 (1 scored)",
       Distracted: "No scores yet",
     });
     await choose('select[name="results-persona"]', `${personaId}:2`);
     expect(matrix("Average raw score")).toStrictEqual({
-      Open: "10 / 100 (1)",
+      Open: "10 / 100 (1 scored)",
       Reserved: "No scores yet",
       Distracted: "No scores yet",
     });
     await choose('select[name="results-persona"]', `${personaId}:1`);
     await choose('select[name="results-version"]', "Stephen v2");
     expect(matrix("Average raw score")).toStrictEqual({
-      Open: "99 / 100 (1)",
+      Open: "99 / 100 (1 scored)",
       Reserved: "No scores yet",
       Distracted: "No scores yet",
     });
     expect(matrix("Completed")).toStrictEqual({
-      Open: "1 of 1",
+      Open: "1 of 1 (started, current)",
       Reserved: "No interviews yet",
       Distracted: "No interviews yet",
     });
@@ -494,22 +516,22 @@ describe("Research", () => {
       ],
       benchmarks,
     });
-    const page = await openAdmin("/research", { manageInterview });
+    const page = await openResearch("/research", { manageInterview });
     await choose('select[name="results-persona"]', `${personaId}:1`);
     await choose('select[name="results-version"]', "Stephen v1");
     expect({
       score: matrix("Average raw score"),
       completed: matrix("Completed"),
       expired: matrix("Expired, kept as statistics"),
-      rating: matrix("Average rating"),
+      rating: matrix("Participant rating"),
     }).toStrictEqual({
       score: {
-        Open: "60 / 100 (2)",
-        Reserved: "60 / 100 (1)",
+        Open: "60 / 100 (2 scored)",
+        Reserved: "60 / 100 (1 scored)",
         Distracted: "No scores yet",
       },
       completed: {
-        Open: "1 of 1",
+        Open: "1 of 1 (started, current)",
         Reserved: "No current invites",
         Distracted: "No interviews yet",
       },
@@ -519,14 +541,14 @@ describe("Research", () => {
         Distracted: "",
       },
       rating: {
-        Open: "3.0 / 5 (2)",
-        Reserved: "2.0 / 5 (1)",
+        Open: "3.0 / 5 (2 rated)",
+        Reserved: "2.0 / 5 (1 rated)",
         Distracted: "Unrated",
       },
     });
     expect(
       missing(page.main(), [
-        "also count 2 completed interviews that expired, kept only as anonymous statistics. Completion rates count current invites only.",
+        "also count 2 completed interviews that expired, kept only as anonymous statistics. Completion rates count only current interviews that started.",
         "German",
       ])
     ).toStrictEqual([]);
@@ -535,7 +557,7 @@ describe("Research", () => {
         ?.textContent
     ).toContain("Invites1");
     expect(document.querySelector('option[value="2026-11"]')).not.toBeNull();
-    await openAdmin("/research/interviews", { manageInterview });
+    await openResearch("/research/interviews", { manageInterview });
     expect(
       [...document.querySelectorAll("tbody tr")].map((each) =>
         each.textContent.includes("Ines · Open")
@@ -556,7 +578,7 @@ describe("Research", () => {
       review: null,
       month: "2026-11",
     };
-    const page = await openAdmin("/research", {
+    const page = await openResearch("/research", {
       manageInterview: research({
         rows: Array.from({ length: 10 }, (_, index) =>
           ownWork(index, index < 6)
@@ -575,9 +597,9 @@ describe("Research", () => {
       corrected: measure("Participant corrected facts"),
       nan: page.main().includes("NaN"),
     }).toStrictEqual({
-      completed: "6 of 10",
+      completed: "6 of 10 (started, current)",
       expired: "4 completed",
-      score: "66 / 100 (10)",
+      score: "66 / 100 (10 scored)",
       compared: "6 of 10started, current",
       comparedExpired: "4 completed",
       corrected: "6 of 106 corrections",
@@ -586,7 +608,7 @@ describe("Research", () => {
   });
 
   it("shows only what expired interviews left when no invite is current", async () => {
-    const page = await openAdmin("/research", {
+    const page = await openResearch("/research", {
       manageInterview: research({
         benchmarks: [
           {
@@ -630,7 +652,7 @@ describe("Research", () => {
         Reserved: "No interviews yet",
         Distracted: "No interviews yet",
       },
-      score: "80 / 100 (1)",
+      score: "80 / 100 (1 scored)",
       stand: true,
       missing: [],
     });
@@ -639,7 +661,7 @@ describe("Research", () => {
   it("saves an edit of a revision without topics as a new revision, still without topics, and keeps every earlier one readable", async () => {
     const saved: LabCommand[] = [];
     let personas = [revisionOne];
-    const page = await openAdmin(`/research/personas?persona=${personaId}`, {
+    const page = await openResearch(`/research/personas?persona=${personaId}`, {
       manageInterview: (command: LabCommand) =>
         research({ personas }, (asked) => {
           if (asked.action === "savePersona") {
@@ -697,7 +719,7 @@ describe("Research", () => {
   it("files each fact under a topic and a depth, keeps them with their fact through every edit and shows them by topic", async () => {
     const saved: LabCommand[] = [];
     let personas = [revisionOne];
-    const page = await openAdmin(`/research/personas?persona=${personaId}`, {
+    const page = await openResearch(`/research/personas?persona=${personaId}`, {
       manageInterview: (command: LabCommand) =>
         research({ personas }, (asked) => {
           if (asked.action === "savePersona") {
@@ -749,7 +771,7 @@ describe("Research", () => {
   it("removes a persona only after confirmation and keeps it listed as removed", async () => {
     let personas = [revisionOne];
     const archived: LabCommand[] = [];
-    const page = await openAdmin(`/research/personas?persona=${personaId}`, {
+    const page = await openResearch(`/research/personas?persona=${personaId}`, {
       manageInterview: (command: LabCommand) =>
         research({ personas }, (asked) => {
           if (asked.action === "archivePersona") {
@@ -774,7 +796,7 @@ describe("Research", () => {
 
   it("spreads a batch of email invitations evenly over the three variants of the current revision", async () => {
     const sent: LabCommand[] = [];
-    const page = await openAdmin("/research/interviews", {
+    const page = await openResearch("/research/interviews", {
       manageInterview: research({}, (command) => {
         if (command.action === "email") {
           sent.push(command);
@@ -835,7 +857,7 @@ describe("Research", () => {
 
   it("creates a personal link from a name and the configured defaults, then discards it", async () => {
     const link = `https://research.test/interviews/${row.id}#example`;
-    const page = await openAdmin("/research/interviews", {
+    const page = await openResearch("/research/interviews", {
       manageInterview: research({}, (command) =>
         command.action === "create"
           ? {
@@ -870,7 +892,7 @@ describe("Research", () => {
   });
 
   it("filters interviews by persona and version and offers no invite while paused", async () => {
-    const page = await openAdmin("/research/interviews", {
+    const page = await openResearch("/research/interviews", {
       manageInterview: research({
         rows: [
           row,
@@ -893,17 +915,17 @@ describe("Research", () => {
         (button) => button.textContent.trim() === "Invite by email"
       )?.disabled
     ).toBeTruthy();
-    await choose('select[aria-label="Filter by persona"]', "own");
+    await choose('select[aria-label="Filter by persona"]', "none");
     expect(missing(page.main(), ["Maya", "Ines · Open"])).toStrictEqual([
       "Ines · Open",
     ]);
-    await choose('select[aria-label="Filter by persona"]', "");
+    await choose('select[aria-label="Filter by persona"]', "all");
     await choose('select[aria-label="Filter by version"]', "Stephen v2");
     expect(page.main()).not.toContain("Maya");
   });
 
   it("says per interview whether recording is required and how much audio it kept", async () => {
-    await openAdmin("/research/interviews", {
+    await openResearch("/research/interviews", {
       manageInterview: research({
         rows: [
           {
@@ -955,37 +977,40 @@ describe("Research", () => {
 
   it("keeps the transcript of an interview its participant ended by removing the required recording, and lets staff delete it", async () => {
     const actions: string[] = [];
-    const page = await openAdmin(`/research/interviews?interview=${row.id}`, {
-      manageInterview: research({}, (command) => {
-        if (command.action === "read") {
-          return {
-            type: "detail",
-            interview: {
-              ...interview,
-              recordingRequired: true,
-              status: "started",
-              completedAt: null,
-              configuration: {
-                promptVersion: "prompt 3",
-                model: "model",
-                voice: "Ruth",
-                conversationSettings: "",
-                rubricRevision: "rubric 1",
-                activeVersions: ["Stephen v1"],
-                assignmentMode: "manual",
-                recordingEnabled: true,
-                trainingAllowed: false,
+    const page = await openResearch(
+      `/research/interviews?interview=${row.id}`,
+      {
+        manageInterview: research({}, (command) => {
+          if (command.action === "read") {
+            return {
+              type: "detail",
+              interview: {
+                ...interview,
+                recordingRequired: true,
+                status: "started",
+                completedAt: null,
+                configuration: {
+                  promptVersion: "prompt 3",
+                  model: "model",
+                  voice: "Ruth",
+                  conversationSettings: "",
+                  rubricRevision: "rubric 1",
+                  activeVersions: ["Stephen v1"],
+                  assignmentMode: "manual",
+                  recordingEnabled: true,
+                  trainingAllowed: false,
+                },
               },
-            },
-          };
-        }
-        if (command.action === "delete") {
-          actions.push(command.action);
-          return { type: "done" };
-        }
-        return null;
-      }),
-    });
+            };
+          }
+          if (command.action === "delete") {
+            actions.push(command.action);
+            return { type: "done" };
+          }
+          return null;
+        }),
+      }
+    );
     expect(
       missing(page.main(), [
         "Removed by the participant, which ended the interview",
@@ -999,21 +1024,24 @@ describe("Research", () => {
   });
 
   it("shows personal suggestions alongside the participant’s facts without a persona score", async () => {
-    const page = await openAdmin(`/research/interviews?interview=${row.id}`, {
-      manageInterview: () => ({
-        type: "detail",
-        interview: {
-          ...interview,
-          assessment: {
-            score: null,
-            discovered: ["Manager approval"],
-            missed: [],
-            suggestions: ["Map the approval steps."],
-            pending: false,
+    const page = await openResearch(
+      `/research/interviews?interview=${row.id}`,
+      {
+        manageInterview: () => ({
+          type: "detail",
+          interview: {
+            ...interview,
+            assessment: {
+              score: null,
+              discovered: ["Manager approval"],
+              missed: [],
+              suggestions: ["Map the approval steps."],
+              pending: false,
+            },
           },
-        },
-      }),
-    });
+        }),
+      }
+    );
     expect(page.main()).toContain("Map the approval steps.");
     expect(page.main()).not.toContain("Persona results");
   });
@@ -1032,20 +1060,23 @@ describe("Research", () => {
         pending: false,
       },
     };
-    const page = await openAdmin(`/research/interviews?interview=${row.id}`, {
-      manageInterview: (command: LabCommand) => {
-        if (command.action === "note") {
-          notes.push({
-            line: command.line,
-            text: command.text,
-            author: "Sam",
-            at: 300,
-          });
-          return { type: "done" };
-        }
-        return { type: "detail", interview: { ...detail, notes } };
-      },
-    });
+    const page = await openResearch(
+      `/research/interviews?interview=${row.id}`,
+      {
+        manageInterview: (command: LabCommand) => {
+          if (command.action === "note") {
+            notes.push({
+              line: command.line,
+              text: command.text,
+              author: "Sam",
+              at: 300,
+            });
+            return { type: "done" };
+          }
+          return { type: "detail", interview: { ...detail, notes } };
+        },
+      }
+    );
     expect(
       missing(page.main(), [
         "It felt repetitive.",
@@ -1066,31 +1097,34 @@ describe("Research", () => {
   it("resends an unused email invitation, waits for confirmation to revoke and returns to the list after deletion", async () => {
     const actions: string[] = [];
     let status: LabRow["status"] = "invited";
-    const page = await openAdmin(`/research/interviews?interview=${row.id}`, {
-      manageInterview: research({}, (command) => {
-        if (command.action === "read") {
-          return {
-            type: "detail",
-            interview: {
-              ...interview,
-              email: "maya@acme.test",
-              delivery: "failed",
-              consentAt: null,
-              completedAt: null,
-              status,
-            },
-          };
-        }
-        if (command.action === "list" || command.action === "research") {
-          return null;
-        }
-        if (command.action === "revoke") {
-          status = "revoked";
-        }
-        actions.push(command.action);
-        return { type: "done" };
-      }),
-    });
+    const page = await openResearch(
+      `/research/interviews?interview=${row.id}`,
+      {
+        manageInterview: research({}, (command) => {
+          if (command.action === "read") {
+            return {
+              type: "detail",
+              interview: {
+                ...interview,
+                email: "maya@acme.test",
+                delivery: "failed",
+                consentAt: null,
+                completedAt: null,
+                status,
+              },
+            };
+          }
+          if (command.action === "list" || command.action === "research") {
+            return null;
+          }
+          if (command.action === "revoke") {
+            status = "revoked";
+          }
+          actions.push(command.action);
+          return { type: "done" };
+        }),
+      }
+    );
     await press("Resend invitation");
     expect(actions).toStrictEqual(["resend"]);
     await press("Revoke link");
@@ -1108,7 +1142,7 @@ describe("Research", () => {
   });
 
   it("explains why enabled enrollment is closed without mail or verification", async () => {
-    const page = await openAdmin("/research/settings", {
+    const page = await openResearch("/research/settings", {
       manageInterview: research({
         current: {
           ...settings,
@@ -1128,7 +1162,7 @@ describe("Research", () => {
   });
 
   it("keeps enrollment closed when only retired versions are checked", async () => {
-    const page = await openAdmin("/research/settings", {
+    const page = await openResearch("/research/settings", {
       manageInterview: research({
         current: {
           ...settings,
@@ -1150,7 +1184,7 @@ describe("Research", () => {
 
   it("keeps public enrollment off by default and saves settings against what was read", async () => {
     const saved: LabCommand[] = [];
-    const page = await openAdmin("/research/settings", {
+    const page = await openResearch("/research/settings", {
       manageInterview: research({}, (command) => {
         if (command.action === "settings") {
           saved.push(command);
@@ -1191,7 +1225,7 @@ describe("Research", () => {
 
   it("recovers a failed read without offering an unconfigured interview", async () => {
     let available = false;
-    const page = await openAdmin("/research/interviews", {
+    const page = await openResearch("/research/interviews", {
       manageInterview: (command: LabCommand) => {
         if (!available) {
           return { type: "error", message: "Sign in again." };
@@ -1211,7 +1245,9 @@ describe("Research", () => {
     expect(page.main()).toContain("Sign in again.");
     available = true;
     await press("Try again");
-    expect(page.main()).toContain("Configure an interviewer version");
+    expect(page.main()).toContain(
+      "Add an interviewer version in Settings before inviting anyone."
+    );
     expect(
       [...document.querySelectorAll("button")].find(
         (button) => button.textContent.trim() === "Personal link"
@@ -1221,26 +1257,405 @@ describe("Research", () => {
 
   it("retries a failed review and shows the new result", async () => {
     let failed = true;
-    const page = await openAdmin(`/research/interviews?interview=${row.id}`, {
-      manageInterview: (command: LabCommand) => {
-        if (command.action === "review") {
-          failed = false;
-          return { type: "done" };
-        }
-        return {
-          type: "detail",
-          interview: failed
-            ? {
-                ...interview,
-                review: null,
-                findings: [],
-                reviewStatus: "failed",
-              }
-            : interview,
-        };
-      },
-    });
+    const page = await openResearch(
+      `/research/interviews?interview=${row.id}`,
+      {
+        manageInterview: (command: LabCommand) => {
+          if (command.action === "review") {
+            failed = false;
+            return { type: "done" };
+          }
+          return {
+            type: "detail",
+            interview: failed
+              ? {
+                  ...interview,
+                  review: null,
+                  findings: [],
+                  reviewStatus: "failed",
+                }
+              : interview,
+          };
+        },
+      }
+    );
     await press("Run review again");
     expect(page.main()).toContain("Ask about timing instead.");
+  });
+
+  it("adds an interviewer version only once staff confirm the provider settings, and offers it for invites at once", async () => {
+    const added: LabCommand[] = [];
+    let versions: (string | InterviewerVersion)[] = [
+      {
+        ...interviewer("Stephen v0"),
+        archivedAt: 5,
+        archivedBy: "researcher@grasp.test",
+      },
+    ];
+    const page = await openResearch("/research/settings", {
+      manageInterview: (command: LabCommand) =>
+        research({ versions }, (asked) => {
+          if (asked.action === "addVersion") {
+            added.push(asked);
+            versions = [
+              ...versions,
+              {
+                ...asked.version,
+                createdAt: 9,
+                createdBy: "sam@grasp.test",
+                archivedAt: null,
+                archivedBy: null,
+              },
+            ];
+            return { type: "done" };
+          }
+          return null;
+        })(command),
+    });
+    expect(
+      missing(page.main(), [
+        "No active interviewer version",
+        "Add an interviewer version above before opening sign-ups.",
+        "1 archived version",
+      ])
+    ).toStrictEqual([]);
+    await press("Add version");
+    await press("Add version");
+    const empty = page.text();
+    await type(field("label"), "Stephen v0");
+    await type(field("agentId"), productionInterviewAgent);
+    await type(field("promptVersion"), "prompt-2");
+    await type(field("model"), "model-2");
+    await type(field("voice"), "Ruth");
+    await type(field("conversationSettings"), "settings-2");
+    await press("Add version");
+    const reused = page.text();
+    await type(field("label"), " Stephen v2 ");
+    await type(field("agentId"), "agent_research2");
+    const confirmed = document.querySelector(
+      '[role="dialog"] [role="checkbox"]'
+    );
+    if (!(confirmed instanceof HTMLElement)) {
+      throw new TypeError("Missing the provider confirmation");
+    }
+    expect({
+      empty: missing(empty, [
+        "Enter a label of up to 64 characters",
+        "Enter the agent’s ID from ElevenLabs",
+        "Confirm the provider settings in ElevenLabs before adding the version.",
+      ]),
+      reused: missing(reused, [
+        "An archived version already has this label.",
+        "This is the agent client interviews use.",
+        "Confirm the provider settings in ElevenLabs before adding the version.",
+      ]),
+      confirmed: confirmed.getAttribute("aria-checked"),
+      sent: added,
+    }).toStrictEqual({ empty: [], reused: [], confirmed: "false", sent: [] });
+    await act(() => {
+      confirmed.click();
+    });
+    await press("Add version");
+    expect({
+      sent: added,
+      open: document.querySelector('[role="dialog"]') !== null,
+      card: missing(
+        [...document.querySelectorAll("main section")].find(
+          (section) => section.querySelector("h3")?.textContent === "Stephen v2"
+        )?.textContent ?? "",
+        [
+          "Active",
+          "Provider recording off · no retention",
+          "agent_research2",
+          "sam@grasp.test",
+        ]
+      ),
+      warned: page.main().includes("No active interviewer version"),
+    }).toStrictEqual({
+      sent: [
+        {
+          action: "addVersion",
+          version: {
+            label: "Stephen v2",
+            agentId: "agent_research2",
+            promptVersion: "prompt-2",
+            model: "model-2",
+            voice: "Ruth",
+            conversationSettings: "settings-2",
+            providerRecordingOff: true,
+            providerRetentionDays: 0,
+          },
+        },
+      ],
+      open: false,
+      card: [],
+      warned: false,
+    });
+    const tab = document.querySelector('a[href="/research/interviews"]');
+    if (!(tab instanceof HTMLElement)) {
+      throw new TypeError("Missing the Interviews tab");
+    }
+    await act(() => {
+      tab.click();
+    });
+    await settle();
+    await press("Personal link");
+    expect(
+      [...selectOf('select[name="version"]').options].map(
+        (option) => option.value
+      )
+    ).toStrictEqual(["Stephen v2"]);
+  });
+
+  it("archives an interviewer version after confirmation, keeping it listed with who archived it", async () => {
+    const archived: LabCommand[] = [];
+    let versions: (string | InterviewerVersion)[] = [
+      "Stephen v1",
+      "Stephen v2",
+    ];
+    const page = await openResearch("/research/settings", {
+      manageInterview: (command: LabCommand) =>
+        research({ versions }, (asked) => {
+          if (asked.action === "archiveVersion") {
+            archived.push(asked);
+            versions = [
+              {
+                ...interviewer("Stephen v1"),
+                archivedAt: 9,
+                archivedBy: "sam@grasp.test",
+              },
+              "Stephen v2",
+            ];
+            return { type: "done" };
+          }
+          return null;
+        })(command),
+    });
+    await press("Archive Stephen v1");
+    expect(page.text()).toContain(
+      "Invites already sent with it still work, and every interview and result it has stays."
+    );
+    await press("Cancel");
+    expect(archived).toStrictEqual([]);
+    await press("Archive Stephen v1");
+    await press("Archive version");
+    expect(archived).toStrictEqual([
+      { action: "archiveVersion", label: "Stephen v1" },
+    ]);
+    expect(
+      missing(page.main(), ["1 archived version", "Archived", "sam@grasp.test"])
+    ).toStrictEqual([]);
+    expect(
+      [...document.querySelectorAll("button")].some(
+        (button) => button.getAttribute("aria-label") === "Archive Stephen v1"
+      )
+    ).toBeFalsy();
+  });
+
+  it("reads only the setup on Settings and every interview in one call elsewhere", async () => {
+    const manageInterview = research({ rows: [row] });
+    const settingsPage = await openResearch("/research/settings", {
+      manageInterview,
+    });
+    expect(researchCalls(settingsPage)).toStrictEqual([
+      { fn: "manageInterview", data: { action: "research" } },
+    ]);
+    const listPage = await openResearch("/research/interviews", {
+      manageInterview,
+    });
+    expect(
+      listPage.calls.filter(({ fn }) => fn === "readInterviews")
+    ).toHaveLength(1);
+    expect(
+      listPage.calls.some(
+        ({ fn, data }) =>
+          fn === "manageInterview" &&
+          typeof data === "object" &&
+          data !== null &&
+          Reflect.get(data, "action") === "list"
+      )
+    ).toBeFalsy();
+  });
+
+  it("counts emailed invites by their delivery after their address is erased, and completion never above all started", async () => {
+    await openResearch("/research", {
+      manageInterview: research({
+        rows: [
+          // Past the contact retention: the address is gone, its delivery stays.
+          { ...ownWork(1, true), delivery: "sent", returning: true },
+          { ...ownWork(2, true), email: "b@acme.test", delivery: "failed" },
+          // Completed, then revoked.
+          { ...ownWork(3, true), status: "revoked" },
+          { ...ownWork(4, true), status: "revoked" },
+        ],
+      }),
+    });
+    expect(
+      missing(
+        document.querySelector('[aria-label="Where interviews stand"]')
+          ?.textContent ?? "",
+        [
+          "2 by email · 2 by personal link",
+          "Emails delivered1",
+          "1 failed · 0 pending",
+          "Returning participants1",
+        ]
+      )
+    ).toStrictEqual([]);
+    await choose('select[name="results-persona"]', "none");
+    await choose('select[name="results-version"]', "Stephen v1");
+    expect({
+      results: ownFigure("Completed"),
+      compared: measure("Completed"),
+    }).toStrictEqual({
+      results: "4 of 4 (started, current)",
+      compared: "4 of 4started, current",
+    });
+  });
+
+  it("shows the weighted score wherever any interview has one, with or without a role review", async () => {
+    await openResearch("/research", {
+      manageInterview: research({
+        rows: [
+          {
+            ...played(
+              "a1000000-0000-4000-8000-000000000001",
+              1,
+              "open",
+              "Stephen v1",
+              80
+            ),
+            weightedScore: 70,
+          },
+        ],
+      }),
+    });
+    await choose('select[name="results-persona"]', `${personaId}:1`);
+    await choose('select[name="results-version"]', "Stephen v1");
+    expect({
+      matrix: matrix("Weighted score"),
+      compared: measure("Weighted score"),
+    }).toStrictEqual({
+      matrix: {
+        Open: "70 / 100 (1 scored)",
+        Reserved: "No scores yet",
+        Distracted: "No scores yet",
+      },
+      compared: "70 / 1001 scored",
+    });
+  });
+
+  it("asks staff to sign in again when Access answers 403 text or JSON", async () => {
+    const page = await openResearch("/research/settings", {
+      manageInterview: research({}),
+    });
+    // Access, once the staff member's session ended (plain text refusal).
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        await Promise.resolve(new Response("Forbidden", { status: 403 }))
+    );
+    await press("Save settings");
+    expect(page.main()).toContain(
+      "Sign in again. Reload the page to continue."
+    );
+    expect(page.main()).not.toContain("Couldn’t reach Research");
+
+    // Access or a proxy answering a 403 JSON payload must also fail closed, not look saved.
+    const jsonPage = await openResearch("/research/settings", {
+      manageInterview: research({}),
+    });
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        await Promise.resolve(
+          Response.json({ error: "unauthorized" }, { status: 403 })
+        )
+    );
+    await press("Save settings");
+    expect(jsonPage.main()).toContain(
+      "Sign in again. Reload the page to continue."
+    );
+  });
+
+  it("keeps what a batch of email invitations sent and names the unsent addresses when part is refused", async () => {
+    const sent: LabCommand[] = [];
+    const page = await openResearch("/research/interviews", {
+      manageInterview: research({}, (command) => {
+        if (command.action !== "email") {
+          return null;
+        }
+        sent.push(command);
+        return command.invite.persona?.variant === "reserved"
+          ? { type: "error", message: "Research is paused." }
+          : { type: "delivery", sent: command.emails.length, failed: 0 };
+      }),
+    });
+    await press("Invite by email");
+    await type(
+      'textarea[name="emails"]',
+      "a@acme.test b@acme.test c@acme.test"
+    );
+    await choose('select[name="persona"]', personaId);
+    await press("Send invitations");
+    expect(sent).toHaveLength(3);
+    const unsentAddress = sent.find(
+      (command) =>
+        command.action === "email" &&
+        command.invite.persona?.variant === "reserved"
+    );
+    const refusedEmail =
+      unsentAddress?.action === "email" ? (unsentAddress.emails[0] ?? "") : "";
+    const dialogText = page.text();
+    const hasSendAgain = [
+      ...document.querySelectorAll('[role="dialog"] button'),
+    ].some((button) => button.textContent.includes("Send invitations"));
+    await press("Done");
+    expect({
+      sentCount: sent.length,
+      refusedEmailSet: refusedEmail !== "",
+      missing: missing(dialogText, [
+        "2 invitations sent",
+        "Research is paused.",
+        `Not sent: ${refusedEmail}.`,
+      ]),
+      contradicts: dialogText.includes(
+        "Each person received their own private link."
+      ),
+      hasSendAgain,
+      closed: document.querySelector('[role="dialog"]') === null,
+    }).toStrictEqual({
+      sentCount: 3,
+      refusedEmailSet: true,
+      missing: [],
+      contradicts: false,
+      hasSendAgain: false,
+      closed: true,
+    });
+  });
+
+  it("says which persona field to fix", async () => {
+    const saved: LabCommand[] = [];
+    const page = await openResearch("/research/personas", {
+      manageInterview: research({}, (command) => {
+        if (command.action === "savePersona") {
+          saved.push(command);
+          return { type: "done" };
+        }
+        return null;
+      }),
+    });
+    await press("New persona");
+    await type('[role="dialog"] input[name="name"]', "Ines");
+    // Spaces only: the browser takes it as filled in, the persona not.
+    await type('[role="dialog"] textarea[name="background"]', "   ");
+    await press("Add fact");
+    await type(factRow("").fact, "Closes the books on day five");
+    await press("Create persona");
+    expect(page.text()).toContain(
+      "Enter a background of up to 4,000 characters."
+    );
+    expect(page.text()).not.toContain("Enter a name");
+    expect(saved).toStrictEqual([]);
   });
 });

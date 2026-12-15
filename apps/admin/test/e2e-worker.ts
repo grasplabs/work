@@ -21,11 +21,9 @@
  *   production (src/access.ts): a build holds no dev bypass.
  * - `POST /__e2e/seed` seeds what a journey starts from,
  *   `POST /__e2e/seed-placed` the placed-client journey's and
- *   `POST /__e2e/seed-create` the create journey's (test/e2e-seed.ts),
- *   `POST /__e2e/seed-research` the Research journey's interviewer version.
+ *   `POST /__e2e/seed-create` the create journey's (test/e2e-seed.ts).
  *   `POST /__e2e/tick` runs the cron's rollout pass once.
  */
-import { isLabService } from "@grasp-os/shared/interview-lab";
 import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
 import { loopbackHosts } from "@grasp-os/shared/router";
 import { env as adminEnv } from "cloudflare:workers";
@@ -162,28 +160,6 @@ export default {
     }
     if (url.pathname === "/__e2e/seed-placed" && request.method === "POST") {
       return Response.json(await seedPlaced(cloudflare, tokens));
-    }
-    // Research's interviewer version, as staff add it through the lab's
-    // staff binding: once, as a label is never added twice.
-    if (url.pathname === "/__e2e/seed-research" && request.method === "POST") {
-      const lab: unknown = env.INTERVIEW_LAB;
-      if (!isLabService(lab)) {
-        return new Response("No lab binding", { status: 500 });
-      }
-      await lab.manage(await accessJwt(), {
-        action: "addVersion",
-        version: {
-          label: "Stephen v1",
-          agentId: "agent_e2e",
-          promptVersion: "prompt-1",
-          model: "model-1",
-          voice: "voice-1",
-          conversationSettings: "settings-1",
-          providerRecordingOff: true,
-          providerRetentionDays: 0,
-        },
-      });
-      return new Response(null, { status: 204 });
     }
     // Access, in front of the admin: a staff member's JWT on each request
     // to this machine, in place of any the request carried. Any other

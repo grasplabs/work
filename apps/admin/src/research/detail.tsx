@@ -32,7 +32,7 @@ import {
   plural,
   reviewProblemWords,
 } from "../admin/words.ts";
-import { AddNote, ConfirmAction, Resend } from "./actions.tsx";
+import { AddNote, DeleteInterview, Resend, RevokeLink } from "./actions.tsx";
 import type { DetailProps } from "./actions.tsx";
 import { ConversationDetails } from "./conversation.tsx";
 import { requestLab } from "./manage.ts";
@@ -105,15 +105,12 @@ const jumpTo = (index: number) => {
 const QualityReview = ({ interview, refresh }: DetailProps) => {
   const { review, reviewStatus, findings } = interview;
   const [error, setError] = useState<string | null>(null);
-  const [retrying, setRetrying] = useState(false);
   const retry = async () => {
-    setRetrying(true);
     setError(null);
     const result = await requestLab({ action: "review", id: interview.id });
-    setRetrying(false);
     if (result.type === "error") {
       setError(result.message);
-      return;
+      throw new Error(result.message);
     }
     refresh();
   };
@@ -125,12 +122,7 @@ const QualityReview = ({ interview, refresh }: DetailProps) => {
       }
       action={
         reviewStatus === "failed" || reviewStatus === "unavailable" ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={retry}
-            disabled={retrying}
-          >
+          <Button variant="outline" size="sm" onClick={retry}>
             Run review again
           </Button>
         ) : null
@@ -505,17 +497,9 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
             <Resend interview={interview} refresh={refresh} />
           ) : null}
           {interview.status === "revoked" ? null : (
-            <ConfirmAction
-              interview={interview}
-              refresh={refresh}
-              action="revoke"
-            />
+            <RevokeLink interview={interview} refresh={refresh} />
           )}
-          <ConfirmAction
-            interview={interview}
-            refresh={refresh}
-            action="delete"
-          />
+          <DeleteInterview interview={interview} />
         </div>
       </div>
       <Assignment interview={interview} />

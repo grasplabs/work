@@ -111,6 +111,28 @@ const factsOf = (
   return guides.length === 0 ? { facts } : { facts, factGuides: guides };
 };
 
+const profileWords =
+  "Keep the job title, company and team to 80 characters each.";
+const factWords = `Keep to ${maxPersonaFacts} facts of up to 500 characters each.`;
+/** What to fix in each field the persona's schema may refuse. */
+const fieldWords: Record<string, string> = {
+  name: "Enter a name of up to 80 characters.",
+  background: "Enter a background of up to 4,000 characters.",
+  title: profileWords,
+  company: profileWords,
+  team: profileWords,
+  facts: factWords,
+  factGuides: factWords,
+};
+
+/** What to fix first, for the first field the persona's schema refused. */
+const problemOf = (issues: readonly { path: PropertyKey[] }[]): string => {
+  const [field] = issues[0]?.path ?? [];
+  return typeof field === "string" && Object.hasOwn(fieldWords, field)
+    ? (fieldWords[field] ?? "")
+    : "Check the persona’s details and try again.";
+};
+
 // Sections open at first: an older revision's facts without a topic, or the
 // first topic of a new persona, so the first fact is one press away.
 const openedFor = (rows: readonly FactRow[]): string[] => {
@@ -176,7 +198,7 @@ export const PersonaEditor = ({
       ...facts,
     });
     if (!input.success) {
-      setError("Enter a name and a background.");
+      setError(problemOf(input.error.issues));
       return;
     }
     setError(null);
@@ -291,6 +313,7 @@ export const PersonaEditor = ({
                   name="background"
                   required
                   rows={4}
+                  maxLength={4000}
                   defaultValue={persona?.background}
                 />
                 <FieldDescription>
