@@ -193,6 +193,12 @@ const identifier = z
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/ -]*$/u)
   .refine((value) => value === value.trim() && value !== "unspecified");
 
+// ElevenLabs also returns date-pinned Claude models, e.g. claude-sonnet-4@20250514.
+export const datedModelId = z
+  .string()
+  .max(128)
+  .regex(/^claude-[a-zA-Z0-9.-]+@\d{8}$/u);
+
 /**
  * Whether `agent` may run a research interview: an ElevenLabs agent ID the
  * token query takes as it is, and never the one client interviews use.
@@ -211,7 +217,7 @@ export const interviewerVersionInputSchema = z.strictObject({
   label,
   agentId: z.string().refine(researchAgent),
   promptVersion: identifier,
-  model: identifier,
+  model: identifier.or(datedModelId),
   voice: identifier,
   conversationSettings: identifier,
   providerRecordingOff: z.literal(true),

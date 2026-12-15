@@ -284,6 +284,11 @@ const AgentPicker = ({
         </Field>
       )}
       {directory.loading && <output>Loading ElevenLabs agents…</output>}
+      {!directory.loading && agents.length === 0 && error === null && (
+        <output>
+          No eligible agents on this page. Load more to keep looking.
+        </output>
+      )}
       {error !== null && (
         <Alert variant="destructive">
           <AlertTitle>{error}</AlertTitle>
@@ -409,7 +414,7 @@ const AddVersion = ({
     labelProblem = "This label is already in use or archived. Choose another.";
   } else if (
     version &&
-    !interviewerVersionInputSchema.safeParse(version).success
+    !interviewerVersionInputSchema.shape.label.safeParse(name).success
   ) {
     labelProblem = "Enter a public label of up to 64 characters.";
   }

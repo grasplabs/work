@@ -780,7 +780,7 @@ export class InterviewLab extends DurableObject<Settings> {
       return {
         type: "error",
         message:
-          "The agent’s settings changed. Select the agent again to review the latest settings.",
+          "The agent’s settings changed. Check again to review the latest settings.",
       };
     }
     return this.#manageVersion(staff, {

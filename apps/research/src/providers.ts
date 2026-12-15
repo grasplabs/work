@@ -6,6 +6,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { agentContextOf } from "@grasp-os/shared/interview-context";
 import {
   agentCursorSchema,
+  datedModelId,
   researchAgent,
 } from "@grasp-os/shared/interview-lab";
 import type {
@@ -326,7 +327,9 @@ const agentSchema = z.object({
   agent_id: z.string(),
   version_id: publicId.nullish(),
   conversation_config: z.looseObject({
-    agent: z.looseObject({ prompt: z.looseObject({ llm: publicId }) }),
+    agent: z.looseObject({
+      prompt: z.looseObject({ llm: publicId.or(datedModelId) }),
+    }),
     tts: z.looseObject({ voice_id: publicId }),
   }),
   platform_settings: z.object({
@@ -439,7 +442,7 @@ export const readElevenLabsAgents = async (
       return {
         type: "error",
         message:
-          "ElevenLabs has no agent with this ID. Refresh the list and select another agent.",
+          "ElevenLabs has no agent with this ID. Choose another agent or reopen this dialog to refresh the list.",
       };
     }
     if (

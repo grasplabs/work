@@ -131,7 +131,11 @@ describe("Research", () => {
     const list = await callServerFn(manageInterview, { action: "list" });
     expect(detail).toMatchObject({
       type: "detail",
-      interview: { id, name: "Maya" },
+      interview: {
+        id,
+        name: "Maya",
+        configuration: { model: "claude-sonnet-4-5@20250929" },
+      },
     });
     expect(
       list.type === "list" && list.rows.some((row) => row.id === id)

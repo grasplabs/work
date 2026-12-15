@@ -1,7 +1,7 @@
 /** The lab in the admin's local Worker tests and browser journeys. */
 export const labSettings = {
   LAB_ORIGIN: "https://research.test",
-  LAB_ELEVENLABS_KEY: "test",
+  LAB_ELEVENLABS_KEY: "local-research-key",
 };
 
 /** One agent in the local ElevenLabs workspace, for both admin test suites. */
@@ -20,7 +20,7 @@ export const researchAgents = (url: URL) => {
       agent_id: "agent_trial",
       version_id: "version-1",
       conversation_config: {
-        agent: { prompt: { llm: "model-1" } },
+        agent: { prompt: { llm: "claude-sonnet-4-5@20250929" } },
         tts: { voice_id: "voice-1" },
       },
       platform_settings: {
