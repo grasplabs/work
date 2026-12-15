@@ -2441,6 +2441,10 @@ msgstr "Environ deux semaines plus tard, on boucle, une fois que j’ai entendu 
 msgid "About two weeks later we wrap up, once I’ve heard from each of them."
 msgstr "Environ deux semaines plus tard, nous concluons, une fois que j’ai entendu chacun d’eux."
 
+#: src/chat/quoted.tsx
+msgid "About:"
+msgstr "À propos de :"
+
 #: src/activity/audit-log.tsx
 msgid "About: {target}"
 msgstr "Concerne : {target}"
@@ -4130,6 +4134,10 @@ msgstr "Demander à une personne"
 msgid "Ask a person · Approve or choose"
 msgstr "Demander à une personne · Approuver ou choisir"
 
+#: src/chat/quote-selection.tsx
+msgid "Ask about this"
+msgstr "Poser une question"
+
 #: src/chat/thread.tsx
 msgid "Ask again"
 msgstr "Reposer la question"
@@ -5514,10 +5522,6 @@ msgstr "Vérifier à nouveau"
 msgid "Check now"
 msgstr "Vérifier maintenant"
 
-#: src/chat/thread.tsx
-msgid "Check or replace it in Settings › AI and spend"
-msgstr "Vérifiez-la ou remplacez-la dans Paramètres › IA et dépenses"
-
 #: src/frame/ai-key-banner.tsx
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Vérifiez-la ou remplacez-la dans Paramètres › IA et dépenses."
@@ -6173,6 +6177,10 @@ msgstr "Reconnecter {app}"
 #: src/agents/agent-apps-card.tsx
 msgid "Connect {appName}"
 msgstr "Connecter {appName}"
+
+#: src/chat/build-progress.tsx
+msgid "Connect {missing} first"
+msgstr "Connectez d’abord {missing}"
 
 #: src/home/home-preferences-parts.tsx
 #: src/onboarding/ai-choice.tsx
@@ -10750,10 +10758,6 @@ msgstr "L’IA de Grasp n’est pas encore configurée ici. Un administrateur pe
 #: src/settings/ai-providers.tsx
 msgid "Grasp’s AI or your own keys"
 msgstr "L’IA de Grasp ou vos propres clés"
-
-#: src/chat/connect-ai-provider.tsx
-msgid "Grasp's AI works with your organization's own AI provider key. Connect one and choose a model to start."
-msgstr "L'IA de Grasp fonctionne avec la propre clé d'un fournisseur d'IA de votre organisation. Connectez-en un et choisissez un modèle pour commencer."
 
 #: src/settings/stephen-settings.tsx
 msgid "Grasp's chat"
@@ -17904,6 +17908,10 @@ msgstr "Supprimer l’index {indexName}"
 msgid "Remove the logo"
 msgstr "Retirer le logo"
 
+#: src/chat/quoted.tsx
+msgid "Remove the quote"
+msgstr "Retirer la citation"
+
 #: src/apps/indexes-view.tsx
 msgid "Remove the search"
 msgstr "Supprimer la recherche"
@@ -24680,6 +24688,7 @@ msgstr "Try / En cas d’échec"
 #: src/brain/skills-page.tsx
 #: src/chat/builds.tsx
 #: src/chat/chat-body.tsx
+#: src/chat/connect-ai-provider.tsx
 #: src/chat/models-unavailable.tsx
 #: src/chat/thread.tsx
 #: src/connections/sync-places.tsx

@@ -2441,6 +2441,10 @@ msgstr "Etwa zwei Wochen später schließen wir ab, sobald ich fast alle gehört
 msgid "About two weeks later we wrap up, once I’ve heard from each of them."
 msgstr "Etwa zwei Wochen später schließen wir ab, wenn ich mit allen gesprochen habe."
 
+#: src/chat/quoted.tsx
+msgid "About:"
+msgstr "Zu:"
+
 #: src/activity/audit-log.tsx
 msgid "About: {target}"
 msgstr "Betrifft: {target}"
@@ -4130,6 +4134,10 @@ msgstr "Eine Person fragen"
 msgid "Ask a person · Approve or choose"
 msgstr "Eine Person fragen · Freigeben oder wählen"
 
+#: src/chat/quote-selection.tsx
+msgid "Ask about this"
+msgstr "Dazu fragen"
+
 #: src/chat/thread.tsx
 msgid "Ask again"
 msgstr "Erneut fragen"
@@ -5514,10 +5522,6 @@ msgstr "Erneut prüfen"
 msgid "Check now"
 msgstr "Jetzt prüfen"
 
-#: src/chat/thread.tsx
-msgid "Check or replace it in Settings › AI and spend"
-msgstr "Unter Einstellungen › KI und Kosten prüfen oder ersetzen"
-
 #: src/frame/ai-key-banner.tsx
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Prüfen oder ersetzen Sie ihn unter Einstellungen › KI und Kosten."
@@ -6173,6 +6177,10 @@ msgstr "{app} erneut verbinden"
 #: src/agents/agent-apps-card.tsx
 msgid "Connect {appName}"
 msgstr "{appName} verbinden"
+
+#: src/chat/build-progress.tsx
+msgid "Connect {missing} first"
+msgstr "Verbinden Sie zuerst {missing}"
 
 #: src/home/home-preferences-parts.tsx
 #: src/onboarding/ai-choice.tsx
@@ -10750,10 +10758,6 @@ msgstr "Die KI von Grasp ist hier noch nicht eingerichtet. Ein Admin kann unter 
 #: src/settings/ai-providers.tsx
 msgid "Grasp’s AI or your own keys"
 msgstr "Die KI von Grasp oder Ihre eigenen Schlüssel"
-
-#: src/chat/connect-ai-provider.tsx
-msgid "Grasp's AI works with your organization's own AI provider key. Connect one and choose a model to start."
-msgstr "Die KI von Grasp arbeitet mit dem eigenen Schlüssel eines KI-Anbieters Ihrer Organisation. Verbinden Sie einen und wählen Sie ein Modell, um zu beginnen."
 
 #: src/settings/stephen-settings.tsx
 msgid "Grasp's chat"
@@ -17904,6 +17908,10 @@ msgstr "Index {indexName} entfernen"
 msgid "Remove the logo"
 msgstr "Logo entfernen"
 
+#: src/chat/quoted.tsx
+msgid "Remove the quote"
+msgstr "Zitat entfernen"
+
 #: src/apps/indexes-view.tsx
 msgid "Remove the search"
 msgstr "Suche entfernen"
@@ -24680,6 +24688,7 @@ msgstr "Try / Bei Fehler"
 #: src/brain/skills-page.tsx
 #: src/chat/builds.tsx
 #: src/chat/chat-body.tsx
+#: src/chat/connect-ai-provider.tsx
 #: src/chat/models-unavailable.tsx
 #: src/chat/thread.tsx
 #: src/connections/sync-places.tsx
