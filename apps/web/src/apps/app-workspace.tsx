@@ -205,16 +205,6 @@ const styles = stylex.create({
     minWidth: 0,
   },
   hidden: { display: "none" },
-  // Data stands in from the pane's edges as the reference's app shell sets
-  // every page in (28px under the bar, 24px at the sides, 32px at the foot),
-  // as Settings does itself. Preview and Code never do: they fill the whole
-  // canvas edge to edge.
-  inset: {
-    boxSizing: "border-box",
-    paddingTop: space[7],
-    paddingInline: space[6],
-    paddingBottom: space[8],
-  },
   stage: {
     display: "flex",
     flexDirection: "column",
@@ -1022,7 +1012,11 @@ const LivePreview = ({
 const LiveData = ({ app }: { app: string }) => {
   const read = useAppRead(app, readTables);
   return (
-    <div {...stylex.props(styles.column)}>
+    // The tables fill the canvas edge to edge; what stands in for them
+    // until they are read keeps room round it.
+    <div
+      {...stylex.props(styles.column, read?.state !== "ready" && styles.padded)}
+    >
       <Read part="data" read={read}>
         {({ version, tables }) => (
           <AppData
@@ -1114,7 +1108,7 @@ const MainArea = ({
       </div>
     ) : null}
     {view === "data" ? (
-      <div {...stylex.props(styles.column, styles.inset)}>
+      <div {...stylex.props(styles.column)}>
         <DataArea app={app.id} env={env} modelDraft={modelDraft} />
       </div>
     ) : null}
