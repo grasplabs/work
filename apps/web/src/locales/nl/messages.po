@@ -1355,10 +1355,6 @@ msgstr "{name}: draait"
 msgid "{name}'s page"
 msgstr "Pagina van {name}"
 
-#: src/apps/app-section.tsx
-msgid "{name}'s workspace"
-msgstr "Werkruimte van {name}"
-
 #: src/drafts/publish-popover.tsx
 msgid "{named} stays live until you publish."
 msgstr "{named} blijft live tot je publiceert."
