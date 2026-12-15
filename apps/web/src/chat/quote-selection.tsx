@@ -4,7 +4,7 @@ import {
   duration,
   media,
   radius,
-  shadow,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
@@ -35,7 +35,8 @@ const styles = stylex.create({
     display: "inline-flex",
     borderRadius: radius.full,
     backgroundColor: colors.card,
-    boxShadow: shadow.md,
+    // The one edge there is: the button on it draws none.
+    boxShadow: `${size.borderStrong}, 0 ${space["1"]} ${space["4"]} ${colors.shadowColorSoft}`,
     animationName: { default: appear, [media.reducedMotion]: "none" },
     animationDuration: duration.mark,
     animationTimingFunction: duration.ease,
@@ -206,7 +207,7 @@ export const QuoteSelection = ({
                 event.preventDefault();
               }}
               size="sm"
-              variant="outline"
+              variant="ghost"
             >
               <Trans>Ask about this</Trans>
             </Button>

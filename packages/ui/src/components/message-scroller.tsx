@@ -52,7 +52,6 @@ import {
   font,
   media,
   radius,
-  shadow,
   size,
   space,
 } from "../lib/tokens.stylex";
@@ -192,12 +191,12 @@ export interface MessageScrollerButtonProps {
   behavior?: ScrollBehavior;
   /**
    * Button's variant.
-   * @default "outline"
+   * @default "ghost"
    */
   variant?: ButtonVariant;
   /**
    * Button's size. An icon size draws the arrow alone, named by the words.
-   * @default "sm"
+   * @default "icon"
    */
   size?: ButtonSize;
   /**
@@ -273,10 +272,6 @@ const fadeBottom = `black calc(100% - ${space["16"]}), transparent calc(100% - $
 const arrive = stylex.keyframes({
   from: { opacity: 0, transform: `translateY(${space["2"]})` },
   to: { opacity: 1, transform: "none" },
-});
-const fade = stylex.keyframes({
-  from: { opacity: 0 },
-  to: { opacity: 1 },
 });
 
 const styles = stylex.create({
@@ -371,12 +366,6 @@ const styles = stylex.create({
     justifyContent: "center",
     paddingBlock: space["2"],
     pointerEvents: "none",
-    animationName: { default: fade, [REDUCED]: "none" },
-    animationDuration: duration.ui,
-    // A moment later, so a log that only grows or shrinks for a blink never flashes it.
-    animationDelay: duration.ui,
-    animationFillMode: "backwards",
-    animationTimingFunction: duration.ease,
   },
   jumpStart: { gridRow: 1 },
   // It floats over the log's faded end and takes no room, so the rows never move as it comes or goes.
@@ -388,15 +377,33 @@ const styles = stylex.create({
     alignItems: "flex-end",
     paddingBlock: 0,
   },
-  // Its own raised ground under the button, with the low lift, so the rows never show through it.
-  // The button's corner, so the two read as one.
+  // Its own raised ground under the button, so the rows never show through it: one hairline and a
+  // soft lift, the only edge there is (the button on it draws none). The button's corner, so the two
+  // read as one. At the end it has no say: it has faded and shrunk a little, out of reach too.
   jumpButton: {
     display: "inline-flex",
-    pointerEvents: "auto",
     borderRadius: radius.full,
     cornerShape: "round",
     backgroundColor: colors.card,
-    boxShadow: shadow.sm,
+    boxShadow: `${size.borderStrong}, 0 ${space["1"]} ${space["4"]} ${colors.shadowColorSoft}`,
+    opacity: 0,
+    visibility: "hidden",
+    transform: `translateY(${space["1"]}) scale(0.9)`,
+    transitionProperty: {
+      default: "opacity, transform, visibility",
+      [REDUCED]: "none",
+    },
+    transitionDuration: duration.leave,
+    transitionTimingFunction: duration.ease,
+  },
+  // A moment later, so a log that only grows or shrinks for a blink never flashes it.
+  jumpButtonShown: {
+    pointerEvents: "auto",
+    opacity: 1,
+    visibility: "visible",
+    transform: "none",
+    transitionDuration: duration.mark,
+    transitionDelay: duration.hover,
   },
   jumpButtonEnd: { marginBlockEnd: space["3"] },
   // The arrow points up for the way to the start.
@@ -1076,26 +1083,29 @@ export const MessageScrollerItem = ({
 
 /** The way to an end, while the reader is away from it: toward the latest it says when a row came since. */
 const Jump = ({
+  away,
   direction = "end",
   behavior = "smooth",
-  variant = "outline",
-  size: buttonSize = "sm",
+  variant = "ghost",
+  size: buttonSize = "icon",
   children,
   asChild = false,
   style,
-}: MessageScrollerButtonProps) => {
+}: MessageScrollerButtonProps & { away: boolean }) => {
   const { stick, viewport, autoScroll, lastKey } = useScroller(
     "MessageScrollerButton"
   );
   const words = useI18n().messageScroller;
   // Where the reader left the latest, so the way back can say a row came in since.
-  // oxlint-disable-next-line react/hook-use-state -- noted once, as the reader leaves
-  const [leftAt] = useState(lastKey);
+  const [left, setLeft] = useState({ away, at: lastKey });
+  if (left.away !== away) {
+    setLeft({ away, at: lastKey });
+  }
   const toStart = direction === "start";
   let label = words.scrollToEnd;
   if (toStart) {
     label = words.scrollToStart;
-  } else if (lastKey !== leftAt) {
+  } else if (away && lastKey !== left.at) {
     label = words.jumpToNew(words.scrollToEnd);
   }
   const arrow = toStart ? (
@@ -1138,6 +1148,8 @@ const Jump = ({
         variant={variant}
         size={buttonSize}
         aria-label={typeof children === "string" ? children : label}
+        // The arrow says it: no words over the words it stands on.
+        tooltip={false}
         onClick={go}
       >
         {arrow}
@@ -1160,7 +1172,11 @@ const Jump = ({
       )}
     >
       <span
-        {...stylex.props(styles.jumpButton, !toStart && styles.jumpButtonEnd)}
+        {...stylex.props(
+          styles.jumpButton,
+          !toStart && styles.jumpButtonEnd,
+          away && styles.jumpButtonShown
+        )}
       >
         {button}
       </span>
@@ -1168,7 +1184,11 @@ const Jump = ({
   );
 };
 
-/** "Jump to latest", in a row under the log (or "Jump to start" over it), while the reader is away from that end. */
+/**
+ * "Jump to latest", over the log's end (or "Jump to start", in a row over the log), while the reader
+ * is away from that end. The first takes no room, so it stays there and fades in and out; the row of
+ * the second comes and goes.
+ */
 export const MessageScrollerButton = (props: MessageScrollerButtonProps) => {
   const { edges, mounted } = useScroller("MessageScrollerButton");
   const { start, end } = useSyncExternalStore(
@@ -1180,7 +1200,9 @@ export const MessageScrollerButton = (props: MessageScrollerButtonProps) => {
   // round, and a row coming or going there resizes the log in the same round, which the browser
   // reports as a ResizeObserver loop.
   const away = useDeferredValue(props.direction === "start" ? start : end);
-  return mounted && away ? <Jump {...props} /> : null;
+  return mounted && (away || props.direction !== "start") ? (
+    <Jump {...props} away={away} />
+  ) : null;
 };
 
 /** Commands that drive the transcript from anywhere inside the provider: a search, an outline, a permalink. */
