@@ -1666,6 +1666,10 @@ msgstr "{sources, plural, one {Time-consuming work that could be automated, rais
 msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
 msgstr "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
 
+#: src/settings/ai-providers.tsx
+msgid "{spent} of {limit}"
+msgstr "{spent} of {limit}"
+
 #: src/agents/own-agents-admin.tsx
 msgid "{spent} this month"
 msgstr "{spent} this month"
@@ -2557,6 +2561,11 @@ msgstr "Actions for the version not shared yet"
 #: src/home/first-account.tsx
 msgid "Actions held for your approval"
 msgstr "Actions held for your approval"
+
+#: src/settings/ai-providers.tsx
+msgctxt "Grasp's AI is in use"
+msgid "Active"
+msgstr "Active"
 
 #: src/agents/agent-activity-panel.tsx
 #: src/agents/agent-page.tsx
@@ -8855,6 +8864,14 @@ msgstr "Every {action} event"
 msgid "Every App opens at an address below this one"
 msgstr "Every App opens at an address below this one"
 
+#: src/settings/ai-providers.tsx
+msgid "Every chat, app, and workflow in your company runs on Grasp’s AI right away, using {model}, up to {limit} a month."
+msgstr "Every chat, app, and workflow in your company runs on Grasp’s AI right away, using {model}, up to {limit} a month."
+
+#: src/settings/ai-providers.tsx
+msgid "Every chat, app, and workflow in your company runs on your own provider keys right away, using {model}."
+msgstr "Every chat, app, and workflow in your company runs on your own provider keys right away, using {model}."
+
 #: src/workflows/business-process.tsx
 msgid "Every client question or complaint, from the first message until it is solved."
 msgstr "Every client question or complaint, from the first message until it is solved."
@@ -10784,6 +10801,10 @@ msgstr "Grasp, in {name}'s chat"
 #: src/activity/audit-event.tsx
 msgid "Grasp's admin"
 msgstr "Grasp's admin"
+
+#: src/settings/ai-providers.tsx
+msgid "Grasp’s AI"
+msgstr "Grasp’s AI"
 
 #: src/settings/ai-providers.tsx
 msgid "Grasp’s AI isn’t available here any more: AI is off until you switch to your own keys."
@@ -13291,6 +13312,10 @@ msgstr "Manage the connection to {tool}"
 msgid "Manage videos, channels, and playlists"
 msgstr "Manage videos, channels, and playlists"
 
+#: src/settings/ai-providers.tsx
+msgid "Managed by Grasp. No provider keys needed."
+msgstr "Managed by Grasp. No provider keys needed."
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Manager"
@@ -13482,6 +13507,7 @@ msgstr "Mode"
 
 #: src/activity/audit-event.tsx
 #: src/agents/agent-form.tsx
+#: src/settings/ai-providers.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Model"
 msgstr "Model"
@@ -13550,6 +13576,10 @@ msgstr "Monitor logs, metrics, and alerts"
 #: src/brain/brain.ts
 msgid "Monthly budget for AI"
 msgstr "Monthly budget for AI"
+
+#: src/settings/ai-providers.tsx
+msgid "Monthly usage"
+msgstr "Monthly usage"
 
 #: src/agents/agent-look.tsx
 msgid "Moon"
@@ -14448,10 +14478,6 @@ msgid "No pages yet"
 msgstr "No pages yet"
 
 #: src/settings/ai-providers.tsx
-msgid "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
-msgstr "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
-
-#: src/settings/ai-providers.tsx
 msgid "No providers connected yet."
 msgstr "No providers connected yet."
 
@@ -15050,6 +15076,10 @@ msgstr "Not started"
 #: src/workflows/stop-run.tsx
 msgid "Not stopped"
 msgstr "Not stopped"
+
+#: src/settings/ai-providers.tsx
+msgid "Not switched"
+msgstr "Not switched"
 
 #: src/connections/connector-information.tsx
 msgctxt "what the Brain keeps of an app"
@@ -21273,6 +21303,10 @@ msgstr "Switch to dark"
 msgid "Switch to Grasp’s AI"
 msgstr "Switch to Grasp’s AI"
 
+#: src/settings/ai-providers.tsx
+msgid "Switch to Grasp’s AI?"
+msgstr "Switch to Grasp’s AI?"
+
 #: src/frame/light-dark-button.tsx
 msgid "Switch to light"
 msgstr "Switch to light"
@@ -21280,6 +21314,18 @@ msgstr "Switch to light"
 #: src/settings/ai-providers.tsx
 msgid "Switch to your own keys"
 msgstr "Switch to your own keys"
+
+#: src/settings/ai-providers.tsx
+msgid "Switch to your own keys?"
+msgstr "Switch to your own keys?"
+
+#: src/settings/ai-providers.tsx
+msgid "Switched"
+msgstr "Switched"
+
+#: src/settings/ai-providers.tsx
+msgid "Switching"
+msgstr "Switching"
 
 #: src/activity/audit-words.ts
 msgid "Synced a connected system into the Brain"
@@ -23753,12 +23799,12 @@ msgid "This month"
 msgstr "This month"
 
 #: src/settings/ai-providers.tsx
-msgid "This month: {spent} of {limit}."
-msgstr "This month: {spent} of {limit}."
-
-#: src/settings/ai-providers.tsx
 msgid "This month’s limit of {limit} is reached: AI is stopped until next month, or until you switch to your own keys."
 msgstr "This month’s limit of {limit} is reached: AI is stopped until next month, or until you switch to your own keys."
+
+#: src/settings/ai-providers.tsx
+msgid "This month’s limit of {limit} on Grasp’s AI is already reached, so AI stops for every chat, app, and workflow in your company until next month, or until you switch back."
+msgstr "This month’s limit of {limit} on Grasp’s AI is already reached, so AI stops for every chat, app, and workflow in your company until next month, or until you switch back."
 
 #: src/error-words.ts
 msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
@@ -25280,6 +25326,10 @@ msgstr "Used for chats, apps, and workflows. Small background tasks automaticall
 #: src/settings/ai-providers.tsx
 msgid "Used in this order when the main model's provider is down"
 msgstr "Used in this order when the main model's provider is down"
+
+#: src/settings/ai-providers.tsx
+msgid "Used once you switch to your own keys."
+msgstr "Used once you switch to your own keys."
 
 #: src/activity/audit-words.ts
 msgid "Used something only its person can read, so what it writes for others waits for them"
@@ -27520,6 +27570,10 @@ msgstr "You have no apps of your own yet."
 msgid "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
 msgstr "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
 
+#: src/settings/ai-providers.tsx
+msgid "You have no provider connected, so AI stops for every chat, app, and workflow in your company until you add one."
+msgstr "You have no provider connected, so AI stops for every chat, app, and workflow in your company until you add one."
+
 #: src/workflows/item-test.tsx
 msgid "You have no recent runs whose input is still kept, so there was nothing to test on."
 msgstr "You have no recent runs whose input is still kept, so there was nothing to test on."
@@ -27543,6 +27597,10 @@ msgstr "You have too many tasks running in this App. Wait for one to finish."
 #: src/error-words.ts
 msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
 msgstr "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
+
+#: src/settings/ai-providers.tsx
+msgid "You haven’t chosen a main model, so AI stops for every chat, app, and workflow in your company until you choose one."
+msgstr "You haven’t chosen a main model, so AI stops for every chat, app, and workflow in your company until you choose one."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
@@ -27987,6 +28045,10 @@ msgstr "Your own word"
 #: ../research/client/interview.tsx
 msgid "Your privacy"
 msgstr "Your privacy"
+
+#: src/settings/ai-providers.tsx
+msgid "Your provider keys stay saved, so you can switch back at any time."
+msgstr "Your provider keys stay saved, so you can switch back at any time."
 
 #: src/chat/composer.tsx
 msgid "Your question"

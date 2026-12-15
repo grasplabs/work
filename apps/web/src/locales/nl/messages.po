@@ -1666,6 +1666,10 @@ msgstr "{sources, plural, one {Tijdrovend werk dat geautomatiseerd kan worden, g
 msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
 msgstr "{sources, plural, one {Tijdrovend werk dat geautomatiseerd kan worden, genoemd in # bron, nog door geen team.} other {Tijdrovend werk dat geautomatiseerd kan worden, genoemd in # bronnen, nog door geen team.}}"
 
+#: src/settings/ai-providers.tsx
+msgid "{spent} of {limit}"
+msgstr "{spent} van {limit}"
+
 #: src/agents/own-agents-admin.tsx
 msgid "{spent} this month"
 msgstr "{spent} deze maand"
@@ -2557,6 +2561,11 @@ msgstr "Acties voor de versie die nog niet gedeeld is"
 #: src/home/first-account.tsx
 msgid "Actions held for your approval"
 msgstr "Acties die wachten op jouw goedkeuring"
+
+#: src/settings/ai-providers.tsx
+msgctxt "Grasp's AI is in use"
+msgid "Active"
+msgstr "Actief"
 
 #: src/agents/agent-activity-panel.tsx
 #: src/agents/agent-page.tsx
@@ -8855,6 +8864,14 @@ msgstr "Elke {action}-gebeurtenis"
 msgid "Every App opens at an address below this one"
 msgstr "Elke app opent op een adres onder dit adres"
 
+#: src/settings/ai-providers.tsx
+msgid "Every chat, app, and workflow in your company runs on Grasp’s AI right away, using {model}, up to {limit} a month."
+msgstr "Elke chat, app en workflow in je bedrijf draait meteen op de AI van Grasp, met {model}, tot {limit} per maand."
+
+#: src/settings/ai-providers.tsx
+msgid "Every chat, app, and workflow in your company runs on your own provider keys right away, using {model}."
+msgstr "Elke chat, app en workflow in je bedrijf draait meteen op je eigen aanbiedersleutels, met {model}."
+
 #: src/workflows/business-process.tsx
 msgid "Every client question or complaint, from the first message until it is solved."
 msgstr "Elke vraag of klacht van een klant, van het eerste bericht tot ze is opgelost."
@@ -10784,6 +10801,10 @@ msgstr "Grasp, in de chat van {name}"
 #: src/activity/audit-event.tsx
 msgid "Grasp's admin"
 msgstr "Het beheer van Grasp"
+
+#: src/settings/ai-providers.tsx
+msgid "Grasp’s AI"
+msgstr "De AI van Grasp"
 
 #: src/settings/ai-providers.tsx
 msgid "Grasp’s AI isn’t available here any more: AI is off until you switch to your own keys."
@@ -13291,6 +13312,10 @@ msgstr "Koppeling met {tool} beheren"
 msgid "Manage videos, channels, and playlists"
 msgstr "Video's, kanalen en afspeellijsten beheren"
 
+#: src/settings/ai-providers.tsx
+msgid "Managed by Grasp. No provider keys needed."
+msgstr "Beheerd door Grasp. Geen aanbiedersleutels nodig."
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Manager"
@@ -13482,6 +13507,7 @@ msgstr "Modus"
 
 #: src/activity/audit-event.tsx
 #: src/agents/agent-form.tsx
+#: src/settings/ai-providers.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Model"
 msgstr "Model"
@@ -13550,6 +13576,10 @@ msgstr "Logs, statistieken en meldingen bewaken"
 #: src/brain/brain.ts
 msgid "Monthly budget for AI"
 msgstr "Maandbudget voor AI"
+
+#: src/settings/ai-providers.tsx
+msgid "Monthly usage"
+msgstr "Maandelijks gebruik"
 
 #: src/agents/agent-look.tsx
 msgid "Moon"
@@ -14448,10 +14478,6 @@ msgid "No pages yet"
 msgstr "Nog geen pagina's"
 
 #: src/settings/ai-providers.tsx
-msgid "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
-msgstr "Er is geen eigen aanbieder verbonden: als je overstapt op je eigen sleutels, blijft AI uit tot je er een toevoegt."
-
-#: src/settings/ai-providers.tsx
 msgid "No providers connected yet."
 msgstr "Nog geen aanbieders verbonden."
 
@@ -15050,6 +15076,10 @@ msgstr "Niet begonnen"
 #: src/workflows/stop-run.tsx
 msgid "Not stopped"
 msgstr "Niet gestopt"
+
+#: src/settings/ai-providers.tsx
+msgid "Not switched"
+msgstr "Niet overgestapt"
 
 #: src/connections/connector-information.tsx
 msgctxt "what the Brain keeps of an app"
@@ -21273,6 +21303,10 @@ msgstr "Wissel naar donker"
 msgid "Switch to Grasp’s AI"
 msgstr "Overstappen op de AI van Grasp"
 
+#: src/settings/ai-providers.tsx
+msgid "Switch to Grasp’s AI?"
+msgstr "Overstappen op de AI van Grasp?"
+
 #: src/frame/light-dark-button.tsx
 msgid "Switch to light"
 msgstr "Wissel naar licht"
@@ -21280,6 +21314,18 @@ msgstr "Wissel naar licht"
 #: src/settings/ai-providers.tsx
 msgid "Switch to your own keys"
 msgstr "Overstappen op je eigen sleutels"
+
+#: src/settings/ai-providers.tsx
+msgid "Switch to your own keys?"
+msgstr "Overstappen op je eigen sleutels?"
+
+#: src/settings/ai-providers.tsx
+msgid "Switched"
+msgstr "Overgestapt"
+
+#: src/settings/ai-providers.tsx
+msgid "Switching"
+msgstr "Bezig met overstappen"
 
 #: src/activity/audit-words.ts
 msgid "Synced a connected system into the Brain"
@@ -23753,12 +23799,12 @@ msgid "This month"
 msgstr "Deze maand"
 
 #: src/settings/ai-providers.tsx
-msgid "This month: {spent} of {limit}."
-msgstr "Deze maand: {spent} van {limit}."
-
-#: src/settings/ai-providers.tsx
 msgid "This month’s limit of {limit} is reached: AI is stopped until next month, or until you switch to your own keys."
 msgstr "De limiet van {limit} voor deze maand is bereikt: AI is gestopt tot volgende maand, of tot je overstapt op je eigen sleutels."
+
+#: src/settings/ai-providers.tsx
+msgid "This month’s limit of {limit} on Grasp’s AI is already reached, so AI stops for every chat, app, and workflow in your company until next month, or until you switch back."
+msgstr "De limiet van {limit} voor de AI van Grasp is deze maand al bereikt. Daarom stopt AI voor elke chat, app en workflow in je bedrijf tot volgende maand, of tot je teruggaat naar je eigen sleutels."
 
 #: src/error-words.ts
 msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
@@ -25280,6 +25326,10 @@ msgstr "Wordt gebruikt voor chats, apps en workflows. Kleine achtergrondtaken ge
 #: src/settings/ai-providers.tsx
 msgid "Used in this order when the main model's provider is down"
 msgstr "In deze volgorde gebruikt als de aanbieder van het hoofdmodel uitvalt"
+
+#: src/settings/ai-providers.tsx
+msgid "Used once you switch to your own keys."
+msgstr "Wordt gebruikt zodra je overstapt op je eigen sleutels."
 
 #: src/activity/audit-words.ts
 msgid "Used something only its person can read, so what it writes for others waits for them"
@@ -27520,6 +27570,10 @@ msgstr "Je hebt nog geen eigen apps."
 msgid "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
 msgstr "Je hebt nog geen gekoppeld account dat een workflow kan starten. Koppel er een onder Connectoren en kom dan hier terug."
 
+#: src/settings/ai-providers.tsx
+msgid "You have no provider connected, so AI stops for every chat, app, and workflow in your company until you add one."
+msgstr "Je hebt geen aanbieder verbonden. Daarom stopt AI voor elke chat, app en workflow in je bedrijf tot je er een toevoegt."
+
 #: src/workflows/item-test.tsx
 msgid "You have no recent runs whose input is still kept, so there was nothing to test on."
 msgstr "Je hebt geen recente runs waarvan de invoer nog bewaard is, dus er was niets om op te testen."
@@ -27543,6 +27597,10 @@ msgstr "Je hebt te veel taken lopen in deze app. Wacht tot er een klaar is."
 #: src/error-words.ts
 msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
 msgstr "Je hebt te veel testruns van deze workflow lopen. Wacht tot er een klaar is, of stop er een."
+
+#: src/settings/ai-providers.tsx
+msgid "You haven’t chosen a main model, so AI stops for every chat, app, and workflow in your company until you choose one."
+msgstr "Je hebt geen hoofdmodel gekozen. Daarom stopt AI voor elke chat, app en workflow in je bedrijf tot je er een kiest."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
@@ -27987,6 +28045,10 @@ msgstr "Je eigen woord"
 #: ../research/client/interview.tsx
 msgid "Your privacy"
 msgstr "Je privacy"
+
+#: src/settings/ai-providers.tsx
+msgid "Your provider keys stay saved, so you can switch back at any time."
+msgstr "Je aanbiedersleutels blijven bewaard, dus je kunt altijd terug."
 
 #: src/chat/composer.tsx
 msgid "Your question"

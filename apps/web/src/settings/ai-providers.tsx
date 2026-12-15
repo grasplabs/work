@@ -15,6 +15,15 @@ import type {
 } from "@grasp-os/shared/ai-providers";
 import { ConnectApiKey } from "@grasp-os/ui/blocks/connect-api-key-01/connect-api-key-01";
 import { Alert } from "@grasp-os/ui/components/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@grasp-os/ui/components/alert-dialog";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
@@ -54,6 +63,12 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import {
+  Progress,
+  ProgressLabel,
+  ProgressValue,
+} from "@grasp-os/ui/components/progress";
+import type { ProgressVariant } from "@grasp-os/ui/components/progress";
 import { Text } from "@grasp-os/ui/components/text";
 import { useAction } from "@grasp-os/ui/hooks/use-action";
 import {
@@ -103,8 +118,10 @@ import { useSaveWords } from "./workspace-name.tsx";
 
 // Settings › AI providers, as the library's Settings pattern has it: one
 // compact card per topic, rows inside, every control on one edge. First,
-// where Grasp's AI is offered, whose AI the organization runs on: one row
-// with the switch at its end. Then one card, AI providers, a
+// where Grasp's AI is offered, whose AI the organization runs on, with the
+// switch at the row's end, which asks first: it moves everyone at once. On
+// Grasp's AI its model and the month's use stand under it, a row each.
+// Then one card, AI providers, a
 // hairline between its parts. The organization's own AI provider keys
 // (core's `aiProviders`, @grasp-os/shared/ai-providers), which pay for its
 // model calls: each a row with its mark, its name over its key as dots and
@@ -131,6 +148,9 @@ const automaticValue = "automatic";
 
 /** The most fallbacks a choice may have, as core takes it. */
 const fallbacksMax = 5;
+
+/** The part of the month's limit on Grasp's AI from which its bar warns. */
+const nearLimit = 0.8;
 
 /** The prefix of an OpenAI-compatible endpoint's models, which the organization names. */
 const compatiblePrefix = "openai-compatible/";
@@ -210,6 +230,11 @@ const styles = stylex.create({
     borderTopWidth: size.hairline,
     borderTopStyle: "solid",
     borderTopColor: colors.border,
+  },
+  // The month's use over its bar, on the rows' own inset.
+  usage: {
+    paddingBlock: space["3"],
+    paddingInline: space.tableCellInline,
   },
   // Said in place of the providers' rows, on the rows' own inset.
   none: {
@@ -1246,7 +1271,8 @@ const Routing = ({
 };
 
 /**
- * What the main model is for. That small tasks go to a cheaper one by
+ * What the main model is for: on Grasp's AI, only once the organization
+ * switches to its own keys. That small tasks go to a cheaper one by
  * themselves is said only while it is so: not on Grasp's AI, not when an
  * admin chose their model, nor when Automatic's is the main model itself.
  */
@@ -1256,8 +1282,10 @@ const useMainHelp = (
   onGrasp: string | undefined
 ): string => {
   const { t } = useLingui();
+  if (onGrasp !== undefined) {
+    return t`Used once you switch to your own keys.`;
+  }
   const onItsOwn =
-    onGrasp === undefined &&
     (small.chosen === null || !small.usable) &&
     small.automatic !== null &&
     small.automatic !== defaultModel;
@@ -1411,13 +1439,185 @@ const testModelOf = (
   );
 };
 
+/** What switching to `to` does, for everyone, said before it happens. */
+const useSwitchConsequence = () => {
+  const { t } = useLingui();
+  return (to: AiSource, listing: AiProvidersListing): string => {
+    const { grasp: graspAi, providers, choice } = listing;
+    if (to === "grasp") {
+      const model = graspAi.model.name;
+      const limit = formatDollars(graspAi.month.limitUsd);
+      const runs = graspAi.month.reached
+        ? t`This month’s limit of ${limit} on Grasp’s AI is already reached, so AI stops for every chat, app, and workflow in your company until next month, or until you switch back.`
+        : t`Every chat, app, and workflow in your company runs on Grasp’s AI right away, using ${model}, up to ${limit} a month.`;
+      return providers.length === 0
+        ? runs
+        : `${runs} ${t`Your provider keys stay saved, so you can switch back at any time.`}`;
+    }
+    if (providers.length === 0) {
+      return t`You have no provider connected, so AI stops for every chat, app, and workflow in your company until you add one.`;
+    }
+    const [first] = chosenOf(choice);
+    if (first === undefined) {
+      return t`You haven’t chosen a main model, so AI stops for every chat, app, and workflow in your company until you choose one.`;
+    }
+    const model = nameOf(first, providers);
+    return t`Every chat, app, and workflow in your company runs on your own provider keys right away, using ${model}.`;
+  };
+};
+
+/**
+ * What the dialog asks before a switch to `to`, with its answers. It lives
+ * only while the dialog is open, so each question starts at rest: none shows
+ * how the switch before it went.
+ */
+const SwitchQuestion = ({
+  to,
+  listing,
+  onConfirm,
+}: {
+  to: AiSource;
+  /** The listing the question was asked over. */
+  listing: AiProvidersListing;
+  onConfirm: () => Promise<void>;
+}) => {
+  const { t } = useLingui();
+  const consequenceOf = useSwitchConsequence();
+  const change = useAction(onConfirm, {
+    loadingText: t`Switching`,
+    successText: t`Switched`,
+    errorText: t`Not switched`,
+  });
+  const [refused, setRefused] = useState<string>();
+  const toGrasp = to === "grasp";
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {toGrasp ? t`Switch to Grasp’s AI?` : t`Switch to your own keys?`}
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          {consequenceOf(to, listing)}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      {refused === undefined ? null : (
+        <Alert variant="destructive">{refused}</Alert>
+      )}
+      <AlertDialogFooter>
+        <AlertDialogCancel>{t`Cancel`}</AlertDialogCancel>
+        <Button
+          errorText={change.labels.error}
+          loadingText={change.labels.loading}
+          onClick={() => {
+            setRefused(undefined);
+            void (async () => {
+              const result = await change.run();
+              if (!result.ok && !("busy" in result)) {
+                setRefused(reasonOf(result.error));
+              }
+            })();
+          }}
+          size="sm"
+          status={change.status}
+          successText={change.labels.success}
+        >
+          {toGrasp ? t`Switch to Grasp’s AI` : t`Switch to your own keys`}
+        </Button>
+      </AlertDialogFooter>
+    </>
+  );
+};
+
+/**
+ * The switch to the other source, which asks first, as it moves every
+ * chat, App and workflow at once. Refused, it says why in the dialog, which
+ * stays open to try again.
+ */
+const SwitchSource = ({
+  listing,
+  busy,
+  onSwitch,
+}: {
+  listing: AiProvidersListing;
+  busy: boolean;
+  onSwitch: (source: AiSource) => Promise<void>;
+}) => {
+  const { t } = useLingui();
+  const other: AiSource = listing.source === "grasp" ? "own" : "grasp";
+  const [asking, setAsking] = useState(false);
+  // What was asked, kept while the dialog closes over a page that has
+  // switched already, so its words never turn around.
+  const [asked, setAsked] = useState({ to: other, listing });
+  return (
+    <>
+      <Button
+        disabled={busy}
+        onClick={() => {
+          setAsked({ to: other, listing });
+          setAsking(true);
+        }}
+        size="sm"
+        variant="outline"
+      >
+        {other === "grasp"
+          ? t`Switch to Grasp’s AI`
+          : t`Switch to your own keys`}
+      </Button>
+      <AlertDialog onOpenChange={setAsking} open={asking}>
+        <AlertDialogContent>
+          <SwitchQuestion
+            listing={asked.listing}
+            onConfirm={async () => {
+              await onSwitch(asked.to);
+              setAsking(false);
+            }}
+            to={asked.to}
+          />
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+};
+
+/** The month's use of Grasp's AI against its limit, over a thin bar: it warns near the limit, and says so in red at it. */
+const GraspUsage = ({
+  month: { spentUsd, limitUsd, reached },
+}: {
+  month: AiProvidersListing["grasp"]["month"];
+}) => {
+  const { t } = useLingui();
+  const spent = formatDollars(spentUsd);
+  const limit = formatDollars(limitUsd);
+  let variant: ProgressVariant = "default";
+  if (reached) {
+    variant = "destructive";
+  } else if (spentUsd >= limitUsd * nearLimit) {
+    variant = "warning";
+  }
+  return (
+    <div {...stylex.props(styles.part, styles.usage)}>
+      <Progress
+        getAriaValueText={() => t`${spent} of ${limit}`}
+        max={limitUsd}
+        size="sm"
+        // The last call before the limit may go past it: the bar is full.
+        value={Math.min(spentUsd, limitUsd)}
+        variant={variant}
+      >
+        <ProgressLabel>{t`Monthly usage`}</ProgressLabel>
+        <ProgressValue>{() => t`${spent} of ${limit}`}</ProgressValue>
+      </Progress>
+    </div>
+  );
+};
+
 /**
  * Whose AI the organization runs on: Grasp's AI, paid for by use up to a
- * month's limit, or its own provider keys. One row says which and, on
- * Grasp's AI, its model and what the month came to; at its end, for the
- * organization's own admins, the way to switch. What to know about it
- * stands under the row, in the same card. Shown where this deployment
- * offers Grasp's AI, or the organization is on it.
+ * month's limit, or its own provider keys; and, for the organization's own
+ * admins, the way to switch. On Grasp's AI the model every call goes to and
+ * the month's use follow, a row each, while it is there to answer; why it
+ * doesn't stands last. Shown where this deployment offers Grasp's AI, or
+ * the organization is on it.
  */
 const Source = ({
   listing,
@@ -1428,48 +1628,66 @@ const Source = ({
   listing: AiProvidersListing;
   editable: boolean;
   busy: boolean;
-  onSwitch: (source: AiSource) => void;
+  onSwitch: (source: AiSource) => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const { source, grasp: graspAi, providers } = listing;
+  const { source, grasp: graspAi } = listing;
   if (!graspAi.available && source !== "grasp") {
     return null;
   }
-  const model = graspAi.model.name;
-  const spent = formatDollars(graspAi.month.spentUsd);
   const limit = formatDollars(graspAi.month.limitUsd);
   const onGrasp = source === "grasp";
+  const answers = graspAi.available && !graspAi.month.reached;
   return (
     <SettingsCard aria-label={t`Grasp’s AI or your own keys`}>
       <Item size="xs">
         <ItemContent>
           <ItemTitle>
-            {onGrasp
-              ? t`Your AI runs on Grasp’s AI`
-              : t`Your AI runs on your own keys`}
+            {onGrasp ? (
+              <span {...stylex.props(styles.named)}>
+                {t`Grasp’s AI`}
+                {answers ? (
+                  <Badge size="sm" variant="success">
+                    {t({ message: "Active", context: "Grasp's AI is in use" })}
+                  </Badge>
+                ) : null}
+              </span>
+            ) : (
+              t`Your AI runs on your own keys`
+            )}
           </ItemTitle>
-          {onGrasp ? <ItemDescription>{model}</ItemDescription> : null}
-          {onGrasp && graspAi.available && !graspAi.month.reached ? (
+          {onGrasp ? (
             <ItemDescription>
-              {t`This month: ${spent} of ${limit}.`}
+              {t`Managed by Grasp. No provider keys needed.`}
             </ItemDescription>
           ) : null}
         </ItemContent>
         {editable ? (
           <ItemActions>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                onSwitch(onGrasp ? "own" : "grasp");
-              }}
-              size="sm"
-              variant="outline"
-            >
-              {onGrasp ? t`Switch to your own keys` : t`Switch to Grasp’s AI`}
-            </Button>
+            <SwitchSource busy={busy} listing={listing} onSwitch={onSwitch} />
           </ItemActions>
         ) : null}
       </Item>
+      {onGrasp && graspAi.available ? (
+        <>
+          <div {...stylex.props(styles.part)}>
+            <Item size="xs">
+              <ItemContent>
+                <ItemTitle>{t`Model`}</ItemTitle>
+                <ItemDescription>
+                  {t`Used for chats, apps, and workflows.`}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Text as="span" size="sm">
+                  {graspAi.model.name}
+                </Text>
+              </ItemActions>
+            </Item>
+          </div>
+          <GraspUsage month={graspAi.month} />
+        </>
+      ) : null}
       {onGrasp && !graspAi.available ? (
         <RowAlert variant="warning">
           {t`Grasp’s AI isn’t available here any more: AI is off until you switch to your own keys.`}
@@ -1478,11 +1696,6 @@ const Source = ({
       {onGrasp && graspAi.available && graspAi.month.reached ? (
         <RowAlert variant="warning">
           {t`This month’s limit of ${limit} is reached: AI is stopped until next month, or until you switch to your own keys.`}
-        </RowAlert>
-      ) : null}
-      {onGrasp && graspAi.available && providers.length === 0 ? (
-        <RowAlert variant="default">
-          {t`No provider of your own is connected: switching to your own keys leaves AI off until you add one.`}
         </RowAlert>
       ) : null}
     </SettingsCard>
@@ -1692,8 +1905,8 @@ export const AiProvidersSettings = ({
         busy={busy}
         editable={editable}
         listing={listing}
-        onSwitch={(source) => {
-          void change(async (session) => {
+        onSwitch={async (source) => {
+          await changeOrThrow(async (session) => {
             await session.aiProviders.setSource(source);
           });
         }}
