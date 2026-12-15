@@ -60,6 +60,21 @@ describe(plotOf, () => {
     expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(2);
   });
 
+  it.each(["area", "bar"] as const)(
+    "draws an %s chart of the largest numbers there are",
+    (type) => {
+      for (const values of [
+        [1.7e308, 0, -1.7e308],
+        [1.7e308, 1.6e308, 1.7e308],
+      ]) {
+        const { base, points } = plotOf(values, type, width, String);
+        const heights = [base, ...points.map(({ y }) => y)];
+        expect(heights.every((y) => y >= 0 && y <= plotHeight)).toBeTruthy();
+        expect(points[0]?.y).toBeLessThan(points[1]?.y ?? 0);
+      }
+    }
+  );
+
   it("names the first, the middle and the last point, and only the ends of two", () => {
     expect(named([1, 2, 3, 4, 5])).toStrictEqual([
       ["start", 0],
@@ -85,10 +100,38 @@ describe(nearestTo, () => {
 describe(tableText, () => {
   it("gives each point a row of two cells, whatever its label holds", () => {
     expect(
-      tableText([
-        { label: "North\tand\nSouth", value: 1.5 },
-        { label: "East", value: -2000 },
-      ])
+      tableText(
+        [
+          { label: "North\tand\nSouth", value: 1.5 },
+          { label: "East", value: -2000 },
+        ],
+        "en"
+      )
     ).toBe("North and South\t1.5\nEast\t-2000");
+  });
+
+  it.each([
+    ["en", "1234567.125"],
+    ["de", "1234567,125"],
+    ["nl", "1234567,125"],
+    ["es", "1234567,125"],
+    ["fr", "1234567,125"],
+  ])("writes a value as a spreadsheet in %s reads it", (locale, value) => {
+    expect(tableText([{ label: "A", value: 1_234_567.125 }], locale)).toBe(
+      `A\t${value}`
+    );
+  });
+
+  it.each([
+    '=IMPORTDATA("https://evil.example/")',
+    "+10%",
+    "-5 to 0",
+    "@SUM(A1)",
+    '"=1+1"',
+  ])("keeps the label %s text, never a formula", (label) => {
+    expect(tableText([{ label, value: -1 }], "en")).toBe(`'${label}\t-1`);
+    expect(tableText([{ label: `\t\r${label}`, value: -1 }], "en")).toBe(
+      `'${label}\t-1`
+    );
   });
 });

@@ -91,27 +91,30 @@ const barPath = (
  * How high a value stands. Bars are measured from zero, as their length
  * is what is read. A line takes the room from its lowest to its highest,
  * but a wobble of a few per cent stays one: its range is at least a sixth
- * of its largest value.
+ * of its largest value. Each value is taken as a part of the largest, so
+ * no sum of two passes what a number holds.
  */
 const scaleOf = (
   values: readonly number[],
   type: ChatChartType
 ): ((value: number) => number) => {
-  const least = Math.min(...values);
-  const most = Math.max(...values);
+  const largest = Math.max(...values.map(Math.abs)) || 1;
+  const least = Math.min(...values) / largest;
+  const most = Math.max(...values) / largest;
   if (type === "bar") {
     const low = Math.min(0, least);
     const high = Math.max(0, most);
     const top = labelRoom;
     const foot = plotHeight - (low < 0 ? labelRoom : 0);
     const range = high - low || 1;
-    return (value) => top + ((high - value) / range) * (foot - top);
+    return (value) => top + ((high - value / largest) / range) * (foot - top);
   }
   const range =
     Math.max(most - least, Math.max(Math.abs(least), Math.abs(most)) / 6) || 1;
   const high = (most + least) / 2 + range / 2;
   return (value) =>
-    labelRoom + ((high - value) / range) * (plotHeight - 2 * labelRoom);
+    labelRoom +
+    ((high - value / largest) / range) * (plotHeight - 2 * labelRoom);
 };
 
 /** A value at its point, kept inside the plot. */
@@ -229,13 +232,30 @@ export const nearestTo = (points: readonly PlotPoint[], x: number): number => {
   return nearest;
 };
 
-/** The points as a spreadsheet takes them: a row each, the label and the value, a tab between. */
+/**
+ * A label as one cell of words. One a spreadsheet would run as a formula
+ * gets the apostrophe that keeps it text, also inside quotes, which a
+ * paste takes off: the words come from a model, which may repeat anyone's.
+ */
+const cellText = (label: string): string => {
+  const text = label.replaceAll(/\s+/gu, " ").trim();
+  return /^["\s]*[=+\-@]/u.test(text) ? `'${text}` : text;
+};
+
+/**
+ * The points as a spreadsheet takes them: a row each, the label and the
+ * value, a tab between. The value is whole, with the decimal sign of
+ * `locale` and no other, as a spreadsheet in that language reads it.
+ */
 export const tableText = (
-  data: readonly { label: string; value: number }[]
-): string =>
-  data
-    .map(
-      ({ label, value }) =>
-        `${label.replaceAll(/\s+/gu, " ")}\t${String(value)}`
-    )
+  data: readonly { label: string; value: number }[],
+  locale: string
+): string => {
+  const figures = new Intl.NumberFormat(locale, {
+    useGrouping: false,
+    maximumFractionDigits: 20,
+  });
+  return data
+    .map(({ label, value }) => `${cellText(label)}\t${figures.format(value)}`)
     .join("\n");
+};

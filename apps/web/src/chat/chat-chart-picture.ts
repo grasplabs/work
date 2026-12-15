@@ -53,13 +53,20 @@ const fitted = (
     new Intl.Segmenter().segment(text),
     ({ segment }) => segment
   );
-  while (
-    letters.length > 0 &&
-    context.measureText(`${letters.join("")}…`).width > room
-  ) {
-    letters.pop();
+  const cut = (count: number) =>
+    `${letters.slice(0, count).join("").trimEnd()}…`;
+  // Halved, not letter by letter: a label may be of any length.
+  let fits = 0;
+  let over = letters.length;
+  while (over - fits > 1) {
+    const middle = Math.floor((fits + over) / 2);
+    if (context.measureText(cut(middle)).width <= room) {
+      fits = middle;
+    } else {
+      over = middle;
+    }
   }
-  return letters.length === 0 ? "" : `${letters.join("").trimEnd()}…`;
+  return fits === 0 ? "" : cut(fits);
 };
 
 /** `text` in lines no wider than `room`, broken between words. */

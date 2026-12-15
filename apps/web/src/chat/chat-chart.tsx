@@ -446,7 +446,7 @@ export const ChatChart = ({
   chart: ChatChartData;
   arriving?: boolean;
 }) => {
-  const { t } = useLingui();
+  const { i18n, t } = useLingui();
   const summaryId = useId();
   const figure = useRef<HTMLElement>(null);
   const { ref, width } = useWidth();
@@ -632,7 +632,7 @@ export const ChatChart = ({
         <Button
           errorText={t`Not copied`}
           onClick={async () => {
-            if (!(await copyText(tableText(data)))) {
+            if (!(await copyText(tableText(data, i18n.locale)))) {
               throw new Error("The clipboard refused the rows");
             }
           }}
