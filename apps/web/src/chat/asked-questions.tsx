@@ -344,11 +344,41 @@ const BackToQuestions = ({
   );
 };
 
+/** How long the person has written nothing before questions take the box's place, as in T3 Code. */
+const writtenMs = 1500;
+
+/**
+ * Whether the person is writing in the box now, typed or dictated: from
+ * its words changing until they stand still for `writtenMs`, or are sent
+ * or cleared. `wrote` hears each change.
+ */
+const useWriting = (): { writing: boolean; wrote: (text: string) => void } => {
+  const [writing, setWriting] = useState(false);
+  const idle = useRef(0);
+  useEffect(
+    () => () => {
+      window.clearTimeout(idle.current);
+    },
+    []
+  );
+  return {
+    writing,
+    wrote: (text) => {
+      window.clearTimeout(idle.current);
+      setWriting(text.trim() !== "");
+      idle.current = window.setTimeout(() => {
+        setWriting(false);
+      }, writtenMs);
+    },
+  };
+};
+
 /**
  * The box to ask in, or, while questions wait for the person (`asking`:
  * the agent's, or a page's own opening), those questions in its place,
  * until they answer or choose to type instead; then a way back to them
- * above it.
+ * above it. Questions that come while the person is writing wait until
+ * they pause: the box never goes from under their hands.
  */
 export const AskOrCompose = ({
   asking,
@@ -377,7 +407,8 @@ export const AskOrCompose = ({
   }
   // No AI provider: the box says so, and nothing is offered over it.
   const noProvider = boxOff(composer.models, composer.model);
-  const asked = asking !== undefined && typing !== asking.callId;
+  const { writing, wrote } = useWriting();
+  const asked = asking !== undefined && typing !== asking.callId && !writing;
   // Type instead (or Escape) takes focus to the box; Back to the question,
   // to the question; once each is drawn.
   const room = useRef<HTMLDivElement>(null);
@@ -395,8 +426,26 @@ export const AskOrCompose = ({
     focusTo.current = null;
     focusIn(room.current, to);
   }, [asked]);
+  // The questions take the box's place where the person had the cursor in
+  // it: the cursor goes to them, not to nothing.
+  const inBox = useRef(false);
+  useEffect(() => {
+    if (asked && inBox.current && room.current !== null) {
+      focusIn(room.current, "questions");
+    }
+    inBox.current = false;
+  }, [asked]);
   return (
-    <div ref={room} {...stylex.props(styles.room)}>
+    <div
+      onBlur={() => {
+        inBox.current = false;
+      }}
+      onFocus={() => {
+        inBox.current = !asked;
+      }}
+      ref={room}
+      {...stylex.props(styles.room)}
+    >
       <AskOfferSaid offer={asked || noProvider ? undefined : offer} />
       {asking === undefined ? null : (
         <AskedQuestions
@@ -418,7 +467,7 @@ export const AskOrCompose = ({
       )}
       {asked ? null : (
         <>
-          {asking === undefined ? null : (
+          {asking === undefined || typing !== asking.callId ? null : (
             <BackToQuestions
               asked={asking}
               onBack={() => {
@@ -443,7 +492,13 @@ export const AskOrCompose = ({
               });
             }}
           />
-          <Composer {...composer} />
+          <Composer
+            {...composer}
+            onText={(text) => {
+              wrote(text);
+              composer.onText(text);
+            }}
+          />
         </>
       )}
     </div>

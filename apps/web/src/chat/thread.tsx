@@ -86,6 +86,10 @@ import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
 import { pendingCard } from "./make-card.tsx";
 import { ChatNote } from "./note.tsx";
 import type { PendingQuestion } from "./pending-question.ts";
+import { QuoteSelection } from "./quote-selection.tsx";
+import { quoteOf } from "./quote.ts";
+import { QuotedOver } from "./quoted.tsx";
+import { KeepReadingPlace } from "./reading-place.ts";
 import { recoveredSteps } from "./recovered.ts";
 import { SavedMemoryLine } from "./saved-memory.tsx";
 import { useSendFlight } from "./send-flight.ts";
@@ -130,6 +134,7 @@ type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
 const styles = stylex.create({
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
@@ -1170,6 +1175,7 @@ const Question = ({
 }) => {
   const answered =
     asked === undefined ? undefined : answeredOf(asked, message.text);
+  const { quote, words } = quoteOf(message.text);
   return (
     <Message align="end">
       <MessageContent>
@@ -1178,10 +1184,11 @@ const Question = ({
             <FileCards align="end" files={message.files} />
           </div>
         )}
+        {quote === undefined ? null : <QuotedOver quote={quote} />}
         <Bubble align="end" variant="tinted">
           <BubbleContent>
             {answered === undefined ? (
-              message.text
+              words
             ) : (
               <dl {...stylex.props(styles.answered)}>
                 {answered.map(({ question, answer }) => (
@@ -1231,7 +1238,7 @@ const QueuedQuestion = ({
   <Message align="end">
     <MessageContent>
       <Bubble align="end" variant="outline">
-        <BubbleContent>{text}</BubbleContent>
+        <BubbleContent>{quoteOf(text).words}</BubbleContent>
       </Bubble>
       <div {...stylex.props(styles.standing)}>
         {waits ? (
@@ -2044,6 +2051,8 @@ export const ChatThread = ({
   changeWaits,
   older,
   forYou,
+  onQuote,
+  allRead,
   children,
 }: {
   /** The chat, whose answers' sources core is asked for. */
@@ -2123,6 +2132,16 @@ export const ChatThread = ({
   older?: ThreadOlder | undefined;
   /** What waits for the person: in the last answer, else after the messages. */
   forYou?: ReactNode;
+  /**
+   * Puts words picked in an answer over the question in the box; without
+   * it, nothing offers to.
+   */
+  onQuote?: ((text: string) => void) | undefined;
+  /**
+   * Whether nothing in it is unread: it then opens where the person was
+   * reading, if they left it before its end (reading-place.ts).
+   */
+  allRead?: boolean;
   /** Shown after the messages, in the thread: why it stopped. */
   children?: ReactNode;
 }) => {
@@ -2271,6 +2290,13 @@ export const ChatThread = ({
             line={loaded ? newLineBefore : undefined}
             logId={logId}
           />
+          <KeepReadingPlace
+            chatId={chatId}
+            logId={logId}
+            line={newLineBefore}
+            loaded={loaded}
+            read={allRead}
+          />
           <MessageScroller>
             <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
               <MessageScrollerContent aria-busy={running}>
@@ -2347,6 +2373,7 @@ export const ChatThread = ({
           </MessageScroller>
         </MessageScrollerProvider>
       </AnswerLinks>
+      <QuoteSelection logId={logId} onQuote={onQuote} />
     </div>
   );
 };

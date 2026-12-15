@@ -66,6 +66,8 @@ import {
 import type { BoxMention, BoxValue } from "./mentions.tsx";
 import { isEffort } from "./model-choice.ts";
 import { NoProviderBox } from "./no-provider-box.tsx";
+import { quoteOf, withQuote } from "./quote.ts";
+import { QuotedInBox } from "./quoted.tsx";
 
 // Where a question is written, on Damsko's PromptInput: a capsule, one
 // 48px row, that opens into a card once the words take more than their
@@ -618,17 +620,101 @@ export const NoModelNotice = ({
     <ConnectAiProvider />
   );
 
-/** The files, over the words in the box: not removable while the question is on its way. */
-const filesIn = (
-  files: readonly CardFile[],
-  busy: boolean,
-  onRemove: ((id: string) => void) | undefined
-) =>
-  files.length === 0 ? null : (
+/**
+ * Over the words in the box: the words of an answer it asks about, then
+ * the files; neither to be taken out while the question is on its way.
+ */
+const overWords = ({
+  files,
+  quote,
+  busy,
+  onRemoveFile,
+  onRemoveQuote,
+}: {
+  files: readonly CardFile[];
+  quote: string | undefined;
+  busy: boolean;
+  onRemoveFile: ((id: string) => void) | undefined;
+  onRemoveQuote: () => void;
+}) =>
+  files.length === 0 && quote === undefined ? null : (
     <PromptInputHeader>
-      <FileCards dense files={files} onRemove={busy ? undefined : onRemove} />
+      {quote === undefined ? null : (
+        <QuotedInBox
+          onRemove={busy ? undefined : onRemoveQuote}
+          quote={quote}
+        />
+      )}
+      {files.length === 0 ? null : (
+        <FileCards
+          dense
+          files={files}
+          onRemove={busy ? undefined : onRemoveFile}
+        />
+      )}
     </PromptInputHeader>
   );
+
+/** What can be typed in, whose paste is its own. */
+const typedIn =
+  "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]";
+/** What lies over the page while it is open: a paste then is not for the box under it. */
+const overPage =
+  ":is([role=dialog], [role=alertdialog], [role=menu], [role=listbox]):not([hidden], [inert])";
+
+/**
+ * What is pasted while nothing that takes text holds the focus (a click
+ * in the thread took it from the box) goes into the box, at the end of its
+ * words, with the cursor after it, as in T3 Code; its files as files.
+ * Never while something lies over the page, nor for a box out of sight.
+ */
+const usePasteAnywhere = ({
+  controller,
+  inSight,
+  off,
+  onAttach,
+}: {
+  controller: TokenInputController;
+  inSight: boolean;
+  /** The box takes nothing (no AI provider). */
+  off: boolean;
+  onAttach: ((files: readonly File[]) => void) | undefined;
+}): void => {
+  const pasted = useEffectEvent((event: ClipboardEvent) => {
+    const data = event.clipboardData;
+    const { target } = event;
+    if (
+      off ||
+      data === null ||
+      event.defaultPrevented ||
+      (target instanceof Element && target.closest(typedIn) !== null) ||
+      document.querySelector(overPage) !== null
+    ) {
+      return;
+    }
+    const files = [...data.files];
+    const text = data.getData("text/plain");
+    const withFiles = files.length > 0 && onAttach !== undefined;
+    if (!withFiles && text === "") {
+      return;
+    }
+    event.preventDefault();
+    controller.focus({ at: "end" });
+    if (withFiles) {
+      onAttach(files);
+    } else {
+      controller.insert(text);
+    }
+  });
+  useEffect(() => {
+    if (inSight) {
+      document.addEventListener("paste", pasted);
+    }
+    return () => {
+      document.removeEventListener("paste", pasted);
+    };
+  }, [inSight]);
+};
 
 /**
  * The line over the box: what the question is about; none while it is
@@ -887,8 +973,8 @@ const statusesOf = ({
 
 /** The box to ask in. Controlled: the page keeps the text and the model. */
 export const Composer = ({
-  text,
-  onText,
+  text: whole,
+  onText: onWhole,
   stopNote,
   mentions = noMentions,
   onMentions,
@@ -963,7 +1049,7 @@ export const Composer = ({
    * Without it, the card at every length.
    */
   compact?: boolean;
-  /** Whether it offers dictation now: not while it is out of sight. */
+  /** Whether it is in sight: it offers dictation then, and takes what is pasted beside it. */
   dictates?: boolean;
   /** What the box is called; "Your question" without it. */
   label?: string;
@@ -982,6 +1068,12 @@ export const Composer = ({
 }) => {
   const { t } = useLingui();
   const mentioning = onMentions !== undefined;
+  // What of an answer it asks about goes before the person's words, in one
+  // text (quote.ts): the box shows it apart.
+  const { quote, words: text } = quoteOf(whole);
+  const onText = (next: string) => {
+    onWhole(withQuote(next, quote));
+  };
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
   const [controller] = useState(createTokenInputController);
   const [value, setValue] = useBoxValue(text, mentions);
@@ -1008,6 +1100,12 @@ export const Composer = ({
   const note = noteOf(dictation.problem ?? failed, reconnecting);
   const typed = text.trim() !== "";
   const canConnect = useAdmin();
+  usePasteAnywhere({
+    controller,
+    inSight: dictates,
+    off: noProvider,
+    onAttach,
+  });
   // Something typed to send: Send takes Stop's place. A file alone is no
   // question (Send needs words), so Stop stays while it waits in the box.
   const status = statusesOf({
@@ -1044,7 +1142,7 @@ export const Composer = ({
       controller={controller}
       voiceField={loadVoiceHill}
       edge={look.edge}
-      maxLength={maxQuestionLength}
+      maxLength={maxQuestionLength - (whole.length - text.length)}
       onSubmit={() => {
         // What this send meets is newer than why dictating stopped before it.
         dictation.clearProblem();
@@ -1060,8 +1158,16 @@ export const Composer = ({
       value={value}
     >
       {subjectLine(subject)}
-      {/* In the box, over the words: the files it will carry. */}
-      {filesIn(files, busy, onRemoveFile)}
+      {overWords({
+        files,
+        quote,
+        busy,
+        onRemoveFile,
+        onRemoveQuote: () => {
+          onWhole(text);
+          controller.focus({ at: "end" });
+        },
+      })}
       {/* Under the box: why dictating stopped, else why the last question
           didn't go, else that the connection is coming back. Each send
           clears the first, so the newest shows. */}

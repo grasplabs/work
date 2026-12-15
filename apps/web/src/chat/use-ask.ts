@@ -302,6 +302,14 @@ export const draftAfterStarter = (
 };
 
 /**
+ * Whether core took the question, and the thread's own copy is a moment
+ * away, with the turn it starts: the box is busy until then, or Stop would
+ * turn to Send and back as the answer starts.
+ */
+const lands = (here: PendingQuestion | undefined): boolean =>
+  here?.state === "sent" && !here.queues;
+
+/**
  * What the box to ask in needs: the text, model and effort, and asking in
  * `chatId`, or in a new chat named after the question.
  */
@@ -755,7 +763,7 @@ export const useAsk = (
       onEffort: (chosenModel: string, chosen: ModelEffort) => {
         choose({ model: chosenModel, effort: chosen });
       },
-      busy: busy || otherOnItsWay,
+      busy: busy || otherOnItsWay || lands(here),
       failure: fileProblem ?? failure ?? returnedWhy,
       reconnecting,
       files: files.map(({ id, file }) => ({

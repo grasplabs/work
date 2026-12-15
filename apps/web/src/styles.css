@@ -124,14 +124,18 @@
  * chat/chat-start.tsx): two parts are named apart. The box glides from the
  * middle down to the chat's foot in the same time as the fade, on the ease
  * of what arrives, rather than fade out in one place and in at another.
- * The box alone is named, not what stands around it, so the two boxes are
- * the same shape at each end; and it shows its new self alone as it goes,
- * cut round to its size at each moment, so no words of one box ever slide
- * or fade through the other's, and nothing is stretched. And the sidebar
+ * The box alone is named, not what stands around it; and it shows its new
+ * self alone as it goes, growing to the thread's width on the way, so it is
+ * round at both ends at each moment, no words of one box ever slide or fade
+ * through the other's, and nothing is stretched or cut. And the sidebar
  * shows its new self at once: the chat the question made comes into its
  * list, which a cross-fade would draw over the old list, each row's words
  * through the next one's. The greeting and the ways to begin fade in place
- * with the window, and the question comes into the thread with it.
+ * with the window. And the question goes from where it was typed to its place
+ * in the thread: the words' line in the one box becomes the bubble, which
+ * rises to the thread's top a moment longer than the box takes to its foot.
+ * Its row is drawn at once for it: one left for later (`content-visibility`)
+ * has nothing to take along.
  */
 :root:active-view-transition-type(chat-ask)
   :is([data-slot="chat-start-ask"], [data-slot="chat-footer"][data-in-column])
@@ -139,15 +143,76 @@
   view-transition-name: chat-box;
 }
 
+/* As wide as Chat's start draws it (`homeAsk`, chat/chat-start.tsx), or as the screen where that is less. */
+@keyframes chat-box-widens {
+  from {
+    max-inline-size: 38rem;
+  }
+  to {
+    max-inline-size: 100%;
+  }
+}
+
+:root:active-view-transition-type(chat-ask)
+  [data-slot="chat-footer"][data-in-column]
+  fieldset:has([contenteditable]) {
+  margin-inline: auto;
+  animation: chat-box-widens var(--damsko-duration-ui) var(--damsko-ease);
+}
+
+/* The working light stands behind the box, so it comes once the box is there. */
+@keyframes chat-light-comes {
+  from,
+  60% {
+    opacity: 0;
+  }
+}
+
+:root:active-view-transition-type(chat-ask)
+  [data-slot="chat-footer"]
+  [data-slot="prompt-input-light"] {
+  animation: chat-light-comes var(--damsko-duration-open) linear;
+}
+
+:root:active-view-transition-type(chat-ask)
+  [data-slot="message-scroller-item"]:nth-child(1 of :has([data-align="end"])) {
+  content-visibility: visible !important;
+}
+
+:root:active-view-transition-type(chat-ask)
+  [data-slot="chat-start-ask"]
+  [contenteditable],
+:root:active-view-transition-type(chat-ask)
+  [data-slot="message-scroller-item"]:nth-child(1 of :has([data-align="end"]))
+  [data-slot="bubble-content"] {
+  view-transition-name: chat-question;
+}
+
 :root:active-view-transition-type(chat-ask) [data-slot="sidebar"] {
   view-transition-name: chat-ask-sidebar;
+}
+
+::view-transition-group(chat-question) {
+  animation-duration: var(--damsko-duration-open);
+  animation-timing-function: var(--damsko-ease);
+  z-index: 1;
+}
+
+::view-transition-old(chat-question) {
+  animation: none;
+  opacity: 0;
+}
+
+::view-transition-new(chat-question) {
+  animation-duration: var(--damsko-duration-hover);
+  inset-inline: auto 0;
+  inline-size: auto;
+  block-size: auto;
 }
 
 ::view-transition-group(chat-box) {
   animation-duration: var(--damsko-duration-ui);
   animation-timing-function: var(--damsko-ease);
-  overflow: clip;
-  border-radius: calc(var(--damsko-space-2) + var(--damsko-space-4));
 }
 
 ::view-transition-old(chat-box),
@@ -158,9 +223,11 @@
 
 ::view-transition-new(chat-box) {
   animation: none;
-  block-size: 100%;
-  object-fit: none;
-  object-position: center;
+  inset-block: auto 0;
+  inset-inline-start: 50%;
+  inline-size: auto;
+  block-size: auto;
+  translate: -50% 0;
 }
 
 ::view-transition-new(chat-ask-sidebar) {
@@ -273,8 +340,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root:active-view-transition-type(chat-ask)
+    [data-slot="chat-footer"][data-in-column]
+    fieldset:has([contenteditable]),
   ::view-transition-old(root),
   ::view-transition-new(root),
+  ::view-transition-group(chat-question),
+  ::view-transition-new(chat-question),
   ::view-transition-group(chat-box),
   ::view-transition-old(chat-box),
   ::view-transition-new(chat-box),

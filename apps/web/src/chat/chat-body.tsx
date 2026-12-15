@@ -36,7 +36,7 @@ import { BuildsFailure, workOf } from "./builds.tsx";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot } from "./chat-subject.ts";
 import { useOlder } from "./chat-watch.ts";
-import { showsThinking } from "./composer.tsx";
+import { boxOff, showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
@@ -47,6 +47,7 @@ import {
   unavailableText,
 } from "./models-unavailable.tsx";
 import { shownPending, usePending } from "./pending-question.ts";
+import { quoteOf, withQuote } from "./quote.ts";
 import { reading } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
@@ -343,6 +344,28 @@ const useForYou = ({
   });
 };
 
+/** Whether nothing in the open chat is unread, as the person's list has it. */
+const allReadIn = ({ summary }: GlobalChat): boolean =>
+  summary?.unread !== true;
+
+/**
+ * Puts words picked in an answer over the question in the box, in the
+ * place of any there before, the person's own words kept, and takes them
+ * there; none while there is no AI to ask.
+ */
+const quotesInto = (
+  { composer, asked }: GlobalChat,
+  focusBox: () => void
+): ((quote: string) => void) | undefined =>
+  boxOff(composer.models, composer.model)
+    ? undefined
+    : (quote) => {
+        composer.onText(withQuote(quoteOf(composer.text).words, quote));
+        // The box shows, over questions that wait too, then takes the cursor.
+        asked();
+        requestAnimationFrame(focusBox);
+      };
+
 /**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
@@ -435,6 +458,7 @@ export const ChatConversation = ({
         }
         messages={view.messages}
         newLineBefore={newLine.before}
+        allRead={allReadIn(chat)}
         older={older}
         pending={pending}
         // Ask again goes as its answer is drawn anew: the person is taken
@@ -478,6 +502,7 @@ export const ChatConversation = ({
           onChangePlan: focusBox,
         }}
         forYou={forYou}
+        onQuote={quotesInto(chat, focusBox)}
       >
         {failure === undefined && stopped === null ? null : (
           <div {...stylex.props(styles.stack)}>
