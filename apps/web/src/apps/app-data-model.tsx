@@ -74,7 +74,7 @@ import {
   TableIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
-import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -134,16 +134,24 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
+  // Flush to the canvas's edges, as Code's file tree is: one hairline
+  // parts it from the table, beside it or, on a narrow screen, under it.
   tables: {
     display: "flex",
     flexDirection: "column",
     flexShrink: 0,
-    gap: space[2],
+    gap: space[3],
     maxHeight: { default: LIST_TALL, [media.md]: "none" },
     width: { default: "auto", [media.md]: LIST_WIDE },
     overflowY: "auto",
-    padding: space[2],
-    boxShadow: size.borderStrong,
+    padding: space[3],
+    backgroundColor: colors.sidebar,
+    borderBlockEndWidth: { default: size.hairline, [media.md]: 0 },
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
+    borderInlineEndWidth: { default: 0, [media.md]: size.hairline },
+    borderInlineEndStyle: "solid",
+    borderInlineEndColor: colors.border,
   },
   foot: { marginBlockStart: "auto" },
   plan: { display: "grid", gap: space[2] },
@@ -157,9 +165,10 @@ const styles = stylex.create({
   },
   failure: {
     flexShrink: 0,
-    paddingBlock: space[2],
-    paddingInline: space[3],
+    paddingBlock: space[3],
+    paddingInline: space[4],
   },
+  empty: { flexGrow: 1 },
   padded: { padding: space[4] },
   form: { display: "grid", gap: space[4] },
 });
@@ -654,7 +663,7 @@ export const AppDataModel = ({
             </div>
           )}
           {table === undefined ? (
-            <Empty>
+            <Empty style={styles.empty}>
               <EmptyHeader>
                 <EmptyMedia icon={DatabaseIcon} />
                 <EmptyTitle>{t`No tables yet`}</EmptyTitle>

@@ -62,6 +62,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@grasp-os/ui/components/sheet";
+import { tableVars } from "@grasp-os/ui/components/table.stylex";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   DatabaseIcon,
@@ -114,12 +115,22 @@ const recordName = (record: {
 };
 
 const styles = stylex.create({
+  // The live tables fill the canvas edge to edge: the pills, in from its
+  // edges as the bar under them is, then the chosen one's records.
   tables: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
     minWidth: 0,
   },
-  tabs: { marginBlockEnd: space[4] },
+  tabs: {
+    flexShrink: 0,
+    marginBlockStart: space[3],
+    marginInline: space[4],
+  },
+  panel: { display: "flex", flexGrow: 1, minHeight: 0 },
+  empty: { flexGrow: 1 },
   // The records: their bar, what a read ran into, then the table, which
   // scrolls on its own while the bar stays.
   records: {
@@ -127,15 +138,18 @@ const styles = stylex.create({
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
+    minWidth: 0,
   },
+  // In from the edges as far as the table's own cells, so its controls
+  // stand over the first column's words.
   bar: {
     display: "flex",
     flexShrink: 0,
     flexWrap: "wrap",
     alignItems: "center",
     gap: space[2],
-    paddingBlock: space[2],
-    paddingInline: space[3],
+    paddingBlock: space[3],
+    paddingInline: space[4],
     borderBottomStyle: "solid",
     borderBottomWidth: size.hairline,
     borderBottomColor: colors.border,
@@ -146,10 +160,16 @@ const styles = stylex.create({
     display: "grid",
     flexShrink: 0,
     gap: space[2],
-    paddingBlock: space[2],
-    paddingInline: space[3],
+    paddingBlock: space[3],
+    paddingInline: space[4],
   },
-  grid: { flexGrow: 1, minHeight: 0, overflow: "auto" },
+  // The table runs flush to the pane's edges, so its box has no corners.
+  grid: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflow: "auto",
+    [tableVars.corner]: 0,
+  },
   // A record's sheet and a history entry: their parts, one under the other.
   stack: { display: "grid", gap: space[4] },
   entry: { display: "grid", gap: space[2] },
@@ -1226,7 +1246,7 @@ export const AppData = ({
   const table = tables.find(({ name }) => name === wanted) ?? tables.at(0);
   if (table === undefined || version === null) {
     return (
-      <Empty>
+      <Empty style={styles.empty}>
         <EmptyHeader>
           <EmptyMedia icon={DatabaseIcon} />
           <EmptyTitle>{t`No tables`}</EmptyTitle>
@@ -1247,6 +1267,7 @@ export const AppData = ({
         onChange={(value) => {
           setPicked({ app, table: value });
         }}
+        panelStyle={styles.panel}
         style={styles.tabs}
         tabs={tables.map(({ name, records }) => ({
           value: name,
