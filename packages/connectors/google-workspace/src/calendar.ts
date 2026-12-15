@@ -219,7 +219,7 @@ const eventsInRange = async (
 export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
   "calendar.calendars.events.list": tool({
     description:
-      "Lists the events of a calendar that fall between timeMin and timeMax, recurring ones as their occurrences, earliest first, in UTC.",
+      "Lists the events of any calendar that fall between timeMin and timeMax, recurring ones as their occurrences, earliest first, in UTC.",
     args: { calendarId: calendarArg, ...rangeArgs },
     returns: page(listedEvent),
     readOnly: true,
@@ -234,7 +234,7 @@ export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
   }),
   "calendar.calendars.primary.events.list": tool({
     description:
-      "Lists the events of the person's own primary calendar that fall between timeMin and timeMax, recurring ones as their occurrences, earliest first, in UTC.",
+      "Lists the events of the connected calendar, the person's own primary one, that fall between timeMin and timeMax, recurring ones as their occurrences, earliest first, in UTC.",
     args: rangeArgs,
     returns: page(listedEvent),
     readOnly: true,

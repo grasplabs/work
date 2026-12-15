@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { chosenToolsOf } from "../tool-choices.ts";
 import type { AppTool } from "./model.ts";
 import {
   groupKeyOf,
@@ -180,6 +181,55 @@ describe(shortToolLabel, () => {
         tool({ id: "users.messages.send", name: "Send email" }),
       ].map(shortToolLabel)
     ).toStrictEqual(["List contacts", "Send email"]);
+  });
+});
+
+// Every connector the release builds (connect bundles each package under
+// packages/connectors), with the tools it declares as connect lists them:
+// its name and description, the description being what the chat's model
+// reads too.
+const builtIns = import.meta.glob<{
+  default: {
+    manifest: {
+      name: string;
+      provider?: string;
+      actions: Record<string, { description: string; readOnly: boolean }>;
+    };
+  };
+}>("../../../../../packages/connectors/*/src/index.ts", { eager: true });
+
+describe("a built-in connector's tools", () => {
+  it("each read to a person apart from every other tool of its connector", () => {
+    const declaring = Object.values(builtIns)
+      .map(({ default: { manifest } }) => manifest)
+      .filter(({ actions }) => Object.keys(actions).length > 0);
+    const alike = declaring.flatMap(({ name, provider, actions }) => {
+      const tools = chosenToolsOf(
+        Object.entries(actions).map(([id, { description, readOnly }]) => ({
+          name: id,
+          description,
+          readOnly,
+          // What a person reads of it, whatever its class.
+          class: readOnly ? "read-own" : "change-own",
+          blocked: false,
+          choice: null,
+        })),
+        // What the page passes: the integration's id, a suite's provider.
+        provider ?? name,
+        false
+      );
+      const byLabel = Map.groupBy(tools, (each) =>
+        shortToolLabel(each).toLocaleLowerCase()
+      );
+      return [...byLabel]
+        .filter(([, same]) => same.length > 1)
+        .map(
+          ([label, same]) =>
+            `${name}: "${label}" for ${same.map(({ id }) => id).join(", ")}`
+        );
+    });
+    expect(declaring).not.toHaveLength(0);
+    expect(alike).toStrictEqual([]);
   });
 });
 

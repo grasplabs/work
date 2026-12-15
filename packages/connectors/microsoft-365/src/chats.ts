@@ -152,7 +152,7 @@ export const chatTools = {
     },
   }),
   "me.chats.messages.list": tool({
-    description: `Lists the messages of one of the person's own Microsoft Teams chats, newest first, a page at a time, each body as text; system messages and deleted ones are left out, and a chat they aren't a member of is refused. ${othersWords}`,
+    description: `Lists the messages of a chat, one of the person's own Microsoft Teams chats, newest first, a page at a time, each body as text; system messages and deleted ones are left out, and a chat they aren't a member of is refused. ${othersWords}`,
     readOnly: true,
     reach: "conversations",
     scopes: ["Chat.Read", "User.Read"],

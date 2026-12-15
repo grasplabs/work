@@ -448,7 +448,7 @@ export const workbookTools = {
   }),
   "drives.items.workbook.tables.rows.create": tool({
     description:
-      "Adds a row at the end of a named table in an Excel workbook: a cell for each of its columns, a day as { date }, empty as null. Text that would run as a formula is refused, and a formula ({ formula }) is written only once its person confirmed it.",
+      "Adds a row to a table: a row at the end of a named table in an Excel workbook, with a cell for each of its columns, a day as { date }, empty as null. Text that would run as a formula is refused, and a formula ({ formula }) is written only once its person confirmed it.",
     readOnly: false,
     reach: "company",
     scopes: ["Files.ReadWrite.All"],

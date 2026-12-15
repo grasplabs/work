@@ -305,7 +305,7 @@ export const mailSortingTools = {
     },
   }),
   "users.messages.update": tool({
-    description: `Flags an email in a mailbox for follow-up, marks its flag complete or clears it (flag), and sets its categories to exactly these, from the categories the mailbox already uses (an empty list clears them); categories are set only in the connection's own mailbox, never a shared one. Give the email's sender and subject as the person sees them: the email must match them. ${mailboxNamed}`,
+    description: `Changes an email's flag and categories in a mailbox: flags it for follow-up, marks its flag complete or clears it (flag), and sets its categories to exactly these, from the categories the mailbox already uses (an empty list clears them); categories are set only in the connection's own mailbox, never a shared one. Give the email's sender and subject as the person sees them: the email must match them. ${mailboxNamed}`,
     readOnly: false,
     reach: "own",
     resource: "mailbox",

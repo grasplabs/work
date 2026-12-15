@@ -251,7 +251,7 @@ const contentDescription =
 export const fileTools = {
   "drives.root.children.list": tool({
     description:
-      "Lists the files and folders at the top of a drive (a OneDrive, or a SharePoint document library), a page at a time.",
+      "Lists a drive's top folder, the files and folders at the top of a drive (a OneDrive, or a SharePoint document library), a page at a time.",
     readOnly: true,
     reach: "company",
     scopes: ["Files.Read.All"],
@@ -275,7 +275,7 @@ export const fileTools = {
   }),
   "drives.items.children.list": tool({
     description:
-      "Lists the files and folders in a folder of a drive (a OneDrive, or a SharePoint document library), a page at a time.",
+      "Lists a drive's folder, the files and folders in one folder of a drive (a OneDrive, or a SharePoint document library), a page at a time.",
     readOnly: true,
     reach: "company",
     scopes: ["Files.Read.All"],
@@ -350,7 +350,7 @@ export const fileTools = {
     },
   }),
   "drives.items.content.download": tool({
-    description: `Reads the current version of a file in a drive (a OneDrive, or a SharePoint document library). ${contentDescription}`,
+    description: `Reads a file's current version in a drive (a OneDrive, or a SharePoint document library). ${contentDescription}`,
     readOnly: true,
     reach: "company",
     scopes: ["Files.Read.All"],
@@ -373,7 +373,7 @@ export const fileTools = {
     },
   }),
   "me.drive.items.content.download": tool({
-    description: `Reads a file of the person's own OneDrive by its ID, never one shared with them from another drive. ${contentDescription}`,
+    description: `Reads files in the connected OneDrive, the person's own: one a call, by its ID, never one shared with them from another drive. ${contentDescription}`,
     readOnly: true,
     // Only the person's own drive, which `Files.Read` covers: what the
     // Brain's sync of their OneDrive reads (onedrive-items.ts).

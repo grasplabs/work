@@ -449,7 +449,7 @@ export const mailTools = {
       await listMessages(api, messagesRoute, { mailbox: mailboxId }, filters),
   }),
   "users.mailFolders.messages.list": tool({
-    description: `Lists the messages in one folder of a mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. ${mailboxNamed}`,
+    description: `Lists a mailbox folder's messages: those in one folder of a mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. ${mailboxNamed}`,
     readOnly: true,
     reach: "company",
     scopes: ["Mail.Read", "Mail.ReadWrite.Shared"],
@@ -478,7 +478,7 @@ export const mailTools = {
   // the folder; the list itself never sends it.
   "me.mailFolders.messages.list": tool({
     description:
-      "Lists the messages in one folder of the signed-in account's own mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. It reads no other mailbox.",
+      "Lists messages in the connected mailbox, one folder at a time: those in one folder of the signed-in account's own mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. It reads no other mailbox.",
     readOnly: true,
     reach: "own",
     scopes: ["Mail.Read"],
@@ -612,7 +612,7 @@ export const mailTools = {
     },
   }),
   "users.messages.create": tool({
-    description: `Creates a draft in a mailbox's Drafts folder, for a person to review and send. The body is text unless its contentType is html. ${mailboxNamed}`,
+    description: `Creates a draft in a mailbox, in its Drafts folder, for a person to review and send. The body is text unless its contentType is html. ${mailboxNamed}`,
     readOnly: false,
     // A draft reaches nobody until it is sent, but the tool rules find
     // that it does: its name has no word for a draft, and Graph names a
