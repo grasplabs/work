@@ -201,6 +201,7 @@
   --damsko-prompt-input-halo: 0 0 10px 2px color-mix(in oklch, currentColor 45%, transparent), 0 3px 18px 3px color-mix(in oklch, currentColor 25%, transparent);
   --damsko-prompt-input-glass: color-mix(in oklch, var(--damsko-card) 86%, transparent);
   --damsko-message-text: var(--damsko-text-sm);
+  --damsko-bubble-tinted: light-dark(oklch(0.955 0.032 160), oklch(0.24 0.048 160));
   --damsko-sidebar-fold: var(--damsko-duration-mark);
   --damsko-sidebar: light-dark(oklch(0.985 0.002 260), oklch(0.17 0.005 260));
   --damsko-sidebar-menu-button-height: var(--damsko-control-sm);
@@ -875,11 +876,12 @@
   --damsko-icon-tile-tint: light-dark(oklch(0.8005 0.1625 165.25 / 0.14), oklch(0.8005 0.1625 165.25 / 0.16));
 }
 @media (forced-colors: active) { [data-theme], [data-mode] { color-scheme: light dark; } }
-/* Pine's and Paper's action-fill is flat: no light of its own, and the sheen every filled button has. */
+/* Pine's and Paper's action-fill is flat (no light of its own, keeping the sheen every filled button has), and their tinted bubble stays on their accent wash. */
 [data-theme="pine"],
 [data-theme="paper"] {
   --damsko-primary-light: none;
   --damsko-primary-light-hover: none;
   --damsko-primary-light-press: none;
   --damsko-primary-sheen: linear-gradient(var(--damsko-button-sheen), transparent);
+  --damsko-bubble-tinted: var(--damsko-accent);
 }

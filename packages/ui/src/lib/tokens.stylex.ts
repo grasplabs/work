@@ -160,6 +160,8 @@ export const colors = stylex.defineConsts({
   promptInputLight: "var(--damsko-prompt-input-light)",
   promptInputTint: "var(--damsko-prompt-input-tint)",
   promptInputGlass: "var(--damsko-prompt-input-glass)",
+  // Message: message.
+  bubbleTinted: "var(--damsko-bubble-tinted)",
   // Sidebar: sidebar.
   sidebar: "var(--damsko-sidebar)",
   sidebarAccent: "var(--damsko-sidebar-accent)",

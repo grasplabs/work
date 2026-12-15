@@ -208,7 +208,7 @@ const looks = stylex.create({
     backgroundColor: colors.muted,
     boxShadow: size.borderStrong,
   },
-  tinted: { backgroundColor: colors.accent },
+  tinted: { backgroundColor: colors.bubbleTinted },
   outline: {
     backgroundColor: colors.background,
     boxShadow: size.borderStrong,
@@ -240,7 +240,10 @@ const pressed = stylex.create({
     backgroundColor: { default: colors.muted, ":hover": colors.controlHover },
   },
   tinted: {
-    backgroundColor: { default: colors.accent, ":hover": colors.accentActive },
+    backgroundColor: {
+      default: colors.bubbleTinted,
+      ":hover": colors.accentActive,
+    },
   },
   outline: {
     backgroundColor: {

@@ -31,7 +31,7 @@
   },
   {
     "path": "src/components/bubble.tsx",
-    "reason": "A link in a filled Bubble is underlined in the Bubble's own ink (45%) rather than the page's link-underline, which nearly vanishes on the action's fill.",
+    "reason": "A link in a filled Bubble is underlined in the Bubble's own ink (45%) rather than the page's link-underline, which nearly vanishes on the action's fill; and a tinted Bubble takes colors.bubbleTinted for a whisper-soft emerald wash in evergreen while pine and paper keep colors.accent.",
     "since": "2026-12-15"
   },
   {
@@ -256,7 +256,7 @@
   },
   {
     "path": "src/lib/tokens.stylex.ts",
-    "reason": "colors.primaryLight, primaryLightHover, primaryLightPress and primarySheen, for the new primary-light tokens (tokens.css).",
+    "reason": "colors.primaryLight, primaryLightHover, primaryLightPress, primarySheen and bubbleTinted, for the new primary-light and bubble-tinted tokens (tokens.css).",
     "since": "2026-12-15"
   },
   {
@@ -271,7 +271,7 @@
   },
   {
     "path": "src/styles/themes.css",
-    "reason": "Switch the default evergreen theme's primary action to luminous glass emerald in both modes: a bright emerald fill with its own top-lit light at rest, hover and press (the new primary-light tokens), obsidian-emerald ink on it, a glass bevel with a soft emerald glow, an emerald focus ring, ink as ring-on-color, and a deeper (light) or luminous (dark) progress-bg for what is drawn in the action's colour on the page itself. primary-foreground-on-color stays near-white for danger and approve fills. Pine's and paper's blocks are untouched; a rule after them gives both no light and the sheen they had.",
+    "reason": "Switch the default evergreen theme's primary action to luminous glass emerald in both modes: a bright emerald fill with its own top-lit light at rest, hover and press (the new primary-light tokens), obsidian-emerald ink on it, a glass bevel with a soft emerald glow, an emerald focus ring, ink as ring-on-color, a deeper (light) or luminous (dark) progress-bg for what is drawn in the action's colour on the page itself, and a whisper-soft emerald bubble-tinted wash. primary-foreground-on-color stays near-white for danger and approve fills. Pine's and paper's blocks are untouched; a rule after them gives both no light, the sheen they had, and accent for bubble-tinted.",
     "since": "2026-12-14"
   },
   {
@@ -286,7 +286,7 @@
   },
   {
     "path": "src/styles/tokens.css",
-    "reason": "Keep :root in lockstep with the evergreen theme's luminous glass emerald primary action (fill, light, ink, disabled, bevel and glow, focus ring, ring-on-color, checkbox hover and progress-bg), and declare the new primary-light and primary-sheen tokens.",
+    "reason": "Keep :root in lockstep with the evergreen theme's luminous glass emerald primary action (fill, light, ink, disabled, bevel and glow, focus ring, ring-on-color, checkbox hover and progress-bg), and declare the new primary-light, primary-sheen and bubble-tinted tokens.",
     "since": "2026-12-14"
   }
 ]
