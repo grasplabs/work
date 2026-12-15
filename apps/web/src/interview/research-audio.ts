@@ -171,6 +171,22 @@ const fail = (owner: Consent) => {
 export const recordingRequired = (): boolean =>
   consent?.required === true && status !== "full";
 
+/** A previous clip may fill the recording while a call connects. Only
+ * that same consent reaching the limit can release the startup gate. */
+export const requiredCapture = () => {
+  const owner = consent;
+  if (!owner || !recordingRequired()) {
+    return null;
+  }
+  return {
+    current: () => owner === consent,
+    canUnmute: (started: boolean | undefined) =>
+      owner === consent &&
+      (status === "full" || (started === true && status !== "failed")),
+    full: () => owner === consent && status === "full",
+  };
+};
+
 /**
  * On their press to try again after the recording failed: a fresh start
  * under the same yes. What the failed one still had in flight can no
@@ -747,7 +763,6 @@ export const recordVoice = (
   return {
     mute,
     started: started.promise,
-    isFull: () => owner === consent && status === "full",
     onFirstAgentAudio(heard: () => void) {
       if (context && active()) {
         unmutedFrame = Math.round(

@@ -1040,6 +1040,51 @@ describe("the live interview with the ElevenLabs agent", () => {
     await live?.close();
   });
 
+  it("keeps playback muted if consent changes before the first batch", async () => {
+    const { connection } = await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    const { joining, started, hungUp } = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    started.options?.onMessage?.(lineOf("agent", "Hallo."));
+    configureRecording(null);
+    await expect(joining).resolves.toBeNull();
+    expect(started.sound).toStrictEqual(["muted", "volume 0"]);
+    expect(hungUp.times).toBe(1);
+  });
+
+  it("keeps a resumed call when the previous clip fills the recording before the first batch", async () => {
+    const { connection, batch } = await recordable();
+    const previous = Promise.withResolvers<never>();
+    configureRecording(async () => {
+      await previous.promise;
+    }, true);
+    const first = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    batch();
+    const initial = await first.joining;
+    await initial?.close();
+
+    const { joining, started, ends, hungUp } = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    started.options?.onMessage?.(lineOf("agent", "Welkom terug."));
+    previous.reject(new ClipRefusedError(429));
+    await vi.advanceTimersByTimeAsync(0);
+    const live = await joining;
+    expect(live).not.toBeNull();
+    expect(started.sound).toStrictEqual([
+      "muted",
+      "volume 0",
+      "unmuted",
+      "volume 1",
+    ]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ends).toStrictEqual([]);
+    expect(hungUp.times).toBe(0);
+    await live?.close();
+  });
+
   it.each(["before", "after", "missing", "blank"])(
     "uses the agent transcript when a clip fills the recording (transcript: %s)",
     async (timing) => {

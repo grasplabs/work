@@ -24,6 +24,7 @@ import {
   recordable,
   recordingRequired,
   recordVoice,
+  requiredCapture,
 } from "./research-audio.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 
@@ -321,7 +322,8 @@ export const joinAgent = async (
   start?: StartAgent,
   opening: AgentOpening = noOpening
 ): Promise<Live | null> => {
-  const recorded = !textOnly && recordingRequired();
+  const capture = textOnly ? null : requiredCapture();
+  const recorded = capture !== null;
   /** What the page is told while the recording it needs doesn't run yet: told once it does, never if it doesn't. */
   let unrecorded: (() => void)[] | null = recorded ? [] : null;
   const later =
@@ -373,7 +375,7 @@ export const joinAgent = async (
   // A queued clip can fill the recording after his line arrived. Only then
   // does its transcript suffice for a call that required audio at setup.
   const begun = () =>
-    heardAgent || (receivedLine && (!recorded || recording?.isFull() === true));
+    heardAgent || (receivedLine && (!recorded || capture.full()));
   /**
    * Their turns as he asks about his summary, and again at
    * every summary he says (a long line of his, well into the conversation, ending in a question
@@ -460,6 +462,12 @@ export const joinAgent = async (
   let heardAt = performance.now();
   let quietWatch: number | undefined;
   let firstLineTimer: number | undefined;
+  const listenForAgent = () => {
+    recording?.onFirstAgentAudio(() => {
+      window.clearTimeout(firstLineTimer);
+      heardAgent = true;
+    });
+  };
   const heardThem = (): void => {
     quietTurns = 0;
     heardAt = performance.now();
@@ -794,10 +802,11 @@ export const joinAgent = async (
     };
     if (recorded) {
       // Dropped as it started: nothing to record.
-      if (closed) {
+      if (closed || !capture.current()) {
+        await close();
         return null;
       }
-      // Nothing is heard, either way, until it records.
+      // Nothing is heard, either way, until it records or reaches its limit.
       conversation.setMicMuted(true);
       conversation.setVolume({ volume: 0 });
       recording = recordVoice(conversation, join.pass, micMuted(), () => {
@@ -805,16 +814,14 @@ export const joinAgent = async (
           void close();
         }
       });
-      if (!recording || !(await recording.started) || closed) {
+      const started = await recording?.started;
+      if (closed || !capture.canUnmute(started)) {
         await close();
         return null;
       }
       conversation.setMicMuted(micMuted());
       conversation.setVolume({ volume: 1 });
-      recording.onFirstAgentAudio(() => {
-        window.clearTimeout(firstLineTimer);
-        heardAgent = true;
-      });
+      listenForAgent();
       const told = unrecorded ?? [];
       unrecorded = null;
       for (const tell of told) {
