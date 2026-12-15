@@ -18,6 +18,7 @@ import { Route as WaitingRouteImport } from './routes/waiting'
 import { Route as ShellIndexRouteImport } from './routes/_shell.index'
 import { Route as ShellSplatRouteImport } from './routes/_shell.$'
 import { Route as ShellBrainRouteImport } from './routes/_shell.brain'
+import { Route as ShellChatStatesRouteImport } from './routes/_shell.chat-states'
 import { Route as ShellConnectMicrosoftRouteImport } from './routes/_shell.connect-microsoft'
 import { Route as ShellInboxRouteImport } from './routes/_shell.inbox'
 import { Route as ShellSettingsRouteImport } from './routes/_shell.settings'
@@ -105,6 +106,11 @@ const ShellSplatRoute = ShellSplatRouteImport.update({
 const ShellBrainRoute = ShellBrainRouteImport.update({
   id: '/brain',
   path: '/brain',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellChatStatesRoute = ShellChatStatesRouteImport.update({
+  id: '/chat-states',
+  path: '/chat-states',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellConnectMicrosoftRoute = ShellConnectMicrosoftRouteImport.update({
@@ -342,6 +348,7 @@ export interface FileRoutesByFullPath {
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
   '/brain': typeof ShellBrainRouteWithChildren
+  '/chat-states': typeof ShellChatStatesRoute
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
   '/settings': typeof ShellSettingsRouteWithChildren
@@ -394,6 +401,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
+  '/chat-states': typeof ShellChatStatesRoute
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
   '/decisions/$decision': typeof DecisionsDecisionRoute
@@ -449,6 +457,7 @@ export interface FileRoutesById {
   '/waiting': typeof WaitingRoute
   '/_shell/$': typeof ShellSplatRoute
   '/_shell/brain': typeof ShellBrainRouteWithChildren
+  '/_shell/chat-states': typeof ShellChatStatesRoute
   '/_shell/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/_shell/inbox': typeof ShellInboxRoute
   '/_shell/settings': typeof ShellSettingsRouteWithChildren
@@ -506,6 +515,7 @@ export interface FileRouteTypes {
     | '/waiting'
     | '/$'
     | '/brain'
+    | '/chat-states'
     | '/connect-microsoft'
     | '/inbox'
     | '/settings'
@@ -558,6 +568,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/waiting'
     | '/$'
+    | '/chat-states'
     | '/connect-microsoft'
     | '/inbox'
     | '/decisions/$decision'
@@ -612,6 +623,7 @@ export interface FileRouteTypes {
     | '/waiting'
     | '/_shell/$'
     | '/_shell/brain'
+    | '/_shell/chat-states'
     | '/_shell/connect-microsoft'
     | '/_shell/inbox'
     | '/_shell/settings'
@@ -735,6 +747,13 @@ declare module '@tanstack/react-router' {
       path: '/brain'
       fullPath: '/brain'
       preLoaderRoute: typeof ShellBrainRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/chat-states': {
+      id: '/_shell/chat-states'
+      path: '/chat-states'
+      fullPath: '/chat-states'
+      preLoaderRoute: typeof ShellChatStatesRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/connect-microsoft': {
@@ -1123,6 +1142,7 @@ const ShellAppsAppRouteWithChildren = ShellAppsAppRoute._addFileChildren(
 interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
   ShellBrainRoute: typeof ShellBrainRouteWithChildren
+  ShellChatStatesRoute: typeof ShellChatStatesRoute
   ShellConnectMicrosoftRoute: typeof ShellConnectMicrosoftRoute
   ShellInboxRoute: typeof ShellInboxRoute
   ShellSettingsRoute: typeof ShellSettingsRouteWithChildren
@@ -1146,6 +1166,7 @@ interface ShellRouteChildren {
 const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
   ShellBrainRoute: ShellBrainRouteWithChildren,
+  ShellChatStatesRoute: ShellChatStatesRoute,
   ShellConnectMicrosoftRoute: ShellConnectMicrosoftRoute,
   ShellInboxRoute: ShellInboxRoute,
   ShellSettingsRoute: ShellSettingsRouteWithChildren,
