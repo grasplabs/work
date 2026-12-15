@@ -39,8 +39,8 @@ export const FirstAccount = ({
   return (
     <>
       <FirstRun
-        title={t`Your day, sorted`}
-        description={t`Everything that needs you, in one place.`}
+        title={t`80% of your day, already done`}
+        description={t`Everything waiting on you, ready in one click.`}
         hero={<FirstHomeScene />}
         primary={
           <Button
@@ -57,16 +57,16 @@ export const FirstAccount = ({
         }
       >
         <FirstRunExample mark={<WorkMark kind="mail" />}>
-          {t`Drafted replies, ready to send`}
+          {t`Replies drafted in your voice`}
         </FirstRunExample>
         <FirstRunExample mark={<WorkMark kind="calendar" />}>
-          {t`Meeting invites, ready to send`}
+          {t`30-second briefs before every meeting`}
         </FirstRunExample>
         <FirstRunExample mark={<WorkMark kind="files" />}>
-          {t`File changes, held for your OK`}
+          {t`Actions held for your approval`}
         </FirstRunExample>
         <FirstRunExample mark={<WorkMark kind="bell" />}>
-          {t`Put off now, back on time`}
+          {t`Snooze anything until the moment it matters`}
         </FirstRunExample>
       </FirstRun>
       <HomeSetup
