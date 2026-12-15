@@ -16,13 +16,16 @@ export const brainWorkTasks: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Every clock task core's tests hold: the Brain's work, and native sync,
- * which adds, narrows and erases the Brain's sources and which a test that
- * means to sync runs itself (`runSync`).
+ * Every clock task core's tests hold: the Brain's work, native sync (which
+ * adds, narrows and erases the Brain's sources and which a test that means to
+ * sync runs itself via `runSync`), and Home brief auto-refresh (which reads
+ * synced personal Brain data and calls the model gateway, run directly via
+ * `drainDueHomeBriefs` in tests that exercise it).
  */
 export const heldClockTasks: ReadonlySet<string> = new Set([
   ...brainWorkTasks,
   "brain.sync",
+  "home.auto_refresh",
 ]);
 
 /**
