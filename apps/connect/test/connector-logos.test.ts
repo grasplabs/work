@@ -98,6 +98,7 @@ const ico = () =>
 const site = `https://${serverDomain}`;
 const touchIcon = `${site}/apple-touch-icon.png`;
 const favicon = `${site}/favicon.ico`;
+const homepage = `${site}/`;
 
 /**
  * The website at `origin` answering each path of `answers`, and 404 with a
@@ -117,6 +118,17 @@ const siteAnswers = (
       })
   );
 };
+
+/** A homepage whose head holds `head`. */
+const page = (head: string) => () =>
+  new Response(
+    `<!doctype html><html><head><title>Vendor</title>${head}</head><body></body></html>`,
+    { headers: { "content-type": "text/html; charset=utf-8" } }
+  );
+
+/** A comment of `bytes` bytes, as a page pads its head. */
+const padding = (bytes: number) =>
+  new TextEncoder().encode(`<!--${" ".repeat(bytes - 7)}-->`);
 
 /** A redirect to `location`, as a website sends one. */
 const redirected =
@@ -354,7 +366,7 @@ describe("a connector's logo from logo.dev", () => {
       expect(downloads).toStrictEqual([]);
       // Nothing else is asked but the website, for each answer refused.
       expect(new Set(askedOfSites())).toStrictEqual(
-        new Set([touchIcon, favicon])
+        new Set([touchIcon, favicon, homepage])
       );
     });
 
@@ -504,12 +516,13 @@ describe("a connector's logo from logo.dev", () => {
         siteAnswers({
           "/apple-touch-icon.png": redirected(location),
           "/favicon.ico": redirected(location, 302),
+          "/": redirected(location, 301),
         });
         // oxlint-disable-next-line no-await-in-loop -- each address in turn
         await expect(siteLogoOf(id)).resolves.toBeNull();
         expect({ location, asked: askedOfSites() }).toStrictEqual({
           location,
-          asked: [touchIcon, favicon],
+          asked: [touchIcon, favicon, homepage],
         });
       }
     });
@@ -527,7 +540,249 @@ describe("a connector's logo from logo.dev", () => {
         touchIcon,
         `${www}/icon.png`,
         favicon,
+        homepage,
       ]);
+    });
+
+    it("is the one its homepage declares where neither path has one, relative to where the page is", async () => {
+      const id = await added();
+      const www = `https://www.${serverDomain}`;
+      siteAnswers({ "/": redirected(`${www}/en/`) });
+      siteAnswers(
+        {
+          "/en/": page(
+            `<link rel="icon" href="/favicon/favicon.ico" sizes="any"/>
+             <link rel="icon" href="/favicon/favicon-96x96.png" sizes="96x96" type="image/png"/>
+             <link rel="icon" href="/favicon/favicon.svg" type="image/svg+xml"/>
+             <link rel="apple-touch-icon" href="/favicon/apple-touch-icon.png" sizes="180x180"/>`
+          ),
+          "/favicon/apple-touch-icon.png": png,
+        },
+        www
+      );
+      const logo = { contentType: "image/png", bytes: pngLogo };
+      await expect(siteLogoOf(id)).resolves.toStrictEqual(logo);
+      await expect(siteLogoOf(id)).resolves.toStrictEqual(logo);
+      expect(sentElsewhere()).toStrictEqual([
+        { url: touchIcon, headers: { accept: "image/*" } },
+        { url: favicon, headers: { accept: "image/*" } },
+        { url: homepage, headers: { accept: "text/html" } },
+        { url: `${www}/en/`, headers: { accept: "text/html" } },
+        {
+          url: `${www}/favicon/apple-touch-icon.png`,
+          headers: { accept: "image/*" },
+        },
+      ]);
+    });
+
+    it("is the best its homepage declares: a touch icon, the largest, then an icon that is no ICO, never an SVG", async () => {
+      const id = await added();
+      const heads = [
+        [
+          `<link rel="icon" href="/512.png" sizes="512x512">
+           <link rel="apple-touch-icon" href="/120.png" sizes="120x120">
+           <link rel="apple-touch-icon" href="/180.png" sizes="152x152 180x180">`,
+          "/180.png",
+        ],
+        [
+          `<link rel="icon" href="/any.ico" sizes="256x256">
+           <link rel="icon" href="/vector.svg">
+           <link rel="icon" href="/vector" type="image/svg+xml">
+           <LINK REL="Shortcut Icon" HREF="/32.png" SIZES="32X32">`,
+          "/32.png",
+        ],
+        [`<link rel="icon" href="/only.ico">`, "/only.ico"],
+        // Its address as HTML writes it, under the page's own base.
+        [
+          `<base href="/static/"><link rel=icon href="icon.png?a=1&amp;b=2">`,
+          "/static/icon.png?a=1&b=2",
+        ],
+        // Not in its markup: a script's text, a comment, its body.
+        [
+          `<script>"<link rel='icon' href='/script.png'>"</script>
+           <!-- <link rel="icon" href="/comment.png"> -->
+           <link rel="mask-icon" href="/mask.png">
+           <link rel="icon" href="/real.png"></head>
+           <body><link rel="apple-touch-icon" href="/body.png">`,
+          "/real.png",
+        ],
+      ] as const;
+      const asked = [];
+      for (const [head] of heads) {
+        forgetCatalogLogos();
+        sent.length = 0;
+        siteAnswers({ "/": page(head) });
+        // oxlint-disable-next-line no-await-in-loop -- each page in turn
+        await siteLogoOf(id);
+        asked.push(askedOfSites().slice(3));
+      }
+      expect(asked).toStrictEqual(heads.map(([, path]) => [`${site}${path}`]));
+    });
+
+    it("is never asked for where its homepage declares it off its domain, off https, or at an address of its own", async () => {
+      const id = await added();
+      const hostile = [
+        "http://169.254.169.254/latest/meta-data",
+        "https://169.254.169.254/latest/meta-data",
+        "https://metadata.google.internal/computeMetadata/v1/",
+        "https://evil.example/track.png",
+        "https://evil.com/track.png",
+        "//evil.com/track.png",
+        "https&colon;//evil.com/track.png",
+        `http://${serverDomain}/icon.png`,
+        `https://${serverDomain}:8443/icon.png`,
+        `https://someone@${serverDomain}/icon.png`,
+        `https://10.0.0.1.${serverDomain}/icon.png`,
+        "https://10.0.0.8/icon.png",
+        "https://[::1]/icon.png",
+        "https://localhost/icon.png",
+        "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>",
+        "data:image/png;base64,iVBORw0KGgo=",
+        "ftp://evil.com/icon.png",
+      ];
+      const heads = [
+        ...hostile.map(
+          (href) =>
+            `<link rel="apple-touch-icon" href="${href}"><link rel="icon" href="${href}">`
+        ),
+        // Through the page's base, too.
+        `<base href="https://evil.com/"><link rel="icon" href="/icon.png">`,
+      ];
+      for (const head of heads) {
+        forgetCatalogLogos();
+        sent.length = 0;
+        siteAnswers({ "/": page(head) });
+        // oxlint-disable-next-line no-await-in-loop -- each page in turn
+        await expect(siteLogoOf(id)).resolves.toBeNull();
+        expect({ head, asked: askedOfSites() }).toStrictEqual({
+          head,
+          asked: [touchIcon, favicon, homepage],
+        });
+      }
+    });
+
+    it("is held to the same rules where its homepage declares it: its redirects, and its own bytes", async () => {
+      const id = await added();
+      const answers = [
+        redirected("https://evil.com/icon.png"),
+        redirected("https://10.0.0.8/icon.png"),
+        () =>
+          new Response(
+            '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+            { headers: { "content-type": "image/png" } }
+          ),
+        page(""),
+      ];
+      for (const answer of answers) {
+        forgetCatalogLogos();
+        sent.length = 0;
+        siteAnswers({
+          "/": page('<link rel="icon" href="/icon.png">'),
+          "/icon.png": answer,
+        });
+        // oxlint-disable-next-line no-await-in-loop -- each answer in turn
+        await expect(siteLogoOf(id)).resolves.toBeNull();
+        expect(askedOfSites()).toStrictEqual([
+          touchIcon,
+          favicon,
+          homepage,
+          `${site}/icon.png`,
+        ]);
+      }
+    });
+
+    it("is read of its homepage's head within 64 KB, and no further", async () => {
+      const id = await added();
+      const kilobyte = 1024;
+
+      const link = new TextEncoder().encode(
+        '<link rel="icon" href="/icon.png">'
+      );
+      const headEnd = new TextEncoder().encode("</head><body>");
+      const read = async (first: Uint8Array[]) => {
+        forgetCatalogLogos();
+        let chunks = 0;
+        let cancelled = false;
+        // A page that never ends.
+        const endless = new ReadableStream<Uint8Array>(
+          {
+            pull: (controller) => {
+              controller.enqueue(first[chunks] ?? padding(kilobyte));
+              chunks += 1;
+            },
+            cancel: () => {
+              cancelled = true;
+            },
+          },
+          { highWaterMark: 0 }
+        );
+        siteAnswers({
+          "/": () =>
+            new Response(endless, { headers: { "content-type": "text/html" } }),
+          "/icon.png": png,
+        });
+        const logo = await siteLogoOf(id);
+        return { found: logo !== null, cancelled, chunks };
+      };
+      const early = await read([link, headEnd]);
+      const within = await read([padding(60 * kilobyte), link]);
+      const beyond = await read([padding(64 * kilobyte), link]);
+      // Cut off in the middle of its tag.
+      const across = await read([padding(64 * kilobyte - 10), link]);
+      // One chunk far over what is read of it.
+      const whole = await read([
+        new Uint8Array([...padding(kilobyte * kilobyte), ...link]),
+      ]);
+      expect(
+        [early, within, beyond, across, whole].map(
+          ({ found: has, cancelled }) => ({ has, cancelled })
+        )
+      ).toStrictEqual([
+        { has: true, cancelled: true },
+        { has: true, cancelled: true },
+        { has: false, cancelled: true },
+        { has: false, cancelled: true },
+        { has: false, cancelled: true },
+      ]);
+      // Its head's end, not the cap, ended the first; the cap the others.
+      expect(early.chunks).toBeLessThan(10);
+      expect(within.chunks).toBeLessThan(10);
+      expect([beyond.chunks, across.chunks, whole.chunks]).toStrictEqual([
+        1, 2, 1,
+      ]);
+    });
+
+    it("is none where its homepage isn't one, and asked for again after a cool-down where the page breaks off", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const id = await added();
+      const link = '<link rel="icon" href="/icon.png">';
+      for (const type of ["application/json", "image/svg+xml", ""]) {
+        forgetCatalogLogos();
+        siteAnswers({
+          "/": () => new Response(link, { headers: { "content-type": type } }),
+          "/icon.png": png,
+        });
+        // oxlint-disable-next-line no-await-in-loop -- each type in turn
+        await expect(siteLogoOf(id)).resolves.toBeNull();
+      }
+      forgetCatalogLogos();
+      siteAnswers({
+        "/": () =>
+          new Response(
+            new ReadableStream({
+              pull: (controller) => {
+                controller.error(new Error("reset"));
+              },
+            }),
+            { headers: { "content-type": "text/html" } }
+          ),
+        "/icon.png": png,
+      });
+      await expect(siteLogoOf(id)).resolves.toBeNull();
+      siteAnswers({ "/": page(link), "/icon.png": png });
+      await expect(siteLogoOf(id)).resolves.toBeNull();
+      later(minute);
+      await expect(siteLogoOf(id)).resolves.not.toBeNull();
     });
 
     it("is none unless its own bytes are a PNG, JPEG, WebP or ICO within the cap, whatever type it claims", async () => {
@@ -561,16 +816,16 @@ describe("a connector's logo from logo.dev", () => {
       await siteLogoOf(id);
       later(minute - 1);
       await siteLogoOf(id);
-      expect(askedOfSites()).toHaveLength(2);
+      expect(askedOfSites()).toHaveLength(3);
       later(1);
       siteAnswers({});
       await siteLogoOf(id);
       later(24 * 60 * minute - 1);
       await siteLogoOf(id);
-      expect(askedOfSites()).toHaveLength(4);
+      expect(askedOfSites()).toHaveLength(6);
       later(1);
       await siteLogoOf(id);
-      expect(askedOfSites()).toHaveLength(6);
+      expect(askedOfSites()).toHaveLength(9);
     });
 
     it("is asked for by one request at a time", async () => {

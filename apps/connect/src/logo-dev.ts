@@ -44,15 +44,22 @@ import { parse } from "tldts";
 //   its query (`logoDomainOf`). That domain, of each URL-made connector's
 //   server, is all of the deployment that reaches logo.dev.
 // - The website's icon leads connect somewhere else (SSRF). Connect asks
-//   only `https://<domain>` for two fixed paths, the domain derived as for
-//   logo.dev and held to the metadata rule itself too (`mcp.metadata.goog`
-//   is under a metadata service's own name). It follows at most two
-//   redirects for each, as a site's bare domain often leads to its `www`,
-//   and only to https on its default port, without credentials, at a host
-//   of that same registrable domain that passes the same rules
-//   (`publicDomainOf`): any other ends it. A public name that DNS answers
+//   only `https://<domain>`, the domain derived as for logo.dev and held to
+//   the metadata rule itself too (`mcp.metadata.goog` is under a metadata
+//   service's own name): for two fixed paths, then for its homepage, and
+//   for one icon that page declares. It follows at most two redirects for
+//   each, as a site's bare domain often leads to its `www`. A redirect and
+//   a declared icon are the website's word, so each goes only to https on
+//   its default port, without credentials, at a host of that same
+//   registrable domain that passes the same rules (`publicDomainOf`): any
+//   other is never asked, a CDN's included. A public name that DNS answers
 //   with a private address can't be told here: the network connect's
 //   requests go out on reaches public addresses only (src/mcp-discovery.ts).
+// - The homepage is hostile, or huge. Only its first 64 KB are read, and no
+//   further than its head; the runtime's own streaming HTML parser reads
+//   them (`HTMLRewriter`), runs nothing and builds no tree. Nothing of the
+//   page is kept, logged or shown: only its `link` and `base` elements are
+//   looked at, for the address of one icon.
 // - The website learns who looks. It is asked with nothing of the person
 //   or the connector: no cookie, key, referrer or part of the server's URL
 //   but the domain; and no more often than logo.dev is.
