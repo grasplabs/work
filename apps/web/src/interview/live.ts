@@ -452,6 +452,7 @@ export const joinAgent = async (
   let quietTurns = 0;
   let heardAt = performance.now();
   let quietWatch: number | undefined;
+  let firstLineTimer: number | undefined;
   const heardThem = (): void => {
     quietTurns = 0;
     heardAt = performance.now();
@@ -683,7 +684,10 @@ export const joinAgent = async (
           on.doing("thinking");
           return;
         }
-        begun = true;
+        // A transcript can arrive while required recording still mutes playback.
+        if (!recorded) {
+          begun = true;
+        }
         if (asksAboutSummary(message.trim())) {
           summaryAt = turns;
         }
@@ -733,6 +737,7 @@ export const joinAgent = async (
       },
       onDisconnect: (details) => {
         recording?.stop();
+        window.clearTimeout(firstLineTimer);
         window.clearInterval(quietWatch);
         if (!closed) {
           closed = true;
@@ -773,6 +778,7 @@ export const joinAgent = async (
     let closing: Promise<void> | undefined;
     const close = async (): Promise<void> => {
       recording?.stop();
+      window.clearTimeout(firstLineTimer);
       window.clearInterval(quietWatch);
       if (!closed) {
         closed = true;
@@ -795,12 +801,16 @@ export const joinAgent = async (
           void close();
         }
       });
-      if ((await recording?.started) !== true) {
+      if (!recording || !(await recording.started) || closed) {
         await close();
         return null;
       }
       conversation.setMicMuted(micMuted());
       conversation.setVolume({ volume: 1 });
+      recording.onFirstAgentAudio(() => {
+        window.clearTimeout(firstLineTimer);
+        begun = true;
+      });
       const told = unrecorded ?? [];
       unrecorded = null;
       for (const tell of told) {
@@ -837,7 +847,7 @@ export const joinAgent = async (
       void close();
       on.failed();
     };
-    window.setTimeout(() => {
+    firstLineTimer = window.setTimeout(() => {
       fail?.();
     }, firstLineMs);
     return {

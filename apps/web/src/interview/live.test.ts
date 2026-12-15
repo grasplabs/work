@@ -176,6 +176,9 @@ const joined = async (textOnly = false, opening?: AgentOpening) => {
 const AudioRunning = function AudioRunning() {
   return {
     state: "running",
+    get currentTime() {
+      return performance.now() / 1000;
+    },
     sampleRate: 48_000,
     destination: {},
     audioWorklet: {
@@ -249,10 +252,13 @@ const recordable = async () => {
     }),
   };
   Object.setPrototypeOf(connection, WebRTCConnection.prototype);
-  const batch = () => {
+  const batch = (agent = 0, person = 0) => {
     port.dispatchEvent(
       new MessageEvent("message", {
-        data: [new Float32Array(960), new Float32Array(960)],
+        data: [
+          new Float32Array(960).fill(person),
+          new Float32Array(960).fill(agent),
+        ],
       })
     );
   };
@@ -1015,6 +1021,38 @@ describe("the live interview with the ElevenLabs agent", () => {
       poses: ["speaking"],
     });
   });
+
+  it.each([false, true])(
+    "requires agent audio after unmute even when the opening arrived during setup (audio afterwards: %s)",
+    async (speaks) => {
+      const { connection, batch } = await recordable();
+      configureRecording(async () => {
+        await Promise.resolve();
+      }, true);
+      const { joining, started, ends, hungUp } = spokenWith(connection);
+      await vi.advanceTimersByTimeAsync(200);
+      started.options?.onMessage?.(lineOf("agent", "Goedemorgen."));
+      started.options?.onModeChange?.({ mode: "speaking" });
+      batch(0.2);
+      const live = await joining;
+      expect(live).not.toBeNull();
+      // The remaining nine batches from the first 200 ms arrive after unmute.
+      for (let queued = 0; queued < 9; queued += 1) {
+        batch(0.2);
+      }
+      started.options?.onMessage?.(lineOf("agent", "Hallo?"));
+      batch(speaks ? -0.1 : 0, 0.3);
+      await vi.advanceTimersByTimeAsync(5000);
+      // Keep the recorder running even when the agent track is silent.
+      batch();
+      expect(ends).toStrictEqual([]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(ends).toStrictEqual(speaks ? [] : ["failed"]);
+      expect(hungUp.times).toBe(speaks ? 0 : 1);
+      await live?.close();
+      expect(hungUp.times).toBe(1);
+    }
+  );
 
   it("keeps their microphone muted once the recording runs when they joined muted", async () => {
     const { connection, batch } = await recordable();

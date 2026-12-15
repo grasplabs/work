@@ -552,6 +552,10 @@ export const recordVoice = (
   let muted = initiallyMuted;
   let clips: ReturnType<typeof stereoClips> | undefined;
   let flowing = false;
+  let captureStart = 0;
+  let capturedFrames = 0;
+  let unmutedFrame = 0;
+  let heardAgent: (() => void) | undefined;
   const lifetime = new AbortController();
   let micWatch: AbortController | undefined;
   let waiting: number | undefined;
@@ -654,6 +658,7 @@ export const recordVoice = (
           }
           const agent = audio.createMediaStreamSource(new MediaStream([track]));
           remote = agent;
+          captureStart = audio.currentTime;
           const node = new AudioWorkletNode(audio, "research-audio", {
             numberOfInputs: 2,
             channelCount: 1,
@@ -687,6 +692,17 @@ export const recordVoice = (
             ({ data }: MessageEvent<[Float32Array, Float32Array]>) => {
               if (active()) {
                 heartbeat();
+                // The worklet can have queued batches while playback was muted.
+                // Count only whole batches after unmute, on the capture clock.
+                if (
+                  heardAgent &&
+                  capturedFrames >= unmutedFrame &&
+                  data[1].some((sample) => Math.abs(sample) > 0.01)
+                ) {
+                  heardAgent();
+                  heardAgent = undefined;
+                }
+                capturedFrames += data[1].length;
                 clips?.append(data[0], data[1]);
                 // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a MessagePort takes no origin
                 node.port.postMessage(null);
@@ -716,6 +732,14 @@ export const recordVoice = (
   return {
     mute,
     started: started.promise,
+    onFirstAgentAudio(heard: () => void) {
+      if (context && active()) {
+        unmutedFrame = Math.round(
+          (context.currentTime - captureStart) * context.sampleRate
+        );
+        heardAgent = heard;
+      }
+    },
     discard() {
       discarded = true;
       // Drop queued clips from this call and abort any in-flight upload for it.
