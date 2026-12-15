@@ -544,6 +544,10 @@ msgstr "{count, plural, one {# question en suspens} other {# questions en suspen
 msgid "{count, plural, one {# remark on tools} other {# remarks on tools}}"
 msgstr "{count, plural, one {# remarque sur les outils} other {# remarques sur les outils}}"
 
+#: src/connections/requested-apps.tsx
+msgid "{count, plural, one {# requested app} other {# requested apps}}"
+msgstr "{count, plural, one {# app demandée} other {# apps demandées}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# result} other {# results}}"
 msgstr "{count, plural, one {# résultat} other {# résultats}}"
@@ -5942,6 +5946,7 @@ msgstr "Secret client (facultatif)"
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
+#: src/connections/requested-apps.tsx
 #: src/drafts/share-dialog.tsx
 #: src/frame/panels/head.tsx
 #: src/frame/top-error.tsx
@@ -10377,10 +10382,14 @@ msgstr "Grasp ne peut pas utiliser cette adresse. Saisissez l’adresse de votre
 msgid "Grasp can't use this account."
 msgstr "Grasp ne peut pas utiliser ce compte."
 
+#: src/connections/requested-apps.tsx
+msgid "Grasp checks what it takes to connect each app."
+msgstr "Grasp vérifie ce qu’il faut pour connecter chaque app."
+
 #: src/connections/request-app-dialog.tsx
-msgctxt "“Requested” is the name of a section on the Connectors page."
-msgid "Grasp checks what it takes to connect it. You find it under Requested."
-msgstr "Grasp vérifie ce qu’il faut pour la connecter. Vous la trouvez sous Demandées."
+msgctxt "“Requested apps” is the icon button beside the search on the Connectors page."
+msgid "Grasp checks what it takes to connect it. You find it under Requested apps."
+msgstr "Grasp vérifie ce qu’il faut pour la connecter. Vous la trouvez sous Apps demandées."
 
 #: src/interview/lab.tsx
 msgid "Grasp closed this interview"
@@ -14467,6 +14476,10 @@ msgstr "Aucun enregistrement de cette table n'a cet ID."
 msgid "No records yet"
 msgstr "Aucun souvenir pour l'instant"
 
+#: src/connections/requested-apps.tsx
+msgid "No requested apps right now."
+msgstr "Aucune app demandée pour le moment."
+
 #: src/frame/ui-words.tsx
 msgid "No results"
 msgstr "Aucun résultat"
@@ -18164,11 +18177,6 @@ msgid "requested"
 msgstr "demandé"
 
 #: src/connections/requested-apps.tsx
-msgctxt "apps someone asked for"
-msgid "Requested"
-msgstr "Demandées"
-
-#: src/connections/requested-apps.tsx
 msgid "Requested {date}"
 msgstr "Demandée le {date}"
 
@@ -18181,6 +18189,10 @@ msgstr "Accès demandé à {providerLabel}"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Requested access to the Brain"
 msgstr "Accès demandé au Brain"
+
+#: src/connections/requested-apps.tsx
+msgid "Requested apps"
+msgstr "Apps demandées"
 
 #: src/apps/field-editor.tsx
 msgid "Required"
