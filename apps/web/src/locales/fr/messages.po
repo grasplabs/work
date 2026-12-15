@@ -358,6 +358,7 @@ msgid "{company} asks everyone for a conversation with {who}, our AI interviewer
 msgstr "{company} propose à chacun un entretien avec {who}, notre intervieweur IA ({minutes} min maximum)."
 
 #: src/chat/held-writes.tsx
+#: src/home/home-mail-body.tsx
 #: src/inbox/outcome-details.tsx
 msgid "{connection} ({tool})"
 msgstr "{connection} ({tool})"
@@ -534,7 +535,7 @@ msgstr "{count, plural, one {# personne ou équipe n’y a plus accès, et cela 
 msgid "{count, plural, one {# person or team can no longer open it, and their open pages of it stop within seconds. You can share it with them again.} other {# people and teams can no longer open it, and their open pages of it stop within seconds. You can share it with them again.}}"
 msgstr "{count, plural, one {# personne ou équipe n’y a plus accès, et ses pages ouvertes s’arrêtent en quelques secondes. Vous pouvez partager à nouveau l’accès.} other {# personnes et équipes n’y ont plus accès, et leurs pages ouvertes s’arrêtent en quelques secondes. Vous pouvez partager à nouveau l’accès.}}"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/teams.tsx
 msgid "{count, plural, one {# person} other {# people}}"
@@ -1095,7 +1096,7 @@ msgstr "{memories, plural, one {Cette version a ajouté # souvenir.} other {Cett
 msgid "{memories, plural, one {This version replaced # memory from an earlier version.} other {This version replaced # memories from earlier versions.}}"
 msgstr "{memories, plural, one {Cette version a remplacé # souvenir d’une version précédente.} other {Cette version a remplacé # souvenirs de versions précédentes.}}"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-mail-details.tsx
 msgid "{messageCount, plural, one {# message} other {# messages}}"
 msgstr "{messageCount, plural, one {# message} other {# messages}}"
 
@@ -1122,6 +1123,10 @@ msgstr "{model} choisi"
 #: src/frame/ui-words.tsx
 msgid "{model} removed from favourites"
 msgstr "{model} retiré des favoris"
+
+#: src/settings/ai-providers.tsx
+msgid "{model}, and {smallModel} for small tasks"
+msgstr "{model}, et {smallModel} pour les petites tâches"
 
 #: src/workflows/workflow-rows.tsx
 msgid "{more, plural, one {{words}, and # more} other {{words}, and # more}}"
@@ -1363,7 +1368,7 @@ msgstr "Espace de travail de {name}"
 msgid "{named} stays live until you publish."
 msgstr "{named} reste en ligne jusqu’à ce que vous publiiez."
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "{names} +{rest}"
 msgstr "{names} +{rest}"
 
@@ -2368,6 +2373,10 @@ msgstr "Un événement de test comporte un « type » et des « data », de 64 K
 msgid "A tick: yes or no"
 msgstr "Une case : oui ou non"
 
+#: src/error-words.ts
+msgid "A time in your reply is no longer free in your calendar. Change it, or send it anyway."
+msgstr "Un horaire de votre réponse n’est plus libre dans votre agenda. Modifiez-le, ou envoyez la réponse quand même."
+
 #: src/apps/field-kinds.tsx
 msgid "A type the App's code declares"
 msgstr "Un type que déclare le code de l’App"
@@ -2461,7 +2470,7 @@ msgstr "Accepter"
 msgid "Accepted"
 msgstr "Accepté"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Accepted"
 msgstr "Acceptée"
@@ -3035,6 +3044,10 @@ msgstr "Ajoute la table {table}."
 msgid "Adds to the people I have."
 msgstr "S’ajoute aux personnes que j’ai déjà."
 
+#: src/home/home-mail-body.tsx
+msgid "Adjust in chat"
+msgstr "Ajuster dans le chat"
+
 #: src/brain/brain.ts
 msgctxt "note property"
 msgid "Adjusted in"
@@ -3325,6 +3338,10 @@ msgstr "Déjà retiré"
 msgctxt "what the Brain remembers about something"
 msgid "Also called"
 msgstr "Aussi appelé"
+
+#: src/home/home-mail-body.tsx
+msgid "Also covers {related}"
+msgstr "Concerne aussi {related}"
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "Also creates and edits. Grasp asks first."
@@ -4493,7 +4510,7 @@ msgstr "A joint un fichier à une discussion"
 msgid "Attaches files from"
 msgstr "Joint des fichiers depuis"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "Attendees: {summary}"
 msgstr "Participants : {summary}"
 
@@ -4623,6 +4640,10 @@ msgstr "Barres"
 msgctxt "an email's field"
 msgid "Bcc"
 msgstr "Cci"
+
+#: src/home/home-mail-body.tsx
+msgid "Bcc {bccPeople}"
+msgstr "Cci {bccPeople}"
 
 #: src/interview/role.tsx
 msgid "Be a little distracted, as on a busy day. Now and then lose your thread or ask them to repeat the question, then answer it."
@@ -5131,6 +5152,10 @@ msgstr "Attention"
 msgctxt "an email's field"
 msgid "Cc"
 msgstr "Cc"
+
+#: src/home/home-mail-body.tsx
+msgid "Cc {ccPeople}"
+msgstr "Cc {ccPeople}"
 
 #: src/apps/app-workflows.tsx
 #: src/settings/ai-providers.tsx
@@ -7240,6 +7265,7 @@ msgstr "Décision introuvable"
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/approval-parts.tsx
+#: src/home/home-mail-body.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
 msgstr "Refuser"
@@ -7259,7 +7285,7 @@ msgstr "Refuser : {what}"
 msgid "Declined"
 msgstr "Refusé"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Declined"
 msgstr "Refusée"
@@ -8006,7 +8032,7 @@ msgstr "Ne pas réessayer"
 msgid "Don't show me"
 msgstr "Ne pas me montrer"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-mail-body.tsx
 msgid "Don't show similar"
 msgstr "Masquer les similaires"
 
@@ -8023,6 +8049,7 @@ msgstr "terminée"
 #: src/apps/blueprints.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
+#: src/home/home-mail-body.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
 #: src/shown-once.tsx
@@ -8089,6 +8116,10 @@ msgstr "Fait lors d’une exécution"
 #: src/interview/words.ts
 msgid "Done right"
 msgstr "Travail bien fait"
+
+#: src/home/home-mail-body.tsx
+msgid "Done: {label}"
+msgstr "Fait : {label}"
 
 #: src/onboarding/forget-kickoff.tsx
 msgid "Done. Nothing from our first conversation was kept."
@@ -8399,6 +8430,7 @@ msgstr "Les messages précédents ne se sont pas chargés. Réessayer"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
+#: src/home/home-mail-body.tsx
 msgid "Edit"
 msgstr "Modifier"
 
@@ -9175,6 +9207,7 @@ msgid "Exactly as it’s written here."
 msgstr "Exactement comme c’est écrit ici."
 
 #: src/chat/approval-parts.tsx
+#: src/home/home-mail-body.tsx
 msgid "Exactly what Grasp sends"
 msgstr "Exactement ce que Grasp envoie"
 
@@ -9488,6 +9521,10 @@ msgstr "Fichiers à importer"
 #: src/connections/connect-dialog.tsx
 msgid "Fill in {label}."
 msgstr "Renseignez {label}."
+
+#: src/error-words.ts
+msgid "Fill in the part in [brackets] first, then send your reply."
+msgstr "Complétez d’abord la partie entre [crochets], puis envoyez votre réponse."
 
 #: src/workflows/start-run.tsx
 msgid "Fill this in."
@@ -10990,6 +11027,14 @@ msgstr "A retenu le démarrage d’une exécution jusqu’à ce que quelqu’un 
 msgid "Help Grasp improve its AI interviewer"
 msgstr "Aidez Grasp à améliorer son intervieweur IA"
 
+#: src/home/home-mail-body.tsx
+msgid "Help me adjust my reply to {who} about “{about}”."
+msgstr "Aidez-moi à ajuster ma réponse à {who} au sujet de « {about} »."
+
+#: src/home/home-mail-body.tsx
+msgid "Help me answer {who} about “{about}”."
+msgstr "Aidez-moi à répondre à {who} au sujet de « {about} »."
+
 #: src/chat/home-starters.ts
 msgid "Help me draft an email. Ask me who it is for and what it should say."
 msgstr "Aidez-moi à rédiger un e-mail. Demandez-moi à qui il s’adresse et ce qu’il doit dire."
@@ -11130,6 +11175,10 @@ msgstr "Accueil"
 #: src/error-words.ts
 msgid "Home couldn't make your brief this time. Try again in a minute."
 msgstr "L’accueil n’a pas pu préparer votre résumé cette fois-ci. Réessayez dans une minute."
+
+#: src/error-words.ts
+msgid "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
+msgstr "L’accueil n’utilise plus cette app. Activez-la dans les préférences de l’accueil, ou faites-le dans l’app elle-même."
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
@@ -12241,7 +12290,7 @@ msgstr "Poste"
 msgid "Job title (optional)"
 msgstr "Poste (facultatif)"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "joins a video meeting"
 msgid "Join"
 msgstr "Rejoindre"
@@ -13104,6 +13153,7 @@ msgid "Madrid"
 msgstr "Madrid"
 
 #: src/home/home-item-text.ts
+#: src/home/home-mail-bar.tsx
 msgid "Mail"
 msgstr "E-mail"
 
@@ -13111,6 +13161,10 @@ msgstr "E-mail"
 msgctxt "a group of an app's tools"
 msgid "Mail"
 msgstr "Courrier"
+
+#: src/home/home-mail-bar.tsx
+msgid "Mail · {place} of {total}"
+msgstr "Mail · {place} sur {total}"
 
 #: src/settings/stephen-settings.tsx
 msgid "Mail and messages to other people, after they press a card with every recipient."
@@ -13401,7 +13455,7 @@ msgctxt "thinking effort"
 msgid "Max"
 msgstr "Maximal"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Maybe"
 msgstr "Peut-être"
@@ -14120,6 +14174,10 @@ msgctxt "the next step"
 msgid "Next"
 msgstr "Suivant"
 
+#: src/home/home-mail-bar.tsx
+msgid "Next mail"
+msgstr "Mail suivant"
+
 #: src/frame/ui-words.tsx
 msgid "Next month"
 msgstr "Mois suivant"
@@ -14311,7 +14369,7 @@ msgstr "Aucun connecteur ne correspond à votre recherche."
 msgid "No connectors yet."
 msgstr "Pas encore de connecteurs."
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "No context was found for this meeting."
 msgstr "Aucun contexte n'a été trouvé pour cette réunion."
 
@@ -14855,7 +14913,7 @@ msgstr "pas une adresse e-mail"
 msgid "Not answered"
 msgstr "Sans réponse"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Not answered"
 msgstr "Sans réponse"
@@ -15569,6 +15627,7 @@ msgid "On {type} events from a deleted webhook"
 msgstr "Sur les événements {type} d’un webhook supprimé"
 
 #: src/chat/held-writes.tsx
+#: src/home/home-mail-body.tsx
 #: src/inbox/outcome-details.tsx
 msgid "On {where}"
 msgstr "Sur {where}"
@@ -15972,7 +16031,7 @@ msgstr "Fichiers ouverts"
 msgid "Open full page"
 msgstr "Ouvrir en pleine page"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "Open in {calendarApp}"
 msgstr "Ouvrir dans {calendarApp}"
 
@@ -16115,7 +16174,7 @@ msgid "Opening your conversation…"
 msgstr "Ouverture de votre échange…"
 
 #: src/frame/ui-words.tsx
-#: src/home/home-brief-body.tsx
+#: src/home/home-mail-details.tsx
 msgid "opens in a new tab"
 msgstr "s'ouvre dans un nouvel onglet"
 
@@ -16225,11 +16284,11 @@ msgstr "Organiser les tâches personnelles et d'équipe"
 msgid "Organize projects and team discussions"
 msgstr "Organiser projets et discussions d'équipe"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "Organized by {organizerName}"
 msgstr "Organisé par {organizerName}"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "who organized a calendar meeting"
 msgid "Organizer"
 msgstr "Organisateur"
@@ -16940,6 +16999,10 @@ msgstr "Préférence"
 msgid "Prepare meetings"
 msgstr "Préparer les réunions"
 
+#: src/home/home-mail-body.tsx
+msgid "Prepare reply"
+msgstr "Préparer la réponse"
+
 #: src/connections/connector-prompts.ts
 msgid "Prepare three variations of our next social post, each in a different tone"
 msgstr "Prépare trois variantes de notre prochain post sur les réseaux sociaux, chacune sur un ton différent"
@@ -16969,6 +17032,10 @@ msgstr "Préparation du MCP personnalisé {name}"
 msgid "Preparing the preview"
 msgstr "Préparation de l’aperçu"
 
+#: src/home/home-mail-body.tsx
+msgid "Preparing your reply…"
+msgstr "Préparation de votre réponse…"
+
 #: src/frame/ui-words.tsx
 msgctxt "ranges of dates to pick"
 msgid "Presets"
@@ -16995,6 +17062,7 @@ msgid "Presses \"{words}\""
 msgstr "Appuie sur « {words} »"
 
 #: src/apps/preview-controls.tsx
+#: src/home/home-mail-body.tsx
 msgid "Preview"
 msgstr "Aperçu"
 
@@ -17027,6 +17095,10 @@ msgstr "Précédente"
 #: src/activity/audit-event.tsx
 msgid "Previous hash"
 msgstr "Hachage précédent"
+
+#: src/home/home-mail-bar.tsx
+msgid "Previous mail"
+msgstr "Mail précédent"
 
 #: src/frame/ui-words.tsx
 msgid "Previous month"
@@ -18199,6 +18271,10 @@ msgstr "A remplacé la clé d’un fournisseur d’IA"
 #: src/home/first-account.tsx
 msgid "Replies drafted in your voice"
 msgstr "Réponses rédigées dans votre style"
+
+#: src/home/home-mail-body.tsx
+msgid "Reply"
+msgstr "Répondre"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Reply concisely in Dutch using informal “je”. Put action items at the top."
@@ -19511,6 +19587,11 @@ msgctxt "send a message"
 msgid "Send"
 msgstr "Envoyer"
 
+#: src/home/home-mail-body.tsx
+msgctxt "sends a mail reply"
+msgid "Send"
+msgstr "Envoyer"
+
 #: src/brain/interview-teams.tsx
 msgid "Send {name}’s links now?"
 msgstr "Envoyer les liens de {name} maintenant ?"
@@ -19539,6 +19620,10 @@ msgstr "Envoyer et suivre des signatures électroniques"
 #: src/frame/ui-words.tsx
 msgid "Send answer"
 msgstr "Envoyer la réponse"
+
+#: src/home/home-mail-body.tsx
+msgid "Send anyway"
+msgstr "Envoyer quand même"
 
 #: src/connections/descriptions.ts
 msgid "Send email and SMS campaigns"
@@ -19615,6 +19700,10 @@ msgstr "Enregistrements sensibles"
 msgid "Sent"
 msgstr "Envoyé"
 
+#: src/home/home-card-head.tsx
+msgid "Sent · {time}"
+msgstr "Envoyé · {time}"
+
 #: src/inbox/outcome-details.tsx
 msgid "Sent <0>{sent}</0>"
 msgstr "Envoyé <0>{sent}</0>"
@@ -19647,6 +19736,10 @@ msgstr "Envoyé par l'app"
 #: src/brain/interviews.tsx
 msgid "Sent by you"
 msgstr "Envoyés par vous"
+
+#: src/home/home-mail-body.tsx
+msgid "Sent your reply: {title}"
+msgstr "Votre réponse est envoyée : {title}"
 
 #: src/chat/chat-chart-series.tsx
 msgid "Series shown"
@@ -20022,9 +20115,9 @@ msgstr "Afficher la clé"
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-brief-body.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
+#: src/home/home-meeting-body.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show less"
 msgstr "Afficher moins"
@@ -20039,8 +20132,8 @@ msgstr "Me montrer"
 #: src/chat/approval-parts.tsx
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-brief-body.tsx
 #: src/home/home-held-write-body.tsx
+#: src/home/home-meeting-body.tsx
 #: src/onboarding/place-picker.tsx
 msgid "Show more"
 msgstr "Afficher plus"
@@ -21868,6 +21961,10 @@ msgid "That key didn't work."
 msgstr "Cette clé n'a pas fonctionné."
 
 #: src/error-words.ts
+msgid "That may not have worked. Check in the app itself, and do it there if it's missing."
+msgstr "Cela n’a peut-être pas fonctionné. Vérifiez dans l’app elle-même, et faites-le là si cela manque."
+
+#: src/error-words.ts
 msgid "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp."
 msgstr "Ce serveur n’accepte que les clients qui y sont enregistrés. Saisissez l’ID client que son fournisseur a délivré pour Grasp."
 
@@ -22646,6 +22743,10 @@ msgstr "Le fournisseur a refusé l'accès, vos déclencheurs n'y lancent donc pl
 #: src/activity/audit-event.tsx
 msgid "The record as JSON"
 msgstr "L’enregistrement en JSON"
+
+#: src/error-words.ts
+msgid "The reply couldn't be prepared this time. Try again, or answer it in your mailbox."
+msgstr "La réponse n’a pas pu être préparée cette fois-ci. Réessayez, ou répondez depuis votre boîte mail."
 
 #: src/apps/app-access-requests.tsx
 msgid "The request allows nothing until an admin grants it. They see what the app asks for and decide."
@@ -23526,6 +23627,14 @@ msgstr "Cette connexion ne fonctionne plus et doit être reconnectée."
 msgid "This connector isn't available."
 msgstr "Ce connecteur n’est pas disponible."
 
+#: src/error-words.ts
+msgid "This conversation changed since the reply was written. Look again before you answer."
+msgstr "Cette conversation a changé depuis la rédaction de la réponse. Regardez-la à nouveau avant de répondre."
+
+#: src/home/home-mail-body.tsx
+msgid "This conversation changed since you wrote your reply. Check it before you send it."
+msgstr "Cette conversation a changé depuis que vous avez écrit votre réponse. Vérifiez-la avant de l’envoyer."
+
 #: src/interview/page.tsx
 msgid "This conversation is for {name}."
 msgstr "Cette conversation est pour {name}."
@@ -23744,6 +23853,10 @@ msgstr "C’est un ancien fichier Office. Enregistrez-le en .docx, .xlsx ou PDF,
 msgid "This is answered once you decide on the change."
 msgstr "La réponse viendra une fois votre décision prise sur la modification."
 
+#: src/home/home-mail-body.tsx
+msgid "This is my reply so far:"
+msgstr "Voici ma réponse pour l’instant :"
+
 #: src/error-words.ts
 msgid "This is no longer in the Brain."
 msgstr "Ceci n’est plus dans le Brain."
@@ -23841,6 +23954,10 @@ msgstr "Cette liste est trop longue. Je peux prendre jusqu’à {peopleMost} per
 #: src/workflows/insert-data.tsx
 msgid "This loop"
 msgstr "Cette boucle"
+
+#: src/home/home-mail-body.tsx
+msgid "This mail can't be answered from Home. Answer it in your mailbox."
+msgstr "Impossible de répondre à ce mail depuis l’accueil. Répondez-y depuis votre boîte mail."
 
 #: src/chat/connector-proposal-card.tsx
 msgid "This MCP server is already added and connected."
@@ -24548,6 +24665,10 @@ msgstr "À"
 msgctxt "an email's recipients"
 msgid "To"
 msgstr "À"
+
+#: src/home/home-mail-body.tsx
+msgid "To {toPeople}"
+msgstr "À {toPeople}"
 
 #: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
@@ -25602,7 +25723,7 @@ msgstr "Version à examiner : {version}"
 msgid "Versions"
 msgstr "Versions"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "a meeting's video link"
 msgid "Video call"
 msgstr "Appel vidéo"
@@ -26742,7 +26863,7 @@ msgstr "Quand, en UTC"
 msgid "Where"
 msgstr "Où"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "a meeting's place"
 msgid "Where"
 msgstr "Lieu"
@@ -26958,11 +27079,11 @@ msgctxt "a workflow's settings row: its sharing"
 msgid "Who can use it"
 msgstr "Qui peut l'utiliser"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "Who comes"
 msgstr "Participants"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "a meeting's people"
 msgid "Who comes"
 msgstr "Participants"
@@ -27382,6 +27503,11 @@ msgstr "Rédige de courtes notes de version à partir du travail de cette semain
 msgid "Write the weekly report"
 msgstr "Rédiger le rapport hebdomadaire"
 
+#: src/error-words.ts
+#: src/home/home-mail-body.tsx
+msgid "Write your reply first, then send it."
+msgstr "Rédigez d’abord votre réponse, puis envoyez-la."
+
 #: src/workflows/workflow-settings.tsx
 msgid "Writes a model may steer:"
 msgstr "Écritures qu’un modèle peut orienter :"
@@ -27649,6 +27775,10 @@ msgid "You cannot open this"
 msgstr "Vous ne pouvez pas ouvrir ceci"
 
 #: src/error-words.ts
+msgid "You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway."
+msgstr "Vous avez changé les horaires de cette réponse : ils n’ont donc pas été vérifiés dans votre agenda. Vérifiez-les vous-même, puis envoyez-la quand même."
+
+#: src/error-words.ts
 msgid "You deleted a skill with this name before, so the name can't be used again. Choose another name."
 msgstr "Vous avez déjà supprimé un skill portant ce nom, ce nom ne peut donc pas être réutilisé. Choisissez un autre nom."
 
@@ -27856,6 +27986,7 @@ msgid "Your AI runs on your own keys"
 msgstr "Votre IA fonctionne avec vos propres clés"
 
 #: src/chat/brain-questions.tsx
+#: src/home/home-mail-body.tsx
 msgid "Your answer"
 msgstr "Votre réponse"
 
@@ -27900,6 +28031,10 @@ msgstr "Votre navigateur a bloqué le micro. Autorisez-le pour ce site dans la b
 #: src/chat/dictation.ts
 msgid "Your browser doesn't let Grasp use the microphone. Allow it in the browser's settings to dictate."
 msgstr "Votre navigateur ne laisse pas Grasp utiliser le micro. Autorisez-le dans les réglages du navigateur pour dicter."
+
+#: src/error-words.ts
+msgid "Your calendar couldn't be checked for the times in your reply. Try again, or send it anyway."
+msgstr "Les horaires de votre réponse n’ont pas pu être vérifiés dans votre agenda. Réessayez, ou envoyez-la quand même."
 
 #: src/workflows/workflow-flow.tsx
 msgid "Your change didn't go through"
@@ -27976,6 +28111,10 @@ msgid "Your company has used this month's AI allowance from Grasp. It resets nex
 msgstr "Votre entreprise a utilisé tout son quota d’IA de Grasp pour ce mois-ci. Il se renouvelle le mois prochain, ou un administrateur peut connecter le propre fournisseur d’IA de votre entreprise dans Paramètres › IA et dépenses."
 
 #: src/error-words.ts
+msgid "Your company hasn't turned on sending mail from Grasp."
+msgstr "Votre entreprise n’a pas activé l’envoi de mails depuis Grasp."
+
+#: src/error-words.ts
 msgid "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on under Agents, on the company's first agent's page, under Access."
 msgstr "Votre entreprise n’a pas activé le type d’accès dont cet outil a besoin, il ne peut donc pas encore être autorisé. Un administrateur peut l’activer sous Agents, sur la page du premier agent de l’entreprise, sous Accès."
 
@@ -28037,7 +28176,7 @@ msgstr "Vos conversations dans les applications de chat"
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
 msgstr "Votre annuaire n’a pas laissé Grasp les lister, personne n’a donc été suspendu pour un compte supprimé là-bas. Reconnectez l’annuaire avec un compte administrateur."
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-mail-body.tsx
 msgid "Your Don't show me list is full. Remove one in Home preferences."
 msgstr "Votre liste Ne pas me montrer est pleine. Retirez-en un dans les préférences."
 
@@ -28171,6 +28310,18 @@ msgstr "Votre question"
 #: src/onboarding/document-visitors.tsx
 msgid "Your quote template, perhaps?"
 msgstr "Votre modèle de devis, peut-être ?"
+
+#: src/home/home-mail-body.tsx
+msgid "Your reply"
+msgstr "Votre réponse"
+
+#: src/error-words.ts
+msgid "Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there."
+msgstr "Votre réponse a peut-être été envoyée. Vérifiez vos mails envoyés, et répondez depuis votre boîte mail si elle n’y est pas."
+
+#: src/error-words.ts
+msgid "Your reply wasn't sent. Try again in a minute."
+msgstr "Votre réponse n’a pas été envoyée. Réessayez dans une minute."
 
 #: ../research/client/results.tsx
 msgid "Your results"
@@ -28328,618 +28479,3 @@ msgstr "Zoom arrière"
 #: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zurich"
-
-#: src/drafts/share-with-team.tsx
-msgid "Checks"
-msgstr "Vérifications"
-
-#: src/drafts/share-with-team.tsx
-msgid "Checks pass"
-msgstr "Les vérifications passent"
-
-#: src/drafts/share-with-team.tsx
-msgid "It changes the App's data: see What changes."
-msgstr "Il modifie les données de l’App : voir Ce qui change."
-
-#: src/drafts/share-with-team.tsx
-msgid "Live, {named}"
-msgstr "En ligne, {named}"
-
-#: src/drafts/share-with-team.tsx
-msgid "Live, {named}; can't open"
-msgstr "En ligne, {named} ; ne s’ouvre pas"
-
-#: src/drafts/share-with-team.tsx
-msgid "Live, {named}; changes not live yet"
-msgstr "En ligne, {named} ; modifications pas encore en ligne"
-
-#: src/drafts/share-with-team.tsx
-msgid "Not live"
-msgstr "Pas en ligne"
-
-#: src/drafts/share-with-team.tsx
-msgid "Nothing changed since the live version."
-msgstr "Rien n’a changé depuis la version en ligne."
-
-#: src/drafts/share-with-team.tsx
-msgctxt "where an App stands"
-msgid "Status"
-msgstr "Statut"
-
-#: src/settings/event-source-activity.tsx
-msgid "{count, plural, one {# delivery refused in the last seven days: it wasn't signed with this source's secret.} other {# deliveries refused in the last seven days: they weren't signed with this source's secret.}}"
-msgstr "{count, plural, one {# livraison refusée au cours des sept derniers jours : elle n’était pas signée avec le secret de cette source.} other {# livraisons refusées au cours des sept derniers jours : elles n’étaient pas signées avec le secret de cette source.}}"
-
-#: src/settings/event-sources.tsx
-msgid "Add a source"
-msgstr "Ajouter une source"
-
-#: src/settings/event-sources.tsx
-msgid "Add a source for each system that sends Grasp events."
-msgstr "Ajoutez une source pour chaque système qui envoie des événements à Grasp."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "An event from a webhook source"
-msgstr "Un événement d’une source de webhook"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Choose a source."
-msgstr "Choisissez une source."
-
-#: src/settings/event-sources.tsx
-msgid "Delete the source"
-msgstr "Supprimer la source"
-
-#: src/connections/request-app-dialog.tsx
-msgctxt "“Requested” is the name of a section on the Connectors page."
-msgid "Grasp checks what it takes to connect it. You find it under Requested."
-msgstr "Grasp vérifie ce qu’il faut pour la connecter. Vous la trouvez sous Demandées."
-
-#: src/settings/sections.ts
-msgid "Incoming events"
-msgstr "Événements entrants"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
-msgstr "Sa source a été supprimée, il ne lance donc rien : supprimez-le, ou ajoutez un déclencheur sur une autre source."
-
-#: src/settings/event-sources.tsx
-msgid "No event from this source starts anything until you make it a new secret."
-msgstr "Aucun événement de cette source ne lance quoi que ce soit tant que vous ne lui générez pas un nouveau secret."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "No webhook source yet: an admin adds one in Settings, with the URL and secret its sender uses."
-msgstr "Aucune source de webhook pour l’instant : un administrateur en ajoute une dans les Paramètres, avec l’URL et le secret qu’utilise son expéditeur."
-
-#: src/workflows/trigger-description.ts
-msgid "On {type} events from a deleted webhook source"
-msgstr "Sur les événements {type} d’une source de webhook supprimée"
-
-#: src/connections/requested-apps.tsx
-msgctxt "apps someone asked for"
-msgid "Requested"
-msgstr "Demandées"
-
-#: src/settings/event-sources.tsx
-msgid "The secret is revoked: nothing this source sends starts a workflow until you make it a new one."
-msgstr "Le secret est révoqué : rien de ce que cette source envoie ne lance de workflow tant que vous n’en créez pas un nouveau."
-
-#: src/error-words.ts
-msgid "This source can't be added. Check its name and try again."
-msgstr "Cette source ne peut pas être ajoutée. Vérifiez son nom, puis réessayez."
-
-#: src/error-words.ts
-msgid "This source no longer exists."
-msgstr "Cette source n’existe plus."
-
-#: src/settings/ai-providers.tsx
-msgid "Name a model it serves, under Models, to test it."
-msgstr "Indiquez sous Modèles un modèle qu’il propose pour le tester."
-
-#: src/settings/ai-providers.tsx
-msgid "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
-msgstr "Aucun fournisseur à vous n’est connecté : en passant à vos propres clés, l’IA reste désactivée jusqu’à ce que vous en ajoutiez un."
-
-#: src/settings/ai-providers.tsx
-msgid "This month: {spent} of {limit}."
-msgstr "Ce mois-ci : {spent} sur {limit}."
-
-#: src/settings/ai-providers.tsx
-msgid "Used for chats, apps, and workflows. Small background tasks automatically use the fastest low-cost model."
-msgstr "Utilisé pour les chats, les apps et les workflows. Les petites tâches en arrière-plan utilisent automatiquement le modèle économique le plus rapide."
-
-#: src/connections/app/words.ts
-msgid "{count, plural, one {The # tool} other {All # tools}}"
-msgstr "{count, plural, one {L’outil} other {Les # outils}}"
-
-#. How many of an app's tools change something.
-#: src/connections/app/words.ts
-msgid "{count} change"
-msgstr "{count} modifient"
-
-#. How many of an app's tools only read.
-#: src/connections/app/words.ts
-msgid "{count} read"
-msgstr "{count} lisent"
-
-#: src/connections/app/words.ts
-msgid "{toolCount, plural, one {# tool} other {# tools}}"
-msgstr "{toolCount, plural, one {# outil} other {# outils}}"
-
-#: src/settings/ai-spend.tsx
-msgid "{top} spent the most this month."
-msgstr "{top} a le plus dépensé ce mois-ci."
-
-#: src/connections/add-connector.tsx
-msgid "A key in a header"
-msgstr "Une clé dans un en-tête"
-
-#: src/error-words.ts
-msgid "A time in your reply is no longer free in your calendar. Change it, or send it anyway."
-msgstr "Un horaire de votre réponse n’est plus libre dans votre agenda. Modifiez-le, ou envoyez la réponse quand même."
-
-#: src/connections/app/words.ts
-msgid "Account"
-msgstr "Compte"
-
-#: src/connections/add-connector.tsx
-msgid "Add a connector by URL"
-msgstr "Ajouter un connecteur par URL"
-
-#: src/routes/_shell.connectors.index.tsx
-msgid "Add connector by URL"
-msgstr "Ajouter un connecteur par URL"
-
-#: src/connections/add-connector.tsx
-msgid "Add the connector"
-msgstr "Ajouter le connecteur"
-
-#: src/home/home-mail-body.tsx
-msgid "Adjust in chat"
-msgstr "Ajuster dans le chat"
-
-#: src/agents/own-agents-admin.tsx
-msgid "Agents people make for themselves. Only their owner sees and asks them, and they do at most what Grasp may do for that person. You see how many each person has and what they cost, never what they are told."
-msgstr "Des agents que les personnes créent pour elles-mêmes. Seul leur propriétaire les voit et les interroge, et ils font au plus ce que Grasp peut faire pour cette personne. Vous voyez combien chacun en a et ce qu'ils coûtent, jamais ce qu'on leur dit."
-
-#: src/home/home-mail-body.tsx
-msgid "Also covers {related}"
-msgstr "Concerne aussi {related}"
-
-#: src/connections/add-connector.tsx
-msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
-msgstr "Toute app dotée de son propre serveur MCP. Grasp conserve l’accès dans votre déploiement, et chacun la connecte depuis sa page."
-
-#: src/agents/own-agents-admin.tsx
-msgid "Anyone in the company can make agents of their own."
-msgstr "Toute personne de l'entreprise peut créer ses propres agents."
-
-#: src/chat/backdrop/preview.tsx
-msgid "Ask anything"
-msgstr "Posez une question"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Aurora"
-msgstr "Aurore"
-
-#: src/settings/ai-providers.tsx
-msgid "Automatic: same as the default model"
-msgstr "Automatique : identique au modèle par défaut"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Bayer"
-msgstr "Bayer"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Bayer grid"
-msgstr "Bayer en grille"
-
-#: src/home/home-mail-body.tsx
-msgid "Bcc {bccPeople}"
-msgstr "Cci {bccPeople}"
-
-#: src/home/home-mail-body.tsx
-msgid "Cc {ccPeople}"
-msgstr "Cc {ccPeople}"
-
-#: src/activity/audit-words.ts
-msgid "Changed the default and fallback models"
-msgstr "A modifié les modèles par défaut et de secours"
-
-#: src/activity/audit-words.ts
-msgid "Changed the model for small tasks"
-msgstr "A modifié le modèle pour les petites tâches"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Chat background"
-msgstr "Arrière-plan du chat"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Cliffs"
-msgstr "Falaises"
-
-#: src/settings/composer-settings.tsx
-msgid "Colour"
-msgstr "Couleur"
-
-#: src/settings/backdrop-settings.tsx
-msgctxt "a background's colour"
-msgid "Colour"
-msgstr "Couleur"
-
-#: src/routes/_shell.settings.instructions.tsx
-msgid "Company instructions"
-msgstr "Instructions de l’entreprise"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Dark edge"
-msgstr "Bord sombre"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Deep"
-msgstr "Profond"
-
-#: src/settings/ai-providers.tsx
-msgid "Default model"
-msgstr "Modèle par défaut"
-
-#: src/settings/composer-settings.tsx
-msgctxt "the chat box's edge"
-msgid "Dither"
-msgstr "Tramé"
-
-#: src/home/home-mail-body.tsx
-msgid "Done: {label}"
-msgstr "Fait : {label}"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Door"
-msgstr "Porte"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Dots"
-msgstr "Points"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Dunes"
-msgstr "Dunes"
-
-#: src/connections/add-connector.tsx
-msgid "Each person who connects it types their own key, which goes in this header."
-msgstr "Chaque personne qui la connecte saisit sa propre clé, envoyée dans cet en-tête."
-
-#: src/settings/composer-settings.tsx
-msgid "Edge"
-msgstr "Bord"
-
-#: src/settings/ai-providers.tsx
-msgid "Fallbacks"
-msgstr "Modèles de secours"
-
-#: src/error-words.ts
-msgid "Fill in the part in [brackets] first, then send your reply."
-msgstr "Complétez d’abord la partie entre [crochets], puis envoyez votre réponse."
-
-#: src/connections/add-connector.tsx
-msgid "For a server inside your company's own network, with no public address."
-msgstr "Pour un serveur à l’intérieur du réseau de votre entreprise, sans adresse publique."
-
-#: src/settings/ai-providers.tsx
-msgid "For when the default's provider is down"
-msgstr "Pour quand le fournisseur du modèle par défaut est en panne"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Fuji"
-msgstr "Fuji"
-
-#: src/routes/_shell.settings.workspace.tsx
-#: src/settings/staff-access.tsx
-msgid "Grasp staff access"
-msgstr "Accès du personnel de Grasp"
-
-#: src/settings/staff-access.tsx
-msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
-msgstr "L’équipe de Grasp peut se connecter en tant qu’administrateur pour vous aider à la configuration et au support. Tout ce qu’elle fait figure dans votre journal d’audit."
-
-#: src/settings/backdrop-settings.tsx
-msgid "Grid"
-msgstr "Grille"
-
-#: src/home/home-mail-body.tsx
-msgid "Help me adjust my reply to {who} about “{about}”."
-msgstr "Aidez-moi à ajuster ma réponse à {who} au sujet de « {about} »."
-
-#: src/home/home-mail-body.tsx
-msgid "Help me answer {who} about “{about}”."
-msgstr "Aidez-moi à répondre à {who} au sujet de « {about} »."
-
-#: src/connections/add-connector.tsx
-msgid "How it signs in"
-msgstr "Comment se fait la connexion"
-
-#: src/settings/composer-settings.tsx
-msgid "How that light is drawn"
-msgstr "Comment cette lumière est dessinée"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Ink"
-msgstr "Encre"
-
-#: src/routes/_shell.settings.instructions.tsx
-msgid "Lasting facts"
-msgstr "Faits durables"
-
-#: src/settings/composer-settings.tsx
-msgid "Lavender"
-msgstr "Lavande"
-
-#: src/settings/staff-access.tsx
-msgid "Let Grasp staff sign in"
-msgstr "Autoriser le personnel de Grasp à se connecter"
-
-#: src/agents/own-agents-admin.tsx
-msgid "Let people make agents of their own"
-msgstr "Permettre aux personnes de créer leurs propres agents"
-
-#: src/settings/backdrop-settings.tsx
-msgctxt "a background's colour"
-msgid "Light"
-msgstr "Clair"
-
-#: src/settings/composer-settings.tsx
-msgctxt "Grasp's own working light"
-msgid "Light"
-msgstr "Lumière"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Light edge"
-msgstr "Bord clair"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Lime"
-msgstr "Citron vert"
-
-#: src/home/home-mail-bar.tsx
-msgid "Mail · {place} of {total}"
-msgstr "Mail · {place} sur {total}"
-
-#: src/settings/backdrop-settings.tsx
-#: src/settings/composer-settings.tsx
-msgid "Mint"
-msgstr "Menthe"
-
-#: src/settings/ai-providers.tsx
-msgid "Model for small tasks"
-msgstr "Modèle pour les petites tâches"
-
-#: src/home/home-mail-bar.tsx
-msgid "Next mail"
-msgstr "Mail suivant"
-
-#: src/agents/own-agents-admin.tsx
-msgid "Nobody can make one, and those people have don't answer until you turn this back on."
-msgstr "Personne ne peut en créer, et ceux qui existent ne répondent plus jusqu'à ce que vous réactiviez ceci."
-
-#: src/agents/own-agents-admin.tsx
-msgid "Nobody has an agent of their own yet."
-msgstr "Personne n'a encore d'agent à soi."
-
-#: src/connections/add-connector.tsx
-msgid "Only for a server that doesn't register Grasp itself: the client its vendor issued for Grasp."
-msgstr "Seulement pour un serveur qui n’enregistre pas Grasp lui-même : le client que son éditeur a émis pour Grasp."
-
-#: src/settings/backdrop-settings.tsx
-msgid "Pattern"
-msgstr "Motif"
-
-#: src/connections/add-connector.tsx
-msgid "People sign in at the server"
-msgstr "Chacun se connecte sur le serveur"
-
-#: src/agents/own-agents-admin.tsx
-#: src/routes/_shell.settings.workspace.tsx
-msgid "People's own agents"
-msgstr "Agents personnels"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Pixel sand"
-msgstr "Sable en pixels"
-
-#: src/home/home-mail-body.tsx
-msgid "Prepare reply"
-msgstr "Préparer la réponse"
-
-#: src/home/home-mail-body.tsx
-msgid "Preparing your reply…"
-msgstr "Préparation de votre réponse…"
-
-#: src/chat/backdrop/preview.tsx
-msgid "Preview of your chat background"
-msgstr "Aperçu de l’arrière-plan de votre chat"
-
-#: src/home/home-mail-bar.tsx
-msgid "Previous mail"
-msgstr "Mail précédent"
-
-#: src/connections/connector-row.tsx
-msgid "Quick view {app}"
-msgstr "Aperçu rapide de {app}"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Randomize"
-msgstr "Au hasard"
-
-#: src/connections/add-connector.tsx
-msgid "Reached through your company network"
-msgstr "Accessible via le réseau de votre entreprise"
-
-#: src/home/home-mail-body.tsx
-msgid "Reply"
-msgstr "Répondre"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Rings"
-msgstr "Anneaux"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Sand"
-msgstr "Sable"
-
-#: src/settings/staff-access.tsx
-msgid "See what Grasp staff did"
-msgstr "Voir ce qu’a fait le personnel de Grasp"
-
-#: src/home/home-mail-body.tsx
-msgctxt "sends a mail reply"
-msgid "Send"
-msgstr "Envoyer"
-
-#: src/home/home-mail-body.tsx
-msgid "Send anyway"
-msgstr "Envoyer quand même"
-
-#: src/home/home-card-head.tsx
-msgid "Sent · {time}"
-msgstr "Envoyé · {time}"
-
-#: src/home/home-mail-body.tsx
-msgid "Sent your reply: {title}"
-msgstr "Votre réponse est envoyée : {title}"
-
-#: src/connections/app/words.ts
-msgid "Signed in as"
-msgstr "Connecté en tant que"
-
-#: src/settings/composer-settings.tsx
-msgctxt "the chat box's edge"
-msgid "Smooth"
-msgstr "Doux"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Starry night"
-msgstr "Nuit étoilée"
-
-#: src/error-words.ts
-msgid "That may not have worked. Check in the app itself, and do it there if it's missing."
-msgstr "Cela n’a peut-être pas fonctionné. Vérifiez dans l’app elle-même, et faites-le là si cela manque."
-
-#: src/connections/add-connector.tsx
-msgid "The address of its MCP server, as its vendor gives it."
-msgstr "L’adresse de son serveur MCP, telle que son éditeur la donne."
-
-#: src/connections/add-connector.tsx
-msgid "The admin who connects it types its key, which goes in this header."
-msgstr "L’administrateur qui la connecte saisit sa clé, envoyée dans cet en-tête."
-
-#: src/connections/add-connector.tsx
-msgid "The client ID is at most 512 characters, and its secret at most 4,096."
-msgstr "L’ID client fait au plus 512 caractères, et son secret au plus 4 096."
-
-#: src/settings/ai-providers.tsx
-msgid "The default model's provider was removed. Choose a new default."
-msgstr "Le fournisseur du modèle par défaut a été supprimé. Choisissez un nouveau modèle par défaut."
-
-#: src/settings/composer-settings.tsx
-msgid "The light around the box while Grasp works"
-msgstr "La lumière autour de la zone pendant que Grasp travaille"
-
-#: src/error-words.ts
-msgid "The reply couldn't be prepared this time. Try again, or answer it in your mailbox."
-msgstr "La réponse n’a pas pu être préparée cette fois-ci. Réessayez, ou répondez depuis votre boîte mail."
-
-#: src/error-words.ts
-msgid "This conversation changed since the reply was written. Look again before you answer."
-msgstr "Cette conversation a changé depuis la rédaction de la réponse. Regardez-la à nouveau avant de répondre."
-
-#: src/home/home-mail-body.tsx
-msgid "This conversation changed since you wrote your reply. Check it before you send it."
-msgstr "Cette conversation a changé depuis que vous avez écrit votre réponse. Vérifiez-la avant de l’envoyer."
-
-#: src/home/home-mail-body.tsx
-msgid "This is my reply so far:"
-msgstr "Voici ma réponse pour l’instant :"
-
-#: src/home/home-mail-body.tsx
-msgid "This mail can't be answered from Home. Answer it in your mailbox."
-msgstr "Impossible de répondre à ce mail depuis l’accueil. Répondez-y depuis votre boîte mail."
-
-#: src/error-words.ts
-msgid "This server was already added."
-msgstr "Ce serveur a déjà été ajouté."
-
-#: src/home/home-mail-body.tsx
-msgid "To {toPeople}"
-msgstr "À {toPeople}"
-
-#: src/settings/ai-providers.tsx
-msgid "Used in this order when the default's provider is down"
-msgstr "Utilisés dans cet ordre quand le fournisseur du modèle par défaut est en panne"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Wanderer"
-msgstr "Voyageur"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Wave"
-msgstr "Vague"
-
-#: src/settings/ai-providers.tsx
-msgid "What chat, agents and workflows run on"
-msgstr "Ce sur quoi tournent le chat, les agents et les workflows"
-
-#: src/routes/_shell.settings.instructions.tsx
-msgid "What every chat in the company starts with. Only admins change them."
-msgstr "Ce par quoi commence chaque conversation de l’entreprise. Seuls les administrateurs les modifient."
-
-#: src/chat/backdrop/preview.tsx
-msgid "What should we look at today?"
-msgstr "Que regardons-nous aujourd’hui ?"
-
-#: src/agents/own-agents-admin.tsx
-msgid "What they cost couldn't be loaded."
-msgstr "Leur coût n'a pas pu être chargé."
-
-#: src/routes/_shell.settings.instructions.tsx
-msgid "What your own chats with Grasp start with. Only you read them."
-msgstr "Ce par quoi commencent vos propres conversations avec Grasp. Vous seul les lisez."
-
-#: src/error-words.ts
-#: src/home/home-mail-body.tsx
-msgid "Write your reply first, then send it."
-msgstr "Rédigez d’abord votre réponse, puis envoyez-la."
-
-#: src/error-words.ts
-msgid "Your calendar couldn't be checked for the times in your reply. Try again, or send it anyway."
-msgstr "Les horaires de votre réponse n’ont pas pu être vérifiés dans votre agenda. Réessayez, ou envoyez-la quand même."
-
-#: src/error-words.ts
-msgid "Your company hasn't turned on sending mail from Grasp."
-msgstr "Votre entreprise n’a pas activé l’envoi de mails depuis Grasp."
-
-#: src/routes/_shell.settings.instructions.tsx
-msgid "Your instructions"
-msgstr "Vos instructions"
-
-#: src/home/home-mail-body.tsx
-msgid "Your reply"
-msgstr "Votre réponse"
-
-#: src/error-words.ts
-msgid "Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there."
-msgstr "Votre réponse a peut-être été envoyée. Vérifiez vos mails envoyés, et répondez depuis votre boîte mail si elle n’y est pas."
-
-#: src/error-words.ts
-msgid "Your reply wasn't sent. Try again in a minute."
-msgstr "Votre réponse n’a pas été envoyée. Réessayez dans une minute."
-
-#: src/settings/ai-providers.tsx
-msgid "{model}, and {smallModel} for small tasks"
-msgstr "{model}, et {smallModel} pour les petites tâches"
-
-#: src/error-words.ts
-msgid "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
-msgstr "L’accueil n’utilise plus cette app. Activez-la dans les préférences de l’accueil, ou faites-le dans l’app elle-même."
-
-#: src/error-words.ts
-msgid "You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway."
-msgstr "Vous avez changé les horaires de cette réponse : ils n’ont donc pas été vérifiés dans votre agenda. Vérifiez-les vous-même, puis envoyez-la quand même."
