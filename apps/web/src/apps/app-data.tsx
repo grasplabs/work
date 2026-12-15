@@ -149,7 +149,7 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space[2],
     paddingBlock: space[3],
-    paddingInline: space[4],
+    paddingInline: space.tableCellInline,
     borderBottomStyle: "solid",
     borderBottomWidth: size.hairline,
     borderBottomColor: colors.border,
@@ -161,7 +161,7 @@ const styles = stylex.create({
     flexShrink: 0,
     gap: space[2],
     paddingBlock: space[3],
-    paddingInline: space[4],
+    paddingInline: space.tableCellInline,
   },
   // The table runs flush to the pane's edges, so its box has no corners.
   grid: {

@@ -4,11 +4,23 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Card,
+  CardAction,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
 import { Checkbox, CheckboxGroup } from "@grasp-os/ui/components/checkbox";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@grasp-os/ui/components/dialog";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import {
   Item,
@@ -35,41 +47,42 @@ import { Text } from "@grasp-os/ui/components/text";
 import {
   ArrowUpDownIcon,
   Icon,
+  PlusIcon,
   SearchIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 
 import { formatList } from "../format.ts";
-import { WithInfo } from "../frame/info-tip.tsx";
 import type { ModelOperation } from "./data-model-changes.tsx";
 
 // A table's indexes and its search in an App's Data view, each by its
 // fields and what uses it: the App’s queries that read it, and the pages
 // that call them (core reads them from the App's code, `IndexUse`). One
 // that nothing uses, and one a query reads that the table lacks, are said
-// plainly. A new one is a field and what it's for, named from its field.
-
-// A form's measure: Damsko has no token for a column of cards.
-const VIEW_WIDE = "42rem";
-// The field picker's measure, as the old form had it.
-const FIELD_WIDE = "20rem";
+// plainly. A new one is a field and what it's for, named from its field,
+// added from the card's header in a dialog.
 
 const styles = stylex.create({
   scroll: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
+  // A column a form's width at most, in the middle of the pane, as a
+  // Settings page stands.
   view: {
     display: "grid",
+    alignContent: "start",
     gap: space[6],
-    maxWidth: VIEW_WIDE,
-    padding: space[6],
+    width: "100%",
+    maxWidth: size.formWidth,
+    marginInline: "auto",
+    paddingBlock: space[6],
+    paddingInline: space[4],
+    boxSizing: "border-box",
   },
   form: { display: "grid", gap: space[4] },
-  field: { maxWidth: FIELD_WIDE },
-  start: { justifySelf: "start" },
   missing: { margin: 0, paddingInlineStart: space[4] },
 });
 
@@ -130,7 +143,7 @@ const IndexRow = ({
   disabled: boolean;
   onRemove: () => void;
 }) => (
-  <Item size="sm">
+  <Item size="xs">
     <ItemMedia align="center" variant="icon">
       <Icon icon={icon} />
     </ItemMedia>
@@ -157,17 +170,26 @@ const IndexRow = ({
   </Item>
 );
 
-/** A new index, or the search, in one step: what it's for, and its field or fields. */
-const AddIndex = ({
+/**
+ * A new index, or the search, in one step, in a dialog: what it's for,
+ * and its field or fields. Drawn afresh each time it opens (its `key`),
+ * so its choices start again.
+ */
+const AddIndexDialog = ({
   table,
+  open,
   disabled,
+  onOpenChange,
   onChange,
 }: {
   table: DataModelTable;
+  open: boolean;
   disabled: boolean;
+  onOpenChange: (open: boolean) => void;
   onChange: (operation: ModelOperation) => Promise<boolean>;
 }) => {
   const { t } = useLingui();
+  const formId = useId();
   const fields = orderable(table);
   const texts = table.fields.flatMap(({ name, type }) =>
     type.kind === "text" ? [name] : []
@@ -184,36 +206,40 @@ const AddIndex = ({
     value: field,
     label: managed[field] ?? field,
   }));
-  const ready = kind === "index" ? by !== "" : searched.length > 0;
   const searching = kind === "search" && searchable;
+  const ready = searching ? searched.length > 0 : by !== "";
   return (
-    <Card size="sm" asChild>
-      <section aria-label={t`Add`}>
-        <CardHeader>
-          <CardTitle>{t`Add`}</CardTitle>
-        </CardHeader>
-        <CardContent>
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t`Add an index`}</DialogTitle>
+          <DialogDescription>
+            {t`An index keeps records in order of a field, so queries that sort or filter by it stay fast. Search finds records by their words.`}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody>
           <form
             aria-label={t`Add an index`}
+            id={formId}
             onSubmit={(event) => {
               event.preventDefault();
               void (async () => {
                 const made = await onChange(
-                  kind === "index"
+                  searching
                     ? {
+                        op: "addSearchIndex",
+                        table: table.name,
+                        fields: searched,
+                      }
+                    : {
                         op: "addIndex",
                         table: table.name,
                         name: indexNameFor(table, by),
                         fields: [by],
                       }
-                    : {
-                        op: "addSearchIndex",
-                        table: table.name,
-                        fields: searched,
-                      }
                 );
                 if (made) {
-                  setSearched([]);
+                  onOpenChange(false);
                 }
               })();
             }}
@@ -221,7 +247,7 @@ const AddIndex = ({
           >
             {searchable ? (
               <RadioGroup
-                aria-label={t`Add`}
+                aria-label={t`What it’s for`}
                 disabled={disabled}
                 onValueChange={(next) => {
                   setKind(next === "search" ? "search" : "index");
@@ -264,7 +290,7 @@ const AddIndex = ({
                 </CheckboxGroup>
               </Field>
             ) : (
-              <Field style={styles.field}>
+              <Field>
                 <FieldLabel>{t`Field`}</FieldLabel>
                 <Select
                   disabled={disabled}
@@ -283,18 +309,21 @@ const AddIndex = ({
                 </Select>
               </Field>
             )}
-            <Button
-              disabled={disabled || !ready}
-              style={styles.start}
-              type="submit"
-              variant="outline"
-            >
-              {searching ? t`Add search` : t`Add index`}
-            </Button>
           </form>
-        </CardContent>
-      </section>
-    </Card>
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose>{t`Cancel`}</DialogClose>
+          <Button
+            disabled={disabled || !ready}
+            form={formId}
+            type="submit"
+            variant="default"
+          >
+            {searching ? t`Add search` : t`Add index`}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };
 
@@ -312,6 +341,9 @@ export const IndexesView = ({
   onChange: (operation: ModelOperation) => Promise<boolean>;
 }) => {
   const { t } = useLingui();
+  const [adding, setAdding] = useState(false);
+  // Each opening draws the dialog afresh: its choices start again.
+  const [opened, setOpened] = useState(0);
   const mine = uses.filter((use) => use.table === table.name);
   const names = new Set(table.indexes.map(({ name }) => name));
   const missing = mine.filter(
@@ -344,14 +376,26 @@ export const IndexesView = ({
           </Alert>
         )}
         <Card size="sm" asChild>
-          <section aria-label={t`Indexes`}>
+          <section>
             <CardHeader>
-              <WithInfo
-                of="title"
-                info={t`An index keeps records in order of a field, so queries that sort or filter by it stay fast. Search finds records by their words.`}
-              >
-                <CardTitle>{t`Indexes`}</CardTitle>
-              </WithInfo>
+              <CardTitle level={2}>{t`Indexes`}</CardTitle>
+              <CardDescription>
+                {t`Indexes keep the queries that sort, filter or search this table fast.`}
+              </CardDescription>
+              <CardAction>
+                <Button
+                  disabled={disabled}
+                  onClick={() => {
+                    setOpened((before) => before + 1);
+                    setAdding(true);
+                  }}
+                  size="sm"
+                  variant="outline"
+                >
+                  <Icon icon={PlusIcon} />
+                  {t`Add index`}
+                </Button>
+              </CardAction>
             </CardHeader>
             <CardContent flush={!none}>
               {none ? (
@@ -408,14 +452,15 @@ export const IndexesView = ({
             </CardContent>
           </section>
         </Card>
-        <AddIndex
-          disabled={disabled}
-          // A new form for each change: the search's fields start again.
-          key={JSON.stringify([table.indexes, table.searchIndex])}
-          onChange={onChange}
-          table={table}
-        />
       </div>
+      <AddIndexDialog
+        disabled={disabled}
+        key={opened}
+        onChange={onChange}
+        onOpenChange={setAdding}
+        open={adding}
+        table={table}
+      />
     </div>
   );
 };

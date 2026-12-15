@@ -16,19 +16,26 @@ import type {
 } from "@grasp-os/shared/data-model";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import { Checkbox } from "@grasp-os/ui/components/checkbox";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@grasp-os/ui/components/card";
+import { Field, FieldGroup, FieldLabel } from "@grasp-os/ui/components/field";
 import {
   RadioGroup,
   RadioGroupItem,
 } from "@grasp-os/ui/components/radio-group";
+import { Switch } from "@grasp-os/ui/components/switch";
 import { CircleUserIcon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { formatList } from "../format.ts";
+import { SettingRow } from "../settings/section.tsx";
 import type { ModelOperation } from "./data-model-changes.tsx";
 
 // A table's access in an App's Data view, as two questions with one
@@ -184,25 +191,28 @@ const useChangeSentence = () => {
   };
 };
 
-// A form's measure: Damsko has no token for a column of questions.
-const FORM_WIDE = "42rem";
-
 const styles = stylex.create({
   scroll: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
+  // A column of cards a form's width at most, in the middle of the pane,
+  // as a Settings page stands.
   form: {
     display: "grid",
-    gap: space[8],
-    maxWidth: FORM_WIDE,
-    padding: space[6],
+    gap: space[6],
+    width: "100%",
+    maxWidth: size.formWidth,
+    marginInline: "auto",
+    paddingBlock: space[6],
+    paddingInline: space[4],
+    boxSizing: "border-box",
   },
-  question: {
+  answers: {
     display: "grid",
-    gap: space[3],
+    gap: space[4],
   },
-  start: { justifySelf: "start" },
+  foot: { display: "flex", justifyContent: "flex-end" },
 });
 
-/** One question: its answers to pick one of, and what the one picked means. */
+/** One question on a card of its own: its answers to pick one of, and what the one picked means. */
 const Question = ({
   legend,
   answers,
@@ -227,34 +237,41 @@ const Question = ({
     ? answers
     : [...answers, picked];
   return (
-    <div {...stylex.props(styles.question)}>
-      <Field>
-        <FieldLabel>{legend}</FieldLabel>
-        <RadioGroup
-          disabled={disabled}
-          onValueChange={(next) => {
-            const answer = answers.find((each) => choiceKey(each) === next);
-            if (answer !== undefined) {
-              onPick(answer);
-            }
-          }}
-          value={choiceKey(picked)}
-        >
-          {shown.map((choice) => {
-            const key = choiceKey(choice);
-            return (
-              <Field key={key} orientation="horizontal">
-                <RadioGroupItem disabled={!offered(choice)} value={key} />
-                <FieldLabel>{label(choice)}</FieldLabel>
-              </Field>
-            );
-          })}
-        </RadioGroup>
-      </Field>
-      <Alert icon={CircleUserIcon}>
-        <AlertDescription>{sentence}</AlertDescription>
-      </Alert>
-    </div>
+    <Card asChild size="sm">
+      <section>
+        <CardHeader>
+          <CardTitle level={2}>{legend}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div {...stylex.props(styles.answers)}>
+            <RadioGroup
+              aria-label={legend}
+              disabled={disabled}
+              onValueChange={(next) => {
+                const answer = answers.find((each) => choiceKey(each) === next);
+                if (answer !== undefined) {
+                  onPick(answer);
+                }
+              }}
+              value={choiceKey(picked)}
+            >
+              {shown.map((choice) => {
+                const key = choiceKey(choice);
+                return (
+                  <Field key={key} orientation="horizontal">
+                    <RadioGroupItem disabled={!offered(choice)} value={key} />
+                    <FieldLabel>{label(choice)}</FieldLabel>
+                  </Field>
+                );
+              })}
+            </RadioGroup>
+            <Alert icon={CircleUserIcon}>
+              <AlertDescription>{sentence}</AlertDescription>
+            </Alert>
+          </div>
+        </CardContent>
+      </section>
+    </Card>
   );
 };
 
@@ -320,27 +337,38 @@ export const AccessView = ({
           picked={change}
           sentence={changeSentence(change, name, changed.conditions)}
         />
-        <Field orientation="horizontal">
-          <Checkbox
-            checked={sensitive}
-            // A table stays sensitive once it is: its history kept no values.
-            disabled={disabled || table.sensitive}
-            onCheckedChange={(checked) => {
-              setSensitive(checked === true);
-            }}
-          />
-          <FieldLabel>
-            {t`Record every time someone looks at these records, and keep no past values`}
-          </FieldLabel>
-        </Field>
-        <Button
-          disabled={disabled || !dirty}
-          style={styles.start}
-          type="submit"
-          variant="default"
-        >
-          {t`Save access`}
-        </Button>
+        <Card size="sm">
+          <CardContent flush>
+            <FieldGroup controls="fit">
+              <SettingRow
+                help={
+                  table.sensitive
+                    ? t`Every look at these records is recorded. It stays on, as no past values were kept.`
+                    : t`Record every time someone looks at these records, and keep no past values`
+                }
+                label={t`Sensitive records`}
+              >
+                <Switch
+                  aria-label={t`Sensitive records`}
+                  checked={sensitive}
+                  // A table stays sensitive once it is: its history kept no values.
+                  disabled={disabled || table.sensitive}
+                  onCheckedChange={setSensitive}
+                />
+              </SettingRow>
+            </FieldGroup>
+          </CardContent>
+        </Card>
+        <div {...stylex.props(styles.foot)}>
+          <Button
+            disabled={disabled || !dirty}
+            size="sm"
+            type="submit"
+            variant="default"
+          >
+            {t`Save access`}
+          </Button>
+        </div>
       </form>
     </div>
   );
