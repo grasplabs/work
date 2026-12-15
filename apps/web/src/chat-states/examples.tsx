@@ -16,10 +16,15 @@ import { SourceMarks } from "../chat/sources.tsx";
 import type { SourceName } from "../chat/sources.tsx";
 import { brands, isBrand } from "../connections/brands.ts";
 
-import "./examples.css";
+import looks from "./examples.css?inline";
 
 // Looks to choose from, beside the one the chat has now. Local only: the
 // one chosen is built into the chat, the others go.
+
+// As a sheet of the page's own: the build keeps the app to one stylesheet.
+const sheet = new CSSStyleSheet();
+sheet.replaceSync(looks);
+document.adoptedStyleSheets.push(sheet);
 
 const styles = stylex.create({
   chips: { display: "flex", flexWrap: "wrap", gap: space["2"] },
