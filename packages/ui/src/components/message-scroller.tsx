@@ -96,7 +96,7 @@ export interface MessageScrollerProviderProps {
   scrollMargin?: number;
   /**
    * How much of the row before a newly sent turn stays in view above it, in pixels, added to
-   * `scrollMargin`. Left out, it is the top's fade, so the sent turn stands whole below it.
+   * `scrollMargin`. Left out, it is more than the top's fade, so the sent turn stands whole below it.
    * @default the space-16 token (64px)
    */
   scrollPreviousItemPeek?: number;
@@ -264,10 +264,10 @@ export interface MessageScrollerVisibility {
 
 const REDUCED = media.reducedMotion;
 
-// The fade at an edge with more rows past it: space-16 tall, clear for only the last space-1, so a
-// row cut there dissolves over most of a message's height, not in a thin band before the edge.
-const fadeTop = `transparent ${space["1"]}, black ${space["16"]}`;
-const fadeBottom = `black calc(100% - ${space["16"]}), transparent calc(100% - ${space["1"]})`;
+// The fade at an edge with more rows past it: space-6 tall, about a line of words, and clear only at
+// the edge itself, so a row cut there softens without washing out the lines being read.
+const fadeTop = `transparent, black ${space["6"]}`;
+const fadeBottom = `black calc(100% - ${space["6"]}), transparent`;
 
 // A row arriving: it fades in, a little lower first; with reduced motion it is simply there.
 const arrive = stylex.keyframes({
