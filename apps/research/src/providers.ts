@@ -2,9 +2,15 @@ import {
   agentConversationId,
   aiProviders,
 } from "@grasp-os/shared/ai-providers";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { agentContextOf } from "@grasp-os/shared/interview-context";
-import { researchAgent } from "@grasp-os/shared/interview-lab";
+import {
+  agentCursorSchema,
+  researchAgent,
+} from "@grasp-os/shared/interview-lab";
 import type {
+  LabCommand,
+  LabResult,
   InterviewerVersion,
   LabDetail,
   LabInvite,
@@ -24,6 +30,7 @@ import type {
   VoiceOpen,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
+import { canonicalText } from "@grasp-os/shared/json";
 import { boundedText } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
@@ -34,7 +41,8 @@ import {
   roleResult,
   roleRubric,
 } from "./role-review.ts";
-import { elevenHost, labLocation } from "./settings.ts";
+import { elevenHost, labLocation, loadSecret } from "./settings.ts";
+import type { Settings } from "./settings.ts";
 
 // A bad version must never open production. Redirects must never move
 // credentials or conversations to another region. Provider errors can
@@ -162,7 +170,8 @@ const tokenSchema = z.object({
 const requestJson = async (
   provider: "elevenlabs" | "mistral",
   url: URL,
-  init: RequestInit
+  init: RequestInit,
+  maxBytes = 65_536
 ): Promise<unknown> => {
   let response: Response;
   try {
@@ -179,7 +188,7 @@ const requestJson = async (
     await response.body?.cancel();
     throw new ProviderError(provider, "http", response.status);
   }
-  const json = await boundedText(response, 65_536).catch(() => {
+  const json = await boundedText(response, maxBytes).catch(() => {
     throw new ProviderError(provider, "network");
   });
   if (json === undefined) {
@@ -252,6 +261,201 @@ export const joinInterview = async (
     ),
     pass,
   };
+};
+
+type AgentCommand = Extract<
+  LabCommand,
+  { action: "listAgents" | "inspectAgent" }
+>;
+type AgentResult = Extract<LabResult, { type: "agent" | "agents" | "error" }>;
+
+const pageSchema = z.object({
+  agents: z
+    .array(
+      z.object({
+        agent_id: z.string(),
+        name: z.string(),
+        archived: z.boolean().optional(),
+      })
+    )
+    .max(100),
+  has_more: z.boolean(),
+  next_cursor: agentCursorSchema.nullish(),
+});
+
+const agentPage = (
+  body: unknown,
+  key: string,
+  cursor?: string
+): AgentResult => {
+  const page = pageSchema.safeParse(body);
+  if (!page.success) {
+    throw new ProviderError("elevenlabs", "schema");
+  }
+  const { agents, has_more: more, next_cursor: next } = page.data;
+  if (
+    more &&
+    (typeof next !== "string" || next === cursor || next.includes(key))
+  ) {
+    throw new ProviderError("elevenlabs", "schema");
+  }
+  return {
+    type: "agents",
+    agents: agents
+      .filter(
+        ({ agent_id: id, archived }) =>
+          archived !== true && researchAgent(id) && !id.includes(key)
+      )
+      .map(({ agent_id: agentId, name }) => ({
+        agentId,
+        name: name.includes(key)
+          ? agentId
+          : name.trim().slice(0, 128) || agentId,
+      })),
+    ...(more && typeof next === "string" ? { nextCursor: next } : {}),
+  };
+};
+
+// Preserve the full conversation configuration only for fingerprinting
+// agents without a version ID. Never return the prompt or raw settings.
+const publicId = z
+  .string()
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/u)
+  .refine((id) => id !== "unspecified");
+const agentSchema = z.object({
+  agent_id: z.string(),
+  version_id: publicId.nullish(),
+  conversation_config: z.looseObject({
+    agent: z.looseObject({ prompt: z.looseObject({ llm: publicId }) }),
+    tts: z.looseObject({ voice_id: publicId }),
+  }),
+  platform_settings: z.object({
+    archived: z.boolean().optional(),
+    privacy: z.object({
+      record_voice: z.boolean().optional(),
+      retention_days: z.int().min(-1).optional(),
+      zero_retention_mode: z.boolean().optional(),
+    }),
+  }),
+});
+
+const fingerprint = async (value: unknown) => {
+  const digest = await sha256Hex(canonicalText(value));
+  return digest.slice(0, 24);
+};
+
+const agentDetails = async (
+  body: unknown,
+  key: string,
+  agentId: string
+): Promise<AgentResult> => {
+  const parsed = agentSchema.safeParse(body);
+  if (!parsed.success || parsed.data.agent_id !== agentId) {
+    throw new ProviderError("elevenlabs", "schema");
+  }
+  const {
+    conversation_config: config,
+    platform_settings: { privacy, archived },
+    version_id: version,
+  } = parsed.data;
+  if (archived === true) {
+    return {
+      type: "error",
+      message: "This agent is archived in ElevenLabs. Select another agent.",
+    };
+  }
+  const model = config.agent.prompt.llm;
+  const voice = config.tts.voice_id;
+  if (
+    [agentId, model, voice, version].some((id) => id?.includes(key) === true)
+  ) {
+    throw new ProviderError("elevenlabs", "schema");
+  }
+  return {
+    type: "agent",
+    agent: {
+      agentId,
+      model,
+      voice,
+      promptVersion: version ?? (await fingerprint(config.agent.prompt)),
+      conversationSettings: version ?? (await fingerprint(config)),
+      providerRecordingOff: privacy.record_voice === false,
+      providerRetentionDays: privacy.retention_days ?? null,
+      zeroRetentionMode: privacy.zero_retention_mode === true,
+    },
+  };
+};
+
+/** Research reads only its own EU workspace. Permission failures and
+ * provider outages both block saving, with different recovery steps. */
+export const readElevenLabsAgents = async (
+  env: Pick<Settings, "LAB_ELEVENLABS_KEY">,
+  command: AgentCommand
+): Promise<AgentResult> => {
+  const url = new URL(`https://${elevenHost}/v1/convai/agents`);
+  if (command.action === "inspectAgent") {
+    if (!researchAgent(command.agentId)) {
+      return { type: "error", message: "Select a Research agent." };
+    }
+    url.pathname += `/${command.agentId}`;
+  } else if (command.cursor !== undefined) {
+    url.searchParams.set("cursor", command.cursor);
+  }
+  try {
+    const key = await loadSecret(env.LAB_ELEVENLABS_KEY);
+    if (key === undefined) {
+      return {
+        type: "error",
+        message: "Set up the ElevenLabs API key for Research, then try again.",
+      };
+    }
+    const body = await requestJson(
+      "elevenlabs",
+      url,
+      {
+        headers: { "xi-api-key": key },
+        signal: AbortSignal.timeout(10_000),
+      },
+      1_048_576
+    );
+    return command.action === "listAgents"
+      ? agentPage(body, key, command.cursor)
+      : await agentDetails(body, key, command.agentId);
+  } catch (error) {
+    const status = error instanceof ProviderError ? error.status : undefined;
+    if (status === 401 || status === 403) {
+      return {
+        type: "error",
+        message:
+          "Check the Research API key and give it permission to read ElevenLabs agents, then try again.",
+      };
+    }
+    if (
+      command.action === "inspectAgent" &&
+      (status === 400 || status === 404 || status === 422)
+    ) {
+      return {
+        type: "error",
+        message:
+          "ElevenLabs has no agent with this ID. Refresh the list and select another agent.",
+      };
+    }
+    if (
+      command.action === "inspectAgent" &&
+      error instanceof ProviderError &&
+      error.reason === "schema"
+    ) {
+      return {
+        type: "error",
+        message:
+          "Couldn’t verify this agent. Check its model, voice and privacy settings in ElevenLabs, then try again.",
+      };
+    }
+    return {
+      type: "error",
+      message: "Couldn’t read agents from ElevenLabs. Try again in a moment.",
+    };
+  }
 };
 
 // The transcript is untrusted. A finding can select advice and a Stephen

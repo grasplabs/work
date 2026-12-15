@@ -3,3 +3,30 @@ export const labSettings = {
   LAB_ORIGIN: "https://research.test",
   LAB_ELEVENLABS_KEY: "test",
 };
+
+/** One agent in the local ElevenLabs workspace, for both admin test suites. */
+export const researchAgents = (url: URL) => {
+  if (url.origin !== "https://api.eu.residency.elevenlabs.io") {
+    return null;
+  }
+  if (url.pathname === "/v1/convai/agents") {
+    return Response.json({
+      agents: [{ agent_id: "agent_trial", name: "Research interviewer" }],
+      has_more: false,
+    });
+  }
+  if (url.pathname === "/v1/convai/agents/agent_trial") {
+    return Response.json({
+      agent_id: "agent_trial",
+      version_id: "version-1",
+      conversation_config: {
+        agent: { prompt: { llm: "model-1" } },
+        tts: { voice_id: "voice-1" },
+      },
+      platform_settings: {
+        privacy: { record_voice: false, retention_days: 7 },
+      },
+    });
+  }
+  throw new Error(`Unexpected ElevenLabs request to ${url.pathname}`);
+};

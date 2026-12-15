@@ -32,14 +32,21 @@ export const stageOf = (env: Settings) =>
 export const originOf = (env: Settings): string =>
   env.LAB_ORIGIN ?? `https://${interviewLabHost(stageOf(env))}`;
 
+// Distinguish a missing key from a temporary Secrets Store failure when
+// telling staff how to restore access to the agent list.
+export const loadSecret = async (
+  binding?: Secret
+): Promise<string | undefined> => {
+  const value = typeof binding === "string" ? binding : await binding?.get();
+  const secret = value?.trim();
+  return secret === "" ? undefined : secret;
+};
+
 export const readSecret = async (
   binding?: Secret
 ): Promise<string | undefined> => {
   try {
-    const value = (
-      typeof binding === "string" ? binding : await binding?.get()
-    )?.trim();
-    return value === "" ? undefined : value;
+    return await loadSecret(binding);
   } catch {
     return undefined;
   }

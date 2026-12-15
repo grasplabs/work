@@ -1,4 +1,3 @@
-import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
 // @vitest-environment happy-dom
 import type {
   AnonymousBenchmark,
@@ -12,7 +11,7 @@ import type {
 } from "@grasp-os/shared/interview-lab";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { act, openAdmin, settle } from "../../test/app.tsx";
+import { act, openAdmin, settle, until } from "../../test/app.tsx";
 
 const personaId = "0f5a4a9e-7a4f-4e57-9d43-3c2f7f4c1a10";
 const revisionOne: PersonaVersion = {
@@ -139,6 +138,22 @@ const interviewer = (label: string): InterviewerVersion => ({
   archivedBy: null,
 });
 
+const agentSelect = '[role="dialog"] select[name="agentId"]';
+const addDisabled = () =>
+  document.querySelector<HTMLButtonElement>(
+    '[role="dialog"] button[type="submit"]'
+  )?.disabled;
+const verifiedAgent = {
+  agentId: "agent_test",
+  promptVersion: "prompt-2",
+  model: "model-2",
+  voice: "voice-2",
+  conversationSettings: "settings-2",
+  providerRecordingOff: true,
+  providerRetentionDays: 7,
+  zeroRetentionMode: false,
+};
+
 // Answers the Research pages' reads; `answer` answers the rest first.
 const research =
   (
@@ -187,11 +202,15 @@ const research =
 // as the lab answers its own list command.
 const openResearch = async (
   path: string,
-  { manageInterview }: { manageInterview: (command: LabCommand) => LabResult }
+  {
+    manageInterview,
+  }: {
+    manageInterview: (command: LabCommand) => LabResult | Promise<LabResult>;
+  }
 ) =>
   await openAdmin(path, {
     manageInterview,
-    readInterviews: () => manageInterview({ action: "list" }),
+    readInterviews: async () => await manageInterview({ action: "list" }),
   });
 
 // A button's accessible name: its label, or its words without the status
@@ -1283,114 +1302,205 @@ describe("Research", () => {
     expect(page.main()).toContain("Ask about timing instead.");
   });
 
-  it("adds an interviewer version only once staff confirm the provider settings, and offers it for invites at once", async () => {
+  it("ignores a late check when staff select another agent, including after switching back", async () => {
+    const first = Promise.withResolvers<LabResult>();
+    let reads = 0;
+    const fallback = research({});
+    const page = await openResearch("/research/settings", {
+      manageInterview: (command): LabResult | Promise<LabResult> => {
+        if (command.action === "listAgents") {
+          return {
+            type: "agents",
+            agents: [
+              { agentId: "agent_test", name: "Trial" },
+              { agentId: "agent_other", name: "Other" },
+            ],
+          };
+        }
+        if (command.action !== "inspectAgent") {
+          return fallback(command);
+        }
+        reads += 1;
+        return reads === 1
+          ? first.promise
+          : {
+              type: "agent",
+              agent: { ...verifiedAgent, agentId: command.agentId },
+            };
+      },
+    });
+    await press("Add version");
+    await choose(agentSelect, "agent_test");
+    await until(() => reads === 1);
+    await choose(agentSelect, "agent_other");
+    await until(() => reads === 2);
+    await choose(agentSelect, "agent_test");
+    await until(
+      () => reads === 3 && page.text().includes("Retention is set to 7 days")
+    );
+    first.resolve({
+      type: "agent",
+      agent: { ...verifiedAgent, providerRetentionDays: 30 },
+    });
+    await settle();
+    expect(page.text()).toContain("Retention is set to 7 days");
+    expect(selectOf(agentSelect).value).toBe("agent_test");
+  });
+
+  it("retries unavailable agents and blocks recording until ElevenLabs confirms the new settings", async () => {
+    let listCalls = 0;
+    let reads = 0;
+    const page = await openResearch("/research/settings", {
+      manageInterview: research({}, (command) => {
+        if (command.action === "listAgents") {
+          listCalls += 1;
+          return listCalls === 1
+            ? {
+                type: "error",
+                message: "Give the ElevenLabs key permission to read agents.",
+              }
+            : {
+                type: "agents",
+                agents: [{ agentId: "agent_test", name: "Trial" }],
+              };
+        }
+        if (command.action === "inspectAgent") {
+          reads += 1;
+          return {
+            type: "agent",
+            agent: {
+              ...verifiedAgent,
+              providerRecordingOff: false,
+              zeroRetentionMode: reads > 1,
+            },
+          };
+        }
+        if (command.action === "addVersion") {
+          return { type: "error", message: "The agent changed. Check again." };
+        }
+        return null;
+      }),
+    });
+    await press("Add version");
+    expect(page.text()).toContain(
+      "Give the ElevenLabs key permission to read agents."
+    );
+    await press("Retry loading agents");
+    await choose(agentSelect, "agent_test");
+    await settle();
+    const blocked = {
+      recording: page.text().includes("Turn off voice recording"),
+      disabled: addDisabled(),
+    };
+    await press("Check again");
+    expect(page.text()).toContain("Zero retention mode is on.");
+    expect(blocked).toStrictEqual({ recording: true, disabled: true });
+    await press("Add version");
+    expect({
+      changed: page.text().includes("The agent changed. Check again."),
+      disabled: addDisabled(),
+    }).toStrictEqual({ changed: true, disabled: true });
+  });
+
+  it("loads more agents, saves a verified configuration with a unique public label and offers it for invites", async () => {
     const added: LabCommand[] = [];
-    let versions: (string | InterviewerVersion)[] = [
+    const versions: InterviewerVersion[] = [
       {
-        ...interviewer("Stephen v0"),
+        ...interviewer("Stephen v1"),
         archivedAt: 5,
         archivedBy: "researcher@grasp.test",
       },
     ];
     const page = await openResearch("/research/settings", {
-      manageInterview: (command: LabCommand) =>
-        research({ versions }, (asked) => {
-          if (asked.action === "addVersion") {
-            added.push(asked);
-            versions = [
-              ...versions,
-              {
-                ...asked.version,
-                createdAt: 9,
-                createdBy: "sam@grasp.test",
-                archivedAt: null,
-                archivedBy: null,
-              },
-            ];
-            return { type: "done" };
-          }
-          return null;
-        })(command),
+      manageInterview: research({ versions }, (command) => {
+        if (command.action === "listAgents") {
+          return command.cursor === "more"
+            ? {
+                type: "agents",
+                agents: [{ agentId: "agent_test", name: "Internal" }],
+              }
+            : {
+                type: "agents",
+                agents: [{ agentId: "agent_first", name: "Internal" }],
+                nextCursor: "more",
+              };
+        }
+        if (command.action === "inspectAgent") {
+          return { type: "agent", agent: verifiedAgent };
+        }
+        if (command.action === "addVersion") {
+          added.push(command);
+          versions.push({
+            ...command.version,
+            createdAt: 9,
+            createdBy: "sam@grasp.test",
+            archivedAt: null,
+            archivedBy: null,
+          });
+          return { type: "done" };
+        }
+        return null;
+      }),
     });
+    const empty = page.main().includes("No active interviewer version");
+    await press("Add version");
+    const initial = addDisabled();
+    await press("Load more agents");
     expect(
-      missing(page.main(), [
-        "No active interviewer version",
-        "Add an interviewer version above before opening sign-ups.",
-        "1 archived version",
-      ])
-    ).toStrictEqual([]);
-    await press("Add version");
-    await press("Add version");
-    const empty = page.text();
-    await type(field("label"), "Stephen v0");
-    await type(field("agentId"), productionInterviewAgent);
-    await type(field("promptVersion"), "prompt-2");
-    await type(field("model"), "model-2");
-    await type(field("voice"), "Ruth");
-    await type(field("conversationSettings"), "settings-2");
-    await press("Add version");
-    const reused = page.text();
-    await type(field("label"), " Stephen v2 ");
-    await type(field("agentId"), "agent_research2");
-    const confirmed = document.querySelector(
-      '[role="dialog"] [role="checkbox"]'
-    );
-    if (!(confirmed instanceof HTMLElement)) {
-      throw new TypeError("Missing the provider confirmation");
-    }
+      [...selectOf(agentSelect).options].map((option) => option.textContent)
+    ).toStrictEqual([
+      "Choose an agent",
+      "Internal (agent_first)",
+      "Internal (agent_test)",
+    ]);
+    await choose(agentSelect, "agent_test");
+    await settle();
+    const suggested = document.querySelector<HTMLInputElement>(
+      field("label")
+    )?.value;
+    await press("Agent details");
+    const voice = page.text().includes("voice-2");
+    await type(field("label"), "Stephen v1");
     expect({
-      empty: missing(empty, [
-        "Enter a label of up to 64 characters",
-        "Enter the agent’s ID from ElevenLabs",
-        "Confirm the provider settings in ElevenLabs before adding the version.",
-      ]),
-      reused: missing(reused, [
-        "An archived version already has this label.",
-        "This is the agent client interviews use.",
-        "Confirm the provider settings in ElevenLabs before adding the version.",
-      ]),
-      confirmed: confirmed.getAttribute("aria-checked"),
-      sent: added,
-    }).toStrictEqual({ empty: [], reused: [], confirmed: "false", sent: [] });
-    await act(() => {
-      confirmed.click();
-    });
-    await press("Add version");
-    expect({
-      sent: added,
-      open: document.querySelector('[role="dialog"]') !== null,
-      card: missing(
-        [...document.querySelectorAll("main section")].find(
-          (section) => section.querySelector("h3")?.textContent === "Stephen v2"
-        )?.textContent ?? "",
-        [
-          "Active",
-          "Provider recording off · no retention",
-          "agent_research2",
-          "sam@grasp.test",
-        ]
-      ),
-      warned: page.main().includes("No active interviewer version"),
+      empty,
+      initial,
+      suggested,
+      voice,
+      reused: addDisabled(),
     }).toStrictEqual({
-      sent: [
-        {
-          action: "addVersion",
-          version: {
-            label: "Stephen v2",
-            agentId: "agent_research2",
-            promptVersion: "prompt-2",
-            model: "model-2",
-            voice: "Ruth",
-            conversationSettings: "settings-2",
-            providerRecordingOff: true,
-            providerRetentionDays: 0,
-          },
-        },
-      ],
-      open: false,
-      card: [],
-      warned: false,
+      empty: true,
+      initial: true,
+      suggested: "Stephen v2",
+      voice: true,
+      reused: true,
     });
+    await type(field("label"), " Stephen v3 ");
+    // Two submits before React can disable the button still make only one version.
+    const { form } = selectOf(agentSelect);
+    if (!form) {
+      throw new Error("Missing version form");
+    }
+    await act(() => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await settle();
+    expect(added).toStrictEqual([
+      {
+        action: "addVersion",
+        version: {
+          agentId: "agent_test",
+          label: "Stephen v3",
+          model: "model-2",
+          voice: "voice-2",
+          promptVersion: "prompt-2",
+          conversationSettings: "settings-2",
+          providerRecordingOff: true,
+          providerRetentionDays: 7,
+        },
+      },
+    ]);
+    expect(page.main()).toContain("Provider recording off · ≤ 7d retention");
     const tab = document.querySelector('a[href="/research/interviews"]');
     if (!(tab instanceof HTMLElement)) {
       throw new TypeError("Missing the Interviews tab");
@@ -1404,7 +1514,7 @@ describe("Research", () => {
       [...selectOf('select[name="version"]').options].map(
         (option) => option.value
       )
-    ).toStrictEqual(["Stephen v2"]);
+    ).toStrictEqual(["Stephen v3"]);
   });
 
   it("archives an interviewer version after confirmation, keeping it listed with who archived it", async () => {

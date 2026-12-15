@@ -1,6 +1,41 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineProject } from "vite-plus";
 
+// The outbound service recognizes only the study's test agents.
+const agentPrivacy: Record<string, object | number> = {
+  agent_saved: { record_voice: false, retention_days: 0 },
+  agent_test: { record_voice: false, retention_days: 30 },
+  agent_week: { record_voice: false, retention_days: 7 },
+  agent_zero: { record_voice: true, zero_retention_mode: true },
+  agent_recorded: { record_voice: true, retention_days: 0 },
+  agent_forever: { record_voice: false, retention_days: -1 },
+  agent_ninety: { record_voice: false, retention_days: 90 },
+  agent_scoped: 403,
+  agent_denied: 401,
+  agent_missing: 404,
+  agent_outage: 503,
+  agent_busy: 429,
+  agent_redirect: 302,
+  agent_incomplete: { record_voice: false },
+  agent_default: { retention_days: 0 },
+  agent_invalid: { record_voice: false, retention_days: 0.1 },
+};
+const agentAnswer = (agentId: string) => {
+  const privacy = agentPrivacy[agentId] ?? 404;
+  return typeof privacy === "number"
+    ? Response.json({ detail: { status: "refused" } }, { status: privacy })
+    : Response.json({
+        agent_id: agentId,
+        version_id: "agtvrsn_saved",
+        name: "Private agent name",
+        conversation_config: {
+          agent: { prompt: { prompt: "Private prompt", llm: "gpt-4o-mini" } },
+          tts: { voice_id: "voice_week" },
+        },
+        platform_settings: { privacy },
+      });
+};
+
 export default defineProject({
   test: {
     name: "@grasp-os/research:worker",
@@ -22,7 +57,7 @@ export default defineProject({
           DURABLE_OBJECT_JURISDICTION: "none",
           DEV_ACCESS_EMAIL: "researcher@grasp.test",
           LAB_ORIGIN: "https://interviews.test",
-          LAB_ELEVENLABS_KEY: "test",
+          LAB_ELEVENLABS_KEY: "research-key",
           LAB_MISTRAL_KEY: "  ",
         },
         serviceBindings: {
@@ -36,7 +71,7 @@ export default defineProject({
           const url = new URL(request.url);
           if (
             url.hostname === "api.eu.residency.elevenlabs.io" &&
-            request.headers.get("xi-api-key") === "test"
+            request.headers.get("xi-api-key") === "research-key"
           ) {
             if (
               url.pathname === "/v1/convai/conversation/get-signed-url" &&
@@ -46,6 +81,37 @@ export default defineProject({
                 signed_url:
                   "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?agent_id=agent_test&conversation_signature=signed",
               });
+            }
+            if (
+              url.pathname === "/v1/convai/agents" &&
+              request.method === "GET"
+            ) {
+              return url.searchParams.get("cursor") === "next+page="
+                ? Response.json({
+                    agents: [{ agent_id: "agent_zero", name: "Zero" }],
+                    has_more: false,
+                    next_cursor: null,
+                  })
+                : Response.json({
+                    agents: [
+                      {
+                        agent_id: "agent_week",
+                        name: "Week",
+                        access_info: { creator_email: "private@example.test" },
+                      },
+                    ],
+                    has_more: true,
+                    next_cursor: "next+page=",
+                  });
+            }
+            const agent = /^\/v1\/convai\/agents\/(?<agentId>[^/]+)$/u.exec(
+              url.pathname
+            );
+            if (
+              agent?.groups?.agentId !== undefined &&
+              request.method === "GET"
+            ) {
+              return agentAnswer(agent.groups.agentId);
             }
             if (url.pathname.startsWith("/v1/text-to-speech/")) {
               return Response.json({

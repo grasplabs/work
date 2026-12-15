@@ -8,17 +8,15 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await page.goto("/research/settings", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Add version" }).click();
   const adding = page.getByRole("dialog");
-  await adding.getByLabel("Label", { exact: true }).fill(version);
-  await adding.getByLabel("ElevenLabs agent ID").fill("agent_e2e");
-  await adding.getByLabel("Prompt version").fill("prompt-1");
-  await adding.getByLabel("Model", { exact: true }).fill("model-1");
-  await adding.getByLabel("Voice", { exact: true }).fill("voice-1");
-  await adding.getByLabel("Conversation settings").fill("settings-1");
-  await adding.getByRole("checkbox").click();
+  await adding
+    .getByLabel("ElevenLabs agent")
+    .selectOption({ label: "Research interviewer" });
+  await expect(adding.getByText("Privacy settings verified")).toBeVisible();
+  await adding.getByLabel("Public label").fill(version);
   await adding.getByRole("button", { name: "Add version" }).click();
   // Its card, named by its label.
   await expect(page.getByRole("region", { name: version })).toContainText(
-    "Provider recording off · no retention"
+    "Provider recording off · ≤ 7d retention"
   );
 
   const persona = `Ines ${crypto.randomUUID().slice(0, 8)}`;

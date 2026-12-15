@@ -36,6 +36,7 @@ import { base } from "../../deployer/test/cloudflare-api-kit.ts";
 import { fakeCloudflareApi } from "../../deployer/test/cloudflare-api.ts";
 import server from "../src/server.ts";
 import { seed, seedCreate, seedPlaced } from "./e2e-seed.ts";
+import { researchAgents } from "./lab-settings.ts";
 
 export { AdminLive, AdminRuns, Deployer } from "../../deployer/src/index.ts";
 export { InterviewLab, LabAdmin } from "../../research/src/index.ts";
@@ -100,6 +101,10 @@ globalThis.fetch = async (input, init) => {
         { ...publicJwk, kid: accessKeyId, alg: accessAlgorithm, use: "sig" },
       ],
     });
+  }
+  const agents = researchAgents(url);
+  if (agents) {
+    return agents;
   }
   if (loopbackHosts.has(url.hostname)) {
     return await outbound(input, init);
