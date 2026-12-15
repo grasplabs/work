@@ -158,6 +158,7 @@ const fakeApps = ({
   archived = false,
   currentVersion = 1,
   sharedWith = [],
+  unsharing,
   points = [],
   restoreConflicts = 0,
   emptied = null,
@@ -167,6 +168,8 @@ const fakeApps = ({
   currentVersion?: number | null;
   /** Whom it is shared with now. */
   sharedWith?: SubjectMember[];
+  /** Runs before core takes someone's access away, `type:id`: waits, or refuses. */
+  unsharing?: (who: string) => Promise<void>;
   /** The draft's checkpoints, newest first. */
   points?: DraftCheckpoint[];
   /** How many restores someone else's write refuses first (`draft.conflict`). */
@@ -253,7 +256,7 @@ const fakeApps = ({
         },
         remove: async (_app: string, { type, id }: SubjectMemberRef) => {
           calls.push(`unshare ${type}:${id}`);
-          await Promise.resolve();
+          await unsharing?.(`${type}:${id}`);
           members = members.filter(
             (member) => !(member.type === type && member.id === id)
           );
@@ -534,11 +537,18 @@ const opened = async (
     path: "/elsewhere",
     component: () => null,
   });
+  // Their Apps, where someone who lost this one is taken.
+  const list = createRoute({
+    getParentRoute: () => shell,
+    path: "/apps",
+    component: () => null,
+  });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       shell.addChildren([
         width === undefined ? page : page.addChildren([appPages]),
         elsewhere,
+        list,
       ]),
     ]),
     history: createMemoryHistory({
@@ -638,29 +648,50 @@ const changesOf = (overrides: Partial<Reviewed> = {}): Reviewed => ({
   ...overrides,
 });
 
-/** The sheet Share with your team opens, once open. */
+/**
+ * Gives the page the browser's top layer, which happy-dom lacks, so what
+ * opens from Share stays inside it, as in a browser, rather than falling
+ * back to the end of the page.
+ */
+const withTopLayer = (): void => {
+  const page = HTMLElement.prototype;
+  for (const name of ["showPopover", "hidePopover"] as const) {
+    Object.defineProperty(page, name, {
+      configurable: true,
+      value: vi.fn<() => void>(),
+    });
+  }
+  onTestFinished(() => {
+    Reflect.deleteProperty(page, "showPopover");
+    Reflect.deleteProperty(page, "hidePopover");
+  });
+};
+
+/** The dialog, or what hangs off a button, titled `title`, once open. */
 const dialogTitled = (title: string): HTMLElement | null =>
   [
-    ...document.querySelectorAll<HTMLElement>('[data-slot="dialog-content"]'),
+    ...document.querySelectorAll<HTMLElement>(
+      '[data-slot="dialog-content"], [data-slot="popover-content"]'
+    ),
   ].find(
     (each) => each.querySelector("h2")?.textContent.startsWith(title) === true
   ) ?? null;
 
-/** The dialog Share opens, once open. */
+/** What Share opens, once open. */
 const sheet = (): HTMLElement | null => dialogTitled("Share");
 
-/** The button in Share's dialog called `name`. */
+/** The button in Share called `name`. */
 const sheetButton = (name: string): HTMLButtonElement => {
   const found = [...(sheet()?.querySelectorAll("button") ?? [])].find(
     (each) => nameOf(each) === name
   );
   if (found === undefined) {
-    throw new Error(`No button ${name} in Share's dialog`);
+    throw new Error(`No button ${name} in Share`);
   }
   return found;
 };
 
-/** Who Share's dialog says can open the App, and whether it offers to add someone. */
+/** Who Share says can open the App, and whether it offers to add someone. */
 const audience = () => ({
   chosen: ["Only me", "Only the owner", "People & teams"].filter((name) =>
     [...(sheet()?.querySelectorAll("[aria-pressed=true]") ?? [])].some(
@@ -671,7 +702,7 @@ const audience = () => ({
     sheet()?.querySelector("input[aria-label='Add people or teams']") !== null,
 });
 
-/** The question on top of Share's dialog, once asked. */
+/** The question on top of Share, once asked. */
 const stopQuestion = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[role="alertdialog"]');
 
@@ -686,13 +717,13 @@ const answerStop = async (name: string): Promise<void> => {
   await press(found);
 };
 
-/** Picks `name` in Share's dialog and adds them, as its list does. */
+/** Picks `name` in Share and adds them, as its list does. */
 const shareWith = async (name: string): Promise<void> => {
   const box = sheet()?.querySelector<HTMLInputElement>(
     "input[aria-label='Add people or teams']"
   );
   if (box === undefined || box === null) {
-    throw new TypeError("No picker in Share's dialog");
+    throw new TypeError("No picker in Share");
   }
   await act(async () => {
     box.focus();
@@ -713,7 +744,7 @@ const shareWith = async (name: string): Promise<void> => {
     (each) => nameOf(each) === "Add"
   );
   if (add === undefined) {
-    throw new Error("No Add in Share's dialog");
+    throw new Error("No Add in Share");
   }
   await press(add);
   await settled();
@@ -3201,6 +3232,7 @@ describe(AppWorkspace, () => {
   });
 
   it("asks before Only me takes everyone's access away, and takes it only on a yes", async () => {
+    withTopLayer();
     const fake = fakeApps({
       sharedWith: [memberOf("team", "t-fin"), memberOf("person", "p-bo")],
     });
@@ -3212,7 +3244,7 @@ describe(AppWorkspace, () => {
     await press(sheetButton("Only me"));
     const asks = {
       title: stopQuestion()?.querySelector("h2")?.textContent,
-      says: says("2 people and teams can no longer open it"),
+      says: says("2 people and teams can no longer open it, and their open"),
     };
     await answerStop("Cancel");
     const kept = { ...audience(), calls: [...fake.calls] };
@@ -3235,14 +3267,15 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("takes a builder's own access away last, as core refuses them the rest without it, and says the App is its owner's then", async () => {
+  it("takes a builder's own access away last, as core refuses them the rest without it, having said so, and leaves for their Apps", async () => {
+    withTopLayer();
     const fake = fakeApps({
       sharedWith: [
         { ...memberOf("person", "p-bo"), role: "builder" },
         memberOf("team", "t-fin"),
       ],
     });
-    await opened(
+    const { router } = await opened(
       fake.apps,
       { ...builder, userId: "p-bo", email: "bo@acme.test", name: "Bo" },
       "chat-unsharing-builder"
@@ -3251,22 +3284,116 @@ describe(AppWorkspace, () => {
 
     await press(shareButton());
     await press(sheetButton("Only the owner"));
+    const told = says(
+      "2 people and teams can no longer open it, and that includes you."
+    );
     await answerStop("Stop sharing");
     await settled();
 
-    expect({ calls: fake.calls, after: audience() }).toStrictEqual({
+    expect({
+      told,
+      calls: fake.calls,
+      at: router.state.location.pathname,
+      share: sheet() !== null,
+    }).toStrictEqual({
+      told: true,
       calls: ["unshare team:t-fin", "unshare person:p-bo"],
-      after: { chosen: ["Only the owner"], adds: false },
+      at: "/apps",
+      share: false,
+    });
+  });
+
+  it("stays on the question when core refuses one of them, with whoever is left still listed", async () => {
+    withTopLayer();
+    const fake = fakeApps({
+      sharedWith: [memberOf("team", "t-fin"), memberOf("person", "p-bo")],
+      unsharing: async (who) => {
+        await Promise.resolve();
+        if (who === "person:p-bo") {
+          throw new Error("Core is away.");
+        }
+      },
+    });
+    const { router } = await opened(fake.apps, builder, "chat-unsharing-half");
+    await settled();
+
+    await press(shareButton());
+    await press(sheetButton("Only me"));
+    await answerStop("Stop sharing");
+    await settled();
+
+    expect({
+      calls: fake.calls,
+      question: {
+        failed: stopQuestion()?.textContent.includes("Couldn't stop sharing"),
+        left: says("1 person or team can no longer open it"),
+      },
+      audience: audience(),
+      listed: [
+        ...(sheet()?.querySelectorAll("[aria-label='Shared with'] li") ?? []),
+      ].map((each) => ({
+        bo: each.textContent.includes("Bo"),
+        team: each.textContent.includes("Finance team"),
+      })),
+      at: router.state.location.pathname,
+    }).toStrictEqual({
+      calls: ["unshare team:t-fin", "unshare person:p-bo"],
+      question: { failed: true, left: true },
+      audience: { chosen: ["People & teams"], adds: true },
+      listed: [{ bo: true, team: false }],
+      at: "/",
+    });
+  });
+
+  it("can't be left while it takes everyone's access away", async () => {
+    withTopLayer();
+    const core = Promise.withResolvers<null>();
+    const fake = fakeApps({
+      sharedWith: [memberOf("team", "t-fin")],
+      unsharing: async () => {
+        await core.promise;
+      },
+    });
+    await opened(fake.apps, builder, "chat-unsharing-busy");
+    await settled();
+
+    await press(shareButton());
+    await press(sheetButton("Only me"));
+    await answerStop("Stop sharing");
+    const cancel = [...(stopQuestion()?.querySelectorAll("button") ?? [])].find(
+      (each) => nameOf(each) === "Cancel"
+    );
+    await act(async () => {
+      stopQuestion()?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    const busy = {
+      cancel: cancel?.disabled,
+      asked: stopQuestion() !== null,
+      share: sheet() !== null,
+    };
+    core.resolve(null);
+    await settled();
+
+    expect({
+      busy,
+      after: audience(),
+      asked: stopQuestion() !== null,
+    }).toStrictEqual({
+      busy: { cancel: true, asked: true, share: true },
+      after: { chosen: ["Only me"], adds: false },
+      asked: false,
     });
   });
 
   it("copies the App's address from Share, and says so on the button", async () => {
-    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {
-      await Promise.resolve();
-    });
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue();
+    onTestFinished(() => {
+      writeText.mockRestore();
     });
     await opened(fakeApps().apps, builder, "chat-copying");
     await settled();

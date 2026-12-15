@@ -70,8 +70,8 @@ import { useCore } from "../use-core.ts";
 import { ConfirmChange, useDraftChange } from "./draft-history.tsx";
 import type { Asked } from "./draft-history.tsx";
 import { isConflict, publishFailureText, settled } from "./publish-errors.ts";
-import { ShareDialog } from "./share-dialog.tsx";
-import type { Shared } from "./share-dialog.tsx";
+import { ShareDialog, SharePopover } from "./share-dialog.tsx";
+import type { Shared, SharePanelProps } from "./share-dialog.tsx";
 import { memberNames } from "./sharing.tsx";
 import { hasChanges } from "./use-draft.ts";
 
@@ -79,7 +79,7 @@ import { hasChanges } from "./use-draft.ts";
 // (`ShareWithTeam`): Share, then Publish, highlighted when there are changes. A
 // workflow's bar keeps Publish alone: its sidebar has Sharing.
 //
-// Share opens its own dialog (share-dialog.tsx): who can open it, its link,
+// Share opens beside its button (share-dialog.tsx): who can open it, its link,
 // and whom it is shared with, as its Sharing settings list them.
 //
 // Publish opens a dialog that says where it stands (live and at which
@@ -841,7 +841,9 @@ export const ShareWithTeam = ({
 }) => {
   const { t } = useLingui();
   const [publishing, setPublishing] = useState(false);
-  const [sharing, setSharing] = useState(false);
+  // Where Share is open: off its button in the bar, or as a dialog from
+  // Publish's, which a narrow bar and a workflow's have alone.
+  const [sharing, setSharing] = useState<"bar" | "dialog">();
   const [linking, setLinking] = useState(false);
   const told = (): void => {
     onShared?.();
@@ -871,6 +873,20 @@ export const ShareWithTeam = ({
     clear();
     setPublishing(true);
   };
+  const sharePanel: SharePanelProps = {
+    app,
+    members,
+    onLink: () => {
+      setSharing(undefined);
+      setLinking(true);
+    },
+    onOpenPublish: () => {
+      setSharing(undefined);
+      openPublish();
+    },
+    onShared: told,
+    shared,
+  };
   const blocked = changed && publishBlocked(publishable, running, draftBlocked);
   const publishButton = {
     "aria-haspopup": "dialog",
@@ -890,15 +906,17 @@ export const ShareWithTeam = ({
     <>
       <span {...stylex.props(styles.wide)}>
         {alone ? null : (
-          <Button
-            onClick={() => {
-              setSharing(true);
+          <SharePopover
+            {...sharePanel}
+            onOpenChange={(open) => {
+              setSharing(open ? "bar" : undefined);
             }}
-            size="sm"
-            variant="outline"
+            open={sharing === "bar"}
           >
-            {t`Share`}
-          </Button>
+            <Button size="sm" variant="outline">
+              {t`Share`}
+            </Button>
+          </SharePopover>
         )}
         <Button {...publishButton} size="sm">
           {t`Publish`}
@@ -933,7 +951,7 @@ export const ShareWithTeam = ({
         }}
         onShare={() => {
           setPublishing(false);
-          setSharing(true);
+          setSharing("dialog");
         }}
         open={publishing}
         publishable={publishable}
@@ -941,20 +959,11 @@ export const ShareWithTeam = ({
         shared={shared}
       />
       <ShareDialog
-        app={app}
-        members={members}
-        onLink={() => {
-          setSharing(false);
-          setLinking(true);
+        {...sharePanel}
+        onOpenChange={(open) => {
+          setSharing(open ? "dialog" : undefined);
         }}
-        onOpenChange={setSharing}
-        onOpenPublish={() => {
-          setSharing(false);
-          openPublish();
-        }}
-        onShared={told}
-        open={sharing}
-        shared={shared}
+        open={sharing === "dialog"}
       />
       {app === undefined ? null : (
         <AppLinkDialog app={app} onOpenChange={setLinking} open={linking} />

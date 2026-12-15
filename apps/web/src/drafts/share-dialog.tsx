@@ -6,10 +6,17 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@grasp-os/ui/components/dialog";
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@grasp-os/ui/components/popover";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   ToggleGroup,
@@ -22,6 +29,7 @@ import {
   LockIcon,
   UploadIcon,
   UsersIcon,
+  XIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import {
@@ -40,12 +48,14 @@ import type { ReactNode } from "react";
 import { useCopy } from "../copy.ts";
 import { ShareMembersAccess, StopSharingWithEveryone } from "./sharing.tsx";
 
-// Share's dialog, from the bar of an App's workspace and from Publish's
-// dialog (share-with-team.tsx): who can open it, its owner alone or the
-// people and teams it is shared with, its link to copy, an App's own link
-// and where it stands, and whom it is shared with, as its Sharing settings
-// list them (sharing.tsx). Every change is saved as it is made, so there is
-// nothing to confirm on the way out: Escape and the close button leave.
+// Share, for the bar of an App's workspace and for Publish's dialog
+// (share-with-team.tsx): who can open it, its owner alone or the people and
+// teams it is shared with, its link to copy, an App's own link and where it
+// stands, and whom it is shared with, as its Sharing settings list them
+// (sharing.tsx). It hangs off the bar's Share button; Publish's dialog, the
+// only way to it where the bar is narrow or has no Share, goes on to it as
+// a dialog. Every change is saved as it is made, so there is nothing to
+// confirm on the way out: Escape and the close button leave.
 
 /** What is shared: the subject, its name, owner and live version. */
 export interface Shared {
@@ -60,6 +70,21 @@ export interface Shared {
 }
 
 const styles = stylex.create({
+  // Wide enough for a member's row, and as tall as the window has room for
+  // before its list scrolls.
+  popover: {
+    width: "min(27rem, calc(100vw - 2rem))",
+    maxHeight: "min(40rem, var(--available-height, 40rem))",
+  },
+  // The close button level with the title, its cross on the content's edge.
+  top: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space[2],
+    marginBlock: `calc(-1 * ${space[1]})`,
+    marginInlineEnd: `calc(-1 * ${space[2]})`,
+  },
   // No footer under it, so the body keeps the panel's own room below.
   body: { marginBlockEnd: space[4] },
   audience: { display: "grid", gap: space[3], minWidth: 0 },
@@ -125,17 +150,6 @@ const styles = stylex.create({
   },
   members: { display: "grid", gap: space[3], padding: space[4] },
 });
-
-/** Where it stands, in the line under the title. */
-const useStands = ({ live, liveLabel }: Shared): string => {
-  const { t } = useLingui();
-  if (live === null) {
-    return t`Not published yet`;
-  }
-  return liveLabel === null
-    ? t({ message: "Live", context: "where an App or a workflow stands" })
-    : t`Live · ${liveLabel}`;
-};
 
 /** What whom it is shared with will find, for its kind, live or not yet. */
 const useFoundUnder = ({ subject, live }: Shared): string => {
@@ -249,8 +263,8 @@ const AppOptions = ({
   );
 };
 
-/** What Share's dialog takes from the bar, besides whether it is open. */
-interface SharePanelProps {
+/** What Share takes from the bar, besides whether it is open. */
+export interface SharePanelProps {
   shared: Shared;
   /** The App, for its own link; none for a workflow. */
   app: App | undefined;
@@ -262,7 +276,7 @@ interface SharePanelProps {
 }
 
 /**
- * The dialog's body. Who can open it follows whom it is shared with:
+ * What Share holds. Who can open it follows whom it is shared with:
  * People & teams while there is anyone, or once chosen, to add the first;
  * Only me otherwise, which asks before it takes anyone's access away.
  */
@@ -360,6 +374,7 @@ const SharePanel = ({
           setAdding(false);
         }}
         open={stopping}
+        owner={owner}
         subject={subject}
         viewer={identity}
       />
@@ -367,24 +382,62 @@ const SharePanel = ({
   );
 };
 
-/** Share's dialog: who can open it, its link, and whom it is shared with. */
+interface OpenProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/** Share, hanging off the button in the bar that opens it (`children`). */
+export const SharePopover = ({
+  open,
+  onOpenChange,
+  children,
+  ...panel
+}: SharePanelProps &
+  OpenProps & {
+    /** The button it opens from. */
+    children: ReactNode;
+  }) => {
+  const { t } = useLingui();
+  const { name } = panel.shared;
+  return (
+    <Popover onOpenChange={onOpenChange} open={open}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      {/* Focus starts on who can open it, as in the dialog, not on Close. */}
+      <PopoverContent
+        align="end"
+        initialFocus='[aria-pressed="true"]'
+        style={styles.popover}
+      >
+        <div {...stylex.props(styles.top)}>
+          <PopoverHeader>
+            <PopoverTitle>{t`Share ${name}`}</PopoverTitle>
+          </PopoverHeader>
+          <PopoverClose asChild>
+            <Button aria-label={t`Close`} size="icon-sm" variant="ghost">
+              <Icon icon={XIcon} />
+            </Button>
+          </PopoverClose>
+        </div>
+        <SharePanel {...panel} />
+      </PopoverContent>
+    </Popover>
+  );
+};
+
+/** Share as a dialog, where Publish's dialog goes on to it. */
 export const ShareDialog = ({
   open,
   onOpenChange,
   ...panel
-}: SharePanelProps & {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) => {
+}: SharePanelProps & OpenProps) => {
   const { t } = useLingui();
   const { name } = panel.shared;
-  const stands = useStands(panel.shared);
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t`Share ${name}`}</DialogTitle>
-          <DialogDescription>{stands}</DialogDescription>
         </DialogHeader>
         <DialogBody style={styles.body}>
           <SharePanel {...panel} />

@@ -523,6 +523,10 @@ msgid "{count, plural, one {# person in the team} other {# people in the team}}"
 msgstr "{count, plural, one {# personne dans l’équipe} other {# personnes dans l’équipe}}"
 
 #: src/drafts/sharing.tsx
+msgid "{count, plural, one {# person or team can no longer open it, and that includes you. Its owner can share it with you again.} other {# people and teams can no longer open it, and that includes you. Its owner can share it with you again.}}"
+msgstr "{count, plural, one {# personne ou équipe n’y a plus accès, et cela vous inclut. Son propriétaire peut à nouveau partager l’accès avec vous.} other {# personnes et équipes n’y ont plus accès, et cela vous inclut. Son propriétaire peut à nouveau partager l’accès avec vous.}}"
+
+#: src/drafts/sharing.tsx
 msgid "{count, plural, one {# person or team can no longer open it, and their open pages of it stop within seconds. You can share it with them again.} other {# people and teams can no longer open it, and their open pages of it stop within seconds. You can share it with them again.}}"
 msgstr "{count, plural, one {# personne ou équipe n’y a plus accès, et ses pages ouvertes s’arrêtent en quelques secondes. Vous pouvez partager à nouveau l’accès.} other {# personnes et équipes n’y ont plus accès, et leurs pages ouvertes s’arrêtent en quelques secondes. Vous pouvez partager à nouveau l’accès.}}"
 
@@ -5884,6 +5888,7 @@ msgstr "Falaises"
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
+#: src/drafts/share-dialog.tsx
 #: src/frame/panels/head.tsx
 #: src/frame/top-error.tsx
 #: src/frame/ui-words.tsx
@@ -12898,19 +12903,10 @@ msgctxt "how a workflow stands"
 msgid "Live"
 msgstr "En service"
 
-#: src/drafts/share-dialog.tsx
-msgctxt "where an App or a workflow stands"
-msgid "Live"
-msgstr "En ligne"
-
 #: src/workflows/workflow-rows.tsx
 msgctxt "workflows that are on"
 msgid "Live"
 msgstr "En service"
-
-#: src/drafts/share-dialog.tsx
-msgid "Live · {liveLabel}"
-msgstr "En ligne · {liveLabel}"
 
 #: src/drafts/share-with-team.tsx
 msgid "Live, {named}"

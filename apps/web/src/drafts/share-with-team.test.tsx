@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { DraftCheck, DraftRead } from "@grasp-os/shared/drafts";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -66,8 +67,25 @@ const shown = async (
   {
     alone = true,
     draftBlocked = false,
-  }: { alone?: boolean; draftBlocked?: boolean } = {}
-): Promise<void> => {
+    identity = ada,
+    members = [],
+  }: {
+    alone?: boolean;
+    draftBlocked?: boolean;
+    identity?: Identity;
+    members?: SubjectMember[];
+  } = {}
+) => {
+  const removed: string[] = [];
+  const workflowResources = {
+    members: {
+      candidates: async () => await Promise.resolve({ people: [], teams: [] }),
+      remove: async (_workflow: string, { id }: { id: string }) => {
+        await Promise.resolve();
+        removed.push(id);
+      },
+    },
+  };
   const drafts = {
     check: async (): Promise<DraftCheck> => {
       await Promise.resolve();
@@ -76,8 +94,11 @@ const shown = async (
   };
   const core = {
     withSession: async <T,>(
-      action: (session: { drafts: typeof drafts }) => Promise<T>
-    ): Promise<T> => await action({ drafts }),
+      action: (session: {
+        drafts: typeof drafts;
+        workflowResources: typeof workflowResources;
+      }) => Promise<T>
+    ): Promise<T> => await action({ drafts, workflowResources }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   // The shell, whose context names who is signed in, with Grasp's chat
@@ -85,7 +106,7 @@ const shown = async (
   const shell = createRoute({
     getParentRoute: () => rootRoute,
     id: "_shell",
-    beforeLoad: () => ({ identity: ada }),
+    beforeLoad: () => ({ identity }),
     component: () => (
       <SidebarProvider>
         <GlobalChatProvider>
@@ -102,7 +123,7 @@ const shown = async (
         alone={alone}
         draft={draft}
         draftBlocked={draftBlocked}
-        members={[]}
+        members={members}
         running={false}
         shared={{
           subject: { kind: "workflow", id: "workflow-1" },
@@ -114,8 +135,14 @@ const shown = async (
       />
     ),
   });
+  // The workflows, where someone who lost this one is taken.
+  const list = createRoute({
+    getParentRoute: () => shell,
+    path: "/workflows",
+    component: () => null,
+  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([shell.addChildren([page])]),
+    routeTree: rootRoute.addChildren([shell.addChildren([page, list])]),
     history: createMemoryHistory(),
     context: { core },
   });
@@ -131,16 +158,29 @@ const shown = async (
     await router.load();
     await settled();
   });
+  return { removed, router };
+};
+
+/**
+ * Presses the last button called `name`: the one on top. One that works
+ * holds the words for when it failed too, after its name.
+ */
+const press = async (name: string): Promise<void> => {
+  const found = [...document.querySelectorAll("button")].findLast((each) =>
+    each.textContent.trim().startsWith(name)
+  );
+  if (found === undefined) {
+    throw new Error(`No button ${name}`);
+  }
+  await act(async () => {
+    found.click();
+    await settled();
+  });
 };
 
 /** Opens Publish's dialog. */
 const openPublish = async (): Promise<void> => {
-  await act(async () => {
-    [...document.querySelectorAll("button")]
-      .find((each) => each.textContent.trim() === "Publish")
-      ?.click();
-    await settled();
-  });
+  await press("Publish");
 };
 
 /** Where Publish's dialog says it stands: its first fact. */
@@ -165,6 +205,46 @@ describe("Publish's dialog on a workflow's page", () => {
     await openPublish();
 
     expect(stands()).toBe("Live, 26.12.3; changes not live yet");
+  });
+
+  it("leads on to Share as a dialog, where a builder who stops all sharing is told theirs goes too, and leaves for the workflows", async () => {
+    const { removed, router } = await shown("26.12.3", {
+      identity: { ...ada, userId: "bo", email: "bo@acme.test", name: "Bo" },
+      members: [
+        {
+          type: "person",
+          id: "bo",
+          name: "Bo",
+          role: "builder",
+          addedBy: "ada",
+          addedAt: "2026-12-01T09:00:00.000Z",
+        },
+      ],
+    });
+    await openPublish();
+    await press("Manage");
+    const title = document.querySelector(
+      '[data-slot="dialog-content"] h2'
+    )?.textContent;
+    await press("Only the owner");
+    const told = document
+      .querySelector('[role="alertdialog"]')
+      ?.textContent.includes(
+        "1 person or team can no longer open it, and that includes you."
+      );
+    await press("Stop sharing");
+
+    expect({
+      title,
+      told,
+      removed,
+      at: router.state.location.pathname,
+    }).toStrictEqual({
+      title: "Share Invoices",
+      told: true,
+      removed: ["bo"],
+      at: "/workflows",
+    });
   });
 
   it("renders Share and Publish as text-only buttons on wide bars while keeping the narrow icon button", async () => {

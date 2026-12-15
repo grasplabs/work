@@ -523,6 +523,10 @@ msgid "{count, plural, one {# person in the team} other {# people in the team}}"
 msgstr "{count, plural, one {# persoon in het team} other {# mensen in het team}}"
 
 #: src/drafts/sharing.tsx
+msgid "{count, plural, one {# person or team can no longer open it, and that includes you. Its owner can share it with you again.} other {# people and teams can no longer open it, and that includes you. Its owner can share it with you again.}}"
+msgstr "{count, plural, one {# persoon of team heeft geen toegang meer, en dat geldt ook voor jou. De eigenaar kan het opnieuw met je delen.} other {# personen en teams hebben geen toegang meer, en dat geldt ook voor jou. De eigenaar kan het opnieuw met je delen.}}"
+
+#: src/drafts/sharing.tsx
 msgid "{count, plural, one {# person or team can no longer open it, and their open pages of it stop within seconds. You can share it with them again.} other {# people and teams can no longer open it, and their open pages of it stop within seconds. You can share it with them again.}}"
 msgstr "{count, plural, one {# persoon of team heeft geen toegang meer, en hun geopende pagina's ervan stoppen binnen enkele seconden. Je kunt het opnieuw met ze delen.} other {# personen en teams hebben geen toegang meer, en hun geopende pagina's ervan stoppen binnen enkele seconden. Je kunt het opnieuw met ze delen.}}"
 
@@ -5884,6 +5888,7 @@ msgstr "Kliffen"
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
+#: src/drafts/share-dialog.tsx
 #: src/frame/panels/head.tsx
 #: src/frame/top-error.tsx
 #: src/frame/ui-words.tsx
@@ -12898,19 +12903,10 @@ msgctxt "how a workflow stands"
 msgid "Live"
 msgstr "Live"
 
-#: src/drafts/share-dialog.tsx
-msgctxt "where an App or a workflow stands"
-msgid "Live"
-msgstr "Live"
-
 #: src/workflows/workflow-rows.tsx
 msgctxt "workflows that are on"
 msgid "Live"
 msgstr "Live"
-
-#: src/drafts/share-dialog.tsx
-msgid "Live · {liveLabel}"
-msgstr "Live · {liveLabel}"
 
 #: src/drafts/share-with-team.tsx
 msgid "Live, {named}"
@@ -26762,7 +26758,7 @@ msgstr "Wie kan ze wijzigen?"
 #: src/drafts/share-dialog.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Who can open it"
-msgstr "Wie de app kan openen"
+msgstr "Wie dit kan openen"
 
 #: src/brain/memory-document.tsx
 msgid "Who can read it"
