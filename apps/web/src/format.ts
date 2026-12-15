@@ -141,6 +141,21 @@ export const formatDecimal = (value: number): string =>
     value
   );
 
+/**
+ * A measured value as it is, to two decimals, or four for one below one:
+ * "4,582", "3.75", "0.0125"; in `currency`, with its sign: "€4,582".
+ */
+export const formatMeasure = (value: number, currency?: string): string =>
+  new Intl.NumberFormat(i18n.locale, {
+    ...(currency !== undefined && {
+      style: "currency",
+      currency,
+      currencyDisplay: "narrowSymbol",
+    }),
+    minimumFractionDigits: 0,
+    maximumFractionDigits: Math.abs(value) < 1 ? 4 : 2,
+  }).format(value);
+
 /** A count at a glance, as the page's language shortens it: "1.2K", "1,2 Mio.". */
 export const formatCompact = (value: number): string =>
   new Intl.NumberFormat(i18n.locale, { notation: "compact" }).format(value);
