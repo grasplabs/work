@@ -36,6 +36,7 @@ export const styles = stylex.create({
     stroke: { default: colors.ring, [media.forcedColors]: "Highlight" },
   },
   step: {
+    position: "relative",
     flexShrink: 0,
     margin: 0,
     paddingBlock: space[2],

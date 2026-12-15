@@ -64,14 +64,20 @@ const useScene = (paused: boolean) => {
       paint();
     };
     const size = new ResizeObserver(resize);
-    const theme = new MutationObserver(() => {
+    const refreshPalette = () => {
       palette = readPalette();
       paint();
-    });
+    };
+    const theme = new MutationObserver(refreshPalette);
     theme.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["data-theme", "data-mode", "data-accent", "class"],
     });
+    const forcedColors =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(forced-colors: active)")
+        : null;
+    forcedColors?.addEventListener("change", refreshPalette);
     size.observe(element);
     view?.observe(element);
     window.addEventListener("resize", resize);
@@ -91,6 +97,7 @@ const useScene = (paused: boolean) => {
       view?.disconnect();
       size.disconnect();
       theme.disconnect();
+      forcedColors?.removeEventListener("change", refreshPalette);
       stamp.dispose();
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", update);

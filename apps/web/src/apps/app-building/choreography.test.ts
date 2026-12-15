@@ -43,6 +43,19 @@ describe("the App building loop", () => {
       expect(loopEnd[i]?.y).toBeCloseTo(sphere.y, 1);
       expect(loopEnd[i]?.radius).toBeCloseTo(sphere.radius, 1);
     }
+    // Face rotations also stay continuous across both cycle boundaries (no head snap).
+    for (const seam of [loopStart + cycleSeconds, loopSeconds]) {
+      const before = sceneAt(seam - 0.001).builders;
+      const after = sceneAt(seam + 0.001).builders;
+      for (const [i, builder] of before.entries()) {
+        const beforeRot = builder.body.parts[0]?.rotation ?? [];
+        const afterRot = after[i]?.body.parts[0]?.rotation ?? [];
+        expect(afterRot).toHaveLength(beforeRot.length);
+        for (const [j, entry] of beforeRot.entries()) {
+          expect(afterRot[j]).toBeCloseTo(entry, 1);
+        }
+      }
+    }
     // Inner blocks fade out cleanly at the end of cycle 1 before cycle 2 starts.
     const cycle2Start = sceneAt(loopStart + cycleSeconds + 0.1);
     expect({

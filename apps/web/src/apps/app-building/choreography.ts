@@ -159,7 +159,7 @@ const fly = (
   };
   const travel = ease(3.35, loopStart, t);
   const at = arc(start, target, travel, i === 0 ? 28 : 0, i === 0 ? -30 : 34);
-  // Exact integer multiples of 2*pi across loopSpan keep the loop seam C1-smooth.
+  // Integer multiples of 2*pi across loopSpan keep drift positions C1-smooth at the seam.
   const drift = loopPhase * 6 + i * 2.2;
   const gaze = ease(3.35, 4.65, t);
   const frame = {
@@ -171,7 +171,7 @@ const fly = (
     yaw:
       0.19 +
       (i === 0
-        ? 0.29 - 0.57 * ease(1.3, 3.8, u) + 0.28 * ease(8.6, 10.8, u)
+        ? 0.29 - 0.57 * ease(1.3, 3.8, u) + 0.57 * ease(8.6, 10.8, u)
         : (300 - at.x) * 0.002),
     pitch:
       0.19 +
