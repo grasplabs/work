@@ -45,19 +45,25 @@ export interface SkillNeeds {
   tools: readonly string[];
 }
 
-/** What a caller holds now, as a skill's needs are met against it. */
-export interface HeldCapabilities {
-  /** The providers of the active connections they may use. */
-  connections: ReadonlySet<string>;
-  /** The actions they may call on those connections. */
+/** Keep each connection's effective tools with its provider. */
+export type HeldCapabilities = readonly {
+  provider: string;
   tools: ReadonlySet<string>;
-}
+}[];
 
-/** Holds nothing: where no connection is used (a conversation others share), or none could be read. */
-export const heldNothing: HeldCapabilities = {
-  connections: new Set(),
-  tools: new Set(),
+/** Join actions to the account that supplies them for both Home and chat. */
+export const heldOn = (
+  owners: readonly { id: string; provider: string }[],
+  tools: readonly { connectionId: string; action: string }[]
+): HeldCapabilities => {
+  const byId = Map.groupBy(tools, (tool) => tool.connectionId);
+  return owners.map(({ id, provider }) => ({
+    provider,
+    tools: new Set(byId.get(id)?.map(({ action }) => action)),
+  }));
 };
+
+export const heldNothing: HeldCapabilities = [];
 
 /**
  * What the skill `text` declares it needs, or null when it isn't a skill or
@@ -82,10 +88,31 @@ export const skillNeedsOf = (text: string): SkillNeeds | null => {
 export const needsAnything = (needs: SkillNeeds): boolean =>
   needs.connections.length > 0 || needs.tools.length > 0;
 
-/** Whether `held` meets every one of `needs`. */
-export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean =>
-  needs.connections.every((provider) => held.connections.has(provider)) &&
-  needs.tools.every((tool) => held.tools.has(tool));
+/** A tool must come from a named provider when the skill requires one.
+ * A single provider's requirements must fit one account. A skill naming
+ * several providers can use tools across those providers alone. */
+export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
+  const { connections, tools } = needs;
+  if (connections.length === 1) {
+    return held.some(
+      (each) =>
+        each.provider === connections[0] &&
+        tools.every((tool) => each.tools.has(tool))
+    );
+  }
+  return (
+    connections.every((provider) =>
+      held.some((each) => each.provider === provider)
+    ) &&
+    tools.every((tool) =>
+      held.some(
+        (each) =>
+          (connections.length === 0 || connections.includes(each.provider)) &&
+          each.tools.has(tool)
+      )
+    )
+  );
+};
 
 // What a skill says of itself for Home (home-skills.ts), in its
 // frontmatter beside what it needs, by the names connections already give

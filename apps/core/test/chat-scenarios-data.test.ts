@@ -174,6 +174,73 @@ const saidIn = (tab: Tab) =>
     .filter(({ role, text }) => role !== "assistant" || text !== "")
     .map(({ role, text }) => ({ role, text }));
 
+describe("live connections beside historical evidence", slow, () => {
+  it("finds Granola by label even when the Brain recalls an old Gmail message about it", async () => {
+    const person = await member(idp);
+    const owner = person.userId;
+    const gmail = await appConnection([], mailWithSearch, {
+      owner,
+      name: "Gmail",
+    });
+    const granola = await appConnection(
+      [],
+      [
+        {
+          name: "list_meetings",
+          read: true,
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+      { owner, name: "Granola" }
+    );
+    const mail = "Granola was not connected when this old email was sent.";
+    await addSource(env, {
+      source: { producer: "capture", id: `${gmail.id}/${crypto.randomUUID()}` },
+      change: crypto.randomUUID(),
+      text: mail,
+      readers: { kind: "owner", personId: owner },
+      group: captureGroupOf(gmail.id),
+    });
+    await brainWorkedNow();
+    const chats = await personalChatsOf(
+      owner,
+      toolStep("connectionsSearch", { queries: ["Granola"] }),
+      says("I can read your meetings.")
+    );
+    const own = await chats.newChat();
+    await own.ask("Can you see Granola?");
+    const [recall] = await toolResults(chats.stub, own.chat.id, {
+      recalls: true,
+    });
+    const [search] = await toolResults(chats.stub, own.chat.id);
+    expect(recall?.text).toContain(mail);
+    const request = z
+      .object({ system: z.unknown(), messages: z.array(z.unknown()) })
+      .parse(chats.provider.requests[0]?.body);
+    expect(JSON.stringify(request.system)).not.toContain(granola.id);
+    expect(JSON.stringify(request.messages)).toContain(
+      JSON.stringify(
+        `"Granola" (mcp.company-app.example): personal, ready, 1 read, 0 change, id ${granola.id}`
+      ).slice(1, -1)
+    );
+    expect(granola.connector).toMatch(/^mcp_[a-f0-9]{32}$/u);
+    expect(readResult(search?.text).returned).toMatchObject([
+      {
+        matches: [
+          {
+            connection: granola.id,
+            label: "Granola",
+            host: "mcp.company-app.example",
+            action: "list_meetings",
+            readTools: 1,
+            changeTools: 0,
+          },
+        ],
+      },
+    ]);
+  });
+});
+
 describe("what a chat read, once erased or no longer readable", slow, () => {
   it("is sent to no tab and no model after, the tab open meanwhile included once the chat is opened again", async () => {
     const ann = await member(idp);

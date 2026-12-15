@@ -1177,7 +1177,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
   it("shows no tool of the person's own connection to ask for, which only a chat in Grasp can grant", async () => {
     const provider = await fakeProvider(
       codeStep(
-        `return (await tools.connectionsSearch({ queries: ["search mail"] }))[0].matches.map(({ connection }) => connection);`
+        `return (await tools.connectionsSearch({ queries: ["search mail"] }))[0].matches.map(({ connection }) => "match:" + connection);`
       ),
       says("Only the shared one.")
     );
@@ -1193,10 +1193,15 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     await post(messageFrom(teams, { text: "Find the invoice in my mail." }));
 
     const read = JSON.stringify(provider.requests.at(-1)?.body);
+    // A direct message lists the personal connection in the turn note
+    // even though none of its changes can be requested here.
     expect({
-      own: read.includes(own.id),
-      shared: read.includes(shared.id),
-    }).toStrictEqual({ own: false, shared: true });
+      listed: read.includes(
+        `no callable tools, 0 read, 0 change, id ${own.id}`
+      ),
+      own: read.includes(`match:${own.id}`),
+      shared: read.includes(`match:${shared.id}`),
+    }).toStrictEqual({ listed: true, own: false, shared: true });
   });
 
   it("tells its agent how the npm packages it asked for were decided, for its next turn", async () => {

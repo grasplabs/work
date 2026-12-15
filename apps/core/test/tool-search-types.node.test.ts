@@ -9,6 +9,13 @@ import type { SearchableTool } from "../src/tool-search.ts";
 
 /** A tool of `input`'s schema, otherwise plain. */
 const toolOf = (input: unknown): SearchableTool => ({
+  info: {
+    label: "Sales",
+    scope: "shared",
+    status: "ready",
+    readTools: 1,
+    changeTools: 0,
+  },
   connection: "CRM",
   action: "deals.find",
   tag: "crm deals",

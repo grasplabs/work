@@ -24,7 +24,7 @@ import type {
   SkillsReach,
   SkillVersion,
 } from "./brain-skills.ts";
-import { heldNothing } from "./skill-needs.ts";
+import { heldNothing, heldOn } from "./skill-needs.ts";
 import type { HeldCapabilities } from "./skill-needs.ts";
 
 // Skills for a chat's code (GRA-1826, GRA-1754, GRA-1844): `await
@@ -42,43 +42,16 @@ import type { HeldCapabilities } from "./skill-needs.ts";
 // their own session (skill-shares.ts). Each call is audited and shown in
 // the chat, by count or version, never a skill's text.
 
-/**
- * What the chat's agent holds now, as a skill's needs are met against it
- * (skill-needs.ts): the providers of the active connections it may use
- * for its person here, granted or with no grant (`usableConnections`,
- * what `tools.connectionsList()` lists), and the actions it may call on
- * them now, each as the gate every call goes through lets it
- * (`reachableTools`: its choice on its connection), so a skill that needs
- * a tool nobody allowed is left out. Holds nothing when that can't be read
- * (connect out of reach): a skill that needs anything is then left out,
- * never given.
- */
-export const heldBy = async (
-  env: Env,
-  scope: Omit<AgentScope, "runId">
-): Promise<HeldCapabilities> => {
-  try {
-    const { usable, owners, tools } = await reachableTools(env, scope, false);
-    const active = new Set(
-      usable.flatMap(({ connection, active: takesCalls }) =>
-        takesCalls ? [connection.connectionId] : []
-      )
-    );
-    return {
-      connections: new Set(
-        [...owners.values()].flatMap(({ id, provider }) =>
-          active.has(id) ? [provider] : []
-        )
-      ),
-      tools: new Set(tools.map(({ action }) => action)),
-    };
-  } catch (error) {
-    log.warn("skills.held_unavailable", {
-      errorName: error instanceof Error ? error.name : typeof error,
-    });
-    return heldNothing;
-  }
-};
+/** One account at a time, after tool choices and class restrictions.
+ * A tool still to ask for never qualifies a skill. */
+export const heldBy = ({
+  tools,
+  visible,
+}: Awaited<ReturnType<typeof reachableTools>>): HeldCapabilities =>
+  heldOn(
+    visible.filter(({ status }) => status === "active"),
+    tools.filter((tool) => !tool.ask)
+  );
 
 /**
  * What a chat at `reach` holds: nothing where others share it (it has no
@@ -86,8 +59,19 @@ export const heldBy = async (
  */
 export const heldIn =
   (env: Env, scope: Omit<AgentScope, "runId">, reach: SkillsReach): HeldNow =>
-  async () =>
-    reach === "company" ? heldNothing : await heldBy(env, scope);
+  async () => {
+    if (reach === "company") {
+      return heldNothing;
+    }
+    try {
+      return heldBy(await reachableTools(env, scope));
+    } catch (error) {
+      log.warn("skills.held_unavailable", {
+        errorName: error instanceof Error ? error.name : typeof error,
+      });
+      return heldNothing;
+    }
+  };
 
 /** A skills API's scope: the chat's, and how far its skills go. */
 type SkillsScope = AgentScope & { reach: SkillsReach };
@@ -224,7 +208,8 @@ const skillsCapabilities = (personal: boolean) => {
     defineCapability({
       name: "skillsRead",
       reads: true,
-      callers: ["code"],
+      callers: ["model", "code"],
+      executionMode: "parallel",
       description:
         "A skill at exactly the version listed or selected: its whole SKILL.md.",
       parameters: obj({

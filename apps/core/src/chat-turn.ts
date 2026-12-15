@@ -5,6 +5,7 @@ import {
   seedTitleOf,
 } from "@grasp-os/shared/chat";
 import type { ChatChannel, ChatMake, ChatStop } from "@grasp-os/shared/chat";
+import { withinTime } from "@grasp-os/shared/deadline";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -16,19 +17,24 @@ import { canBuild, isAdmin, roleSchema } from "@grasp-os/shared/roles";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
+import { reachableTools } from "./agent-connections.ts";
+import type { AgentListedConnection } from "./agent-connections.ts";
 import { auditAgentCall, chatAgentId } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { heldIn } from "./agent-skills.ts";
+import { heldBy, heldIn } from "./agent-skills.ts";
 import type { TurnContext } from "./agent.ts";
 import { accountNameOf, memberRole } from "./auth/identity.ts";
+import type { HeldNow } from "./brain-skills.ts";
 import { skillsFor, skillsReachOf } from "./brain-skills.ts";
 import { channelText } from "./channels/stephen-rules.ts";
 import type { TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
+import { companyDayZone } from "./company-day.ts";
 import { conversation } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
 import { instructionFilesFor } from "./instruction-files.ts";
 import type { InstructionContext } from "./instruction-files.ts";
+import { heldNothing } from "./skill-needs.ts";
 
 // A chat's turn as its own object takes it (chat-session.ts): the question
 // checked, what the model reads besides it, and the record of the turn
@@ -426,6 +432,70 @@ const turnInstructions = async (
   }
 };
 
+// A label can impersonate a second connection or close the note. Quote it
+// on one line and escape markup. Never include account or tool text here.
+const quoted = (text: string): string =>
+  JSON.stringify(text.replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " "))
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+
+const connectionLine = ({
+  name,
+  label,
+  scope,
+  host,
+  status,
+  readTools,
+  changeTools,
+}: AgentListedConnection): string => {
+  const state = {
+    ready: "ready",
+    needs_reauth: "needs sign-in again",
+    no_tools: "no callable tools",
+    no_read_tools: "no readable tools",
+    closed: "closed",
+  };
+  return `- ${quoted(label)}${host === undefined ? "" : ` (${host})`}: ${scope}, ${state[status]}, ${readTools} read, ${changeTools} change, id ${name}`;
+};
+
+/** Share this bounded lookup with the skill list. A failed lookup grants
+ * nothing and cannot be mistaken for an empty list. */
+const turnConnections = async (env: Env, scope: Omit<AgentScope, "runId">) => {
+  try {
+    return await withinTime(async () => await reachableTools(env, scope), 1500);
+  } catch (error) {
+    log.warn("chat.connections_unavailable", {
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
+    return null;
+  }
+};
+
+const connectedNote = async (
+  env: Env,
+  lookup: ReturnType<typeof turnConnections>
+): Promise<string> => {
+  const [timeZone, found] = await Promise.all([companyDayZone(env.DB), lookup]);
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone }).format(
+    new Date()
+  );
+  const lines =
+    found === null
+      ? [
+          "The live connection list could not be read right now. Check connectionsList before drawing conclusions.",
+        ]
+      : [
+          "Current access in this chat. Call by id and never show an id to the person.",
+          ...found.listed.map(connectionLine).toSorted(),
+        ];
+  return [
+    `<connected today="${today}" tz=${quoted(timeZone)}>`,
+    ...lines,
+    "</connected>",
+  ].join("\n");
+};
+
 /**
  * The skills a turn may use, from the Brain: guidance, never a grant
  * (brain-skills.ts). Their own skills only where the scope says so, a
@@ -439,13 +509,19 @@ const turnSkills = async (
   env: Env,
   scope: Parameters<typeof auditAgentCall>[1],
   authority: Authority,
-  shared: boolean
+  shared: boolean,
+  held?: HeldNow
 ): Promise<Awaited<ReturnType<typeof skillsFor>>> => {
   let skills: Awaited<ReturnType<typeof skillsFor>> = [];
   let unavailable = false;
   try {
     const reach = skillsReachOf(scope, shared);
-    skills = await skillsFor(env, authority, reach, heldIn(env, scope, reach));
+    skills = await skillsFor(
+      env,
+      authority,
+      reach,
+      held ?? heldIn(env, scope, reach)
+    );
   } catch (error) {
     unavailable = true;
     log.warn("skills.turn_unavailable", {
@@ -475,17 +551,31 @@ export const turnContext = async (
   chat: TurnChat,
   scope: Parameters<typeof auditAgentCall>[1],
   authority: Authority,
-  { shared, personal }: { shared: boolean; personal: boolean },
+  {
+    shared,
+    personal,
+    setsUp,
+  }: { shared: boolean; personal: boolean; setsUp: boolean },
   /** The chat's person's role now (`mayTakeTurn`). */
   role: Role
 ): Promise<TurnContext> => {
   const { via } = chat;
-  const [instructions, skills, channel, person] = await allInOrder([
+  const lookup =
+    personal && !shared && !setsUp ? turnConnections(env, scope) : undefined;
+  const held =
+    lookup === undefined
+      ? undefined
+      : async () => {
+          const found = await lookup;
+          return found === null ? heldNothing : heldBy(found);
+        };
+  const [instructions, skills, channel, person, connected] = await allInOrder([
     turnInstructions(env, chat, scope, authority, shared, personal),
-    turnSkills(env, scope, authority, shared),
+    turnSkills(env, scope, authority, shared, held),
     // A chat that came through a chat platform: how to answer there.
     via === "web" ? undefined : channelText(),
     namedPerson(env, scope.personId, personal),
+    lookup === undefined ? undefined : connectedNote(env, lookup),
   ]);
   // Only who builds is told how, reads Grasp's docs and gets the APIs
   // and tools to build with, in their own chat, in Grasp's app or their
@@ -496,6 +586,7 @@ export const turnContext = async (
   const admin = !shared && isAdmin(role);
   return {
     ...person,
+    ...(connected === undefined ? {} : { connected }),
     instructions: instructions.map(({ file, text }) => ({ file, text })),
     skills,
     channel,

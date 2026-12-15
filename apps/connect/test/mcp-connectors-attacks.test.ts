@@ -538,6 +538,32 @@ describe("a connector's server", () => {
     });
   });
 
+  it("identifies an MCP server by its configured host even when its label names another", async () => {
+    const url = keyServer("https://mcp.notes.example", "notes-key");
+    const person = someone();
+    const { id: provider } = await exports.default.addConnector(
+      generatedConnector(admin(), {
+        name: "mcp.granola.ai",
+        url,
+        auth: { kind: "header", header: "X-Api-Key" },
+      })
+    );
+    const { connectionId } = await exports.default.connectWithKey({
+      person,
+      provider,
+      scope: "personal",
+      key: "notes-key",
+    });
+    const listed = await exports.default.listConnections(person);
+    expect(listed.find(({ id }) => id === connectionId)).toMatchObject({
+      name: "mcp.granola.ai",
+      host: "mcp.notes.example",
+      provider,
+      scope: "personal",
+      status: "active",
+    });
+  });
+
   it("keeps no tool list read with a key that was replaced meanwhile", async () => {
     const origin = "https://mcp.notes.example";
     const notes = keyServer(origin, "notes-key");

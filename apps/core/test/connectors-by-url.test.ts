@@ -725,6 +725,12 @@ describe("a connector made from a URL", slow, () => {
         listed: [
           {
             name: connectionId,
+            label: "Linear",
+            host: new URL(copyUrl).hostname,
+            scope: "shared",
+            status: "ready",
+            readTools: 1,
+            changeTools: 0,
             account: null,
             resource: null,
             tools: { "read-company": 1 },
