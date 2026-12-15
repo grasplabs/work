@@ -7128,11 +7128,6 @@ msgctxt "an app's workspace view"
 msgid "Data"
 msgstr "Gegevens"
 
-#: src/apps/app-building/app-building.tsx
-msgctxt "who builds an app's data"
-msgid "Data"
-msgstr "Data"
-
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Data and analytics"
@@ -12548,11 +12543,6 @@ msgstr "Later vandaag"
 #: src/settings/chat-look-settings.tsx
 msgid "Lavender working light"
 msgstr "Werklicht in lavendel"
-
-#: src/apps/app-building/app-building.tsx
-msgctxt "who builds an app's look"
-msgid "Layout"
-msgstr "Opmaak"
 
 #: src/brain/interview-teams.tsx
 #: src/onboarding/leads-step.tsx
@@ -27165,11 +27155,6 @@ msgstr "Een wachtende run gewekt waarvan de wekker niet was aangekomen"
 #: src/interview/words.ts
 msgid "Word"
 msgstr "Woord"
-
-#: src/apps/app-building/app-building.tsx
-msgctxt "who writes an app's words"
-msgid "Words"
-msgstr "Teksten"
 
 #: src/apps/field-kinds.tsx
 msgid "Words and sentences"

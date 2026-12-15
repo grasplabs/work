@@ -1,27 +1,51 @@
-// What App building's parts read from the stage round them (app-building.tsx): whether the build
-// plays, `paused` while the stage is off screen or its tab is hidden, so nothing runs unseen; and
-// its own values, built from Damsko's tokens.
-import { colors } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
-export const buildVars = stylex.defineVars({
-  /** `running`, or `paused` while the stage is off screen or its tab is hidden. */
-  play: "running",
-});
-
-export const appBuilding = stylex.defineVars({
-  /** The least room the build takes: an App's frame, at its smallest. */
-  minHeight: "320px",
-  /** One step of the build: a cursor's travel, its press and a piece coming in, each move 300ms at most. */
-  beat: "760ms",
-  /** The grid of the dither on a block: one dot in every 4px square. */
-  dither: "4px",
-  /** A block of the interface being built: pine, faint. */
-  block: `color-mix(in oklch, ${colors.pine} 9%, transparent)`,
-  /** The lines and bars inside a block. */
-  detail: `color-mix(in oklch, ${colors.pine} 22%, transparent)`,
-  /** A dot of the dither on a block or a bar. */
-  dot: `color-mix(in oklch, ${colors.pine} 30%, transparent)`,
-  /** A cursor's name on its tag: light on the cursor's colour, dark on its lifted colour in dark. */
-  onCursor: `light-dark(${colors.brandPaper}, ${colors.brandNight})`,
+export const styles = stylex.create({
+  root: {
+    position: "relative",
+    "::before": {
+      content: '""',
+      pointerEvents: "none",
+      position: "absolute",
+      inset: 0,
+      backgroundImage: `radial-gradient(circle, color-mix(in srgb, ${colors.foreground} 18%, transparent) 1.1px, transparent 1.4px)`,
+      backgroundSize: "20px 20px",
+      backgroundPosition: "center",
+    },
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "100%",
+    height: "100%",
+    minWidth: 0,
+    minHeight: 0,
+  },
+  canvas: {
+    position: "relative",
+    display: "block",
+    width: "100%",
+    maxWidth: "45rem",
+    aspectRatio: "3 / 2",
+    minHeight: 0,
+    pointerEvents: "none",
+    // Resolve the scene's inks here, where light-dark() and the person's accent apply.
+    color: { default: colors.foreground, [media.forcedColors]: "CanvasText" },
+    fill: { default: colors.card, [media.forcedColors]: "Canvas" },
+    stroke: { default: colors.ring, [media.forcedColors]: "Highlight" },
+  },
+  step: {
+    position: "relative",
+    flexShrink: 0,
+    margin: 0,
+    paddingBlock: space[2],
+    paddingInline: space[4],
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
+    textAlign: "center",
+    overflowWrap: "anywhere",
+  },
 });
