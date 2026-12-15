@@ -1,4 +1,5 @@
 import {
+  canConnect,
   canSignInAgain,
   composioConsentText,
   composioKeyConsentText,
@@ -87,37 +88,6 @@ export const goTo = (started: { url: string } | undefined): void => {
   if (started !== undefined) {
     window.location.assign(started.url);
   }
-};
-
-/**
- * Whether this person can start connecting `integration`: never an entry
- * that isn't offered (core refuses admins too), never one that needs the
- * organization's own sign-in app (connect refuses it);
- * a native suite's (`suite`), a native app that signs in with a key or a
- * connector made from a URL for anyone, a Composio toolkit, a connector
- * reached through the company network and a native app that connects
- * shared only (`sharedOnly`: a login, or a whole host) for admins
- * (connect takes only a shared connection there, which only admins make),
- * and a built-in that needs the company's client for admins, who enter it.
- */
-export const canConnect = (
-  integration: Integration,
-  identity: Pick<Identity, "role">
-): boolean => {
-  if (!integration.offered || integration.auth === "own") {
-    return false;
-  }
-  if (
-    integration.companyNetwork !== undefined ||
-    integration.sharedOnly === true ||
-    integration.companyClient === "needed"
-  ) {
-    return isAdmin(identity.role);
-  }
-  if (integration.source === "native") {
-    return integration.suite === true || integration.auth === "key";
-  }
-  return integration.source === "connector" || isAdmin(identity.role);
 };
 
 /**

@@ -1589,6 +1589,59 @@ export interface SharedSyncPlaces {
 export const catalogSourceSchema = z.enum(["native", "composio", "connector"]);
 export type CatalogSource = z.infer<typeof catalogSourceSchema>;
 
+/**
+ * A connection or custom MCP server the chat's agent proposed to add or
+ * connect (`proposeAddMcp` / `proposeConnectApp`), verified by core against
+ * the catalog:
+ * - `add_mcp`: an admin adding a new custom MCP server by URL — never
+ *   auto-registered; only added once the admin reviews the exact URL and
+ *   sign-in method and clicks Add MCP on the card (via
+ *   `session.connections.addConnector`).
+ * - `existing_mcp`: the MCP server URL is already in the catalog — links
+ *   straight to its connector page to connect it.
+ * - `connect_app`: a catalog app to connect — links straight to its
+ *   connector page. Offered, except that an admin's may be one hidden from
+ *   everyone else (`offered: false`), as admins see those in the catalog.
+ */
+export const chatConnectionProposalSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("add_mcp"),
+    name: connectorTitleSchema,
+    url: z.url({ protocol: /^https?$/u }).max(connectorUrlMaxLength),
+    companyNetwork: z.boolean().optional(),
+    auth: z.discriminatedUnion("kind", [
+      z.strictObject({
+        kind: z.literal("oauth"),
+        clientId: z.string().min(1).max(512).optional(),
+      }),
+      z.strictObject({
+        kind: z.literal("header"),
+        header: connectorKeyHeaderSchema,
+      }),
+    ]),
+  }),
+  z.strictObject({
+    kind: z.literal("existing_mcp"),
+    id: connectorIdSchema,
+    name: z.string().min(1).max(128),
+    url: z.url({ protocol: /^https?$/u }).max(connectorUrlMaxLength),
+    offered: z.boolean(),
+    connected: z.boolean(),
+  }),
+  z.strictObject({
+    kind: z.literal("connect_app"),
+    source: catalogSourceSchema,
+    id: z.string().min(1).max(128),
+    name: z.string().min(1).max(128),
+    offered: z.boolean(),
+    connected: z.boolean(),
+    canConnect: z.boolean(),
+  }),
+]);
+export type ChatConnectionProposal = z.infer<
+  typeof chatConnectionProposalSchema
+>;
+
 /** A Composio toolkit's slug, such as `hubspot`. */
 export const composioToolkitSchema = z
   .string()
@@ -1892,6 +1945,45 @@ export interface Catalog {
 export interface OfferedCatalog extends Catalog {
   entries: (CatalogEntry & { offered: boolean })[];
 }
+
+/**
+ * Whether this person can start connecting `entry`: never an entry
+ * that isn't offered (core refuses admins too), never one that needs the
+ * organization's own sign-in app (connect refuses it);
+ * a native suite's (`suite`), a native app that signs in with a key or a
+ * connector made from a URL for anyone, a Composio toolkit, a connector
+ * reached through the company network and a native app that connects
+ * shared only (`sharedOnly`: a login, or a whole host) for admins
+ * (connect takes only a shared connection there, which only admins make),
+ * and a built-in that needs the company's client for admins, who enter it.
+ */
+export const canConnect = (
+  entry: Pick<
+    OfferedCatalog["entries"][number],
+    | "source"
+    | "offered"
+    | "suite"
+    | "companyNetwork"
+    | "sharedOnly"
+    | "companyClient"
+  > & { auth?: CatalogAuth | undefined },
+  person: { role: string }
+): boolean => {
+  if (!entry.offered || entry.auth === "own") {
+    return false;
+  }
+  if (
+    entry.companyNetwork !== undefined ||
+    entry.sharedOnly === true ||
+    entry.companyClient === "needed"
+  ) {
+    return isAdmin(person.role);
+  }
+  if (entry.source === "native") {
+    return entry.suite === true || entry.auth === "key";
+  }
+  return entry.source === "connector" || isAdmin(person.role);
+};
 
 /** One tool of a catalog entry. */
 export interface CatalogTool {
@@ -3343,6 +3435,12 @@ export interface ConnectApi
   offeredConnectorTools: (
     connectionIds: readonly string[]
   ) => Promise<Record<string, string[]>>;
+  /**
+   * The connector serving the MCP server at `url` (`mcpServerKey`), if any:
+   * a built-in of this release, else one made from a URL; `null` when none
+   * serves it or `url` is not a valid HTTP/HTTPS URL.
+   */
+  connectorAt: (url: string) => Promise<{ id: string; name: string } | null>;
   /**
    * A connector's tools for an admin (`ConnectorToolView`): each its
    * connections' lists hold now, by name, and each name blocked.

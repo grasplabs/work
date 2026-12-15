@@ -1,3 +1,4 @@
+import { canConnect } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -21,7 +22,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { canConnect, canReconnect, ConnectDialog } from "./connect-dialog.tsx";
+import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { descriptionOf } from "./descriptions.ts";
 import { isNotOffered, useNotOfferedTip } from "./integration-facts.ts";
 import type { Integration } from "./integrations.ts";

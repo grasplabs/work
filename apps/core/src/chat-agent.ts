@@ -51,6 +51,10 @@ import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import { callableBy } from "./agent-capabilities.ts";
 import { readDocs, searchDocs } from "./agent-docs.ts";
+import {
+  proposeAddMcpTool,
+  proposeConnectAppTool,
+} from "./agent-propose-connector.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
@@ -1128,6 +1132,12 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // are counted from the transcript, and one past them refused as asked.
     ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
     ...(plans ? [proposePlan()] : []),
+    ...(agent.context.channel === undefined
+      ? [proposeConnectAppTool(env, scope)]
+      : []),
+    ...(agent.context.channel === undefined && agent.context.admin === true
+      ? [proposeAddMcpTool(env, scope)]
+      : []),
   ];
   return [
     defineExtension({

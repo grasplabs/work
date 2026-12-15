@@ -1,3 +1,4 @@
+import { canConnect } from "@grasp-os/shared/connect";
 import type {
   ListedConnection,
   OfferedCatalog,
@@ -33,7 +34,7 @@ import type { RefObject } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { keptWord } from "../chat/kept-word.ts";
-import { canConnect, ConnectDialog } from "../connections/connect-dialog.tsx";
+import { ConnectDialog } from "../connections/connect-dialog.tsx";
 import { aboutOf } from "../connections/integration-facts.ts";
 import { knownOf } from "../connections/integrations-data.ts";
 import {

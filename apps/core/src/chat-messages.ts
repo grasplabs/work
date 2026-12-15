@@ -26,12 +26,16 @@ import type {
   ChatReplyUsage,
   ChatToolCall,
 } from "@grasp-os/shared/chat";
+import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
+import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { z } from "zod";
 
 import {
   isDedicatedTool,
+  proposeAddMcpName,
+  proposeConnectAppName,
   rememberName,
   showThinkingName,
 } from "./agent-messages.ts";
@@ -74,6 +78,25 @@ export const savedOf = (
   }
   const saved = chatSavedMemorySchema.safeParse(message.details);
   return saved.success ? saved.data : undefined;
+};
+
+/**
+ * The connection or custom MCP proposal verified by core
+ * (agent-propose-connector.ts), for the chat's inline card; none for any
+ * other result, or one that failed.
+ */
+const connectorProposalOf = (
+  message: ToolResultMessage
+): ChatConnectionProposal | undefined => {
+  if (
+    (message.toolName !== proposeAddMcpName &&
+      message.toolName !== proposeConnectAppName) ||
+    message.isError
+  ) {
+    return undefined;
+  }
+  const proposal = chatConnectionProposalSchema.safeParse(message.details);
+  return proposal.success ? proposal.data : undefined;
 };
 
 /** The text parts of a message's content, joined. */
@@ -368,6 +391,7 @@ export const chatMessageOf = (
   if (message.role === "toolResult") {
     const thinking = thinkingOf(message);
     const saved = savedOf(message);
+    const connectorProposal = asking ? connectorProposalOf(message) : undefined;
     return {
       id,
       role: "result",
@@ -377,6 +401,7 @@ export const chatMessageOf = (
       at,
       ...(thinking === undefined ? {} : { thinking }),
       ...(saved === undefined ? {} : { saved }),
+      ...(connectorProposal === undefined ? {} : { connectorProposal }),
     };
   }
   return undefined;

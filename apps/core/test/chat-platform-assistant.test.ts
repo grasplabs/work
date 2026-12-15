@@ -130,6 +130,8 @@ A change that needs the person's OK answers at once that it waits for them: noth
 
 ${chartsSection}
 
+Connecting apps: when the person asks to connect an app, call \`proposeConnectApp\` to show a card that opens it.
+
 <instructions>
 What the people who may write them want from you here: the company's, the person's own and the App's they work on. Follow them.
 <file of="company">
@@ -175,6 +177,8 @@ A change that needs the person's OK answers at once that it waits for them: noth
 </code>
 
 ${chartsSection}
+
+Connecting apps: when the person asks to connect an app, call \`proposeConnectApp\` to show a card that opens it.
 
 <instructions>
 What the people who may write them want from you here: the company's, the person's own and the App's they work on. Follow them.
@@ -381,6 +385,7 @@ describe("a chat's assistant", setUpTime, () => {
           "remember",
           "askQuestions",
           "proposePlan",
+          "proposeConnectApp",
           "requestConnection",
           "editWorkflow",
         ],
@@ -394,6 +399,7 @@ describe("a chat's assistant", setUpTime, () => {
           "show_thinking",
           "remember",
           "askQuestions",
+          "proposeConnectApp",
           "requestConnection",
         ],
         model: "claude-sonnet-4-5",

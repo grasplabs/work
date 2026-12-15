@@ -1,10 +1,10 @@
+import { canConnect } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
-import { canConnect } from "./connect-dialog.tsx";
 import { descriptionOf, taglineOf } from "./descriptions.ts";
 import type { Integration } from "./integrations.ts";
 

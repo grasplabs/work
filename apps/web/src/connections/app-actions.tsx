@@ -1,3 +1,4 @@
+import { canConnect } from "@grasp-os/shared/connect";
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -6,7 +7,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import type { AppActions } from "./app/parts.tsx";
-import { canConnect, ConnectDialog } from "./connect-dialog.tsx";
+import { ConnectDialog } from "./connect-dialog.tsx";
 import { fixOf } from "./fix.ts";
 import type { Integration } from "./integrations.ts";
 import { reliedOnLapsed } from "./integrations.ts";

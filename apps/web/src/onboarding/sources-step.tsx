@@ -1,3 +1,4 @@
+import { canConnect } from "@grasp-os/shared/connect";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { ContextWords } from "@grasp-os/shared/onboarding-context";
 import { Button } from "@grasp-os/ui/components/button";
@@ -17,7 +18,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { canConnect, ConnectDialog } from "../connections/connect-dialog.tsx";
+import { ConnectDialog } from "../connections/connect-dialog.tsx";
 import { integrationsOf, stateOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 import type { CoreConnection } from "../core-connection.ts";

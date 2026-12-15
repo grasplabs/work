@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { canConnect } from "@grasp-os/shared/connect";
 import type {
   CatalogTool,
   ComposioToolRule,
@@ -19,7 +20,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { canConnect, ConnectDialog } from "./connect-dialog.tsx";
+import { ConnectDialog } from "./connect-dialog.tsx";
 import { IntegrationItem } from "./integration-item.tsx";
 import { integrationsOf } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
