@@ -571,9 +571,6 @@ export const groupTools = (
   return loose.length > 0 ? [...ordered, counted(null, loose)] : ordered;
 };
 
-/** What a group's tools may do, as one of its presets, or `mixed` when they differ from all three. */
-export type GroupPreset = "off" | "read" | "all" | "mixed";
-
 /**
  * The choices a tool may take: the host's, else any for a tool that only reads; a tool that changes
  * something may never run without asking.
@@ -582,8 +579,8 @@ export const choicesFor = (tool: AppTool): readonly AppToolChoice[] =>
   tool.choices ??
   (tool.kind === "read" ? ["never", "read", "write"] : ["never", "write"]);
 
-/** A preset other than how tools stand when they differ: off, reads only, or reads and asked changes. */
-export type ToolPreset = Exclude<GroupPreset, "mixed">;
+/** What a group's tools may do, as one of its presets: off, reads only, or reads and asked changes. */
+export type ToolPreset = "off" | "read" | "all";
 
 /**
  * What a tool may do under a preset: off, reads only, or reads and asked changes; Never where the
@@ -604,16 +601,6 @@ export const choiceUnder = (
   }
   return choicesFor(tool).includes(wanted) ? wanted : "never";
 };
-
-/** The preset tools stand at now, those that can't be chosen left out. */
-export const presetOf = (tools: readonly AppTool[]): GroupPreset =>
-  (["off", "read", "all"] as const).find((preset) =>
-    tools.every(
-      (tool) =>
-        tool.unavailable !== undefined ||
-        tool.choice === choiceUnder(preset, tool)
-    )
-  ) ?? "mixed";
 
 /** Whether a tool may be used in chats as it stands: allowed, and as a Read only where it reads. */
 export const isAllowed = (tool: AppTool) =>

@@ -5802,6 +5802,11 @@ msgstr "A choisi quels emplacements d’une connexion partagée se synchronisent
 msgid "Chosen"
 msgstr "Sélectionnée"
 
+#. What Grasp may do with an app's tools is chosen on each of its connections, and isn't shown here.
+#: src/connections/app/words.ts
+msgid "Chosen for each connection"
+msgstr "Choisi pour chaque connexion"
+
 #: src/settings/stephen-audience.tsx
 msgid "Chosen teams"
 msgstr "Équipes choisies"
@@ -13319,11 +13324,6 @@ msgctxt "a chat background"
 msgid "Mist"
 msgstr "Brume"
 
-#: src/connections/app/words.ts
-msgctxt "what a tool may do"
-msgid "Mixed"
-msgstr "Mixte"
-
 #: src/settings/theme-settings.tsx
 msgid "Mode"
 msgstr "Mode"
@@ -14976,8 +14976,8 @@ msgid "Nothing here"
 msgstr "Rien ici"
 
 #: src/connections/connection-tools.tsx
-msgid "Nothing here can be used in chats yet: every tool stays on Never until you allow it."
-msgstr "Rien ici ne peut encore être utilisé dans les chats : chaque outil reste sur Jamais tant que vous ne l’autorisez pas."
+msgid "Nothing here can be used in chats yet: every tool is Off until you allow it."
+msgstr "Rien ici ne peut encore être utilisé dans les chats : chaque outil est sur Désactivé tant que vous ne l’autorisez pas."
 
 #: src/brain/brain-list.tsx
 msgid "Nothing here yet."
@@ -15227,6 +15227,10 @@ msgstr "Désactivé"
 #: src/settings/staff-access.tsx
 msgid "Off — Grasp's team cannot sign in, and any active support sessions are signed out immediately."
 msgstr "Désactivé : l’équipe de Grasp ne peut pas se connecter et les sessions de support en cours sont aussitôt déconnectées."
+
+#: src/connections/connector-information.tsx
+msgid "Off · nothing is allowed yet"
+msgstr "Désactivé · rien n’est encore autorisé"
 
 #: src/chat/no-provider-box.tsx
 msgid "Off until an AI provider is connected"
@@ -17365,6 +17369,14 @@ msgstr "Les lectures se font seules · les modifications demandent d'abord"
 #: src/connections/app/words.ts
 msgid "Reads run on their own; changes always ask in chat first."
 msgstr "Les lectures se font d’elles-mêmes ; les modifications demandent toujours d’abord dans le chat."
+
+#: src/connections/app/words.ts
+msgid "Reads run on their own; changes are off."
+msgstr "Les lectures se font d’elles-mêmes ; les modifications sont désactivées."
+
+#: src/connections/app/words.ts
+msgid "Reads run on their own."
+msgstr "Les lectures se font d’elles-mêmes."
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
@@ -20108,10 +20120,6 @@ msgstr "Certaines de ses connexions sont encore en cours de déconnexion. Grasp 
 #: src/connections/connection-tools.tsx
 msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
 msgstr "Certains outils ne sont pas encore disponibles : votre entreprise n’a pas activé le type d’accès dont ils ont besoin."
-
-#: src/connections/connection-tools.tsx
-msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access."
-msgstr "Certains outils ne sont pas encore disponibles : votre entreprise n’a pas activé le type d’accès dont ils ont besoin. Vous pouvez l’activer sous Agents, sur la page du premier agent de l’entreprise, sous Accès."
 
 #: src/connections/connection-tools.tsx
 msgid "Some tools that only read aren't allowed yet."
@@ -24635,6 +24643,10 @@ msgstr "Désactiver"
 #: src/workflows/workflow-triggers.tsx
 msgid "Turn on"
 msgstr "Activer"
+
+#: src/connections/connection-tools.tsx
+msgid "Turn on access"
+msgstr "Activer l’accès"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Turn on again"

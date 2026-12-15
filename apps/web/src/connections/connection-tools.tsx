@@ -1,3 +1,4 @@
+import { firstAgentId } from "@grasp-os/shared/agents";
 import type {
   ConnectionToolChoice,
   ConnectorToolView,
@@ -23,6 +24,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -81,6 +83,14 @@ const readChoices = async (
 export interface ConnectionTools {
   /** The tools in place of the catalog's, with their choices; none where they aren't read. */
   tools: AppTool[] | undefined;
+  /**
+   * The tools of the app's only connection with their choices, whichever
+   * the section shows, for what its overview says of the app: none while
+   * they are read, and null where they aren't the app's to give (more than
+   * one connection, or one this person doesn't choose for, signed out or
+   * not read).
+   */
+  overview: AppTool[] | null | undefined;
   /** Whether their choices may be changed here. */
   editable: boolean;
   head: ReactNode;
@@ -281,7 +291,7 @@ const ChoiceNotes = ({
   if (tools.length > 0 && allowed === 0) {
     allowing = (
       <ToolsNote action={allowReads} variant="warning">
-        {t`Nothing here can be used in chats yet: every tool stays on Never until you allow it.`}
+        {t`Nothing here can be used in chats yet: every tool is Off until you allow it.`}
       </ToolsNote>
     );
   } else if (allowReads !== undefined) {
@@ -304,10 +314,24 @@ const ChoiceNotes = ({
         </ToolsNote>
       ) : null}
       {off ? (
-        <ToolsNote>
-          {admin
-            ? t`Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access.`
-            : t`Some tools aren't available yet: your company hasn't turned on the kind of access they need.`}
+        <ToolsNote
+          // An admin turns it on in the first agent's Access, which every
+          // company has from the start (core's `firstAgent`).
+          action={
+            admin ? (
+              <Button asChild size="xs" variant="outline">
+                <Link
+                  params={{ agent: firstAgentId }}
+                  search={{ tab: "access" }}
+                  to="/agents/$agent"
+                >
+                  {t`Turn on access`}
+                </Link>
+              </Button>
+            ) : undefined
+          }
+        >
+          {t`Some tools aren't available yet: your company hasn't turned on the kind of access they need.`}
         </ToolsNote>
       ) : null}
     </>
@@ -410,6 +434,79 @@ const shownOf = (
 };
 
 /**
+ * What core answers of `reading`'s choices, read in turn with the tab's
+ * changes of them (tool-choice-turns.ts): none while it is read, or for no
+ * connection. `keep` holds a read made after a change.
+ */
+const useChoiceReads = (reading: string | undefined) => {
+  const core = useCore();
+  // What was read of each connection, by its ID: a read that lands late,
+  // after another connection was picked, keeps to its own.
+  const [read, setRead] = useState<
+    Readonly<Record<string, Loaded<ConnectionToolChoice[]>>>
+  >({});
+  useEffect(() => {
+    const left = new AbortController();
+    if (reading !== undefined) {
+      void inTurn(core, reading, async () => {
+        if (left.signal.aborted) {
+          return;
+        }
+        const tools = await readChoices(core, reading, left.signal);
+        if (!left.signal.aborted) {
+          setRead((had) => ({ ...had, [reading]: tools }));
+        }
+      });
+    }
+    return () => {
+      left.abort();
+    };
+  }, [core, reading]);
+  return {
+    choices: reading === undefined ? undefined : read[reading],
+    keep: (connectionId: string, tools: Loaded<ConnectionToolChoice[]>) => {
+      setRead((had) => ({ ...had, [connectionId]: tools }));
+    },
+  };
+};
+
+/**
+ * `connection`'s tools with their choices, as read: none while they are,
+ * and null for no connection, or where the read failed.
+ */
+const chosenOf = (
+  integration: Integration,
+  connection: ListedConnection | undefined,
+  choices: Loaded<ConnectionToolChoice[]> | undefined
+): AppTool[] | null | undefined => {
+  if (connection === undefined) {
+    return null;
+  }
+  if (choices === undefined) {
+    return undefined;
+  }
+  return choices.state === "ready"
+    ? chosenToolsOf(
+        choices.data,
+        integration.id,
+        connection.scope === "personal"
+      )
+    : null;
+};
+
+/**
+ * The app's only connection, where it works and this person chooses for
+ * it: its choices are the app's, whatever the section shows.
+ */
+const onlyOf = (
+  integration: Integration,
+  choosable: readonly ListedConnection[]
+): ListedConnection | undefined =>
+  integration.connections.length === 1 && choosable[0]?.status === "active"
+    ? choosable[0]
+    : undefined;
+
+/**
  * The section's connection and block view for `integration`, a connector's
  * or a suite's.
  */
@@ -443,30 +540,12 @@ export const useConnectionTools = ({
   const connection = choosable.find(({ id }) => id === current);
   // Only a connection that works is read: one signed out says so instead.
   const reading = connection?.status === "active" ? connection.id : undefined;
-  // What was read of each connection, by its ID: a read that lands late,
-  // after another connection was picked, keeps to its own.
-  const [read, setRead] = useState<
-    Readonly<Record<string, Loaded<ConnectionToolChoice[]>>>
-  >({});
+  const only = onlyOf(integration, choosable);
+  // The connection shown, or the only one while the block view is: one
+  // read for both, the section's and the overview's, whichever is picked.
+  const { choices, keep } = useChoiceReads(reading ?? only?.id);
   // Whether the connection read has a change on its way, in this tab.
   const changing = useChanging(core, reading);
-  useEffect(() => {
-    const left = new AbortController();
-    if (reading !== undefined) {
-      void inTurn(core, reading, async () => {
-        if (left.signal.aborted) {
-          return;
-        }
-        const tools = await readChoices(core, reading, left.signal);
-        if (!left.signal.aborted) {
-          setRead((had) => ({ ...had, [reading]: tools }));
-        }
-      });
-    }
-    return () => {
-      left.abort();
-    };
-  }, [core, reading]);
   // A change, then what core has now, never a copy of it. One made while
   // another is on its way waits for it and the read after it, then goes:
   // the choices stay open meanwhile, and none is lost. Each is a choice
@@ -482,8 +561,7 @@ export const useConnectionTools = ({
       await change(make, (reason) => {
         toast.error(reason);
       });
-      const tools = await readChoices(core, reading);
-      setRead((had) => ({ ...had, [reading]: tools }));
+      keep(reading, await readChoices(core, reading));
     });
   };
   const picking = choosable.length + (blocks === undefined ? 0 : 1) > 1;
@@ -495,6 +573,7 @@ export const useConnectionTools = ({
       : undefined;
   const shown: ConnectionTools = {
     tools: undefined,
+    overview: chosenOf(integration, only, choices),
     editable: false,
     head: picking ? (
       <ConnectionPicker
@@ -546,6 +625,14 @@ export const useConnectionTools = ({
           throw new Error("The blocks were not saved.");
         }
         saving.saved(changes);
+        // What the only connection allows changed with them: read it again
+        // for the overview, in turn with the tab's changes of its choices.
+        if (only !== undefined) {
+          const { id } = only;
+          await inTurn(core, id, async () => {
+            keep(id, await readChoices(core, id));
+          });
+        }
       },
     };
   }
@@ -564,7 +651,6 @@ export const useConnectionTools = ({
       ),
     };
   }
-  const choices = reading === undefined ? undefined : read[reading];
   if (choices === undefined) {
     return shown;
   }

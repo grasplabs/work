@@ -5802,6 +5802,11 @@ msgstr "Gekozen welke plekken van een gedeelde verbinding naar het Brain synchro
 msgid "Chosen"
 msgstr "Gekozen"
 
+#. What Grasp may do with an app's tools is chosen on each of its connections, and isn't shown here.
+#: src/connections/app/words.ts
+msgid "Chosen for each connection"
+msgstr "Per verbinding gekozen"
+
 #: src/settings/stephen-audience.tsx
 msgid "Chosen teams"
 msgstr "Gekozen teams"
@@ -13319,11 +13324,6 @@ msgctxt "a chat background"
 msgid "Mist"
 msgstr "Mist"
 
-#: src/connections/app/words.ts
-msgctxt "what a tool may do"
-msgid "Mixed"
-msgstr "Gemengd"
-
 #: src/settings/theme-settings.tsx
 msgid "Mode"
 msgstr "Modus"
@@ -14976,8 +14976,8 @@ msgid "Nothing here"
 msgstr "Hier staat niets"
 
 #: src/connections/connection-tools.tsx
-msgid "Nothing here can be used in chats yet: every tool stays on Never until you allow it."
-msgstr "Hier kan nog niets in chats worden gebruikt: elke tool blijft op Nooit staan tot je hem toestaat."
+msgid "Nothing here can be used in chats yet: every tool is Off until you allow it."
+msgstr "Hier kan nog niets in chats worden gebruikt: elke tool staat op Uit tot je hem toestaat."
 
 #: src/brain/brain-list.tsx
 msgid "Nothing here yet."
@@ -15227,6 +15227,10 @@ msgstr "Uit"
 #: src/settings/staff-access.tsx
 msgid "Off — Grasp's team cannot sign in, and any active support sessions are signed out immediately."
 msgstr "Uit — het team van Grasp kan niet inloggen en actieve supportsessies worden meteen uitgelogd."
+
+#: src/connections/connector-information.tsx
+msgid "Off · nothing is allowed yet"
+msgstr "Uit · nog niets toegestaan"
 
 #: src/chat/no-provider-box.tsx
 msgid "Off until an AI provider is connected"
@@ -17365,6 +17369,14 @@ msgstr "Lezen gaat vanzelf · wijzigingen vragen eerst"
 #: src/connections/app/words.ts
 msgid "Reads run on their own; changes always ask in chat first."
 msgstr "Lezen gaat vanzelf; wijzigingen vragen altijd eerst in de chat."
+
+#: src/connections/app/words.ts
+msgid "Reads run on their own; changes are off."
+msgstr "Lezen gaat vanzelf; wijzigingen staan uit."
+
+#: src/connections/app/words.ts
+msgid "Reads run on their own."
+msgstr "Lezen gaat vanzelf."
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
@@ -20108,10 +20120,6 @@ msgstr "Sommige van hun koppelingen worden nog ontkoppeld. Grasp wist hun gegeve
 #: src/connections/connection-tools.tsx
 msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
 msgstr "Sommige tools zijn nog niet beschikbaar: je bedrijf heeft het soort toegang dat ze nodig hebben niet aangezet."
-
-#: src/connections/connection-tools.tsx
-msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access."
-msgstr "Sommige tools zijn nog niet beschikbaar: je bedrijf heeft het soort toegang dat ze nodig hebben niet aangezet. Je zet het aan onder Agents, op de pagina van de eerste agent van het bedrijf, onder Toegang."
 
 #: src/connections/connection-tools.tsx
 msgid "Some tools that only read aren't allowed yet."
@@ -24635,6 +24643,10 @@ msgstr "Uitzetten"
 #: src/workflows/workflow-triggers.tsx
 msgid "Turn on"
 msgstr "Aanzetten"
+
+#: src/connections/connection-tools.tsx
+msgid "Turn on access"
+msgstr "Toegang aanzetten"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Turn on again"

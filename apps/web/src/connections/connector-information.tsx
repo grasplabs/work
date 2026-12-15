@@ -24,14 +24,17 @@ import type { ReactNode } from "react";
 
 import { formatDayMonth, formatList } from "../format.ts";
 import type { AppTool } from "./app/model.ts";
+import { standingOf } from "./app/permissions-model.ts";
+import { useAppIntegrationWords } from "./app/words.ts";
 import { groupLabel } from "./groups.ts";
 import { connectsPersonally } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 
 // What a connector's page says of it under what it is for: a quiet strip of the few facts that
-// earn their place, each a muted icon, a small label and one line. How Grasp may use it, who
-// connects it, what the Brain keeps of it and where it signs people in. What the head already says
-// (where it comes from, what it reaches) stays there, and what can be changed is in Settings.
+// earn their place, each a muted icon, a small label and one line. How Grasp may use it (once it
+// is connected, as its connection's choices stand), who connects it, what the Brain keeps of it
+// and where it signs people in. What the head already says (where it comes from, what it reaches)
+// stays there, and what can be changed is in Settings.
 
 const styles = stylex.create({
   // A crisp bordered grid with 1px internal hairlines: 2×2 for four facts, 3-across for three,
@@ -179,23 +182,64 @@ export const useConnectorMeta = () => {
 export const ConnectorFacts = ({
   integration,
   tools,
+  connected,
+  chosen,
   brain,
   settingsLink,
 }: {
   integration: Integration;
-  /** Its tools, once read. */
+  /** Its tools, once read: what they do, before it is connected. */
   tools: readonly AppTool[] | undefined;
+  connected: boolean;
+  /**
+   * Once it is connected, the tools whose choices are the app's (its only
+   * connection's): none while they are read, null where each connection
+   * has its own, or they aren't shown here.
+   */
+  chosen: readonly AppTool[] | null | undefined;
   /** What the Brain keeps of the shared connections this person may read; none until read, or if it can't be. */
   brain: readonly BrainConnectedSource[] | undefined;
   /** A link to its settings, around the words given; none where this person has none to open. */
   settingsLink: ((words: ReactNode) => ReactNode) | undefined;
 }) => {
   const { t } = useLingui();
+  const words = useAppIntegrationWords();
   const syncOf = useBrainSync();
   const readsOnly =
     tools !== undefined &&
     tools.length > 0 &&
     tools.every(({ kind }) => kind === "read");
+  // A connection's tools as they stand: none can be chosen where every one
+  // is blocked for the company or of a kind turned off, as its Settings say.
+  const permissionsOf = (stand: readonly AppTool[]): string => {
+    if (
+      stand.length > 0 &&
+      stand.every((tool) => tool.unavailable !== undefined)
+    ) {
+      return stand.every((tool) => tool.unavailable === "blocked")
+        ? words.blockedWord
+        : words.unavailableWord;
+    }
+    return {
+      ask: t`Reads run on their own · changes ask first`,
+      read: t`Reads only, and they run on their own`,
+      off: t`Off · nothing is allowed yet`,
+    }[standingOf("choose", stand).posture];
+  };
+  // Before it is connected, what its tools do; then how the connection's
+  // tools stand, as its Settings set them, where they are the app's.
+  let permissions = readsOnly
+    ? t`Reads only, and they run on their own`
+    : t`Reads run on their own · changes ask first`;
+  if (connected) {
+    // Nothing while they are read: never one word, then another.
+    if (chosen === undefined) {
+      permissions = "";
+    } else {
+      permissions =
+        chosen === null ? words.eachConnection : permissionsOf(chosen);
+    }
+  }
   const facts: { term: string; icon: IconData; value: ReactNode }[] = [
     {
       term: t({
@@ -205,11 +249,7 @@ export const ConnectorFacts = ({
       icon: SlidersHorizontalIcon,
       value: (
         <>
-          <span>
-            {readsOnly
-              ? t`Reads only, and they run on their own`
-              : t`Reads run on their own · changes ask first`}
-          </span>
+          <span>{permissions}</span>
           {settingsLink === undefined ? null : (
             <span {...stylex.props(styles.manage)}>
               {settingsLink(t`Manage in Settings`)}

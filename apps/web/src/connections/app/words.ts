@@ -45,7 +45,6 @@ export interface AppIntegrationWords {
   never: string;
   read: string;
   write: string;
-  mixed: string;
   /** A tool's choice it can't take now: a Read kept of a tool that now changes something. */
   staleNote: string;
   /** In place of a tool's control: blocked over every connection, or its kind of access off. */
@@ -82,10 +81,16 @@ export interface AppIntegrationWords {
   /** Over the accounts on the settings view: one, or several. */
   connectedAccounts: (count: number) => string;
   /**
-   * The quiet line under "What Grasp may do": a connection's choices, the company's rule over
-   * every connection, or the app before it is connected.
+   * The quiet line under "What Grasp may do": a connection's choices as they stand (reads and
+   * asked changes, or reads alone), the company's rule over every connection, or the app before
+   * it is connected.
    */
   mayDoChoose: string;
+  mayDoChooseRead: string;
+  /** Where its tools only read, and they are allowed: no change to speak of. */
+  mayDoReads: string;
+  /** In place of how a connection's tools stand, where this person isn't shown its choices. */
+  eachConnection: string;
   mayDoBlock: (app: string) => string;
   mayDoPreview: string;
   /** The postures over the whole app: their names and what each means. */
@@ -199,7 +204,6 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     never: t({ message: "Never", context: "what a tool may do" }),
     read: t({ message: "Read", context: "what a tool may do" }),
     write: t({ message: "Write", context: "what a tool may do" }),
-    mixed: t({ message: "Mixed", context: "what a tool may do" }),
     staleNote: t`This tool now makes changes. Turn it on to allow changes after confirmation.`,
     blockedWord: t`Blocked for your company`,
     unavailableWord: t`Not available yet`,
@@ -227,6 +231,13 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     connectedAccounts: (count) =>
       t`${plural(count, { one: "Connected account", other: "Connected accounts" })}`,
     mayDoChoose: t`Reads run on their own; changes always ask in chat first.`,
+    mayDoChooseRead: t`Reads run on their own; changes are off.`,
+    mayDoReads: t`Reads run on their own.`,
+    eachConnection: t({
+      message: "Chosen for each connection",
+      comment:
+        "What Grasp may do with an app's tools is chosen on each of its connections, and isn't shown here.",
+    }),
     mayDoBlock: (app) =>
       t`One rule for ${app}, applied across every connection in your company.`,
     mayDoPreview: t`Connect an account to choose what Grasp may do.`,
