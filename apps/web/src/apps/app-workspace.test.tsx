@@ -760,40 +760,44 @@ const shareButton = (): HTMLButtonElement => button("Share");
 /** Publish, in the bar. */
 const publishButton = (): HTMLButtonElement => button("Publish");
 
-/** The dialog Publish opens, once open. */
+/** What Publish opens beside its button, once open. */
 const panel = (): HTMLElement | null => dialogTitled("Publish");
 
-/** The button in Publish's dialog called `name`. */
+/** The button in Publish's popover called `name`. */
 const panelButton = (name: string): HTMLButtonElement => {
   const found = [...(panel()?.querySelectorAll("button") ?? [])].find(
     (each) => nameOf(each) === name
   );
   if (found === undefined) {
-    throw new Error(`No button ${name} in Publish's dialog`);
+    throw new Error(`No button ${name} in Publish's popover`);
   }
   return found;
 };
 
-/** Each fact Publish's dialog shows: its value's words, without its own button. */
-const factValues = (): string[] =>
-  [...(panel()?.querySelectorAll('[data-slot="key-value-list"] dd') ?? [])].map(
-    (value) => {
-      const copy = value.cloneNode(true);
-      if (!(copy instanceof HTMLElement)) {
-        return "";
-      }
-      for (const each of copy.querySelectorAll("button")) {
-        each.remove();
-      }
-      return copy.textContent.trim();
-    }
-  );
+/** Where Publish says the App stands: the words beside its dot. */
+const stands = (): string | undefined =>
+  panel()?.querySelector("h3")?.textContent.trim();
 
-/** Where Publish's dialog says the App stands: its first fact. */
-const stands = (): string | undefined => factValues()[0];
+/** What Publish says of the App past where it stands: its address, who can open it, its check. */
+const facts = (): string[] =>
+  [
+    ...(panel()?.querySelectorAll('[data-slot="item-description"], output') ??
+      []),
+  ].flatMap((each) => {
+    const words = each.textContent.trim();
+    return words === "" ? [] : [words];
+  });
 
-/** What Publish's dialog says of the App past where it stands, fact by fact. */
-const facts = (): string[] => factValues().slice(1);
+/** Closes Publish as Escape does. */
+const leavePublish = async (): Promise<void> => {
+  await act(async () => {
+    panel()?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await settled();
+};
 
 /** Whether `element` is off, as a button kept focusable while off is. */
 const off = (element: HTMLElement): boolean =>
@@ -1800,7 +1804,7 @@ describe(AppWorkspace, () => {
         // oxlint-disable-next-line no-await-in-loop -- one page at a time
         await press(bar);
       }
-      // Publish's dialog: its own Publish is on only with something to
+      // Publish's popover: its own Publish is on only with something to
       // publish.
       const confirm = [
         ...document.querySelectorAll('[role="dialog"] button'),
@@ -2814,7 +2818,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("checks the changes once Publish's dialog opens, never before, and publishes them over the revision the check read, saying it is live", async () => {
+  it("checks the changes once Publish opens, never before, and publishes them over the revision the check read, saying it is live", async () => {
     const fake = fakeApps({ currentVersion: null });
     let drafted = true;
     // What core is asked, in order: the check and the review of the
@@ -2876,14 +2880,14 @@ describe(AppWorkspace, () => {
     }).toStrictEqual({
       // Nobody looks at the check as the workspace opens: core runs none.
       before: { highlighted: true, asked: [] },
-      // Publish waits for the check its dialog asked for.
+      // Publish waits for the check it asked for as it opened.
       checking: {
-        facts: ["None yet", "Only its builders", "Checking it…"],
+        facts: ["No address yet", "Only its builders", "Checking it…"],
         publish: true,
       },
       shown: {
-        stands: "Not live",
-        facts: ["None yet", "Only its builders", "Checks pass"],
+        stands: "Not published",
+        facts: ["No address yet", "Only its builders", "Checks passed"],
         publish: false,
       },
       asked: ["changes", "changes", "publish invoice-desk at 1"],
@@ -2962,7 +2966,7 @@ describe(AppWorkspace, () => {
     expect({ before, pointed, facts: facts(), asked }).toStrictEqual({
       before: [],
       pointed: ["changes", "changes"],
-      facts: ["None yet", "Only its builders", "Checks pass"],
+      facts: ["No address yet", "Only its builders", "Checks passed"],
       asked: ["changes", "changes"],
     });
   });
@@ -3027,7 +3031,7 @@ describe(AppWorkspace, () => {
       publish: off(panelButton("Publish")),
       left: answers.length,
     }).toStrictEqual({
-      facts: ["None yet", "Only its builders", "Checks pass"],
+      facts: ["No address yet", "Only its builders", "Checks passed"],
       publish: false,
       left: 0,
     });
@@ -3056,7 +3060,7 @@ describe(AppWorkspace, () => {
     await settled();
     // Opened, closed while its check runs, and opened again.
     await press(publishButton());
-    await press(panelButton("Cancel"));
+    await leavePublish();
     await press(publishButton());
     await act(async () => {
       last.resolve(changesOf());
@@ -3074,7 +3078,7 @@ describe(AppWorkspace, () => {
       publish: off(panelButton("Publish")),
       left: answers.length,
     }).toStrictEqual({
-      facts: ["None yet", "Only its builders", "Checks pass"],
+      facts: ["No address yet", "Only its builders", "Checks passed"],
       publish: false,
       left: 0,
     });
@@ -3105,7 +3109,7 @@ describe(AppWorkspace, () => {
     // Opened, closed while its check runs, and opened again: that check
     // is still building.
     await press(publishButton());
-    await press(panelButton("Cancel"));
+    await leavePublish();
     await press(publishButton());
     await act(async () => {
       building.reject(pageErrors.create("page.build_slow"));
@@ -3135,11 +3139,11 @@ describe(AppWorkspace, () => {
       left: answers.length,
     }).toStrictEqual({
       retrying: {
-        facts: ["None yet", "Only its builders", "Checking it…"],
+        facts: ["No address yet", "Only its builders", "Checking it…"],
         publish: true,
       },
       checked: {
-        facts: ["None yet", "Only its builders", "Checks pass"],
+        facts: ["No address yet", "Only its builders", "Checks passed"],
         publish: false,
       },
       left: 0,
@@ -3510,8 +3514,64 @@ describe(AppWorkspace, () => {
     }).toStrictEqual({
       slow: { said: true, problems: false, publish: true },
       again: {
-        facts: ["None yet", "Only its builders", "Checks pass"],
+        facts: ["No address yet", "Only its builders", "Checks passed"],
         said: false,
+        publish: false,
+      },
+    });
+  });
+
+  it("says the check didn't finish when core names no problem, with nothing to fix, and checks again on Try again", async () => {
+    // Core couldn't run the App's builds once, and kept no answer.
+    let unfinished = true;
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-unfinished",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () =>
+        await Promise.resolve(
+          unfinished
+            ? changesOf({ check: { passed: false, problems: [] } })
+            : changesOf()
+        )
+    );
+    await settled();
+    const unchecked =
+      "Grasp couldn't finish checking your changes. Try again in a moment.";
+
+    await press(publishButton());
+    const stopped = {
+      said: says(unchecked),
+      problems: says("It can't be published yet"),
+      fix: says("Fix with Grasp"),
+      facts: facts(),
+      publish: off(panelButton("Publish")),
+    };
+    unfinished = false;
+    await press(panelButton("Try again"));
+
+    expect({
+      stopped,
+      again: {
+        said: says(unchecked),
+        facts: facts(),
+        publish: off(panelButton("Publish")),
+      },
+    }).toStrictEqual({
+      stopped: {
+        said: true,
+        problems: false,
+        fix: false,
+        facts: ["No address yet", "Only its builders"],
+        publish: true,
+      },
+      again: {
+        said: false,
+        facts: ["No address yet", "Only its builders", "Checks passed"],
         publish: false,
       },
     });
@@ -3552,7 +3612,7 @@ describe(AppWorkspace, () => {
     await settled();
 
     await press(publishButton());
-    const publishOff = off(panelButton("Publish"));
+    const publishOff = off(panelButton("Publish changes"));
     const problem = says("Use the Button's own variant.");
     await press(panelButton("Fix with Grasp"));
 
@@ -3654,6 +3714,74 @@ describe(AppWorkspace, () => {
     expect(off(publishButton())).toBeTruthy();
   });
 
+  it("goes on from Publish to who can open it, and from there back to Publish", async () => {
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-to-share-and-back",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => await Promise.resolve(changesOf())
+    );
+    await settled();
+
+    await press(publishButton());
+    await press(panelButton("Who can open it"));
+    const toShare = { panel: panel() !== null, share: sheet() !== null };
+    const back = [...(sheet()?.querySelectorAll("button") ?? [])].find(
+      (each) => nameOf(each) === "Publish"
+    );
+    if (back === undefined) {
+      throw new Error("No Publish in Share");
+    }
+    await press(back);
+
+    expect({
+      toShare,
+      toPublish: { panel: panel() !== null, share: sheet() !== null },
+    }).toStrictEqual({
+      toShare: { panel: false, share: true },
+      toPublish: { panel: true, share: false },
+    });
+  });
+
+  it("says a live App's changes wait, and leads from its menu to the version its team has", async () => {
+    const { router } = await opened(
+      fakeApps().apps,
+      builder,
+      "chat-live-menu",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => await Promise.resolve(changesOf({ live: 1 }))
+    );
+    await settled();
+
+    await press(publishButton());
+    const standing = stands();
+    await press(panelButton("More"));
+    const live = [...document.querySelectorAll("a")].find(
+      (each) => wordsOf(each) === "View live app"
+    );
+    if (live === undefined) {
+      throw new Error("No way to the live app");
+    }
+    await press(live);
+
+    expect({
+      standing,
+      at: router.state.location.href,
+      panel: panel() !== null,
+    }).toStrictEqual({
+      standing: "Unpublished changes",
+      at: "/apps/invoice-desk?env=live",
+      panel: false,
+    });
+  });
+
   it("keeps Publish off while Grasp still works on the App, saying so", async () => {
     const published: string[] = [];
     let send: ((update: ChatUpdate) => void) | undefined;
@@ -3693,7 +3821,7 @@ describe(AppWorkspace, () => {
 
     expect({
       working: says("Grasp is still working on it…"),
-      off: off(panelButton("Publish")),
+      off: off(panelButton("Publish changes")),
       published,
     }).toStrictEqual({ working: true, off: true, published: [] });
   });
@@ -3834,7 +3962,7 @@ describe(AppWorkspace, () => {
     const main = highlighted(publishButton());
 
     await press(publishButton());
-    await press(panelButton("Publish"));
+    await press(panelButton("Publish changes"));
 
     expect({
       count: line.includes("2 changes only you see"),

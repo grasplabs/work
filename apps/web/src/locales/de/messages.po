@@ -652,7 +652,7 @@ msgstr "{count, plural, one {Übergabe von # Ereignis an wartende Läufe einen T
 msgid "{count, plural, one {It attaches one file: {attached}.} other {It attaches # files: {attached}.}}"
 msgstr "{count, plural, one {Es hängt eine Datei an: {attached}.} other {Es hängt # Dateien an: {attached}.}}"
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
 msgstr "{count, plural, one {Sie kann noch nicht veröffentlicht werden: # Problem} other {Sie kann noch nicht veröffentlicht werden: # Probleme}}"
 
@@ -1132,7 +1132,7 @@ msgid "{more, plural, one {# more file} other {# more files}}"
 msgstr "{more, plural, one {# weitere Datei} other {# weitere Dateien}}"
 
 #: src/chat/approvals.tsx
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {und # weiteres} other {und # weitere}}"
 
@@ -1358,6 +1358,10 @@ msgstr "Seite von {name}"
 #: src/apps/app-section.tsx
 msgid "{name}'s workspace"
 msgstr "Arbeitsbereich von {name}"
+
+#: src/drafts/publish-popover.tsx
+msgid "{named} stays live until you publish."
+msgstr "{named} bleibt live, bis Sie veröffentlichen."
 
 #: src/home/home-brief-body.tsx
 msgid "{names} +{rest}"
@@ -1910,7 +1914,7 @@ msgstr "{waiting, plural, one {# Sache wartet} other {# Sachen warten}}"
 msgid "{waiting, plural, one {# workflow needs you} other {# workflows need you}}"
 msgstr "{waiting, plural, one {# Workflow braucht Sie} other {# Workflows brauchen Sie}}"
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "{waiting, plural, one {It uses # new kind of access. An admin approves that once.} other {It uses # new kinds of access. An admin approves those once.}}"
 msgstr "{waiting, plural, one {Es nutzt # neue Art von Zugriff. Ein Admin genehmigt das einmal.} other {Es nutzt # neue Arten von Zugriff. Ein Admin genehmigt diese einmal.}}"
 
@@ -2464,8 +2468,8 @@ msgstr "Zugesagt"
 
 #: src/agents/agent-page.tsx
 #: src/connections/connection-list.tsx
+#: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
-#: src/drafts/share-with-team.tsx
 #: src/drafts/sharing.tsx
 msgid "Access"
 msgstr "Zugriff"
@@ -2607,7 +2611,6 @@ msgstr "Doch lieber jetzt anfangen"
 #: src/agents/agent-wakes.tsx
 #: src/chat/composer.tsx
 #: src/drafts/share-access.tsx
-#: src/drafts/share-with-team.tsx
 #: src/onboarding/leads-step.tsx
 #: src/onboarding/people-add.tsx
 #: src/settings/ai-providers.tsx
@@ -2727,6 +2730,10 @@ msgstr "Webhook hinzufügen"
 #: src/settings/event-sources.tsx
 msgid "Add a webhook for each system that sends Grasp events."
 msgstr "Fügen Sie für jedes System, das Grasp Events sendet, einen Webhook hinzu."
+
+#: src/drafts/publish-popover.tsx
+msgid "Add address"
+msgstr "Adresse hinzufügen"
 
 #: src/brain/interview-links.tsx
 msgid "Add an address"
@@ -2993,7 +3000,7 @@ msgid "Adding"
 msgstr "Wird hinzugefügt"
 
 #: src/apps/app-webhooks.tsx
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
@@ -3074,7 +3081,7 @@ msgstr "Nachher"
 msgid "After {date}, Grasp keeps only anonymous statistics that can’t be linked to you: scores, your rating, review grades, how many facts were found and corrected, duration, conversation measurements, device type, language and the month you were invited, with no audio, transcript or personal details. Delete your interview before then, from your private link in this browser or by writing to info@joingrasp.com, and nothing is kept, not even these statistics. Backups may keep a copy for up to 30 days after deletion."
 msgstr "Nach dem {date} behält Grasp nur anonyme Statistiken, die sich nicht mit dir verknüpfen lassen: Punktzahlen, deine Bewertung, die Einstufungen der Prüfung, wie viele Fakten gefunden und korrigiert wurden, Dauer, Messwerte des Gesprächs, Gerätetyp, Sprache und den Monat deiner Einladung, ohne Audio, Transkript oder persönliche Angaben. Löschst du dein Interview vorher, über deinen privaten Link in diesem Browser oder mit einer Nachricht an info@joingrasp.com, bleibt nichts erhalten, auch nicht diese Statistiken. In Sicherungskopien kann nach dem Löschen noch bis zu 30 Tage eine Kopie erhalten bleiben."
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
 msgstr "Nach einem Grasp-Update lässt sich die Version Ihres Teams nicht mehr öffnen. Wenn Sie sie unverändert erneut veröffentlichen, ist sie wieder da."
 
@@ -5036,7 +5043,6 @@ msgstr "Kann gerade nicht angezeigt werden."
 #: src/chat/delete-chat-dialog.tsx
 #: src/connections/add-connector.tsx
 #: src/connections/request-app-dialog.tsx
-#: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-preferences-dialog.tsx
 #: src/inbox/decision-confirmation.tsx
@@ -5127,7 +5133,6 @@ msgid "Cc"
 msgstr "Cc"
 
 #: src/apps/app-workflows.tsx
-#: src/drafts/share-with-team.tsx
 #: src/settings/ai-providers.tsx
 msgid "Change"
 msgstr "Ändern"
@@ -5196,6 +5201,7 @@ msgstr "Etwas am Plan ändern"
 msgid "Change the company's"
 msgstr "Das des Unternehmens ändern"
 
+#: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
 msgid "Change the link /{link}"
 msgstr "Den Link /{link} ändern"
@@ -5657,7 +5663,7 @@ msgstr "Wird geprüft"
 msgid "Checking {app} in the catalog"
 msgstr "{app} wird im Katalog geprüft"
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "Checking it…"
 msgstr "Wird geprüft…"
 
@@ -5686,16 +5692,12 @@ msgstr "Wird geprüft…"
 msgid "Checkpoints"
 msgstr "Prüfpunkte"
 
-#: src/drafts/share-with-team.tsx
-msgid "Checks"
-msgstr "Prüfungen"
-
 #: src/workflows/run-panel.tsx
 msgid "Checks a condition"
 msgstr "Prüft eine Bedingung"
 
-#: src/drafts/share-with-team.tsx
-msgid "Checks pass"
+#: src/drafts/publish-popover.tsx
+msgid "Checks passed"
 msgstr "Prüfungen bestanden"
 
 #: src/apps/field-kinds.tsx
@@ -6722,6 +6724,10 @@ msgstr "Kopieren"
 msgid "Copy {label}"
 msgstr "{label} kopieren"
 
+#: src/drafts/publish-popover.tsx
+msgid "Copy address"
+msgstr "Adresse kopieren"
+
 #: src/chat/chat-more.tsx
 msgid "Copy as Markdown"
 msgstr "Als Markdown kopieren"
@@ -7113,7 +7119,7 @@ msgstr "Ausgeschnitten"
 msgid "Dark"
 msgstr "Dunkel"
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "Data"
 msgstr "Daten"
 
@@ -9070,7 +9076,7 @@ msgstr "Alle in diesem Team können alles in den ausgewählten Orten lesen, unab
 msgid "Everyone in this team will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
 msgstr "Alle in diesem Team können {label} in ihren eigenen Chats nutzen, mit allem, was es erreicht, unabhängig von ihren eigenen Berechtigungen dort, damit Dinge ändern, sobald sie jede Änderung bestätigen, Apps erhalten, die es nutzen, und im Brain finden, was daraus kam, auch das, was vorher gespeichert wurde. Um nur einen Teil davon zu öffnen, verbinden Sie ein Konto, das nur diesen Teil erreicht, oder lassen Sie jede Person ihr eigenes verbinden."
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "Everyone it is shared with can open it once it is published."
 msgstr "Alle, mit denen sie geteilt ist, können sie öffnen, sobald sie veröffentlicht ist."
 
@@ -9669,10 +9675,11 @@ msgstr "Fünf oder mehr Personen haben Stephen „{wording}“ gefragt, und er w
 msgid "Fix it in the workflow"
 msgstr "Im Workflow beheben"
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-review.ts
 msgid "Fix these problems the check found, so it can be published:"
 msgstr "Beheben Sie diese Probleme, die die Prüfung gefunden hat, damit es veröffentlicht werden kann:"
 
+#: src/drafts/publish-popover.tsx
 #: src/drafts/share-with-team.tsx
 #: src/pages/preview-failed.tsx
 msgid "Fix with Grasp"
@@ -10436,6 +10443,10 @@ msgstr "Grasp konnte diese Seite nicht prüfen. Versuchen Sie es erneut."
 msgid "Grasp couldn't check your access just now, so the answer stopped."
 msgstr "Grasp konnte Ihren Zugriff gerade nicht prüfen, deshalb wurde die Antwort beendet."
 
+#: src/drafts/publish-popover.tsx
+msgid "Grasp couldn't finish checking your changes. Try again in a moment."
+msgstr "Grasp konnte Ihre Änderungen nicht fertig prüfen. Versuchen Sie es gleich noch einmal."
+
 #: src/sign-in-errors.ts
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp konnte Ihre Anmeldung mit dem Konto Ihres Unternehmens nicht abschließen. Melden Sie sich erneut an, und wenden Sie sich an den Grasp-Support, wenn es wieder passiert."
@@ -10565,7 +10576,7 @@ msgstr "Grasp wertet dein Interview noch aus. Das dauert meist ein paar Minuten.
 msgid "Grasp is still working on it."
 msgstr "Grasp arbeitet noch daran."
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "Grasp is still working on it…"
 msgstr "Grasp arbeitet noch daran…"
 
@@ -11805,8 +11816,8 @@ msgstr "Er kann erst starten, wenn Sie freigeben, was jede Bindung erreicht, fü
 msgid "It changes no record the App holds."
 msgstr "Es ändert keinen Datensatz der App."
 
-#: src/drafts/share-with-team.tsx
-msgid "It changes the App's data: see What changes."
+#: src/drafts/publish-popover.tsx
+msgid "It changes the app's data: see What changes."
 msgstr "Es ändert die Daten der App: siehe Was sich ändert."
 
 #: src/agents/agent-page.tsx
@@ -12873,22 +12884,19 @@ msgctxt "how a workflow stands"
 msgid "Live"
 msgstr "Live"
 
+#: src/drafts/publish-popover.tsx
+msgctxt "where an App stands"
+msgid "Live"
+msgstr "Live"
+
 #: src/workflows/workflow-rows.tsx
 msgctxt "workflows that are on"
 msgid "Live"
 msgstr "Live"
 
-#: src/drafts/share-with-team.tsx
-msgid "Live, {named}"
-msgstr "Live, {named}"
-
-#: src/drafts/share-with-team.tsx
-msgid "Live, {named}; can't open"
-msgstr "Live, {named}; lässt sich nicht öffnen"
-
-#: src/drafts/share-with-team.tsx
-msgid "Live, {named}; changes not live yet"
-msgstr "Live, {named}; Änderungen noch nicht live"
+#: src/drafts/publish-popover.tsx
+msgid "Live version can't open"
+msgstr "Live-Version lässt sich nicht öffnen"
 
 #: src/brain/brain.ts
 msgid "Live, being measured"
@@ -13175,7 +13183,6 @@ msgstr "Macht {table} sensibel: Ihr Verlauf speichert keine Werte, und jeder Les
 
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
-#: src/drafts/share-with-team.tsx
 #: src/settings/ai-providers.tsx
 msgid "Manage"
 msgstr "Verwalten"
@@ -13604,6 +13611,7 @@ msgid "Moon"
 msgstr "Mond"
 
 #: src/apps/app-workspace.tsx
+#: src/drafts/publish-popover.tsx
 msgid "More"
 msgstr "Mehr"
 
@@ -14202,6 +14210,10 @@ msgstr "Noch keine Aktivität"
 msgid "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
 msgstr "Für Apps ist noch keine Adresse eingerichtet, daher lässt sich keine App öffnen. Wer Grasp installiert hat, richtet sie ein, mit einem DNS-Eintrag und einem Zertifikat dafür."
 
+#: src/drafts/publish-popover.tsx
+msgid "No address yet"
+msgstr "Noch keine Adresse"
+
 #: src/workflows/workflow-triggers.tsx
 msgid "No admin has been asked to let it read these events on its connection: it hears nothing until one allows it."
 msgstr "Kein Admin wurde gebeten, ihm das Lesen dieser Ereignisse an seiner Verbindung zu erlauben: Er hört nichts, bis einer es erlaubt."
@@ -14797,7 +14809,6 @@ msgstr "Keine Ihrer letzten Ausführungen dieses Workflows kann erneut getestet 
 #: src/brain/brain-list.tsx
 #: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
-#: src/drafts/share-with-team.tsx
 #: src/routes/_shell.settings.billing.tsx
 #: src/settings/ai-providers.tsx
 msgid "None yet"
@@ -14970,10 +14981,6 @@ msgstr "Nicht aufgeführt"
 msgid "Not listening"
 msgstr "Reagiert nicht"
 
-#: src/drafts/share-with-team.tsx
-msgid "Not live"
-msgstr "Nicht live"
-
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-status.tsx
 msgctxt "how a workflow stands"
@@ -15000,6 +15007,10 @@ msgstr "In Ihrer Organisation nicht angeboten. Bitten Sie einen Admin, es zu akt
 #: src/brain/interview-links.tsx
 msgid "Not out yet"
 msgstr "Noch nicht verschickt"
+
+#: src/drafts/publish-popover.tsx
+msgid "Not published"
+msgstr "Nicht veröffentlicht"
 
 #: src/drafts/share-dialog.tsx
 #: src/workflows/workflow-settings.tsx
@@ -15163,10 +15174,6 @@ msgstr "Bei dieser Aufgabe ist nichts zu klären."
 msgid "Nothing added yet"
 msgstr "Noch nichts hinzugefügt"
 
-#: src/drafts/share-with-team.tsx
-msgid "Nothing changed since the live version."
-msgstr "Seit der Live-Version hat sich nichts geändert."
-
 #: src/frame/ui-words.tsx
 msgid "Nothing changed: both are the same."
 msgstr "Nichts geändert: beide sind gleich."
@@ -15182,6 +15189,10 @@ msgstr "Noch nichts verbunden"
 #: src/onboarding/place-picker.tsx
 msgid "Nothing found"
 msgstr "Nichts gefunden"
+
+#: src/drafts/publish-popover.tsx
+msgid "Nothing has changed since {named} went live."
+msgstr "Seit {named} live ging, hat sich nichts geändert."
 
 #: src/workflows/traces.tsx
 msgid "Nothing has happened yet."
@@ -15721,7 +15732,7 @@ msgstr "Nur für interne Server hinter dem VPN oder der Firewall Ihres Unternehm
 msgid "Only if its condition holds"
 msgstr "Nur wenn die Bedingung zutrifft"
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Only its builders"
 msgstr "Nur die Ersteller"
@@ -17056,7 +17067,7 @@ msgstr "Privates Unternehmensnetzwerk"
 msgid "Private to your own chats"
 msgstr "Nur in Ihren eigenen Chats"
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "Problems"
 msgstr "Probleme"
 
@@ -17127,14 +17138,19 @@ msgstr "Pakete vorgeschlagen"
 msgid "Providers"
 msgstr "Anbieter"
 
+#: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Publish"
 msgstr "Veröffentlichen"
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "Publish {name}"
 msgstr "{name} veröffentlichen"
+
+#: src/drafts/publish-popover.tsx
+msgid "Publish changes"
+msgstr "Änderungen veröffentlichen"
 
 #: src/workflows/start-inputs.tsx
 msgid "Publish it to see what a run asks for."
@@ -20538,7 +20554,7 @@ msgstr "Etwas anderes"
 msgid "Something kept changing while the name was being freed up. Try again in a moment."
 msgstr "Während der Name freigegeben wurde, hat sich ständig etwas geändert. Versuchen Sie es gleich noch einmal."
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "Something to fix first"
 msgstr "Erst etwas beheben"
 
@@ -20918,11 +20934,6 @@ msgstr "Status"
 
 #: src/workflows/workflow-settings.tsx
 msgctxt "where a workflow stands"
-msgid "Status"
-msgstr "Status"
-
-#: src/drafts/share-with-team.tsx
-msgctxt "where an App stands"
 msgid "Status"
 msgstr "Status"
 
@@ -24899,7 +24910,7 @@ msgstr "Try / Bei Fehler"
 #: src/chat/thread.tsx
 #: src/connections/sync-places.tsx
 #: src/drafts/draft-history.tsx
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
@@ -25185,6 +25196,10 @@ msgstr "Chat lösen"
 #: src/chat/sidebar-chats.tsx
 msgid "Unpinned {title}"
 msgstr "{title} gelöst"
+
+#: src/drafts/publish-popover.tsx
+msgid "Unpublished changes"
+msgstr "Unveröffentlichte Änderungen"
 
 #: src/frame/ui-words.tsx
 msgid "Unread"
@@ -25547,8 +25562,8 @@ msgstr "Version {version}"
 #: src/brain/brain.ts
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
+#: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
-#: src/drafts/share-with-team.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
 msgid "Version {version}"
@@ -25630,6 +25645,10 @@ msgstr "Im Vollbild ansehen"
 #: src/brain/note-actions.tsx
 msgid "View in map"
 msgstr "In der Karte zeigen"
+
+#: src/drafts/publish-popover.tsx
+msgid "View live app"
+msgstr "Live-App ansehen"
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "View only"
@@ -26146,7 +26165,7 @@ msgstr "Was hat sich diese Woche in unseren Zahlen am stärksten verändert, und
 msgid "What changed this week, and what is waiting for a review?"
 msgstr "Was hat sich diese Woche geändert, und was wartet auf ein Review?"
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "What changes"
 msgstr "Was sich ändert"
 
@@ -26909,8 +26928,8 @@ msgstr "Wer antworten kann"
 msgid "Who can change them?"
 msgstr "Wer kann sie ändern?"
 
+#: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
-#: src/drafts/share-with-team.tsx
 msgid "Who can open it"
 msgstr "Wer Zugriff hat"
 
@@ -27898,7 +27917,7 @@ msgstr "Ihre Änderungen werden noch vorbereitet. Veröffentlichen Sie gleich no
 msgid "Your changes go back to how they were then, for everyone who builds it. What came after stays in its history."
 msgstr "Ihre Änderungen gehen auf den damaligen Stand zurück, für alle, die daran bauen. Was danach kam, bleibt in seinem Verlauf."
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/publish-popover.tsx
 msgid "Your changes go live for everyone it is shared with."
 msgstr "Ihre Änderungen gehen für alle live, mit denen sie geteilt ist."
 

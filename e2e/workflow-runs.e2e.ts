@@ -154,9 +154,12 @@ const publish = async (
   await publishIn(page).click();
   const dialog = page.getByRole("dialog", { name: /^Publish /u });
   await core.answerTo(["drafts", "publish"], async () => {
-    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+    // "Publish changes" once a version is live.
+    await dialog
+      .getByRole("button", { name: /^Publish(?: changes)?$/u })
+      .click();
   });
-  // Then the dialog closes, and the page reads its data again before it
+  // Then it closes, and the page reads its data again before it
   // says it is live.
   await expect(dialog).toHaveCount(0, pageRead);
   await expect(live).toBeVisible(pageRead);

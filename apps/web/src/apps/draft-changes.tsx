@@ -20,7 +20,7 @@ import type { ReactNode } from "react";
 import { formatList } from "../format.ts";
 import { PlanList, planLines } from "./data-model-changes.tsx";
 
-// What publishing an App's draft changes, as Publish's dialog
+// What publishing an App's draft changes, as Publish
 // (drafts/share-with-team.tsx) shows it before the person publishes, and
 // History (drafts/draft-history.tsx) of a version against the one before
 // it: its files, grouped by what they are, each with its diff (the

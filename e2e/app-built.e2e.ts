@@ -98,12 +98,12 @@ test("a builder makes an App from what they want done, shares it with their team
   // the first version. Everyone the stack signs in is called Person, and a builder
   // sees names, not emails: they are told apart by the ID each goes by.
   const userIdEnd = `ID …${user.userId.slice(-namesakeIdEnd)}`;
-  // Beside the docked chat the bar is narrow: Share folds into Publish's
-  // dialog, as who can open it.
+  // Beside the docked chat the bar is narrow: Share folds into Publish, as
+  // who can open it.
   await page.getByRole("button", { name: "Publish", exact: true }).click(built);
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Manage" })
+    .getByRole("button", { name: "Who can open it" })
     .click();
   const sharing = page.getByRole("dialog", { name: `Share ${appPlanned}` });
   await sharing.getByRole("button", { name: "People & teams" }).click();
