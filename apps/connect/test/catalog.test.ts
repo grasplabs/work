@@ -1,8 +1,13 @@
+import { mcpServerKey } from "@grasp-os/runtime/connector";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { catalog } from "../src/catalog.ts";
+import { builtIn } from "../src/connector-providers.ts";
+import { connectors } from "../src/db/schema.ts";
 import { fakeComposioApi, hugeAnswerBytes } from "./composio-api.ts";
 import type { FakeToolkit } from "./composio-api.ts";
 import { outcome } from "./connect.ts";
@@ -491,6 +496,14 @@ describe("the catalog", () => {
   });
 });
 
+/** The entries of `apps`, by source and ID, in the catalog's order. */
+const listedOf = async (...apps: string[]): Promise<string[]> => {
+  const { entries } = await exports.default.catalog();
+  return entries
+    .filter(({ id }) => apps.includes(id))
+    .map(({ source, id }) => `${source}:${id}`);
+};
+
 describe("an app both the release and Composio connect to", () => {
   fakeComposioApi([
     { slug: "canva", name: "Canva", tools: [{ slug: "CANVA_LIST" }] },
@@ -502,30 +515,38 @@ describe("an app both the release and Composio connect to", () => {
   ]);
 
   it("is listed once, as the release's own", async () => {
-    const { composio: state, entries } = await exports.default.catalog();
-    const apps = new Set([
-      "canva",
-      "hubspot",
-      "linear",
-      "notion",
-      "pipedrive",
-      "sentry",
+    await expect(
+      listedOf("hubspot", "linear", "notion", "pipedrive", "sentry")
+    ).resolves.toStrictEqual([
+      "native:pipedrive",
+      "connector:linear",
+      "connector:notion",
+      "connector:sentry",
+      "composio:hubspot",
     ]);
-    expect({
-      state,
-      listed: entries
-        .filter(({ id }) => apps.has(id))
-        .map(({ source, id }) => `${source}:${id}`),
-    }).toStrictEqual({
-      state: "listed",
-      listed: [
-        "native:pipedrive",
-        "connector:canva",
-        "connector:linear",
-        "connector:notion",
-        "connector:sentry",
-        "composio:hubspot",
-      ],
+  });
+
+  it("stays listed as Composio's too while the release's own needs the company's client, until an admin entered it", async () => {
+    const db = drizzle(env.DB);
+    const url = builtIn("canva")?.mcp.url ?? "";
+    const needed = await listedOf("canva");
+    // Canva's row as an admin's client leaves it (mcp-built-ins.test.ts
+    // enters one).
+    await db.insert(connectors).values({
+      id: "canva",
+      url,
+      server: mcpServerKey(url),
+      auth: "oauth",
+      registration: "preregistered",
+      clientId: "acme-grasp",
+      createdBy: "release",
+      createdAt: new Date(),
+    });
+    const entered = await listedOf("canva");
+    await db.delete(connectors).where(eq(connectors.id, "canva"));
+    expect({ needed, entered }).toStrictEqual({
+      needed: ["connector:canva", "composio:canva"],
+      entered: ["connector:canva"],
     });
   });
 

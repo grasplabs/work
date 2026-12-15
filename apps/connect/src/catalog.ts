@@ -602,8 +602,11 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
 /**
  * The catalog, as `ConnectApi.catalog` describes it. A toolkit of an app
  * this release connects to itself, by the same ID (`linear`), is left
- * out: the app is listed once, as the release's own. Composio's own list
- * (`listedToolkits`) keeps it, for the connections already made to it.
+ * out: the app is listed once, as the release's own. Not while that one
+ * still needs a client the company registers at its vendor
+ * (`companyClient`): until an admin enters it, the toolkit is the way to
+ * connect the app without one. Composio's own list (`listedToolkits`)
+ * keeps every toolkit, for the connections already made to it.
  */
 export const catalog = async (env: Env): Promise<Catalog> => {
   const own = [...(await nativeEntries(env)), ...(await connectorEntries(env))];
@@ -613,7 +616,11 @@ export const catalog = async (env: Env): Promise<Catalog> => {
   }
   try {
     const toolkits = await listedToolkits(key);
-    const ownIds = new Set(own.map(({ id }) => id));
+    const ownIds = new Set(
+      own
+        .filter(({ companyClient }) => companyClient !== "needed")
+        .map(({ id }) => id)
+    );
     return {
       entries: [
         ...own,
@@ -700,9 +707,11 @@ const fromComposio = async <Value>(
 };
 
 /**
- * The catalog's entry for the Composio toolkit `toolkit`, as cached:
- * `connect.catalog_entry_not_found` when the catalog doesn't list it, and
- * `connect.catalog_unavailable` when Composio doesn't list the catalog.
+ * The entry for the Composio toolkit `toolkit`, as cached, one the
+ * catalog leaves out for the release's own connector too (`catalog`), as
+ * connections already made to it still need it:
+ * `connect.catalog_entry_not_found` when `listedToolkits` doesn't have it,
+ * and `connect.catalog_unavailable` when Composio doesn't list its toolkits.
  */
 export const composioEntry = async (
   key: string,
@@ -718,10 +727,12 @@ export const composioEntry = async (
   });
 
 /**
- * A Composio toolkit's tools, only for one the catalog lists, so the two
- * never disagree on what is in it: `connect.catalog_entry_not_found` for
- * any other, and `connect.catalog_unavailable` when Composio doesn't list
- * the catalog or the tools.
+ * A Composio toolkit's tools, only for one `composioEntry` finds, so one
+ * the catalog leaves out for the release's own connector (`catalog`) keeps
+ * its tools for the connections already made to it:
+ * `connect.catalog_entry_not_found` for any other, and
+ * `connect.catalog_unavailable` when Composio doesn't list its toolkits or
+ * the tools.
  */
 export const composioTools = async (
   key: string,
