@@ -797,6 +797,10 @@ msgstr "{fallbacks, plural, =0 {{smallModel} pour les petites tâches} one {# mo
 msgid "{fallbacks, plural, =0 {Automatic} one {# fallback · Automatic small tasks} other {# fallbacks · Automatic small tasks}}"
 msgstr "{fallbacks, plural, =0 {Automatique} one {# modèle de secours · Petites tâches en automatique} other {# modèles de secours · Petites tâches en automatique}}"
 
+#: src/settings/ai-providers.tsx
+msgid "{fallbacks, plural, =0 {No fallbacks} one {# fallback} other {# fallbacks}}"
+msgstr "{fallbacks, plural, =0 {Aucun modèle de secours} one {# modèle de secours} other {# modèles de secours}}"
+
 #: src/apps/data-model-changes.tsx
 msgid "{field} in {table} needs a change in code before this can be published."
 msgstr "{field} dans {table} demande une modification du code avant de pouvoir être publié."
@@ -2659,7 +2663,7 @@ msgstr "Ajouter un lieu"
 
 #: src/settings/ai-providers.tsx
 msgid "Add a provider"
-msgstr "Ajouter un fournisseur"
+msgstr "Nouveau fournisseur"
 
 #: src/agents/agent-page.tsx
 msgid "Add a short description"
@@ -3122,6 +3126,10 @@ msgstr "IA et dépenses"
 #: src/error-words.ts
 msgid "AI isn't set up for your company yet. An admin can set it up in Settings › AI and spend."
 msgstr "L’IA n’est pas encore configurée pour votre entreprise. Un administrateur peut la configurer dans Paramètres › IA et dépenses."
+
+#: src/settings/ai-providers.tsx
+msgid "AI providers"
+msgstr "Fournisseurs d’IA"
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "AI spend"
@@ -13504,7 +13512,6 @@ msgid "Model: picked in the chat"
 msgstr "Modèle : choisi dans le chat"
 
 #: src/chat/composer.tsx
-#: src/settings/ai-providers.tsx
 msgid "Models"
 msgstr "Modèles"
 
@@ -13798,8 +13805,8 @@ msgid "Name"
 msgstr "Nom"
 
 #: src/settings/ai-providers.tsx
-msgid "Name a model it serves, under Models, to test it."
-msgstr "Indiquez sous Modèles un modèle qu’il propose pour le tester."
+msgid "Name a model it serves, under AI providers, to test it."
+msgstr "Indiquez sous Fournisseurs d’IA un modèle qu’il propose pour le tester."
 
 #: src/agents/agent-orb-picker.tsx
 msgid "Name and look"
@@ -14443,6 +14450,10 @@ msgstr "Aucune page pour l'instant"
 #: src/settings/ai-providers.tsx
 msgid "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
 msgstr "Aucun fournisseur à vous n’est connecté : en passant à vos propres clés, l’IA reste désactivée jusqu’à ce que vous en ajoutiez un."
+
+#: src/settings/ai-providers.tsx
+msgid "No providers connected yet."
+msgstr "Aucun fournisseur connecté pour le moment."
 
 #: src/apps/indexes-view.tsx
 msgid "No query uses it yet"
@@ -25263,8 +25274,8 @@ msgid "Used for chats, apps, and workflows."
 msgstr "Utilisé pour les chats, les apps et les workflows."
 
 #: src/settings/ai-providers.tsx
-msgid "Used for chats, apps, and workflows. Small background tasks automatically use the fastest low-cost model."
-msgstr "Utilisé pour les chats, les apps et les workflows. Les petites tâches en arrière-plan utilisent automatiquement le modèle économique le plus rapide."
+msgid "Used for chats, apps, and workflows. Small background tasks automatically use a low-cost model."
+msgstr "Utilisé pour les chats, les apps et les workflows. Les petites tâches en arrière-plan utilisent automatiquement un modèle économique."
 
 #: src/settings/ai-providers.tsx
 msgid "Used in this order when the main model's provider is down"

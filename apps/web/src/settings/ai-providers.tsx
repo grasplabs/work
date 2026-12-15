@@ -19,12 +19,6 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@grasp-os/ui/components/card";
-import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -97,18 +91,25 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { AddConnection } from "./add-connection/add-connection.tsx";
 import { ReadOnlyRow } from "./read-only-row.tsx";
-import { FactRow, RowAlert, SettingRow, SettingsGroup } from "./section.tsx";
+import {
+  FactRow,
+  RowAlert,
+  SettingRow,
+  SettingsCard,
+  SettingsGroup,
+} from "./section.tsx";
 import type { SettingRowState } from "./section.tsx";
 import { useSaveWords } from "./workspace-name.tsx";
 
 // Settings › AI providers, as the library's Settings pattern has it: one
-// compact card per topic, rows inside, every control on one edge and as
-// wide as the others. The organization's own AI provider keys (core's
-// `aiProviders`, @grasp-os/shared/ai-providers), which pay for its model
-// calls: each a row with its mark, its name over its key as dots and its
-// last four, how its calls go, and Manage, where its key is tested,
-// replaced or deleted in a small dialog. Another provider is
-// added in the library's Add connection sheet, its key tested as it is
+// compact card per topic, rows inside, every control on one edge. First,
+// where Grasp's AI is offered, whose AI the organization runs on: one row
+// with the switch at its end. Then one card, AI providers, a
+// hairline between its parts. The organization's own AI provider keys
+// (core's `aiProviders`, @grasp-os/shared/ai-providers), which pay for its
+// model calls: each a row with its mark, its name over its key as dots and
+// its last four, how its calls go, and Manage, where its key is tested,
+// replaced or deleted in a small dialog. Another provider is added in the library's Add connection sheet, its key tested as it is
 // added (an endpoint's once a model it serves is named). A key is pasted
 // once into a password field, goes straight to core and on to connect,
 // which seals it, and is never back on the page. Then the one choice most
@@ -119,10 +120,10 @@ import { useSaveWords } from "./workspace-name.tsx";
 // the cheapest of the main model's provider, or one an admin chose, said
 // with a warning, the fold open, while it can't be used and Automatic's
 // runs instead. Its admins change it, Grasp staff among them. While nothing is
-// connected and nothing answers, the Providers card is where the first
-// provider is connected: the library's Connect a service block, the
+// connected and nothing answers, that card is where the first provider is
+// connected: the library's Connect a service block, the
 // providers as tiles, an OpenAI-compatible endpoint on one quiet line under
-// them, and the key in the same card, added and tested in one step (Ruben,
+// them, and the key in the same place, added and tested in one step (Ruben,
 // 19 Nov 2026).
 
 /** Automatic's value in the list of models for small tasks: never a model's, as each is `<provider>/<model>`. */
@@ -203,11 +204,17 @@ const styles = stylex.create({
     listStyle: "none",
   },
   fallback: { display: "flex", alignItems: "center", gap: space["1"] },
-  // The fold is a row of the card: a hairline over it, as over any other.
-  routing: {
+  // A part of the card under another (the models under the providers, the
+  // fold under the main model): a hairline over it, as over any row.
+  part: {
     borderTopWidth: size.hairline,
     borderTopStyle: "solid",
     borderTopColor: colors.border,
+  },
+  // Said in place of the providers' rows, on the rows' own inset.
+  none: {
+    paddingBlock: space["3"],
+    paddingInline: space.tableCellInline,
   },
   // Its words on the rows' own start edge, its chevron on their end edge.
   routingTrigger: {
@@ -441,7 +448,7 @@ const KeyDialog = ({
   // Why it can't be tested, or why its test failed: nothing while all is well.
   const testHelp =
     testModel === null
-      ? t`Name a model it serves, under Models, to test it.`
+      ? t`Name a model it serves, under AI providers, to test it.`
       : testFailure;
   return (
     <Dialog
@@ -1047,16 +1054,21 @@ const smallUnusable = (
 /**
  * How Advanced routing stands, in a few words, said while it is folded:
  * Automatic while nothing in it was changed, else its fallbacks and the
- * model for small tasks.
+ * model for small tasks. Its fallbacks alone while small tasks have no
+ * model to go to (the main model's provider was removed, and nothing is
+ * left to fall back on), as the fold then has no row for them.
  */
 const useRoutingSummary = () => {
   const { t } = useLingui();
   return ({
     fallbacks,
+    smallTasks,
     smallModel,
     unusable,
   }: {
     fallbacks: number;
+    /** Small tasks have a model to go to. */
+    smallTasks: boolean;
     /** The model small tasks go to, by name; none for Automatic. */
     smallModel: string | undefined;
     /** The model chosen for them can't be used now. */
@@ -1064,6 +1076,13 @@ const useRoutingSummary = () => {
   }): string => {
     if (unusable) {
       return t`Small-task model unavailable`;
+    }
+    if (!smallTasks) {
+      return t`${plural(fallbacks, {
+        0: "No fallbacks",
+        one: "# fallback",
+        other: "# fallbacks",
+      })}`;
     }
     if (smallModel !== undefined) {
       return t`${plural(fallbacks, {
@@ -1105,7 +1124,7 @@ const RoutingFold = ({
     }
   }
   return (
-    <div {...stylex.props(styles.routing)}>
+    <div {...stylex.props(styles.part)}>
       <Collapsible onOpenChange={setOpen} open={open}>
         <CollapsibleTrigger style={styles.routingTrigger}>
           <span {...stylex.props(styles.routingWords)}>
@@ -1170,6 +1189,7 @@ const Routing = ({
       attention={unusable}
       summary={summaryOf({
         fallbacks: fallbacks.length,
+        smallTasks: small.automatic !== null,
         smallModel: onGrasp ?? chosenSmall,
         unusable,
       })}
@@ -1242,11 +1262,11 @@ const useMainHelp = (
     small.automatic !== null &&
     small.automatic !== defaultModel;
   return onItsOwn
-    ? t`Used for chats, apps, and workflows. Small background tasks automatically use the fastest low-cost model.`
+    ? t`Used for chats, apps, and workflows. Small background tasks automatically use a low-cost model.`
     : t`Used for chats, apps, and workflows.`;
 };
 
-/** The main model, saved as it is chosen, over Advanced routing. */
+/** The main model, saved as it is chosen, over Advanced routing: the card's parts under its providers. */
 const Models = ({
   providers,
   offered,
@@ -1305,57 +1325,63 @@ const Models = ({
     defaultName = nameOf(defaultModel, providers);
   }
   return (
-    <SettingsGroup flush title={t`Models`}>
-      <FieldGroup>
-        {editable && custom ? (
-          <NameModel
-            onName={(model) => {
-              setNamedHere((now) =>
-                now.includes(model) ? now : [...now, model]
-              );
-            }}
-          />
-        ) : null}
-        {editable ? (
-          <SettingRow
-            help={help}
-            label={t`Main model`}
-            onRetry={() => {
-              if (last !== undefined) {
-                save(last);
-              }
-            }}
-            status={status}
-            {...words}
-          >
-            <Combobox
-              disabled={status === "saving"}
-              items={modelItems(providers, named, [], t`Recommended`)}
-              style={styles.control}
-              onValueChange={(model) => {
-                if (model !== null && model !== "") {
-                  save({
-                    defaultModel: model,
-                    fallbacks: fallbacks.filter((each) => each !== model),
-                  });
+    <>
+      <div {...stylex.props(styles.part)}>
+        <FieldGroup>
+          {editable && custom ? (
+            <NameModel
+              onName={(model) => {
+                setNamedHere((now) =>
+                  now.includes(model) ? now : [...now, model]
+                );
+              }}
+            />
+          ) : null}
+          {editable ? (
+            <SettingRow
+              help={help}
+              label={t`Main model`}
+              onRetry={() => {
+                if (last !== undefined) {
+                  save(last);
                 }
               }}
-              placeholder={t`Search models`}
-              size="sm"
-              value={defaultModel}
+              status={status}
+              {...words}
             >
-              <ComboboxEmpty>{t`No model has that name`}</ComboboxEmpty>
-            </Combobox>
-          </SettingRow>
-        ) : (
-          <ReadOnlyRow help={help} label={t`Main model`} value={defaultName} />
-        )}
-        {choice !== null && defaultModel === null && editable ? (
-          <RowAlert variant="warning">
-            {t`The main model's provider was removed. Choose a new main model.`}
-          </RowAlert>
-        ) : null}
-      </FieldGroup>
+              <Combobox
+                disabled={status === "saving"}
+                items={modelItems(providers, named, [], t`Recommended`)}
+                style={styles.control}
+                onValueChange={(model) => {
+                  if (model !== null && model !== "") {
+                    save({
+                      defaultModel: model,
+                      fallbacks: fallbacks.filter((each) => each !== model),
+                    });
+                  }
+                }}
+                placeholder={t`Search models`}
+                size="sm"
+                value={defaultModel}
+              >
+                <ComboboxEmpty>{t`No model has that name`}</ComboboxEmpty>
+              </Combobox>
+            </SettingRow>
+          ) : (
+            <ReadOnlyRow
+              help={help}
+              label={t`Main model`}
+              value={defaultName}
+            />
+          )}
+          {choice !== null && defaultModel === null && editable ? (
+            <RowAlert variant="warning">
+              {t`The main model's provider was removed. Choose a new main model.`}
+            </RowAlert>
+          ) : null}
+        </FieldGroup>
+      </div>
       <Routing
         choice={choice}
         editable={editable}
@@ -1368,7 +1394,7 @@ const Models = ({
         providers={providers}
         small={small}
       />
-    </SettingsGroup>
+    </>
   );
 };
 
@@ -1387,9 +1413,11 @@ const testModelOf = (
 
 /**
  * Whose AI the organization runs on: Grasp's AI, paid for by use up to a
- * month's limit, or its own provider keys; and for its own admins, the
- * way to switch. Shown where this deployment offers Grasp's AI, or the
- * organization is on it.
+ * month's limit, or its own provider keys. One row says which and, on
+ * Grasp's AI, its model and what the month came to; at its end, for the
+ * organization's own admins, the way to switch. What to know about it
+ * stands under the row, in the same card. Shown where this deployment
+ * offers Grasp's AI, or the organization is on it.
  */
 const Source = ({
   listing,
@@ -1412,56 +1440,52 @@ const Source = ({
   const limit = formatDollars(graspAi.month.limitUsd);
   const onGrasp = source === "grasp";
   return (
-    <SettingsGroup
-      {...(editable
-        ? {
-            actions: (
-              <Button
-                variant="outline"
-                disabled={busy || (!onGrasp && !graspAi.available)}
-                onClick={() => {
-                  onSwitch(onGrasp ? "own" : "grasp");
-                }}
-                size="sm"
-              >
-                {onGrasp ? t`Switch to your own keys` : t`Switch to Grasp’s AI`}
-              </Button>
-            ),
-          }
-        : {})}
-      flush
-      title={t`Grasp’s AI or your own keys`}
-    >
-      <FieldGroup>
-        <FactRow
-          help={onGrasp ? model : undefined}
-          label={
-            onGrasp
+    <SettingsCard aria-label={t`Grasp’s AI or your own keys`}>
+      <Item size="xs">
+        <ItemContent>
+          <ItemTitle>
+            {onGrasp
               ? t`Your AI runs on Grasp’s AI`
-              : t`Your AI runs on your own keys`
-          }
-        >
-          {onGrasp && graspAi.available && !graspAi.month.reached
-            ? t`This month: ${spent} of ${limit}.`
-            : ""}
-        </FactRow>
-        {onGrasp && !graspAi.available ? (
-          <RowAlert variant="warning">
-            {t`Grasp’s AI isn’t available here any more: AI is off until you switch to your own keys.`}
-          </RowAlert>
+              : t`Your AI runs on your own keys`}
+          </ItemTitle>
+          {onGrasp ? <ItemDescription>{model}</ItemDescription> : null}
+          {onGrasp && graspAi.available && !graspAi.month.reached ? (
+            <ItemDescription>
+              {t`This month: ${spent} of ${limit}.`}
+            </ItemDescription>
+          ) : null}
+        </ItemContent>
+        {editable ? (
+          <ItemActions>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                onSwitch(onGrasp ? "own" : "grasp");
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {onGrasp ? t`Switch to your own keys` : t`Switch to Grasp’s AI`}
+            </Button>
+          </ItemActions>
         ) : null}
-        {onGrasp && graspAi.available && graspAi.month.reached ? (
-          <RowAlert variant="warning">
-            {t`This month’s limit of ${limit} is reached: AI is stopped until next month, or until you switch to your own keys.`}
-          </RowAlert>
-        ) : null}
-        {onGrasp && graspAi.available && providers.length === 0 ? (
-          <RowAlert variant="default">
-            {t`No provider of your own is connected: switching to your own keys leaves AI off until you add one.`}
-          </RowAlert>
-        ) : null}
-      </FieldGroup>
-    </SettingsGroup>
+      </Item>
+      {onGrasp && !graspAi.available ? (
+        <RowAlert variant="warning">
+          {t`Grasp’s AI isn’t available here any more: AI is off until you switch to your own keys.`}
+        </RowAlert>
+      ) : null}
+      {onGrasp && graspAi.available && graspAi.month.reached ? (
+        <RowAlert variant="warning">
+          {t`This month’s limit of ${limit} is reached: AI is stopped until next month, or until you switch to your own keys.`}
+        </RowAlert>
+      ) : null}
+      {onGrasp && graspAi.available && providers.length === 0 ? (
+        <RowAlert variant="default">
+          {t`No provider of your own is connected: switching to your own keys leaves AI off until you add one.`}
+        </RowAlert>
+      ) : null}
+    </SettingsCard>
   );
 };
 
@@ -1501,11 +1525,11 @@ const startOnMainModel = async (
 };
 
 /**
- * Connecting the first provider: Damsko's Connect API key block, one
- * card of the named providers as tiles, an OpenAI-compatible endpoint on
- * one quiet line under them, and the chosen one's key. `connect` adds and
- * tests it, and throws with the provider's reason, which the block says
- * under the key.
+ * Connecting the first provider, in the card its row will stand in:
+ * Damsko's Connect API key block, the named providers as tiles, an
+ * OpenAI-compatible endpoint on one quiet line under them, and the chosen
+ * one's key. `connect` adds and tests it, and throws with the provider's
+ * reason, which the block says under the key.
  */
 const FirstProvider = ({
   offered,
@@ -1539,42 +1563,37 @@ const FirstProvider = ({
     };
   });
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle level={2}>{t`Providers`}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <ConnectApiKey
-          aria-label={t`Providers`}
-          onConnect={async ({ provider, key, address }) => {
-            const chosen =
-              offered.find((each) => each.provider === provider)?.provider ??
-              "openai-compatible";
-            await withReason(connect(chosen, key, address ?? ""));
-          }}
-          labels={{
-            address: t`Address`,
-            addressMissing: t`Enter your endpoint's address.`,
-            addressWrong: t`Enter an address that starts with https://.`,
-            change: t`Change`,
-            connect: t`Connect`,
-            connectName: (name) => t`Connect ${name}`,
-            connected: t`Connected`,
-            connecting: t`Connecting`,
-            key: t`Key`,
-            keyLine: (last, region) =>
-              region === undefined
-                ? t`Key …${last}`
-                : t`Key …${last} · ${region}`,
-            keyMissing: t`Paste the key.`,
-            keyNote: t`Only its last four characters are shown again.`,
-            notConnected: t`Not connected`,
-            replaceKey: t`Replace key`,
-          }}
-          providers={providers}
-        />
-      </CardContent>
-    </Card>
+    <SettingsGroup title={t`AI providers`}>
+      <ConnectApiKey
+        aria-label={t`Providers`}
+        onConnect={async ({ provider, key, address }) => {
+          const chosen =
+            offered.find((each) => each.provider === provider)?.provider ??
+            "openai-compatible";
+          await withReason(connect(chosen, key, address ?? ""));
+        }}
+        labels={{
+          address: t`Address`,
+          addressMissing: t`Enter your endpoint's address.`,
+          addressWrong: t`Enter an address that starts with https://.`,
+          change: t`Change`,
+          connect: t`Connect`,
+          connectName: (name) => t`Connect ${name}`,
+          connected: t`Connected`,
+          connecting: t`Connecting`,
+          key: t`Key`,
+          keyLine: (last, region) =>
+            region === undefined
+              ? t`Key …${last}`
+              : t`Key …${last} · ${region}`,
+          keyMissing: t`Paste the key.`,
+          keyNote: t`Only its last four characters are shown again.`,
+          notConnected: t`Not connected`,
+          replaceKey: t`Replace key`,
+        }}
+        providers={providers}
+      />
+    </SettingsGroup>
   );
 };
 
@@ -1652,7 +1671,7 @@ export const AiProvidersSettings = ({
         throw new Error(testFailureText(outcome.code, i18n));
       }
       // The key is connected either way: where starting on a model fails,
-      // the page says so and the Models card still offers the choice.
+      // the page says so and the card still offers the choice.
       try {
         await startOnMainModel(session, provider);
       } catch (error) {
@@ -1688,7 +1707,7 @@ export const AiProvidersSettings = ({
         <FirstProvider connect={connect} offered={addable} />
       ) : null}
       {unanswered && !editable ? (
-        <SettingsGroup title={t`Providers`}>
+        <SettingsGroup title={t`AI providers`}>
           <Text color="muted" size="sm">
             {t`The organization's own admins connect its AI provider here.`}
           </Text>
@@ -1704,81 +1723,88 @@ export const AiProvidersSettings = ({
               }
             : {})}
           flush
-          title={t`Providers`}
+          title={t`AI providers`}
         >
           {said === undefined ? null : (
-            <FieldGroup>
-              <RowAlert variant="destructive">{said}</RowAlert>
-            </FieldGroup>
+            <RowAlert variant="destructive">{said}</RowAlert>
           )}
-          {providers.length > 0 ? (
-            <ItemGroup separated aria-label={t`Connected providers`}>
-              {providers.map((provider) => (
-                // A new key is a new row: no test of the key it replaced stays.
-                <ProviderRow
-                  key={`${provider.provider}:${provider.mask}:${String(provider.updatedAt)}`}
-                  editable={editable}
-                  // Only the key the dialog shows: one another admin
-                  // saved since stays, and the page says nothing was
-                  // deleted, as the dialog goes with the row it was on.
-                  onDelete={async () => {
-                    await changeOrThrow(async (session) => {
-                      await session.aiProviders.remove(
-                        provider.provider,
-                        provider.updatedAt
-                      );
-                      const now = await session.aiProviders.list();
-                      if (
-                        now.providers.some(
-                          (each) => each.provider === provider.provider
-                        )
-                      ) {
-                        const label = providerName(
+          {providers.length === 0 ? (
+            // On Grasp's AI, which answers without one.
+            <div {...stylex.props(styles.none)}>
+              <Text color="muted" size="sm">
+                {t`No providers connected yet.`}
+              </Text>
+            </div>
+          ) : (
+            <>
+              <ItemGroup separated aria-label={t`Connected providers`}>
+                {providers.map((provider) => (
+                  // A new key is a new row: no test of the key it replaced stays.
+                  <ProviderRow
+                    key={`${provider.provider}:${provider.mask}:${String(provider.updatedAt)}`}
+                    editable={editable}
+                    // Only the key the dialog shows: one another admin
+                    // saved since stays, and the page says nothing was
+                    // deleted, as the dialog goes with the row it was on.
+                    onDelete={async () => {
+                      await changeOrThrow(async (session) => {
+                        await session.aiProviders.remove(
                           provider.provider,
-                          provider.label
+                          provider.updatedAt
                         );
-                        const why = t`Someone saved a new ${label} key since you opened it, so nothing was deleted.`;
-                        setReplaced(why);
-                        throw new Error(why);
-                      }
-                    });
-                  }}
-                  onReplace={async (key) => {
-                    await addKey(
-                      provider.provider,
-                      key,
-                      provider.baseUrl ?? ""
-                    );
-                  }}
-                  provider={provider}
-                  testModel={testModelOf(provider.provider, choice)}
-                />
-              ))}
-            </ItemGroup>
-          ) : null}
+                        const now = await session.aiProviders.list();
+                        if (
+                          now.providers.some(
+                            (each) => each.provider === provider.provider
+                          )
+                        ) {
+                          const label = providerName(
+                            provider.provider,
+                            provider.label
+                          );
+                          const why = t`Someone saved a new ${label} key since you opened it, so nothing was deleted.`;
+                          setReplaced(why);
+                          throw new Error(why);
+                        }
+                      });
+                    }}
+                    onReplace={async (key) => {
+                      await addKey(
+                        provider.provider,
+                        key,
+                        provider.baseUrl ?? ""
+                      );
+                    }}
+                    provider={provider}
+                    testModel={testModelOf(provider.provider, choice)}
+                  />
+                ))}
+              </ItemGroup>
+              <Models
+                choice={choice}
+                editable={editable}
+                onChoose={async (next) =>
+                  await change(async (session) => {
+                    await session.aiProviders.setModels(next);
+                  })
+                }
+                onChooseSmall={async (model) =>
+                  await change(async (session) => {
+                    await session.aiProviders.setSmallModel(model);
+                  })
+                }
+                offered={offered}
+                onGrasp={
+                  listing.source === "grasp"
+                    ? listing.grasp.model.name
+                    : undefined
+                }
+                providers={providers}
+                small={listing.small}
+              />
+            </>
+          )}
         </SettingsGroup>
-      )}
-      {providers.length === 0 ? null : (
-        <Models
-          choice={choice}
-          editable={editable}
-          onChoose={async (next) =>
-            await change(async (session) => {
-              await session.aiProviders.setModels(next);
-            })
-          }
-          onChooseSmall={async (model) =>
-            await change(async (session) => {
-              await session.aiProviders.setSmallModel(model);
-            })
-          }
-          offered={offered}
-          onGrasp={
-            listing.source === "grasp" ? listing.grasp.model.name : undefined
-          }
-          providers={providers}
-          small={listing.small}
-        />
       )}
     </>
   );

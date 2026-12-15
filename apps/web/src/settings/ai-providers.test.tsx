@@ -979,6 +979,16 @@ describe("Settings › AI providers", () => {
     ]);
   });
 
+  it("says nothing of small tasks on the fold once the main model's provider is removed and no model is left for them", async () => {
+    const { api } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      choice: { defaultModel: null, fallbacks: [] },
+    });
+    await shown(api);
+
+    expect(routing().says).toBe("No fallbacks");
+  });
+
   it("opens Advanced routing on a small-task model that can't be used, says so once folded, and leaves it open once another is chosen", async () => {
     const { api } = fakeAiProviders({
       connected: [{ provider: "openai" }],
@@ -1224,6 +1234,11 @@ describe("Settings › AI providers", () => {
     await shown(api);
     expect(text()).toContain("Your AI runs on your own keys");
 
+    // The way to switch is in the row that says which it is.
+    const card = document.querySelector(
+      '[aria-label="Grasp’s AI or your own keys"]'
+    );
+    expect(card?.contains(button("Switch to Grasp’s AI"))).toBeTruthy();
     await press(button("Switch to Grasp’s AI"));
     const onGrasp = text();
     await press(button("Switch to your own keys"));
@@ -1258,17 +1273,39 @@ describe("Settings › AI providers", () => {
       whatSwitchingLeaves: text().includes(
         "No provider of your own is connected"
       ),
+      none: text().includes("No providers connected yet."),
     }).toStrictEqual({
       onOwn: true,
       onGrasp: false,
       whatSwitchingLeaves: true,
+      none: true,
     });
   });
 
   it("says nothing of Grasp's AI where the deployment doesn't offer it", async () => {
     const { api } = fakeAiProviders();
     await shown(api);
-    expect(text()).not.toContain("Grasp’s AI or your own keys");
+    expect(text()).not.toContain("Your AI runs on");
+    expect(
+      document.querySelector('[aria-label="Grasp’s AI or your own keys"]')
+    ).toBeNull();
+  });
+
+  it("shows whose AI it runs on, with no way to switch, to anyone who can't", async () => {
+    const { api } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      graspAvailable: true,
+    });
+    await api.setSource("grasp");
+    await shown(api, false);
+
+    expect({
+      source: text().includes("Your AI runs on Grasp’s AI"),
+      month: text().includes("This month: $12.50 of $100.00."),
+      switches: [...document.querySelectorAll("button")].filter((each) =>
+        wordsOf(each).startsWith("Switch to")
+      ).length,
+    }).toStrictEqual({ source: true, month: true, switches: 0 });
   });
 
   it("shows the providers and models without a way to change them to anyone who can't", async () => {
@@ -1372,10 +1409,14 @@ describe("Settings › AI and spend, as its route puts it together", () => {
     const { api } = fakeAiProviders({ connected: [{ provider: "mistral" }] });
     await pageShown(api);
     const page = document.body.textContent;
+    // The providers and the main model, one group under one title.
+    const group = [...document.querySelectorAll("section")].find(
+      (each) => labelledBy(each) === "AI providers"
+    );
 
     expect({
-      providers: page.includes("Providers"),
-      models: page.includes("Main model"),
+      providers: group?.textContent.includes("Mistral AI"),
+      models: group?.textContent.includes("Main model"),
       spent: page.includes("Spent this month"),
     }).toStrictEqual({ providers: true, models: true, spent: true });
   });

@@ -797,6 +797,10 @@ msgstr "{fallbacks, plural, =0 {{smallModel} voor kleine taken} one {# reservemo
 msgid "{fallbacks, plural, =0 {Automatic} one {# fallback · Automatic small tasks} other {# fallbacks · Automatic small tasks}}"
 msgstr "{fallbacks, plural, =0 {Automatisch} one {# reservemodel · Kleine taken automatisch} other {# reservemodellen · Kleine taken automatisch}}"
 
+#: src/settings/ai-providers.tsx
+msgid "{fallbacks, plural, =0 {No fallbacks} one {# fallback} other {# fallbacks}}"
+msgstr "{fallbacks, plural, =0 {Geen reservemodellen} one {# reservemodel} other {# reservemodellen}}"
+
 #: src/apps/data-model-changes.tsx
 msgid "{field} in {table} needs a change in code before this can be published."
 msgstr "{field} in {table} heeft een wijziging in code nodig voordat dit gepubliceerd kan worden."
@@ -3122,6 +3126,10 @@ msgstr "AI en kosten"
 #: src/error-words.ts
 msgid "AI isn't set up for your company yet. An admin can set it up in Settings › AI and spend."
 msgstr "AI is nog niet ingesteld voor je bedrijf. Een beheerder kan dit doen in Instellingen › AI en kosten."
+
+#: src/settings/ai-providers.tsx
+msgid "AI providers"
+msgstr "AI-aanbieders"
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "AI spend"
@@ -13504,7 +13512,6 @@ msgid "Model: picked in the chat"
 msgstr "Model: gekozen in de chat"
 
 #: src/chat/composer.tsx
-#: src/settings/ai-providers.tsx
 msgid "Models"
 msgstr "Modellen"
 
@@ -13798,8 +13805,8 @@ msgid "Name"
 msgstr "Naam"
 
 #: src/settings/ai-providers.tsx
-msgid "Name a model it serves, under Models, to test it."
-msgstr "Geef onder Modellen een model op dat hij aanbiedt om hem te testen."
+msgid "Name a model it serves, under AI providers, to test it."
+msgstr "Geef onder AI-aanbieders een model op dat hij aanbiedt om hem te testen."
 
 #: src/agents/agent-orb-picker.tsx
 msgid "Name and look"
@@ -14443,6 +14450,10 @@ msgstr "Nog geen pagina's"
 #: src/settings/ai-providers.tsx
 msgid "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
 msgstr "Er is geen eigen aanbieder verbonden: als je overstapt op je eigen sleutels, blijft AI uit tot je er een toevoegt."
+
+#: src/settings/ai-providers.tsx
+msgid "No providers connected yet."
+msgstr "Nog geen aanbieders verbonden."
 
 #: src/apps/indexes-view.tsx
 msgid "No query uses it yet"
@@ -25263,8 +25274,8 @@ msgid "Used for chats, apps, and workflows."
 msgstr "Wordt gebruikt voor chats, apps en workflows."
 
 #: src/settings/ai-providers.tsx
-msgid "Used for chats, apps, and workflows. Small background tasks automatically use the fastest low-cost model."
-msgstr "Wordt gebruikt voor chats, apps en workflows. Kleine achtergrondtaken gebruiken automatisch het snelste voordelige model."
+msgid "Used for chats, apps, and workflows. Small background tasks automatically use a low-cost model."
+msgstr "Wordt gebruikt voor chats, apps en workflows. Kleine achtergrondtaken gebruiken automatisch een voordelig model."
 
 #: src/settings/ai-providers.tsx
 msgid "Used in this order when the main model's provider is down"
