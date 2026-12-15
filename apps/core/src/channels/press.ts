@@ -365,6 +365,9 @@ const stopReasons: Readonly<Record<string, PressLine>> = {
   "connect.mailbox_not_pointed": "stoppedNotAllowed",
   "permission.denied": "stoppedNotAllowed",
   "permission.person_inactive": "stoppedNotAllowed",
+  // The company's own settings at the provider refuse Grasp
+  // (connect's tokens.ts): connecting again won't lift it.
+  "connection.org_blocked": "stoppedNotAllowed",
   "agent.held_call_failed": "stoppedApp",
 };
 

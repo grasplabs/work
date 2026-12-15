@@ -77,6 +77,10 @@ describe(categoryOf, () => {
       "function.sandbox_unavailable": "operational",
     });
   });
+
+  test("puts the block of a company's own settings at the provider under authorization", () => {
+    expect(categoryOf("connection.org_blocked")).toBe("authorization");
+  });
 });
 
 describe(isRetryable, () => {
@@ -90,6 +94,7 @@ describe(isRetryable, () => {
       "model.rate_limited",
       "function.cpu_exceeded",
       "permission.declined",
+      "connection.org_blocked",
     ];
     expect(
       Object.fromEntries(codes.map((code) => [code, isRetryable({ code })]))
@@ -102,6 +107,7 @@ describe(isRetryable, () => {
       "model.rate_limited": true,
       "function.cpu_exceeded": false,
       "permission.declined": false,
+      "connection.org_blocked": false,
     });
   });
 });

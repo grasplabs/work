@@ -621,6 +621,47 @@ describe("native sync", () => {
     }
   );
 
+  it.each([
+    // A service not switched on for Grasp's app.
+    {
+      code: "sync.service_off",
+      reason: "accessNotConfigured",
+      text: "The Sample API has not been used in project 123 before or it is disabled.",
+    },
+    // The company's own settings at the provider refuse Grasp.
+    {
+      code: "sync.org_blocked",
+      reason: "domainPolicy",
+      text: "The domain administrators have disabled Sample apps.",
+    },
+  ])(
+    "reads a feed its provider refuses for a block nobody at Grasp can lift ($code) again only an hour later",
+    setUpTime,
+    async ({ code, reason, text }) => {
+      const person = await signedInApi(idp, "user");
+      const fed = await connectSampleFeed(person, memoFeed(markerOf()));
+      await fed.world({ filesRefused: { status: 403, reason, text } });
+      later(pollMs);
+      const time = clockAt();
+      await readAt(time, fed);
+      // The `files` feed's: the folder list, which the test sets nothing
+      // for, fails otherwise.
+      const recorded = await env.DB.prepare(
+        "SELECT last_error AS lastError FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
+      )
+        .bind(fed.connectionId, "files")
+        .all();
+      await relistsAt(fed.connectionId, clockAt() + dayMs);
+      const waited = await waitedUntil(time + 60 * minuteMs, fed);
+      later(time + 60 * minuteMs - clockAt());
+
+      expect({ recorded: recorded.results, waited }).toStrictEqual({
+        recorded: [{ lastError: code }],
+        waited: { early: false, due: true },
+      });
+    }
+  );
+
   it(
     "logs the reason a provider refuses a read for, a service not switched on for Grasp as such, and nothing of a reason that isn't a code",
     setUpTime,

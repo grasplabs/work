@@ -419,6 +419,15 @@ export type OAuth2Declaration = {
   scopeAliases?: Readonly<Record<string, readonly string[]>>;
   /** Scopes a renewed token must hold, or its connection is asked to reconnect. */
   renewalRequires?: readonly string[];
+  /**
+   * The codes the token endpoint's error answer lists in `error_codes`
+   * (Microsoft Entra's) when the company's own settings at the vendor
+   * refuse Grasp a token (its app disabled, a Conditional Access rule): a
+   * sign-in or a renewal refused so fails as `org_blocked`, as a 401 or
+   * 403 `errors.isOrgBlocked` names does, and nobody is asked to connect
+   * again.
+   */
+  orgBlockedCodes?: readonly number[];
   /** `account`: revoking one token revokes the account's whole grant. */
   grant?: "account";
   /**
@@ -523,6 +532,7 @@ export const auth = Object.freeze({
     scopes,
     params,
     renewalRequires,
+    orgBlockedCodes,
     refusedTenants,
     scopeAliases,
     hosts,
@@ -542,6 +552,9 @@ export const auth = Object.freeze({
       ...(renewalRequires === undefined
         ? {}
         : { renewalRequires: [...renewalRequires] }),
+      ...(orgBlockedCodes === undefined
+        ? {}
+        : { orgBlockedCodes: [...orgBlockedCodes] }),
       ...(refusedTenants === undefined
         ? {}
         : { refusedTenants: [...refusedTenants] }),

@@ -10,10 +10,12 @@ describe("the staff step's word on a sign-in that came back without connecting",
     expect([
       staffStepReturn("connection.provider_refused", i18n),
       staffStepReturn("connection.directory_unreadable", i18n),
+      staffStepReturn("connection.org_blocked", i18n),
       staffStepReturn("<b>anything</b>", i18n),
     ]).toStrictEqual([
       "This didn't finish at the service, so nothing changed. Try again. Or use a staff list.",
       "This account can't read your company directory, so nothing changed. Connect it again with an admin account. Or use a staff list.",
+      "Your company's settings for this service don't allow Grasp to use it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp. Or use a staff list.",
       "The connection didn't finish because of a problem on Grasp's side. Try connecting again. Or use a staff list.",
     ]);
   });

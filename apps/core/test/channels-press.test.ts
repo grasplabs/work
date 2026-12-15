@@ -28,6 +28,7 @@ import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
+import { askedAnd, consentCode, entraBlockUrl } from "./connect-providers.ts";
 import { pause } from "./connection-pause.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -37,7 +38,13 @@ import {
   linearVersionsUrl,
 } from "./linear-service.ts";
 import { objectIn } from "./loaded-object.ts";
-import { appConnection, mailConnection } from "./mail-connection.ts";
+import {
+  appConnection,
+  mailConnection,
+  suiteToolsChosen,
+} from "./mail-connection.ts";
+import { fakeProvider } from "./model-provider.ts";
+import { acmeTenant } from "./sign-in-config.ts";
 import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
@@ -985,6 +992,104 @@ describe("a press that mustn't run anything", setUpTime, () => {
       mail: await mailOf(turn.mail),
       said: edits.at(-1)?.includes(inJson(say("stoppedConnection", "en"))),
     }).toStrictEqual({ mail: { calls: 0, to: [] }, said: true });
+  });
+
+  it("says a confirmed write isn't allowed when the company's own settings at Microsoft refuse Grasp its connection's renewal", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await member(idp);
+    const subject = String(person.person.oid);
+    const mailbox = `${subject}@acme.test`;
+    const { url } = await person.api.connections.start({
+      provider: "microsoft",
+      scope: "personal",
+    });
+    const authorization = new URL(url);
+    const consent = new URLSearchParams({
+      code: consentCode(
+        authorization,
+        acmeTenant,
+        subject,
+        askedAnd(
+          authorization,
+          "openid profile email offline_access User.Read Calendars.ReadWrite"
+        )
+      ),
+      state: authorization.searchParams.get("state") ?? "",
+    });
+    await routed(`/api/connections/callback?${consent.toString()}`, {
+      headers: { cookie: person.session },
+    });
+    const listed = await person.api.connections.list();
+    const connection = listed.find(
+      ({ accountName }) => accountName === mailbox
+    );
+    if (connection === undefined) {
+      throw new Error(`Expected ${subject}'s connection`);
+    }
+    await suiteToolsChosen(connection.id, "microsoft");
+    const binding = `OUTLOOK${unique()}`.toUpperCase();
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: connection.id },
+      actions: ["users.events.create"],
+      binding,
+    });
+    const event = {
+      mailbox,
+      subject: "Focus time",
+      start: { dateTime: "2026-12-04T14:00", timeZone: "Europe/Amsterdam" },
+      end: { dateTime: "2026-12-04T15:00", timeZone: "Europe/Amsterdam" },
+    };
+    await fakeProvider(
+      codeStep(
+        `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "users.events.create", input: ${JSON.stringify(event)} }); return "held";`
+      ),
+      says(carriedOnWith)
+    );
+    await post(messageFrom(person.teams, { text: "Block focus time." }));
+    const { sent } = await reached(person.teams.conversation);
+    const card = sent.findLast(
+      ({ id, activity }) =>
+        id !== undefined && JSON.stringify(activity).includes(confirmAction)
+    );
+    if (card?.id === undefined) {
+      throw new Error("Expected a card of held writes");
+    }
+    const cardId = card.id;
+    const waiting = await heldFor(person, "chat_app");
+    // Its access token ran out since, and Entra refuses to renew it for a
+    // Conditional Access rule of the company's.
+    await connectDb()
+      .prepare(
+        "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+      )
+      .bind(connection.id)
+      .run();
+    await internet().fetch(entraBlockUrl, {
+      method: "POST",
+      body: JSON.stringify({ subject, blocked: true }),
+    });
+    try {
+      await post(
+        pressOn(person.teams, {
+          cardId,
+          press: waiting.map(({ id, inputHash }) => ({ id, inputHash })),
+        })
+      );
+      const { sent: after } = await reached(person.teams.conversation);
+      const lastEdit = after
+        .filter(({ editOf }) => editOf === cardId)
+        .map(({ activity }) => JSON.stringify(activity))
+        .at(-1);
+      expect({
+        said: lastEdit?.includes(inJson(say("stoppedNotAllowed", "en"))),
+      }).toStrictEqual({ said: true });
+    } finally {
+      await internet().fetch(entraBlockUrl, {
+        method: "POST",
+        body: JSON.stringify({ subject, blocked: false }),
+      });
+    }
   });
 
   it.each<[string, (connectionId: string) => Promise<void>, LineName]>([

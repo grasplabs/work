@@ -160,6 +160,9 @@ const categories: Readonly<Record<string, ErrorCategory>> = {
   "permission.denied": "authorization",
   "data.access_denied": "authorization",
   "permission.unavailable": "authorization",
+  // The company's own settings at the provider refuse Grasp: only whoever
+  // manages them there can lift it, never trying again.
+  "connection.org_blocked": "authorization",
   "permission.not_allowed": "contract",
   "permission.budget_busy": "operational",
   "permission.rate_limited": "operational",

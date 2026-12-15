@@ -1177,7 +1177,8 @@ export interface SyncContents {
 
 /**
  * What a content read that failed is refused with: the connection's
- * pause or its end as such, the vendor's or the isolate's failure as
+ * pause or its end as such, a renewal the company's own settings refuse
+ * as `sync.org_blocked`, the vendor's or the isolate's failure as
  * `sync.provider_failed`; anything else as it was.
  */
 const contentFailure = (error: unknown): unknown => {
@@ -1187,6 +1188,11 @@ const contentFailure = (error: unknown): unknown => {
   const paused = pausedWait(error);
   if (paused !== undefined) {
     return syncErrors.create("sync.throttled", paused);
+  }
+  // The company's own settings refusing Grasp a token: as the vendor
+  // refusing the read for them.
+  if (connectionErrors.codeOf(error) === "connection.org_blocked") {
+    return syncErrors.create("sync.org_blocked");
   }
   if (
     connectionErrors.codeOf(error) !== undefined ||

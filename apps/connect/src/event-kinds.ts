@@ -3,6 +3,7 @@ import {
   stampHeader,
   stampPattern,
 } from "@grasp-os/runtime/connector";
+import { connectionErrors } from "@grasp-os/shared/connect";
 import { readAtMost } from "@grasp-os/shared/http";
 import type { Json } from "@grasp-os/shared/json";
 
@@ -317,6 +318,25 @@ export class SourceError extends Error {
     return this.serviceOff || this.orgBlocked;
   }
 }
+
+/**
+ * What a failed read failed with, as the pollers weigh it: its own
+ * `SourceError`; or the connection's renewal, which the company's own
+ * settings at the provider refused (`connection.org_blocked`), held as
+ * the vendor refusing the read for them is (`orgBlocked`); none for
+ * anything else.
+ */
+export const sourceErrorOf = (error: unknown): SourceError | undefined => {
+  if (error instanceof SourceError) {
+    return error;
+  }
+  return connectionErrors.codeOf(error) === "connection.org_blocked"
+    ? new SourceError(
+        "The company's settings at the provider refuse Grasp a token",
+        { orgBlocked: true }
+      )
+    : undefined;
+};
 
 /** A budget of `requests` requests. */
 export const requestBudget = (requests: number): RequestBudget => {

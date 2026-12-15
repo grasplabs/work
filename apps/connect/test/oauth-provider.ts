@@ -66,6 +66,8 @@ interface ProviderState {
   /** Every token issued, access and refresh, so tests can look for them. */
   issued: string[];
   codes: Map<string, { challenge: string; account: Account }>;
+  /** Runs before a code is redeemed; a failure is sent instead. */
+  exchange: Answer | undefined;
   /** Runs before a refresh is answered; a failure is sent instead. */
   refresh: Answer | undefined;
   revoke: Answer | undefined;
@@ -85,6 +87,8 @@ interface ProviderState {
    * for an answer that says nothing of them.
    */
   refreshGranted: string | null | undefined;
+  /** The `expires_in` of the tokens it issues, instead of an hour. */
+  expiresIn: number | undefined;
 }
 
 const sameGrant = (a: Account, b: Account): boolean =>
@@ -128,8 +132,23 @@ const s256 = async (verifier: string): Promise<string> =>
     )
   );
 
-const oauthError = (error: string, status = 400): Response =>
-  Response.json({ error, error_description: "Refused" }, { status });
+/**
+ * A token endpoint's error answer, with Entra's `error_codes` when given
+ * (its "STS-specific error codes").
+ */
+const oauthError = (
+  error: string,
+  status = 400,
+  errorCodes?: readonly number[]
+): Response =>
+  Response.json(
+    {
+      error,
+      error_description: "Refused",
+      ...(errorCodes === undefined ? {} : { error_codes: errorCodes }),
+    },
+    { status }
+  );
 
 /** Where connect reads an account's own addresses (account-addresses.ts). */
 export const profileUrls: ReadonlySet<string> = new Set([
@@ -151,6 +170,7 @@ export const fakeProviders = () => {
     requests: [],
     issued: [],
     codes: new Map(),
+    exchange: undefined,
     refresh: undefined,
     revoke: undefined,
     rotate: undefined,
@@ -158,6 +178,7 @@ export const fakeProviders = () => {
     holders: new Map(),
     profile: undefined,
     refreshGranted: undefined,
+    expiresIn: undefined,
   };
   let counter = 0;
   const issue = (prefix: string): string => {
@@ -179,7 +200,7 @@ export const fakeProviders = () => {
       token_type: "Bearer",
       access_token: accessToken,
       refresh_token: refreshToken,
-      expires_in: 3600,
+      expires_in: state.expiresIn ?? 3600,
       id_token: idTokenFor(account),
       ...(typeof account.granted === "string"
         ? { scope: account.granted }
@@ -210,6 +231,12 @@ export const fakeProviders = () => {
         (await s256(verifier)) !== issuedFor.challenge
       ) {
         return oauthError("invalid_grant");
+      }
+      if (state.exchange !== undefined) {
+        const answer = await state.exchange();
+        if (!answer.ok) {
+          return answer;
+        }
       }
       return tokens(issuedFor.account, true);
     }
@@ -328,11 +355,13 @@ export const fakeProviders = () => {
     state.codes.clear();
     state.grants.clear();
     state.holders.clear();
+    state.exchange = undefined;
     state.refresh = undefined;
     state.revoke = undefined;
     state.rotate = undefined;
     state.profile = undefined;
     state.refreshGranted = undefined;
+    state.expiresIn = undefined;
     const passThrough = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);

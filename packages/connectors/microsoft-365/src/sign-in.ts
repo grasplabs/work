@@ -108,6 +108,13 @@ export const microsoftAuth = auth.oauth2({
   // Entra's tenant of personal Microsoft accounts: no organization's, so
   // never a company's directory, whether named or signed in to.
   refusedTenants: ["9188040d-6c67-4c5b-b112-36a304b66dad"],
+  // The tenant's own settings refusing Grasp any token, which only its
+  // admins lift (Entra's error code reference): AADSTS53003, "The access
+  // policy does not allow token issuance" (a Conditional Access rule), and
+  // AADSTS7000112, "The application is disabled" (disabling it "prevents
+  // all tokens from being issued"). Microsoft warns its codes may change: a
+  // code that does, fails as it would without this.
+  orgBlockedCodes: [53_003, 7_000_112],
   // Its syncs name an account among an item's readers by its Entra object
   // ID, in lower case: the ID token's `oid`, the account's subject.
   ownReader: "subject",
