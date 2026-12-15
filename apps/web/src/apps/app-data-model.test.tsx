@@ -534,6 +534,9 @@ describe("an App's data model, changed in its workspace", () => {
       emptyShown,
       savedAs,
       title,
+      // The field just added is the one open, marked so in the list.
+      open: document.querySelector('[aria-label="Fields"] [aria-current]')
+        ?.textContent,
       made: sent
         .filter(({ preview }) => !preview)
         .map(({ operation }) => operation),
@@ -543,6 +546,7 @@ describe("an App's data model, changed in its workspace", () => {
       emptyShown: true,
       savedAs: true,
       title: "openTasks",
+      open: "budget",
       made: [
         {
           op: "addTable",
@@ -1066,6 +1070,49 @@ describe("an App's data model, changed in its workspace", () => {
     });
   });
 
+  it("records every look at a table's records once it's switched on, and keeps it on", async () => {
+    const sent = await shown(notesModel(), (operation, model) => {
+      if (operation.op === "setAccess") {
+        return {
+          ok: true,
+          model: {
+            ...model,
+            tables: model.tables.map((table) => ({
+              ...table,
+              sensitive: operation.sensitive === true,
+            })),
+          },
+          plan: nothingPlanned,
+        };
+      }
+      throw new Error(`Not asked for: ${operation.op}`);
+    });
+
+    await press(button("Access"));
+    await press(labelled("Sensitive records"));
+    await press(button("Save access"));
+    await press(button("Make the change"));
+    const toggle = labelled("Sensitive records");
+
+    expect({
+      made: sent
+        .filter(({ preview }) => !preview)
+        .map(({ operation }) => operation),
+      locked:
+        toggle instanceof HTMLElement && toggle.dataset.disabled !== undefined,
+    }).toStrictEqual({
+      made: [
+        {
+          op: "setAccess",
+          table: "notes",
+          access: { read: "appMembers", write: "appMembers" },
+          sensitive: true,
+        },
+      ],
+      locked: true,
+    });
+  });
+
   it("shows what uses each index and what a query lacks, and adds one named from its field", async () => {
     const model = notesModel();
     const indexed: DataModel = {
@@ -1103,6 +1150,9 @@ describe("an App's data model, changed in its workspace", () => {
 
     await press(button("Indexes"));
     const shownText = document.body.textContent;
+    // Added from the card's header, in a dialog that closes once it's made.
+    await press(button("Add index"));
+    const asked = document.querySelector('[role="dialog"]') !== null;
     await choose("Field", "title");
     await press(button("Add index"));
 
@@ -1111,12 +1161,16 @@ describe("an App's data model, changed in its workspace", () => {
       missing: shownText.includes(
         "notes.byTitle reads the index by_title, which this table doesn’t have."
       ),
+      asked,
+      closed: document.querySelector('[role="dialog"]') === null,
       made: sent
         .filter(({ preview }) => !preview)
         .map(({ operation }) => operation),
     }).toStrictEqual({
       usedBy: true,
       missing: true,
+      asked: true,
+      closed: true,
       made: [
         { op: "addIndex", table: "notes", name: "by_title", fields: ["title"] },
       ],

@@ -8,12 +8,22 @@ import type {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@grasp-os/ui/components/card";
+import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldLabel,
+  FieldSeparator,
 } from "@grasp-os/ui/components/field";
 import { Form } from "@grasp-os/ui/components/form";
-import { Heading } from "@grasp-os/ui/components/heading";
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import { Input } from "@grasp-os/ui/components/input";
 import {
@@ -21,6 +31,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemGrid,
   ItemGroup,
   ItemMedia,
   ItemTitle,
@@ -47,12 +58,13 @@ import {
   TrashIcon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
-import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
+import { formatCompact } from "../format.ts";
 import type { ModelChange, ModelOperation } from "./data-model-changes.tsx";
 import { kindIcon, pickedKinds, useFieldKinds } from "./field-kinds.tsx";
 import type { KindOption } from "./field-kinds.tsx";
@@ -68,38 +80,88 @@ import { identifierOf } from "./identifier.ts";
 // (`FieldType`), and saves through the definition's own operations, as the
 // chat's agent does.
 
+// How tall the field list may grow above the editor on a narrow screen,
+// and how wide it stands beside it on a wide one: room for a field's
+// name, its type and its reorder buttons on one row. Damsko has no token
+// for a side list's measure (app-data-model.tsx's table list takes one too).
+const LIST_TALL = "16rem";
+const LIST_WIDE = "18rem";
+
 const styles = stylex.create({
+  // Flush to the pane's edges, as the table list beside it is: one
+  // hairline parts the list from the field open, beside it or, on a
+  // narrow screen, under it.
   view: {
     display: "flex",
     flexDirection: { default: "column", [media.md]: "row" },
     flexGrow: 1,
-    gap: space[6],
     minHeight: 0,
   },
-  list: {
+  rail: {
     display: "flex",
     flexDirection: "column",
     flexShrink: 0,
-    width: {
-      default: null,
-      // The width of a list beside what it opens: a sidebar's.
-      [media.md]: size.sidebarWidth,
-    },
-    padding: space[2],
+    maxHeight: { default: LIST_TALL, [media.md]: "none" },
+    width: { default: "auto", [media.md]: LIST_WIDE },
+    borderBlockEndWidth: { default: size.hairline, [media.md]: 0 },
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
+    borderInlineEndWidth: { default: 0, [media.md]: size.hairline },
+    borderInlineEndStyle: "solid",
+    borderInlineEndColor: colors.border,
+  },
+  // The list's name, its count and its one action, its words on the
+  // toolbar's start edge above it, as a table's first column is.
+  railHead: {
+    display: "flex",
+    flexShrink: 0,
+    alignItems: "center",
+    gap: space[2],
+    paddingBlock: space[2],
+    paddingInline: space.tableCellInline,
+  },
+  list: {
+    flexGrow: 1,
+    minHeight: 0,
     overflowY: "auto",
+    paddingBlockEnd: space[2],
+  },
+  // A row's words take what its reorder buttons leave: never pushed onto
+  // a line of their own under it.
+  rowWords: { flexBasis: 0 },
+  typeLine: {
+    display: "inline-flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: space[2],
   },
   editor: {
+    display: "flex",
+    flexDirection: "column",
     flexGrow: 1,
     minWidth: 0,
     minHeight: 0,
-    padding: space[4],
+    paddingBlock: space[6],
+    paddingInline: space[4],
     overflowY: "auto",
+  },
+  // The field open, a form's width at most, in the middle of its pane.
+  sheet: { width: "100%", marginInline: "auto" },
+  card: {
+    width: "100%",
+    maxWidth: size.formWidth,
+    marginInline: "auto",
   },
   head: {
     display: "flex",
     alignItems: "center",
     gap: space[3],
     minWidth: 0,
+  },
+  body: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space[5],
   },
   grow: { flexGrow: 1, minWidth: 0 },
   bare: { margin: 0, padding: 0, listStyle: "none" },
@@ -118,12 +180,7 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space[2],
   },
-  foot: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space[2],
-  },
+  end: { marginInlineStart: "auto" },
   kindWords: {
     display: "inline-flex",
     alignItems: "center",
@@ -808,7 +865,7 @@ const FieldEditor = ({
   onCancel: () => void;
 }) => {
   const { t } = useLingui();
-  const { options, option } = useFieldKinds();
+  const { options, option, describe } = useFieldKinds();
   const id = useId();
   const [draft, setDraft] = useState(() => draftOf(field, kind, tables));
   const named = identifierOf(draft.name);
@@ -818,6 +875,7 @@ const FieldEditor = ({
   return (
     <Form
       aria-label={field === undefined ? t`New field` : field.name}
+      style={styles.sheet}
       onSubmit={(event) => {
         event.preventDefault();
         const [only] = made;
@@ -833,98 +891,123 @@ const FieldEditor = ({
         })();
       }}
     >
-      <header {...stylex.props(styles.head)}>
-        <IconTile icon={kindIcon(draft.type.kind)} />
-        <Heading level={2} size="xs">
-          {field === undefined ? t`New field` : field.name}
-        </Heading>
-      </header>
-      <Field>
-        <FieldLabel htmlFor={`${id}-name`}>
-          <Trans>Name</Trans>
-        </FieldLabel>
-        <Input
-          aria-label={t`Field name`}
-          autoFocus={field === undefined}
-          disabled={disabled}
-          id={`${id}-name`}
-          onValueChange={(name) => {
-            setDraft({ ...draft, name });
-          }}
-          value={draft.name}
-        />
-        {named !== "" && named !== draft.name.trim() ? (
-          <FieldDescription>
-            <Trans>Saved as {named}</Trans>
-          </FieldDescription>
-        ) : null}
-      </Field>
-      <KindSelect
-        disabled={disabled}
-        onPick={(picked) => {
-          setDraft({
-            ...draft,
-            type:
-              field?.type.kind === picked
-                ? field.type
-                : blankType(picked, tables),
-          });
-        }}
-        options={typeOptions}
-        value={draft.type.kind}
-      />
-      <KindOptions
-        disabled={disabled}
-        draft={draft}
-        onChange={setDraft}
-        tables={tables}
-      />
-      {fillsItself(draft.type) ? null : (
-        <Toggle
-          checked={draft.required}
-          disabled={disabled}
-          label={t`Required`}
-          onChange={(required) => {
-            setDraft({ ...draft, required });
-          }}
-        />
-      )}
-      <div {...stylex.props(styles.foot)}>
-        {field === undefined ? (
-          <Button onClick={onCancel} type="button" variant="ghost">
-            {t`Cancel`}
-          </Button>
-        ) : (
+      <Card size="sm">
+        <CardHeader>
+          <div {...stylex.props(styles.head)}>
+            <IconTile icon={kindIcon(draft.type.kind)} size="sm" />
+            <div {...stylex.props(styles.grow)}>
+              <CardTitle level={2}>
+                {field === undefined ? t`New field` : field.name}
+              </CardTitle>
+              <CardDescription>{describe(draft.type)}</CardDescription>
+            </div>
+          </div>
+          {field === undefined ? null : (
+            <CardAction>
+              <Button
+                disabled={disabled}
+                onClick={() => {
+                  void (async () => {
+                    if (
+                      await onChange({
+                        op: "removeField",
+                        table: table.name,
+                        field: field.name,
+                      })
+                    ) {
+                      onCancel();
+                    }
+                  })();
+                }}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                <Icon icon={TrashIcon} />
+                {t`Remove`}
+              </Button>
+            </CardAction>
+          )}
+        </CardHeader>
+        <CardContent>
+          <div {...stylex.props(styles.body)}>
+            <Field>
+              <FieldLabel htmlFor={`${id}-name`}>
+                <Trans>Name</Trans>
+              </FieldLabel>
+              <Input
+                aria-label={t`Field name`}
+                autoFocus={field === undefined}
+                disabled={disabled}
+                id={`${id}-name`}
+                onValueChange={(name) => {
+                  setDraft({ ...draft, name });
+                }}
+                value={draft.name}
+              />
+              {named !== "" && named !== draft.name.trim() ? (
+                <FieldDescription>
+                  <Trans>Saved as {named}</Trans>
+                </FieldDescription>
+              ) : null}
+            </Field>
+            <KindSelect
+              disabled={disabled}
+              onPick={(picked) => {
+                setDraft({
+                  ...draft,
+                  type:
+                    field?.type.kind === picked
+                      ? field.type
+                      : blankType(picked, tables),
+                });
+              }}
+              options={typeOptions}
+              value={draft.type.kind}
+            />
+            <KindOptions
+              disabled={disabled}
+              draft={draft}
+              onChange={setDraft}
+              tables={tables}
+            />
+            {fillsItself(draft.type) ? null : (
+              <>
+                <FieldSeparator />
+                <Field orientation="horizontal" disabled={disabled}>
+                  <FieldContent>
+                    <FieldLabel>{t`Required`}</FieldLabel>
+                    <FieldDescription>
+                      {t`Every record needs a value for it.`}
+                    </FieldDescription>
+                  </FieldContent>
+                  <Switch
+                    checked={draft.required}
+                    onCheckedChange={(required) => {
+                      setDraft({ ...draft, required });
+                    }}
+                  />
+                </Field>
+              </>
+            )}
+          </div>
+        </CardContent>
+        <CardFooter justify="end">
+          {field === undefined ? (
+            <Button onClick={onCancel} size="sm" type="button" variant="ghost">
+              {t`Cancel`}
+            </Button>
+          ) : null}
           <Button
-            disabled={disabled}
-            onClick={() => {
-              void (async () => {
-                if (
-                  await onChange({
-                    op: "removeField",
-                    table: table.name,
-                    field: field.name,
-                  })
-                ) {
-                  onCancel();
-                }
-              })();
-            }}
-            type="button"
-            variant="destructive"
+            disabled={disabled || made.length === 0}
+            size="sm"
+            type="submit"
+            variant="default"
           >
-            <Icon icon={TrashIcon} />
-            {t`Remove`}
+            {field === undefined ? t`Add field` : t`Save`}
           </Button>
-        )}
-        <Button
-          disabled={disabled || made.length === 0}
-          type="submit"
-          variant="default"
-        >
-          {field === undefined ? t`Add field` : t`Save`}
-        </Button>
-      </div>
+        </CardFooter>
+      </Card>
     </Form>
   );
 };
@@ -942,36 +1025,50 @@ const KindStep = ({
   const { t } = useLingui();
   const { options } = useFieldKinds();
   return (
-    <section aria-label={t`New field`} {...stylex.props(styles.stack)}>
-      <header {...stylex.props(styles.foot)}>
-        <Heading level={2} size="xs">
-          {t`What kind of field?`}
-        </Heading>
-        {cancellable ? (
-          <Button onClick={onCancel} size="sm" type="button" variant="ghost">
-            {t`Cancel`}
-          </Button>
-        ) : null}
-      </header>
-      <ItemGroup aria-label={t`Kinds of field`}>
-        {options.map((option) => (
-          <Item
-            key={option.value}
-            onClick={() => {
-              onPick(option.value);
-            }}
-          >
-            <ItemMedia>
-              <Icon icon={option.icon} />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>{option.label}</ItemTitle>
-              <ItemDescription>{option.description}</ItemDescription>
-            </ItemContent>
-          </Item>
-        ))}
-      </ItemGroup>
-    </section>
+    <Card aria-label={t`New field`} asChild size="sm" style={styles.card}>
+      <section>
+        <CardHeader>
+          <CardTitle level={2}>{t`What kind of field?`}</CardTitle>
+          <CardDescription>
+            {t`Pick what it holds. You can change it later.`}
+          </CardDescription>
+          {cancellable ? (
+            <CardAction>
+              <Button
+                onClick={onCancel}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                {t`Cancel`}
+              </Button>
+            </CardAction>
+          ) : null}
+        </CardHeader>
+        <CardContent>
+          <ItemGrid aria-label={t`Kinds of field`} columns={2} tileSize="sm">
+            {options.map((option) => (
+              <Item
+                key={option.value}
+                onClick={() => {
+                  onPick(option.value);
+                }}
+                size="sm"
+                variant="outline"
+              >
+                <ItemMedia variant="icon">
+                  <Icon icon={option.icon} />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>{option.label}</ItemTitle>
+                  <ItemDescription>{option.description}</ItemDescription>
+                </ItemContent>
+              </Item>
+            ))}
+          </ItemGrid>
+        </CardContent>
+      </section>
+    </Card>
   );
 };
 
@@ -1021,6 +1118,7 @@ export const FieldsView = ({
     );
   };
   const last = table.fields.length - 1;
+  const count = table.fields.length;
   const move = (name: string, to: number): void => {
     void (async () => {
       const place = to + 1;
@@ -1033,66 +1131,86 @@ export const FieldsView = ({
   };
   return (
     <div {...stylex.props(styles.view)}>
-      <div {...stylex.props(styles.list)}>
-        <ItemGroup aria-label={t`Fields`}>
-          {table.fields.map((each, index) => {
-            const { name } = each;
-            return (
-              <Item
-                key={each.id}
-                onClick={() => {
-                  setOpened({ kind: "field", id: each.id });
-                }}
-              >
-                <ItemMedia>
-                  <Icon icon={kindIcon(each.type.kind)} />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>{name}</ItemTitle>
-                  <ItemDescription>{describe(each.type)}</ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  {each.required ? (
-                    <Badge size="sm">{t`Required`}</Badge>
-                  ) : null}
-                  <Button
-                    aria-label={t`Move ${name} up`}
-                    disabled={disabled || index === 0}
-                    onClick={() => {
-                      move(name, index - 1);
-                    }}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <Icon icon={ArrowUpIcon} />
-                  </Button>
-                  <Button
-                    aria-label={t`Move ${name} down`}
-                    disabled={disabled || index === last}
-                    onClick={() => {
-                      move(name, index + 1);
-                    }}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <Icon icon={ArrowDownIcon} />
-                  </Button>
-                </ItemActions>
-              </Item>
-            );
-          })}
-        </ItemGroup>
-        <Button
-          disabled={disabled}
-          onClick={() => {
-            setOpened({ kind: "new", picked: undefined });
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          <Icon icon={PlusIcon} />
-          {t`Add field`}
-        </Button>
+      <div {...stylex.props(styles.rail)}>
+        <div {...stylex.props(styles.railHead)}>
+          <Text size="sm" weight="medium">
+            {t`Fields`}
+          </Text>
+          <Text color="muted" size="sm">
+            {formatCompact(count)}
+          </Text>
+          <Button
+            aria-label={t`Add field`}
+            disabled={disabled}
+            onClick={() => {
+              setOpened({ kind: "new", picked: undefined });
+            }}
+            size="xs"
+            style={styles.end}
+            variant="ghost"
+          >
+            <Icon icon={PlusIcon} />
+            {t({ message: "Add", context: "add a field" })}
+          </Button>
+        </div>
+        <div {...stylex.props(styles.list)}>
+          <ItemGroup aria-label={t`Fields`} separated>
+            {table.fields.map((each, index) => {
+              const { name } = each;
+              return (
+                <Item
+                  active={opened.kind === "field" && field?.id === each.id}
+                  key={each.id}
+                  onClick={() => {
+                    setOpened({ kind: "field", id: each.id });
+                  }}
+                  size="sm"
+                >
+                  <ItemMedia>
+                    <Icon icon={kindIcon(each.type.kind)} />
+                  </ItemMedia>
+                  <ItemContent style={styles.rowWords}>
+                    <ItemTitle>{name}</ItemTitle>
+                    <ItemDescription>
+                      <span {...stylex.props(styles.typeLine)}>
+                        {describe(each.type)}
+                        {each.required ? (
+                          <Badge size="sm" variant="outline">
+                            {t`Required`}
+                          </Badge>
+                        ) : null}
+                      </span>
+                    </ItemDescription>
+                  </ItemContent>
+                  <ItemActions showOnHover>
+                    <Button
+                      aria-label={t`Move ${name} up`}
+                      disabled={disabled || index === 0}
+                      onClick={() => {
+                        move(name, index - 1);
+                      }}
+                      size="icon-xs"
+                      variant="ghost"
+                    >
+                      <Icon icon={ArrowUpIcon} />
+                    </Button>
+                    <Button
+                      aria-label={t`Move ${name} down`}
+                      disabled={disabled || index === last}
+                      onClick={() => {
+                        move(name, index + 1);
+                      }}
+                      size="icon-xs"
+                      variant="ghost"
+                    >
+                      <Icon icon={ArrowDownIcon} />
+                    </Button>
+                  </ItemActions>
+                </Item>
+              );
+            })}
+          </ItemGroup>
+        </div>
       </div>
       <div {...stylex.props(styles.editor)}>
         {opened.kind === "new" && opened.picked === undefined ? (

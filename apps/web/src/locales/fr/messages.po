@@ -2605,7 +2605,6 @@ msgstr "Finalement, commençons maintenant"
 
 #: src/agents/agent-apps-card.tsx
 #: src/agents/agent-wakes.tsx
-#: src/apps/indexes-view.tsx
 #: src/chat/composer.tsx
 #: src/drafts/share-access.tsx
 #: src/drafts/share-with-team.tsx
@@ -2623,6 +2622,11 @@ msgstr "Ajouter"
 
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "add a connector or request one"
+msgid "Add"
+msgstr "Ajouter"
+
+#: src/apps/field-editor.tsx
+msgctxt "add a field"
 msgid "Add"
 msgstr "Ajouter"
 
@@ -5016,6 +5020,7 @@ msgstr "Ne peut pas être affiché pour le moment."
 #: src/apps/blueprints.tsx
 #: src/apps/data-model-changes.tsx
 #: src/apps/field-editor.tsx
+#: src/apps/indexes-view.tsx
 #: src/apps/release-controls.tsx
 #: src/brain/goals-editor.tsx
 #: src/brain/interview-links.tsx
@@ -8924,6 +8929,10 @@ msgstr "Chaque équipe invitée a eu son entretien"
 msgid "Every link that is out has been sent."
 msgstr "Tous les liens sortis ont été envoyés."
 
+#: src/apps/access-view.tsx
+msgid "Every look at these records is recorded. It stays on, as no past values were kept."
+msgstr "Chaque consultation de ces enregistrements est enregistrée. Cela reste activé, car aucune ancienne valeur n’a été gardée."
+
 #: src/agents/agent-wakes.tsx
 #: src/agents/agents-overview.tsx
 msgid "Every Monday"
@@ -8936,6 +8945,10 @@ msgstr "Tous les lundis à {time}"
 #: src/apps/app-reset.tsx
 msgid "Every record it holds and every file in them is gone for good, and its current version runs again with no records. Its pages, versions, members and history stay."
 msgstr "Tous ses enregistrements et tous les fichiers qu'ils contiennent disparaissent définitivement, et sa version actuelle repart sans enregistrements. Ses pages, versions, membres et historique restent."
+
+#: src/apps/field-editor.tsx
+msgid "Every record needs a value for it."
+msgstr "Chaque enregistrement doit avoir une valeur pour ce champ."
 
 #: src/apps/app-data.tsx
 msgid "Every row is checked first. If one is wrong, nothing is added."
@@ -11565,6 +11578,10 @@ msgstr "Index"
 msgctxt "a table's indexes"
 msgid "Indexes"
 msgstr "Index"
+
+#: src/apps/indexes-view.tsx
+msgid "Indexes keep the queries that sort, filter or search this table fast."
+msgstr "Les index gardent rapides les requêtes qui trient, filtrent ou cherchent dans cette table."
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -16726,6 +16743,10 @@ msgstr "Choisissez le jour d’envoi des liens d’entretien. Envoyez d’abord 
 msgid "Pick the drives, wikis and chats your company uses. I only read what you share."
 msgstr "Choisissez les espaces de stockage, wikis et messageries de votre entreprise. Je ne lis que ce que vous partagez."
 
+#: src/apps/field-editor.tsx
+msgid "Pick what it holds. You can change it later."
+msgstr "Choisissez ce qu’il contient. Vous pourrez le modifier plus tard."
+
 #: ../research/client/enroll.tsx
 msgid "Pick whom to play from the list."
 msgstr "Choisissez dans la liste qui incarner."
@@ -19567,6 +19588,10 @@ msgstr "Envoi de votre lien…"
 #: src/workflows/resource-params.tsx
 msgid "Sensitive"
 msgstr "Sensible"
+
+#: src/apps/access-view.tsx
+msgid "Sensitive records"
+msgstr "Enregistrements sensibles"
 
 #: src/brain/interview-links.tsx
 #: src/home/home-item-details.ts
@@ -26314,6 +26339,10 @@ msgstr "Ce que cela demande aujourd’hui"
 #: src/workflows/workflow-triggers.tsx
 msgid "What it's called in Grasp, never part of its address."
 msgstr "Son nom dans Grasp, jamais dans son adresse."
+
+#: src/apps/indexes-view.tsx
+msgid "What it’s for"
+msgstr "À quoi il sert"
 
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
