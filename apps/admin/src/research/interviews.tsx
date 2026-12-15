@@ -2,7 +2,10 @@
  * Every interview, newest first: where each one stands at a glance, then
  * searchable and filtered by stage, persona and version, with the two
  * ways to invite: by email, or by a personal link staff share themselves.
- * One interview opens in place, by its id in the address.
+ * One interview opens in place, by its id in the address. The filters
+ * live in the route's own React state, never the address, storage or
+ * history (a search holds names and addresses), so opening an interview
+ * and coming back by its crumb or Back finds the list as it was left.
  */
 import type { LabResult, LabRow } from "@grasp-os/shared/interview-lab";
 import {
@@ -30,11 +33,17 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
-import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
+import {
+  Icon,
+  LinkIcon,
+  MailIcon,
+  RefreshCwIcon,
+} from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { DataRows } from "../admin/data-rows.tsx";
 import type { DataColumn, RowLook } from "../admin/data-rows.tsx";
@@ -58,16 +67,21 @@ import {
   variantWords,
 } from "./words.ts";
 
+const NARROW = "@media (width < 56rem)";
+
 const styles = stylex.create({
   part: { display: "grid", gap: space["4"], minWidth: 0 },
+  // Wide, the search and both filters on one line; narrow, the search
+  // across the width and the two filters side by side under it.
   toolbar: {
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 2fr) repeat(2, minmax(0, 1fr))",
-      "@media (width < 56rem)": "minmax(0, 1fr)",
+      [NARROW]: "repeat(2, minmax(0, 1fr))",
     },
     gap: space["2"],
   },
+  search: { gridColumn: { default: null, [NARROW]: "1 / -1" } },
   stages: {
     display: "flex",
     flexWrap: "wrap",
@@ -102,7 +116,38 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
-  actions: { display: "flex", flexWrap: "wrap", gap: space["2"] },
+  // A card's own facts, below 84rem where the table stacks: how it
+  // stands first, then each fact as a small label over its value.
+  summary: {
+    display: "grid",
+    justifySelf: "stretch",
+    rowGap: space["3"],
+    minWidth: 0,
+  },
+  badges: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["1"],
+  },
+  facts: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 7rem), 1fr))",
+    columnGap: space["4"],
+    rowGap: space["3"],
+  },
+  fact: { display: "grid", alignContent: "start", minWidth: 0 },
+  across: { gridColumn: "1 / -1" },
+  label: {
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+  },
+  value: {
+    color: colors.foreground,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+  },
 });
 
 const personaOf = (row: LabRow) =>
@@ -140,6 +185,66 @@ const Quiet = ({ children }: { children: string }) => (
   <span {...stylex.props(styles.quiet)}>{children}</span>
 );
 
+const offScript = (row: LabRow) =>
+  rolePlayOf(row) === "off" ? (
+    <Badge variant="warning" size="sm">
+      Off script
+    </Badge>
+  ) : null;
+
+/** Its stage, and only an email still on its way, or one that bounced. */
+const standing = (row: LabRow) => (
+  <>
+    <Status status={row.status} />
+    {row.delivery === "pending" || failedEmail(row) ? (
+      <Delivery row={row} />
+    ) : null}
+  </>
+);
+
+const audioCell = (row: LabRow) => {
+  const audio = audioOf(row);
+  return row.recordedMs !== undefined && row.recordedMs > 0 ? (
+    <span {...stylex.props(styles.figure)}>{audio}</span>
+  ) : (
+    <Quiet>{audio}</Quiet>
+  );
+};
+
+const invitedCell = (row: LabRow) => (
+  <span {...stylex.props(styles.figure)}>
+    {formatDate(new Date(row.createdAt).toISOString())}
+  </span>
+);
+
+const scoreCell = (row: LabRow) => {
+  if (row.score === undefined) {
+    return <Quiet>No score</Quiet>;
+  }
+  // The raw score leads; the weighted one, where the revision has fact
+  // depths, stands quietly under it.
+  return (
+    <span {...stylex.props(styles.score)}>
+      <span {...stylex.props(styles.figure)}>{`${row.score} / 100`}</span>
+      {row.weightedScore === undefined ? null : (
+        <span
+          {...stylex.props(styles.weighted)}
+        >{`${row.weightedScore} weighted`}</span>
+      )}
+    </span>
+  );
+};
+
+const ratingCell = (row: LabRow) =>
+  row.rating === null ? (
+    <Quiet>Unrated</Quiet>
+  ) : (
+    <span {...stylex.props(styles.figure)}>{`${row.rating} / 5`}</span>
+  );
+
+// A card draws its facts itself (Summary), as a grid: none of DataRows'.
+const onCard = () => null;
+
 // Off-script interviews stay in every figure; the flag says which they are.
 const columns: DataColumn<LabRow>[] = [
   {
@@ -149,82 +254,74 @@ const columns: DataColumn<LabRow>[] = [
       rolePlayOf(row) === "off" ? (
         <span {...stylex.props(styles.inline)}>
           {personaOf(row)}
-          <Badge variant="warning" size="sm">
-            Off script
-          </Badge>
+          {offScript(row)}
         </span>
       ) : (
         personaOf(row)
       ),
     wrap: true,
+    fact: onCard,
   },
-  { id: "version", head: "Version", cell: (row) => row.version },
+  {
+    id: "version",
+    head: "Version",
+    cell: (row) => row.version,
+    fact: onCard,
+  },
   {
     id: "status",
     head: "Status",
     cell: (row) => (
-      <span {...stylex.props(styles.inline)}>
-        <Status status={row.status} />
-        {/* Only an email still on its way, or one that bounced, needs a word. */}
-        {row.delivery === "pending" || failedEmail(row) ? (
-          <Delivery row={row} />
-        ) : null}
-      </span>
+      <span {...stylex.props(styles.inline)}>{standing(row)}</span>
     ),
+    fact: onCard,
   },
-  {
-    id: "recording",
-    head: "Audio",
-    cell: (row) => {
-      const audio = audioOf(row);
-      return row.recordedMs !== undefined && row.recordedMs > 0 ? (
-        <span {...stylex.props(styles.figure)}>{audio}</span>
-      ) : (
-        <Quiet>{audio}</Quiet>
-      );
-    },
-  },
-  {
-    id: "invited",
-    head: "Invited",
-    cell: (row) => (
-      <span {...stylex.props(styles.figure)}>
-        {formatDate(new Date(row.createdAt).toISOString())}
-      </span>
-    ),
-  },
-  {
-    id: "score",
-    head: "Score",
-    cell: (row) => {
-      if (row.score === undefined) {
-        return <Quiet>No score</Quiet>;
-      }
-      // The raw score leads; the weighted one, where the revision has
-      // fact depths, stands quietly under it.
-      return (
-        <span {...stylex.props(styles.score)}>
-          <span {...stylex.props(styles.figure)}>{`${row.score} / 100`}</span>
-          {row.weightedScore === undefined ? null : (
-            <span
-              {...stylex.props(styles.weighted)}
-            >{`${row.weightedScore} weighted`}</span>
-          )}
-        </span>
-      );
-    },
-  },
-  {
-    id: "rating",
-    head: "Rating",
-    cell: (row) =>
-      row.rating === null ? (
-        <Quiet>Unrated</Quiet>
-      ) : (
-        <span {...stylex.props(styles.figure)}>{`${row.rating} / 5`}</span>
-      ),
-  },
+  { id: "recording", head: "Audio", cell: audioCell, fact: onCard },
+  { id: "invited", head: "Invited", cell: invitedCell, fact: onCard },
+  { id: "score", head: "Score", cell: scoreCell, fact: onCard },
+  { id: "rating", head: "Rating", cell: ratingCell, fact: onCard },
 ];
+
+/** One fact on a card: a small quiet label over its value. */
+const Fact = ({
+  label,
+  across = false,
+  children,
+}: {
+  label: string;
+  across?: boolean;
+  children: ReactNode;
+}) => (
+  <span {...stylex.props(styles.fact, across && styles.across)}>
+    <span {...stylex.props(styles.label)}>{label}</span>
+    <span {...stylex.props(styles.value)}>{children}</span>
+  </span>
+);
+
+/**
+ * An interview on a phone or a narrow window, under its name: where it
+ * stands, then its facts in a grid that keeps each label over its value.
+ */
+const Summary = ({ row }: { row: LabRow }) => (
+  <span {...stylex.props(styles.summary)}>
+    <span {...stylex.props(styles.badges)}>
+      {standing(row)}
+      {offScript(row)}
+    </span>
+    <span {...stylex.props(styles.facts)}>
+      <Fact label="Persona" across>
+        {personaOf(row)}
+      </Fact>
+      <Fact label="Invited">{invitedCell(row)}</Fact>
+      <Fact label="Version">{row.version}</Fact>
+      <Fact label="Audio">{audioCell(row)}</Fact>
+      <Fact label="Score">{scoreCell(row)}</Fact>
+      <Fact label="Rating">{ratingCell(row)}</Fact>
+    </span>
+  </span>
+);
+
+const summaryOf = (row: LabRow) => <Summary row={row} />;
 
 const interviewLink = (row: LabRow, look: RowLook) => (
   <Link
@@ -343,14 +440,20 @@ const Stages = ({
   );
 };
 
+type Inviting = "link" | "email" | null;
+
 const Directory = ({
   data,
   refresh,
+  filters,
+  setFilters,
 }: {
   data: ResearchData;
   refresh: () => void;
+  filters: Filters;
+  setFilters: Dispatch<SetStateAction<Filters>>;
 }) => {
-  const [filters, setFilters] = useState(all);
+  const [inviting, setInviting] = useState<Inviting>(null);
   const { versions, settings } = data;
   const rows = data.rows.toSorted((a, b) => b.createdAt - a.createdAt);
   const personas = personasOf(data.personas);
@@ -369,7 +472,7 @@ const Directory = ({
     paused: settings.paused,
   };
   const change = (next: Partial<Filters>) => {
-    setFilters({ ...filters, ...next });
+    setFilters((current) => ({ ...current, ...next }));
   };
   const clear = () => {
     setFilters(all);
@@ -378,158 +481,204 @@ const Directory = ({
     setFilters(all);
     refresh();
   };
+  const closed = (open: boolean) => {
+    if (!open) {
+      setInviting(null);
+    }
+  };
+  const cannotInvite = versions.length === 0 || settings.paused;
   return (
-    <ResearchPage
-      title="Interviews"
-      description="Invite participants, track progress, and review transcripts, audio, and scores."
-      paused={settings.paused}
-      action={
-        <div {...stylex.props(styles.actions)}>
-          <Invite setup={setup} email={false} refresh={done} />
-          <Invite setup={setup} email refresh={done} />
-        </div>
-      }
-    >
-      {versions.length === 0 ? (
-        <Alert variant="warning">
-          <AlertTitle>No active interviewer version</AlertTitle>
-          <AlertDescription>
-            Add an interviewer version in{" "}
-            <Link to="/research/settings">Settings</Link> before inviting
-            participants.
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {rows.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia illustration="nothing" />
-            <EmptyTitle>No interviews yet</EmptyTitle>
-            <EmptyDescription>
-              Send an email invitation or create a personal link. Interviews,
-              recordings, feedback, and scores will appear here.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <PagePart
-          title="All interviews"
-          description="Newest first."
-          action={
+    <>
+      <ResearchPage
+        title="Interviews"
+        description="Invite participants, track progress, and review transcripts, audio, and scores."
+        paused={settings.paused}
+        // Bare Buttons, so the header folds them on a phone: the email
+        // invite stays in sight and the personal link goes under More.
+        action={
+          <>
             <Button
-              aria-label="Refresh interviews"
-              size="icon-sm"
-              variant="ghost"
-              onClick={refresh}
+              variant="outline"
+              disabled={cannotInvite}
+              onClick={() => {
+                setInviting("link");
+              }}
             >
-              <Icon icon={RefreshCwIcon} />
+              <Icon icon={LinkIcon} />
+              Personal link
             </Button>
-          }
-        >
-          <div {...stylex.props(styles.part)}>
-            {failed > 0 && filters.stage !== undelivered ? (
-              <Alert variant="destructive">
-                <AlertTitle>
-                  {`${failed} ${plural(failed, "invitation", "invitations")} couldn’t be delivered`}
-                </AlertTitle>
-                <AlertDescription>
-                  Open each interview to check the address and resend.
-                </AlertDescription>
-                <AlertAction>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => {
-                      setFilters({ ...all, stage: undelivered });
-                    }}
-                  >
-                    Show failed
-                  </Button>
-                </AlertAction>
-              </Alert>
-            ) : null}
-            <div {...stylex.props(styles.toolbar)}>
-              <Input
-                type="search"
-                aria-label="Search interviews"
-                placeholder="Search name, email, company, or team"
-                value={filters.query}
-                onChange={(event) => {
-                  change({ query: event.target.value });
-                }}
-              />
-              <NativeSelect
-                aria-label="Filter by persona"
-                value={filters.persona}
-                onChange={(event) => {
-                  change({ persona: event.target.value });
-                }}
+            <Button
+              disabled={cannotInvite}
+              onClick={() => {
+                setInviting("email");
+              }}
+            >
+              <Icon icon={MailIcon} />
+              Invite by email
+            </Button>
+          </>
+        }
+      >
+        {versions.length === 0 ? (
+          <Alert variant="warning">
+            <AlertTitle>No active interviewer version</AlertTitle>
+            <AlertDescription>
+              Add an interviewer version in{" "}
+              <Link to="/research/settings">Settings</Link> before inviting
+              participants.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {rows.length === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia illustration="nothing" />
+              <EmptyTitle>No interviews yet</EmptyTitle>
+              <EmptyDescription>
+                Send an email invitation or create a personal link. Interviews,
+                recordings, feedback, and scores will appear here.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <PagePart
+            title="All interviews"
+            description="Newest first."
+            action={
+              <Button
+                aria-label="Refresh interviews"
+                size="icon-sm"
+                variant="ghost"
+                onClick={refresh}
               >
-                <NativeSelectOption value={anyValue}>
-                  All personas
-                </NativeSelectOption>
-                <NativeSelectOption value={ownWork}>
-                  Own work
-                </NativeSelectOption>
-                {personas.map(({ current }) => (
-                  <NativeSelectOption key={current.id} value={current.id}>
-                    {current.name}
+                <Icon icon={RefreshCwIcon} />
+              </Button>
+            }
+          >
+            <div {...stylex.props(styles.part)}>
+              {failed > 0 && filters.stage !== undelivered ? (
+                <Alert variant="destructive">
+                  <AlertTitle>
+                    {`${failed} ${plural(failed, "invitation", "invitations")} couldn’t be delivered`}
+                  </AlertTitle>
+                  <AlertDescription>
+                    Open each interview to check the address and resend.
+                  </AlertDescription>
+                  <AlertAction>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => {
+                        setFilters({ ...all, stage: undelivered });
+                      }}
+                    >
+                      Show failed
+                    </Button>
+                  </AlertAction>
+                </Alert>
+              ) : null}
+              <div {...stylex.props(styles.toolbar)}>
+                <Input
+                  type="search"
+                  aria-label="Search interviews"
+                  // Names and addresses: never offered back by the browser.
+                  autoComplete="off"
+                  placeholder="Search name, email, company, or team"
+                  style={styles.search}
+                  value={filters.query}
+                  onChange={(event) => {
+                    change({ query: event.target.value });
+                  }}
+                />
+                <NativeSelect
+                  aria-label="Filter by persona"
+                  value={filters.persona}
+                  onChange={(event) => {
+                    change({ persona: event.target.value });
+                  }}
+                >
+                  <NativeSelectOption value={anyValue}>
+                    All personas
                   </NativeSelectOption>
-                ))}
-              </NativeSelect>
-              <NativeSelect
-                aria-label="Filter by version"
-                value={filters.version}
-                onChange={(event) => {
-                  change({ version: event.target.value });
-                }}
-              >
-                <NativeSelectOption value={anyValue}>
-                  All versions
-                </NativeSelectOption>
-                {options.map((version) => (
-                  <NativeSelectOption key={version} value={version}>
-                    {version}
+                  <NativeSelectOption value={ownWork}>
+                    Own work
                   </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                  {personas.map(({ current }) => (
+                    <NativeSelectOption key={current.id} value={current.id}>
+                      {current.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <NativeSelect
+                  aria-label="Filter by version"
+                  value={filters.version}
+                  onChange={(event) => {
+                    change({ version: event.target.value });
+                  }}
+                >
+                  <NativeSelectOption value={anyValue}>
+                    All versions
+                  </NativeSelectOption>
+                  {options.map((version) => (
+                    <NativeSelectOption key={version} value={version}>
+                      {version}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </div>
+              <div {...stylex.props(styles.stages)}>
+                <Stages
+                  rows={others}
+                  stage={filters.stage}
+                  onChange={(stage) => {
+                    change({ stage });
+                  }}
+                />
+                <span {...stylex.props(styles.shown)} aria-live="polite">
+                  <Text size="sm" color="muted" as="span">
+                    {`${shown.length} of ${rows.length} shown`}
+                  </Text>
+                  {filtered(filters) ? (
+                    <Button variant="ghost" size="sm" onClick={clear}>
+                      Clear filters
+                    </Button>
+                  ) : null}
+                </span>
+              </div>
+              {shown.length === 0 ? (
+                <EmptyPart>No interviews match these filters.</EmptyPart>
+              ) : (
+                <DataRows
+                  label="Interviews"
+                  rows={shown}
+                  columns={columns}
+                  nameHead="Participant"
+                  rowKey={(row) => row.id}
+                  name={(row) => row.name}
+                  lead={summaryOf}
+                  link={interviewLink}
+                />
+              )}
             </div>
-            <div {...stylex.props(styles.stages)}>
-              <Stages
-                rows={others}
-                stage={filters.stage}
-                onChange={(stage) => {
-                  change({ stage });
-                }}
-              />
-              <span {...stylex.props(styles.shown)} aria-live="polite">
-                <Text size="sm" color="muted" as="span">
-                  {`${shown.length} of ${rows.length} shown`}
-                </Text>
-                {filtered(filters) ? (
-                  <Button variant="ghost" size="sm" onClick={clear}>
-                    Clear filters
-                  </Button>
-                ) : null}
-              </span>
-            </div>
-            {shown.length === 0 ? (
-              <EmptyPart>No interviews match these filters.</EmptyPart>
-            ) : (
-              <DataRows
-                label="Interviews"
-                rows={shown}
-                columns={columns}
-                nameHead="Participant"
-                rowKey={(row) => row.id}
-                name={(row) => row.name}
-                link={interviewLink}
-              />
-            )}
-          </div>
-        </PagePart>
-      )}
-    </ResearchPage>
+          </PagePart>
+        )}
+      </ResearchPage>
+      {/* Opened by the header's Buttons: in the top layer, wherever they stand. */}
+      <Invite
+        setup={setup}
+        email={false}
+        open={inviting === "link"}
+        onOpenChange={closed}
+        refresh={done}
+      />
+      <Invite
+        setup={setup}
+        email
+        open={inviting === "email"}
+        onOpenChange={closed}
+        refresh={done}
+      />
+    </>
   );
 };
 
@@ -599,13 +748,24 @@ const InterviewRead = ({ result }: { result: LabResult }) => {
   );
 };
 
+// The route's component stays mounted while one interview opens in it and
+// closes again (the router keeps its state through a load), so the
+// filters live here, above the list and the interview both.
 export const Interviews = ({ loaded }: { loaded: InterviewsLoaded }) => {
+  const [filters, setFilters] = useState(all);
   if (loaded.type === "preload") {
     return <PageLoading />;
   }
   return loaded.type === "list" ? (
     <ResearchLoad loaded={loaded.loaded} title="Interviews">
-      {(data, refresh) => <Directory data={data} refresh={refresh} />}
+      {(data, refresh) => (
+        <Directory
+          data={data}
+          refresh={refresh}
+          filters={filters}
+          setFilters={setFilters}
+        />
+      )}
     </ResearchLoad>
   ) : (
     <InterviewRead result={loaded.result} />

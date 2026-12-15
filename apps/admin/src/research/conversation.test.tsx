@@ -140,7 +140,7 @@ describe("comparing interviewer versions", () => {
       completed: cells("Completed"),
       audio: cells("Audio kept"),
     }).toStrictEqual({
-      completed: [{ value: "3 of 3", basis: "started, current" }],
+      completed: [{ value: "3 of 3", basis: "started" }],
       audio: [{ value: "2 of 3", basis: "2 min for quality review" }],
     });
   });
@@ -326,7 +326,7 @@ describe("role play in the comparison", () => {
       "1 interview was flagged off script by the AI review and remains in these figures. Switch Role play to “Played as assigned only” to exclude it."
     );
     expect(roleNote(rows, "assigned")).toBe(
-      "Excluded 3 of 4 interviews (1 without a role review). Because interviewers can influence how participants play a role, this filter may bias version comparisons."
+      "Excluded 3 of 4 interviews (1 without a role review). Because interviewers can influence how participants play a role, this filter may bias the comparison."
     );
   });
 });
@@ -342,7 +342,9 @@ const show = async (node: ReactNode) => {
   return root;
 };
 const headings = () =>
-  [...document.querySelectorAll("thead th")].map((cell) => cell.textContent);
+  [...document.querySelectorAll("thead th")].map(
+    (cell) => cell.firstChild?.textContent
+  );
 
 describe("the comparison on the page", () => {
   it("shows a column per version of the chosen group, and switches groups", async () => {

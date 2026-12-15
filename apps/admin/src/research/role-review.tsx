@@ -87,6 +87,7 @@ export const RoleReviewPart = ({ interview }: { interview: LabDetail }) => {
   }
   return (
     <PagePart
+      id="role-play"
       title="Role play (AI estimate)"
       description={estimateNote}
       action={

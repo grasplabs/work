@@ -6,17 +6,13 @@
  *
  * The list reads as a directory: who each persona is, how many facts it
  * holds and how often it was played. A persona's page leads with what it
- * is now (its background and facts, with how they spread over the depths),
- * then how its three variants were played, then its earlier revisions.
+ * is now (its background and facts by topic), then how its three variants
+ * were played, then its other revisions, each a link to it as it was
+ * saved. Results and interviews link to the revision they used
+ * (`?persona=…&revision=…`), which reads the same way but can't be edited.
  */
 import type { LabRow, PersonaVersion } from "@grasp-os/shared/interview-lab";
 import { personaVariants } from "@grasp-os/shared/interview-lab";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@grasp-os/ui/components/accordion";
 import {
   Alert,
   AlertDescription,
@@ -78,10 +74,13 @@ import { kindWords, personasOf, usedRevision, variantWords } from "./words.ts";
 import type { Persona } from "./words.ts";
 
 const styles = stylex.create({
-  row: {
+  // The page's actions side by side, one under the other on the narrowest phones (under 384px),
+  // where side by side they would run past the page's edge.
+  actions: {
     display: "flex",
     flexWrap: "wrap",
-    alignItems: "center",
+    flexDirection: { default: "row", "@media (width < 24rem)": "column" },
+    alignItems: { default: "center", "@media (width < 24rem)": "flex-start" },
     gap: space["2"],
   },
   variants: {
@@ -113,24 +112,20 @@ const profileOf = (persona: PersonaVersion) =>
 const interviewsWords = (count: number) =>
   `${whole(count)} ${plural(count, "interview", "interviews")}`;
 
+const factsWords = (count: number) =>
+  `${whole(count)} ${plural(count, "fact", "facts")}`;
+
 const sinceWords = (revision: PersonaVersion) =>
   `${formatTime(new Date(revision.createdAt))} UTC`;
 
-/** One revision as it was saved: never changed after. */
-const Revision = ({
-  revision,
-  showProfile = true,
-}: {
-  revision: PersonaVersion;
-  /** The job, company and team, which the page's header says for the current one. */
-  showProfile?: boolean;
-}) => (
+const personasCrumbs = [
+  researchCrumb,
+  { label: "Personas", to: "/research/personas" },
+] as const;
+
+/** One revision as it was saved, never changed after: its background, then its facts by topic. */
+const Revision = ({ revision }: { revision: PersonaVersion }) => (
   <div {...stylex.props(styles.revision)}>
-    {showProfile ? (
-      <Text size="sm" color="muted">
-        {profileOf(revision)}
-      </Text>
-    ) : null}
     <div {...stylex.props(styles.block)}>
       <Text size="sm" weight="medium" color="default">
         Background
@@ -141,11 +136,9 @@ const Revision = ({
     </div>
     <div {...stylex.props(styles.block)}>
       <Text size="sm" weight="medium" color="default">
-        Facts (
         <span {...stylex.props(styles.figure)}>
-          {whole(revision.facts.length)}
+          {`Facts · ${whole(revision.facts.length)}`}
         </span>
-        )
       </Text>
       <DepthMix persona={revision} />
       <PersonaFacts persona={revision} />
@@ -180,15 +173,15 @@ const Archive = ({
   />
 );
 
-/** How often each variant of the current revision was played, as counts and as shares. */
+/** How often each variant of a revision was played, as counts and as shares. */
 const Variants = ({
-  current,
+  revision,
   rows,
 }: {
-  current: PersonaVersion;
+  revision: PersonaVersion;
   rows: LabRow[];
 }) => {
-  const used = usedRevision(rows, current);
+  const used = usedRevision(rows, revision);
   return (
     <PagePart
       title="Behavior variants"
@@ -234,6 +227,69 @@ const Variants = ({
   );
 };
 
+/** A way back to the persona as it is now. */
+const ToCurrent = ({ persona }: { persona: PersonaVersion }) => (
+  <Button asChild variant="outline" size="sm">
+    <Link to="/research/personas" search={{ persona: persona.id }}>
+      View current revision
+    </Link>
+  </Button>
+);
+
+/**
+ * Every revision but the one shown, newest first, each a link to it as it
+ * was saved. Read-only: only the current revision is edited.
+ */
+const History = ({
+  persona,
+  shown,
+  rows,
+}: {
+  persona: Persona;
+  shown: PersonaVersion;
+  rows: LabRow[];
+}) => {
+  const others = persona.history.filter(
+    (revision) => revision.version !== shown.version
+  );
+  return others.length === 0 ? null : (
+    <PagePart
+      title="Revision history"
+      description="Saved revisions are immutable. Editing creates a new revision; past interviews always stay pinned to their original revision."
+    >
+      <ItemGroup separated>
+        {others.map((revision) => (
+          <Item key={revision.version} asChild showChevron size="sm">
+            <Link
+              to="/research/personas"
+              search={{ persona: revision.id, revision: revision.version }}
+            >
+              <ItemContent>
+                <ItemTitle>
+                  {`Revision ${revision.version}`}
+                  {revision.version === persona.current.version ? (
+                    <Badge variant="outline" size="sm">
+                      Current
+                    </Badge>
+                  ) : null}
+                </ItemTitle>
+                <ItemDescription>
+                  {[
+                    `Saved ${sinceWords(revision)}`,
+                    factsWords(revision.facts.length),
+                    interviewsWords(usedRevision(rows, revision).length),
+                  ].join(" · ")}
+                </ItemDescription>
+              </ItemContent>
+            </Link>
+          </Item>
+        ))}
+      </ItemGroup>
+    </PagePart>
+  );
+};
+
+/** The persona as it is now: the one revision staff can edit or archive. */
 const PersonaDetail = ({
   persona,
   rows,
@@ -245,19 +301,16 @@ const PersonaDetail = ({
   paused: boolean;
   refresh: () => void;
 }) => {
-  const { current, history } = persona;
-  const earlier = history.filter(
-    (revision) => revision.version !== current.version
-  );
+  const { current } = persona;
   return (
     <ResearchPage
       title={current.name}
       description={profileOf(current)}
-      parents={[researchCrumb, { label: "Personas", to: "/research/personas" }]}
+      parents={personasCrumbs}
       paused={paused}
       action={
         current.archived ? null : (
-          <div {...stylex.props(styles.row)}>
+          <div {...stylex.props(styles.actions)}>
             <Archive persona={current} archived={refresh} />
             <PersonaEditor persona={current} saved={refresh} />
           </div>
@@ -277,37 +330,104 @@ const PersonaDetail = ({
         title={`Revision ${current.version}`}
         description={`${current.archived ? "Created" : "Active since"} ${sinceWords(current)} · ${interviewsWords(usedRevision(rows, current).length)}`}
         action={
-          current.archived ? <Badge variant="warning">Archived</Badge> : null
+          current.archived ? (
+            <Badge variant="warning">Archived</Badge>
+          ) : (
+            <Badge variant="outline">Current</Badge>
+          )
         }
       >
-        <Revision revision={current} showProfile={false} />
+        <Revision revision={current} />
       </PagePart>
-      <Variants current={current} rows={rows} />
-      {earlier.length === 0 ? null : (
-        <PagePart
-          title="Revision history"
-          description="Saved revisions are immutable. Editing creates a new revision; past interviews always stay pinned to their original revision."
-        >
-          <Accordion multiple>
-            {earlier.map((revision) => (
-              <AccordionItem
-                key={revision.version}
-                value={String(revision.version)}
-              >
-                <AccordionTrigger>
-                  {`Revision ${revision.version} · ${sinceWords(revision)} · ${interviewsWords(usedRevision(rows, revision).length)}`}
-                </AccordionTrigger>
-                <AccordionContent>
-                  <Revision revision={revision} />
-                </AccordionContent>
-              </AccordionItem>
-            ))}
-          </Accordion>
-        </PagePart>
-      )}
+      <Variants revision={current} rows={rows} />
+      <History persona={persona} shown={current} rows={rows} />
     </ResearchPage>
   );
 };
+
+/**
+ * An earlier revision exactly as it was saved, as interviews pinned to it
+ * used it: its own name, profile and facts. It can't be edited or archived;
+ * the current revision is one press away.
+ */
+const PinnedRevision = ({
+  persona,
+  revision,
+  rows,
+  paused,
+}: {
+  persona: Persona;
+  revision: PersonaVersion;
+  rows: LabRow[];
+  paused: boolean;
+}) => {
+  const { current } = persona;
+  return (
+    <ResearchPage
+      title={revision.name}
+      description={profileOf(revision)}
+      parents={personasCrumbs}
+      paused={paused}
+      action={<ToCurrent persona={current} />}
+    >
+      <Alert variant="info">
+        <AlertTitle>
+          {`Earlier revision: ${revision.version} of ${current.version}`}
+        </AlertTitle>
+        <AlertDescription>
+          {`You’re reading revision ${revision.version} as it was saved, as interviews pinned to it used it. It can’t be edited.${current.archived ? " This persona is archived." : ""}`}
+        </AlertDescription>
+      </Alert>
+      <PagePart
+        title={`Revision ${revision.version}`}
+        description={`Saved ${sinceWords(revision)} · ${interviewsWords(usedRevision(rows, revision).length)}`}
+        action={<Badge variant="secondary">Earlier revision</Badge>}
+      >
+        <Revision revision={revision} />
+      </PagePart>
+      <Variants revision={revision} rows={rows} />
+      <History persona={persona} shown={revision} rows={rows} />
+    </ResearchPage>
+  );
+};
+
+/** A link to a revision that isn't there: said plainly, never another revision in its place. */
+const MissingRevision = ({
+  persona,
+  revision,
+  paused,
+}: {
+  persona: Persona | undefined;
+  revision: number;
+  paused: boolean;
+}) => (
+  <ResearchPage
+    title={persona === undefined ? "Persona not found" : persona.current.name}
+    parents={personasCrumbs}
+    paused={paused}
+  >
+    <Empty align="start">
+      <EmptyHeader>
+        <EmptyMedia icon={SearchIcon} />
+        <EmptyTitle>{`Revision ${revision} not found`}</EmptyTitle>
+        <EmptyDescription>
+          {persona === undefined
+            ? "This persona doesn’t exist, so neither does this revision."
+            : `${persona.current.name} has no revision ${revision}. Its latest is revision ${persona.current.version}.`}
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        {persona === undefined ? (
+          <Button asChild variant="outline" size="sm">
+            <Link to="/research/personas">All personas</Link>
+          </Button>
+        ) : (
+          <ToCurrent persona={persona.current} />
+        )}
+      </EmptyContent>
+    </Empty>
+  </ResearchPage>
+);
 
 const PersonaList = ({
   title,
@@ -402,7 +522,11 @@ const Directory = ({
   const [shown, setShown] = useState<Shown>(
     active.length > 0 ? "active" : "all"
   );
+  // A new persona is active: every filter is cleared, so it shows in the list.
   const created = () => {
+    setQuery("");
+    setFocus("all");
+    setShown("active");
     refresh();
     void navigate({ to: "/research/personas" });
   };
@@ -540,25 +664,57 @@ const Directory = ({
   );
 };
 
+/**
+ * The directory, a persona as it is now, or, with `revision`, that revision
+ * exactly as it was saved. A revision that isn't there says so: it never
+ * stands in for another.
+ */
 export const Personas = ({
   loaded,
   persona,
+  revision,
 }: {
   loaded: Loaded;
   persona: string | undefined;
+  revision: number | undefined;
 }) => (
   <ResearchLoad loaded={loaded} title="Interviews">
     {(data, refresh) => {
       const chosen = personasOf(data.personas).find(
         ({ current }) => current.id === persona
       );
+      const { paused } = data.settings;
+      if (revision !== undefined) {
+        const pinned = chosen?.history.find(
+          (each) => each.version === revision
+        );
+        if (chosen === undefined || pinned === undefined) {
+          return (
+            <MissingRevision
+              persona={chosen}
+              revision={revision}
+              paused={paused}
+            />
+          );
+        }
+        if (pinned.version !== chosen.current.version) {
+          return (
+            <PinnedRevision
+              persona={chosen}
+              revision={pinned}
+              rows={data.rows}
+              paused={paused}
+            />
+          );
+        }
+      }
       return chosen === undefined ? (
         <Directory data={data} refresh={refresh} />
       ) : (
         <PersonaDetail
           persona={chosen}
           rows={data.rows}
-          paused={data.settings.paused}
+          paused={paused}
           refresh={refresh}
         />
       );

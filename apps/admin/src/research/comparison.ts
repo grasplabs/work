@@ -268,13 +268,14 @@ export const expiredLabel = "Expired (anonymous stats)";
 
 /**
  * Completed of started, both counted from the same current interviews
- * (`startedOf`), so never more than all of them.
+ * (`startedOf`), so never more than all of them. Expired interviews have
+ * their own row: they never count here.
  */
 export const completedFigure: Figure = [
   "Completed",
   ({ started, completed, invited, archived }) => {
     if (started > 0) {
-      return { value: `${completed} of ${started}`, basis: "started, current" };
+      return { value: `${completed} of ${started}`, basis: "started" };
     }
     if (invited > 0) {
       return { value: "None started" };
@@ -310,11 +311,11 @@ export const ratingFigure: Figure = [
       : { value: `${rating.toFixed(1)} / 5`, basis: `${rated} rated` },
 ];
 export const activeTimeFigure: Figure = [
-  "Active time",
+  "Average active time",
   ({ durationMs }) =>
     durationMs === null
       ? { value: "Not timed" }
-      : { value: duration(durationMs), basis: "avg, completed" },
+      : { value: duration(durationMs), basis: "completed" },
 ];
 export const wellFigure: Figure = [
   "Rated well overall",
@@ -439,7 +440,7 @@ export const roleNote = (
     ).length;
     return left.length === 0
       ? null
-      : `Excluded ${left.length} of ${persona.length} ${plural(persona.length, "interview", "interviews")}${unreviewed === 0 ? "" : ` (${unreviewed} without a role review)`}. Because interviewers can influence how participants play a role, this filter may bias version comparisons.`;
+      : `Excluded ${left.length} of ${persona.length} ${plural(persona.length, "interview", "interviews")}${unreviewed === 0 ? "" : ` (${unreviewed} without a role review)`}. Because interviewers can influence how participants play a role, this filter may bias the comparison.`;
   }
   const off = persona.filter((row) => rolePlayOf(row) === "off").length;
   return off === 0

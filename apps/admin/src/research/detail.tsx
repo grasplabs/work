@@ -1,9 +1,13 @@
 /**
- * One interview for staff: where it stands and what can be done with it
- * first, then what it found (the participant's feedback, the persona's
- * results and the reviews), its recording and measurements, and the
- * transcript with staff notes. Beside it: the timeline, the persona it was
- * pinned to, notes on the whole interview, its details and who read it.
+ * One interview for staff, laid out for review: where it stands and what
+ * can be done with it first, then what it found (the participant's
+ * feedback, the persona's results and the reviews, the long fact lists
+ * folded under their counts), staff notes, the recording with the
+ * transcript under it (its player stays in view, and each line with audio
+ * plays from there), and reference folded at the end: the facts noted,
+ * timing, the version, the persona, details and who read it. Beside it on
+ * a wide screen, in view as the page scrolls: where to go on the page and
+ * the timeline; on a narrow one, a row of jumps at the top instead.
  */
 import type { LabDetail } from "@grasp-os/shared/interview-lab";
 import {
@@ -33,9 +37,17 @@ import {
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { Stepper } from "@grasp-os/ui/components/stepper";
 import type { StepperStep } from "@grasp-os/ui/components/stepper";
+import { TableOfContents } from "@grasp-os/ui/components/table-of-contents";
+import type { TableOfContentsItem } from "@grasp-os/ui/components/table-of-contents";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
-import { colors, media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Icon, PlayIcon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
+import {
+  colors,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -51,10 +63,13 @@ import {
 } from "../admin/words.ts";
 import { AddNote, DeleteInterview, Resend, RevokeLink } from "./actions.tsx";
 import type { DetailProps } from "./actions.tsx";
-import { ConversationDetails } from "./conversation.tsx";
+import { ConversationMeasures, InterviewRecording } from "./conversation.tsx";
 import { requestLab } from "./manage.ts";
 import { researchCrumb } from "./page.tsx";
 import { guidesOf, PersonaFacts } from "./persona-facts.tsx";
+import { playFromWords } from "./playback.tsx";
+import type { RecordingPlayback } from "./playback.tsx";
+import { clock, marksOf, recordingOf } from "./recording.ts";
 import { RoleReviewPart } from "./role-review.tsx";
 import { Delivery, Status } from "./status.tsx";
 import { kindWords, languages, revisionLabel, variantWords } from "./words.ts";
@@ -64,7 +79,7 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [media.xl]: "minmax(0, 1fr) minmax(18rem, 22rem)",
+      [media.xl]: "minmax(0, 1fr) minmax(15rem, 18rem)",
     },
     alignItems: "start",
     columnGap: space["12"],
@@ -76,11 +91,28 @@ const styles = stylex.create({
     gap: space["10"],
     minWidth: 0,
   },
+  // On a wide screen it stays in view beside the page as it scrolls, and
+  // scrolls on its own only when the window is too short for it.
   aside: {
     display: "flex",
     flexDirection: "column",
     gap: space["8"],
     minWidth: 0,
+    position: { default: "static", [media.xl]: "sticky" },
+    insetBlockStart: `calc(${size.appShellBar} + ${space["4"]})`,
+    maxBlockSize: {
+      default: "none",
+      [media.xl]: `calc(100dvh - ${size.appShellBar} - ${space["12"]})`,
+    },
+    overflowY: { default: "visible", [media.xl]: "auto" },
+  },
+  // Where to go on the page: the list beside it on a wide screen, a row
+  // of jumps above it on a narrow one.
+  contents: { display: { default: "none", [media.xl]: "block" } },
+  jumps: {
+    display: { default: "flex", [media.xl]: "none" },
+    flexWrap: "wrap",
+    gap: space["2"],
   },
   band: {
     display: "flex",
@@ -102,18 +134,31 @@ const styles = stylex.create({
     flexWrap: "wrap",
     gap: space["2"],
   },
-  stack: { display: "grid", gap: space["3"], minWidth: 0 },
+  stack: {
+    display: "grid",
+    alignContent: "start",
+    gap: space["3"],
+    minWidth: 0,
+  },
+  // Found and missed side by side, each from the top, however long.
   lists: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
+    alignItems: "start",
     gap: space["6"],
+  },
+  facts: {
+    display: "grid",
+    gap: space["2"],
+    margin: 0,
+    paddingInlineStart: space["5"],
   },
   line: {
     display: "grid",
     gap: space["1"],
     padding: space["3"],
     borderRadius: radius.md,
-    scrollMarginBlock: space["6"],
+    scrollMarginBlock: space["24"],
     outlineColor: colors.ring,
     outlineOffset: 2,
     outlineWidth: 2,
@@ -274,17 +319,41 @@ const Notes = ({ notes }: { notes: LabDetail["notes"] }) =>
     </div>
   ));
 
-const Transcript = ({ interview, refresh }: DetailProps) => {
+/** Where in the recording to hear each transcript line from, by line. */
+const marksByLine = (interview: LabDetail): ReadonlyMap<number, number> => {
+  const recording = recordingOf(interview);
+  if (recording.kind !== "kept") {
+    return new Map();
+  }
+  return new Map(
+    marksOf(
+      recording.session,
+      interview.lineTimes,
+      interview.progress?.lines ?? []
+    ).map(({ line, at }) => [line, at])
+  );
+};
+
+const Transcript = ({
+  interview,
+  refresh,
+  player,
+}: DetailProps & {
+  /** The recording's player, once there is one: lines with audio play from it. */
+  player: RecordingPlayback | null;
+}) => {
   const lines = interview.progress?.lines ?? [];
   const notes = Map.groupBy(interview.notes, (note) => note.line);
   const suggestions = Map.groupBy(
     interview.findings,
     (finding) => finding.line
   );
+  const marks = marksByLine(interview);
   const turns = lines.map((line, index) => ({
     line,
     index,
     time: interview.lineTimes[index],
+    at: player === null ? undefined : marks.get(index),
   }));
   return (
     <PagePart
@@ -293,14 +362,14 @@ const Transcript = ({ interview, refresh }: DetailProps) => {
       description={
         lines.length === 0
           ? undefined
-          : `${lines.length} ${plural(lines.length, "line", "lines")}. Select the comment icon beside any line to add a private staff note.`
+          : `${lines.length} ${plural(lines.length, "line", "lines")}. Play a line with audio from its time, or select the comment icon to add a private staff note.`
       }
     >
       {lines.length === 0 ? (
         <PartNote>No conversation yet.</PartNote>
       ) : (
         <div {...stylex.props(styles.stack)}>
-          {turns.map(({ line, index, time }) => (
+          {turns.map(({ line, index, time, at }) => (
             <div
               key={`line-${index}`}
               id={`line-${index}`}
@@ -324,9 +393,25 @@ const Transcript = ({ interview, refresh }: DetailProps) => {
                     </span>
                   </Text>
                 </div>
-                {line.removed ? null : (
-                  <AddNote id={interview.id} line={index} refresh={refresh} />
-                )}
+                <div {...stylex.props(styles.row)}>
+                  {at === undefined || player === null ? null : (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      aria-label={playFromWords(index)}
+                      onClick={() => {
+                        player.seek(at);
+                        player.play();
+                      }}
+                    >
+                      <Icon icon={PlayIcon} />
+                      <span {...stylex.props(styles.figure)}>{clock(at)}</span>
+                    </Button>
+                  )}
+                  {line.removed ? null : (
+                    <AddNote id={interview.id} line={index} refresh={refresh} />
+                  )}
+                </div>
               </div>
               <Text color={line.removed ? "muted" : "default"}>
                 <span {...stylex.props(styles.words)}>
@@ -360,6 +445,7 @@ const Facts = ({ interview }: { interview: LabDetail }) => {
   const facts = interview.progress?.facts ?? [];
   return (
     <PagePart
+      id="facts"
       title="Facts and corrections"
       description={`${interview.facts} ${plural(interview.facts, "fact", "facts")} noted · ${interview.corrections} ${plural(interview.corrections, "correction", "corrections")} during read-back.`}
     >
@@ -401,20 +487,20 @@ const Facts = ({ interview }: { interview: LabDetail }) => {
   );
 };
 
-const FactList = ({ facts }: { facts: string[] }) => (
-  <ItemGroup separated>
+/** Facts as a short list, one line each. */
+const FactList = ({ facts }: { facts: readonly string[] }) => (
+  <ul {...stylex.props(styles.facts)}>
     {facts.map((fact, index) => (
-      <Item key={`${index}-${fact}`} size="sm">
-        <ItemContent>
-          <ItemTitle>{fact}</ItemTitle>
-        </ItemContent>
-      </Item>
+      <li key={`${index}-${fact}`}>
+        <Text size="sm">{fact}</Text>
+      </li>
     ))}
-  </ItemGroup>
+  </ul>
 );
 
 // The persona revision this interview was pinned to when it was created,
-// and how its participant was asked to play it.
+// and how its participant was asked to play it. Its facts stay folded:
+// the discovery results already say which of them were found.
 const Assignment = ({ interview }: { interview: LabDetail }) => {
   const { persona, personaVersion } = interview;
   if (persona === undefined) {
@@ -423,12 +509,16 @@ const Assignment = ({ interview }: { interview: LabDetail }) => {
   const { label, cue } = variantWords[persona.variant];
   return (
     <PagePart
+      id="persona"
       title="Assigned persona"
       description={`${label} variant — ${cue}`}
       action={
         <Button asChild size="sm" variant="ghost">
-          <Link to="/research/personas" search={{ persona: persona.id }}>
-            View persona
+          <Link
+            to="/research/personas"
+            search={{ persona: persona.id, revision: persona.version }}
+          >
+            View this revision
           </Link>
         </Button>
       }
@@ -473,17 +563,34 @@ const Assignment = ({ interview }: { interview: LabDetail }) => {
   );
 };
 
-const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
+/** The assessment's part, by its id and title, or null when it shows none. */
+const assessmentPartOf = (
+  interview: LabDetail
+): { id: string; title: string } | null => {
   const { assessment } = interview;
   if (assessment === undefined) {
     return null;
   }
   if (!interview.persona) {
-    return assessment.suggestions.length > 0 ? (
-      <PagePart title="Suggestions in participant’s report">
+    return assessment.suggestions.length > 0
+      ? { id: "suggestions", title: "Suggestions in participant’s report" }
+      : null;
+  }
+  return { id: "discovery", title: "Discovery results" };
+};
+
+const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
+  const { assessment } = interview;
+  const part = assessmentPartOf(interview);
+  if (assessment === undefined || part === null) {
+    return null;
+  }
+  if (!interview.persona) {
+    return (
+      <PagePart id={part.id} title={part.title}>
         <FactList facts={assessment.suggestions} />
       </PagePart>
-    ) : null;
+    );
   }
   // Only revisions with fact depths are weighted; older ones keep the score.
   const weighted =
@@ -491,14 +598,16 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
     (interview.personaVersion !== undefined &&
       guidesOf(interview.personaVersion) !== null);
   const found = assessment.discovered.length;
-  const total = found + assessment.missed.length;
+  const missed = assessment.missed.length;
+  const total = found + missed;
   const lists = [
     ["Found", assessment.discovered, "None found."],
     ["Missed", assessment.missed, "None missed."],
   ] as const;
   return (
     <PagePart
-      title="Discovery results"
+      id={part.id}
+      title={part.title}
       description="Persona facts uncovered by Stephen and approved unchanged by the participant."
     >
       {assessment.pending ? (
@@ -529,32 +638,45 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
               />
             ) : null}
             <Stat label="Found" value={String(found)} />
-            <Stat label="Missed" value={String(assessment.missed.length)} />
+            <Stat label="Missed" value={String(missed)} />
           </StatGroup>
           {total === 0 ? null : (
-            <Meter
-              value={found}
-              max={total}
-              getAriaValueText={() => `${found} of ${total} facts found`}
-            >
-              <MeterLabel>Persona facts found</MeterLabel>
-              <MeterValue>{() => `${found} of ${total}`}</MeterValue>
-            </Meter>
+            <>
+              <Meter
+                value={found}
+                max={total}
+                getAriaValueText={() => `${found} of ${total} facts found`}
+              >
+                <MeterLabel>Persona facts found</MeterLabel>
+                <MeterValue>{() => `${found} of ${total}`}</MeterValue>
+              </Meter>
+              {/* The facts themselves, folded under their counts: one
+                  disclosure for both lists, so they open side by side. */}
+              <Accordion>
+                <AccordionItem value="facts">
+                  <AccordionTrigger>
+                    {`Show the ${found} found and ${missed} missed ${plural(total, "fact", "facts")}`}
+                  </AccordionTrigger>
+                  <AccordionContent>
+                    <div {...stylex.props(styles.lists)}>
+                      {lists.map(([title, items, none]) => (
+                        <div key={title} {...stylex.props(styles.stack)}>
+                          <Text size="sm" weight="medium">
+                            {`${title} · ${items.length}`}
+                          </Text>
+                          {items.length === 0 ? (
+                            <PartNote>{none}</PartNote>
+                          ) : (
+                            <FactList facts={items} />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </AccordionContent>
+                </AccordionItem>
+              </Accordion>
+            </>
           )}
-          <div {...stylex.props(styles.lists)}>
-            {lists.map(([title, items, none]) => (
-              <div key={title} {...stylex.props(styles.stack)}>
-                <Text size="sm" weight="medium">
-                  {`${title} · ${items.length}`}
-                </Text>
-                {items.length === 0 ? (
-                  <PartNote>{none}</PartNote>
-                ) : (
-                  <FactList facts={items} />
-                )}
-              </div>
-            ))}
-          </div>
           <div {...stylex.props(styles.stack)}>
             <Text size="sm" weight="medium">
               Suggestions
@@ -573,16 +695,21 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
 
 /** Where the interview stands, in one sentence, and when it goes. */
 const standingOf = (interview: LabDetail): string => {
-  const { name, status, delivery, email, consentAt } = interview;
+  const { name, status, delivery, email, consentAt, completedAt } = interview;
   const ends =
     consentAt === null
       ? `Link expires ${utc(interview.expiresAt)} if not accepted.`
       : `Interview and any audio deleted by ${utc(interview.expiresAt)}.`;
   switch (status) {
     case "revoked": {
-      return consentAt === null
-        ? `Link revoked — ${name} can no longer open it. Invitation deleted by ${utc(interview.expiresAt)}.`
-        : `Link revoked — ${name} can no longer continue. Staff can still read the interview until it is deleted by ${utc(interview.expiresAt)}.`;
+      if (consentAt === null) {
+        return `Link revoked — ${name} can no longer open it. Invitation deleted by ${utc(interview.expiresAt)}.`;
+      }
+      const before =
+        completedAt === null
+          ? "Link revoked before the interview was completed."
+          : `Completed ${utc(completedAt)}, then the link was revoked.`;
+      return `${before} Only the browser ${name} used can still open it, and only to withdraw or delete the interview. Audio training isn’t allowed and it won’t count toward anonymous statistics. Staff can read it until it’s deleted by ${utc(interview.expiresAt)}.`;
     }
     case "invited": {
       if (email === undefined) {
@@ -602,9 +729,9 @@ const standingOf = (interview: LabDetail): string => {
       return `Interview in progress. ${ends}`;
     }
     case "completed": {
-      return interview.completedAt === null
+      return completedAt === null
         ? ends
-        : `Completed ${utc(interview.completedAt)}. ${ends}`;
+        : `Completed ${utc(completedAt)}. ${ends}`;
     }
     default: {
       return status satisfies never;
@@ -627,6 +754,12 @@ const Standing = ({ interview, refresh }: DetailProps) => (
         <Text size="sm" color="secondary">
           <span {...stylex.props(styles.figure)}>{standingOf(interview)}</span>
         </Text>
+        {/* Revoking a finished interview changes no result: say what it does. */}
+        {interview.status === "completed" ? (
+          <Text size="xs" color="muted">
+            {`Revoking the link doesn’t remove these results: staff can still read them. It ends any audio training permission and keeps the interview out of anonymous statistics; ${interview.name} can then only withdraw or delete it, from the browser they used.`}
+          </Text>
+        ) : null}
       </div>
       <div {...stylex.props(styles.row)}>
         {interview.email !== undefined && interview.status === "invited" ? (
@@ -683,7 +816,7 @@ const Timeline = ({ interview }: { interview: LabDetail }) => {
         : `Link expires ${utc(interview.expiresAt)}`;
   }
   return (
-    <PagePart title="Timeline">
+    <PagePart id="timeline" title="Timeline">
       <Stepper
         aria-label="Where this interview stands"
         orientation="vertical"
@@ -743,6 +876,65 @@ const detailItems = (interview: LabDetail): KeyValueItem[] =>
     },
   ].filter((item) => item.value !== "");
 
+const Details = ({ interview }: { interview: LabDetail }) => (
+  <PagePart
+    id="details"
+    title="Interview details"
+    description={[kindWords[interview.kind], languages[interview.locale]]
+      .filter(Boolean)
+      .join(" · ")}
+  >
+    <Accordion>
+      <AccordionItem value="details">
+        <AccordionTrigger>
+          Who took part, language, version and build
+        </AccordionTrigger>
+        <AccordionContent>
+          <KeyValueList
+            orientation="horizontal"
+            divided
+            items={detailItems(interview)}
+          />
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
+  </PagePart>
+);
+
+const Access = ({ interview }: { interview: LabDetail }) => (
+  <PagePart
+    id="access"
+    title="Recent staff access"
+    description="Latest 10 staff actions in the past 30 days."
+  >
+    {interview.access.length === 0 ? (
+      <PartNote>No staff access in the past 30 days.</PartNote>
+    ) : (
+      <Accordion>
+        <AccordionItem value="access">
+          <AccordionTrigger>
+            {`Show ${interview.access.length} recent staff ${plural(interview.access.length, "action", "actions")}`}
+          </AccordionTrigger>
+          <AccordionContent>
+            <ItemGroup separated>
+              {interview.access.map(({ at, staff, action }, position) => (
+                <Item key={`${at}-${staff}-${action}-${position}`} size="sm">
+                  <ItemContent>
+                    <ItemTitle>{`${staff} · ${action}`}</ItemTitle>
+                    <ItemDescription>
+                      <span {...stylex.props(styles.figure)}>{utc(at)}</span>
+                    </ItemDescription>
+                  </ItemContent>
+                </Item>
+              ))}
+            </ItemGroup>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    )}
+  </PagePart>
+);
+
 const Summary = ({ interview }: { interview: LabDetail }) => (
   <StatGroup aria-label="Interview summary" columns={4}>
     <Stat
@@ -766,9 +958,92 @@ const Summary = ({ interview }: { interview: LabDetail }) => (
   </StatGroup>
 );
 
+/** A part of the page to go to: in the list beside it, and with `jump` in the row above it. */
+interface Destination extends TableOfContentsItem {
+  jump?: string;
+}
+
+/** The parts the page shows, in order, by the ids of their headings. */
+const destinationsOf = (interview: LabDetail): Destination[] => {
+  const agreed = interview.consentAt !== null;
+  const completed = agreed && interview.completedAt !== null;
+  const persona = interview.persona !== undefined;
+  const assessment = completed ? assessmentPartOf(interview) : null;
+  const results = "Results";
+  const review = "Listen and read";
+  const reference = "Reference";
+  const parts: (Destination | false)[] = [
+    completed && {
+      id: "feedback",
+      label: "Participant feedback",
+      group: results,
+      jump: "Results",
+    },
+    assessment !== null && {
+      id: assessment.id,
+      label: assessment.title,
+      group: results,
+    },
+    completed &&
+      persona && { id: "role-play", label: "Role play", group: results },
+    completed && {
+      id: "quality-review",
+      label: "Quality review",
+      group: results,
+    },
+    agreed && {
+      id: "staff-notes",
+      label: "Staff notes",
+      group: review,
+      jump: "Notes",
+    },
+    agreed && {
+      id: "recording",
+      label: "Recording",
+      group: review,
+      jump: "Recording",
+    },
+    agreed && {
+      id: "transcript",
+      label: "Transcript",
+      group: review,
+      level: 3,
+      jump: "Transcript",
+    },
+    agreed && {
+      id: "facts",
+      label: "Facts and corrections",
+      group: reference,
+      jump: "Facts",
+    },
+    agreed && { id: "timing", label: "Conversation timing", group: reference },
+    agreed && {
+      id: "version",
+      label: "Version and allowed uses",
+      group: reference,
+    },
+    persona && { id: "persona", label: "Assigned persona", group: reference },
+    {
+      id: "details",
+      label: "Interview details",
+      group: reference,
+      jump: "Details",
+    },
+    { id: "access", label: "Recent staff access", group: reference },
+  ];
+  return parts.filter((part) => part !== false);
+};
+
 export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
   const notes = interview.notes.filter((note) => note.line === null);
   const agreed = interview.consentAt !== null;
+  const destinations = destinationsOf(interview);
+  const jumps = [
+    ...destinations.filter((part) => part.jump !== undefined),
+    { id: "timeline", label: "Timeline", jump: "Timeline" },
+  ];
+  // The recording's player, once it has one, so transcript lines play from it.
+  const [player, setPlayer] = useState<RecordingPlayback | null>(null);
   return (
     <AdminPage
       title={interview.name}
@@ -801,9 +1076,19 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
           {agreed ? (
             <>
               <Summary interview={interview} />
+              <nav
+                aria-label="Jump to a part of this interview"
+                {...stylex.props(styles.jumps)}
+              >
+                {jumps.map(({ id, jump }) => (
+                  <Button key={id} asChild size="sm" variant="outline">
+                    <a href={`#${id}`}>{jump}</a>
+                  </Button>
+                ))}
+              </nav>
               {interview.completedAt === null ? null : (
                 <>
-                  <PagePart title="Participant feedback">
+                  <PagePart id="feedback" title="Participant feedback">
                     {interview.feedback === null ? (
                       <PartNote>No written feedback.</PartNote>
                     ) : (
@@ -819,9 +1104,32 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
                   <QualityReview interview={interview} refresh={refresh} />
                 </>
               )}
-              <ConversationDetails interview={interview} />
+              <PagePart
+                id="staff-notes"
+                title="Staff notes"
+                description="Private to Grasp staff."
+                action={
+                  <AddNote id={interview.id} line={null} refresh={refresh} />
+                }
+              >
+                {notes.length === 0 ? (
+                  <PartNote>
+                    Add a private note about the whole interview. Line notes
+                    appear inside the transcript.
+                  </PartNote>
+                ) : (
+                  <Notes notes={notes} />
+                )}
+              </PagePart>
+              <InterviewRecording interview={interview} onPlayer={setPlayer}>
+                <Transcript
+                  interview={interview}
+                  refresh={refresh}
+                  player={player}
+                />
+              </InterviewRecording>
               <Facts interview={interview} />
-              <Transcript interview={interview} refresh={refresh} />
+              <ConversationMeasures interview={interview} />
             </>
           ) : (
             <PagePart
@@ -838,59 +1146,26 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
               </PartNote>
             </PagePart>
           )}
+          <Assignment interview={interview} />
+          <Details interview={interview} />
+          <Access interview={interview} />
         </div>
         <aside
           aria-label="About this interview"
           {...stylex.props(styles.aside)}
         >
-          <Timeline interview={interview} />
-          <Assignment interview={interview} />
-          {agreed ? (
-            <PagePart
-              title="Staff notes"
-              description="Private to Grasp staff."
-              action={
-                <AddNote id={interview.id} line={null} refresh={refresh} />
-              }
-            >
-              {notes.length === 0 ? (
-                <PartNote>
-                  Add a private note about the whole interview. Line notes
-                  appear inside the transcript.
-                </PartNote>
-              ) : (
-                <Notes notes={notes} />
-              )}
-            </PagePart>
-          ) : null}
-          <PagePart title="Interview details">
-            <KeyValueList
-              orientation="horizontal"
-              divided
-              items={detailItems(interview)}
+          <div {...stylex.props(styles.contents)}>
+            <TableOfContents
+              items={destinations.map(({ id, label, group, level }) => ({
+                id,
+                label,
+                group,
+                level,
+              }))}
+              container='[data-slot="app-shell-page"]'
             />
-          </PagePart>
-          <PagePart
-            title="Recent staff access"
-            description="Latest 10 staff actions in the past 30 days."
-          >
-            {interview.access.length === 0 ? (
-              <PartNote>No staff access in the past 30 days.</PartNote>
-            ) : (
-              <ItemGroup separated>
-                {interview.access.map(({ at, staff, action }, position) => (
-                  <Item key={`${at}-${staff}-${action}-${position}`} size="sm">
-                    <ItemContent>
-                      <ItemTitle>{`${staff} · ${action}`}</ItemTitle>
-                      <ItemDescription>
-                        <span {...stylex.props(styles.figure)}>{utc(at)}</span>
-                      </ItemDescription>
-                    </ItemContent>
-                  </Item>
-                ))}
-              </ItemGroup>
-            )}
-          </PagePart>
+          </div>
+          <Timeline interview={interview} />
         </aside>
       </div>
     </AdminPage>

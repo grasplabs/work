@@ -17,7 +17,13 @@ import * as stylex from "@stylexjs/stylex";
 
 import { PartNote } from "../admin/page-part.tsx";
 import { formatList, plural } from "../admin/words.ts";
-import type { Cell } from "./comparison.ts";
+import type { Cell, MeasureGroup } from "./comparison.ts";
+
+/**
+ * Under this width of the matrix a measure's name stands on its own line
+ * and its values share the full width under it, one column each.
+ */
+const narrow = "@container (width < 36rem)";
 
 const styles = stylex.create({
   group: { display: "grid", gap: space["2"], minWidth: 0 },
@@ -69,6 +75,122 @@ const styles = stylex.create({
   },
   caption: { display: "grid", gap: space["1"] },
   rows: { display: "grid", gap: space["3"] },
+  // The matrix's width, which its layout follows; a matrix of many
+  // columns on a phone scrolls sideways inside it.
+  matrixBox: {
+    position: "relative",
+    containerType: "inline-size",
+    overflowX: "auto",
+    minWidth: 0,
+  },
+  matrix: {
+    display: { default: "table", [narrow]: "block" },
+    width: "100%",
+    tableLayout: "fixed",
+    borderCollapse: "collapse",
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontVariantNumeric: "tabular-nums",
+  },
+  rowGroup: { display: { default: null, [narrow]: "block" } },
+  // Wide, a table row. Narrow, the name on a line of its own and the
+  // values under it in equal columns, the same in every row.
+  matrixRow: {
+    display: { default: null, [narrow]: "flex" },
+    flexWrap: "wrap",
+    columnGap: space["3"],
+    rowGap: space["1"],
+    paddingBlock: { default: null, [narrow]: space["2"] },
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
+  groupRow: { borderBlockStartWidth: 0 },
+  headRow: { borderBlockStartWidth: 0 },
+  // The measures' column: named on a wide matrix; on a phone the names
+  // stand over their values, so only a screen reader hears it.
+  cornerHead: {
+    position: { default: null, [narrow]: "absolute" },
+    width: { default: "clamp(9rem, 32%, 16rem)", [narrow]: 1 },
+    height: { default: null, [narrow]: 1 },
+    overflow: { default: null, [narrow]: "hidden" },
+    clipPath: { default: null, [narrow]: "inset(50%)" },
+    whiteSpace: { default: null, [narrow]: "nowrap" },
+    paddingBlock: { default: space["2"], [narrow]: 0 },
+    textAlign: "start",
+    verticalAlign: "bottom",
+    fontWeight: font.weightNormal,
+    color: colors.mutedForeground,
+  },
+  columnHead: {
+    display: { default: null, [narrow]: "block" },
+    flex: "1 1 0",
+    minWidth: 0,
+    paddingBlock: space["2"],
+    paddingInlineStart: { default: space["3"], [narrow]: 0 },
+    textAlign: { default: "end", [narrow]: "start" },
+    verticalAlign: "bottom",
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+    overflowWrap: "anywhere",
+  },
+  groupHead: {
+    display: { default: null, [narrow]: "block" },
+    flexBasis: "100%",
+    paddingBlockStart: space["5"],
+    paddingBlockEnd: space["1"],
+    textAlign: "start",
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
+  rowHead: {
+    display: { default: null, [narrow]: "block" },
+    flexBasis: "100%",
+    paddingBlock: { default: space["2"], [narrow]: 0 },
+    paddingInlineEnd: space["3"],
+    textAlign: "start",
+    verticalAlign: "top",
+    fontWeight: font.weightNormal,
+    color: colors.mutedForeground,
+    overflowWrap: "break-word",
+  },
+  cell: {
+    display: { default: null, [narrow]: "block" },
+    flex: "1 1 0",
+    minWidth: 0,
+    paddingBlock: { default: space["2"], [narrow]: 0 },
+    paddingInlineStart: { default: space["3"], [narrow]: 0 },
+    textAlign: { default: "end", [narrow]: "start" },
+    verticalAlign: "top",
+    overflowWrap: "anywhere",
+  },
+  cellValue: {
+    display: "block",
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
+  cellBasis: {
+    display: "block",
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+  },
+  columnDetail: {
+    display: "block",
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightNormal,
+    color: colors.mutedForeground,
+  },
+  matrixCaption: {
+    captionSide: "top",
+    display: { default: null, [narrow]: "block" },
+    paddingBlockEnd: space["2"],
+    textAlign: "start",
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+  },
 });
 
 /**
@@ -230,3 +352,84 @@ export const ScoreChart = ({
     />
   );
 };
+
+/** A column of a FigureMatrix: what it holds and how many it rests on. */
+export interface MatrixColumn {
+  name: string;
+  /** Quieter under the name ("5 interviews"). */
+  detail?: string;
+}
+
+/**
+ * Groups of figures as one table, a column per group of interviews (a
+ * variant, a version), so the same measure always sits on the same line
+ * whatever its basis. Each value keeps what it rests on under it. On a
+ * phone a measure's name takes its own line and the values share the
+ * width under it, so every column stays in view. The table's elements
+ * keep their table semantics under that layout (never `display:
+ * contents`, which some browsers still read as no table).
+ */
+export const FigureMatrix = ({
+  caption,
+  columns,
+  groups,
+}: {
+  /** What the columns are and how to read a cell. */
+  caption: string;
+  columns: readonly MatrixColumn[];
+  groups: readonly MeasureGroup[];
+}) => (
+  <div {...stylex.props(styles.matrixBox)}>
+    <table {...stylex.props(styles.matrix)}>
+      <caption {...stylex.props(styles.matrixCaption)}>{caption}</caption>
+      <thead {...stylex.props(styles.rowGroup)}>
+        <tr {...stylex.props(styles.matrixRow, styles.headRow)}>
+          <th scope="col" {...stylex.props(styles.cornerHead)}>
+            Measure
+          </th>
+          {columns.map(({ name, detail }) => (
+            <th key={name} scope="col" {...stylex.props(styles.columnHead)}>
+              {name}
+              {detail === undefined ? null : (
+                <span {...stylex.props(styles.columnDetail)}>{detail}</span>
+              )}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      {groups.map(({ title, measures }) => (
+        <tbody key={title} {...stylex.props(styles.rowGroup)}>
+          <tr {...stylex.props(styles.matrixRow, styles.groupRow)}>
+            <th
+              scope="rowgroup"
+              colSpan={columns.length + 1}
+              {...stylex.props(styles.groupHead)}
+            >
+              {title}
+            </th>
+          </tr>
+          {measures.map(({ label, cells }) => (
+            <tr key={label} {...stylex.props(styles.matrixRow)}>
+              <th scope="row" {...stylex.props(styles.rowHead)}>
+                {label}
+              </th>
+              {cells.map((cell, index) => (
+                <td
+                  key={columns[index]?.name ?? index}
+                  {...stylex.props(styles.cell)}
+                >
+                  <span {...stylex.props(styles.cellValue)}>{cell.value}</span>
+                  {cell.basis === undefined || cell.basis === "" ? null : (
+                    <span {...stylex.props(styles.cellBasis)}>
+                      {cell.basis}
+                    </span>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      ))}
+    </table>
+  </div>
+);

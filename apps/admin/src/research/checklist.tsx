@@ -1,12 +1,17 @@
 /**
  * What a goal needs, as a short list: each step done or still to do, in
  * words as well as by its mark, with the one way to it beside a step that
- * isn't done. Settings uses it to say how ready the lab is to invite people
- * and to take public sign-ups.
+ * isn't done, and a question mark where it couldn't be read. Settings uses it
+ * to say how ready the lab is for personal links and public sign-ups.
  */
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Text } from "@grasp-os/ui/components/text";
-import { CircleCheckIcon, CircleIcon, Icon } from "@grasp-os/ui/lib/icons";
+import {
+  CircleCheckIcon,
+  CircleHelpIcon,
+  CircleIcon,
+  Icon,
+} from "@grasp-os/ui/lib/icons";
 import {
   colors,
   font,
@@ -22,12 +27,20 @@ export interface Check {
   /** What the step is, said the same done or not ("Interviewer version added"). */
   label: string;
   done: boolean;
+  /**
+   * Whether it is done couldn't be read: drawn as a question, never as done,
+   * so a goal that needs it is never called ready.
+   */
+  unconfirmed?: boolean;
   /** One line on where it stands, or on what to do. */
   detail?: ReactNode;
   /** The way to it while it isn't done: a link to the part of the page that does it. */
   action?: ReactNode;
-  /** Not needed for the goal: drawn quieter, and never counted as missing. */
-  optional?: boolean;
+  /**
+   * Not needed for the goal, in the words of its badge ("Optional", "For
+   * email invites"): drawn quieter, and never counted as missing.
+   */
+  optional?: string;
 }
 
 const styles = stylex.create({
@@ -66,6 +79,15 @@ const styles = stylex.create({
   },
 });
 
+const markOf = ({ done, unconfirmed }: Check) => {
+  if (done) {
+    return { icon: CircleCheckIcon, label: "Done" };
+  }
+  return unconfirmed === true
+    ? { icon: CircleHelpIcon, label: "Not confirmed" }
+    : { icon: CircleIcon, label: "To do" };
+};
+
 export const Checklist = ({
   checks,
   label,
@@ -78,10 +100,7 @@ export const Checklist = ({
     {checks.map((check) => (
       <li key={check.id} {...stylex.props(styles.step)}>
         <span {...stylex.props(styles.mark, check.done && styles.done)}>
-          <Icon
-            icon={check.done ? CircleCheckIcon : CircleIcon}
-            label={check.done ? "Done" : "To do"}
-          />
+          <Icon {...markOf(check)} />
         </span>
         <div {...stylex.props(styles.words)}>
           <div {...stylex.props(styles.line)}>
@@ -90,16 +109,16 @@ export const Checklist = ({
               size="sm"
               weight="medium"
               color={
-                check.done || check.optional !== true ? "default" : "muted"
+                check.done || check.optional === undefined ? "default" : "muted"
               }
             >
               {check.label}
             </Text>
-            {check.optional === true ? (
+            {check.optional === undefined ? null : (
               <Badge size="sm" variant="secondary">
-                Optional
+                {check.optional}
               </Badge>
-            ) : null}
+            )}
           </div>
           {check.detail === undefined ? null : (
             <Text as="span" size="xs" color="muted">
@@ -119,6 +138,6 @@ export const Checklist = ({
 
 /** How many of the needed steps are done, for a goal's heading: "2 of 4 done". */
 export const doneWords = (checks: readonly Check[]): string => {
-  const needed = checks.filter(({ optional }) => optional !== true);
+  const needed = checks.filter(({ optional }) => optional === undefined);
   return `${needed.filter(({ done }) => done).length} of ${needed.length} done`;
 };

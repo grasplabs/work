@@ -29,14 +29,6 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@grasp-os/ui/components/native-select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@grasp-os/ui/components/table";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -67,7 +59,7 @@ import {
 } from "./comparison.ts";
 import type { Filters } from "./comparison.ts";
 import { readFromResearch, RecordingPlayer } from "./playback.tsx";
-import type { AskResearch, ReadClip } from "./playback.tsx";
+import type { AskResearch, RecordingPlayback } from "./playback.tsx";
 import {
   channelWords,
   leadMs,
@@ -76,7 +68,7 @@ import {
   recordingOf,
 } from "./recording.ts";
 import type { RecordingState } from "./recording.ts";
-import { MeterChart, ScoreChart } from "./result-parts.tsx";
+import { FigureMatrix, MeterChart, ScoreChart } from "./result-parts.tsx";
 import type { Outcome } from "./summary.ts";
 import {
   anyValue,
@@ -88,7 +80,7 @@ import {
 const styles = stylex.create({
   filters: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 11rem), 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))",
     gap: space["4"],
   },
   // The group decides what can be compared at all, so it leads, wider.
@@ -101,11 +93,6 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: space["3"],
-  },
-  cell: {
-    display: "grid",
-    justifyItems: "end",
-    fontVariantNumeric: "tabular-nums",
   },
   notes: { display: "grid", gap: space["1"] },
   measured: { display: "grid", gap: space["4"] },
@@ -140,17 +127,6 @@ const Choice = ({
       ))}
     </NativeSelect>
   </Field>
-);
-
-const Value = ({ value, basis }: { value: string; basis?: string }) => (
-  <span {...stylex.props(styles.cell)}>
-    <span>{value}</span>
-    {basis === undefined || basis === "" ? null : (
-      <Text size="xs" color="muted">
-        {basis}
-      </Text>
-    )}
-  </span>
 );
 
 // What each kind of figure rests on, grouped as the table groups them.
@@ -361,44 +337,14 @@ export const ConversationComparison = ({
               }))}
             />
           ) : null}
-          <Table caption="Columns show each interviewer version from oldest to newest. Subtext shows the sample behind each figure.">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Measure</TableHead>
-                {versions.map((figures) => (
-                  <TableHead key={figures.version} align="end">
-                    {figures.version}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {measuresOf(versions, group.persona).flatMap(
-                ({ title, measures }) => [
-                  <TableRow key={title}>
-                    <TableCell rowHeader colSpan={versions.length + 1}>
-                      <Text size="sm" weight="medium" color="default">
-                        {title}
-                      </Text>
-                    </TableCell>
-                  </TableRow>,
-                  ...measures.map(({ label, cells }) => (
-                    <TableRow key={`${title}-${label}`}>
-                      <TableCell rowHeader>{label}</TableCell>
-                      {cells.map((cell, index) => (
-                        <TableCell
-                          key={versions[index]?.version ?? index}
-                          align="end"
-                        >
-                          <Value {...cell} />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  )),
-                ]
-              )}
-            </TableBody>
-          </Table>
+          <FigureMatrix
+            caption="Interviewer versions from oldest to newest. Under each figure, what it rests on."
+            columns={versions.map(({ version, interviews }) => ({
+              name: version,
+              detail: `${interviews} ${plural(interviews, "interview", "interviews")}`,
+            }))}
+            groups={measuresOf(versions, group.persona)}
+          />
         </>
       )}
       <Accordion>
@@ -541,13 +487,14 @@ const recordingWords = (recording: RecordingState): string => {
   }
 };
 
+const trainingAllowed = (interview: LabDetail) =>
+  interview.configuration?.trainingAllowed === true;
+
 const trainingPermission = (interview: LabDetail): KeyValueItem =>
   item(
     "training",
     "Audio training for Stephen",
-    interview.configuration?.trainingAllowed === true
-      ? "Allowed"
-      : "Not allowed",
+    trainingAllowed(interview) ? "Allowed" : "Not allowed",
     "uses"
   );
 
@@ -637,6 +584,11 @@ const unfinished =
 const endedEarly =
   "This interview ended before completion. Audio includes only clips uploaded before the link was revoked.";
 
+// The player is the only way in: clips are read as they play and let go
+// after (playback.tsx), so say so without promising more than that.
+const privacy =
+  "Private to Grasp staff for research and quality review. Clips load only as you play them; there’s no download option.";
+
 const keptItems = (
   interview: LabDetail,
   recording: Extract<RecordingState, { kind: "kept" }>
@@ -699,22 +651,41 @@ const keptItems = (
   ];
 };
 
-/** An interview's audio: what its participant agreed to, what is kept, and the player. */
-const Recording = ({
+const recordingStyles = stylex.create({
+  // The player and what is heard with it, the transcript after them: a
+  // block of its own, so the player can stay docked while it scrolls.
+  review: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["6"],
+    minWidth: 0,
+  },
+});
+
+/**
+ * An interview's audio: the player first, then what its participant
+ * agreed to and what is kept, folded. `children` (the transcript) come
+ * after the player, which stays in view while they scroll.
+ */
+export const InterviewRecording = ({
   interview,
-  read,
+  ask,
+  onPlayer,
+  children,
 }: {
   interview: LabDetail;
-  read: ReadClip;
+  /** How the recording's clips are asked of Research: `requestLab` by default. */
+  ask?: AskResearch;
+  /** Hears the player once it is there, and null once it goes. */
+  onPlayer?: (player: RecordingPlayback | null) => void;
+  children?: ReactNode;
 }) => {
   const recording = recordingOf(interview);
   if (recording.kind !== "kept") {
     return (
-      <PagePart
-        title="Recording"
-        description="Private to Grasp staff for research and quality review. Streams on demand; never downloadable."
-      >
+      <PagePart id="recording" title="Recording" description={privacy}>
         <PartNote>{recordingNote(recording)}</PartNote>
+        {children}
       </PagePart>
     );
   }
@@ -725,39 +696,144 @@ const Recording = ({
     speaker: lines[mark.line]?.from === "person" ? interview.name : "Stephen",
   }));
   const last = session.clips.at(-1)?.clip.id ?? "";
+  const { clips, total } = session;
   return (
     <PagePart
+      id="recording"
       title="Recording"
-      description="Private to Grasp staff for research and quality review. Streams on demand; never downloadable."
+      description={[
+        clips.length === 0
+          ? "No audio yet"
+          : `${duration(total)} of audio in ${clips.length} ${plural(clips.length, "clip", "clips")}`,
+        recording.required ? "required to take part" : "optional opt-in",
+        trainingAllowed(interview)
+          ? "audio training allowed"
+          : "audio training not allowed",
+      ].join(" · ")}
     >
-      <KeyValueList
-        orientation="horizontal"
-        divided
-        items={keptItems(interview, recording)}
-      />
+      <PartNote>{privacy}</PartNote>
       {interview.completedAt === null ? (
         <PartNote>
           {interview.status === "revoked" ? endedEarly : unfinished}
         </PartNote>
       ) : null}
-      {session.clips.length === 0 ? (
-        <PartNote>{`No audio clips saved yet. ${whenRecorded}`}</PartNote>
-      ) : (
-        <>
-          <RecordingPlayer
-            key={`${interview.id}-${session.clips.length}-${last}`}
-            session={session}
-            read={read}
-            marks={marks}
-          />
-          <PartNote>
-            {`${whenRecorded} Clips play end to end; because lines are timestamped when saved and clips use device time, jumping to a line starts about ${leadMs / 1000} seconds before it was saved.`}
-          </PartNote>
-        </>
-      )}
+      <div {...stylex.props(recordingStyles.review)}>
+        {clips.length === 0 ? (
+          <PartNote>{`No audio clips saved yet. ${whenRecorded}`}</PartNote>
+        ) : (
+          <>
+            <RecordingPlayer
+              key={`${interview.id}-${clips.length}-${last}`}
+              session={session}
+              read={readFromResearch(interview.id, ask)}
+              marks={marks}
+              onPlayer={onPlayer}
+            />
+            <PartNote>{whenRecorded}</PartNote>
+          </>
+        )}
+        <Accordion>
+          <AccordionItem value="recording">
+            <AccordionTrigger>Recording terms and what’s kept</AccordionTrigger>
+            <AccordionContent>
+              <div {...stylex.props(styles.measured)}>
+                <KeyValueList
+                  orientation="horizontal"
+                  divided
+                  items={keptItems(interview, recording)}
+                />
+                {clips.length === 0 ? null : (
+                  <PartNote>
+                    {`Clips play end to end. Lines are timestamped when saved and clips use the participant’s device time, so playing from a line starts about ${leadMs / 1000} seconds before it was saved.`}
+                  </PartNote>
+                )}
+              </div>
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
+        {children}
+      </div>
     </PagePart>
   );
 };
+
+/**
+ * How one interview's conversation went, by the participant's browser's
+ * estimate, and which version ran it and what its record may be used
+ * for: reference for a review, each folded under what it holds.
+ */
+export const ConversationMeasures = ({
+  interview,
+}: {
+  interview: LabDetail;
+}) => (
+  <>
+    <PagePart
+      id="timing"
+      title="Conversation timing (browser estimate)"
+      description="Estimated in the participant’s browser while speaking, not from the recording."
+    >
+      {interview.metrics === undefined ? (
+        <PartNote>
+          Not measured. Available only for consented voice interviews held after
+          timing measurement began.
+        </PartNote>
+      ) : (
+        <Accordion>
+          <AccordionItem value="timing">
+            <AccordionTrigger>
+              Speaking time, response gaps and connection problems
+            </AccordionTrigger>
+            <AccordionContent>
+              <div {...stylex.props(styles.measured)}>
+                <SpeakingTime metrics={interview.metrics} />
+                <KeyValueList
+                  orientation="horizontal"
+                  divided
+                  items={metricItems(interview.metrics)}
+                />
+                <PartNote>
+                  Rough browser estimates — background noise and detector
+                  latency shift them, and reconnects combine into the same
+                  totals.
+                </PartNote>
+              </div>
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
+      )}
+    </PagePart>
+    <PagePart
+      id="version"
+      title="Version and allowed uses"
+      description="Configuration snapshot and consent terms for this interview."
+    >
+      <Accordion>
+        <AccordionItem value="version">
+          <AccordionTrigger>
+            {`${interview.version} · prompt, model, voice and audio uses`}
+          </AccordionTrigger>
+          <AccordionContent>
+            <div {...stylex.props(styles.measured)}>
+              <KeyValueList
+                orientation="horizontal"
+                divided
+                items={configurationItems(interview, recordingOf(interview))}
+              />
+              <PartNote>
+                Recording is required for new interviews. Grasp may use audio to
+                train Stephen only with separate opt-in permission (earlier
+                agreements never qualify). Participants can stop training use
+                without ending the interview; removing audio, revoking the link,
+                or deleting the interview also stops future training.
+              </PartNote>
+            </div>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    </PagePart>
+  </>
+);
 
 /**
  * What one interview measured and kept, which version ran it and what it
@@ -772,50 +848,7 @@ export const ConversationDetails = ({
   ask?: AskResearch;
 }) => (
   <>
-    <Recording
-      interview={interview}
-      read={readFromResearch(interview.id, ask)}
-    />
-    <PagePart
-      title="Conversation timing (browser estimate)"
-      description="Estimated in the participant’s browser while speaking, not from the recording."
-    >
-      {interview.metrics === undefined ? (
-        <PartNote>
-          Not measured. Available only for consented voice interviews held after
-          timing measurement began.
-        </PartNote>
-      ) : (
-        <>
-          <SpeakingTime metrics={interview.metrics} />
-          <KeyValueList
-            orientation="horizontal"
-            divided
-            items={metricItems(interview.metrics)}
-          />
-          <PartNote>
-            Rough browser estimates — background noise and detector latency
-            shift them, and reconnects combine into the same totals.
-          </PartNote>
-        </>
-      )}
-    </PagePart>
-    <PagePart
-      title="Version and allowed uses"
-      description="Configuration snapshot and consent terms for this interview."
-    >
-      <KeyValueList
-        orientation="horizontal"
-        divided
-        items={configurationItems(interview, recordingOf(interview))}
-      />
-      <PartNote>
-        Recording is required for new interviews. Grasp may use audio to train
-        Stephen only with separate opt-in permission (earlier agreements never
-        qualify). Participants can stop training use without ending the
-        interview; removing audio, revoking the link, or deleting the interview
-        also stops future training.
-      </PartNote>
-    </PagePart>
+    <InterviewRecording interview={interview} ask={ask} />
+    <ConversationMeasures interview={interview} />
   </>
 );

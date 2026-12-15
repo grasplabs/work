@@ -5,9 +5,13 @@
  * never combined across revisions or versions: the person picks exactly
  * one of each, and every figure says how many interviews it rests on.
  */
-import type { LabRow, PersonaVariant } from "@grasp-os/shared/interview-lab";
+import type { LabRow } from "@grasp-os/shared/interview-lab";
 import { personaVariants } from "@grasp-os/shared/interview-lab";
-import { Badge } from "@grasp-os/ui/components/badge";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import {
   Card,
   CardAction,
@@ -23,7 +27,7 @@ import {
 } from "@grasp-os/ui/components/native-select";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -44,11 +48,11 @@ import {
   weightedFigure,
   wellFigure,
 } from "./comparison.ts";
-import type { Cell, Figure } from "./comparison.ts";
+import type { Cell, Figure, MeasureGroup } from "./comparison.ts";
 import { ConversationComparison } from "./conversation.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
 import { ResearchLoad, ResearchPage } from "./page.tsx";
-import { FigureGroup, ScoreChart } from "./result-parts.tsx";
+import { FigureGroup, FigureMatrix, ScoreChart } from "./result-parts.tsx";
 import { outcomesOf, statusCounts, summarize } from "./summary.ts";
 import type { Outcome, Summary } from "./summary.ts";
 import {
@@ -72,27 +76,44 @@ const styles = stylex.create({
     gap: space["4"],
     maxWidth: "56rem",
   },
-  matrix: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "repeat(3, minmax(0, 1fr))",
-      "@media (width < 64rem)": "minmax(0, 1fr)",
-    },
-    gap: space["4"],
-    alignItems: "stretch",
-  },
   single: { maxWidth: "32rem" },
   groups: { display: "grid", gap: space["5"] },
-  persona: { display: "grid", gap: space["1"] },
+  persona: { display: "grid", gap: space["2"] },
   notes: { display: "grid", gap: space["2"] },
+  // Each variant's name, then its cue: a column of names on a wide card,
+  // the cue under its name on a phone.
+  cues: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "max-content minmax(0, 1fr)",
+      "@media (width < 40rem)": "minmax(0, 1fr)",
+    },
+    columnGap: space["4"],
+    rowGap: space["1"],
+    margin: 0,
+  },
+  cue: { display: "contents" },
+  cueName: {
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
+  cueText: {
+    margin: 0,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
+  },
 });
 
 // ---- Overview ------------------------------------------------------------
 
 /**
- * Every current invite, by where it stands now, in the order an invite
- * moves: each row counts once. Then how email invitations arrived and who
- * came back.
+ * Every current invite by the stage it has reached, in the order an invite
+ * moves, so the stages add up to all invites. Then the email invitations:
+ * how many the mail service accepted, and how many went to an address that
+ * already had an open invite.
  */
 const Overview = ({
   rows,
@@ -103,53 +124,79 @@ const Overview = ({
 }) => {
   const counts = statusCounts(rows);
   const linked = rows.length - counts.emailed;
+  const ofInvites = (count: number) =>
+    rows.length === 0
+      ? "No invites yet"
+      : `${formatPercent(count / rows.length)} of invites`;
   return (
     <PagePart
       title="Overview"
-      description="All current invitations across email and personal links."
+      description="Every current invitation, by email or personal link, at the stage it has reached. Each counts once."
     >
       <StatGroup aria-label="Interview overview" columns={3}>
         <Stat
           label="Invites"
           value={String(rows.length)}
-          change={`${counts.emailed} emailed · ${linked} personal ${plural(linked, "link", "links")}`}
+          change={`${counts.emailed} by email · ${linked} personal ${plural(linked, "link", "links")}`}
         />
         <Stat
-          label="Not started"
-          value={String(counts.invited + counts.opened)}
-          change={`${counts.opened} opened link`}
+          label="Invited"
+          value={String(counts.invited)}
+          change="Link not opened yet"
         />
-        <Stat label="In progress" value={String(counts.started)} />
+        <Stat
+          label="Opened"
+          value={String(counts.opened)}
+          change="Not started yet"
+        />
+        <Stat
+          label="In progress"
+          value={String(counts.started)}
+          change="Started, not completed"
+        />
         <Stat
           label="Completed"
           value={String(counts.completed)}
-          change={
-            rows.length === 0
-              ? "No invites yet"
-              : `${formatPercent(counts.completed / rows.length)} of invites`
-          }
+          change={ofInvites(counts.completed)}
         />
         <Stat
-          label="Emails delivered"
+          label="Revoked"
+          value={String(counts.revoked)}
+          change="Link no longer works"
+        />
+      </StatGroup>
+      <StatGroup aria-label="Email invitations" columns={2}>
+        <Stat
+          label="Emails sent"
           value={String(counts.sent)}
           change={
             counts.emailed === 0
               ? "No email invites"
-              : `${counts.failed} failed · ${counts.pending} pending`
+              : `of ${counts.emailed} · ${counts.pending} pending · ${counts.failed} failed`
           }
           variant={counts.failed > 0 ? "warning" : "default"}
         />
         <Stat
           label="Returning participants"
           value={String(counts.returning)}
-          change={`${counts.revoked} ${plural(counts.revoked, "link", "links")} revoked`}
+          change={
+            counts.emailed === 0
+              ? "No email invites"
+              : "Address already had an open invite"
+          }
         />
       </StatGroup>
-      {expired === 0 ? null : (
+      <div {...stylex.props(styles.notes)}>
         <PartNote>
-          {`Scores, reviews, and measurements below also include ${expired} expired completed ${plural(expired, "interview", "interviews")} kept only as anonymous statistics. Completion rates count only current interviews that started.`}
+          Sent means the mail service accepted the email. Whether it reached the
+          inbox is not known.
         </PartNote>
-      )}
+        {expired === 0 ? null : (
+          <PartNote>
+            {`Scores, reviews, and measurements below also include ${expired} expired completed ${plural(expired, "interview", "interviews")} kept only as anonymous statistics. Completion rates count only current interviews that started.`}
+          </PartNote>
+        )}
+      </div>
     </PagePart>
   );
 };
@@ -172,14 +219,14 @@ const factsFigure: Figure = [
 // question each answers, then what only the variant matrix shows: how each
 // review dimension went and the facts found.
 const sectionsOf = (
-  summary: Summary,
+  showExpired: boolean,
   showWeighted: boolean
 ): { title: string; figures: Figure[] }[] => [
   {
     title: "Participation",
     figures: [
       completedFigure,
-      ...(summary.archived === 0 ? [] : [expiredFigure]),
+      ...(showExpired ? [expiredFigure] : []),
       activeTimeFigure,
       ratingFigure,
     ],
@@ -210,84 +257,51 @@ const cellsOf = (
 ): (readonly [string, Cell])[] =>
   figures.map(([label, cell]) => [label, cell(summary)] as const);
 
-// A persona's figures go on with the role-play estimates; own work has no
-// role to play. Whether a figure shows is the group's choice, so every
-// column of the matrix lists the same ones in the same place.
-const Figures = ({
-  rows,
-  label,
-  showRoleReview,
-  showWeighted,
-}: {
-  rows: readonly Outcome[];
-  label: string;
-  showRoleReview: boolean;
-  showWeighted: boolean;
-}) => {
+/**
+ * The same figures for each group of interviews, a cell each: whether a
+ * figure shows is the groups' choice together, so every column lists the
+ * same ones on the same line.
+ */
+const measureGroupsOf = (
+  summaries: readonly Summary[],
+  showRoleReview: boolean,
+  showWeighted: boolean
+): MeasureGroup[] =>
+  [
+    ...sectionsOf(
+      summaries.some(({ archived }) => archived > 0),
+      showWeighted
+    ),
+    ...(showRoleReview
+      ? roleRows.map(({ title, measures }) => ({ title, figures: measures }))
+      : []),
+  ].map(({ title, figures }) => ({
+    title,
+    measures: figures.map(([label, cell]) => ({
+      label,
+      cells: summaries.map(cell),
+    })),
+  }));
+
+/** Own work's figures: one group of interviews, so lists rather than a matrix. */
+const OwnWorkFigures = ({ rows }: { rows: readonly Outcome[] }) => {
   const summary = summarize(rows);
   return (
     <div {...stylex.props(styles.groups)}>
-      {sectionsOf(summary, showWeighted).map(({ title, figures }) => (
+      {sectionsOf(summary.archived > 0, false).map(({ title, figures }) => (
         <FigureGroup
           key={title}
           title={title}
-          label={`${label}, ${title}`}
+          label={`Own work results, ${title}`}
           figures={cellsOf(figures, summary)}
         />
       ))}
-      {showRoleReview
-        ? roleRows.map(({ title, measures }) => (
-            <FigureGroup
-              key={title}
-              title={title}
-              label={`${label}, ${title}`}
-              figures={cellsOf(measures, summary)}
-            />
-          ))
-        : null}
     </div>
   );
 };
 
 const interviewCount = (count: number) =>
   `${count} ${plural(count, "interview", "interviews")}`;
-
-const VariantColumn = ({
-  variant,
-  rows,
-  showRoleReview,
-  showWeighted,
-}: {
-  variant: PersonaVariant;
-  rows: readonly Outcome[];
-  showRoleReview: boolean;
-  showWeighted: boolean;
-}) => {
-  const { label, cue } = variantWords[variant];
-  return (
-    <Card asChild fullHeight>
-      <section aria-label={`${label} variant`}>
-        <CardHeader>
-          <CardTitle>{label}</CardTitle>
-          <CardDescription>{cue}</CardDescription>
-          <CardAction>
-            <Badge variant="secondary" size="sm">
-              {interviewCount(rows.length)}
-            </Badge>
-          </CardAction>
-        </CardHeader>
-        <CardContent>
-          <Figures
-            rows={rows}
-            label={`${label} results`}
-            showRoleReview={showRoleReview}
-            showWeighted={showWeighted}
-          />
-        </CardContent>
-      </section>
-    </Card>
-  );
-};
 
 // ---- Results by variant -------------------------------------------------
 
@@ -340,10 +354,10 @@ export const Results = ({
     ? used.filter((row) => playsRole(row, role))
     : used;
   const note = roleNote(used, role);
-  const byVariant = personaVariants.map((variant) => ({
-    variant,
-    rows: played.filter((row) => row.persona?.variant === variant),
-  }));
+  const byVariant = personaVariants.map((variant) => {
+    const rows = played.filter((row) => row.persona?.variant === variant);
+    return { variant, rows, summary: summarize(rows) };
+  });
   return (
     <PagePart
       title="Results by variant"
@@ -427,11 +441,8 @@ export const Results = ({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <Figures
+              <OwnWorkFigures
                 rows={forVersion.filter((row) => row.persona === undefined)}
-                label="Own work results"
-                showRoleReview={false}
-                showWeighted={false}
               />
             </CardContent>
           </section>
@@ -442,63 +453,83 @@ export const Results = ({
             <CardHeader>
               <CardTitle>{revisionLabel(revision)}</CardTitle>
               <CardDescription>
-                All three variants share this exact persona data. Only the
-                participant’s speaking style changes.
+                {[
+                  revision.title,
+                  revision.company,
+                  revision.team,
+                  kindWords[revision.kind],
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </CardDescription>
               <CardAction>
-                <Link to="/research/personas" search={{ persona: revision.id }}>
+                <Link
+                  to="/research/personas"
+                  search={{ persona: revision.id, revision: revision.version }}
+                >
                   View persona
                 </Link>
               </CardAction>
             </CardHeader>
             <CardContent>
               <div {...stylex.props(styles.persona)}>
-                <Text size="sm">
-                  {[
-                    revision.title,
-                    revision.company,
-                    revision.team,
-                    kindWords[revision.kind],
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
                 <PartNote>
                   {`${revision.facts.length} ${plural(revision.facts.length, "fact", "facts")} · created ${formatDate(new Date(revision.createdAt).toISOString())}${revision.archived ? " · archived" : ""}`}
                 </PartNote>
+                <Text size="sm">
+                  All three variants share this exact persona data. Only the
+                  participant’s speaking style changes:
+                </Text>
+                <dl {...stylex.props(styles.cues)}>
+                  {personaVariants.map((variant) => (
+                    <div key={variant} {...stylex.props(styles.cue)}>
+                      <dt {...stylex.props(styles.cueName)}>
+                        {variantWords[variant].label}
+                      </dt>
+                      <dd {...stylex.props(styles.cueText)}>
+                        {variantWords[variant].cue}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               </div>
             </CardContent>
           </Card>
+          {note === null ? null : (
+            <Alert variant="info">
+              <AlertTitle>Read these figures with care</AlertTitle>
+              <AlertDescription>{note}</AlertDescription>
+            </Alert>
+          )}
           {used.length === 0 ? (
             <EmptyPart>
               {`No interviews for ${revisionLabel(revision)} with ${version || "this version"} yet.`}
             </EmptyPart>
           ) : (
-            <ScoreChart
-              label="Average raw score by variant"
-              bars={byVariant.map(({ variant, rows }) => {
-                const { score, scored } = summarize(rows);
-                return { name: variantWords[variant].label, score, scored };
-              })}
-            />
-          )}
-          <div {...stylex.props(styles.matrix)}>
-            {byVariant.map(({ variant, rows }) => (
-              <VariantColumn
-                key={variant}
-                variant={variant}
-                showRoleReview={showRoleReview}
-                showWeighted={showWeighted}
-                rows={rows}
+            <>
+              <ScoreChart
+                label="Average raw score by variant"
+                bars={byVariant.map(({ variant, summary }) => ({
+                  name: variantWords[variant].label,
+                  score: summary.score,
+                  scored: summary.scored,
+                }))}
               />
-            ))}
-          </div>
-          {showRoleReview ? (
-            <div {...stylex.props(styles.notes)}>
-              {note === null ? null : <PartNote>{note}</PartNote>}
-              <PartNote>{estimateNote}</PartNote>
-            </div>
-          ) : null}
+              <FigureMatrix
+                caption={`Variants of ${revisionLabel(revision)} with ${version}. Under each figure, what it rests on.`}
+                columns={byVariant.map(({ variant, rows }) => ({
+                  name: variantWords[variant].label,
+                  detail: interviewCount(rows.length),
+                }))}
+                groups={measureGroupsOf(
+                  byVariant.map(({ summary }) => summary),
+                  showRoleReview,
+                  showWeighted
+                )}
+              />
+              {showRoleReview ? <PartNote>{estimateNote}</PartNote> : null}
+            </>
+          )}
         </>
       )}
     </PagePart>

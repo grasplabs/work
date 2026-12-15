@@ -50,6 +50,7 @@ import {
   FieldLegend,
   FieldSet,
 } from "@grasp-os/ui/components/field";
+import { Form } from "@grasp-os/ui/components/form";
 import { Input } from "@grasp-os/ui/components/input";
 import {
   NativeSelect,
@@ -60,7 +61,8 @@ import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Icon, PencilIcon, PlusIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { requestLab } from "./manage.ts";
 import {
@@ -73,7 +75,6 @@ import {
 import { kindWords } from "./words.ts";
 
 const styles = stylex.create({
-  form: { display: "grid", gap: space["8"] },
   group: { display: "grid", gap: space["4"] },
   pair: {
     display: "grid",
@@ -81,13 +82,23 @@ const styles = stylex.create({
     gap: space["4"],
   },
   facts: { display: "grid", gap: space["4"] },
-  // The fact's words on a line of their own, its topic, depth and removal under them.
+  // The fact's words on a line of their own; its topic, depth and removal under them, the two
+  // choices sharing the line and each on its own line when the dialog is narrow.
   fact: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) auto",
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
     gap: space["2"],
   },
-  words: { gridColumn: "1 / -1" },
+  words: { flexBasis: "100%", minWidth: 0 },
+  choice: { flexGrow: 1, flexBasis: "10rem", minWidth: 0 },
+  tools: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
+  },
   add: { justifySelf: "start" },
   figure: { fontVariantNumeric: "tabular-nums" },
   depths: {
@@ -100,6 +111,8 @@ const styles = stylex.create({
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
   },
+  // What to fix, between the part that scrolls and the actions: always in view beside Save.
+  problem: { marginInline: space["6"], marginBlockStart: space["4"] },
 });
 
 /**
@@ -122,22 +135,42 @@ const rowsOf = (persona: PersonaVersion | undefined): FactRow[] => {
   }));
 };
 
-/** The facts and their guides to save, or what to fix first. */
+/** What to fix, and where: a field of the form by its name, or a fact's row by its key. */
+interface Problem {
+  words: string;
+  field?: string;
+  row?: string;
+  /** The topic whose Add fact button to go to, when there is no fact at all. */
+  add?: PersonaTopic;
+}
+
+/** The facts and their guides to save, with the rows they came from, or what to fix first. */
 const factsOf = (
   rows: readonly FactRow[]
-): { facts: string[]; factGuides?: FactGuide[] } | { error: string } => {
+):
+  | { facts: string[]; factGuides?: FactGuide[]; kept: FactRow[] }
+  | { problem: Problem } => {
   const kept = rows
     .map((row) => ({ ...row, text: row.text.trim() }))
     .filter((row) => row.text !== "");
   const guides = kept.flatMap((row) => (row.guide === null ? [] : [row.guide]));
   if (kept.length === 0) {
-    return { error: "Add at least one fact." };
+    return {
+      problem: { words: "Add at least one fact.", add: personaTopics[0] },
+    };
   }
   if (guides.length > 0 && guides.length < kept.length) {
-    return { error: "Choose a topic for every fact under “Needs a topic”." };
+    return {
+      problem: {
+        words: "Choose a topic for every fact under “Needs a topic”.",
+        row: kept.find((row) => row.guide === null)?.key,
+      },
+    };
   }
   const facts = kept.map((row) => row.text);
-  return guides.length === 0 ? { facts } : { facts, factGuides: guides };
+  return guides.length === 0
+    ? { facts, kept }
+    : { facts, factGuides: guides, kept };
 };
 
 const profileWords = "Keep job title, company, and team to 80 characters each.";
@@ -153,13 +186,43 @@ const fieldWords: Record<string, string> = {
   factGuides: factWords,
 };
 
-/** What to fix first, for the first field the persona's schema refused. */
-const problemOf = (issues: readonly { path: PropertyKey[] }[]): string => {
-  const [field] = issues[0]?.path ?? [];
-  return typeof field === "string" && Object.hasOwn(fieldWords, field)
-    ? (fieldWords[field] ?? "")
-    : "Check the persona details and try again.";
+/** What to fix first, and where, for the first field the persona's schema refused. */
+const problemOf = (
+  issues: readonly { path: PropertyKey[] }[],
+  kept: readonly FactRow[]
+): Problem => {
+  const [field, index] = issues[0]?.path ?? [];
+  if (typeof field !== "string" || !Object.hasOwn(fieldWords, field)) {
+    return { words: "Check the persona details and try again." };
+  }
+  const words = fieldWords[field] ?? "";
+  if (field === "facts" || field === "factGuides") {
+    return {
+      words,
+      row: typeof index === "number" ? kept[index]?.key : undefined,
+    };
+  }
+  return { words, field };
 };
+
+type Section = PersonaTopic | "none";
+
+const sectionOf = (row: FactRow): Section => row.guide?.topic ?? "none";
+
+const sectionWords = (section: Section) =>
+  section === "none" ? "Needs a topic" : topicWords[section];
+
+/**
+ * A fact's own name, so each of its controls says which fact it is for:
+ * "Workflow fact 2", "fact 1 without a topic".
+ */
+const factName = (section: Section, place: number) =>
+  section === "none"
+    ? `fact ${place} without a topic`
+    : `${topicWords[section]} fact ${place}`;
+
+const capital = (words: string) =>
+  `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}`;
 
 // Sections open at first: an older revision's facts without a topic, or the
 // first topic of a new persona, so the first fact is one press away.
@@ -178,11 +241,13 @@ export const PersonaEditor = ({
   persona?: PersonaVersion;
   saved: (id: string | undefined) => void;
 }) => {
+  const formId = useId();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [rows, setRows] = useState<FactRow[]>([]);
   const [opened, setOpened] = useState<string[]>([]);
+  const idOf = (part: string) => `${formId}-${part}`;
   const change = (next: boolean) => {
     if (!busy) {
       if (next) {
@@ -191,7 +256,7 @@ export const PersonaEditor = ({
         setOpened(openedFor(start));
       }
       setOpen(next);
-      setError(null);
+      setProblem(null);
     }
   };
   const edit = (key: string, patch: Partial<FactRow>) => {
@@ -215,21 +280,61 @@ export const PersonaEditor = ({
     });
     setOpened((current) => [...new Set([...current, topic])]);
   };
-  const save = async (form: FormData) => {
+  // Every fact still without a topic, filed under one.
+  const fileAll = (topic: PersonaTopic) => {
+    setRows((current) =>
+      current.map((row) =>
+        row.guide === null
+          ? { ...row, guide: { topic, depth: topicDepths[topic] } }
+          : row
+      )
+    );
+    setOpened((current) => [
+      ...new Set([...current.filter((each) => each !== "none"), topic]),
+    ]);
+  };
+  // Says what to fix, opens the section that holds it and puts focus on it,
+  // so it is in view however long the persona is. Nothing typed is lost:
+  // the dialog stays open with every field as it was.
+  const refuse = (found: Problem, form: HTMLFormElement | null) => {
+    setProblem(found);
+    const row = rows.find((each) => each.key === found.row);
+    const section = row === undefined ? found.add : sectionOf(row);
+    if (section !== undefined) {
+      flushSync(() => {
+        setOpened((current) => [...new Set([...current, section])]);
+      });
+    }
+    const target =
+      found.field === undefined
+        ? form?.querySelector(
+            `#${CSS.escape(
+              row === undefined
+                ? idOf(`add-${found.add ?? ""}`)
+                : idOf(`${row.guide === null ? "topic" : "fact"}-${row.key}`)
+            )}`
+          )
+        : form?.elements.namedItem(found.field);
+    if (target instanceof HTMLElement) {
+      target.focus();
+    }
+  };
+  const save = async (form: HTMLFormElement) => {
     const facts = factsOf(rows);
-    if ("error" in facts) {
-      setError(facts.error);
+    if ("problem" in facts) {
+      refuse(facts.problem, form);
       return;
     }
+    const { kept, ...chosen } = facts;
     const input = personaInputSchema.safeParse({
-      ...Object.fromEntries(form),
-      ...facts,
+      ...Object.fromEntries(new FormData(form)),
+      ...chosen,
     });
     if (!input.success) {
-      setError(problemOf(input.error.issues));
+      refuse(problemOf(input.error.issues, kept), form);
       return;
     }
-    setError(null);
+    setProblem(null);
     setBusy(true);
     const result = await requestLab(
       persona === undefined
@@ -243,12 +348,25 @@ export const PersonaEditor = ({
     );
     setBusy(false);
     if (result.type === "error") {
-      setError(result.message);
+      setProblem({ words: result.message });
       return;
     }
     setOpen(false);
     saved(persona?.id);
   };
+  const sections: Section[] = [
+    ...(rows.some((row) => row.guide === null) ? (["none"] as const) : []),
+    ...personaTopics,
+  ];
+  const allOpen = sections.every((section) => opened.includes(section));
+  const unfiled = rows.filter((row) => row.guide === null).length;
+  // The problem is a fact without a topic: every such fact's topic is marked.
+  const topicsMissing =
+    rows.find((row) => row.key === problem?.row)?.guide === null;
+  // The field the schema refused, marked as wrong until the next try.
+  const wrong = (field: string) =>
+    problem?.field === field ? { "aria-invalid": true as const } : {};
+  const problemId = idOf("problem");
   return (
     <Dialog open={open} dismissible={!busy} onOpenChange={change}>
       <DialogTrigger asChild>
@@ -275,99 +393,108 @@ export const PersonaEditor = ({
               : `Saving creates revision ${persona.version + 1}. Revision ${persona.version} and interviews pinned to it won’t change.`}
           </DialogDescription>
         </DialogHeader>
-        <form
-          autoComplete="off"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!busy) {
-              void save(new FormData(event.currentTarget));
+        <DialogBody>
+          <Form
+            id={formId}
+            aria-label={
+              persona === undefined ? "New persona" : `Edit ${persona.name}`
             }
-          }}
-        >
-          <DialogBody>
-            <div {...stylex.props(styles.form)}>
-              <FieldSet>
-                <FieldLegend>Who they are</FieldLegend>
-                <FieldGroup>
-                  <div {...stylex.props(styles.pair)}>
-                    <Field>
-                      <FieldLabel>Name</FieldLabel>
-                      <Input
-                        name="name"
-                        required
-                        maxLength={80}
-                        defaultValue={persona?.name}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel>Job title</FieldLabel>
-                      <Input
-                        name="title"
-                        maxLength={80}
-                        defaultValue={persona?.title}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel>Company</FieldLabel>
-                      <Input
-                        name="company"
-                        maxLength={80}
-                        defaultValue={persona?.company}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel>Team</FieldLabel>
-                      <Input
-                        name="team"
-                        maxLength={80}
-                        defaultValue={persona?.team}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel>Interview focus</FieldLabel>
-                      <NativeSelect
-                        name="kind"
-                        defaultValue={persona?.kind ?? "own"}
-                      >
-                        <NativeSelectOption value="own">
-                          {kindWords.own}
-                        </NativeSelectOption>
-                        <NativeSelectOption value="lead">
-                          {kindWords.lead}
-                        </NativeSelectOption>
-                      </NativeSelect>
-                      <FieldDescription>
-                        Whether they talk about their own work or lead a team.
-                      </FieldDescription>
-                    </Field>
-                  </div>
+            autoComplete="off"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy) {
+                void save(event.currentTarget);
+              }
+            }}
+          >
+            <FieldSet>
+              <FieldLegend>Who they are</FieldLegend>
+              <FieldGroup>
+                <div {...stylex.props(styles.pair)}>
                   <Field>
-                    <FieldLabel>Background</FieldLabel>
-                    <Textarea
-                      name="background"
+                    <FieldLabel>Name</FieldLabel>
+                    <Input
+                      name="name"
                       required
-                      rows={4}
-                      maxLength={4000}
-                      defaultValue={persona?.background}
+                      maxLength={80}
+                      defaultValue={persona?.name}
+                      {...wrong("name")}
                     />
+                  </Field>
+                  <Field>
+                    <FieldLabel>Job title</FieldLabel>
+                    <Input
+                      name="title"
+                      maxLength={80}
+                      defaultValue={persona?.title}
+                      {...wrong("title")}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>Company</FieldLabel>
+                    <Input
+                      name="company"
+                      maxLength={80}
+                      defaultValue={persona?.company}
+                      {...wrong("company")}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>Team</FieldLabel>
+                    <Input
+                      name="team"
+                      maxLength={80}
+                      defaultValue={persona?.team}
+                      {...wrong("team")}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>Interview focus</FieldLabel>
+                    <NativeSelect
+                      name="kind"
+                      defaultValue={persona?.kind ?? "own"}
+                    >
+                      <NativeSelectOption value="own">
+                        {kindWords.own}
+                      </NativeSelectOption>
+                      <NativeSelectOption value="lead">
+                        {kindWords.lead}
+                      </NativeSelectOption>
+                    </NativeSelect>
                     <FieldDescription>
-                      Context the participant needs to stay in character.
-                      Stephen never sees this.
+                      Whether they talk about their own work or lead a team.
                     </FieldDescription>
                   </Field>
-                </FieldGroup>
-              </FieldSet>
-              <FieldSet>
-                <FieldLegend>
-                  {"Facts · "}
-                  <span {...stylex.props(styles.figure)}>
-                    {`${rows.length} of ${maxPersonaFacts}`}
-                  </span>
-                </FieldLegend>
-                <FieldGroup>
+                </div>
+                <Field>
+                  <FieldLabel>Background</FieldLabel>
+                  <Textarea
+                    name="background"
+                    required
+                    rows={4}
+                    maxLength={4000}
+                    defaultValue={persona?.background}
+                    {...wrong("background")}
+                  />
                   <FieldDescription>
-                    {`Write clear, standalone facts grouped by topic. Depth sets each fact’s weight in the weighted score (${factDepths.map(depthWords).join(", ")}).`}
+                    Context the participant needs to stay in character. Stephen
+                    never sees this.
                   </FieldDescription>
+                </Field>
+              </FieldGroup>
+            </FieldSet>
+            <FieldSet>
+              <FieldLegend>
+                {"Facts · "}
+                <span {...stylex.props(styles.figure)}>
+                  {`${rows.length} of ${maxPersonaFacts}`}
+                </span>
+              </FieldLegend>
+              <FieldGroup>
+                <FieldDescription>
+                  {`Write clear, standalone facts grouped by topic. Depth sets each fact’s weight in the weighted score (${factDepths.map(depthWords).join(", ")}).`}
+                </FieldDescription>
+                <div {...stylex.props(styles.tools)}>
                   <Collapsible variant="plain" fitContent>
                     <CollapsibleTrigger>How depth counts</CollapsibleTrigger>
                     <CollapsibleContent>
@@ -384,42 +511,83 @@ export const PersonaEditor = ({
                       </ul>
                     </CollapsibleContent>
                   </Collapsible>
-                  <Accordion multiple value={opened} onValueChange={setOpened}>
-                    {[
-                      ...(rows.some((row) => row.guide === null)
-                        ? (["none"] as const)
-                        : []),
-                      ...personaTopics,
-                    ].map((topic) => {
-                      const shown = rows.filter(
-                        (row) => (row.guide?.topic ?? "none") === topic
-                      );
-                      const name =
-                        topic === "none" ? "Needs a topic" : topicWords[topic];
-                      return (
-                        <AccordionItem key={topic} value={topic}>
-                          <AccordionTrigger>
-                            {shown.length === 0
-                              ? name
-                              : `${name} · ${shown.length}`}
-                          </AccordionTrigger>
-                          <AccordionContent>
-                            <div {...stylex.props(styles.facts)}>
-                              <Text size="xs" color="muted">
-                                {topic === "none"
-                                  ? "Facts from an earlier revision. Give each one a topic, or leave them all without one."
-                                  : topicHints[topic]}
-                              </Text>
-                              {shown.map((row) => (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setOpened(allOpen ? [] : sections);
+                    }}
+                  >
+                    {allOpen ? "Collapse all topics" : "Expand all topics"}
+                  </Button>
+                </div>
+                <Accordion multiple value={opened} onValueChange={setOpened}>
+                  {sections.map((section) => {
+                    const shown = rows.filter(
+                      (row) => sectionOf(row) === section
+                    );
+                    const name = sectionWords(section);
+                    return (
+                      <AccordionItem key={section} value={section}>
+                        <AccordionTrigger>
+                          {shown.length === 0
+                            ? name
+                            : `${name} · ${shown.length}`}
+                        </AccordionTrigger>
+                        <AccordionContent>
+                          <div {...stylex.props(styles.facts)}>
+                            <Text size="xs" color="muted">
+                              {section === "none"
+                                ? "Facts from an earlier revision. Give each one a topic, or leave them all without one."
+                                : topicHints[section]}
+                            </Text>
+                            {section === "none" && unfiled > 1 ? (
+                              <NativeSelect
+                                aria-label={`Topic for all ${unfiled} facts without one`}
+                                value=""
+                                style={styles.add}
+                                onChange={(event) => {
+                                  const next = personaTopics.find(
+                                    (each) => each === event.currentTarget.value
+                                  );
+                                  if (next !== undefined) {
+                                    fileAll(next);
+                                  }
+                                }}
+                              >
+                                <NativeSelectOption value="">
+                                  {`File all ${unfiled} under…`}
+                                </NativeSelectOption>
+                                {personaTopics.map((each) => (
+                                  <NativeSelectOption key={each} value={each}>
+                                    {topicWords[each]}
+                                  </NativeSelectOption>
+                                ))}
+                              </NativeSelect>
+                            ) : null}
+                            {shown.map((row, index) => {
+                              const fact = factName(section, index + 1);
+                              const needsTopic =
+                                row.guide === null && topicsMissing;
+                              return (
                                 <div
                                   key={row.key}
                                   {...stylex.props(styles.fact)}
                                 >
                                   <Input
-                                    aria-label="Fact"
+                                    id={idOf(`fact-${row.key}`)}
+                                    aria-label={capital(fact)}
                                     value={row.text}
                                     maxLength={500}
                                     style={styles.words}
+                                    {...(problem?.row === row.key &&
+                                    row.guide !== null
+                                      ? {
+                                          "aria-invalid": true as const,
+                                          "aria-describedby": problemId,
+                                        }
+                                      : {})}
                                     onChange={(event) => {
                                       edit(row.key, {
                                         text: event.currentTarget.value,
@@ -427,9 +595,16 @@ export const PersonaEditor = ({
                                     }}
                                   />
                                   <NativeSelect
-                                    aria-label="Topic"
-                                    size="sm"
+                                    id={idOf(`topic-${row.key}`)}
+                                    aria-label={`Topic for ${fact}`}
                                     value={row.guide?.topic ?? ""}
+                                    style={styles.choice}
+                                    {...(needsTopic
+                                      ? {
+                                          "aria-invalid": true as const,
+                                          "aria-describedby": problemId,
+                                        }
+                                      : {})}
                                     onChange={(event) => {
                                       const next = personaTopics.find(
                                         (each) =>
@@ -459,10 +634,10 @@ export const PersonaEditor = ({
                                     ]}
                                   </NativeSelect>
                                   <NativeSelect
-                                    aria-label="Depth"
-                                    size="sm"
+                                    aria-label={`Depth for ${fact}`}
                                     disabled={row.guide === null}
                                     value={row.guide?.depth ?? ""}
+                                    style={styles.choice}
                                     onChange={(event) => {
                                       const depth = factDepths.find(
                                         (each) =>
@@ -496,8 +671,8 @@ export const PersonaEditor = ({
                                   <Button
                                     type="button"
                                     variant="ghost"
-                                    size="icon-sm"
-                                    aria-label="Remove fact"
+                                    size="icon"
+                                    aria-label={`Remove ${fact}`}
                                     onClick={() => {
                                       setRows((current) =>
                                         current.filter(
@@ -509,55 +684,57 @@ export const PersonaEditor = ({
                                     <Icon icon={TrashIcon} />
                                   </Button>
                                 </div>
-                              ))}
-                              {topic === "none" ? null : (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={rows.length >= maxPersonaFacts}
-                                  style={styles.add}
-                                  onClick={() => {
-                                    add(topic);
-                                  }}
-                                >
-                                  <Icon icon={PlusIcon} />
-                                  Add fact
-                                </Button>
-                              )}
-                            </div>
-                          </AccordionContent>
-                        </AccordionItem>
-                      );
-                    })}
-                  </Accordion>
-                </FieldGroup>
-              </FieldSet>
-              {error === null ? null : (
-                <Alert variant="destructive">
-                  <AlertTitle>{error}</AlertTitle>
-                </Alert>
-              )}
-            </div>
-          </DialogBody>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                change(false);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {persona === undefined
-                ? "Create persona"
-                : `Save revision ${persona.version + 1}`}
-            </Button>
-          </DialogFooter>
-        </form>
+                              );
+                            })}
+                            {section === "none" ? null : (
+                              <Button
+                                type="button"
+                                id={idOf(`add-${section}`)}
+                                variant="outline"
+                                size="sm"
+                                aria-label={`Add fact to ${topicWords[section]}`}
+                                disabled={rows.length >= maxPersonaFacts}
+                                style={styles.add}
+                                onClick={() => {
+                                  add(section);
+                                }}
+                              >
+                                <Icon icon={PlusIcon} />
+                                Add fact
+                              </Button>
+                            )}
+                          </div>
+                        </AccordionContent>
+                      </AccordionItem>
+                    );
+                  })}
+                </Accordion>
+              </FieldGroup>
+            </FieldSet>
+          </Form>
+        </DialogBody>
+        {problem === null ? null : (
+          <Alert variant="destructive" id={problemId} style={styles.problem}>
+            <AlertTitle>{problem.words}</AlertTitle>
+          </Alert>
+        )}
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              change(false);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} disabled={busy}>
+            {persona === undefined
+              ? "Create persona"
+              : `Save revision ${persona.version + 1}`}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -6,18 +6,22 @@ import type { Locator, Page } from "@playwright/test";
 const expectUsableField = async (page: Page, field: Locator) => {
   const desktop = page.viewportSize();
   await expect(field).toBeVisible();
-  const checkWidth = async () => {
+  const checkLayout = async () => {
     await expect
       .poll(async () => {
         const bounds = await field.boundingBox();
         return bounds?.width ?? 0;
       })
       .toBeGreaterThan(120);
+    // The form's actions must remain reachable even with many fields.
+    await expect(
+      page.getByRole("dialog").locator('button[type="submit"]')
+    ).toBeInViewport({ ratio: 1 });
   };
-  await checkWidth();
+  await checkLayout();
   if (desktop) {
     await page.setViewportSize({ width: 390, height: 844 });
-    await checkWidth();
+    await checkLayout();
     await page.setViewportSize(desktop);
   }
 };
@@ -28,12 +32,26 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   // The interviewer version to issue the link with, as staff add it.
   const version = `Stephen ${crypto.randomUUID().slice(0, 8)}`;
   await page.goto("/research/settings", { waitUntil: "networkidle" });
+  // The number and its unit must fit together, including the thousands separator.
+  const retention = page.getByLabel("Keep interviews and audio for", {
+    exact: true,
+  });
+  await expect(retention).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        await retention.evaluate(
+          (input) => input.scrollWidth <= input.clientWidth
+        )
+    )
+    .toBe(true);
   await page.getByRole("button", { name: "Add version" }).click();
   const adding = page.getByRole("dialog");
   await adding
     .getByLabel("ElevenLabs agent")
     .selectOption({ label: "Research interviewer" });
   await expect(adding.getByText("Privacy settings verified")).toBeVisible();
+  await expectUsableField(page, adding.getByLabel("Public label"));
   await adding.getByLabel("Public label").fill(version);
   await adding.getByRole("button", { name: "Add version" }).click();
   // Its card, named by its label.
@@ -50,7 +68,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await editor.getByLabel("Background").fill("Runs the monthly close.");
   await editor.getByRole("button", { name: "Add fact" }).first().click();
   await editor
-    .getByLabel("Fact", { exact: true })
+    .getByRole("textbox", { name: "Responsibilities fact 1" })
     .fill("Closes the books on day five");
   await editor.getByRole("button", { name: "Create persona" }).click();
   const createdPersona = page.getByRole("link", { name: persona });
@@ -65,18 +83,25 @@ test("staff add an interviewer version and a persona, issue one personal link wi
 
   const name = `Maya ${crypto.randomUUID().slice(0, 8)}`;
   await page.goto("/research/interviews", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Invite by email" }).click();
+  const email = page.getByRole("dialog");
+  await expectUsableField(page, email.getByLabel("Email addresses"));
+  await email.getByRole("button", { name: "Cancel" }).click();
+  await expect(email).toBeHidden();
   await page.getByRole("button", { name: "Personal link" }).click();
   const dialog = page.getByRole("dialog");
   await expectUsableField(page, dialog.getByLabel("Participant name"));
   await dialog
-    .getByLabel("Persona")
+    .getByRole("combobox", { name: "Persona", exact: true })
     .selectOption({ label: `${persona} (revision 1)` });
   await dialog.getByLabel("Variant").selectOption("reserved");
   await dialog.getByLabel("Interviewer version").selectOption(version);
   await dialog.getByLabel("Participant name").fill(name);
   await dialog.getByRole("button", { name: "Create link" }).click();
   // The interview's own address, its token only in the fragment.
-  await expect(dialog.getByLabel("Personal link")).toHaveValue(
+  await expect(
+    dialog.getByRole("textbox", { name: "Personal link", exact: true })
+  ).toHaveValue(
     /^https:\/\/research\.test\/interviews\/[\da-f-]{36}#[\w-]{43}$/u
   );
   await dialog.getByRole("button", { name: "Done" }).click();
@@ -89,6 +114,15 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await stages.getByText(/^Invited/u).click();
   await participant.click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
+  await page.goBack();
+  await expect(
+    page.getByRole("searchbox", { name: "Search interviews" })
+  ).toHaveValue(name);
+  await expect(stages.getByText(/^Invited/u)).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await participant.click();
   await expect(
     page.getByText("Reserved variant", { exact: false })
   ).toBeVisible();
@@ -115,4 +149,63 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   ).toHaveCount(0);
   await page.getByRole("button", { name: /\d+ archived versions?/u }).click();
   await expect(page.getByText(version, { exact: true })).toBeVisible();
+});
+
+test("staff find a fact in a collapsed topic and open the exact earlier revision", async ({
+  page,
+}) => {
+  const name = `Sofia ${crypto.randomUUID().slice(0, 8)}`;
+  await page.goto("/research/personas", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "New persona" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByLabel("Background").fill("Manages group bookings.");
+  const add = dialog.getByRole("button", {
+    name: "Add fact to Responsibilities",
+  });
+  const duties = [
+    "Books coaches",
+    "Reserves deck space",
+    "Approves refunds",
+    "Confirms passenger counts",
+    "Reissues tickets",
+    "Trains new colleagues",
+    "Arranges boarding assistance",
+    "Checks the sailing schedule",
+  ];
+  for (const [index, duty] of duties.entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- each click creates the next numbered input
+    await add.click();
+    // oxlint-disable-next-line no-await-in-loop -- finish this row before adding the next
+    await dialog
+      .getByRole("textbox", { name: `Responsibilities fact ${index + 1}` })
+      .fill(duty);
+  }
+  await dialog.getByRole("button", { name: "Create persona" }).click();
+  await page.getByRole("link", { name }).click();
+  const topic = page.getByRole("button", { name: /^Responsibilities/u });
+  await expect(topic).toHaveAttribute("aria-expanded", "false");
+  const search = page.getByRole("searchbox", { name: "Search facts" });
+  await search.fill("refunds");
+  await expect(
+    page.getByText("Approves refunds", { exact: true })
+  ).toBeVisible();
+  await expect(page.getByText("Books coaches", { exact: true })).toBeHidden();
+  await search.clear();
+  await page.getByRole("button", { name: "Edit persona" }).click();
+  await dialog.getByLabel("Background").fill("Manages all bookings.");
+  await dialog.getByRole("button", { name: "Save revision 2" }).click();
+  await page.getByRole("link", { name: /^Revision 1/u }).click();
+  await expect(page).toHaveURL(/[?&]revision=1(?:&|$)/u);
+  await page.reload();
+  await expect(
+    page.getByText("Manages group bookings.", { exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit persona" })).toHaveCount(
+    0
+  );
+  await page.getByRole("link", { name: "View current revision" }).click();
+  await expect(
+    page.getByText("Manages all bookings.", { exact: true })
+  ).toBeVisible();
 });

@@ -30,7 +30,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
 import {
   Field,
@@ -47,7 +46,7 @@ import {
 } from "@grasp-os/ui/components/native-select";
 import { NumberField } from "@grasp-os/ui/components/number-field";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import { CopyIcon, Icon, LinkIcon, MailIcon } from "@grasp-os/ui/lib/icons";
+import { CopyIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -57,6 +56,15 @@ import { requestLab } from "./manage.ts";
 import { kindWords, languages, textOf, variantWords } from "./words.ts";
 
 const styles = stylex.create({
+  // The form holds the dialog's body and footer: it shrinks with the
+  // panel, so on a phone or a short window the body scrolls and Cancel
+  // and the main action stay in sight under it.
+  dialogForm: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+  },
   form: { display: "grid", gap: space["6"] },
   figure: { fontVariantNumeric: "tabular-nums" },
   pair: {
@@ -356,8 +364,8 @@ const InviteFields = ({
             <FieldDescription>
               <span {...stylex.props(styles.figure)}>
                 {kept === null
-                  ? `From 1 to ${whole(labRetentionDays)} days (5 years max), counted from today. Choose the shortest period you need.`
-                  : `Deleted on ${daysFrom(now, kept)} (max ${whole(labRetentionDays)} days / 5 years). Unaccepted invites expire on ${daysFrom(now, Math.min(labInviteDays, kept))}. Choose the shortest period you need.`}
+                  ? `Enter 1 to ${whole(labRetentionDays)} days (5 years), counted from today.`
+                  : `The interview and its audio are deleted on ${daysFrom(now, kept)}. If they haven’t agreed to take part by ${daysFrom(now, Math.min(labInviteDays, kept))}, the link stops working and the invitation is deleted then.`}
               </span>
             </FieldDescription>
           </Field>
@@ -575,17 +583,24 @@ const send = async (
     : { type: "delivery", sent, failed, refused: reason, unsent };
 };
 
-/** A dialog that invites by personal link or, with `email`, by email. */
+/**
+ * A dialog that invites by personal link or, with `email`, by email. The
+ * page opens it from its own header Button, so the header can fold that
+ * Button into its More menu on a phone.
+ */
 export const Invite = ({
   setup,
   email,
+  open,
+  onOpenChange,
   refresh,
 }: {
   setup: InviteSetup;
   email: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   refresh: () => void;
 }) => {
-  const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -593,7 +608,7 @@ export const Invite = ({
     if (busy) {
       return;
     }
-    setOpen(next);
+    onOpenChange(next);
     setOutcome(null);
     setError(null);
   };
@@ -621,15 +636,6 @@ export const Invite = ({
       dismissible={!busy && outcome === null}
       onOpenChange={change}
     >
-      <DialogTrigger asChild>
-        <Button
-          variant={email ? "default" : "outline"}
-          disabled={setup.versions.length === 0 || setup.paused}
-        >
-          <Icon icon={email ? MailIcon : LinkIcon} />
-          {email ? "Invite by email" : "Personal link"}
-        </Button>
-      </DialogTrigger>
       <DialogContent showCloseButton={!busy && outcome === null}>
         {outcome?.type === "link" ? (
           <PersonalLink close={done} url={outcome.url} />
@@ -655,6 +661,7 @@ export const Invite = ({
             </DialogHeader>
             <form
               autoComplete="off"
+              {...stylex.props(styles.dialogForm)}
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!busy) {
@@ -666,9 +673,18 @@ export const Invite = ({
                 <div {...stylex.props(styles.form)}>
                   <InviteFields setup={setup} email={email} />
                   {error === null ? null : (
-                    <Alert variant="destructive">
-                      <AlertTitle>{error}</AlertTitle>
-                    </Alert>
+                    // Last in a body that may scroll: brought into view
+                    // each time it says something new.
+                    <div
+                      key={error}
+                      ref={(node) => {
+                        node?.scrollIntoView({ block: "nearest" });
+                      }}
+                    >
+                      <Alert variant="destructive">
+                        <AlertTitle>{error}</AlertTitle>
+                      </Alert>
+                    </div>
                   )}
                 </div>
               </DialogBody>

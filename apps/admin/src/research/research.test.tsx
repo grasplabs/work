@@ -165,6 +165,7 @@ const research =
       benchmarks = [],
       versions = ["Stephen v1", "Stephen v2"],
       enrollmentConfigured = true,
+      invitationSetup = { voice: true, audio: true, email: true },
     }: {
       rows?: LabRow[];
       personas?: PersonaVersion[];
@@ -172,6 +173,10 @@ const research =
       benchmarks?: AnonymousBenchmark[];
       versions?: (string | InterviewerVersion)[];
       enrollmentConfigured?: boolean;
+      invitationSetup?: Extract<
+        LabResult,
+        { type: "research" }
+      >["invitationSetup"];
     },
     answer: (command: LabCommand) => LabResult | null = () => null
   ) =>
@@ -193,6 +198,7 @@ const research =
           typeof version === "string" ? interviewer(version) : version
         ),
         enrollmentConfigured,
+        invitationSetup,
       };
     }
     return { type: "done" };
@@ -291,13 +297,13 @@ const choose = async (selector: string | Element, value: string) => {
 const factRow = (words: string) => {
   const fact = [
     ...document.querySelectorAll<HTMLInputElement>(
-      '[role="dialog"] input[aria-label="Fact"]'
+      '[role="dialog"] input[aria-label]'
     ),
   ].find((input) => input.value === words);
   let holder = fact?.parentElement ?? null;
   while (
     holder !== null &&
-    holder.querySelector('select[aria-label="Topic"]') === null
+    holder.querySelector('select[aria-label^="Depth for "]') === null
   ) {
     holder = holder.parentElement;
   }
@@ -313,10 +319,10 @@ const factRow = (words: string) => {
   };
   return {
     fact,
-    topic: part('select[aria-label="Topic"]'),
-    depth: part('select[aria-label="Depth"]'),
+    topic: part('select[aria-label^="Topic for "]'),
+    depth: part('select[aria-label^="Depth for "]'),
     remove: async () => {
-      const button = part('button[aria-label="Remove fact"]');
+      const button = part('button[aria-label^="Remove "]');
       await act(() => {
         if (button instanceof HTMLElement) {
           button.click();
@@ -327,10 +333,13 @@ const factRow = (words: string) => {
   };
 };
 
-// The words of one topic of the persona's facts as the page shows them.
-const topicText = (name: string) =>
-  document.querySelector(`main section[aria-label="${name}"]`)?.textContent ??
-  "";
+const topicText = (name: string) => {
+  const button = [...document.querySelectorAll("main button")].find((item) =>
+    item.textContent.startsWith(name)
+  );
+  const panel = button?.getAttribute("aria-controls");
+  return document.querySelector(`[id="${panel}"]`)?.textContent;
+};
 
 // The Recording column of the interview row with this name.
 const recordingCell = (name: string) =>
@@ -342,17 +351,25 @@ const recordingCell = (name: string) =>
 const missing = (shown: string, expected: string[]) =>
   expected.filter((words) => !shown.includes(words));
 
-// One figure of each variant's column, by its term.
-const matrix = (term: string) =>
-  Object.fromEntries(
-    ["Open", "Reserved", "Distracted"].map((variant) => {
-      const terms = document.querySelectorAll(
-        `[aria-label="${variant} variant"] dt`
-      );
-      const shown = [...terms].find((each) => each.textContent === term);
-      return [variant, shown?.nextElementSibling?.textContent ?? ""];
+const comparisonRows = (caption: string) =>
+  [...document.querySelectorAll("table")]
+    .find((each) => each.caption?.textContent.startsWith(caption) === true)
+    ?.querySelectorAll("tbody tr") ?? [];
+
+// Read the three variants in display order, keeping the denominator with each value.
+const matrix = (term: string) => {
+  const rowOfMeasures = [...comparisonRows("Variants of")].find(
+    (each) => each.firstElementChild?.textContent === term
+  );
+  return Object.fromEntries(
+    ["Open", "Reserved", "Distracted"].map((variant, index) => {
+      const cell = rowOfMeasures?.children[index + 1];
+      const value = cell?.firstElementChild?.textContent ?? "";
+      const basis = cell?.children[1]?.textContent;
+      return [variant, basis === undefined ? value : `${value} (${basis})`];
     })
   );
+};
 
 // An own-work interview, started and maybe completed.
 const ownWork = (index: number, completed: boolean): LabRow => ({
@@ -378,7 +395,7 @@ const researchCalls = ({ calls }: { calls: { fn: string }[] }) =>
 
 // The latest version's cell of the comparison's measure with this label.
 const measure = (label: string) =>
-  [...document.querySelectorAll("tbody tr")].find(
+  [...comparisonRows("Interviewer versions")].find(
     (each) => each.firstElementChild?.textContent === label
   )?.lastElementChild?.textContent;
 
@@ -441,7 +458,7 @@ describe("Interviews", () => {
     expect(matrix("Matched style").Open).toBe("1 of 1");
     await choose('select[name="results-role"]', "assigned");
     expect(matrix("Completed")).toStrictEqual({
-      Open: "1 of 1 (started, current)",
+      Open: "1 of 1 (started)",
       Reserved: "No interviews yet",
       Distracted: "No interviews yet",
     });
@@ -510,7 +527,7 @@ describe("Interviews", () => {
       Distracted: "No scores yet",
     });
     expect(matrix("Completed")).toStrictEqual({
-      Open: "1 of 1 (started, current)",
+      Open: "1 of 1 (started)",
       Reserved: "No interviews yet",
       Distracted: "No interviews yet",
     });
@@ -562,14 +579,14 @@ describe("Interviews", () => {
         Distracted: "No scores yet",
       },
       completed: {
-        Open: "1 of 1 (started, current)",
+        Open: "1 of 1 (started)",
         Reserved: "No current invites",
         Distracted: "No interviews yet",
       },
       expired: {
         Open: "1 completed",
         Reserved: "1 completed",
-        Distracted: "",
+        Distracted: "0 completed",
       },
       rating: {
         Open: "3.0 / 5 (2 rated)",
@@ -627,10 +644,10 @@ describe("Interviews", () => {
       corrected: measure("Facts corrected by participant"),
       nan: page.main().includes("NaN"),
     }).toStrictEqual({
-      completed: "6 of 10 (started, current)",
+      completed: "6 of 10 (started)",
       expired: "4 completed",
       score: "66 / 100 (10 scored)",
-      compared: "6 of 10started, current",
+      compared: "6 of 10started",
       comparedExpired: "4 completed",
       corrected: "6 of 106 corrections",
       nan: false,
@@ -720,7 +737,8 @@ describe("Interviews", () => {
       "  Approves every refund "
     );
     await press("Responsibilities");
-    await press("Add fact");
+    await press("Responsibilities");
+    await press("Add fact to Responsibilities");
     await type(factRow("").fact, "Reports to the CFO");
     await press("Save revision 2");
     expect(page.text()).toContain(
@@ -728,7 +746,7 @@ describe("Interviews", () => {
     );
     await factRow("Reports to the CFO").remove();
     // A fact left blank is not saved, so it needs no topic.
-    await press("Add fact");
+    await press("Add fact to Responsibilities");
     await press("Save revision 2");
     expect(saved).toStrictEqual([
       {
@@ -746,7 +764,7 @@ describe("Interviews", () => {
         },
       },
     ]);
-    expect(missing(page.main(), ["Revision 2", "Revision 1 ·"])).toStrictEqual(
+    expect(missing(page.main(), ["Revision 2", "Revision 1"])).toStrictEqual(
       []
     );
   });
@@ -773,7 +791,7 @@ describe("Interviews", () => {
     await choose(factRow("Approves every refund").topic, "exceptions");
     expect(page.text()).not.toContain("Needs a topic");
     await choose(factRow("Approves every refund").depth, "operational");
-    await press("Add fact");
+    await press("Add fact to Responsibilities");
     await type(factRow("").fact, "Reports to the CFO");
     await choose(factRow("Reports to the CFO").depth, "hidden");
     await factRow("Closes the books on day five").remove();
@@ -789,12 +807,13 @@ describe("Interviews", () => {
         },
       },
     ]);
+    await press("Expand all");
     expect({
       responsibilities: topicText("Responsibilities"),
       exceptions: topicText("Exceptions"),
     }).toStrictEqual({
-      responsibilities: "Responsibilities · 1Reports to the CFOHidden · 3×",
-      exceptions: "Exceptions · 1Approves every refundOperational · 2×",
+      responsibilities: "Reports to the CFOHidden",
+      exceptions: "Approves every refundOperational",
     });
     await press("Edit persona");
     expect(
@@ -1243,8 +1262,10 @@ describe("Interviews", () => {
       throw new TypeError("Missing settings controls");
     }
     await act(() => {
-      enrollment.click();
       version.click();
+    });
+    await act(() => {
+      enrollment.click();
     });
     expect(page.main()).toContain("Sign-ups open");
     await press("Save settings");
@@ -1621,7 +1642,7 @@ describe("Interviews", () => {
   });
 
   it("counts emailed invites by their delivery after their address is erased, and completion never above all started", async () => {
-    await openResearch("/research", {
+    const page = await openResearch("/research", {
       manageInterview: research({
         rows: [
           // Past the contact retention: the address is gone, its delivery stays.
@@ -1634,16 +1655,12 @@ describe("Interviews", () => {
       }),
     });
     expect(
-      missing(
-        document.querySelector('[aria-label="Interview overview"]')
-          ?.textContent ?? "",
-        [
-          "2 emailed · 2 personal links",
-          "Emails delivered1",
-          "1 failed · 0 pending",
-          "Returning participants1",
-        ]
-      )
+      missing(page.main(), [
+        "2 by email · 2 personal links",
+        "Emails sent1",
+        "0 pending · 1 failed",
+        "Returning participants1",
+      ])
     ).toStrictEqual([]);
     await choose('select[name="results-persona"]', "none");
     await choose('select[name="results-version"]', "Stephen v1");
@@ -1651,8 +1668,8 @@ describe("Interviews", () => {
       results: ownFigure("Completed"),
       compared: measure("Completed"),
     }).toStrictEqual({
-      results: "4 of 4 (started, current)",
-      compared: "4 of 4started, current",
+      results: "4 of 4 (started)",
+      compared: "4 of 4started",
     });
   });
 
@@ -1792,7 +1809,7 @@ describe("Interviews", () => {
     await type('[role="dialog"] input[name="name"]', "Ines");
     // Spaces only: the browser takes it as filled in, the persona not.
     await type('[role="dialog"] textarea[name="background"]', "   ");
-    await press("Add fact");
+    await press("Add fact to Responsibilities");
     await type(factRow("").fact, "Closes the books on day five");
     await press("Create persona");
     expect(page.text()).toContain(

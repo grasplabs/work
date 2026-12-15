@@ -85,7 +85,7 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { PagePart } from "../admin/page-part.tsx";
 import { formatDate, plural } from "../admin/words.ts";
@@ -403,6 +403,9 @@ const AddVersion = ({
   const [takenLabel, setTakenLabel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  // The form sits in the dialog's scrolling body; its submit button stays
+  // in the footer, which never scrolls away on a phone or a short window.
+  const formId = useId();
 
   const load = async (page?: Directory) => {
     const pending = {
@@ -554,98 +557,99 @@ const AddVersion = ({
             settings automatically. To change settings later, add a new version.
           </DialogDescription>
         </DialogHeader>
-        <form
-          autoComplete="off"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <DialogBody>
-            <div {...stylex.props(styles.form)}>
-              <AddSteps selection={selection} />
-              {directory && (
-                <AgentPicker
-                  directory={directory}
-                  selection={selection}
-                  busy={busy}
-                  choose={(id) => {
-                    void inspect(id);
-                  }}
-                  loadMore={() => {
-                    void load(directory);
-                  }}
-                />
-              )}
-              {selection?.status === "reading" && (
-                <Text as="span" size="sm" color="muted">
-                  <output>Checking privacy settings…</output>
-                </Text>
-              )}
-              {selection?.status === "failed" && (
-                <Alert variant="destructive">
-                  <AlertTitle>This agent can’t be added yet</AlertTitle>
-                  <AlertDescription>{selection.message}</AlertDescription>
-                  <AlertAction>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => {
-                        void inspect(selection.agentId);
-                      }}
-                    >
-                      Check again
-                    </Button>
-                  </AlertAction>
-                </Alert>
-              )}
-              {selection?.status === "ready" && (
-                <>
-                  <AgentSummary agent={selection.agent} />
-                  <Field data-invalid={labelProblem !== null}>
-                    <FieldLabel>Public label</FieldLabel>
-                    <Input
-                      name="label"
-                      maxLength={64}
-                      disabled={busy}
-                      value={label}
-                      onChange={(event) => {
-                        setLabel(event.currentTarget.value);
-                      }}
-                    />
-                    {labelProblem === null ? (
-                      <FieldDescription>
-                        Shown in invites and results. Pick a unique label with
-                        no private details (for example, “Stephen v1”).
-                      </FieldDescription>
-                    ) : (
-                      <FieldError>{labelProblem}</FieldError>
-                    )}
-                  </Field>
-                </>
-              )}
-            </div>
-          </DialogBody>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                openDialog(false);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={busy || !version || labelProblem !== null}
-            >
-              {busy ? "Adding…" : "Add version"}
-            </Button>
-          </DialogFooter>
-        </form>
+        <DialogBody>
+          <form
+            id={formId}
+            autoComplete="off"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+            {...stylex.props(styles.form)}
+          >
+            <AddSteps selection={selection} />
+            {directory && (
+              <AgentPicker
+                directory={directory}
+                selection={selection}
+                busy={busy}
+                choose={(id) => {
+                  void inspect(id);
+                }}
+                loadMore={() => {
+                  void load(directory);
+                }}
+              />
+            )}
+            {selection?.status === "reading" && (
+              <Text as="span" size="sm" color="muted">
+                <output>Checking privacy settings…</output>
+              </Text>
+            )}
+            {selection?.status === "failed" && (
+              <Alert variant="destructive">
+                <AlertTitle>This agent can’t be added yet</AlertTitle>
+                <AlertDescription>{selection.message}</AlertDescription>
+                <AlertAction>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => {
+                      void inspect(selection.agentId);
+                    }}
+                  >
+                    Check again
+                  </Button>
+                </AlertAction>
+              </Alert>
+            )}
+            {selection?.status === "ready" && (
+              <>
+                <AgentSummary agent={selection.agent} />
+                <Field data-invalid={labelProblem !== null}>
+                  <FieldLabel>Public label</FieldLabel>
+                  <Input
+                    name="label"
+                    maxLength={64}
+                    disabled={busy}
+                    value={label}
+                    onChange={(event) => {
+                      setLabel(event.currentTarget.value);
+                    }}
+                  />
+                  {labelProblem === null ? (
+                    <FieldDescription>
+                      Shown in invites and results. Pick a unique label with no
+                      private details (for example, “Stephen v1”).
+                    </FieldDescription>
+                  ) : (
+                    <FieldError>{labelProblem}</FieldError>
+                  )}
+                </Field>
+              </>
+            )}
+          </form>
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              openDialog(false);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={busy || !version || labelProblem !== null}
+          >
+            {busy ? "Adding…" : "Add version"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
