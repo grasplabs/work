@@ -867,7 +867,6 @@ const Directory = ({
     <>
       <ResearchPage
         title="Interviews"
-        description="Invite participants, track progress and review interviews."
         paused={settings.paused}
         // Inviting is what this page is for: both ways stay in sight on a
         // phone, under the title, rather than one folded into the header's
@@ -938,7 +937,7 @@ const Directory = ({
                 }}
               >
                 <Icon icon={SlidersHorizontalIcon} />
-                Filters
+                {filtersOpen ? "Done" : "Filters"}
                 {narrowed === 0 ? null : (
                   <Badge variant="secondary" size="sm">
                     {narrowed}

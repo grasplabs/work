@@ -41,6 +41,7 @@ import {
   TrashIcon,
   Icon,
   LinkIcon,
+  MailIcon,
   MessageSquareIcon,
 } from "@grasp-os/ui/lib/icons";
 import * as stylex from "@stylexjs/stylex";
@@ -256,8 +257,8 @@ export const Resend = ({
   };
   const confirmDescription =
     unconfirmed || interview.delivery === "pending"
-      ? `The earlier email may still arrive. Check with ${interview.email} first. Sending a new link makes the earlier one stop working.`
-      : `Send a new link to ${interview.email}? Any earlier link will stop working.`;
+      ? `Check with ${interview.email} first. A new link will replace the previous link.`
+      : `Send a new link to ${interview.email}? The previous link will stop working.`;
   return (
     <>
       <Button
@@ -296,11 +297,13 @@ export const Resend = ({
             <Button
               variant="destructive"
               disabled={busy}
+              loadingText="Sending the new link"
               onClick={async () => {
                 await sendOnce();
                 setConfirming(false);
               }}
             >
+              <Icon icon={MailIcon} />
               {busy ? "Sending…" : "Send new link"}
             </Button>
           </AlertDialogFooter>

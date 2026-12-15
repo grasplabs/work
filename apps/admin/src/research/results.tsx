@@ -83,7 +83,6 @@ import {
   ownWorkLabel,
   personasOf,
   revisionLabel,
-  shortRevisionLabel,
   usedRevision,
   variantWords,
 } from "./words.ts";
@@ -573,7 +572,7 @@ export const Results = ({
             ...personasOf(data.personas).flatMap(({ history }) =>
               history.map((option) => ({
                 value: `${option.id}:${option.version}`,
-                label: `${shortRevisionLabel(option)}${option.archived ? " (archived)" : ""}`,
+                label: `${revisionLabel(option)}${option.archived ? " (archived)" : ""}`,
               }))
             ),
             { value: ownWork, label: ownWorkLabel },

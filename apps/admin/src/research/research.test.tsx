@@ -566,7 +566,7 @@ describe("Interviews", () => {
       },
     ];
     await openResearch("/research", { manageInterview: research({ rows }) });
-    await choose("Persona revision", "Ines · rev 1");
+    await choose("Persona revision", "Ines · revision 1");
     await choose("Interviewer version", "Stephen v1");
     expect(matrix("Weighted score")).toStrictEqual({
       Open: "70 / 100 (1 scored)",
@@ -582,13 +582,16 @@ describe("Interviews", () => {
       flow: "0% (0 of 1 review)",
       coverage: "100% (1 of 1 review)",
     });
-    await chooseFilter("Role play: All interviews", "Played as assigned only");
+    await chooseFilter(
+      "Role play: Include off script",
+      "Played as assigned only"
+    );
     expect(matrix("Completed")).toStrictEqual({
       Open: "1 of 1 (started)",
       Reserved: "No interviews yet",
       Distracted: "No interviews yet",
     });
-    await choose("Persona revision", "Ines · rev 2");
+    await choose("Persona revision", "Ines · revision 2");
     expect(document.querySelector('input[name="results-role"]')).toBeNull();
   });
 
@@ -626,26 +629,26 @@ describe("Interviews", () => {
     const page = await openResearch("/research", {
       manageInterview: research({ rows }),
     });
-    await choose("Persona revision", "Ines · rev 1");
+    await choose("Persona revision", "Ines · revision 1");
     await choose("Interviewer version", "Stephen v1");
     expect({
       same: page
         .main()
         .includes("All three variants share this exact persona data"),
       revision: combo("Persona revision").value,
-    }).toStrictEqual({ same: true, revision: "Ines · rev 1" });
+    }).toStrictEqual({ same: true, revision: "Ines · revision 1" });
     expect(matrix("Raw score")).toStrictEqual({
       Open: "80 / 100 (1 scored)",
       Reserved: "40 / 100 (1 scored)",
       Distracted: "No scores yet",
     });
-    await choose("Persona revision", "Ines · rev 2");
+    await choose("Persona revision", "Ines · revision 2");
     expect(matrix("Raw score")).toStrictEqual({
       Open: "10 / 100 (1 scored)",
       Reserved: "No scores yet",
       Distracted: "No scores yet",
     });
-    await choose("Persona revision", "Ines · rev 1");
+    await choose("Persona revision", "Ines · revision 1");
     await choose("Interviewer version", "Stephen v2");
     expect(matrix("Raw score")).toStrictEqual({
       Open: "99 / 100 (1 scored)",
@@ -677,7 +680,7 @@ describe("Interviews", () => {
       benchmarks,
     });
     const page = await openResearch("/research", { manageInterview });
-    await choose("Persona revision", "Ines · rev 1");
+    await choose("Persona revision", "Ines · revision 1");
     await choose("Interviewer version", "Stephen v1");
     expect({
       score: matrix("Raw score"),
@@ -798,7 +801,7 @@ describe("Interviews", () => {
         ],
       }),
     });
-    await choose("Persona revision", "Ines · rev 1");
+    await choose("Persona revision", "Ines · revision 1");
     await choose("Interviewer version", "Stephen v1");
     expect({
       nan: page.main().includes("NaN"),
@@ -2108,7 +2111,7 @@ describe("Interviews", () => {
         ],
       }),
     });
-    await choose("Persona revision", "Ines · rev 1");
+    await choose("Persona revision", "Ines · revision 1");
     await choose("Interviewer version", "Stephen v1");
     expect({
       matrix: matrix("Weighted score"),

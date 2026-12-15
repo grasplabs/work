@@ -862,7 +862,9 @@ export class InterviewLab extends DurableObject<Settings> {
       return {
         type: "error",
         message:
-          "The new email was not sent. This attempt counts toward the daily limit. Wait 15 minutes before trying again.",
+          after.invitation === previous.invitation
+            ? "The new email was not sent. The previous link still works. This attempt counts toward the daily limit. Wait 15 minutes before trying again."
+            : "The new email was not sent. Refresh to check the invitation before trying again.",
       };
     }
     return { type: outcome === "sent" ? "done" : "unconfirmed" };

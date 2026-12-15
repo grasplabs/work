@@ -588,7 +588,7 @@ const keptItems = (
     item(
       "time",
       "Active interview time",
-      interview.durationMs === 0 ? "Not timed" : duration(interview.durationMs),
+      interview.durationMs === 0 ? "Not timed" : clock(interview.durationMs),
       "audio"
     ),
     ...(near === null

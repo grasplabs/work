@@ -127,11 +127,6 @@ export const revisionLabel = (
   persona: Pick<PersonaVersion, "name" | "version">
 ) => `${persona.name} · revision ${persona.version}`;
 
-/** A revision's name where room is short: in a select's options. */
-export const shortRevisionLabel = (
-  persona: Pick<PersonaVersion, "name" | "version">
-) => `${persona.name} · rev ${persona.version}`;
-
 /** The choice of participants' own work, where a persona revision could be chosen. */
 export const ownWorkLabel = "Own work (no persona)";
 

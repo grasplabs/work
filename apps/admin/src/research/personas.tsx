@@ -452,7 +452,7 @@ const PersonaList = ({
               <ItemDescription>
                 {[
                   profileOf(current),
-                  `rev ${current.version}`,
+                  `revision ${current.version}`,
                   interviewsWords(
                     history.reduce(
                       (sum, revision) =>
@@ -600,13 +600,13 @@ const Directory = ({
               items={[
                 {
                   value: "active",
-                  label: `Active (${whole(active.length)})`,
+                  label: `Active · ${whole(active.length)}`,
                 },
                 {
                   value: "archived",
-                  label: `Archived (${whole(archived.length)})`,
+                  label: `Archived · ${whole(archived.length)}`,
                 },
-                { value: "all", label: `All (${whole(personas.length)})` },
+                { value: "all", label: `All · ${whole(personas.length)}` },
               ]}
               value={shown}
               onValueChange={(next) => {
@@ -619,7 +619,7 @@ const Directory = ({
               label="Sort"
               items={[
                 { value: "recent", label: "Recent first" },
-                { value: "name", label: "Name, A to Z" },
+                { value: "name", label: "Name A to Z" },
               ]}
               value={order}
               onValueChange={(next) => {

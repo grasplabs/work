@@ -32,7 +32,7 @@ import {
   revealWords,
   reveals,
   rolePlayOf,
-  shortRevisionLabel,
+  revisionLabel,
   uncheckedNotes,
   variantWords,
 } from "./words.ts";
@@ -70,7 +70,7 @@ export const groupsOf = (rows: readonly Outcome[]): Group[] =>
         label:
           persona === undefined
             ? ownWorkLabel
-            : shortRevisionLabel({
+            : revisionLabel({
                 name: latest?.personaName ?? "Unnamed persona",
                 version: persona.version,
               }),
@@ -98,7 +98,7 @@ export interface Filters {
 
 /** The role filter's choices, the same on the results and the comparison. */
 export const roleItems = [
-  { value: anyValue, label: "All interviews" },
+  { value: anyValue, label: "Include off script" },
   { value: playedAsAssigned, label: "Played as assigned only" },
 ] as const;
 
@@ -409,7 +409,7 @@ export const activeTimeFigure: Figure = [
  * found, which only the scores count.
  */
 export const notesFigure: Figure = [
-  "Read-back notes per interview (any detail)",
+  "Read-back notes per interview",
   ({ facts, finished }) =>
     facts === null
       ? { value: "None completed" }
@@ -509,7 +509,7 @@ export const roleRows: { title: string; about: string; measures: Figure[] }[] =
             ? { value: "No facts found" }
             : {
                 value: formatPercent(revealed[reveal] / found),
-                basis: `${revealed[reveal]} of ${found}`,
+                basis: `${revealed[reveal]} of ${found} ${plural(found, "fact", "facts")}`,
               };
         },
       ]),

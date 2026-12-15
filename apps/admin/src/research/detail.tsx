@@ -22,11 +22,16 @@ import {
   Alert,
   AlertTitle,
   AlertDescription,
-  AlertAction,
 } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import {
   Item,
   ItemContent,
@@ -47,7 +52,12 @@ import type { StepperStep } from "@grasp-os/ui/components/stepper";
 import { TableOfContents } from "@grasp-os/ui/components/table-of-contents";
 import type { TableOfContentsItem } from "@grasp-os/ui/components/table-of-contents";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, PlayIcon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
+import {
+  ChevronDownIcon,
+  Icon,
+  PlayIcon,
+  RefreshCwIcon,
+} from "@grasp-os/ui/lib/icons";
 import {
   colors,
   media,
@@ -61,12 +71,7 @@ import { useState } from "react";
 
 import { PagePart, PartNote } from "../admin/page-part.tsx";
 import { AdminPage } from "../admin/page.tsx";
-import {
-  duration,
-  formatList,
-  plural,
-  reviewProblemWords,
-} from "../admin/words.ts";
+import { formatList, plural, reviewProblemWords } from "../admin/words.ts";
 import { AddNote, ManageInterview, Resend, utc } from "./actions.tsx";
 import type { DetailProps } from "./actions.tsx";
 import { ConversationMeasures, InterviewRecording } from "./conversation.tsx";
@@ -707,7 +712,7 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
         </PartNote>
       ) : (
         <>
-          <StatGroup aria-label="Discovery results" columns={weighted ? 4 : 3}>
+          <StatGroup aria-label="Discovery results" columns={weighted ? 2 : 1}>
             <Stat
               label="Raw score"
               value={
@@ -728,8 +733,6 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
                 change="Deeper facts weighted higher"
               />
             ) : null}
-            <Stat label="Facts found" value={String(found)} />
-            <Stat label="Facts missed" value={String(missed)} />
           </StatGroup>
           {total === 0 ? null : (
             <>
@@ -740,7 +743,7 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
                   `${found} of ${total} persona facts found`
                 }
               >
-                <MeterLabel>Share of persona facts found</MeterLabel>
+                <MeterLabel>Persona facts found</MeterLabel>
                 <MeterValue>{() => `${found} of ${total}`}</MeterValue>
               </Meter>
               {/* The facts themselves, folded under their counts: one
@@ -748,7 +751,7 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
               <Accordion>
                 <AccordionItem value="facts">
                   <AccordionTrigger>
-                    {`Show ${found} found and ${missed} missed persona ${plural(total, "fact", "facts")}`}
+                    Show found and missed facts
                   </AccordionTrigger>
                   <AccordionContent>
                     <div {...stylex.props(styles.lists)}>
@@ -824,7 +827,7 @@ const standingOf = (interview: LabDetail): string => {
           return `Invitation email couldn’t be sent. ${email === undefined ? "" : "Check the address before resending. "}${ends}`;
         }
         case "unconfirmed": {
-          return `The email may have arrived. ${email === undefined ? "" : "Check with the recipient before resending. A new link replaces the old one. "}${ends}`;
+          return `The email may have arrived. ${email === undefined ? "" : "Check with the recipient before resending. A new link replaces the previous link. "}${ends}`;
         }
         case "pending": {
           return `Invitation email is being sent. Refresh to check its status. ${ends}`;
@@ -878,20 +881,21 @@ const Standing = ({
               interview.delivery === "failed") ? (
               <Delivery row={interview} />
             ) : null}
+            {interview.status === "invited" ? (
+              <Button size="xs" variant="ghost" onClick={refresh}>
+                <Icon icon={RefreshCwIcon} />
+                Refresh status
+              </Button>
+            ) : null}
           </div>
           {unresolved ? (
             <Alert variant="warning">
               <AlertTitle>Resend not confirmed</AlertTitle>
               <AlertDescription>
                 The new email may have arrived. Refresh and check with the
-                recipient before sending again. A new link replaces the previous
-                one. Link expires {utc(interview.expiresAt)} if not accepted.
+                recipient before resending. Link expires{" "}
+                {utc(interview.expiresAt)} if not accepted.
               </AlertDescription>
-              <AlertAction>
-                <Button size="xs" variant="outline" onClick={refresh}>
-                  Refresh status
-                </Button>
-              </AlertAction>
             </Alert>
           ) : (
             <Text size="sm" color="secondary">
@@ -1137,9 +1141,7 @@ const Summary = ({ interview }: { interview: LabDetail }) => (
     <Stat
       label="Active time"
       value={
-        interview.durationMs === 0
-          ? "Not timed"
-          : duration(interview.durationMs)
+        interview.durationMs === 0 ? "Not timed" : clock(interview.durationMs)
       }
     />
     <Stat label="Participant turns" value={String(interview.turns)} />
@@ -1150,13 +1152,8 @@ const Summary = ({ interview }: { interview: LabDetail }) => (
   </StatGroup>
 );
 
-/** A part of the page to go to: in the list beside it, and with `jump` in the row above it. */
-interface Destination extends TableOfContentsItem {
-  jump?: string;
-}
-
 /** The parts the page shows, in order, by the ids of their headings. */
-const destinationsOf = (interview: LabDetail): Destination[] => {
+const destinationsOf = (interview: LabDetail): TableOfContentsItem[] => {
   const agreed = interview.consentAt !== null;
   const completed = agreed && interview.completedAt !== null;
   const persona = interview.persona !== undefined;
@@ -1164,12 +1161,11 @@ const destinationsOf = (interview: LabDetail): Destination[] => {
   const results = "Results";
   const review = "Listen and read";
   const reference = "More about this interview";
-  const parts: (Destination | false)[] = [
+  const parts: (TableOfContentsItem | false)[] = [
     completed && {
       id: "feedback",
       label: "Participant feedback",
       group: results,
-      jump: "Results",
     },
     assessment !== null && {
       id: assessment.id,
@@ -1187,26 +1183,22 @@ const destinationsOf = (interview: LabDetail): Destination[] => {
       id: "staff-notes",
       label: "Staff notes",
       group: review,
-      jump: "Staff notes",
     },
     agreed && {
       id: "recording",
       label: "Recording",
       group: review,
-      jump: "Recording",
     },
     agreed && {
       id: "transcript",
       label: "Transcript",
       group: review,
       level: 3,
-      jump: "Transcript",
     },
     agreed && {
       id: "facts",
       label: factsTitle,
       group: reference,
-      jump: factsTitle,
     },
     agreed && { id: "timing", label: "Conversation timing", group: reference },
     agreed && {
@@ -1219,12 +1211,14 @@ const destinationsOf = (interview: LabDetail): Destination[] => {
       id: "details",
       label: "Interview details",
       group: reference,
-      jump: "Details",
     },
     { id: "access", label: "Recent staff access", group: reference },
   ];
   return parts.filter((part) => part !== false);
 };
+
+const isListeningSection = ({ id }: TableOfContentsItem) =>
+  id === "recording" || id === "transcript";
 
 export const InterviewDetail = ({
   interview,
@@ -1237,9 +1231,9 @@ export const InterviewDetail = ({
   const notes = interview.notes.filter((note) => note.line === null);
   const agreed = interview.consentAt !== null;
   const destinations = destinationsOf(interview);
-  const jumps = [
-    ...destinations.filter((part) => part.jump !== undefined),
-    { id: "timeline", label: "Timeline", jump: "Timeline" },
+  const more = [
+    ...destinations.filter((section) => !isListeningSection(section)),
+    { id: "timeline", label: "Timeline" },
   ];
   return (
     <AdminPage
@@ -1259,14 +1253,16 @@ export const InterviewDetail = ({
       action={
         <>
           <ManageInterview interview={interview} refresh={refresh} />
-          <Button
-            aria-label="Refresh interview"
-            size="icon-sm"
-            variant="ghost"
-            onClick={refresh}
-          >
-            <Icon icon={RefreshCwIcon} />
-          </Button>
+          {interview.status === "invited" ? null : (
+            <Button
+              aria-label="Refresh interview"
+              size="icon-sm"
+              variant="ghost"
+              onClick={refresh}
+            >
+              <Icon icon={RefreshCwIcon} />
+            </Button>
+          )}
         </>
       }
     >
@@ -1277,11 +1273,29 @@ export const InterviewDetail = ({
               aria-label="Jump to a part of this interview"
               {...stylex.props(styles.jumps)}
             >
-              {jumps.map(({ id, jump }) => (
+              {destinations.filter(isListeningSection).map(({ id, label }) => (
                 <Button key={id} asChild size="sm" variant="outline">
-                  <a href={`#${id}`}>{jump}</a>
+                  <a href={`#${id}`}>{label}</a>
                 </Button>
               ))}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label="More sections"
+                  >
+                    More <Icon icon={ChevronDownIcon} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {more.map(({ id, label }) => (
+                    <DropdownMenuItem key={id} asChild>
+                      <a href={`#${id}`}>{label}</a>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </nav>
           ) : null}
           <Standing interview={interview} refresh={refresh} sending={sending} />
@@ -1352,12 +1366,7 @@ export const InterviewDetail = ({
         >
           <div {...stylex.props(styles.contents)}>
             <TableOfContents
-              items={destinations.map(({ id, label, group, level }) => ({
-                id,
-                label,
-                group,
-                level,
-              }))}
+              items={destinations}
               container='[data-slot="app-shell-page"]'
             />
           </div>

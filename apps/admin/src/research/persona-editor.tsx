@@ -146,12 +146,18 @@ const styles = stylex.create({
       [media.pointerCoarse]: size.tapTarget,
     },
   },
+  // Keep the menu label and a touch target without taking a third of a phone row.
+  factMenu: {
+    display: { default: "contents", [media.maxSm]: "flex" },
+    flexDirection: "column",
+    alignItems: "center",
+  },
   // Keep the name visible on phones. The menu also shows its weight.
   wide: { display: { default: "inline", [media.maxSm]: "none" } },
   narrow: { display: { default: "none", [media.maxSm]: "inline" } },
   depth: {
     minWidth: { default: "6.25rem", [media.maxSm]: "4.25rem" },
-    textAlign: "end",
+    textAlign: { default: "end", [media.maxSm]: "center" },
     color: colors.mutedForeground,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
@@ -409,17 +415,19 @@ const FactLine = ({
                   : `Options for ${name}: ${depthWords(guide.depth)}`
               }
             >
-              {guide === null ? null : (
-                <span aria-hidden="true" {...stylex.props(styles.depth)}>
-                  <span {...stylex.props(styles.wide)}>
-                    {depthWords(guide.depth)}
+              <span {...stylex.props(styles.factMenu)}>
+                {guide === null ? null : (
+                  <span aria-hidden="true" {...stylex.props(styles.depth)}>
+                    <span {...stylex.props(styles.wide)}>
+                      {depthWords(guide.depth)}
+                    </span>
+                    <span {...stylex.props(styles.narrow)}>
+                      {depthNames[guide.depth]}
+                    </span>
                   </span>
-                  <span {...stylex.props(styles.narrow)}>
-                    {depthNames[guide.depth]}
-                  </span>
-                </span>
-              )}
-              <Icon icon={EllipsisIcon} />
+                )}
+                <Icon icon={EllipsisIcon} />
+              </span>
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" finalFocus={focusAfter(optionsId)}>

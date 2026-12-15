@@ -723,7 +723,7 @@ describe("personas", () => {
         names.find((name) => link.textContent.includes(name))
       );
     const recent = listed();
-    await pick("Sort", "Name, A to Z");
+    await pick("Sort", "Name A to Z");
     expect({ recent, byName: listed() }).toStrictEqual({
       recent: ["Zoe", "Ines Vos", "Aart", "Bram"],
       byName: names,

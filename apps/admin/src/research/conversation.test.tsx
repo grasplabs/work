@@ -311,9 +311,9 @@ describe("role play in the comparison", () => {
         { value: "100%", basis: "2 of 2 reviews" },
         { value: "No role reviews" },
       ],
-      [{ value: "25%", basis: "2 of 8" }, { value: "No role reviews" }],
-      [{ value: "38%", basis: "3 of 8" }, { value: "No role reviews" }],
-      [{ value: "13%", basis: "1 of 8" }, { value: "No role reviews" }],
+      [{ value: "25%", basis: "2 of 8 facts" }, { value: "No role reviews" }],
+      [{ value: "38%", basis: "3 of 8 facts" }, { value: "No role reviews" }],
+      [{ value: "13%", basis: "1 of 8 facts" }, { value: "No role reviews" }],
       [
         { value: "80%", basis: "4 of 5 notes · 2 uncertain" },
         { value: "No role reviews" },
@@ -443,12 +443,12 @@ describe("the comparison on the page", () => {
       />
     );
     expect(headings()).toStrictEqual(["Measure", "Stephen v3"]);
-    await pick("groups", "Ada · rev 2");
+    await pick("groups", "Ada · revision 2");
     expect(headings()).toContain("Stephen v1");
     expect(headings()).toContain("Stephen v2");
     expect(
       document.querySelector<HTMLInputElement>('[role="combobox"]')?.value
-    ).toBe("Ada · rev 2");
+    ).toBe("Ada · revision 2");
     await act(async () => {
       root.unmount();
       await Promise.resolve();

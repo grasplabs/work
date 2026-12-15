@@ -187,10 +187,10 @@ describe("Research settings", () => {
       setup: { voice: false, audio: true, email: false, verification: false },
     });
     expect({
-      state: goal("Personal links").includes("Not ready"),
-      voice: goal("Personal links").includes("ElevenLabs key missing"),
-      audio: goal("Personal links").includes("Audio storage"),
-      email: goal("Personal links").includes("Email sending missing"),
+      state: goal("Staff invitations").includes("Not ready"),
+      voice: goal("Staff invitations").includes("ElevenLabs key missing"),
+      audio: goal("Staff invitations").includes("Audio storage"),
+      email: goal("Staff invitations").includes("Email sending missing"),
     }).toStrictEqual({ state: true, voice: true, audio: false, email: true });
   });
 
@@ -200,9 +200,11 @@ describe("Research settings", () => {
       setup: { voice: true, audio: true, email: false, verification: true },
     });
     expect({
-      ready: goal("Personal links").includes("Ready"),
-      line: goal("Personal links").includes("Create links in All interviews."),
-      email: goal("Personal links").includes("For email invitations"),
+      ready: goal("Staff invitations").includes("Ready"),
+      line: goal("Staff invitations").includes(
+        "Create links in All interviews."
+      ),
+      email: goal("Staff invitations").includes("For email invitations"),
     }).toStrictEqual({ ready: true, line: true, email: true });
   });
 
@@ -213,7 +215,7 @@ describe("Research settings", () => {
       setup: { voice: true, audio: true, email: true, verification: false },
     });
     const turnstileOnly = {
-      linksReady: goal("Personal links").includes("Ready"),
+      linksReady: goal("Staff invitations").includes("Ready"),
       card: goal("Public sign-ups"),
       row: signUpRow(),
     };

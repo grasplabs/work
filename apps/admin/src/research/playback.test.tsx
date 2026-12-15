@@ -586,7 +586,7 @@ describe("playing an interview's recording", () => {
           "Audio training for StephenAllowed",
           "Agreed",
           "0:36 (4 clips)",
-          "10 min",
+          "10:00",
           "Transcript lines near audio2 of 3",
           "Interview in progress.",
           "check the transcript for missing moments",

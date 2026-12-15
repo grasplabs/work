@@ -335,7 +335,7 @@ const InviteFields = ({
               <FieldLabel>Personal message (optional)</FieldLabel>
               <Textarea name="message" rows={3} maxLength={2000} />
               <FieldDescription>
-                Appears as plain text above the invitation, which is in English.
+                Appears above the invitation as plain text.
               </FieldDescription>
             </Field>
           ) : null}
@@ -1052,7 +1052,7 @@ export const Invite = ({
               <DialogTitle>{title}</DialogTitle>
               <DialogDescription>
                 {email
-                  ? "Send each person a private voice interview link with Stephen. The email is in English; each person chooses the interview’s language once they open it."
+                  ? "Each person receives a private link in English and chooses their interview language when they open it."
                   : "Create a private voice interview link to share yourself. The participant chooses the interview’s language once they open it."}
               </DialogDescription>
             </DialogHeader>
