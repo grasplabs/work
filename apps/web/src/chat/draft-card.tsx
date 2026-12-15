@@ -21,13 +21,12 @@ import {
   DetailsPanel,
   Answers,
   DetailsToggle,
-  HeldFrame,
-  HeldHead,
   nameOf,
   WarningLine,
   SummaryList,
 } from "./approval-parts.tsx";
 import type { CallDecision, CardCall } from "./approval-parts.tsx";
+import { CardDisc, CardHead } from "./chat-card.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { HeldDraft } from "./held-drafts.ts";
 
@@ -44,7 +43,7 @@ import type { HeldDraft } from "./held-drafts.ts";
 
 const styles = stylex.create({
   // The email's addressee rows: a quiet name beside what it holds, the
-  // names in one column, a hairline under them.
+  // names in one column, a step over the message.
   fields: {
     display: "grid",
     gridTemplateColumns: "max-content minmax(0, 1fr)",
@@ -52,10 +51,7 @@ const styles = stylex.create({
     columnGap: space["3"],
     rowGap: space["2"],
     margin: 0,
-    paddingBlockEnd: space["3"],
-    borderBlockEndWidth: 1,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
+    marginBlockEnd: space["1"],
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
@@ -278,8 +274,7 @@ const useKind = (draft: HeldDraft) => {
 };
 
 /**
- * A waiting call as the thing it makes: alone on a card of its own, or
- * one row of a card of several (`alone` false). Whether its Details are
+ * A waiting call as the thing it makes. Whether its Details are
  * open is the card's (`open`, `onToggle`), so they stay as they are when
  * the card gains or loses a call. While the chat's answers pause
  * (`pausedBy`, the line that says so), neither answer can be pressed.
@@ -288,7 +283,6 @@ export const DraftView = ({
   call,
   draft,
   onDecide,
-  alone,
   pausedBy,
   open,
   onToggle,
@@ -296,7 +290,6 @@ export const DraftView = ({
   call: CardCall;
   draft: HeldDraft;
   onDecide: (decisions: CallDecision[]) => void;
-  alone: boolean;
   pausedBy: string | undefined;
   open: boolean;
   onToggle: () => void;
@@ -304,32 +297,16 @@ export const DraftView = ({
   const detailsId = useId();
   const { icon, head, make } = useKind(draft);
   return (
-    <HeldFrame
-      alone={alone}
-      foot={
-        <Answers
-          call={call}
-          details={
-            <DetailsToggle
-              controls={detailsId}
-              more={call.summary?.more ?? 0}
-              name={nameOf(call)}
-              onToggle={onToggle}
-              open={open}
-            />
-          }
-          make={make}
-          onDecide={onDecide}
-          pausedBy={pausedBy}
-          {...(call.endsAt === undefined ? {} : { ends: call.endsAt })}
-        />
-      }
-      head={
-        <HeldHead decorative mark={<Icon icon={icon} />}>
-          {head}
-        </HeldHead>
-      }
-    >
+    <>
+      <CardHead
+        mark={
+          <CardDisc>
+            <Icon icon={icon} />
+          </CardDisc>
+        }
+      >
+        {head}
+      </CardHead>
       <Body draft={draft} />
       {call.summary === undefined ? null : (
         <SummaryList summary={call.summary} />
@@ -339,6 +316,22 @@ export const DraftView = ({
       )}
       <FailureLine>{call.failure}</FailureLine>
       {open ? <DetailsPanel call={call} id={detailsId} values={false} /> : null}
-    </HeldFrame>
+      <Answers
+        call={call}
+        details={
+          <DetailsToggle
+            controls={detailsId}
+            more={call.summary?.more ?? 0}
+            name={nameOf(call)}
+            onToggle={onToggle}
+            open={open}
+          />
+        }
+        make={make}
+        onDecide={onDecide}
+        pausedBy={pausedBy}
+        {...(call.endsAt === undefined ? {} : { ends: call.endsAt })}
+      />
+    </>
   );
 };

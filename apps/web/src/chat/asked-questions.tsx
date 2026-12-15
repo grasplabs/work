@@ -41,6 +41,11 @@ const styles = stylex.create({
   away: { display: "none" },
   // Only a hold for where focus goes: no box of its own in the layout.
   room: { display: "contents" },
+  // At the row's start, its words under the choices' marks.
+  typeInstead: {
+    marginInlineStart: `calc(-1 * ${space["3"]})`,
+    marginInlineEnd: "auto",
+  },
 });
 
 /** Where focus goes as the questions and the box change places. */
@@ -298,7 +303,12 @@ export const AskedQuestions = ({
         ))}
         <QuestionnaireActions>
           {onType === undefined ? null : (
-            <Button onClick={onType} size="sm" variant="ghost">
+            <Button
+              onClick={onType}
+              size="sm"
+              style={styles.typeInstead}
+              variant="ghost"
+            >
               <Trans>Type instead</Trans>
             </Button>
           )}

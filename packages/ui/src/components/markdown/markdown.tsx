@@ -182,6 +182,11 @@ export interface MarkdownProps {
   /** Layout only: where it sits and how much room it takes. */
   style?: LayoutStyle;
 }
+const focus = stylex.keyframes({
+  from: { opacity: 0, filter: `blur(${space["1"]})` },
+  to: { opacity: 1, filter: "none" },
+});
+
 const styles = stylex.create({
   root: {
     display: "flex",
@@ -195,7 +200,10 @@ const styles = stylex.create({
     whiteSpace: "normal",
     overflowWrap: "anywhere",
   },
+  // What stands apart in an answer (its code) is as round as the chat around it.
   message: {
+    "--damsko-radius-xl": space["4"],
+    "--damsko-radius-shape": "round",
     fontSize: size.messageText,
     lineHeight: size.messageTextLine,
     [tableVars.text]: size.messageText,
@@ -210,8 +218,14 @@ const styles = stylex.create({
   },
   paragraph: { margin: 0, textWrap: "pretty" },
   greedy: { textWrap: "wrap" },
-  // A word's fade ends with it: a finished one holds no animation the page keeps weighing.
-  word: { animationFillMode: "backwards" },
+  // A word comes into focus where it stands: from a soft blur to sharp. Its fade ends with it: a
+  // finished one holds no animation the page keeps weighing.
+  word: {
+    animationName: { default: focus, [media.reducedMotion]: "none" },
+    animationDuration: duration.ui,
+    animationTimingFunction: duration.ease,
+    animationFillMode: "backwards",
+  },
   heading: {
     margin: 0,
     color: colors.foreground,
@@ -1035,7 +1049,7 @@ const Words = ({
     ) : (
       <>
         {value.slice(0, cut)}
-        <span key={kept.shown} {...stylex.props(fadeIn, styles.word)}>
+        <span key={kept.shown} {...stylex.props(styles.word)}>
           {value.slice(cut)}
         </span>
       </>
@@ -1046,7 +1060,7 @@ const Words = ({
   const fading = (start: number, end: number) => {
     for (const word of value.slice(start, end).matchAll(WORDS)) {
       parts.push(
-        <span key={start + word.index} {...stylex.props(fadeIn, styles.word)}>
+        <span key={start + word.index} {...stylex.props(styles.word)}>
           {word[0]}
         </span>
       );

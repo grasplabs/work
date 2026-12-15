@@ -19,6 +19,7 @@ import {
   PromptInputBanner,
   PromptInputBody,
   PromptInputFooter,
+  PromptInputHeader,
   PromptInputMention,
   PromptInputMenuChip,
   PromptInputNote,
@@ -74,7 +75,7 @@ import { NoProviderBox } from "./no-provider-box.tsx";
 // lists the models, each that thinks with how hard in a submenu beside it;
 // then the microphone, a quiet round button that dictates (dictation.ts),
 // there in every state, out of use with why where the box can't; then one
-// circle: Send, quiet while nothing is typed or attached and ink once
+// circle: Send, pale blue while nothing is typed or attached and blue once
 // something is, Stop while Grasp answers (its status from the chat:
 // chat-states.ts), and what the page adds. Each keeps its place whatever
 // the state: nothing at the end moves. While a dictation runs, Damsko's bar
@@ -88,9 +89,9 @@ import { NoProviderBox } from "./no-provider-box.tsx";
 // workflows and people (mentions.tsx). The text is the page's (use-ask.ts):
 // the box follows it, and tells it each change. Files are the page's too:
 // whatever is picked, pasted or dropped is handed to it, which checks each
-// (a kind it doesn't take is said under the box) and shows each in the tray
-// tucked over the capsule, with what the question is about, on one line
-// that scrolls sideways, until the question carries them.
+// (a kind it doesn't take is said under the box) and shows each in the box,
+// over the words, on one line that scrolls sideways, until the question
+// carries them. What the question is about stands on a line over the box.
 // While the organization has no AI provider, the box is one quiet line that
 // says so, the way to connect one for whoever can (no-provider-box.tsx). A maker's mark is the product's own only
 // for an AI provider whose id is exactly one it has a mark for
@@ -617,31 +618,27 @@ export const NoModelNotice = ({
     <ConnectAiProvider />
   );
 
-/** The files in the tray: not removable while the question is on its way. */
-const trayFiles = (
+/** The files, over the words in the box: not removable while the question is on its way. */
+const filesIn = (
   files: readonly CardFile[],
   busy: boolean,
   onRemove: ((id: string) => void) | undefined
 ) =>
   files.length === 0 ? null : (
-    <FileCards dense files={files} onRemove={busy ? undefined : onRemove} />
+    <PromptInputHeader>
+      <FileCards dense files={files} onRemove={busy ? undefined : onRemove} />
+    </PromptInputHeader>
   );
 
 /**
- * The tray tucked over the capsule: what the question is about, and under
- * it the files the question will carry, on one line that scrolls sideways
- * however many there are; none while there is neither. Made by a call, not
- * a component of its own: PromptInput finds its banner and note among its
- * own children only.
+ * The line over the box: what the question is about; none while it is
+ * about nothing. Made by a call, not a component of its own: PromptInput
+ * finds its banner and note among its own children only.
  */
-const trayBanner = (subject: SubjectBar | undefined, files: ReactNode) =>
-  subject === undefined && files === null ? null : (
-    <PromptInputBanner
-      icon={subject?.icon ?? false}
-      {...(subject === undefined ? {} : { action: subject.more })}
-      tray={files}
-    >
-      {subject?.line}
+const subjectLine = (subject: SubjectBar | undefined) =>
+  subject === undefined ? null : (
+    <PromptInputBanner action={subject.more} icon={subject.icon}>
+      {subject.line}
     </PromptInputBanner>
   );
 
@@ -1012,7 +1009,7 @@ export const Composer = ({
   const typed = text.trim() !== "";
   const canConnect = useAdmin();
   // Something typed to send: Send takes Stop's place. A file alone is no
-  // question (Send needs words), so Stop stays while it waits in the tray.
+  // question (Send needs words), so Stop stays while it waits in the box.
   const status = statusesOf({
     answer,
     typed,
@@ -1062,9 +1059,9 @@ export const Composer = ({
       {...(style === undefined ? {} : { style })}
       value={value}
     >
-      {/* The tray above the box: what the question is about and the
-          files it will carry. */}
-      {trayBanner(subject, trayFiles(files, busy, onRemoveFile))}
+      {subjectLine(subject)}
+      {/* In the box, over the words: the files it will carry. */}
+      {filesIn(files, busy, onRemoveFile)}
       {/* Under the box: why dictating stopped, else why the last question
           didn't go, else that the connection is coming back. Each send
           clears the first, so the newest shows. */}

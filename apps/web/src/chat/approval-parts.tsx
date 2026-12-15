@@ -1,24 +1,26 @@
 import type { InputWithheld } from "@grasp-os/shared/connect";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import { Card } from "@grasp-os/ui/components/card";
 import { Link } from "@grasp-os/ui/components/link";
+import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import {
-  CheckIcon,
+  CircleCheckIcon,
   ChevronDownIcon,
   ClockIcon,
   Icon,
   ShieldAlertIcon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatDate, formatList, formatTime } from "../format.ts";
+import { CardFoot } from "./chat-card.tsx";
 import type { HeldDraft } from "./held-drafts.ts";
 import { cutItems, cutOf } from "./held-summary.ts";
 import type { Summary, SummaryValue } from "./held-summary.ts";
@@ -29,54 +31,6 @@ import { ExactText } from "./held-writes.tsx";
 // it stands, the warning, Details and its values.
 
 const styles = stylex.create({
-  // A waiting call's shell (`HeldFrame`): alone, a card as wide as a
-  // confirmation; in a card of several, one of its rows, as wide as it.
-  card: { maxWidth: size.confirmationWidth, width: "100%" },
-  row: { listStyleType: "none", minWidth: 0 },
-  // Its parts one under another, each across its whole width.
-  frame: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    gap: space["3"],
-    minWidth: 0,
-    padding: space["4"],
-  },
-  // Its head: a mark, and the words that say what it is beside it.
-  head: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    margin: 0,
-    fontFamily: font.sans,
-    fontSize: font.textBase,
-    lineHeight: font.textBaseLine,
-    fontWeight: font.weightMedium,
-    color: colors.foreground,
-    overflowWrap: "anywhere",
-  },
-  headMark: { display: "flex", flexShrink: 0, color: colors.mutedForeground },
-  headWords: { minWidth: 0 },
-  // Its answers, on a row of their own under everything it shows: Decline
-  // and Details at the start, the action at the end, on every line the
-  // foot wraps to.
-  foot: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: space["2"],
-    paddingBlockStart: space["3"],
-    borderBlockStartWidth: 1,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
-  },
-  footStart: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space["2"],
-    marginInlineEnd: "auto",
-  },
   // The one warning: a mark on the line's first row, and its words.
   warn: {
     display: "flex",
@@ -98,6 +52,21 @@ const styles = stylex.create({
   // A value as the input holds it, its lines too, never hyphenated: a
   // hyphen the page put in would read as the input's.
   value: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", hyphens: "none" },
+  // How a decided call stands.
+  status: {
+    [iconVars.size]: size.iconSm,
+    [iconVars.stroke]: size.iconStroke,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightNormal,
+    color: colors.mutedForeground,
+    whiteSpace: "nowrap",
+  },
+  done: { display: "inline-flex", color: colors.success },
   items: { margin: 0, padding: 0, listStyleType: "none" },
   // The values in Details: each name in a column as wide as the widest,
   // its value beside it, down to a phone's card; only narrower than that
@@ -218,64 +187,6 @@ export interface CardCall {
 
 /** How a call's controls name it, for a screen reader and a voice command. */
 export const nameOf = (call: CardCall): string => call.name ?? call.what;
-
-/**
- * A waiting call's shell, the one both a call's row (approval-card.tsx)
- * and the thing a call makes (draft-card.tsx) stand in: its head, what it
- * shows under it, each part across its whole width, and its answers on a
- * row of their own at its foot (`foot`, as `Answers` lays it out).
- * Alone, a card of its own; else one row of a card of several.
- */
-export const HeldFrame = ({
-  alone,
-  head,
-  children,
-  foot,
-}: {
-  alone: boolean;
-  head: ReactNode;
-  children: ReactNode;
-  foot: ReactNode;
-}) => {
-  const frame = (
-    <div {...stylex.props(styles.frame)}>
-      {head}
-      {children}
-      <div {...stylex.props(styles.foot)}>{foot}</div>
-    </div>
-  );
-  return alone ? (
-    <Card padding="none" style={styles.card}>
-      {frame}
-    </Card>
-  ) : (
-    <li {...stylex.props(styles.row)}>{frame}</li>
-  );
-};
-
-/**
- * A `HeldFrame`'s head: its mark, and the words beside it. A
- * `decorative` mark says nothing the words don't, and is not read out.
- */
-export const HeldHead = ({
-  mark,
-  children,
-  decorative = false,
-}: {
-  mark: ReactNode;
-  children: ReactNode;
-  decorative?: boolean;
-}) => (
-  <p {...stylex.props(styles.head)}>
-    <span
-      aria-hidden={decorative ? true : undefined}
-      {...stylex.props(styles.headMark)}
-    >
-      {mark}
-    </span>
-    <span {...stylex.props(styles.headWords)}>{children}</span>
-  </p>
-);
 
 /** The person's answer to one call. */
 export interface CallDecision {
@@ -458,6 +369,22 @@ const RowValue = ({
   );
 };
 
+/** Names, each with its value beside it, a description list a screen reader hears name by name. */
+export const Facts = ({
+  items,
+}: {
+  items: readonly { id: string; label: string; value: ReactNode }[];
+}) => (
+  <dl {...stylex.props(styles.facts)}>
+    {items.map(({ id, label, value }) => (
+      <div key={id} {...stylex.props(styles.fact)}>
+        <dt {...stylex.props(styles.label)}>{label}</dt>
+        <dd {...stylex.props(styles.factValue)}>{value}</dd>
+      </div>
+    ))}
+  </dl>
+);
+
 /**
  * A call's values, each name with its value, a description list a screen
  * reader hears name by name. `onShowAll` is called with a row's key when a
@@ -472,30 +399,29 @@ export const SummaryList = ({
 }) => {
   const { t } = useLingui();
   return summary.rows.length === 0 ? null : (
-    <dl {...stylex.props(styles.facts)}>
-      {summary.rows.map(({ key, label, value }) => (
-        <div key={key} {...stylex.props(styles.fact)}>
-          <dt {...stylex.props(styles.label)}>{label ?? t`What it sends`}</dt>
-          <dd {...stylex.props(styles.factValue)}>
-            <RowValue
-              onExpand={
-                onShowAll === undefined
-                  ? undefined
-                  : () => {
-                      onShowAll(key);
-                    }
-              }
-              value={value}
-            />
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <Facts
+      items={summary.rows.map(({ key, label, value }) => ({
+        id: key,
+        label: label ?? t`What it sends`,
+        value: (
+          <RowValue
+            onExpand={
+              onShowAll === undefined
+                ? undefined
+                : () => {
+                    onShowAll(key);
+                  }
+            }
+            value={value}
+          />
+        ),
+      }))}
+    />
   );
 };
 
 /**
- * How a decided call stands: one quiet badge, focusable (`id`) so focus
+ * How a decided call stands: a mark and a quiet word, focusable (`id`) so focus
  * can go there once the button pressed goes (approval-card.tsx).
  */
 export const Status = ({
@@ -509,34 +435,40 @@ export const Status = ({
 }) => {
   const { t } = useLingui();
   let words = t`Approved`;
-  let badge = (
-    <Badge icon={CheckIcon} variant="success">
-      {words}
-    </Badge>
+  let mark: ReactNode = (
+    <span {...stylex.props(styles.done)}>
+      <Icon icon={CircleCheckIcon} />
+    </span>
   );
   if (state.is === "running") {
     words = t`In progress`;
-    badge = <Badge loading>{words}</Badge>;
+    mark = <Spinner />;
   } else if (state.is === "declined") {
     words = t({ message: "Declined", context: "how a held call stands" });
-    badge = <Badge icon={XIcon}>{words}</Badge>;
+    mark = <Icon icon={XIcon} />;
   } else if (state.is === "expired") {
     words = t`Expired`;
-    badge = <Badge icon={ClockIcon}>{words}</Badge>;
+    mark = <Icon icon={ClockIcon} />;
   } else if (state.is === "ended") {
     words = t`Not done`;
-    badge = <Badge>{words}</Badge>;
+    mark = null;
   } else if (state.is === "unknown") {
     // Whether it was made, its line says.
     words = t`Outcome unknown`;
-    badge = <Badge>{words}</Badge>;
+    mark = null;
   } else if (state.is === "decided") {
     words = t`Decided`;
-    badge = <Badge>{words}</Badge>;
+    mark = null;
   }
   return (
-    <output aria-label={t`${name}: ${words}`} id={id} tabIndex={-1}>
-      {badge}
+    <output
+      aria-label={t`${name}: ${words}`}
+      id={id}
+      tabIndex={-1}
+      {...stylex.props(styles.status, focusRingText)}
+    >
+      {mark}
+      {words}
     </output>
   );
 };
@@ -616,7 +548,7 @@ export const DetailsPanel = ({
 };
 
 /**
- * Decline and Approve for one call, as a `HeldFrame`'s foot: Decline and
+ * Decline and Approve for one call, as its card's foot: Decline and
  * what opens its details (`details`) at the start; at the end, when it
  * ends unanswered (`ends`, ISO 8601) if given, and Approve, by the words
  * of what it makes (`make`: Send, Create event) when given. Both always
@@ -650,25 +582,28 @@ export const Answers = ({
     (id) => id !== undefined
   );
   return (
-    <>
-      <div {...stylex.props(styles.footStart)}>
-        <Button
-          aria-describedby={pausedBy}
-          aria-label={t`Decline: ${what}`}
-          disabled={paused}
-          focusableWhenDisabled={paused}
-          onClick={() => {
-            if (!paused) {
-              onDecide([{ id: call.id, approve: false }]);
-            }
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          {t`Decline`}
-        </Button>
-        {details}
-      </div>
+    <CardFoot
+      start={
+        <>
+          <Button
+            aria-describedby={pausedBy}
+            aria-label={t`Decline: ${what}`}
+            disabled={paused}
+            focusableWhenDisabled={paused}
+            onClick={() => {
+              if (!paused) {
+                onDecide([{ id: call.id, approve: false }]);
+              }
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            {t`Decline`}
+          </Button>
+          {details}
+        </>
+      }
+    >
       {ends === undefined ? null : (
         <Text as="span" color="muted" size="sm">
           <EndsAt at={ends} />
@@ -687,10 +622,9 @@ export const Answers = ({
           }
         }}
         size="sm"
-        variant="success"
       >
         {make ?? t`Approve`}
       </Button>
-    </>
+    </CardFoot>
   );
 };

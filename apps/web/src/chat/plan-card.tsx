@@ -5,14 +5,7 @@ import type {
 } from "@grasp-os/shared/chat";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Item,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemMedia,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
+import { Text } from "@grasp-os/ui/components/text";
 import {
   Icon,
   LayoutGridIcon,
@@ -20,13 +13,14 @@ import {
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { integrationKey } from "../connections/integrations.ts";
+import { CardDisc } from "./chat-card.tsx";
 import { MakeCard } from "./make-card.tsx";
 
 // The plan Grasp's agent proposes before it makes anything new
@@ -40,11 +34,30 @@ import { MakeCard } from "./make-card.tsx";
 // are the thread's (`actions`), only while the plan waits for the person.
 
 const styles = stylex.create({
+  parts: {
+    display: "grid",
+    gap: space["4"],
+    marginBlock: space["1"],
+    marginInline: 0,
+    padding: 0,
+    listStyleType: "none",
+  },
+  // Its mark at the height of its first two lines, its words beside it.
+  part: { display: "flex", gap: space["3"], minWidth: 0 },
+  words: { display: "grid", flexGrow: 1, minWidth: 0 },
+  name: {
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    fontWeight: font.weightMedium,
+    overflowWrap: "anywhere",
+  },
   need: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
     gap: space["2"],
+    marginBlockStart: space["1"],
   },
 });
 
@@ -93,19 +106,23 @@ const Part = ({
   does: ReactNode;
   needs?: readonly ChatPlanNeed[];
 }) => (
-  <Item size="sm">
-    <ItemMedia variant="icon">
+  <li {...stylex.props(styles.part)}>
+    <CardDisc>
       <Icon icon={icon} />
-    </ItemMedia>
-    <ItemContent>
-      <ItemDescription>{kind}</ItemDescription>
-      <ItemTitle>{name}</ItemTitle>
-      <ItemDescription>{does}</ItemDescription>
+    </CardDisc>
+    <div {...stylex.props(styles.words)}>
+      <span {...stylex.props(styles.name)}>{name}</span>
+      <Text as="span" color="muted" size="sm">
+        {kind}
+      </Text>
+      <Text as="span" size="sm">
+        {does}
+      </Text>
       {needs.map((need) => (
         <Need key={`${need.source}:${need.provider}`} need={need} />
       ))}
-    </ItemContent>
-  </Item>
+    </div>
+  </li>
 );
 
 /** The App first, then the workflow. */
@@ -150,7 +167,7 @@ export const PlanCard = ({
       label={t`Here's what Grasp will make`}
       title={<Trans>Here&apos;s what Grasp will make</Trans>}
     >
-      <ItemGroup>
+      <ul {...stylex.props(styles.parts)}>
         {parts.map((part) => (
           <Part
             does={part.does}
@@ -158,7 +175,12 @@ export const PlanCard = ({
             key={part.kind}
             kind={<KindWords kind={part.kind} />}
             name={part.name}
-            needs={(part.needs ?? []).filter((need) => isUnmet(need, unmet))}
+            // Once it is made, what it lacked is its own page's to say.
+            needs={
+              actions === undefined
+                ? noNeeds
+                : (part.needs ?? []).filter((need) => isUnmet(need, unmet))
+            }
           />
         ))}
         <Part
@@ -172,7 +194,7 @@ export const PlanCard = ({
           kind={<Trans>Who gets it</Trans>}
           name={plan.who}
         />
-      </ItemGroup>
+      </ul>
     </MakeCard>
   );
 };

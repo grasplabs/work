@@ -2,14 +2,8 @@ import type {
   ChatConnectionRequest,
   ChatWaitsPart,
 } from "@grasp-os/shared/chat";
-import {
-  Confirmation,
-  ConfirmationActions,
-  ConfirmationRequest,
-  ConfirmationTitle,
-} from "@grasp-os/ui/components/confirmation";
-import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import { Text } from "@grasp-os/ui/components/text";
+import { CableIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -20,7 +14,10 @@ import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
+import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { Facts } from "./approval-parts.tsx";
+import { CardDisc, CardFoot, CardHead, ChatCard } from "./chat-card.tsx";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";
 
@@ -32,14 +29,6 @@ import { FailureLine } from "./failure-line.tsx";
 // and granting names only its ID: what is granted is what it shows.
 
 const styles = stylex.create({
-  details: {
-    display: "grid",
-    justifyItems: "start",
-    gap: space["2"],
-    // A line of its own in the confirmation, under its title.
-    flexBasis: "100%",
-    minWidth: 0,
-  },
   list: { display: "grid", gap: space["2"] },
 });
 
@@ -55,21 +44,20 @@ const nameOf = (request: ChatConnectionRequest): string => {
 const RequestDetails = ({ request }: { request: ChatConnectionRequest }) => {
   const { t } = useLingui();
   return (
-    <div {...stylex.props(styles.details)}>
+    <>
       {request.reason === null ? null : (
         <Text size="sm" wrap="anywhere">
           {request.reason}
         </Text>
       )}
-      <KeyValueList
+      <Facts
         items={[
           {
             id: "actions",
             label: t`It may`,
-            value: request.actions.join(", "),
-            mono: true,
+            value: formatList(request.actions),
           },
-          { id: "binding", label: t`As`, value: request.binding, mono: true },
+          { id: "binding", label: t`As`, value: request.binding },
           ...(request.resource === null
             ? []
             : [{ id: "resource", label: t`Only`, value: request.resource }]),
@@ -78,7 +66,7 @@ const RequestDetails = ({ request }: { request: ChatConnectionRequest }) => {
       <Text color="muted" size="sm">
         {t`In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm.`}
       </Text>
-    </div>
+    </>
   );
 };
 
@@ -120,24 +108,33 @@ const ConnectionRequest = ({
     });
   };
   return (
-    <Confirmation approval={{ id: request.id }} state="approval-requested">
+    <ChatCard label={t`Use ${name} in this chat`} narrow>
       {note}
-      <ConfirmationTitle>
-        <ConfirmationRequest>{t`Use ${name} in this chat`}</ConfirmationRequest>
-      </ConfirmationTitle>
+      <CardHead
+        mark={
+          <CardDisc>
+            <Icon icon={CableIcon} />
+          </CardDisc>
+        }
+      >
+        {t`Use ${name} in this chat`}
+      </CardHead>
       <RequestDetails request={request} />
       <FailureLine>{failure}</FailureLine>
-      <ConfirmationActions>
-        {/* Named for what each decides, so several requests read apart. */}
-        <DecisionButton
-          disabled={busy}
-          label={t`Deny ${name}`}
-          onPress={deny}
-          pausedBy={pausedBy}
-          variant="outline"
-        >
-          {t`Deny`}
-        </DecisionButton>
+      {/* Named for what each decides, so several requests read apart. */}
+      <CardFoot
+        start={
+          <DecisionButton
+            disabled={busy}
+            label={t`Deny ${name}`}
+            onPress={deny}
+            pausedBy={pausedBy}
+            variant="ghost"
+          >
+            {t`Deny`}
+          </DecisionButton>
+        }
+      >
         <DecisionButton
           disabled={busy}
           label={t`Grant ${name}`}
@@ -150,8 +147,8 @@ const ConnectionRequest = ({
         >
           {t`Grant`}
         </DecisionButton>
-      </ConfirmationActions>
-    </Confirmation>
+      </CardFoot>
+    </ChatCard>
   );
 };
 

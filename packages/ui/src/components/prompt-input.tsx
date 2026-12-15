@@ -128,6 +128,7 @@ import {
   PlusIcon,
   SquareIcon,
   TriangleAlertIcon,
+  CircleAlertIcon,
   XIcon,
 } from "../lib/icons";
 import type { IconData } from "../lib/icons";
@@ -142,7 +143,7 @@ import {
   size,
   space,
 } from "../lib/tokens.stylex";
-import { popup } from "../lib/tokens.values";
+import { durations, popup } from "../lib/tokens.values";
 import {
   announce,
   className,
@@ -151,6 +152,7 @@ import {
   isThenable,
   listOf,
   nothing,
+  useReducedMotion,
 } from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
 import {
@@ -888,8 +890,6 @@ const CARD_CORNER = `calc(${radius.promptInputRadius} - 2px)`;
 // true half circles and its corner eases to the card's 22px and back with no jump, as a corner
 // written as radius.full (thousands of pixels) never could.
 const CAPSULE_CORNER = `calc(${space["2"]} + ${space["4"]})`;
-// The tray tucked over a capsule: its top corners a step tighter than the card's.
-const TRAY_CORNER = `calc(${radius.promptInputRadius} - ${space["1"]} - 2px)`;
 const TYPING = media.maxSmOrCoarse;
 const COARSE = media.pointerCoarse;
 // A footer too narrow to keep the count beside Submit: under 30rem. A container query cannot read
@@ -1491,6 +1491,13 @@ const styles = stylex.create({
     "--tap-room-inline": `calc(${space["2"]} / 2)`,
     marginInlineStart: "auto",
   },
+  // Nothing to send yet: the quiet button's fill is light blue, its arrow the main blue, and it
+  // fills in as the first letter is typed.
+  endQuiet: {
+    "--damsko-secondary": colors.infoSubtle,
+    "--damsko-secondary-hover": colors.infoSubtle,
+    "--damsko-foreground": colors.info,
+  },
   compactEnd: {
     gridArea: "end",
     justifySelf: "end",
@@ -1512,23 +1519,13 @@ const styles = stylex.create({
   },
   // At the limit the count goes from quiet to ink: nothing is wrong, there is no more room.
   countAt: { color: colors.foreground },
-  // The band under the card, tucked under its foot: its lines say what the assistant is doing, or
-  // that the send failed. Nothing in it, no band.
+  // Under the card, on the page itself: a line that says what the assistant is doing, or that the
+  // send failed. Nothing in it, no room.
   under: {
     display: { default: "grid", ":empty": "none" },
     gap: space["1"],
-    marginBlockStart: `calc(-1 * ${radius.promptInputRadius})`,
-    marginInline: space["2"],
     paddingInline: space["4"],
-    paddingBlockStart: `calc(${radius.promptInputRadius} + ${space["2"]})`,
-    paddingBlockEnd: space["2"],
-    borderEndStartRadius: radius.promptInputRadius,
-    borderEndEndRadius: radius.promptInputRadius,
-    cornerShape: radius.shape,
-    backgroundColor: colors.muted,
-    boxShadow: size.borderStrong,
-    // Forced colours drop the fill and the shadow: a real line draws the band.
-    outline: { default: "none", [FORCED]: `${size.hairline} solid CanvasText` },
+    paddingBlockStart: space["2"],
   },
   note: {
     [iconVars.size]: size.iconSm,
@@ -1544,39 +1541,15 @@ const styles = stylex.create({
     textAlign: "center",
     overflowWrap: "anywhere",
   },
-  noteFailed: { color: colors.destructive },
-  // A banner above the card: the quiet strip, in from the card's sides so its side lies inside the
-  // card's rounded corner, its foot behind the card's top so the two read as one piece. An Alert
-  // stands in it without a fill of its own: what the notice means is in its mark's colour, and in
-  // how the Alert says it. In from its sides by the card's text inset less its own, so the mark
-  // starts where the card's words and its first tool do.
+  noteMark: { display: "inline-flex", color: colors.destructive },
+  // A banner above the card: a quiet line on the page itself. An Alert stands in it without a fill
+  // of its own: what the notice means is in its mark's colour, and in how the Alert says it. In
+  // from its sides by the card's text inset, so the mark starts where the card's words do.
   banner: {
     position: "relative",
     zIndex: 1,
-    marginInline: space["2"],
-    marginBlockEnd: `calc(-1 * ${radius.xl})`,
-    paddingBlockStart: space["3"],
-    paddingInline: `calc(${space["4"]} - ${space["2"]})`,
-    // Room for the card's corner to lie over its foot.
-    paddingBlockEnd: `calc(${space["3"]} + ${radius.xl})`,
-    borderStartStartRadius: radius.xl,
-    borderStartEndRadius: radius.xl,
-    cornerShape: radius.shape,
-    backgroundColor: colors.muted,
-    boxShadow: size.borderStrong,
-    // Forced colours drop the fill and the shadow: a real line draws the strip.
-    outline: { default: "none", [FORCED]: `${size.hairline} solid CanvasText` },
-  },
-  // Over a capsule the strip stands further in, so its sides pass behind the capsule's curve
-  // where it is near flat; its top a step tighter, its top corners round arcs as the capsule's.
-  bannerCompact: {
-    marginInline: space["4"],
-    borderStartStartRadius: TRAY_CORNER,
-    borderStartEndRadius: TRAY_CORNER,
-    cornerShape: "round",
-    paddingBlockStart: space["2"],
-    paddingInline: space["2"],
-    paddingBlockEnd: `calc(${space["2"]} + ${radius.xl})`,
+    paddingInline: space["4"],
+    paddingBlockEnd: space["2"],
   },
   // The tray: one line under the notice, which scrolls sideways and never wraps.
   // A grid track gives a size-container child (AttachmentGroup) the strip's full width.
@@ -2906,6 +2879,46 @@ const useFileDrags = (
   return { dragging, over, setOver };
 };
 
+/**
+ * The card takes a new height over a moment as the words take another line, the files come in or
+ * the message goes, rather than at once: from the height it has now, also while it still moves.
+ */
+const useGlidingHeight = (
+  card: { current: HTMLElement | null },
+  ...stills: boolean[]
+) => {
+  const height = useRef<number | undefined>(undefined);
+  const move = useRef<Animation | undefined>(undefined);
+  const reduced = useReducedMotion();
+  useLayoutEffect(() => {
+    const node = card.current;
+    if (node === null) {
+      return;
+    }
+    const moving = move.current?.playState === "running" ? move.current : null;
+    const from = moving === null ? height.current : node.offsetHeight;
+    const gone = Number(moving?.currentTime ?? 0);
+    moving?.cancel();
+    const to = node.offsetHeight;
+    const same = to === height.current;
+    height.current = to;
+    if (from === undefined || from === to || reduced || stills.includes(true)) {
+      return;
+    }
+    move.current = node.animate(
+      [
+        { height: `${from}px`, overflow: "clip" },
+        { height: `${to}px`, overflow: "clip" },
+      ],
+      {
+        // Drawn again on its way to the same height: only the time left.
+        duration: same ? Math.max(1, durations.mark - gone) : durations.mark,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      }
+    );
+  });
+};
+
 /** The card's own box: a capsule's, or a card's once the one row has gone tall. */
 const roomLook = (compact: boolean, tall: boolean) => [
   styles.room,
@@ -3085,9 +3098,9 @@ const ROOM = new Set([
 ]);
 
 /**
- * The band under the card, tucked under its foot: what the assistant is doing, in the caller's
- * words, and that the last send failed, in the catalogue's (said once by the form, and taken away
- * as the person types). With neither, no band. Written straight in the PromptInput.
+ * The line under the card: what the assistant is doing or why the last send failed, in the caller's
+ * words, or that it failed, in the catalogue's (said once by the form, and taken away as the person
+ * types). With neither, no line. Written straight in the PromptInput.
  */
 export const PromptInputNote = ({ children, style }: PromptInputNoteProps) => {
   const words = useI18n().promptInput;
@@ -3095,24 +3108,17 @@ export const PromptInputNote = ({ children, style }: PromptInputNoteProps) => {
   if (!useOutside()) {
     return null;
   }
-  return (
-    <>
+  return failed || !isBlank(children) ? (
+    <p data-slot="prompt-input-note" {...stylex.props(styles.note, style)}>
       {failed && (
-        <p
-          data-slot="prompt-input-note"
-          {...stylex.props(styles.note, styles.noteFailed, style)}
-        >
-          <Icon icon={TriangleAlertIcon} />
-          {words.failed}
-        </p>
+        <span {...stylex.props(styles.noteMark)}>
+          <Icon icon={CircleAlertIcon} />
+        </span>
       )}
-      {!isBlank(children) && (
-        <p data-slot="prompt-input-note" {...stylex.props(styles.note, style)}>
-          {children}
-        </p>
-      )}
-    </>
-  );
+      {/* The caller's own words say it better than that it failed. */}
+      {isBlank(children) ? words.failed : children}
+    </p>
+  ) : null;
 };
 
 // The mark a banner wears when none is given: what the notice means.
@@ -3121,10 +3127,6 @@ const bannerIcons = {
   warning: TriangleAlertIcon,
   destructive: TriangleAlertIcon,
 } as const;
-
-/** Over a capsule the strip stands further in. */
-const bannerFit = (form: PromptInputContextValue | null) =>
-  form?.compact === true && styles.bannerCompact;
 
 /** A banner's tray: one line under its notice (`under`), or the strip's whole room. */
 const BannerTray = ({
@@ -3183,7 +3185,7 @@ export const PromptInputBanner = ({
   return (
     <div
       data-slot="prompt-input-banner"
-      {...stylex.props(styles.banner, bannerFit(form), style)}
+      {...stylex.props(styles.banner, style)}
     >
       {said && (
         <Alert
@@ -3445,6 +3447,7 @@ export const PromptInput = ({
   const takeFiles = still ? undefined : attachments.value.add;
   const row = useRowFit(compact && !loading, card, dictating);
   const { tall } = row;
+  useGlidingHeight(card, loading, dictating);
   useTypedQuiet(card, dictating, current);
   useHeardInView(card, dictating);
   const success = useSuccessCount(status, words.succeeded);
@@ -4218,7 +4221,7 @@ export const PromptInputSubmit = ({
     onStop !== undefined
   );
   const compact = form?.compact === true;
-  // Nothing typed yet: an outline, quiet rather than dimmed. A box out of use stays disabled.
+  // Nothing typed yet: a pale blue disc, quiet rather than dimmed. A box out of use stays disabled.
   const quiet =
     off && !working && form?.disabled !== true && form?.loading !== true;
   const press = async (event: MouseEvent<HTMLElement>) => {
@@ -4240,17 +4243,22 @@ export const PromptInputSubmit = ({
   return (
     <span
       data-slot="prompt-input-end"
-      {...stylex.props(styles.end, compact && styles.compactEnd, style)}
+      {...stylex.props(
+        styles.end,
+        compact && styles.compactEnd,
+        quiet && styles.endQuiet,
+        style
+      )}
     >
       {form?.maxLength !== undefined && (
         <Count length={form.length} max={form.maxLength} above={!compact} />
       )}
       <Button
         asChild
-        variant={off && !working ? "outline" : "default"}
+        variant={quiet ? "secondary" : "default"}
         size="icon-sm"
         aria-label={ariaLabel ?? (stoppable ? words.stop : words.submit)}
-        // With nothing to send it is an outline, its arrow in a hairline edge, not a dimmed button:
+        // With nothing to send it is pale blue with a blue arrow, not a dimmed button:
         // out of use as it says (`aria-disabled`), and a press does nothing. Once there is something
         // to send it is the primary button, filled.
         disabled={off && !quiet}

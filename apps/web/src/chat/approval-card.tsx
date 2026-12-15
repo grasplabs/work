@@ -1,22 +1,6 @@
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@grasp-os/ui/components/card";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemMedia,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
 import { Text } from "@grasp-os/ui/components/text";
-import { size } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
@@ -29,13 +13,12 @@ import {
   DetailsPanel,
   DetailsToggle,
   EndsAt,
-  HeldFrame,
-  HeldHead,
   nameOf,
   WarningLine,
   Status,
 } from "./approval-parts.tsx";
 import type { CallDecision, CardCall } from "./approval-parts.tsx";
+import { CardHead, ChatCard } from "./chat-card.tsx";
 import { DraftView } from "./draft-card.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import { tellingOf } from "./held-summary.ts";
@@ -56,15 +39,37 @@ import { tellingOf } from "./held-summary.ts";
 // lands on another.
 
 const styles = stylex.create({
-  card: { maxWidth: size.confirmationWidth, width: "100%" },
+  // Several: what waits, and Approve all, in a line over their cards.
+  several: {
+    display: "grid",
+    gap: space["2"],
+    maxWidth: size.confirmationWidth,
+  },
+  over: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
+    minHeight: size.controlSm,
+    paddingInline: space["1"],
+  },
+  overWords: {
+    margin: 0,
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    fontWeight: font.weightMedium,
+  },
+  calls: {
+    display: "grid",
+    gap: space["2"],
+    margin: 0,
+    padding: 0,
+    listStyleType: "none",
+  },
   // A value as the input holds it, never hyphenated, broken anywhere it
   // must be so a long one never runs past the card.
   value: { overflowWrap: "anywhere", hyphens: "none" },
-  // On a phone, where the status goes under the words, the mark stands by
-  // the sentence's first line, not in the middle of the words.
-  mark: {
-    alignSelf: { default: null, "@media (width < 40rem)": "flex-start" },
-  },
   // A visit's address: whole, on a line of its own, broken anywhere it
   // must be. What follows the host is where what it sends would sit, so
   // it is never cut.
@@ -116,9 +121,18 @@ const Meta = ({ call }: { call: CardCall }) => {
   );
 };
 
+/** The mark of where a call acts, named: nothing else of its card says so. */
+const WhereMark = ({ call: { where } }: { call: CardCall }) => (
+  <ProviderMark
+    decorative={false}
+    id={where.provider}
+    logo={where.logo}
+    name={where.name}
+  />
+);
+
 /**
- * A waiting call, in the shell a draft stands in too (`HeldFrame`): the
- * mark of where it acts and its sentence at its head; under them, across
+ * A waiting call: the mark of where it acts and its sentence at its head; under them, across
  * its whole width, its quiet words, the warning, why it can only be
  * declined, and, once Details is opened, its values and exactly what it
  * sends; Decline, Details and Approve on a row of their own at its foot.
@@ -126,7 +140,6 @@ const Meta = ({ call }: { call: CardCall }) => {
 const WaitingCall = ({
   call,
   onDecide,
-  alone,
   ids,
   pausedBy,
   open,
@@ -134,7 +147,6 @@ const WaitingCall = ({
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
-  alone: boolean;
   ids: CallIds;
   pausedBy: string | undefined;
   open: boolean;
@@ -142,43 +154,8 @@ const WaitingCall = ({
 }) => {
   const detailsId = useId();
   return (
-    <HeldFrame
-      alone={alone}
-      foot={
-        <Answers
-          call={call}
-          details={
-            call.exact === undefined ? null : (
-              <DetailsToggle
-                controls={detailsId}
-                more={call.summary?.more ?? 0}
-                name={nameOf(call)}
-                onToggle={onToggle}
-                open={open}
-              />
-            )
-          }
-          heldId={ids.held}
-          onDecide={onDecide}
-          pausedBy={pausedBy}
-        />
-      }
-      head={
-        <HeldHead
-          mark={
-            // Named: nothing else of it says where it acts.
-            <ProviderMark
-              decorative={false}
-              id={call.where.provider}
-              logo={call.where.logo}
-              name={call.where.name}
-            />
-          }
-        >
-          {call.what}
-        </HeldHead>
-      }
-    >
+    <>
+      <CardHead mark={<WhereMark call={call} />}>{call.what}</CardHead>
       <Meta call={call} />
       {call.warning === undefined ? null : (
         <WarningLine warning={call.warning} />
@@ -199,12 +176,29 @@ const WaitingCall = ({
       {open && call.exact !== undefined ? (
         <DetailsPanel call={call} id={detailsId} values />
       ) : null}
-    </HeldFrame>
+      <Answers
+        call={call}
+        details={
+          call.exact === undefined ? null : (
+            <DetailsToggle
+              controls={detailsId}
+              more={call.summary?.more ?? 0}
+              name={nameOf(call)}
+              onToggle={onToggle}
+              open={open}
+            />
+          )
+        }
+        heldId={ids.held}
+        onDecide={onDecide}
+        pausedBy={pausedBy}
+      />
+    </>
   );
 };
 
 /**
- * A call no longer waiting, as one quiet row that keeps its place: the
+ * A call no longer waiting, as one quiet line that keeps its place: the
  * mark of where it acts, its sentence, and how it stands; and why a
  * decision of it didn't go through, which can be dismissed. `ids`: the ID
  * of its status, which the card names.
@@ -212,62 +206,46 @@ const WaitingCall = ({
 const CallRow = ({
   call,
   onDismiss,
-  alone,
   ids,
   pausedBy,
 }: {
   call: CardCall;
   onDismiss: (id: string) => void;
-  alone: boolean;
   ids: CallIds;
   pausedBy: string | undefined;
 }) => (
-  <Item
-    size="sm"
-    variant={alone ? "outline" : "default"}
-    {...(alone ? { style: styles.card } : {})}
-  >
-    <ItemMedia align="center" style={styles.mark}>
-      {/* Named: nothing else of the row says where it acts. */}
-      <ProviderMark
-        decorative={false}
-        id={call.where.provider}
-        logo={call.where.logo}
-        name={call.where.name}
-      />
-    </ItemMedia>
-    <ItemContent>
-      <ItemTitle>{call.what}</ItemTitle>
-      {call.state.is === "approved" ? (
-        <ItemDescription>
-          <Trans>It runs once the rest is decided.</Trans>
-        </ItemDescription>
-      ) : null}
-      <FailureLine
-        onDismiss={() => {
-          onDismiss(call.id);
-        }}
-        pausedBy={pausedBy}
-      >
-        {call.failure}
-      </FailureLine>
-    </ItemContent>
-    <ItemActions>
-      <Status id={ids.status} name={nameOf(call)} state={call.state} />
-    </ItemActions>
-  </Item>
+  <>
+    <CardHead
+      end={<Status id={ids.status} name={nameOf(call)} state={call.state} />}
+      mark={<WhereMark call={call} />}
+    >
+      {call.what}
+    </CardHead>
+    {call.state.is === "approved" ? (
+      <Text as="p" color="muted" size="sm">
+        <Trans>It runs once the rest is decided.</Trans>
+      </Text>
+    ) : null}
+    <FailureLine
+      onDismiss={() => {
+        onDismiss(call.id);
+      }}
+      pausedBy={pausedBy}
+    >
+      {call.failure}
+    </FailureLine>
+  </>
 );
 
 /**
- * One call: while it waits, as the thing it makes or in the shell a draft
- * stands in, its Details open or not as the card keeps them (`open`,
- * `onToggle`); once decided, as its row.
+ * One call, on a card it keeps while it stands another way: while it
+ * waits, as the thing it makes or what it does, its Details open or not
+ * as the list keeps them (`open`, `onToggle`); once decided, its one line.
  */
 const Call = ({
   call,
   onDecide,
   onDismiss,
-  alone,
   ids,
   pausedBy,
   open,
@@ -276,53 +254,56 @@ const Call = ({
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
   onDismiss: (id: string) => void;
-  alone: boolean;
   ids: CallIds;
   pausedBy: string | undefined;
   open: boolean;
   onToggle: () => void;
 }) => {
-  if (!isWaiting(call)) {
-    return (
-      <CallRow
-        alone={alone}
-        call={call}
-        ids={ids}
-        onDismiss={onDismiss}
-        pausedBy={pausedBy}
-      />
-    );
+  const waiting = isWaiting(call);
+  let shown = (
+    <CallRow call={call} ids={ids} onDismiss={onDismiss} pausedBy={pausedBy} />
+  );
+  if (waiting) {
+    shown =
+      call.draft === undefined ? (
+        <WaitingCall
+          call={call}
+          ids={ids}
+          onDecide={onDecide}
+          onToggle={onToggle}
+          open={open}
+          pausedBy={pausedBy}
+        />
+      ) : (
+        <DraftView
+          call={call}
+          draft={call.draft}
+          onDecide={onDecide}
+          onToggle={onToggle}
+          open={open}
+          pausedBy={pausedBy}
+        />
+      );
   }
-  return call.draft === undefined ? (
-    <WaitingCall
-      alone={alone}
-      call={call}
-      ids={ids}
-      onDecide={onDecide}
-      onToggle={onToggle}
-      open={open}
-      pausedBy={pausedBy}
-    />
-  ) : (
-    <DraftView
-      alone={alone}
-      call={call}
-      draft={call.draft}
-      onDecide={onDecide}
-      onToggle={onToggle}
-      open={open}
-      pausedBy={pausedBy}
-    />
+  const failed = call.failure === undefined ? "" : "failed";
+  return (
+    <ChatCard
+      narrow
+      row={!waiting}
+      shows={`${call.state.is} ${open ? "open" : ""} ${failed}`}
+    >
+      {shown}
+    </ChatCard>
   );
 };
 
 /**
- * Every call one step holds: one alone as its row or draft, two or more
- * on one card, approved all at once from its corner. `onDecide` is told
+ * Every call one step holds, each on its own card; two or more under a
+ * line that says how many wait, and approves them all at once. `onDecide` is told
  * each answer as it is pressed; the card shows what it is then given.
  * `onDismiss` is told a call's failure the person dismissed. Two calls
  * of one sentence are named by their place too, so no two controls share
- * a name. Nothing over the rows comes or goes as a call changes, and
+ * a name. Nothing over the cards comes or goes as a call changes, and
  * while the chat's answers pause (`pausedBy`, the line that says so, as
  * after a change that may have moved one under the pointer), none can be
  * pressed.
@@ -400,7 +381,6 @@ export const ApprovalCard = ({
   if (calls.length === 1 && only !== undefined) {
     return (
       <Call
-        alone
         call={only}
         ids={idsOf(only)}
         // Its own: what one call's parts keep for themselves (a value
@@ -430,44 +410,39 @@ export const ApprovalCard = ({
     title = t`${count} things wait for your OK`;
   }
   return (
-    <Card size="sm" style={styles.card}>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
+    <div {...stylex.props(styles.several)}>
+      <div {...stylex.props(styles.over)}>
+        <p {...stylex.props(styles.overWords)}>{title}</p>
         {count > 1 ? (
-          <CardAction>
-            <Button
-              aria-describedby={why.length === 0 ? undefined : why.join(" ")}
-              disabled={off}
-              focusableWhenDisabled={off}
-              onClick={() => {
-                if (!off) {
-                  onDecide(waiting.map(({ id }) => ({ id, approve: true })));
-                }
-              }}
-              size="sm"
-              variant="success"
-            >
-              {t`Approve all`}
-            </Button>
-          </CardAction>
+          <Button
+            aria-describedby={why.length === 0 ? undefined : why.join(" ")}
+            disabled={off}
+            focusableWhenDisabled={off}
+            onClick={() => {
+              if (!off) {
+                onDecide(waiting.map(({ id }) => ({ id, approve: true })));
+              }
+            }}
+            size="sm"
+          >
+            {t`Approve all`}
+          </Button>
         ) : null}
-      </CardHeader>
-      <CardContent flush>
-        <ItemGroup separated>
-          {calls.map((call) => (
+      </div>
+      <ul {...stylex.props(styles.calls)}>
+        {calls.map((call) => (
+          <li key={call.id}>
             <Call
-              alone={false}
               call={call}
               ids={idsOf(call)}
-              key={call.id}
               {...detailsOf(call)}
               onDecide={onDecide}
               onDismiss={onDismiss}
               pausedBy={pausedBy}
             />
-          ))}
-        </ItemGroup>
-      </CardContent>
-    </Card>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 };

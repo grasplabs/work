@@ -1,5 +1,4 @@
 import { Markdown } from "@grasp-os/ui/components/markdown";
-import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import {
   Trace,
   TraceCollapsible,
@@ -26,7 +25,11 @@ import {
   WrenchIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { focusRingText, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import {
+  focusRing,
+  focusRingText,
+  visuallyHidden,
+} from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -46,14 +49,17 @@ import type { ReactNode } from "react";
 
 import { formatList } from "../format.ts";
 import type { StepStatus } from "./chat-states.ts";
+import { useGliding } from "./gliding.ts";
 import type { SourceName } from "./sources.tsx";
 import { stepResultOf } from "./step-result.ts";
 import type { StepResult } from "./step-result.ts";
+import { WorkingWords } from "./working-pill.tsx";
 
 // Everything an answer did, behind one small grey line over its words,
 // as T3 Code's work log, Claude and ChatGPT show an answer's work: while
-// it works, the line says what it does now, in the shimmer; once done, how
-// long it worked ("Thought for 6s"), and it opens to every line of the
+// it works, three dots in a soft round pill with what it does now
+// (working-pill.tsx); once done, the pill is gone and the line says how
+// long it worked ("Thought for 6s"). It opens to every line of the
 // work in the order it happened, each with a quiet mark of its kind: what
 // the model thought (its words under its own title), each step it took
 // (a search, a file, a connection, a code step, a tool) and what it asked
@@ -63,8 +69,7 @@ import type { StepResult } from "./step-result.ts";
 // it waits), struck through when the answer stopped before it finished. A
 // step that didn't work is drawn as calmly as any other, with no colour
 // at all: the answer either went on without it, or says itself what to do
-// next. A step waiting for the person stays in view under the closed
-// line too. A step opens only to what anyone reads: why it didn't work, in
+// next. A step opens only to what anyone reads: why it didn't work, in
 // one plain sentence; where it read from; the calls its code made, a line
 // each as any step. Never its code or arguments, what it logged or
 // returned, nor an error as it was given: they stay in the chat's
@@ -141,6 +146,11 @@ export const stepWorking = (status: StepStatus): boolean =>
 /** Whether a step failed, at its end or before a later step recovered: its result is why. */
 const failedOnce = (status: StepStatus): boolean =>
   status === "failed" || status === "retried";
+
+const pillArrives = stylex.keyframes({
+  from: { opacity: 0, transform: `translateY(${space["1"]})` },
+  to: { opacity: 1, transform: "none" },
+});
 
 const styles = stylex.create({
   // What a step opens to, under its line: the panel's own room above it,
@@ -228,6 +238,65 @@ const styles = stylex.create({
     },
     transitionProperty: "transform",
     transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  // The line itself, always as tall, so nothing under it moves as it goes
+  // from a pill to plain words: the container its words are fitted to.
+  work: { containerType: "inline-size" },
+  line: {
+    position: "relative",
+    display: "inline-flex",
+    alignItems: "center",
+    boxSizing: "border-box",
+    gap: space["1"],
+    width: "fit-content",
+    maxWidth: "100%",
+    minHeight: size.controlDefault,
+    margin: 0,
+    paddingInline: 0,
+    paddingBlock: `calc(${space["1"]} + ${space["1"]} / 2)`,
+    overflow: "hidden",
+    borderWidth: 0,
+    borderRadius: `calc(${size.controlDefault} / 2)`,
+    backgroundColor: "transparent",
+    color: {
+      default: colors.mutedForeground,
+      ":hover": { default: null, [media.hover]: colors.foreground },
+    },
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    textAlign: "start",
+    cursor: "pointer",
+    transitionProperty: "background-color, padding-inline, color",
+    transitionDuration: {
+      default: duration.ui,
+      [media.reducedMotion]: "0s",
+    },
+    transitionTimingFunction: duration.ease,
+  },
+  lineWorking: {
+    paddingInline: space["4"],
+    backgroundColor: colors.accent,
+    color: colors.bodyForeground,
+    animationName: { default: pillArrives, [media.reducedMotion]: "none" },
+    animationDuration: duration.mark,
+    animationTimingFunction: duration.ease,
+    animationFillMode: "backwards",
+  },
+  lineChevron: {
+    [iconVars.size]: `calc(${size.iconSm} - ${space["1"]} / 2)`,
+    display: "inline-flex",
+    flexShrink: 0,
+    transform: {
+      default: null,
+      ":is([aria-expanded=true] > *)": "rotate(0.5turn)",
+    },
+    transitionProperty: "transform",
+    transitionDuration: {
+      default: duration.ui,
+      [media.reducedMotion]: "0s",
+    },
     transitionTimingFunction: duration.ease,
   },
   // What waits for the person, in the colour of what needs someone.
@@ -637,23 +706,37 @@ const WorkLines = ({
   </div>
 );
 
+/** The step an answer is at: it works on it now. */
+export const stepAtWork = (work: readonly AnswerWork[]): string | undefined => {
+  for (const each of work) {
+    if (each.kind === "step" && stepWorking(each.step.status)) {
+      return each.step.active;
+    }
+  }
+  return undefined;
+};
+
+/** Whether a step's calls wait for the person, and none is at work: the work waits on them, not on Grasp. */
+export const workWaits = (work: readonly AnswerWork[]): boolean =>
+  stepAtWork(work) === undefined &&
+  work.some((each) => each.kind === "step" && each.step.status === "waiting");
+
 /**
- * All of an answer's work behind one line: `line` once it is done; while
- * it goes on (`live`), the step at work, else `workingLabel`, in the
- * shimmer. Opened: every line of `work`, in the order it happened; closed,
- * the steps that wait for the person still show under it.
+ * All of an answer's work behind one line: `line` once it is done, or
+ * that it waits for the person, whose card under the answer says what for;
+ * while it goes on (`working`), the pill that says what it does. Opened:
+ * every line of `work`, in the order it happened.
  */
 export const AnswerSteps = ({
   work,
   line,
-  live,
-  workingLabel,
+  working,
   sourceNames,
 }: {
   work: readonly AnswerWork[];
-  line: ReactNode;
-  live: boolean;
-  workingLabel: string;
+  line: string;
+  /** What Grasp does now, while it works; `says`: more than that it works. */
+  working: { words: string; says: boolean } | undefined;
   /** The connections' names, by ID, which name where a step read from. */
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
@@ -661,20 +744,18 @@ export const AnswerSteps = ({
   const [open, setOpen] = useState(false);
   // Opened once: the lines are drawn from then on, so they close as they opened.
   const [opened, setOpened] = useState(false);
-  const steps = work.flatMap((each) =>
-    each.kind === "step" ? [each.step] : []
-  );
-  const current = steps.find(({ status }) => stepWorking(status));
-  // A step whose calls wait for the person: the work waits on them, not on
-  // Grasp, and its line says so; the card under the answer says what.
-  const waits =
-    current === undefined && steps.some(({ status }) => status === "waiting");
-  const working = (live || current !== undefined) && !waits;
-  const needed = work.filter(
-    (each) => each.kind === "step" && each.step.status === "waiting"
-  );
+  const said = workWaits(work) ? t`Waiting for you` : line;
+  let shows = said;
+  if (working !== undefined) {
+    shows = working.says ? working.words : "";
+  }
+  const trigger = useGliding<HTMLButtonElement>(shows, "width");
   return (
-    <section aria-busy={working || undefined} aria-label={t`What Grasp did`}>
+    <section
+      aria-busy={working !== undefined || undefined}
+      aria-label={t`What Grasp did`}
+      {...stylex.props(styles.work)}
+    >
       <Trace size="sm">
         <TraceCollapsible
           onOpenChange={(next) => {
@@ -685,16 +766,30 @@ export const AnswerSteps = ({
           }}
           open={open}
         >
-          <TraceCollapsibleTrigger>
-            <TraceLine>
-              <TraceTitle>
-                {working ? (
-                  <Shimmer>{current?.active ?? workingLabel}</Shimmer>
-                ) : null}
-                {waits ? t`Waiting for you` : null}
-                {working || waits ? null : line}
-              </TraceTitle>
-            </TraceLine>
+          <TraceCollapsibleTrigger asChild>
+            <button
+              ref={trigger}
+              type="button"
+              {...stylex.props(
+                styles.line,
+                working !== undefined && styles.lineWorking,
+                focusRing
+              )}
+            >
+              {working === undefined ? (
+                <>
+                  {said}
+                  <span
+                    aria-hidden="true"
+                    {...stylex.props(styles.lineChevron)}
+                  >
+                    <Icon icon={ChevronDownIcon} />
+                  </span>
+                </>
+              ) : (
+                <WorkingWords says={working.says} words={working.words} />
+              )}
+            </button>
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent>
             {opened || open ? (
@@ -702,9 +797,6 @@ export const AnswerSteps = ({
             ) : null}
           </TraceCollapsibleContent>
         </TraceCollapsible>
-        {open || needed.length === 0 ? null : (
-          <WorkLines sourceNames={sourceNames} work={needed} />
-        )}
       </Trace>
     </section>
   );

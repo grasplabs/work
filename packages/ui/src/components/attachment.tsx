@@ -91,6 +91,11 @@ export interface AttachmentGroupProps {
   children: ReactNode;
   /** The list's name, said before its files ("Files to send"). */
   "aria-label"?: string;
+  /**
+   * The side its files stand at while they fit its width.
+   * @default "start"
+   */
+  align?: "start" | "end";
   /** Where it sits and how wide it is. */
   style?: LayoutStyle;
 }
@@ -242,6 +247,8 @@ const styles = stylex.create({
     containerType: "inline-size",
     fontFamily: font.sans,
   },
+  // Its files at its end while they fit; from its start once they scroll.
+  groupEnd: { justifyContent: "safe flex-end" },
   // A card is at most as wide as the row. With more than one file the first leaves the room of a
   // fade at each side, so at rest a long name never puts its actions under the fade at the row's
   // end; the cards after it come into view by scrolling, where the row's scroll padding keeps a
@@ -283,12 +290,13 @@ const styles = stylex.create({
     cornerShape: radius.shape,
   },
   cardSm: {
-    borderRadius: `min(${radius.xl}, calc((${sizes.controlSm} + 2 * ${space["1"]}) / 2))`,
-    cornerShape: radius.shape,
+    paddingInlineEnd: space["4"],
+    borderRadius: space["5"],
+    cornerShape: "round",
   },
   cardXs: {
-    borderRadius: `min(${radius.xl}, calc((${sizes.controlXs} + 2 * ${space["1"]}) / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: space["5"],
+    cornerShape: "round",
   },
   vertical: {
     flexDirection: "column",
@@ -323,10 +331,12 @@ const styles = stylex.create({
   thumbSm: {
     width: sizes.controlSm,
     height: sizes.controlSm,
+    borderRadius: "50%",
   },
   thumbXs: {
     width: sizes.controlXs,
     height: sizes.controlXs,
+    borderRadius: "50%",
   },
   thumbVertical: {
     width: "100%",
@@ -502,6 +512,7 @@ const splitName = (name: string): [string, string] => {
 /** The files that go with a message, as a list that scrolls sideways. */
 export const AttachmentGroup = ({
   children,
+  align = "start",
   "aria-label": label,
   style,
 }: AttachmentGroupProps) => {
@@ -519,7 +530,13 @@ export const AttachmentGroup = ({
         ref={edges}
         tabIndex={-1}
         data-slot="attachment-group"
-        {...stylex.props(styles.group, scrollbarHidden, edgeFade, style)}
+        {...stylex.props(
+          styles.group,
+          align === "end" && styles.groupEnd,
+          scrollbarHidden,
+          edgeFade,
+          style
+        )}
       >
         {children}
       </ul>

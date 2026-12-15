@@ -48,11 +48,13 @@ import {
   isValidElement,
   use,
   useEffect,
+  useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode, RefObject } from "react";
 
 import { useI18n } from "../lib/i18n";
 import {
@@ -73,7 +75,8 @@ import {
   size,
   space,
 } from "../lib/tokens.stylex";
-import { listOf, textOf } from "../lib/utils";
+import { durations } from "../lib/tokens.values";
+import { listOf, nothing, textOf, useReducedMotion } from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
 import { iconVars, motionVars } from "../lib/vars.stylex";
 import { Button } from "./button";
@@ -324,55 +327,107 @@ const HOVER = media.hover;
 // a variable, so the width is written here.
 const TWO = "@container questionnaire (width >= 24rem)";
 
+// The card opens from the box it stands in place of, upwards, and its words come as it does.
+const opening = stylex.keyframes({
+  from: {
+    clipPath: `inset(calc(100% - ${space["12"]}) 0 0 round ${space["6"]})`,
+  },
+  to: { clipPath: `inset(calc(-1 * ${space["8"]}) round ${space["6"]})` },
+});
+// A question takes the place of the one before it, from the side the person goes to.
+const fromEnd = stylex.keyframes({
+  from: { opacity: 0, transform: `translateX(${space["6"]})` },
+  to: { opacity: 1, transform: "none" },
+});
+const fromStart = stylex.keyframes({
+  from: { opacity: 0, transform: `translateX(calc(-1 * ${space["6"]}))` },
+  to: { opacity: 1, transform: "none" },
+});
+const grow = stylex.keyframes({
+  from: { opacity: 0, transform: "scale(0.6)" },
+  to: { opacity: 1, transform: "none" },
+});
+
 const styles = stylex.create({
   root: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
+    position: "relative",
     display: "grid",
-    rowGap: space["4"],
+    rowGap: space["3"],
     boxSizing: "border-box",
     width: "100%",
     containerType: "inline-size",
     containerName: "questionnaire",
     minWidth: 0,
     margin: 0,
-    paddingBlock: space["3"],
-    paddingInline: space["4"],
+    paddingBlockStart: space["5"],
+    paddingBlockEnd: space["4"],
+    paddingInline: space["5"],
     borderWidth: { default: 0, [FORCED]: 1 },
     borderStyle: "solid",
     borderColor: "currentColor",
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
+    borderRadius: space["6"],
+    cornerShape: "round",
     backgroundColor: colors.card,
     boxShadow: shadow.md,
     color: colors.foreground,
     fontFamily: font.sans,
+    animationName: { default: opening, [media.reducedMotion]: "none" },
+    animationDuration: duration.mark,
+    animationTimingFunction: duration.ease,
   },
-  // The head's first line: what the run is at its start, the person's place at its end. It stands
-  // a small step over the question, not the root's whole gap.
+  // What the run is, and the person's place in it: a dot a question, the one they are at drawn
+  // out, at the end of the question's own line.
   progress: {
+    position: "absolute",
+    insetBlockStart: space["5"],
+    insetInlineEnd: space["5"],
     display: "flex",
-    justifyContent: "space-between",
+    alignItems: "center",
     gap: space["2"],
+    height: font.textBaseLine,
     margin: 0,
-    marginBlockEnd: `calc(${space["1"]} - ${space["4"]})`,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     color: colors.mutedForeground,
   },
-  place: {
-    marginInlineStart: "auto",
-    fontVariantNumeric: "tabular-nums",
+  place: { display: "flex", alignItems: "center", gap: space["1"] },
+  step: {
+    width: `calc(${space["1"]} + ${space["1"]} / 2)`,
+    height: `calc(${space["1"]} + ${space["1"]} / 2)`,
+    borderRadius: space["1"],
+    backgroundColor: {
+      default: colors.controlBorderHover,
+      [FORCED]: "GrayText",
+    },
+    forcedColorAdjust: "none",
+    transitionProperty: "width, background-color",
+    transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
+    transitionTimingFunction: duration.ease,
   },
+  stepHere: {
+    width: space["4"],
+    backgroundColor: { default: colors.primary, [FORCED]: "CanvasText" },
+  },
+  beside: { paddingInlineEnd: space["12"] },
   // One item: the root's rhythm inside it. Hidden while another item shows.
   item: {
     display: "grid",
-    rowGap: space["4"],
+    rowGap: space["3"],
     minWidth: 0,
     margin: 0,
     padding: 0,
     borderWidth: 0,
     outline: "none",
+    animationDuration: duration.mark,
+    animationTimingFunction: duration.ease,
+  },
+  onward: {
+    animationName: { default: fromEnd, [media.reducedMotion]: "none" },
+  },
+  back: {
+    animationName: { default: fromStart, [media.reducedMotion]: "none" },
   },
   itemHidden: {
     display: "none",
@@ -391,19 +446,24 @@ const styles = stylex.create({
   },
   description: {
     margin: 0,
+    marginBlockStart: `calc(-1 * ${space["2"]})`,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
     overflowWrap: "anywhere",
   },
   // The box round the group gives back the step a RadioGroup or CheckboxGroup named by a label
-  // above it reaches up by, so the cards stand at the item's own gap under the question.
-  group: { display: "grid", marginBlockStart: `calc(-1 * ${space["1"]})` },
-  // The choices, every card as tall as the tallest; numbered or lettered for their keys.
+  // above it reaches up by. Its rows' fill reaches past the question's words, so a row's mark
+  // stands under their first letter.
+  group: {
+    display: "grid",
+    marginBlockStart: `calc(-1 * ${space["1"]})`,
+    marginInline: `calc(-1 * ${space["2"]})`,
+  },
+  // The choices, one under another; numbered or lettered for their keys.
   choices: {
     display: "grid",
-    gridAutoRows: "1fr",
-    gap: space["2"],
+    gap: `calc(${space["1"]} / 2)`,
     minWidth: 0,
     counterReset: "questionnaire-choice",
   },
@@ -414,10 +474,9 @@ const styles = stylex.create({
       [TWO]: "repeat(2, minmax(0, 1fr))",
     },
   },
-  // A choice is a card: its own surface with a low lift, the whole card the target, at least a
-  // finger tall. Under a pointer its edge strengthens; pressed, the shared press scale; chosen, the
-  // quiet fill, its mark filled and a tick at its end, so it never rests on colour alone. Every
-  // card is as tall as the tallest: a card of one line stands its words in the middle.
+  // A choice is a soft round row, the whole of it the target, at least a finger tall. Under a
+  // pointer it fills; pressed, the shared press scale; chosen, the light blue fill, its mark filled
+  // and a tick at its end, so it never rests on colour alone.
   choice: {
     position: "relative",
     display: "flex",
@@ -426,22 +485,21 @@ const styles = stylex.create({
     boxSizing: "border-box",
     minWidth: 0,
     minHeight: size.tapTarget,
-    padding: space["3"],
+    paddingBlock: space["2"],
+    paddingInlineStart: space["2"],
+    paddingInlineEnd: space["3"],
     borderWidth: { default: 0, [FORCED]: 1 },
     borderStyle: "solid",
     borderColor: "currentColor",
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
+    borderRadius: space["4"],
+    cornerShape: "round",
     backgroundColor: {
-      default: colors.card,
-      ":has([aria-checked=true])": colors.accent,
-    },
-    boxShadow: {
-      default: shadow.sm,
-      ":hover": {
+      default: "transparent",
+      ":hover:not(:has([aria-checked=true]))": {
         default: null,
-        [HOVER]: `inset 0 0 0 ${size.hairline} ${colors.controlBorderHover}, ${shadow.sm}`,
+        [HOVER]: colors.accent,
       },
+      ":has([aria-checked=true])": colors.infoSubtle,
     },
     transform: {
       default: "none",
@@ -449,7 +507,7 @@ const styles = stylex.create({
     },
     cursor: "pointer",
     counterIncrement: "questionnaire-choice",
-    transitionProperty: "box-shadow, background-color, transform",
+    transitionProperty: "background-color, transform",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
@@ -457,12 +515,16 @@ const styles = stylex.create({
     opacity: size.opacityDisabled,
     cursor: "not-allowed",
   },
-  // The words of one's own, beside choices: one more card of their grid, as tall as they are;
-  // filled like a chosen one while it holds words.
+  // The words of one's own, beside choices: one more row under them, filled like a chosen one
+  // while it holds words.
   own: {
     backgroundColor: {
-      default: colors.card,
-      ":has(input[type=text]:not(:placeholder-shown))": colors.accent,
+      default: "transparent",
+      ":hover:not(:has(input[type=text]:not(:placeholder-shown)))": {
+        default: null,
+        [HOVER]: colors.accent,
+      },
+      ":has(input[type=text]:not(:placeholder-shown))": colors.infoSubtle,
     },
     cursor: "text",
   },
@@ -471,10 +533,10 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     flexShrink: 0,
-    height: font.textSmLine,
+    height: space["7"],
   },
-  // The mark: the key that picks the choice, boxed as a Kbd is, where the control stands. A pointer
-  // anywhere on the card lifts it a step; chosen, it takes the main fill, under a pointer too (so
+  // The mark: the key that picks the choice in a soft disc, where the control stands. A pointer
+  // anywhere on the row lifts it off the fill; chosen, it takes the main fill, under a pointer too (so
   // written under the hover's media query as well, which would outrank it).
   mark: {
     position: "relative",
@@ -482,24 +544,25 @@ const styles = stylex.create({
     placeItems: "center",
     flexShrink: 0,
     boxSizing: "border-box",
-    width: size.kbdHeight,
-    height: size.kbdHeight,
+    width: space["7"],
+    height: space["7"],
     borderWidth: { default: 0, [FORCED]: 1 },
     borderStyle: "solid",
     borderColor: "currentColor",
-    borderRadius: radius.sm,
-    cornerShape: radius.shape,
+    borderRadius: "50%",
     backgroundColor: {
-      default: colors.control,
+      default: colors.accent,
       [stylex.when.ancestor(":hover")]: {
         default: null,
-        [HOVER]: colors.controlHover,
+        [HOVER]: colors.card,
       },
       [stylex.when.ancestor(
         ":has(:is([aria-checked=true], input[type=text]:not(:placeholder-shown)))"
       )]: { default: colors.primary, [HOVER]: colors.primary },
     },
-    boxShadow: size.borderStrong,
+    transitionProperty: "background-color, color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
     color: {
       default: colors.mutedForeground,
       [stylex.when.ancestor(":hover")]: {
@@ -546,17 +609,15 @@ const styles = stylex.create({
     color: colors.foreground,
     overflowWrap: "anywhere",
   },
-  // The assistant's recommended choice: a quiet word after its label, on the quiet fill with the
-  // system's edge, never a coloured badge.
+  // The assistant's recommended choice: a quiet round word after its label, never a coloured
+  // badge.
   recommended: {
-    paddingInline: space["1"],
+    paddingInline: space["2"],
     borderWidth: { default: 0, [FORCED]: 1 },
     borderStyle: "solid",
     borderColor: "currentColor",
-    borderRadius: radius.sm,
-    cornerShape: radius.shape,
-    backgroundColor: colors.control,
-    boxShadow: size.borderStrong,
+    borderRadius: radius.full,
+    backgroundColor: colors.accent,
     color: colors.mutedForeground,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
@@ -605,11 +666,20 @@ const styles = stylex.create({
     display: "flex",
     flexShrink: 0,
     marginInlineStart: "auto",
-    color: colors.foreground,
+    color: colors.primary,
     visibility: {
       default: "hidden",
       [stylex.when.ancestor(":has([aria-checked=true])")]: "visible",
     },
+    animationName: {
+      default: "none",
+      [stylex.when.ancestor(":has([aria-checked=true])")]: {
+        default: grow,
+        [media.reducedMotion]: "none",
+      },
+    },
+    animationDuration: duration.ui,
+    animationTimingFunction: duration.ease,
   },
   // The words of one's own, written in their card: bare, as the choices' words are.
   // InputGroup's bare input takes its words' look from here, the choices' own (16px on a phone or
@@ -628,17 +698,19 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     fontWeight: font.weightMedium,
   },
+  // Words alone in their item: a field as round as the card it stands in.
+  alone: {
+    "--damsko-radius-xl": space["5"],
+    "--damsko-radius-shape": "round",
+  },
   actions: {
     display: "flex",
+    marginBlockStart: space["1"],
     alignItems: "center",
     justifyContent: "flex-end",
     flexWrap: "wrap",
     gap: space["2"],
     minWidth: 0,
-  },
-  // Previous stands at the start of the row, the others at its end.
-  previous: {
-    marginInlineEnd: "auto",
   },
   // The answers once sent, in one line, a tick before it.
   answer: {
@@ -725,6 +797,10 @@ interface QuestionnaireState {
   /** Sending held by the page (QuestionnaireSubmit's `disabled`), until what it returns runs. */
   holdSubmit: () => () => void;
   requiredOf: (name: string) => boolean;
+  /** The way the person went to the item shown; none on the first one. */
+  went: "onward" | "back" | undefined;
+  /** A choice pressed answers the question: the next one comes by itself. */
+  moveOn: (name: string) => void;
   previous: () => void;
   forward: () => void;
   skip: () => void;
@@ -799,6 +875,42 @@ const choicesIn = (item: Element | null | undefined) => [
     []),
 ];
 
+/** How long a pressed choice is seen chosen before the next question comes, in ms. */
+const SEEN_CHOSEN = 240;
+
+/** The group takes another question's height over a moment, rather than at once. */
+const useGlidingHeight = (
+  group: RefObject<HTMLElement | null>,
+  shows: string | null
+) => {
+  const reduced = useReducedMotion();
+  const before = useRef<{ shows: string; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const node = group.current;
+    if (node === null || shows === null) {
+      return;
+    }
+    const height = node.offsetHeight;
+    const last = before.current;
+    before.current = { shows, height };
+    if (
+      last === null ||
+      last.shows === shows ||
+      last.height === height ||
+      reduced
+    ) {
+      return;
+    }
+    node.animate(
+      [
+        { height: `${last.height}px`, overflow: "clip" },
+        { height: `${height}px`, overflow: "clip" },
+      ],
+      { duration: durations.ui, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+    );
+  });
+};
+
 /** The items registered, in the page's order. Reads the page: for effects, never a render. */
 const inPageOrder = (all: ReadonlyMap<string, ItemEntry>) =>
   new Map(
@@ -850,6 +962,8 @@ export const Questionnaire = ({
   );
   const textListeners = useRef(new Map<string, (text: string) => void>());
   const [onHold, setOnHold] = useState(false);
+  const [went, setWent] = useState<"onward" | "back">();
+  const [moving, setMoving] = useState<string | null>(null);
   const failedId = useId();
 
   // The items that count, in the page's order once drawn (`entries` is kept in it); `items`' order
@@ -868,6 +982,7 @@ export const Questionnaire = ({
       ? wanted
       : (order[0] ?? null);
   const at = active === null ? -1 : order.indexOf(active);
+  useGlidingHeight(group, active);
 
   // What the page holds wins over what was pressed: a held choice is chosen or not as its
   // `checked` says (in a single choice, the one held chosen is the answer), held words are its own.
@@ -933,6 +1048,8 @@ export const Questionnaire = ({
     });
   };
   const go = (name: string) => {
+    setWent(order.indexOf(name) < at ? "back" : "onward");
+    setMoving(null);
     if (item === undefined) {
       setHeld(name);
     }
@@ -1032,6 +1149,30 @@ export const Questionnaire = ({
       go(before);
     }
   };
+  // One choice is the whole answer to a question: once it is seen chosen, the next one comes.
+  const onMoved = useEffectEvent(() => {
+    setMoving(null);
+    const following = order[at + 1];
+    if (
+      moving !== null &&
+      moving === active &&
+      following !== undefined &&
+      statusOf(moving) === "answered"
+    ) {
+      go(following);
+    }
+  });
+  useEffect(() => {
+    if (moving === null) {
+      return nothing;
+    }
+    const timer = setTimeout(() => {
+      onMoved();
+    }, SEEN_CHOSEN);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [moving]);
   const skip = () => {
     if (active === null || requiredOf(active)) {
       return;
@@ -1088,6 +1229,9 @@ export const Questionnaire = ({
             skipped: false,
           }
     );
+    if (choice.dataset.multiple === undefined) {
+      setMoving(shown);
+    }
     control?.focus();
   };
 
@@ -1212,6 +1356,8 @@ export const Questionnaire = ({
       };
     },
     requiredOf,
+    went,
+    moveOn: setMoving,
     previous,
     forward,
     skip,
@@ -1290,8 +1436,16 @@ export const QuestionnaireProgress = ({
     >
       {children !== undefined && <span>{children}</span>}
       {total > 1 && (
-        <span {...stylex.props(styles.place)}>
-          {words.step(current, total)}
+        <span aria-hidden="true" {...stylex.props(styles.place)}>
+          {order.map((name, index) => (
+            <span
+              key={name}
+              {...stylex.props(
+                styles.step,
+                index === current - 1 && styles.stepHere
+              )}
+            />
+          ))}
         </span>
       )}
     </p>
@@ -1301,11 +1455,12 @@ export const QuestionnaireProgress = ({
 /** The question. It names its item. */
 export const QuestionnaireTitle = ({ children }: QuestionnaireTitleProps) => {
   const { titleId } = useItem("QuestionnaireTitle");
+  const { order } = useQuestionnaire("QuestionnaireTitle");
   return (
     <p
       id={titleId}
       data-slot="questionnaire-title"
-      {...stylex.props(styles.title)}
+      {...stylex.props(styles.title, order.length > 1 && styles.beside)}
     >
       {children}
     </p>
@@ -1416,8 +1571,15 @@ export const QuestionnaireChoice = ({
   recommended = false,
   disabled = false,
 }: QuestionnaireChoiceProps) => {
-  const { label, answerOf, answer, shortcuts, holdChoice, listenChoice } =
-    useQuestionnaire("QuestionnaireChoice");
+  const {
+    label,
+    answerOf,
+    answer,
+    shortcuts,
+    holdChoice,
+    listenChoice,
+    moveOn,
+  } = useQuestionnaire("QuestionnaireChoice");
   const { name, multiple } = useItem("QuestionnaireChoice");
   const words = useI18n().questionnaire;
   const labelId = useId();
@@ -1465,8 +1627,15 @@ export const QuestionnaireChoice = ({
     "aria-describedby": described ? descriptionId : undefined,
   };
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- a pointer's press only; the keys are the group's
     <label
       data-slot="questionnaire-choice"
+      onClick={(event) => {
+        // A pointer's press alone: the arrows choose as they pass.
+        if (!multiple && !disabled && event.detail > 0) {
+          moveOn(name);
+        }
+      }}
       data-value={value}
       data-multiple={multiple || undefined}
       {...stylex.props(
@@ -1618,7 +1787,7 @@ export const QuestionnaireInput = ({
     );
   }
   return (
-    <div data-slot="questionnaire-input">
+    <div data-slot="questionnaire-input" {...stylex.props(styles.alone)}>
       <Textarea
         aria-label={named}
         aria-labelledby={named === undefined ? titleId : undefined}
@@ -1662,7 +1831,7 @@ export const QuestionnaireItem = ({
   invalid = false,
   onStatusChange,
 }: QuestionnaireItemProps) => {
-  const { active, register, flagged, statusOf, sent } =
+  const { active, register, flagged, statusOf, sent, went } =
     useQuestionnaire("QuestionnaireItem");
   const element = useRef<HTMLFieldSetElement | null>(null);
   const [hasChoices, setHasChoices] = useState(false);
@@ -1690,6 +1859,7 @@ export const QuestionnaireItem = ({
     .filter(Boolean)
     .join(" ");
   const { own, rest } = ownAmong(children);
+  const away = disabled || (active !== null && !shown);
   return (
     <fieldset
       ref={element}
@@ -1697,7 +1867,7 @@ export const QuestionnaireItem = ({
       aria-labelledby={titleId}
       aria-describedby={described === "" ? undefined : described}
       aria-invalid={wrong || undefined}
-      hidden={disabled || (active !== null && !shown)}
+      hidden={away}
       inert={!shown && active !== null}
       tabIndex={-1}
       data-slot="questionnaire-item"
@@ -1706,8 +1876,9 @@ export const QuestionnaireItem = ({
       data-sent={sent || undefined}
       {...stylex.props(
         styles.item,
+        went !== undefined && styles[went],
         active === null && styles.itemPending,
-        (disabled || (active !== null && !shown)) && styles.itemHidden
+        away && styles.itemHidden
       )}
     >
       <ItemContext
@@ -1781,7 +1952,7 @@ export const QuestionnairePrevious = ({
     return null;
   }
   return (
-    <span data-slot="questionnaire-previous" {...stylex.props(styles.previous)}>
+    <span data-slot="questionnaire-previous">
       <Button
         type="button"
         variant={variant}

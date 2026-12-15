@@ -125,18 +125,19 @@ const styles = stylex.create({
   },
   end: { alignSelf: "flex-end" },
   ghost: { maxWidth: "100%" },
-  // The surface: the person's message's padding, corner and type.
+  // The surface: the person's message's padding, corner and type. One line of words is a pill, its
+  // ends half circles; more lines keep that same corner.
   content: {
     boxSizing: "border-box",
     width: "fit-content",
     maxWidth: "100%",
     minWidth: 0,
     margin: 0,
-    paddingBlock: space["3"],
+    paddingBlock: `calc(${space["2"]} + ${space["1"]} / 2)`,
     paddingInline: space["4"],
     border: "none",
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
+    borderRadius: `calc(${size.messageTextLine} / 2 + ${space["2"]} + ${space["1"]} / 2)`,
+    cornerShape: "round",
     color: colors.foreground,
     fontFamily: font.sans,
     fontSize: size.messageText,
@@ -205,7 +206,7 @@ const looks = stylex.create({
     backgroundColor: colors.muted,
     boxShadow: size.borderStrong,
   },
-  tinted: { backgroundColor: colors.accent },
+  tinted: { backgroundColor: colors.infoSubtle },
   outline: {
     backgroundColor: colors.background,
     boxShadow: size.borderStrong,
@@ -237,7 +238,10 @@ const pressed = stylex.create({
     backgroundColor: { default: colors.muted, ":hover": colors.controlHover },
   },
   tinted: {
-    backgroundColor: { default: colors.accent, ":hover": colors.accentActive },
+    backgroundColor: {
+      default: colors.infoSubtle,
+      ":hover": colors.accentActive,
+    },
   },
   outline: {
     backgroundColor: {

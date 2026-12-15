@@ -66,7 +66,6 @@ import { iconVars } from "../lib/vars.stylex";
 import { Bubble, BubbleContent } from "./bubble";
 import { Button } from "./button";
 import { messageVars } from "./message.stylex";
-import { Skeleton } from "./skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
 /** Where the assistant's message is: thinking, being written, written, stopped part way, or failed. */
@@ -236,6 +235,11 @@ export interface MessageSkeletonProps {
   style?: LayoutStyle;
 }
 
+const breathe = stylex.keyframes({
+  "0%, 100%": { opacity: 1 },
+  "50%": { opacity: 0.5 },
+});
+
 const styles = stylex.create({
   group: {
     display: "flex",
@@ -380,6 +384,15 @@ const styles = stylex.create({
     // As wide as its buttons, not the column: its name belongs to them alone.
     alignSelf: "flex-start",
     maxWidth: "100%",
+    // Quiet at rest, in full once the row is pointed at or holds the focus.
+    opacity: {
+      default: 0.6,
+      ":focus-within": 1,
+      ":hover": { default: null, [media.hover]: 1 },
+    },
+    transitionProperty: "opacity, visibility",
+    transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
+    transitionTimingFunction: duration.ease,
   },
   // After Stopped on the row, the actions start after its words, not under the first letter.
   actionsStopped: { marginInlineStart: 0 },
@@ -396,8 +409,9 @@ const styles = stylex.create({
     marginInlineStart: 0,
     marginInlineEnd: `calc(-1 * (${size.controlSm} - ${size.iconSm}) / 2)`,
   },
-  // While the answer is written its actions keep their room, unseen and out of reach.
-  waiting: { visibility: "hidden" },
+  // While the answer is written its actions keep their room, unseen and out of reach; they fade in
+  // where they stand once it is done.
+  waiting: { opacity: 0, visibility: "hidden" },
   // Small and muted at the message's own edge. Where a pointer hovers it shows while the message
   // is hovered or holds the focus; on touch always. Its line keeps its room, so nothing moves.
   footer: {
@@ -427,7 +441,22 @@ const styles = stylex.create({
   },
   selfEnd: { alignSelf: "flex-end" },
   // ---- The skeleton ----
-  skeleton: { display: "grid", minWidth: 0 },
+  // A line of words to come: a soft round bar that breathes.
+  bar: {
+    display: "block",
+    width: "100%",
+    height: space["3"],
+    borderRadius: radius.full,
+    backgroundColor: {
+      default: colors.accent,
+      [media.forcedColors]: "GrayText",
+    },
+    animationName: { default: breathe, [media.reducedMotion]: "none" },
+    animationDuration: "1.6s",
+    animationIterationCount: "infinite",
+    animationTimingFunction: "ease-in-out",
+  },
+  skeleton: { display: "grid", rowGap: space["3"], minWidth: 0 },
   // The column is the container its bubble's width is read against.
   skeletonEnd: { justifyItems: "end", containerType: "inline-size" },
   skeletonLines: (lines: number) => ({
@@ -602,15 +631,24 @@ const everyFrame = (step: (share: number) => void) => {
  * The text of an answer still being written, let out over time so a chunk never lands as a lump:
  * each frame takes a share of what is still to show, so a large burst comes quickly and a trickle
  * at about a frame a character. Markdown shows only its whole words, so the words come one after
- * another, each whole. Once the stream ends, or with reduced motion, the whole text shows at once:
- * the end is never held back. Nothing runs while caught up, so the answer is drawn again (and its
- * last block read again) at most once a frame.
+ * another, each whole. Once the stream ends, what is left goes on at the same pace, over within a
+ * breath, so the end never lands as a lump either; with reduced motion the whole text shows at once.
+ * Nothing runs while caught up, so the answer is drawn again (and its last block read again) at most
+ * once a frame.
  */
-const useSmoothText = (text: string, streaming: boolean): string => {
+const useSmoothText = (
+  text: string,
+  streaming: boolean
+): { shown: string; writing: boolean } => {
   const reduced = useReducedMotion();
-  const paced = streaming && !reduced;
   // Words there when it is first drawn are not news: they show at once.
   const [shown, setShown] = useState(text.length);
+  // Seen being written: its last words are let out, and fade in, as the others did.
+  const [seen, setSeen] = useState(streaming);
+  if (streaming && !seen) {
+    setSeen(true);
+  }
+  const paced = seen && !reduced;
   // Not paced, or the text was replaced by a shorter one (an answer written again): in step.
   if ((!paced && shown !== text.length) || shown > text.length) {
     setShown(text.length);
@@ -627,7 +665,23 @@ const useSmoothText = (text: string, streaming: boolean): string => {
       );
     });
   }, [behind, text.length]);
-  return paced ? text.slice(0, Math.min(shown, text.length)) : text;
+  // All of it is out: once its last words have faded in, it is an answer like any other.
+  const over = seen && !streaming && !behind;
+  useEffect(() => {
+    if (!over) {
+      return nothing;
+    }
+    const timer = setTimeout(() => {
+      setSeen(false);
+    }, CATCH_UP);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [over]);
+  return {
+    shown: paced ? text.slice(0, Math.min(shown, text.length)) : text,
+    writing: streaming || paced,
+  };
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -654,8 +708,10 @@ export const MessageResponse = ({
 }: MessageResponseProps) => {
   const status = use(StatusContext);
   const words = useI18n().message;
-  const streaming = given ?? status === "streaming";
-  const shown = useSmoothText(children, streaming);
+  const { shown, writing } = useSmoothText(
+    children,
+    given ?? status === "streaming"
+  );
   return (
     <>
       <div
@@ -665,7 +721,7 @@ export const MessageResponse = ({
         <Suspense fallback={<p {...stylex.props(styles.plain)}>{shown}</p>}>
           <Markdown
             size="message"
-            streaming={streaming}
+            streaming={writing}
             truncated={status === "stopped"}
           >
             {shown}
@@ -820,7 +876,7 @@ export const MessageSkeleton = ({
         data-align="end"
         {...stylex.props(styles.skeleton, styles.skeletonEnd, style)}
       >
-        <Bubble variant="muted" align="end">
+        <Bubble variant="tinted" align="end">
           <BubbleContent>
             <span
               aria-hidden="true"
@@ -850,7 +906,7 @@ export const MessageSkeleton = ({
             line === count - 1 && count > 1 && styles.last
           )}
         >
-          <Skeleton size="default" />
+          <span aria-hidden="true" {...stylex.props(styles.bar)} />
         </span>
       ))}
     </div>

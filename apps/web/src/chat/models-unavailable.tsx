@@ -14,6 +14,7 @@ const styles = stylex.create({
   notice: {
     display: "flex",
     alignItems: "center",
+    justifyContent: "center",
     gap: space["2"],
     paddingInline: space["1"],
   },

@@ -285,9 +285,8 @@ const styles = stylex.create({
     [iconVars.stroke]: size.iconStroke,
     position: "relative",
     display: "grid",
-    // "Jump to start" in a row over the log, the log, and "Jump to latest" in a row under it, each
-    // only while the reader is away from that end: a button never lies over a row, and the view
-    // gives way to make room for it.
+    // "Jump to start" in a row over the log, the log, and "Jump to latest" floating at its foot, each
+    // only while the reader is away from that end.
     gridTemplateRows: "auto minmax(0, 1fr) auto",
     height: "100%",
     minHeight: 0,
@@ -348,7 +347,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     width: "100%",
     paddingInline: space["4"],
-    paddingBlock: space["2"],
+    paddingBlock: space["4"],
     // A row out of view is not laid out or drawn; once drawn it keeps its size while it is away.
     contentVisibility: "auto",
     containIntrinsicSize: "auto 96px",
@@ -374,10 +373,21 @@ const styles = stylex.create({
     pointerEvents: "none",
     animationName: { default: fade, [REDUCED]: "none" },
     animationDuration: duration.ui,
+    // A moment later, so a log that only grows or shrinks for a blink never flashes it.
+    animationDelay: duration.ui,
+    animationFillMode: "backwards",
     animationTimingFunction: duration.ease,
   },
   jumpStart: { gridRow: 1 },
-  jumpEnd: { gridRow: 3 },
+  // It floats over the log's faded end and takes no room, so the rows never move as it comes or goes.
+  jumpEnd: {
+    gridRow: 3,
+    position: "relative",
+    zIndex: 1,
+    height: 0,
+    alignItems: "flex-end",
+    paddingBlock: 0,
+  },
   // Its own raised ground under the button, with the low lift, so the rows never show through it.
   // The button's corner, so the two read as one.
   jumpButton: {
@@ -388,6 +398,7 @@ const styles = stylex.create({
     backgroundColor: colors.card,
     boxShadow: shadow.sm,
   },
+  jumpButtonEnd: { marginBlockEnd: space["3"] },
   // The arrow points up for the way to the start.
   up: {
     display: "inline-flex",
@@ -1148,7 +1159,11 @@ const Jump = ({
         style
       )}
     >
-      <span {...stylex.props(styles.jumpButton)}>{button}</span>
+      <span
+        {...stylex.props(styles.jumpButton, !toStart && styles.jumpButtonEnd)}
+      >
+        {button}
+      </span>
     </div>
   );
 };
