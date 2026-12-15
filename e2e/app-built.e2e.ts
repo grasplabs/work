@@ -106,6 +106,7 @@ test("a builder makes an App from what they want done, shares it with their team
     .getByRole("button", { name: "Manage" })
     .click();
   const sharing = page.getByRole("dialog", { name: `Share ${appPlanned}` });
+  await sharing.getByRole("button", { name: "People & teams" }).click();
   await sharing.getByLabel("Add people or teams").click();
   await page
     .getByRole("option", { name: "Person" })
@@ -121,7 +122,7 @@ test("a builder makes an App from what they want done, shares it with their team
       .getByRole("listitem")
       .filter({ hasText: "Person" })
   ).toHaveCount(1, built);
-  await sharing.getByRole("button", { name: "Done", exact: true }).click();
+  await sharing.getByRole("button", { name: "Close", exact: true }).click();
   await expect(sharing).toHaveCount(0);
   // The bar folds as the chat takes its width again, Publish an icon of
   // the same name: pressed once the bar has settled.

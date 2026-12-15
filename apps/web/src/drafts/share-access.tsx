@@ -62,7 +62,6 @@ const styles = stylex.create({
   root: {
     display: "flex",
     flexDirection: "column",
-    gap: space[6],
     minWidth: 0,
     containerType: "inline-size",
   },
@@ -91,6 +90,8 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
+  // Its room under the add row comes with its first member.
+  some: { marginBlockStart: space[4] },
   row: {
     display: "grid",
     gridTemplateColumns: "auto minmax(0, 1fr) auto",
@@ -106,7 +107,8 @@ const styles = stylex.create({
     width: size.avatarSm,
     height: size.avatarSm,
     borderRadius: radius.full,
-    backgroundColor: colors.muted,
+    // A veil, so it stands out on a page's card and in Share's dialog alike.
+    backgroundColor: colors.accent,
     color: colors.mutedForeground,
   },
   words: { display: "flex", flexDirection: "column", minWidth: 0 },
@@ -348,8 +350,11 @@ export const ShareAccess = ({
       onAdd={onAdd}
     />
     {/* Always there, empty too, as #2503's: who has it is a list of none
-        before anyone is added, and the dialog keeps its height. */}
-    <ul aria-label={listLabel} {...stylex.props(styles.rows)}>
+        before anyone is added. */}
+    <ul
+      aria-label={listLabel}
+      {...stylex.props(styles.rows, members.length > 0 && styles.some)}
+    >
       {members.map((member) => (
         <Row
           key={member.id}

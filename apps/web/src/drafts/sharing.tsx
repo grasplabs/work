@@ -38,6 +38,7 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
@@ -381,6 +382,144 @@ const ShareWith = ({
                 }
                 setRemoving(undefined);
               }}
+              variant="destructive"
+            >
+              {t`Stop sharing`}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+};
+
+type Viewer = Pick<Identity, "userId" | "role" | "teams">;
+
+/** Whether `member` is the viewer, or a team they are in. */
+const isViewers = ({ type, id }: SubjectMember, viewer: Viewer): boolean =>
+  type === "person"
+    ? id === viewer.userId
+    : viewer.teams.some((team) => team.id === id);
+
+/**
+ * The order to take everyone's access away in: whoever does it last, and
+ * the access that lets them do it last of all, as core refuses the rest
+ * once a builder it was shared with no longer has it.
+ */
+const viewerLast = (
+  members: readonly SubjectMember[],
+  viewer: Viewer
+): SubjectMember[] => {
+  const rank = (member: SubjectMember): number => {
+    if (!isViewers(member, viewer)) {
+      return 0;
+    }
+    return member.role === "builder" ? 2 : 1;
+  };
+  return members.toSorted((one, other) => rank(one) - rank(other));
+};
+
+/**
+ * Asks, then takes away everyone's access but its owner's and the admins',
+ * one after another, for Share's dialog. Whom it is shared with is read
+ * again whatever came of it: one that failed may follow others that didn't.
+ * Someone who has it only as it is shared with them is told that theirs
+ * goes too, and is taken to the list of what they can still open.
+ */
+export const StopSharingWithEveryone = ({
+  subject,
+  owner,
+  members,
+  viewer,
+  open,
+  onOpenChange,
+  onChanged,
+  onStopped,
+}: {
+  subject: ChatSubject;
+  /** Its owner, who keeps it. */
+  owner: string;
+  members: readonly SubjectMember[];
+  /** Who is signed in, whose own access goes last. */
+  viewer: Viewer;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Told whom it is shared with may have changed, to read it again. */
+  onChanged: () => void;
+  /** Told once nobody it was shared with has access. */
+  onStopped: () => void;
+}) => {
+  const { t } = useLingui();
+  const router = useRouter();
+  const { busy, failure, run } = useCoreAction();
+  const count = members.length;
+  // Its owner and the admins keep it, shared with them or not.
+  const leaves =
+    owner !== viewer.userId &&
+    viewer.role !== "admin" &&
+    members.some((member) => isViewers(member, viewer));
+  const stop = async (): Promise<void> => {
+    let done = false;
+    await run(async (session) => {
+      await changeThenRefresh(
+        async () => {
+          const api = membersOf(session, subject.kind);
+          for (const { type, id } of viewerLast(members, viewer)) {
+            // oxlint-disable-next-line no-await-in-loop -- the viewer's own access goes last
+            await api.remove(subject.id, { type, id });
+          }
+          done = true;
+        },
+        async () => {
+          if (done && leaves) {
+            await router.navigate({
+              to: subject.kind === "app" ? "/apps" : "/workflows",
+            });
+          }
+          await router.invalidate({ sync: true });
+        }
+      );
+    });
+    if (done && leaves) {
+      return;
+    }
+    onChanged();
+    if (!done) {
+      throw new Error("Still shared.");
+    }
+    onStopped();
+    onOpenChange(false);
+  };
+  return (
+    <>
+      {failure === undefined ? null : (
+        <Alert variant="destructive">
+          <AlertTitle>{failure}</AlertTitle>
+        </Alert>
+      )}
+      <AlertDialog dismissible={!busy} onOpenChange={onOpenChange} open={open}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t`Stop sharing with everyone?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {leaves
+                ? t`${plural(count, {
+                    one: "# person or team can no longer open it, and that includes you. Its owner can share it with you again.",
+                    other:
+                      "# people and teams can no longer open it, and that includes you. Its owner can share it with you again.",
+                  })}`
+                : t`${plural(count, {
+                    one: "# person or team can no longer open it, and their open pages of it stop within seconds. You can share it with them again.",
+                    other:
+                      "# people and teams can no longer open it, and their open pages of it stop within seconds. You can share it with them again.",
+                  })}`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy} />
+            <Button
+              errorText={t`Couldn't stop sharing`}
+              onClick={stop}
               variant="destructive"
             >
               {t`Stop sharing`}
