@@ -16,7 +16,7 @@ export const Route = createFileRoute("/research/interviews")({
     await loadInterviews({ interview: deps.interview, preload }),
   // A preload of one interview read nothing: opened, it loads anew.
   preloadStaleTime: 0,
-  head: () => ({ meta: [{ title: "Interviews" }] }),
+  head: () => ({ meta: [{ title: "All interviews" }] }),
   component: Page,
   pendingComponent: PageLoading,
 });

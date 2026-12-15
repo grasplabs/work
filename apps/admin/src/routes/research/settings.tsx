@@ -9,7 +9,7 @@ const Page = () => <Settings loaded={Route.useLoaderData()} />;
 export const Route = createFileRoute("/research/settings")({
   // Only the setup: the interviews are no part of the settings.
   loader: loadSetup,
-  head: () => ({ meta: [{ title: "Research settings" }] }),
+  head: () => ({ meta: [{ title: "Interview settings" }] }),
   component: Page,
   pendingComponent: PageLoading,
 });

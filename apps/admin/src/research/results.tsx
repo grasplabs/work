@@ -488,12 +488,12 @@ export const Results = ({
 };
 
 export const ResultsPage = ({ loaded }: { loaded: Loaded }) => (
-  <ResearchLoad loaded={loaded} title="Research">
+  <ResearchLoad loaded={loaded} title="Interviews">
     {(data) => {
       const outcomes = outcomesOf(data);
       return (
         <ResearchPage
-          title="Research"
+          title="Interviews"
           description="How each interviewer version handles the same persona when they are open, reserved or distracted."
           paused={data.settings.paused}
         >

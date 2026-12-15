@@ -257,7 +257,7 @@ const AgentPicker = ({
   const error =
     directory.error ??
     (empty
-      ? "No Research agents found. Create a dedicated agent in ElevenLabs, then try again."
+      ? "No interview agents found. Create a dedicated agent in ElevenLabs, then try again."
       : null);
   return (
     <>

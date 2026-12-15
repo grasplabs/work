@@ -164,13 +164,21 @@ export const Interviews = ({ catalog }: { catalog: ResearchCatalog }) => {
         <Text>
           <Trans>
             ElevenLabs processes your voice in real time in the United States.
-            Mistral reviews the transcript. Grasp records the conversation and
-            stores the recording in the EU with Cloudflare. Grasp researchers
-            read and listen to your interview to improve the interviewer, never
-            to train AI models, and nothing goes to your employer. If you play a
-            fictional person, an AI review may also estimate how the role was
-            played, for researchers only. You can withdraw at any time from your
-            private link: that ends your interview and deletes its recordings.
+            Mistral reviews the transcript. Each provider may keep transcript
+            data for up to 30 days. Grasp stores recordings in the EU with
+            Cloudflare and keeps your interview and recordings for up to five
+            years from invitation. You see the deletion date before you agree.
+            Grasp researchers read and listen for research and quality review.
+            Nothing goes to your employer. For fictional roles, only researchers
+            see AI estimates of how you played the role.
+          </Trans>
+        </Text>
+        <Text>
+          <Trans>
+            Only if you agree separately may Grasp use your recordings to train
+            and improve Stephen, our AI interviewer. You can withdraw this
+            permission for future use from your private link and still take
+            part. Stopping recording ends your interview and deletes the audio.
             You can also delete your whole interview. Read the full{" "}
             <PageLink to="/privacy" variant="underline">
               privacy page
@@ -225,6 +233,7 @@ export const privateLinkOf = (id: string): PrivateLink => {
     api: apiOf(transport),
     recording: {
       participate: transport.participate,
+      withdrawTraining: transport.withdrawTraining,
       upload: transport.upload,
       remove: transport.removeRecording,
       discardVoice: transport.discardVoice,
@@ -290,6 +299,7 @@ export const InterviewVisit = ({
           }
         >
           <LabInterview
+            inviteId={transport.inviteId}
             api={api}
             agreeToAdd={
               session.needsVoiceConsent === "add"

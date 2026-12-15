@@ -265,7 +265,7 @@ const Directory = ({
   const removed = personas.filter(({ current }) => current.archived);
   return (
     <ResearchPage
-      title="Research"
+      title="Interviews"
       description="People a participant can play. Each persona has an open, a reserved and a distracted variant with identical data."
       paused={data.settings.paused}
       action={
@@ -306,7 +306,7 @@ export const Personas = ({
   loaded: Loaded;
   persona: string | undefined;
 }) => (
-  <ResearchLoad loaded={loaded} title="Research">
+  <ResearchLoad loaded={loaded} title="Interviews">
     {(data, refresh) => {
       const chosen = personasOf(data.personas).find(
         ({ current }) => current.id === persona

@@ -1,7 +1,7 @@
 /**
  * Research's places, as tabs under each page's title: the results, the
  * interviews, the personas and the settings. Every page says when
- * Research is paused, and offers a retry when the service can't be
+ * interviews are paused, and offers a retry when the service can't be
  * reached.
  */
 import {
@@ -26,11 +26,11 @@ const styles = stylex.create({
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
 });
 
-export const researchCrumb: Crumb = { label: "Research", to: "/research" };
+export const researchCrumb: Crumb = { label: "Interviews", to: "/research" };
 
 const places = [
   { to: "/research", label: "Results" },
-  { to: "/research/interviews", label: "Interviews" },
+  { to: "/research/interviews", label: "All interviews" },
   { to: "/research/personas", label: "Personas" },
   { to: "/research/settings", label: "Settings" },
 ] as const;
@@ -42,7 +42,7 @@ const ResearchNav = () => {
       ({ to }) => matchRoute({ to, fuzzy: to !== "/research" }) !== false
     )?.to ?? "/research";
   return (
-    <TabsNav aria-label="Research" variant="line">
+    <TabsNav aria-label="Interviews" variant="line">
       {places.map(({ to, label }) => (
         <TabsLink asChild current={to === shown} key={to}>
           <Link activeOptions={{ exact: to === "/research" }} to={to}>
@@ -80,10 +80,10 @@ export const ResearchPage = ({
       <ResearchNav />
       {paused ? (
         <Alert variant="warning">
-          <AlertTitle>Research is paused</AlertTitle>
+          <AlertTitle>Interviews are paused</AlertTitle>
           <AlertDescription>
-            No one can join, enroll or receive an invitation until you resume it
-            in Settings. Finished interviews and results stay available.
+            Resume interviews in Settings to let people join, enroll or receive
+            invitations. Finished interviews and results stay available.
           </AlertDescription>
         </Alert>
       ) : null}

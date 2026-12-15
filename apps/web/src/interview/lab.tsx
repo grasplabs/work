@@ -233,11 +233,13 @@ export const LabVoiceConsent = ({
 /** The bootstrap has already exchanged the private link for this browser's session. */
 const Participant = ({
   api,
+  inviteId,
   notice,
   discardVoice,
   retry,
 }: {
   api: InterviewApi;
+  inviteId: string;
   notice: number;
   discardVoice: LabRecordingHost["discardVoice"] | undefined;
   retry: () => void;
@@ -247,7 +249,7 @@ const Participant = ({
   useEffect(() => {
     let current = true;
     enterResearchVisit(api);
-    reachLab(api, notice, discardVoice);
+    reachLab(api, inviteId, notice, discardVoice);
     const load = async (): Promise<void> => {
       const session = await openInterview();
       if (!current) {
@@ -274,7 +276,7 @@ const Participant = ({
       releaseInterview();
       leaveInterview();
     };
-  }, [api, notice, discardVoice]);
+  }, [api, inviteId, notice, discardVoice]);
   if (opened !== null && !isRefused(opened)) {
     return <InterviewPage session={opened} />;
   }
@@ -302,8 +304,10 @@ export interface LabRecordingHost {
   /** "participate" with the opt-in beside the notice; false asks for no recording. */
   participate: (
     notice: number,
-    record: boolean
+    record: boolean,
+    training?: boolean
   ) => Promise<InterviewParticipation>;
+  withdrawTraining: () => Promise<null>;
   /** One clip, sent to the lab's private store (`configureRecording` says how it fails). */
   upload: (
     pass: string,
@@ -328,6 +332,7 @@ interface RecordingTerms {
   /** They took part under the notice as it is now. */
   participating: boolean;
   consent: boolean;
+  trainingAllowed: boolean;
   /** Audio of an earlier visit is kept. */
   recorded: boolean;
 }
@@ -341,9 +346,19 @@ interface RecordingTerms {
  */
 const useRecording = (
   host: LabRecordingHost | undefined,
-  { available, required, participating, consent, recorded }: RecordingTerms,
+  {
+    available,
+    required,
+    participating,
+    consent,
+    recorded,
+    trainingAllowed,
+  }: RecordingTerms,
   notice: number
 ): ResearchRecording | undefined => {
+  const [training, setTraining] = useState<ResearchRecording["training"]>(
+    trainingAllowed ? "allowed" : "off"
+  );
   const [chosen, setChosen] = useState(consent);
   const [ended, setEnded] = useState(required && participating && !consent);
   const [stopping, setStopping] = useState(false);
@@ -380,9 +395,21 @@ const useRecording = (
     chosen,
     on,
     failed,
-    participate: async (record) => {
+    training,
+    withdrawTraining: async () => {
+      setTraining("saving");
       try {
-        const answer = await host.participate(notice, record);
+        await host.withdrawTraining();
+        setTraining("withdrawn");
+      } catch {
+        setTraining("failed");
+      }
+    },
+    participate: async (record, allowTraining) => {
+      try {
+        const optIn = required && record && allowTraining;
+        const answer = await host.participate(notice, record, optIn);
+        setTraining(optIn ? "allowed" : "off");
         setChosen(record);
         setHalted(false);
         return answer;
@@ -434,6 +461,7 @@ const useRecording = (
  */
 export const LabInterview = ({
   api,
+  inviteId,
   locale,
   expiresAt,
   persona,
@@ -443,10 +471,12 @@ export const LabInterview = ({
   recordingAvailable = false,
   recordingRequired = false,
   recordingConsent = false,
+  trainingAllowed = false,
   recorded = false,
   recordingHost,
 }: ResearchInvite & {
   api: InterviewApi;
+  inviteId: string;
   renderResults?: (() => ReactNode) | undefined;
   agreeToAdd?: (() => Promise<null>) | undefined;
   /** Without one, nothing is recorded or offered. */
@@ -466,6 +496,7 @@ export const LabInterview = ({
       required: recordingRequired,
       participating,
       consent: recordingConsent,
+      trainingAllowed,
       recorded,
     },
     notice
@@ -495,6 +526,7 @@ export const LabInterview = ({
       <Participant
         key={attempt}
         api={api}
+        inviteId={inviteId}
         notice={notice}
         discardVoice={recordingHost?.discardVoice}
         retry={() => {

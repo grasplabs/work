@@ -357,7 +357,7 @@ const homeGroups = ({
       rows: [
         {
           id: "research",
-          label: "Research",
+          label: "Interviews",
           icon: FlaskConicalIcon,
           render: <Link to="/research" />,
           current: isAt("/research"),
@@ -549,7 +549,7 @@ const Search = ({
         { value: "/", label: "Home", icon: HouseIcon },
         { value: "/platform", label: "Platform", icon: ServerIcon },
         { value: "/platform/releases", label: "Releases", icon: ServerIcon },
-        { value: "/research", label: "Research", icon: FlaskConicalIcon },
+        { value: "/research", label: "Interviews", icon: FlaskConicalIcon },
         { value: "/connectors", label: "Apps asked for", icon: WrenchIcon },
         {
           value: "/new-organization",

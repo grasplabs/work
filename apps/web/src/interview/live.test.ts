@@ -659,11 +659,16 @@ describe("the live interview with the ElevenLabs agent", () => {
     const erased: { pass: string; ends: string[] }[] = [];
     // Spoken, with nothing ever recorded of it.
     const lab = await joined();
-    reachLab(fakeInterview({}).api, 1, async (pass) => {
-      erased.push({ pass, ends: [...lab.ends] });
-      // Offline: the page goes on all the same.
-      await Promise.reject(new TypeError("offline"));
-    });
+    reachLab(
+      fakeInterview({}).api,
+      "92bd154f-635d-49b0-845f-9543f09d3496",
+      1,
+      async (pass) => {
+        erased.push({ pass, ends: [...lab.ends] });
+        // Offline: the page goes on all the same.
+        await Promise.reject(new TypeError("offline"));
+      }
+    );
     lab.options.onMessage?.(lineOf("agent", "Hi Tim."));
     await lab.options.clientTools?.[notThemFunction]?.({});
     await lab.options.clientTools?.[notThemFunction]?.({});

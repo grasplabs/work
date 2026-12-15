@@ -8,6 +8,7 @@
  */
 import {
   labContactRetentionDays,
+  labInviteDays,
   labRetentionDays,
   researchSettingsSchema,
 } from "@grasp-os/shared/interview-lab";
@@ -58,7 +59,7 @@ export const closedBecause = (
     return "Public enrollment is off.";
   }
   if (settings.paused) {
-    return "Research is paused.";
+    return "Interviews are paused.";
   }
   if (versions.length === 0) {
     return "Add an interviewer version above before opening sign-ups.";
@@ -118,7 +119,7 @@ const SettingsForm = ({
         <div {...stylex.props(styles.stack)}>
           <Field orientation="horizontal">
             <FieldContent>
-              <FieldLabel>Pause Research</FieldLabel>
+              <FieldLabel>Pause interviews</FieldLabel>
               <FieldDescription>
                 Stops new invitations, resends, enrollments and joining. Started
                 interviews can still be saved, show their results and be
@@ -218,7 +219,7 @@ const SettingsForm = ({
               }}
             />
             <FieldDescription>
-              {`The default for new invites and every public enrollment. At most ${labRetentionDays} days (five years); then the interview is deleted. Only a completed interview agreed to under the current notice that runs its full course, never revoked, withdrawn or deleted, leaves anonymous statistics. Contact details are deleted after ${labContactRetentionDays} days.`}
+              {`The default for new invites and public enrollment. Grasp deletes interviews and audio within ${labRetentionDays} days (five years) of invitation, or sooner if set here. Contact details expire within ${labContactRetentionDays} days and unaccepted invites within ${labInviteDays} days. If the agreement allows it, completed interviews leave anonymous statistics at expiry unless the participant left the study or staff revoked access. Withdrawing training permission alone does not affect statistics.`}
             </FieldDescription>
           </Field>
         </div>
@@ -247,10 +248,10 @@ const SettingsForm = ({
 };
 
 export const Settings = ({ loaded }: { loaded: Loaded<ResearchSetup> }) => (
-  <ResearchLoad loaded={loaded} title="Research">
+  <ResearchLoad loaded={loaded} title="Interviews">
     {(data, refresh) => (
       <ResearchPage
-        title="Research"
+        title="Interviews"
         description="Interviewer versions, availability, public enrollment and how long interviews are kept."
         paused={data.settings.paused}
       >

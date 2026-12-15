@@ -106,7 +106,10 @@ const fromMessage = (message?: string) => {
   };
 };
 
-const startRole = async (retentionDays = invite.retentionDays) => {
+const startRole = async (
+  retentionDays = invite.retentionDays,
+  training = false
+) => {
   const name = "Robin Day";
   await manage({
     action: "savePersona",
@@ -147,6 +150,7 @@ const startRole = async (retentionDays = invite.retentionDays) => {
       action: "participate",
       record: true,
       input: labNoticeFor(role, "benchmarked"),
+      training,
     })
   );
   return { role, browser };
@@ -1332,6 +1336,7 @@ describe("Grasp Research sessions", () => {
         recordingAvailable: z.literal(true),
         recordingRequired: z.literal(true),
         recordingConsent: z.literal(false),
+        trainingAllowed: z.literal(false),
         recorded: z.literal(false),
       })
       .parse(session);
@@ -1472,6 +1477,184 @@ describe("Grasp Research sessions", () => {
     });
   });
 
+  it("expires even an opened invitation at its shorter retention deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const deadline = Date.now() + 7 * day;
+      const browser = await claim();
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toMatchObject({ expiresAt: deadline });
+      vi.setSystemTime(deadline);
+      await refused(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+          record: true,
+        })
+      );
+      await refused(await post(browser, "session", {}));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stores an explicit training choice on a guided interview", async () => {
+    const { browser } = await startRole(1825, true);
+    await expect(storedRecord(browser)).resolves.toMatchObject({
+      notice: 15,
+      configuration: { trainingAllowed: true },
+    });
+  });
+
+  it("preserves an earlier agreement's actual deadline on resume", async () => {
+    const browser = await agreed(12);
+    const expiresAt = Date.now() + 2 * day;
+    await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
+      const record = storedInterview(ctx, browser.id);
+      if (!record) {
+        throw new Error("Missing interview");
+      }
+      storeInterview(ctx, { ...record, expiresAt });
+    });
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: 12,
+        record: true,
+      })
+    );
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({
+      expiresAt,
+      trainingAllowed: false,
+    });
+  });
+
+  it("keeps a call and its recording when training permission is withdrawn", async () => {
+    const browser = await claim();
+    const optIn = {
+      action: "participate",
+      input: labNotice,
+      record: true,
+      training: true,
+    };
+    const withdraw = { action: "withdrawTraining" };
+    await refused(
+      await post(browser, "interview", withdraw),
+      "interview.not_participating"
+    );
+    await refused(
+      await post(browser, "interview", { ...optIn, record: false }),
+      "interview.notice_changed"
+    );
+    await refused(
+      await post(browser, "interview", { ...optIn, training: "yes" }),
+      "interview.invalid"
+    );
+    await success(await post(browser, "interview", optIn));
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({ trainingAllowed: true });
+    await refused(
+      await post(browser, "interview", { ...optIn, training: false }),
+      "interview.notice_changed"
+    );
+    await refused(
+      await post({ ...browser, cookie: "" }, "interview", withdraw)
+    );
+    const pass = await join(browser);
+    await expect(
+      upload({ ...browser, pass, at: Date.now(), clip: crypto.randomUUID() })
+    ).resolves.toBe(204);
+    expect([
+      await success(await post(browser, "interview", withdraw)),
+      await success(await post(browser, "interview", withdraw)),
+    ]).toStrictEqual([null, null]);
+    await refused(
+      await post(browser, "interview", optIn),
+      "interview.notice_changed"
+    );
+    await success(
+      await post(browser, "interview", { action: "renewVoice", input: pass })
+    );
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({
+      participating: true,
+      recordingConsent: true,
+      recorded: true,
+      trainingAllowed: false,
+    });
+    await expect(
+      manage({ action: "read", id: browser.id })
+    ).resolves.toMatchObject({
+      interview: {
+        configuration: { trainingAllowed: false },
+        recording: { clips: [{}] },
+      },
+    });
+  });
+
+  it("never adds training permission from another tab after agreement", async () => {
+    const browser = await agreed();
+    await refused(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+        record: true,
+        training: true,
+      }),
+      "interview.notice_changed"
+    );
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({ trainingAllowed: false });
+  });
+
+  it.each(["removeRecording", "revoke", "withdraw", "delete"])(
+    "ends training permission on %s",
+    async (action) => {
+      const browser = await claim();
+      const optIn = {
+        action: "participate",
+        input: labNotice,
+        record: true,
+        training: true,
+      };
+      await success(await post(browser, "interview", optIn));
+      await (action === "revoke"
+        ? manage({ action, id: browser.id })
+        : success(await post(browser, "interview", { action })));
+      await refused(await post(browser, "interview", optIn));
+      const record = await storedRecord(browser);
+      expect(record?.configuration?.trainingAllowed).toBe(
+        action === "withdraw" || action === "delete" ? undefined : false
+      );
+    }
+  );
+
+  it.each([12, 13])(
+    "keeps notice %i valid for US voice without a new agreement",
+    async (notice) => {
+      const browser = await agreed(notice);
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.not.toHaveProperty("needsVoiceConsent");
+      await closeCall(browser);
+      await refused(
+        await post(browser, "interview", {
+          action: "participate",
+          input: notice + 2,
+          record: true,
+          training: true,
+        }),
+        "interview.notice_changed"
+      );
+    }
+  );
+
   it("retains a consented interview for up to five years and drops unused invites after 30 days", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -1494,9 +1677,9 @@ describe("Grasp Research sessions", () => {
       const consented: unknown = await success(
         await post(browser, "session", {})
       );
-      // Until the participant agrees, the interview ends with its invitation.
+      // The agreement shows the same deadline before and after acceptance.
       expect([unconsented, consented]).toMatchObject([
-        { expiresAt: now + 30 * day },
+        { expiresAt: now + 1825 * day },
         { expiresAt: now + 1825 * day },
       ]);
       vi.setSystemTime(now + 30 * day);
@@ -1866,7 +2049,7 @@ describe("Grasp Research sessions", () => {
       await refused(
         await post(browser, "interview", {
           ...participation,
-          input: notice % 2 === 1 ? 13 : 12,
+          input: notice % 2 === 1 ? 15 : 14,
         }),
         "interview.notice_changed"
       );
@@ -1902,10 +2085,26 @@ describe("Grasp Research sessions", () => {
     }
   );
 
-  it.each([6, 7, 8, 9, 10, 11])(
+  it.each([6, 7, 8, 9, 10, 11, 12, 13])(
     "preserves recording and statistics terms on completion under notice %i",
     async (notice) => {
       const browser = await agreed(notice);
+      await success(await post(browser, "interview", voiceAgreement));
+      await refused(
+        await post(browser, "interview", {
+          action: "participate",
+          input: notice,
+          record: true,
+          training: true,
+        }),
+        "interview.notice_changed"
+      );
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toMatchObject({
+        participating: true,
+        trainingAllowed: false,
+      });
       await complete(browser);
       await expect(readInterview(browser.id)).resolves.toMatchObject({
         status: "completed",
@@ -2003,7 +2202,7 @@ describe("Grasp Research sessions", () => {
     await success(
       await post(browser, "interview", {
         action: "participate",
-        input: 12,
+        input: labNotice,
         record: true,
       })
     );

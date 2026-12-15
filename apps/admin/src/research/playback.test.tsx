@@ -284,7 +284,7 @@ describe("playing an interview's recording", () => {
       [
         "36 s in 4 clips",
         "Stereo: participant left, Stephen right",
-        "Staff quality review only, never training",
+        "Audio training for StephenNot allowed",
         "On by opt-in, for staff quality review",
       ].filter((words) => !text().includes(words))
     ).toStrictEqual([]);
@@ -488,6 +488,7 @@ describe("playing an interview's recording", () => {
       [
         interview({
           recordingRequired: true,
+          configuration: { ...configuration(true), trainingAllowed: true },
           status: "started",
           completedAt: null,
           progress: base.progress && { ...base.progress, lines },
@@ -495,6 +496,7 @@ describe("playing an interview's recording", () => {
         }),
         [
           "Required to take part",
+          "Audio training for StephenAllowed",
           "Agreed",
           "36 s in 4 clips",
           "10 min",
@@ -515,6 +517,7 @@ describe("playing an interview's recording", () => {
         interview({ recordingRequired: true, recording: undefined }),
         [
           "Removed by the participant, which ended the interview",
+          "Audio training for StephenNot allowed",
           "The transcript stays until the interview is deleted.",
         ],
       ],

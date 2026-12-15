@@ -465,7 +465,7 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
       title={interview.name}
       parents={[
         researchCrumb,
-        { label: "Interviews", to: "/research/interviews" },
+        { label: "All interviews", to: "/research/interviews" },
       ]}
       description={[
         interview.email,
