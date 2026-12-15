@@ -447,6 +447,7 @@ const WorkspaceBar = ({
       // there while it shows, so a screen reader hears each change and
       // nothing moves as it speaks.
       status={previewing ? <FrameStatusLine status={status} /> : undefined}
+      title={app.name}
     />
   );
 };

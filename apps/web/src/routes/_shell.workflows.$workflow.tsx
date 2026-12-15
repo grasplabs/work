@@ -93,7 +93,7 @@ import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 // its own page (routes/_shell.workflows.$workflow_.runs.$run.tsx); the
 // page's menu shows and hides it, and says how many answers wait. Once it
 // is shared, a line over the page says it has changes only its builders
-// see, with Undo, as an App's does.
+// see, with Undo.
 //
 // - Runs and tests, for its builders: every run, a test of the draft on
 //   recent real items, and what happened to it lately (`traces.tsx`).
@@ -305,8 +305,6 @@ const WorkflowBar = ({
   const viewNames = useViewNames();
   const live = resource.currentVersion;
   const label = workflowLabel(resource);
-  // Its builders have its name in the sidebar; anyone else only here.
-  const canvasTitle = builder ? undefined : label;
   return (
     <CanvasBar
       actions={
@@ -354,7 +352,7 @@ const WorkflowBar = ({
       floats={view === undefined}
       inSidebar={builder}
       name={label}
-      title={view === undefined ? canvasTitle : viewNames[view]}
+      title={view === undefined ? label : viewNames[view]}
     />
   );
 };

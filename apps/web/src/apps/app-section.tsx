@@ -15,6 +15,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
 
 import type { SidebarSection } from "../frame/sidebar.tsx";
+import { isAppPath } from "../pages/app-address.ts";
 import { ProcessGlyph } from "../workflows/business-process.tsx";
 import { preloadAppCode } from "./app-code-load.ts";
 import { buildsApp } from "./app-role.ts";
@@ -52,11 +53,15 @@ export const useAppSection = (
   const app = page?.state === "ready" ? page.data.app : undefined;
   const builds = app !== undefined && buildsApp(app);
   const { pathname } = useLocation();
-  // Only while this App's page is being opened or shows: leaving it, the
-  // sidebar's own list marks the page being opened (current-page.ts).
+  // Only while this App's page is being opened or shows, at any of the App's
+  // own routes: leaving it, the sidebar's own list marks the page being
+  // opened (current-page.ts).
   if (
     match === undefined ||
-    pathname !== match.pathname ||
+    !isAppPath(
+      { root: match.pathname, sub: `${match.pathname}/pages` },
+      pathname
+    ) ||
     app === undefined ||
     !builds
   ) {

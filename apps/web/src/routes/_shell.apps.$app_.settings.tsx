@@ -38,7 +38,6 @@ const AppSettingsPage = () => {
   }
   const app = page.data;
   const { name } = app;
-  const appName = name;
   return (
     <>
       <BackRow>
@@ -55,7 +54,7 @@ const AppSettingsPage = () => {
       </BackRow>
       {/* The page's heading, for a screen reader: the tabs show what is open. */}
       <h1 {...stylex.props(visuallyHidden)}>
-        <Trans>Settings of {appName}</Trans>
+        <Trans>Settings of {name}</Trans>
       </h1>
       <AppSettings
         app={app}

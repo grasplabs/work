@@ -19547,8 +19547,8 @@ msgid "Settings"
 msgstr "Settings"
 
 #: src/routes/_shell.apps.$app_.settings.tsx
-msgid "Settings of {appName}"
-msgstr "Settings of {appName}"
+msgid "Settings of {name}"
+msgstr "Settings of {name}"
 
 #: src/apps/app-settings.tsx
 msgid "Settings sections"

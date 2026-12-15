@@ -558,7 +558,10 @@ const styles = stylex.create({
     zIndex: 5,
     insetBlockStart: {
       default: space["4"],
-      [NARROW]: canvasBar.under,
+      [NARROW]: {
+        default: canvasBar.under,
+        [media.maxLg]: canvasBar.underNarrow,
+      },
     },
     insetInline: space["16"],
     display: "flex",

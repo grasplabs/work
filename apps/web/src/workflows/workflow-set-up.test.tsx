@@ -405,7 +405,7 @@ const sidebarButton = (): HTMLElement | undefined =>
     ...document.querySelectorAll<HTMLElement>('[data-slot="sidebar-trigger"]'),
   ].find((each) => each.closest("[inert]") === null);
 
-/** What floats over the canvas: where its way back leads, and its buttons. */
+/** What floats over the canvas: where its way back leads, the name after it, and its buttons. */
 const overCanvas = () => {
   const bar = document.querySelector('[data-slot="app-shell-header"]');
   return {
@@ -413,6 +413,9 @@ const overCanvas = () => {
       (each) =>
         `${each.getAttribute("aria-label") ?? ""} ${each.getAttribute("href") ?? ""}`
     ),
+    named:
+      bar?.querySelector('a[aria-label^="Back to"] + [title]')?.textContent ??
+      null,
     menu: bar?.querySelector('[aria-label="Workflow menu"]') !== null,
   };
 };
@@ -538,8 +541,12 @@ describe("a new workflow's page while Grasp builds it", () => {
       folded: overCanvas(),
       sidebar: sidebarButton() !== undefined,
     }).toStrictEqual({
-      beside: { back: [], menu: true },
-      folded: { back: ["Back to Workflows /workflows"], menu: true },
+      beside: { back: [], named: null, menu: true },
+      folded: {
+        back: ["Back to Workflows /workflows"],
+        named: "Invoices",
+        menu: true,
+      },
       sidebar: true,
     });
   });
@@ -556,7 +563,11 @@ describe("a new workflow's page while Grasp builds it", () => {
       // The sidebar keeps its main list for them, so the page has the way back.
       over: overCanvas(),
     }).toStrictEqual({
-      over: { back: ["Back to Workflows /workflows"], menu: true },
+      over: {
+        back: ["Back to Workflows /workflows"],
+        named: "Invoices",
+        menu: true,
+      },
       settingUp: false,
       badge: false,
       canvas: false,

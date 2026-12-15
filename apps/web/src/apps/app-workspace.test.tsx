@@ -4308,7 +4308,11 @@ describe(AppWorkspace, () => {
       await settled();
     };
     await foldSidebar();
-    const folded = barLayout().wayBack;
+    const folded = {
+      back: barLayout().wayBack,
+      named: document.querySelector('a[aria-label^="Back to"] + [title]')
+        ?.textContent,
+    };
     await foldSidebar();
 
     await act(async () => {
@@ -4334,7 +4338,7 @@ describe(AppWorkspace, () => {
     }
 
     expect({ folded, preview, live, otherViews }).toStrictEqual({
-      folded: "/apps",
+      folded: { back: "/apps", named: "Invoices" },
       preview: {
         slots: ["site-header-start", "site-header-center", "site-header-end"],
         wayBack: null,
