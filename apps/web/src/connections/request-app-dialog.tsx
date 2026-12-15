@@ -2,6 +2,13 @@ import type { AppRequest, AppRequestInput } from "@grasp-os/shared/connect";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@grasp-os/ui/components/card";
+import {
   Dialog,
   DialogBody,
   DialogClose,
@@ -25,16 +32,16 @@ import {
   ItemContent,
   ItemGroup,
   ItemMedia,
-  ItemSeparator,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { duration, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
-import { Fragment, useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { formatDate } from "../format.ts";
 import { loadFromCore } from "../load-from-core.tsx";
@@ -51,9 +58,60 @@ import { ProviderMark } from "./provider-mark.tsx";
 // catalog's, so nobody asks for one that exists; "It is not one of these"
 // goes on to the link and the reason. Core keeps one request per name.
 
+// Gentle step swap: fades in and settles over Damsko's ui duration; still
+// under reduced motion.
+const stepReveal = stylex.keyframes({
+  from: { opacity: 0, transform: `translateY(${size.resultShift})` },
+  to: { opacity: 1, transform: "translateY(0)" },
+});
+
 const styles = stylex.create({
-  // The room #2503's separated list kept at its top and foot.
-  matches: { marginBlock: space["1"] },
+  // Keeps the App field and its expanding step slot together so a collapsed
+  // slot leaves no trailing form gap below the field.
+  body: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+  },
+  // Opens under the App field by its height while fading in; still under
+  // reduced motion. Negative inline margin pairs with `stageInner`'s padding
+  // so card outlines and focus rings stay unclipped across browsers.
+  stage: {
+    display: "grid",
+    gridTemplateRows: "0fr",
+    marginInline: `calc(-1 * ${space["2"]})`,
+    opacity: 0,
+    transitionProperty: {
+      default: "grid-template-rows, opacity",
+      [media.reducedMotion]: "none",
+    },
+    transitionDuration: motionVars.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  stageOpen: {
+    gridTemplateRows: "1fr",
+    marginBlockEnd: `calc(-1 * ${space["2"]})`,
+    opacity: 1,
+  },
+  stageInner: {
+    minHeight: 0,
+    overflow: "hidden",
+    paddingInline: space["2"],
+  },
+  // The gap above the revealed step and bottom bleed room live inside what
+  // collapses so none remains when the step is closed.
+  stepPanel: {
+    paddingBlockStart: space.formGap,
+    paddingBlockEnd: space["2"],
+    animationName: { default: stepReveal, [media.reducedMotion]: "none" },
+    animationDuration: motionVars.ui,
+    animationTimingFunction: duration.ease,
+    animationFillMode: "both",
+  },
+  details: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    rowGap: space.formGap,
+  },
 });
 
 const asName = (value: string): string => value.trim().toLocaleLowerCase();
@@ -104,26 +162,44 @@ const Match = ({
 
 /** The apps nearest to what is typed: the company's own, then the catalog's. */
 const Matches = ({
+  canContinue,
+  onNotHere,
   own,
   others,
 }: {
+  canContinue: boolean;
+  onNotHere: () => void;
   own: Integration[];
   others: Integration[];
 }) => {
   const { t } = useLingui();
   const title = t`Already here, in case you mean one of these`;
   return (
-    <section>
-      <SectionHeader size="sm" title={title} />
-      <ItemGroup aria-label={title} style={styles.matches}>
-        {[...own, ...others].map((integration, index) => (
-          <Fragment key={integration.key}>
-            {index > 0 && <ItemSeparator />}
-            <Match integration={integration} own={own.includes(integration)} />
-          </Fragment>
-        ))}
-      </ItemGroup>
-    </section>
+    <Card asChild size="sm" variant="outline">
+      <section>
+        <CardHeader>
+          <CardTitle level={3}>{title}</CardTitle>
+        </CardHeader>
+        <CardContent flush>
+          <ItemGroup aria-label={title} separated>
+            {[...own, ...others].map((integration) => (
+              <Match
+                integration={integration}
+                key={integration.key}
+                own={own.includes(integration)}
+              />
+            ))}
+          </ItemGroup>
+        </CardContent>
+        {canContinue ? (
+          <CardFooter justify="end">
+            <Button onClick={onNotHere} size="sm" variant="outline">
+              {t`It is not one of these`}
+            </Button>
+          </CardFooter>
+        ) : null}
+      </section>
+    </Card>
   );
 };
 
@@ -156,12 +232,14 @@ const Details = ({
   onUrl,
   onWhy,
   url,
+  urlRef,
   why,
 }: {
   badUrl: boolean;
   onUrl: (url: string) => void;
   onWhy: (why: string) => void;
   url: string;
+  urlRef: RefObject<HTMLInputElement | null>;
   why: string;
 }) => {
   const { t } = useLingui();
@@ -174,6 +252,7 @@ const Details = ({
           maxLength={2048}
           onValueChange={onUrl}
           placeholder="https://"
+          ref={urlRef}
           type="url"
           value={url}
         />
@@ -217,6 +296,18 @@ const askedBefore = (
     ? asked.data.find((each) => asName(each.name) === asName(sought))
     : undefined;
 
+/** Which part of the form stands under the App field. */
+const stepOf = (
+  sought: string,
+  hasMatches: boolean,
+  none: boolean
+): "empty" | "matches" | "details" => {
+  if (sought === "") {
+    return "empty";
+  }
+  return hasMatches && !none ? "matches" : "details";
+};
+
 const RequestFlow = ({
   integrations,
 }: {
@@ -234,6 +325,14 @@ const RequestFlow = ({
   const [none, setNone] = useState(false);
   const [asked, setAsked] = useState<Loaded<AppRequest[]>>();
   const [sent, setSent] = useState(false);
+  const urlInput = useRef<HTMLInputElement>(null);
+  // Move focus to the link field once the person dismisses the matches,
+  // never while they are still typing the app's name.
+  useEffect(() => {
+    if (none) {
+      urlInput.current?.focus();
+    }
+  }, [none]);
   // What was asked for already, read on its own: a failed read only
   // leaves it to core, which returns the earlier request.
   useEffect(() => {
@@ -270,7 +369,8 @@ const RequestFlow = ({
   const before = askedBefore(asked, sought);
   const asker = before?.requestedBy.name ?? t`A former member`;
   const askedOn = before === undefined ? "" : formatDate(before.requestedAt);
-  const details = sought !== "" && (!hasMatches || none);
+  const step = stepOf(sought, hasMatches, none);
+  const details = step === "details";
   const badUrl = url.trim() !== "" && !isWebAddress(url.trim());
   const send = async (): Promise<void> => {
     const result = await run(
@@ -302,45 +402,64 @@ const RequestFlow = ({
             }
           }}
         >
-          <Field>
-            <FieldLabel>{t`App`}</FieldLabel>
-            <Input
-              id="request-name"
-              maxLength={128}
-              onValueChange={(typed) => {
-                setName(typed);
-                setNone(false);
-              }}
-              placeholder={t`For example Personio or Twinfield`}
-              value={name}
-            />
-            {before === undefined ? null : (
-              <FieldDescription>
-                {t`${asker} already asked for it on ${askedOn}.`}
-              </FieldDescription>
-            )}
-          </Field>
-          {hasMatches ? <Matches others={others} own={own} /> : null}
-          {hasMatches && !none && !exact ? (
-            <Button
-              onClick={() => {
-                setNone(true);
-              }}
-              size="sm"
-              variant="outline"
+          <div {...stylex.props(styles.body)}>
+            <Field>
+              <FieldLabel>{t`App`}</FieldLabel>
+              <Input
+                id="request-name"
+                maxLength={128}
+                onValueChange={(typed) => {
+                  setName(typed);
+                  if (asName(typed) !== asName(name)) {
+                    setNone(false);
+                  }
+                }}
+                placeholder={t`For example Personio or Twinfield`}
+                value={name}
+              />
+              {before === undefined ? null : (
+                <FieldDescription>
+                  {t`${asker} already asked for it on ${askedOn}.`}
+                </FieldDescription>
+              )}
+            </Field>
+            <div
+              {...stylex.props(
+                styles.stage,
+                step !== "empty" && styles.stageOpen
+              )}
             >
-              {t`It is not one of these`}
-            </Button>
-          ) : null}
-          {details ? (
-            <Details
-              badUrl={badUrl}
-              onUrl={setUrl}
-              onWhy={setWhy}
-              url={url}
-              why={why}
-            />
-          ) : null}
+              <div {...stylex.props(styles.stageInner)}>
+                {step === "matches" ? (
+                  <div key="matches" {...stylex.props(styles.stepPanel)}>
+                    <Matches
+                      canContinue={!exact}
+                      onNotHere={() => {
+                        setNone(true);
+                      }}
+                      others={others}
+                      own={own}
+                    />
+                  </div>
+                ) : null}
+                {step === "details" ? (
+                  <div
+                    key="details"
+                    {...stylex.props(styles.stepPanel, styles.details)}
+                  >
+                    <Details
+                      badUrl={badUrl}
+                      onUrl={setUrl}
+                      onWhy={setWhy}
+                      url={url}
+                      urlRef={urlInput}
+                      why={why}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
           {failure === undefined ? null : (
             <Alert variant="destructive">
               <AlertTitle>{failure}</AlertTitle>
@@ -353,8 +472,7 @@ const RequestFlow = ({
         <Button
           disabled={!details || badUrl || before !== undefined || busy}
           form={formId}
-          // #2503's stands a size above Cancel.
-          size="default"
+          size="sm"
           type="submit"
         >
           {t`Send request`}
