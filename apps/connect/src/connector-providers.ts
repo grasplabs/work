@@ -93,7 +93,7 @@ export const builtIns = (): BuiltIn[] =>
   });
 
 /** The built-in that serves the server at `url`, if one does. */
-export const builtInAt = (url: string): BuiltIn | undefined =>
+const builtInAt = (url: string): BuiltIn | undefined =>
   builtIns().find(({ mcp }) => mcpServerKey(mcp.url) === mcpServerKey(url));
 
 /** Whether `id` names a connector: a built-in, or one made from a URL. */
@@ -114,41 +114,6 @@ export const storedManifest = (
     parsed.data.mcp !== undefined
     ? parsed.data
     : undefined;
-};
-
-/**
- * The connector serving the MCP server at `url` (`mcpServerKey`), if any:
- * a built-in of this release (`builtInAt`), else a URL-made connector kept
- * in `connectors` with its version's manifest title.
- */
-export const connectorAt = async (
-  db: D1Database,
-  url: string
-): Promise<{ id: string; name: string } | null> => {
-  const parsed = URL.parse(url);
-  if (
-    parsed === null ||
-    (parsed.protocol !== "https:" && parsed.protocol !== "http:")
-  ) {
-    return null;
-  }
-  const native = builtInAt(url);
-  if (native !== undefined) {
-    return { id: native.name, name: native.title };
-  }
-  const row = await drizzle(db)
-    .select({ id: connectors.id, manifest: connectorVersions.manifest })
-    .from(connectors)
-    .innerJoin(connectorVersions, eq(connectors.version, connectorVersions.id))
-    .where(eq(connectors.server, mcpServerKey(url)))
-    .get();
-  if (row === undefined) {
-    return null;
-  }
-  const manifest = storedManifest(row.id, row.manifest);
-  return manifest === undefined
-    ? null
-    : { id: row.id, name: manifest.title ?? row.id };
 };
 
 /**
@@ -179,6 +144,38 @@ export const manifestOf = async (
     .where(eq(connectors.id, id))
     .get();
   return stored === undefined ? undefined : storedManifest(id, stored.manifest);
+};
+
+/**
+ * The connector serving the MCP server at `url` (`mcpServerKey`), if any,
+ * as the catalog names it: a built-in of this release, else a URL-made one.
+ * Without a name where this release doesn't read its manifest: it holds
+ * the server all the same.
+ */
+export const connectorAt = async (
+  db: D1Database,
+  url: string
+): Promise<{ id: string; name?: string } | undefined> => {
+  if (!URL.canParse(url)) {
+    return undefined;
+  }
+  const native = builtInAt(url);
+  if (native !== undefined) {
+    return { id: native.name, name: native.title };
+  }
+  const held = await drizzle(db)
+    .select({ id: connectors.id })
+    .from(connectors)
+    .where(eq(connectors.server, mcpServerKey(url)))
+    .get();
+  if (held === undefined) {
+    return undefined;
+  }
+  const manifest = await manifestOf(db, held.id);
+  return {
+    id: held.id,
+    ...(manifest?.title !== undefined && { name: manifest.title }),
+  };
 };
 
 /** The connector `id` names, if there is one, as its row holds it. */

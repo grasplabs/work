@@ -545,7 +545,11 @@ export default class Connect
   async connectorAt(
     url: unknown
   ): Promise<{ id: string; name: string } | null> {
-    return typeof url === "string" ? await connectorAt(this.env.DB, url) : null;
+    const held =
+      typeof url === "string" ? await connectorAt(this.env.DB, url) : undefined;
+    return held === undefined
+      ? null
+      : { id: held.id, name: held.name ?? held.id };
   }
 
   async connectorTools(request: unknown): Promise<ConnectorToolView[]> {

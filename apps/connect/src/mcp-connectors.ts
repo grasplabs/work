@@ -4,7 +4,6 @@ import {
   classByRules,
   connectorManifestSchema,
   isJsonArray,
-  mcpServerKey,
   readsMailByRules,
   topNames,
 } from "@grasp-os/runtime/connector";
@@ -42,7 +41,7 @@ import type { Connection } from "./connections.ts";
 import { manifestIn, releaseOf } from "./connector-isolate.ts";
 import {
   builtIn,
-  builtInAt,
+  connectorAt,
   manifestOf,
   connectorRow,
   isDuplicate,
@@ -198,24 +197,19 @@ const generatedFields = (
  * title as the catalog names it, and never by its URL.
  */
 const refuseHeld = async (db: D1Database, server: URL): Promise<void> => {
-  const served = builtInAt(server.href);
-  if (served !== undefined) {
-    throw connectionErrors.create("connection.connector_built_in", {
-      connector: served.name,
-    });
-  }
-  const held = await drizzle(db)
-    .select({ id: connectors.id })
-    .from(connectors)
-    .where(eq(connectors.server, mcpServerKey(server.href)))
-    .get();
+  const held = await connectorAt(db, server.href);
   if (held === undefined) {
     return;
   }
-  const manifest = await manifestOf(db, held.id);
+  const { id: connector, name } = held;
+  if (builtIn(connector) !== undefined) {
+    throw connectionErrors.create("connection.connector_built_in", {
+      connector,
+    });
+  }
   const details: ConnectorExists = {
-    connector: held.id,
-    ...(manifest?.title !== undefined && { name: manifest.title }),
+    connector,
+    ...(name !== undefined && { name }),
   };
   throw connectionErrors.create("connection.connector_exists", details);
 };

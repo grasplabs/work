@@ -1,8 +1,9 @@
+import { canConnect } from "@grasp-os/shared/connect";
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { describe, expect, it } from "vite-plus/test";
 
-import { canConnect, signInAgainTarget } from "./connect-dialog.tsx";
+import { signInAgainTarget } from "./connect-dialog.tsx";
 import type { Integration } from "./integrations.ts";
 
 // Who is offered Connect: the page shows the button only where core and

@@ -29,6 +29,8 @@ import { conversationTurn } from "./teams-door.ts";
 //   resolve to `existing_mcp` with the real connector ID and name.
 // - `proposeConnectApp` resolves offered catalog apps by name, ID, or
 //   product name ("Gmail" -> Google Workspace) and refuses unknown apps.
+// - An app an admin hid is unknown to everyone else: the refusal never
+//   names it, not even as a closest match. Admins get it, as not offered.
 // - Chat-app conversations (Teams) are offered neither tool.
 
 const idp = mockIdp();
@@ -85,6 +87,25 @@ const systemTextOf = (body: unknown): string => {
   }
   return JSON.stringify(body.system);
 };
+
+/** What the tool answers `personId` for `app`: its refusal or its card. */
+const proposedTo = async (personId: string, app: string) => {
+  const step = toolStep("proposeConnectApp", { app });
+  const { stub, chat, ask } = await chatOf(personId, step, says("Done."));
+  await ask(`Connect ${app}`);
+  const messages = await messagesOf(stub, chat.id, personId);
+  // Its own results only: a turn starts with a look in the Brain.
+  return messages.flatMap((message) =>
+    message.role === "result" &&
+    step.toolCalls?.some(({ id }) => id === message.callId) === true
+      ? [message.failed ? message.text : message.connectorProposal]
+      : []
+  );
+};
+
+/** A non-admin's whole refusal: it names nothing but what was asked for. */
+const refusal = (app: string) =>
+  `No app matching "${app}" was found in the catalog. The person can request it on the Connectors page.`;
 
 describe("proposing custom MCPs and app connections from chat", slow, () => {
   it("offers proposeAddMcp and role awareness to admins, never to non-admins or Teams", async () => {
@@ -307,5 +328,35 @@ describe("proposing custom MCPs and app connections from chat", slow, () => {
         canConnect: true,
       },
     ]);
+  });
+
+  it("keeps a hidden app's name from a non-admin, and offers an admin its page", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInWithRole(idp, "user");
+    await admin.api.connections.setOffered("connector", "notion", false);
+    const answers = {
+      member: await proposedTo(member.userId, "Notion"),
+      // Part of the name finds it too, where it may be seen.
+      memberByPart: await proposedTo(member.userId, "otio"),
+      admin: await proposedTo(admin.userId, "Notion"),
+      adminByPart: await proposedTo(admin.userId, "otio"),
+    };
+    await admin.api.connections.setOffered("connector", "notion", true);
+
+    const proposal = {
+      kind: "connect_app",
+      source: "connector",
+      id: "notion",
+      name: "Notion",
+      offered: false,
+      connected: false,
+      canConnect: false,
+    };
+    expect(answers).toStrictEqual({
+      member: [refusal("Notion")],
+      memberByPart: [refusal("otio")],
+      admin: [proposal],
+      adminByPart: [proposal],
+    });
   });
 });

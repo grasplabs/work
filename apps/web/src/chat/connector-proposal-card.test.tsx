@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { ChatMessage } from "@grasp-os/shared/chat";
+import { connectionErrors } from "@grasp-os/shared/connect";
 import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -53,6 +54,35 @@ const link = (text: string): HTMLAnchorElement | undefined =>
   [...document.querySelectorAll("a")].find(
     (each) => each.textContent?.trim() === text
   );
+
+/** The text field labelled `label`. */
+const field = (label: string): HTMLInputElement => {
+  const found = [...document.querySelectorAll("label")]
+    .find((each) => each.textContent?.trim() === label)
+    ?.closest('[data-slot="field"]')
+    ?.querySelector("input");
+  if (!(found instanceof HTMLInputElement)) {
+    throw new TypeError(`No field ${label}`);
+  }
+  return found;
+};
+
+/** Types `text` into `input`, as a person would. */
+const type = async (input: HTMLInputElement, text: string): Promise<void> => {
+  await act(async () => {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Whether what Advanced options folds away shows. */
+const advancedOpen = (): boolean =>
+  button("Advanced options")?.getAttribute("aria-expanded") === "true";
 
 const renderCard = async (
   proposal: ChatConnectionProposal,
@@ -113,17 +143,20 @@ describe(ConnectorProposalCard, () => {
       auth: { kind: "oauth" },
     });
 
-    const inputs = [...document.querySelectorAll("input")];
     const submit = button("Add MCP");
     expect({
-      values: inputs.map((input) => input.value),
+      name: field("Name").value,
+      url: field("Server URL").value,
+      clientId: field("Client ID (optional)").value,
       hasOAuth: document.body.textContent?.includes(
-        "People sign in at the server"
+        "OAuth (sign in with account)"
       ),
       sentBefore: sent,
       hasSubmit: submit !== undefined,
     }).toStrictEqual({
-      values: ["Granola", "https://mcp.granola.ai/mcp"],
+      name: "Granola",
+      url: "https://mcp.granola.ai/mcp",
+      clientId: "",
       hasOAuth: true,
       sentBefore: [],
       hasSubmit: true,
@@ -151,6 +184,98 @@ describe(ConnectorProposalCard, () => {
       added: true,
       href: "/connectors/connector:mcp_0123456789abcdef0123456789abcdef",
     });
+  });
+
+  it("sends the client ID and secret an admin types where the proposal had none", async () => {
+    const { sent } = await renderCard({
+      kind: "add_mcp",
+      name: "Granola",
+      url: "https://mcp.granola.ai/mcp",
+      auth: { kind: "oauth" },
+    });
+
+    await type(field("Client ID (optional)"), "grasp-client");
+    await type(field("Client secret (optional)"), "vendor-issued");
+    await act(async () => {
+      button("Add MCP")?.click();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect(sent).toStrictEqual([
+      {
+        name: "Granola",
+        url: "https://mcp.granola.ai/mcp",
+        auth: {
+          kind: "oauth",
+          client: { id: "grasp-client", secret: "vendor-issued" },
+        },
+      },
+    ]);
+  });
+
+  it.each([
+    { fills: "nothing", proposed: { auth: { kind: "oauth" } }, open: false },
+    {
+      fills: "the client ID",
+      proposed: { auth: { kind: "oauth", clientId: "grasp-client" } },
+      open: true,
+    },
+    {
+      fills: "the company network",
+      proposed: {
+        companyNetwork: true,
+        auth: { kind: "header", header: "x-api-key" },
+      },
+      open: true,
+    },
+  ] as const)(
+    "folds the advanced options away only where the proposal fills in none there: $fills",
+    async ({ proposed, open }) => {
+      await renderCard({
+        kind: "add_mcp",
+        name: "Granola",
+        url: "https://mcp.granola.ai/mcp",
+        ...proposed,
+      });
+      expect(advancedOpen()).toBe(open);
+    }
+  );
+
+  it("opens the connector that holds the server already", async () => {
+    const connector = `mcp_${"0".repeat(32)}`;
+    const { router } = await renderCard(
+      {
+        kind: "add_mcp",
+        name: "Notes",
+        url: "https://mcp.granola.ai/mcp",
+        auth: { kind: "oauth" },
+      },
+      async () =>
+        await Promise.reject(
+          connectionErrors.create("connection.connector_exists", {
+            connector,
+            name: "Granola",
+          })
+        )
+    );
+    await act(async () => {
+      button("Add MCP")?.click();
+      await Promise.resolve();
+    });
+    await settled();
+    expect(document.body.textContent).toContain(
+      "This MCP server is already added as Granola."
+    );
+
+    await act(async () => {
+      button("Open Granola")?.click();
+      await Promise.resolve();
+    });
+    await settled();
+    expect(decodeURIComponent(router.state.location.pathname)).toBe(
+      `/connectors/connector:${connector}`
+    );
   });
 
   it("shows errors cleanly and lets the admin retry after a failure", async () => {
@@ -214,7 +339,7 @@ describe(ConnectorProposalCard, () => {
     expect(document.body.textContent).toContain("Granola is already added");
     expect(document.body.textContent).toContain("https://mcp.granola.ai/mcp");
     expect(
-      decodeURIComponent(link("Open & connect")?.getAttribute("href") ?? "")
+      decodeURIComponent(link("Open and connect")?.getAttribute("href") ?? "")
     ).toBe("/connectors/connector:granola");
   });
 

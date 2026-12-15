@@ -1,9 +1,4 @@
-import { addConnectorSchema } from "@grasp-os/shared/connect";
-import type {
-  AddConnector as AddConnectorRequest,
-  ChatConnectionProposal,
-} from "@grasp-os/shared/connect";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -14,33 +9,19 @@ import {
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
-import {
-  Field,
-  FieldDescription,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
-import { Form } from "@grasp-os/ui/components/form";
-import { Input, SecretInput } from "@grasp-os/ui/components/input";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
-import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
 import { ArrowRightIcon, CircleCheckIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
-import { i18n } from "@lingui/core";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
+import {
+  ConnectorForm,
+  useConnectorForm,
+} from "../connections/connector-form.tsx";
 import { integrationKey } from "../connections/integrations.ts";
-import { RedirectAddress } from "../connections/redirect-address.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 
 // Inline chat cards for adding a custom MCP server or connecting an offered
 // app from Grasp's web chat (`proposeAddMcp` / `proposeConnectApp`).
@@ -51,8 +32,6 @@ import { useCoreAction } from "../use-core-action.ts";
 // signed-in admin explicitly clicks Add MCP. Once added, it flips to an
 // Added state linking straight to `/connectors/connector:<id>`.
 
-type AuthKind = AddConnectorRequest["auth"]["kind"];
-type ConnectorInput = Omit<AddConnectorRequest, "person" | "origin">;
 type AddMcpProposal = Extract<ChatConnectionProposal, { kind: "add_mcp" }>;
 type ExistingMcpProposal = Extract<
   ChatConnectionProposal,
@@ -71,80 +50,6 @@ const styles = stylex.create({
     gap: space["2"],
   },
 });
-
-const problemTexts = {
-  name: msg`Give it a name of at most 80 characters.`,
-  unseen: msg`The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it.`,
-  url: msg`The address is the server's own https:// URL, such as https://mcp.example.com/mcp, with no query, fragment or user name in it.`,
-  companyUrl: msg`The address is the server's own http:// or https:// URL inside your network, such as http://10.0.0.8:8080/mcp, with no query, fragment or user name in it.`,
-  header: msg`The header is a name of letters, digits and dashes, and not one Grasp sets itself.`,
-  client: msg`The client ID is at most 512 characters, and its secret at most 4,096.`,
-} as const satisfies Record<string, MessageDescriptor>;
-
-const problemOf = (
-  issue: { path: readonly PropertyKey[]; code: string } | undefined,
-  companyNetwork: boolean
-): string => {
-  const [field, part] = issue?.path ?? [];
-  if (field === "url") {
-    return i18n._(companyNetwork ? problemTexts.companyUrl : problemTexts.url);
-  }
-  if (field === "name") {
-    return i18n._(
-      issue?.code === "invalid_format" ? problemTexts.unseen : problemTexts.name
-    );
-  }
-  return i18n._(part === "client" ? problemTexts.client : problemTexts.header);
-};
-
-const inputOf = ({
-  name,
-  url,
-  companyNetwork,
-  kind,
-  header,
-  clientId,
-  clientSecret,
-}: {
-  name: string;
-  url: string;
-  companyNetwork: boolean;
-  kind: AuthKind;
-  header: string;
-  clientId: string;
-  clientSecret: string;
-}): ConnectorInput => {
-  if (companyNetwork) {
-    return {
-      name: name.trim(),
-      url: url.trim(),
-      companyNetwork,
-      auth: { kind: "header", header: header.trim() },
-    };
-  }
-  if (kind === "header") {
-    return {
-      name: name.trim(),
-      url: url.trim(),
-      auth: { kind, header: header.trim() },
-    };
-  }
-  const id = clientId.trim();
-  return {
-    name: name.trim(),
-    url: url.trim(),
-    auth:
-      id === ""
-        ? { kind }
-        : {
-            kind,
-            client: {
-              id,
-              ...(clientSecret === "" ? {} : { secret: clientSecret }),
-            },
-          },
-  };
-};
 
 /** Shown once the admin has added the custom MCP server from the card. */
 const AddedMcpCard = ({
@@ -199,182 +104,45 @@ const AddedMcpCard = ({
   );
 };
 
-/** Sign-in fields for a custom MCP server proposal card. */
-const AddMcpAuthFields = ({
-  companyNetwork,
-  kind,
-  onKindChange,
-  header,
-  onHeaderChange,
-  clientId,
-  onClientIdChange,
-  clientSecret,
-  onClientSecretChange,
-  showClientFields,
-}: {
-  companyNetwork: boolean;
-  kind: AuthKind;
-  onKindChange: (kind: AuthKind) => void;
-  header: string;
-  onHeaderChange: (header: string) => void;
-  clientId: string;
-  onClientIdChange: (clientId: string) => void;
-  clientSecret: string;
-  onClientSecretChange: (clientSecret: string) => void;
-  showClientFields: boolean;
-}) => {
-  const { t } = useLingui();
-  return (
-    <>
-      {companyNetwork ? null : (
-        <Field>
-          <FieldLabel>{t`How it signs in`}</FieldLabel>
-          <Select
-            items={[
-              { value: "oauth", label: t`People sign in at the server` },
-              { value: "header", label: t`A key in a header` },
-            ]}
-            onValueChange={(value) => {
-              onKindChange(value === "header" ? "header" : "oauth");
-            }}
-            value={kind}
-          >
-            <SelectTrigger size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent />
-          </Select>
-        </Field>
-      )}
-      {companyNetwork || kind === "header" ? (
-        <Field>
-          <FieldLabel>{t`Header name`}</FieldLabel>
-          <Input
-            autoComplete="off"
-            maxLength={64}
-            onValueChange={onHeaderChange}
-            placeholder="x-api-key"
-            size="sm"
-            spellCheck={false}
-            value={header}
-          />
-          <FieldDescription>
-            {companyNetwork
-              ? t`You type its key when connecting it as a shared connection, and it goes in this header.`
-              : t`Each person who connects it types their own key, which goes in this header.`}
-          </FieldDescription>
-        </Field>
-      ) : null}
-      {showClientFields ? (
-        <>
-          <Field>
-            <FieldLabel>{t`Client ID (optional)`}</FieldLabel>
-            <Input
-              autoComplete="off"
-              onValueChange={onClientIdChange}
-              size="sm"
-              spellCheck={false}
-              value={clientId}
-            />
-          </Field>
-          {clientId.trim() === "" ? null : (
-            <>
-              <Field>
-                <FieldLabel>{t`Client secret (optional)`}</FieldLabel>
-                <SecretInput
-                  onValueChange={onClientSecretChange}
-                  size="sm"
-                  spellCheck={false}
-                  value={clientSecret}
-                />
-                <FieldDescription>
-                  {t`Grasp keeps it sealed and never shows it again.`}
-                </FieldDescription>
-              </Field>
-              <RedirectAddress size="sm" />
-            </>
-          )}
-        </>
-      ) : null}
-    </>
-  );
-};
-
 /** Admin confirmation card for adding a custom MCP server by URL. */
 const AddMcpCard = ({ proposal }: { proposal: AddMcpProposal }) => {
   const { t } = useLingui();
   const formId = useId();
   const router = useRouter();
-  const action = useCoreAction();
-  const companyNetwork = proposal.companyNetwork === true;
-  const [name, setName] = useState(proposal.name);
-  const [url, setUrl] = useState(proposal.url);
-  const [kind, setKind] = useState<AuthKind>(
-    companyNetwork ? "header" : proposal.auth.kind
-  );
-  const [header, setHeader] = useState(
-    proposal.auth.kind === "header" ? proposal.auth.header : ""
-  );
-  const [clientId, setClientId] = useState(
-    proposal.auth.kind === "oauth" ? (proposal.auth.clientId ?? "") : ""
-  );
-  const [clientSecret, setClientSecret] = useState("");
-  const [problem, setProblem] = useState<string>();
+  const navigate = useNavigate();
+  const { auth } = proposal;
   const [added, setAdded] = useState<{
     id: string;
     name: string;
     url: string;
   }>();
+  const form = useConnectorForm(
+    {
+      name: proposal.name,
+      url: proposal.url,
+      companyNetwork: proposal.companyNetwork === true,
+      kind: auth.kind,
+      header: auth.kind === "header" ? auth.header : "",
+      clientId: auth.kind === "oauth" ? (auth.clientId ?? "") : "",
+      clientSecret: "",
+    },
+    (id, { name, url }) => {
+      setAdded({ id, name, url });
+      void router.invalidate();
+    }
+  );
 
   if (added !== undefined) {
     return <AddedMcpCard id={added.id} name={added.name} url={added.url} />;
   }
 
-  const add = (): void => {
-    setProblem(undefined);
-    const input = inputOf({
-      name,
-      url,
-      companyNetwork,
-      kind,
-      header,
-      clientId,
-      clientSecret,
-    });
-    const parsed = addConnectorSchema
-      .refine(
-        (connector) =>
-          connector.companyNetwork === true ||
-          URL.parse(connector.url)?.protocol === "https:",
-        { path: ["url"] }
-      )
-      .safeParse(input);
-    if (!parsed.success) {
-      setProblem(problemOf(parsed.error.issues[0], companyNetwork));
-      return;
-    }
-    void action.run(async (session) => {
-      const result = await session.connections.addConnector(input);
-      setClientSecret("");
-      setAdded({ id: result.id, name: input.name, url: input.url });
-      void router.invalidate();
-    });
-  };
-
-  const said = problem ?? action.failure;
-  const showClientFields =
-    !companyNetwork &&
-    kind === "oauth" &&
-    (clientId.trim() !== "" ||
-      (proposal.auth.kind === "oauth" && proposal.auth.clientId !== undefined));
-
   return (
     <Card asChild>
-      <section aria-label={t`Add custom MCP`}>
+      <section aria-label={t`Add a custom MCP`}>
         <CardHeader>
           <div {...stylex.props(styles.headerRow)}>
-            <CardTitle>{t`Add custom MCP`}</CardTitle>
-            {companyNetwork ? (
+            <CardTitle>{t`Add a custom MCP`}</CardTitle>
+            {form.typed.companyNetwork ? (
               <Badge variant="secondary">{t`Company network`}</Badge>
             ) : null}
           </div>
@@ -383,63 +151,22 @@ const AddMcpCard = ({ proposal }: { proposal: AddMcpProposal }) => {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Form
+          <ConnectorForm
+            form={form}
             id={formId}
-            onSubmit={(event) => {
-              event.preventDefault();
-              add();
+            onOpenExisting={(id) => {
+              void navigate({
+                to: "/connectors/$integration",
+                params: { integration: integrationKey("connector", id) },
+              });
             }}
-          >
-            <Field>
-              <FieldLabel>{t`Name`}</FieldLabel>
-              <Input
-                autoComplete="off"
-                maxLength={80}
-                onValueChange={setName}
-                size="sm"
-                value={name}
-              />
-            </Field>
-            <Field>
-              <FieldLabel>{t`Server URL`}</FieldLabel>
-              <Input
-                autoComplete="off"
-                onValueChange={setUrl}
-                placeholder={
-                  companyNetwork
-                    ? "http://10.0.0.8:8080/mcp"
-                    : "https://mcp.example.com/mcp"
-                }
-                size="sm"
-                spellCheck={false}
-                type="url"
-                value={url}
-              />
-            </Field>
-            <AddMcpAuthFields
-              clientId={clientId}
-              clientSecret={clientSecret}
-              companyNetwork={companyNetwork}
-              header={header}
-              kind={kind}
-              onClientIdChange={setClientId}
-              onClientSecretChange={setClientSecret}
-              onHeaderChange={setHeader}
-              onKindChange={setKind}
-              showClientFields={showClientFields}
-            />
-            {said === undefined ? null : (
-              <Alert variant="destructive">
-                <AlertTitle>{said}</AlertTitle>
-              </Alert>
-            )}
-          </Form>
+          />
         </CardContent>
         <CardFooter>
           <Button
-            disabled={action.busy}
+            disabled={form.busy}
             form={formId}
-            status={action.busy ? "loading" : "idle"}
+            status={form.busy ? "loading" : "idle"}
             type="submit"
           >
             {t`Add MCP`}
@@ -496,7 +223,7 @@ const ExistingMcpCard = ({ proposal }: { proposal: ExistingMcpProposal }) => {
               }}
               to="/connectors/$integration"
             >
-              {proposal.connected ? t`Open ${name}` : t`Open & connect`}
+              {proposal.connected ? t`Open ${name}` : t`Open and connect`}
               <Icon icon={ArrowRightIcon} />
             </Link>
           </Button>

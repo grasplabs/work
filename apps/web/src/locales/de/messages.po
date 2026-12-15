@@ -1174,6 +1174,11 @@ msgstr "{name} hat keine Erinnerung bekommen. {why}"
 msgid "{name} hasn’t been read yet."
 msgstr "{name} wurde noch nicht abgeglichen."
 
+#: src/chat/connector-proposal-card.tsx
+msgid "{name} is already added"
+msgstr "{name} ist bereits hinzugefügt"
+
+#: src/chat/connector-proposal-card.tsx
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
 msgstr "{name} ist verbunden"
@@ -2625,6 +2630,7 @@ msgstr "Verbindung hinzufügen"
 msgid "Add a connector"
 msgstr "Konnektor hinzufügen"
 
+#: src/chat/connector-proposal-card.tsx
 #: src/connections/add-connector.tsx
 msgid "Add a custom MCP"
 msgstr "Eigenen MCP hinzufügen"
@@ -2747,6 +2753,7 @@ msgstr "Index hinzufügen"
 msgid "Add it to the app you registered, as its redirect URL."
 msgstr "Tragen Sie sie in der App, die Sie registriert haben, als Weiterleitungs-URL ein."
 
+#: src/chat/connector-proposal-card.tsx
 #: src/connections/add-connector.tsx
 msgid "Add MCP"
 msgstr "MCP hinzufügen"
@@ -2853,6 +2860,10 @@ msgstr "Fügen Sie hinzu, wer interviewt werden soll, per E-Mail oder mit einer 
 #: src/error-words.ts
 msgid "Add your teams and people first."
 msgstr "Fügen Sie zuerst Ihre Teams und Personen hinzu."
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Added"
+msgstr "Hinzugefügt"
 
 #: src/frame/ui-words.tsx
 msgctxt "a changed line"
@@ -3009,7 +3020,7 @@ msgstr "Admins können die Rolle jeder Person ändern, ihre Sitzungen beenden un
 msgid "Advanced"
 msgstr "Erweitert"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Advanced options"
 msgstr "Erweiterte Optionen"
 
@@ -3733,7 +3744,7 @@ msgstr "Alle in Ihrem Unternehmen"
 msgid "Anyone who builds and has a role in {name} can now start a new app from it. {name} itself stays as it is."
 msgstr "Wer baut und eine Rolle in {name} hat, kann jetzt eine neue App damit beginnen. {name} selbst bleibt, wie es ist."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "API key (HTTP header)"
 msgstr "API-Schlüssel (HTTP-Header)"
 
@@ -5587,6 +5598,10 @@ msgstr "Prüfe deinen Ton"
 msgid "Check your topics and save again."
 msgstr "Prüfen Sie Ihre Themen und speichern Sie erneut."
 
+#: src/chat/thread.tsx
+msgid "Checked {app} in the catalog"
+msgstr "{app} im Katalog geprüft"
+
 #: src/activity/audit-words.ts
 msgid "Checked a run's call against its review"
 msgstr "Den Aufruf einer Ausführung mit ihrer Prüfung abgeglichen"
@@ -5602,6 +5617,10 @@ msgstr "Die Kette des Audit-Trails geprüft"
 #: src/settings/audit-chain.tsx
 msgid "Checking"
 msgstr "Wird geprüft"
+
+#: src/chat/thread.tsx
+msgid "Checking {app} in the catalog"
+msgstr "{app} wird im Katalog geprüft"
 
 #: src/drafts/share-with-team.tsx
 msgid "Checking it…"
@@ -5883,7 +5902,7 @@ msgstr "Klicken oder ein Bild hierher ziehen."
 msgid "Client ID"
 msgstr "Client-ID"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Client ID (optional)"
 msgstr "Client-ID (optional)"
 
@@ -5891,7 +5910,7 @@ msgstr "Client-ID (optional)"
 msgid "Client secret"
 msgstr "Client-Secret"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Client secret (optional)"
 msgstr "Client-Secret (optional)"
 
@@ -6087,6 +6106,10 @@ msgstr "Anweisungen des Unternehmens"
 msgid "Company Knowledge"
 msgstr "Unternehmenswissen"
 
+#: src/chat/connector-proposal-card.tsx
+msgid "Company network"
+msgstr "Unternehmensnetzwerk"
+
 #: src/agents/new-agent-steps.tsx
 msgid "Company records, once confirmed"
 msgstr "Unternehmensdaten, nach Bestätigung"
@@ -6223,6 +6246,7 @@ msgid "Connect {appName}"
 msgstr "{appName} verbinden"
 
 #: src/agents/new-agent-steps.tsx
+#: src/chat/connector-proposal-card.tsx
 #: src/home/home-preferences-parts.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
@@ -6344,6 +6368,7 @@ msgid "connected"
 msgstr "verbunden"
 
 #: src/agents/new-agent-steps.tsx
+#: src/chat/connector-proposal-card.tsx
 #: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
@@ -7020,6 +7045,10 @@ msgstr "aktueller Schritt"
 #: src/drafts/share-dialog.tsx
 msgid "Custom link"
 msgstr "Eigener Link"
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Custom MCP added"
+msgstr "Eigener MCP-Server hinzugefügt"
 
 #: src/connections/connector-information.tsx
 msgctxt "where a connector comes from"
@@ -8564,7 +8593,7 @@ msgctxt "the keyboard key"
 msgid "Enter"
 msgstr "Eingabetaste"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Enter a client ID of at most 512 characters. Its secret is at most 4,096."
 msgstr "Geben Sie eine Client-ID mit höchstens 512 Zeichen ein. Das Secret hat höchstens 4.096."
 
@@ -9971,7 +10000,7 @@ msgstr "Zurückgeben"
 msgid "Give each field a name."
 msgstr "Gib jedem Feld einen Namen."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Give it a name of at most 80 characters."
 msgstr "Geben Sie einen Namen mit höchstens 80 Zeichen an."
 
@@ -10548,8 +10577,8 @@ msgstr "Grasp selbst"
 msgid "Grasp itself, workflow runs included"
 msgstr "Grasp selbst, Workflow-Ausführungen eingeschlossen"
 
-#: src/connections/add-connector.tsx
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-form.tsx
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp bewahrt es versiegelt auf und zeigt es nie wieder an."
 
@@ -10905,7 +10934,7 @@ msgstr "Haben Sie eine Rechnung, die wir ansehen dürfen?"
 msgid "He stops answering everywhere outside Grasp, and says so once to whoever writes. Grasp’s chat keeps working."
 msgstr "Er antwortet nirgends mehr außerhalb von Grasp und sagt das jedem, der schreibt, einmal. Der Chat von Grasp funktioniert weiter."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Header name"
 msgstr "Header-Name"
 
@@ -11451,6 +11480,10 @@ msgstr "In Dokumenten von {teams}"
 #: src/home/home-card-tools.tsx
 msgid "In an hour"
 msgstr "In einer Stunde"
+
+#: src/chat/connector-proposal-card.tsx
+msgid "In catalog"
+msgstr "Im Katalog"
 
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
@@ -12071,7 +12104,7 @@ msgstr "Die Details werden zurückgehalten, daher kann es nur abgelehnt werden."
 msgid "Its details can't be shown right now, so it can only be declined."
 msgstr "Die Details können gerade nicht angezeigt werden, daher kann es nur abgelehnt werden."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection."
 msgstr "Sein Host und Port sind die eine Adresse, die Grasp in Ihrem Netzwerk erreicht, und dort ist einfaches HTTP erlaubt. Eine IP-Adresse ist sicherer als ein Name, der dem eigenen DNS Ihres Unternehmens vertraut. Er meldet sich mit einem Schlüssel in einem Header an, und nur Admins verbinden ihn, als gemeinsame Verbindung."
 
@@ -13772,7 +13805,7 @@ msgstr "Ich selbst"
 #: src/apps/field-editor.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 #: src/interview/role.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/routes/_shell.settings.profile.tsx
@@ -15362,7 +15395,7 @@ msgctxt "a kind of value"
 msgid "Number"
 msgstr "Zahl"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "OAuth (sign in with account)"
 msgstr "OAuth (Anmeldung mit Konto)"
 
@@ -15643,7 +15676,7 @@ msgstr "Nur ein Admin kann einen Upload löschen, der mit einem Team oder allen 
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Nur ein Admin setzt die Daten einer App zurück: Alle Datensätze sind endgültig weg, und die aktuelle Version läuft ohne Datensätze neu."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Only for internal servers behind your company VPN or firewall with no public URL."
 msgstr "Nur für interne Server hinter dem VPN oder der Firewall Ihres Unternehmens, ohne öffentliche URL."
 
@@ -15691,7 +15724,7 @@ msgstr "Nur E-Mail-Einträge können Ähnliches weglassen."
 msgid "Only me"
 msgstr "Nur ich"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Only needed if the server doesn't support automatic OAuth registration."
 msgstr "Nur nötig, wenn der Server keine automatische OAuth-Registrierung unterstützt."
 
@@ -15838,7 +15871,8 @@ msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
 msgstr "Öffnen"
 
-#: src/connections/add-connector.tsx
+#: src/chat/connector-proposal-card.tsx
+#: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "{name} öffnen"
@@ -15850,6 +15884,10 @@ msgstr "Einen Link außerhalb von Grasp öffnen?"
 #: src/chat/approvals.tsx
 msgid "Open a web page"
 msgstr "Eine Webseite öffnen"
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Open and connect"
+msgstr "Öffnen und verbinden"
 
 #: src/brain/opportunities-page.tsx
 msgid "Open App"
@@ -15867,7 +15905,7 @@ msgstr "Chat öffnen"
 msgid "Open Connections"
 msgstr "Verbindungen öffnen"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Open connector"
 msgstr "Connector öffnen"
 
@@ -15912,6 +15950,18 @@ msgstr "Öffne ihn auf einem Handy oder Computer mit Mikrofon, an einem ruhigen 
 #: src/connections/connection-audience.tsx
 msgid "Open it to them"
 msgstr "Für sie öffnen"
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Open its page to check how this app is connected for your organization."
+msgstr "Öffnen Sie die Seite, um zu prüfen, wie diese App für Ihre Organisation verbunden ist."
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Open its page to manage accounts, permissions, or tools."
+msgstr "Öffnen Sie die Seite, um Konten, Berechtigungen oder Tools zu verwalten."
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Open its page to sign in and connect it to Grasp."
+msgstr "Öffnen Sie die Seite, um sich anzumelden und sie mit Grasp zu verbinden."
 
 #: src/workflows/run-page.tsx
 msgid "Open its steps"
@@ -16552,7 +16602,7 @@ msgstr "Personen in einem Team"
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
 msgstr "Personen außerhalb Ihrer Organisation, eingeladen zu dem, was mit ihnen geteilt wird. Sonst erreichen sie nichts."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "People sign in with their own account at the service."
 msgstr "Alle melden sich mit ihrem eigenen Konto beim Dienst an."
 
@@ -16852,9 +16902,17 @@ msgstr "Bereite drei Varianten der Titelfolie unseres Pitches vor, jede in einem
 msgid "Prepared a decision for review"
 msgstr "Eine Entscheidung zur Prüfung vorbereitet"
 
+#: src/chat/thread.tsx
+msgid "Prepared custom MCP {name}"
+msgstr "Eigenen MCP-Server {name} vorbereitet"
+
 #: ../research/client/results.tsx
 msgid "Prepared on {date}"
 msgstr "Erstellt am {date}"
+
+#: src/chat/thread.tsx
+msgid "Preparing custom MCP {name}"
+msgstr "Eigener MCP-Server {name} wird vorbereitet"
 
 #: src/apps/draft-preview.tsx
 #: src/pages/page-frame.tsx
@@ -16951,7 +17009,7 @@ msgstr "Drucken oder als PDF speichern"
 msgid "Privacy"
 msgstr "Datenschutz"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Private company network"
 msgstr "Privates Unternehmensnetzwerk"
 
@@ -18378,6 +18436,10 @@ msgstr "Im Posteingang prüfen"
 msgid "Review the plan in chat."
 msgstr "Prüfe den Plan im Chat."
 
+#: src/chat/connector-proposal-card.tsx
+msgid "Review the server URL and sign-in method. Nothing is added until you click Add MCP."
+msgstr "Prüfen Sie die Server-URL und die Anmeldemethode. Es wird erst etwas hinzugefügt, wenn Sie auf „MCP hinzufügen“ klicken."
+
 #: src/workflows/item-test.tsx
 msgid "Revision {draftRevision} on it"
 msgstr "Revision {draftRevision} damit"
@@ -19403,7 +19465,7 @@ msgstr "Senden"
 msgid "Send {name}’s links now?"
 msgstr "Die Links von {name} jetzt senden?"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Send a static API key or Bearer token in an HTTP header."
 msgstr "Einen festen API-Schlüssel oder ein Bearer-Token in einem HTTP-Header senden."
 
@@ -19540,7 +19602,8 @@ msgstr "Umgesetzt durch"
 msgid "Server address"
 msgstr "Serveradresse"
 
-#: src/connections/add-connector.tsx
+#: src/chat/connector-proposal-card.tsx
+#: src/connections/connector-form.tsx
 msgid "Server URL"
 msgstr "Server-URL"
 
@@ -20082,7 +20145,7 @@ msgstr "Dieses Gerät abmelden?"
 msgid "Sign up again"
 msgstr "Erneut anmelden"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 #: src/settings/sign-in-settings.tsx
 msgid "Sign-in"
 msgstr "Anmeldung"
@@ -21793,11 +21856,11 @@ msgstr "Die Adresse"
 msgid "The address can sign in again."
 msgstr "Mit der Adresse kann man sich wieder anmelden."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "The address is the server's own http:// or https:// URL inside your network, such as http://10.0.0.8:8080/mcp, with no query, fragment or user name in it."
 msgstr "Die Adresse ist die eigene http://- oder https://-URL des Servers in Ihrem Netzwerk, etwa http://10.0.0.8:8080/mcp, ohne Query-Parameter, Fragment oder Benutzernamen."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "The address is the server's own https:// URL, such as https://mcp.example.com/mcp, with no query, fragment or user name in it."
 msgstr "Die Adresse ist die eigene https://-URL des Servers, etwa https://mcp.example.com/mcp, ohne Query-Parameter, Fragment oder Benutzernamen."
 
@@ -21806,7 +21869,7 @@ msgstr "Die Adresse ist die eigene https://-URL des Servers, etwa https://mcp.ex
 msgid "The address may be wrong, or the page was moved or removed."
 msgstr "Die Adresse ist vielleicht falsch, oder die Seite wurde verschoben oder entfernt."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "The address of the MCP server inside your network."
 msgstr "Die Adresse des MCP-Servers in Ihrem Netzwerk."
 
@@ -22277,7 +22340,7 @@ msgstr "Der Text der Datei konnte nicht gelesen werden. Prüfen Sie, ob sie sich
 msgid "The filter hides apps named “{asked}”: choose Any status."
 msgstr "Der Filter blendet Apps namens „{asked}“ aus: Wählen Sie „Jeder Status“."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "The header is a name of letters, digits and dashes, and not one Grasp sets itself."
 msgstr "Der Header ist ein Name aus Buchstaben, Ziffern und Bindestrichen und keiner, den Grasp selbst setzt."
 
@@ -22285,7 +22348,7 @@ msgstr "Der Header ist ein Name aus Buchstaben, Ziffern und Bindestrichen und ke
 msgid "The history of your changes couldn't be read. Try again in a moment."
 msgstr "Der Verlauf Ihrer Änderungen konnte nicht gelesen werden. Versuchen Sie es gleich noch einmal."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "The HTTPS address of the MCP server."
 msgstr "Die HTTPS-Adresse des MCP-Servers."
 
@@ -22432,7 +22495,7 @@ msgstr "Das Modell, das Sie für kleine Aufgaben gewählt haben, ist nicht mehr 
 msgid "The most urgent comes first."
 msgstr "Das Dringendste steht oben."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "Der Name enthält ein Zeichen, das nicht zu sehen ist, etwa ein Leerzeichen ohne Breite oder eine Richtungsmarke. Tippen Sie ihn neu, statt ihn einzufügen."
 
@@ -23144,6 +23207,10 @@ msgstr "Diese App ist archiviert. Jemand, der sie baut, kann sie wiederherstelle
 msgid "This App is busy. Try again in a moment."
 msgstr "Diese App ist ausgelastet. Versuchen Sie es gleich noch einmal."
 
+#: src/chat/connector-proposal-card.tsx
+msgid "This app is currently hidden from the catalog. Open its page to manage its availability."
+msgstr "Diese App ist derzeit im Katalog ausgeblendet. Öffnen Sie ihre Seite, um ihre Verfügbarkeit zu verwalten."
+
 #: src/error-words.ts
 msgid "This App is still shutting down after it was archived. Try restoring it again in a few minutes."
 msgstr "Diese App wird nach dem Archivieren noch beendet. Versuchen Sie in ein paar Minuten erneut, sie wiederherzustellen."
@@ -23689,14 +23756,30 @@ msgstr "Diese Liste ist zu groß. Ich kann bis zu {peopleMost} Personen in bis z
 msgid "This loop"
 msgstr "Diese Schleife"
 
-#: src/connections/add-connector.tsx
+#: src/chat/connector-proposal-card.tsx
+msgid "This MCP server is already added and connected."
+msgstr "Dieser MCP-Server ist bereits hinzugefügt und verbunden."
+
+#: src/connections/connector-form.tsx
 msgid "This MCP server is already added as {name}."
 msgstr "Dieser MCP-Server ist bereits als {name} hinzugefügt."
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 #: src/error-words.ts
 msgid "This MCP server is already added."
 msgstr "Dieser MCP-Server ist bereits hinzugefügt."
+
+#: src/chat/connector-proposal-card.tsx
+msgid "This MCP server is already in your catalog, though it is currently hidden."
+msgstr "Dieser MCP-Server ist bereits in Ihrem Katalog, aber derzeit ausgeblendet."
+
+#: src/chat/connector-proposal-card.tsx
+msgid "This MCP server is already in your catalog. Open its page to connect it."
+msgstr "Dieser MCP-Server ist bereits in Ihrem Katalog. Öffnen Sie seine Seite, um ihn zu verbinden."
+
+#: src/chat/connector-proposal-card.tsx
+msgid "This MCP server is now in your catalog. Connect it on its page to start using its tools."
+msgstr "Dieser MCP-Server ist jetzt in Ihrem Katalog. Verbinden Sie ihn auf seiner Seite, um seine Tools zu nutzen."
 
 #: src/brain/memory-document.tsx
 #: src/brain/memory-share.tsx
@@ -26854,7 +26937,7 @@ msgstr "Wen du gespielt hast"
 msgid "whoever added the row"
 msgstr "der Person, die die Zeile hinzugefügt hat"
 
-#: src/connections/add-connector.tsx
+#: src/connections/connector-form.tsx
 msgid "Whoever connects it types the key. Grasp sends it in this header exactly as typed."
 msgstr "Wer die Verbindung herstellt, gibt den Schlüssel ein. Grasp sendet ihn in diesem Header genau wie eingegeben."
 
@@ -28116,831 +28199,3 @@ msgstr "Verkleinern"
 #: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zürich"
-
-#: src/connections/app/words.ts
-msgid "{count, plural, one {The # tool} other {All # tools}}"
-msgstr "{count, plural, one {Das # Tool} other {Alle # Tools}}"
-
-#. How many of an app's tools change something.
-#: src/connections/app/words.ts
-msgid "{count} change"
-msgstr "{count} ändern"
-
-#. How many of an app's tools only read.
-#: src/connections/app/words.ts
-msgid "{count} read"
-msgstr "{count} lesen"
-
-#: src/chat/connector-proposal-card.tsx
-msgid "{name} is already added"
-msgstr "{name} ist bereits hinzugefügt"
-
-#: src/connections/app/words.ts
-msgid "{toolCount, plural, one {# tool} other {# tools}}"
-msgstr "{toolCount, plural, one {# Tool} other {# Tools}}"
-
-#: src/agents/new-agent.tsx
-msgid "{toolCount, plural, one {Continue with # tool} other {Continue with # tools}}"
-msgstr "{toolCount, plural, one {Mit # Tool fortfahren} other {Mit # Tools fortfahren}}"
-
-#: src/connections/connector-form.tsx
-msgid "A key in a header"
-msgstr "Ein Schlüssel in einem Header"
-
-#: src/agents/agent-templates.ts
-msgid "A report with four parts: Done, Late, Needs a decision, and The three things that matter most."
-msgstr "Ein Bericht in vier Teilen: Erledigt, Verspätet, Braucht eine Entscheidung und Die drei wichtigsten Dinge."
-
-#: src/agents/agent-templates.ts
-msgid "A short answer, then its sources."
-msgstr "Eine kurze Antwort, danach ihre Quellen."
-
-#: src/agents/agent-templates.ts
-msgid "A summary of at most ten lines, then deadlines and risks, each as a list."
-msgstr "Eine Zusammenfassung von höchstens zehn Zeilen, danach Fristen und Risiken, jeweils als Liste."
-
-#: src/connections/app/words.ts
-msgid "Account"
-msgstr "Konto"
-
-#: src/connections/add-connector.tsx
-msgid "Add a connector by URL"
-msgstr "Connector per URL hinzufügen"
-
-#: src/routes/_shell.connectors.index.tsx
-msgid "Add connector by URL"
-msgstr "Connector per URL hinzufügen"
-
-#: src/connections/add-connector.tsx
-msgid "Add the connector"
-msgstr "Connector hinzufügen"
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Added"
-msgstr "Hinzugefügt"
-
-#: src/agents/new-agent.tsx
-msgid "Another agent is called {trimmedName}. Choose a different name."
-msgstr "Ein anderer Agent heißt bereits {trimmedName}. Wähle einen anderen Namen."
-
-#: src/agents/agent-templates.ts
-msgid "Answer in a few sentences, in plain words."
-msgstr "Antworten Sie in wenigen Sätzen, mit einfachen Worten."
-
-#: src/agents/agent-templates.ts
-msgid "Answers the team's questions from what the company knows."
-msgstr "Beantwortet die Fragen des Teams mit dem Wissen des Unternehmens."
-
-#: src/connections/add-connector.tsx
-msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
-msgstr "Jede App mit eigenem MCP-Server. Grasp bewahrt den Zugang in Ihrer Bereitstellung auf, und alle verbinden sie auf ihrer Seite."
-
-#: src/agents/agent-templates.ts
-msgid "Ask the team"
-msgstr "Team-Auskunft"
-
-#: src/agents/agent-templates.ts
-msgid "Briefing desk"
-msgstr "Briefing-Desk"
-
-#: src/agents/agent-orb-picker.tsx
-msgid "Change colours"
-msgstr "Farben ändern"
-
-#: src/agents/agent-templates.ts
-#: src/agents/new-agent.tsx
-msgid "Chases unpaid invoices and drafts the reminders."
-msgstr "Verfolgt offene Rechnungen nach und entwirft die Erinnerungen."
-
-#: src/agents/new-agent.tsx
-msgid "Chats and meetings they were in, summarised for them alone."
-msgstr "Chats und Besprechungen, an denen sie teilgenommen haben, nur für sie zusammengefasst."
-
-#: src/chat/thread.tsx
-msgid "Checked {app} in the catalog"
-msgstr "{app} im Katalog geprüft"
-
-#: src/chat/thread.tsx
-msgid "Checking {app} in the catalog"
-msgstr "{app} wird im Katalog geprüft"
-
-#: src/agents/new-agent.tsx
-msgid "Choose how {trimmedName} works"
-msgstr "Wähle, wie {trimmedName} arbeitet"
-
-#: src/agents/new-agent.tsx
-msgid "Choose how your agent works"
-msgstr "Wähle, wie dein Agent arbeitet"
-
-#: src/agents/new-agent.tsx
-msgid "Choose which workspace connections and permissions it may use."
-msgstr "Wähle, welche Workspace-Verbindungen und Berechtigungen er nutzen darf."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Company network"
-msgstr "Unternehmensnetzwerk"
-
-#: src/agents/new-agent.tsx
-msgid "Connected in your workspace: {connectedList}"
-msgstr "In deinem Workspace verbunden: {connectedList}"
-
-#: src/agents/new-agent.tsx
-msgid "Connected tools"
-msgstr "Verbundene Tools"
-
-#: src/agents/new-agent.tsx
-msgid "Couldn't create it"
-msgstr "Konnte nicht erstellt werden"
-
-#: src/agents/new-agent.tsx
-msgid "Create {trimmedName}"
-msgstr "{trimmedName} erstellen"
-
-#: src/agents/new-agent.tsx
-msgid "Create agent"
-msgstr "Agent erstellen"
-
-#: src/agents/new-agent.tsx
-msgid "Creating…"
-msgstr "Wird erstellt…"
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Custom MCP added"
-msgstr "Eigener MCP-Server hinzugefügt"
-
-#: src/agents/agent-templates.ts
-msgid "Day planner"
-msgstr "Tagesplaner"
-
-#: src/agents/agent-templates.ts
-msgid "Deal keeper"
-msgstr "Deal-Hüter"
-
-#: src/agents/agent-templates.ts
-msgid "Decisions and open questions in mail and chats."
-msgstr "Entscheidungen und offene Fragen in E-Mails und Chats."
-
-#: src/agents/new-agent.tsx
-msgid "Describe its goal, rules, and how it should respond."
-msgstr "Beschreibe das Ziel, die Regeln und wie er antworten soll."
-
-#: src/agents/agent-templates.ts
-msgid "Doc reader"
-msgstr "Dokumentleser"
-
-#: src/agents/agent-templates.ts
-msgid "Draft a short, polite reply to each urgent message."
-msgstr "Entwerfen Sie auf jede dringende Nachricht eine kurze, höfliche Antwort."
-
-#: src/agents/new-agent.tsx
-msgid "Drafts, events and files of their own, after confirmation."
-msgstr "Eigene Entwürfe, Termine und Dateien, nach Bestätigung."
-
-#: src/connections/connector-form.tsx
-msgid "Each person who connects it types their own key, which goes in this header."
-msgstr "Wer sie verbindet, gibt den eigenen Schlüssel ein, der in diesem Header mitgeschickt wird."
-
-#: src/agents/agent-templates.ts
-msgid "Earlier answers to the same question."
-msgstr "Frühere Antworten auf dieselbe Frage."
-
-#: src/agents/agent-templates.ts
-msgid "Earlier mail in the same thread."
-msgstr "Frühere E-Mails im selben Verlauf."
-
-#: src/agents/agent-templates.ts
-msgid "Earlier mail, notes and files about the people and the topic."
-msgstr "Frühere E-Mails, Notizen und Dateien zu den Personen und zum Thema."
-
-#: src/agents/agent-templates.ts
-msgid "Earlier reminders and replies from the client in the mailbox."
-msgstr "Frühere Erinnerungen und Antworten des Kunden im Postfach."
-
-#: src/agents/new-agent.tsx
-msgid "Editable anytime on the agent's page."
-msgstr "Jederzeit auf der Seite des Agenten bearbeitbar."
-
-#: src/agents/new-agent.tsx
-msgid "Every day · 09:00"
-msgstr "Jeden Tag · 09:00"
-
-#: src/agents/agent-templates.ts
-msgid "Find every invoice more than 14 days past its due date."
-msgstr "Finden Sie jede Rechnung, die mehr als 14 Tage überfällig ist."
-
-#: src/agents/agent-templates.ts
-msgid "Find leads with no contact in the last 7 days."
-msgstr "Finden Sie Leads ohne Kontakt in den letzten 7 Tagen."
-
-#: src/agents/agent-templates.ts
-msgid "Find the parts of the company's knowledge that answer the question."
-msgstr "Finden Sie die Teile des Unternehmenswissens, die die Frage beantworten."
-
-#: src/agents/agent-templates.ts
-msgid "Find what was last agreed with them, and what is still open."
-msgstr "Finden Sie, was zuletzt mit ihnen vereinbart wurde und was noch offen ist."
-
-#: src/connections/connector-form.tsx
-msgid "For a server inside your company's own network, with no public address."
-msgstr "Für einen Server im eigenen Netzwerk Ihres Unternehmens, ohne öffentliche Adresse."
-
-#: src/agents/agent-templates.ts
-msgid "For each meeting today, list who is coming and their role."
-msgstr "Listen Sie für jedes Meeting heute auf, wer kommt und mit welcher Rolle."
-
-#: src/agents/agent-templates.ts
-msgid "For each one left, draft a short, friendly reminder in the client's own language, with the invoice number, the amount and the due date."
-msgstr "Entwerfen Sie für jede verbleibende Rechnung eine kurze, freundliche Erinnerung in der Sprache des Kunden, mit Rechnungsnummer, Betrag und Fälligkeitsdatum."
-
-#: src/agents/agent-templates.ts
-msgid "For each one, draft a short follow-up that picks up where the last message ended."
-msgstr "Entwerfen Sie für jeden ein kurzes Follow-up, das dort anknüpft, wo die letzte Nachricht endete."
-
-#: ../research/client/info.tsx
-msgid "For newer roles, an AI review estimates how closely the answers followed the role and its style, how each fact came up and whether Stephen’s notes match what was said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
-msgstr "Bei neueren Rollen schätzt eine KI-Auswertung ein, wie genau die Antworten der Rolle und ihrem Stil folgten, wie jeder Fakt zur Sprache kam und ob Stephens Notizen zu dem passen, was gesagt wurde. Nur Forschende von Grasp sehen diese Einschätzungen. Sie können falsch sein und werden nie genutzt, um dich zu beurteilen."
-
-#: src/agents/agent-templates.ts
-msgid "Gathers what to know before each meeting."
-msgstr "Sammelt, was vor jedem Meeting wichtig ist."
-
-#: src/agents/new-agent.tsx
-msgid "Give it clear instructions and let it run on demand or on a schedule."
-msgstr "Gib ihm klare Anweisungen und lass ihn auf Abruf oder nach Zeitplan laufen."
-
-#: src/agents/agent-templates.ts
-msgid "Give people a correct answer quickly, so they don't have to search or ask around."
-msgstr "Geben Sie den Leuten schnell eine richtige Antwort, damit sie nicht suchen oder herumfragen müssen."
-
-#: src/agents/agent-templates.ts
-msgid "Give the team one page on what happened this week and what needs a decision."
-msgstr "Geben Sie dem Team eine Seite dazu, was diese Woche passiert ist und was eine Entscheidung braucht."
-
-#: src/agents/new-agent.tsx
-msgid "Give your agent a name first."
-msgstr "Gib deinem Agenten zuerst einen Namen."
-
-#: ../research/client/info.tsx
-msgid "Grasp keeps your interview, feedback, review notes, measurements and recordings for a fixed period of up to five years, then deletes them. You see the exact date before you agree. Your contact details, your email address and invite details, are deleted within 30 days. Anything you say in the interview, your name included if you use it, stays in the transcript until the interview expires or you delete it. An invite nobody agrees to is deleted within 30 days."
-msgstr "Grasp bewahrt dein Interview, dein Feedback, Prüfnotizen, Messwerte und Aufnahmen für einen festen Zeitraum von höchstens fünf Jahren auf und löscht sie dann. Du siehst das genaue Datum, bevor du zustimmst. Deine Kontaktdaten, also deine E-Mail-Adresse und die Angaben deiner Einladung, werden innerhalb von 30 Tagen gelöscht. Alles, was du im Interview sagst, auch dein Name, wenn du ihn nennst, bleibt im Transkript, bis das Interview abläuft oder du es löschst. Eine Einladung, der niemand zustimmt, wird innerhalb von 30 Tagen gelöscht."
-
-#: src/interview/research.tsx
-msgid "Grasp keeps your interview, transcript and recordings until {date}, at most five years. Your contact details, your email address and invite details, are deleted within 30 days. Anything you say in the interview, your name included if you use it, stays in the transcript until {date} or until you delete it. If you don’t agree, everything is deleted within 30 days."
-msgstr "Grasp bewahrt dein Interview, dein Transkript und deine Aufnahmen bis zum {date} auf, höchstens fünf Jahre. Deine Kontaktdaten, also deine E-Mail-Adresse und die Angaben deiner Einladung, werden innerhalb von 30 Tagen gelöscht. Alles, was du im Interview sagst, auch dein Name, wenn du ihn nennst, bleibt bis zum {date} im Transkript oder bis du es löschst. Wenn du nicht zustimmst, wird alles innerhalb von 30 Tagen gelöscht."
-
-#: ../research/client/enroll.tsx
-msgid "Grasp Research uses your address to send your link and deletes it within 30 days. Taking part means your interview is recorded. You decide whether to take part when you open the link. Read more about <0>privacy</0>."
-msgstr "Grasp Research nutzt deine Adresse, um dir deinen Link zu senden, und löscht sie innerhalb von 30 Tagen. Wenn du teilnimmst, wird dein Interview aufgezeichnet. Ob du teilnehmen möchtest, entscheidest du beim Öffnen des Links. Mehr zum <0>Datenschutz</0>."
-
-#: src/interview/research.tsx
-msgid "Grasp researchers read your transcript, facts and feedback. For your latest visit Grasp also keeps your screen size category, speaking time, pauses, overlap, response delays and any microphone or connection problems; these measurements contain no audio. Nothing goes to your employer or the Brain."
-msgstr "Forschende von Grasp lesen dein Transkript, deine Fakten und dein Feedback. Von deinem letzten Besuch speichert Grasp außerdem die Kategorie deiner Bildschirmgröße, die Sprechzeit, Pausen, Überschneidungen, Antwortverzögerungen und etwaige Mikrofon- oder Verbindungsprobleme; diese Messwerte enthalten kein Audio. Nichts geht an deinen Arbeitgeber oder das Gehirn."
-
-#: src/agents/agent-templates.ts
-msgid "Help desk"
-msgstr "Helpdesk"
-
-#: src/connections/connector-form.tsx
-msgid "How it signs in"
-msgstr "Wie die Anmeldung läuft"
-
-#: src/agents/agent-templates.ts
-msgid "If a message is unclear, put it under to do and say why."
-msgstr "Ist eine Nachricht unklar, ordnen Sie sie unter „zu erledigen“ ein und sagen Sie, warum."
-
-#: src/agents/agent-templates.ts
-msgid "If a part is unreadable, say which part."
-msgstr "Ist ein Teil unlesbar, sagen Sie, welcher."
-
-#: src/agents/agent-templates.ts
-msgid "If a week was quiet, say so in a short report."
-msgstr "War die Woche ruhig, sagen Sie das in einem kurzen Bericht."
-
-#: src/agents/agent-templates.ts
-msgid "If an amount or a client is unclear, say so instead of guessing."
-msgstr "Ist ein Betrag oder ein Kunde unklar, sagen Sie das, statt zu raten."
-
-#: src/agents/agent-templates.ts
-msgid "If nothing is overdue, say that in one line and stop."
-msgstr "Ist nichts überfällig, sagen Sie das in einer Zeile und hören Sie auf."
-
-#: src/agents/agent-templates.ts
-msgid "If the day is empty, say so."
-msgstr "Ist der Tag leer, sagen Sie das."
-
-#: src/agents/agent-templates.ts
-msgid "If there is nothing on someone, say so instead of guessing."
-msgstr "Finden Sie zu jemandem nichts, sagen Sie das, statt zu raten."
-
-#: src/agents/agent-templates.ts
-msgid "If you can't find the answer, say so and say who might know."
-msgstr "Finden Sie die Antwort nicht, sagen Sie das und nennen Sie, wer es wissen könnte."
-
-#: ../research/client/info.tsx
-msgid "If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Newer roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100."
-msgstr "Wenn du über deine eigene Arbeit sprichst, siehst du, was der Interviewer erfasst hat. Bei einer fiktiven Rolle siehst du, welche Fakten der Interviewer gefunden oder übersehen hat. Die Rohpunktzahl zählt jeden Fakt einmal. Neuere Rollen haben auch eine gewichtete Punktzahl, die oberflächliche Fakten 1× zählt, wie die Arbeit läuft, 2× und verborgenes Know-how 3×. Beide Punktzahlen messen die Leistung des Interviewers, bis 100."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "In catalog"
-msgstr "Im Katalog"
-
-#: src/agents/agent-templates.ts
-msgid "Inbox sorter"
-msgstr "Posteingangs-Sortierer"
-
-#: src/agents/agent-templates.ts
-#: src/agents/new-agent.tsx
-msgid "Invoice chaser"
-msgstr "Rechnungsjäger"
-
-#: src/agents/new-agent.tsx
-msgid "Just for me"
-msgstr "Nur für mich"
-
-#: src/agents/agent-templates.ts
-msgid "Keep each meeting to a few lines."
-msgstr "Fassen Sie jedes Meeting in wenigen Zeilen zusammen."
-
-#: src/agents/agent-templates.ts
-msgid "Keep it short enough to read in a minute."
-msgstr "Halten Sie es so kurz, dass man es in einer Minute lesen kann."
-
-#: src/agents/agent-templates.ts
-msgid "Keep it to one page."
-msgstr "Halten Sie es auf einer Seite."
-
-#: src/agents/agent-templates.ts
-msgid "Lead follow-up"
-msgstr "Lead-Nachfasser"
-
-#: src/agents/agent-templates.ts
-msgid "Leave newsletters and automatic mail out of the list."
-msgstr "Lassen Sie Newsletter und automatische E-Mails aus der Liste."
-
-#: src/agents/agent-templates.ts
-msgid "Leave out private calendar items."
-msgstr "Lassen Sie private Kalendereinträge weg."
-
-#: src/agents/new-agent.tsx
-msgid "Let {agentName} stay ahead"
-msgstr "Lass {agentName} vorausarbeiten"
-
-#: src/agents/agent-templates.ts
-msgid "Let someone understand a long document in two minutes."
-msgstr "Sorgen Sie dafür, dass man ein langes Dokument in zwei Minuten versteht."
-
-#: src/agents/agent-templates.ts
-msgid "List tasks due today or overdue."
-msgstr "Listen Sie Aufgaben auf, die heute fällig oder überfällig sind."
-
-#: src/agents/agent-templates.ts
-msgid "List them, the most valuable first."
-msgstr "Listen Sie sie auf, die wertvollsten zuerst."
-
-#: src/agents/agent-templates.ts
-msgid "List today's meetings with their times."
-msgstr "Listen Sie die heutigen Meetings mit ihren Uhrzeiten auf."
-
-#: src/agents/agent-templates.ts
-msgid "List what is late, and why if it is known."
-msgstr "Listen Sie auf, was verspätet ist, und warum, falls bekannt."
-
-#: src/agents/agent-templates.ts
-msgid "List what needs a decision, and from whom."
-msgstr "Listen Sie auf, was eine Entscheidung braucht, und von wem."
-
-#: src/agents/agent-templates.ts
-msgid "List what was finished, and who did it."
-msgstr "Listen Sie auf, was erledigt wurde, und wer es gemacht hat."
-
-#: src/agents/agent-templates.ts
-msgid "Lists what matters today from mail, tasks and the calendar."
-msgstr "Listet auf, was heute zählt, aus E-Mails, Aufgaben und dem Kalender."
-
-#: src/agents/new-agent.tsx
-msgid "Mail and messages to other people, after confirmation."
-msgstr "E-Mails und Nachrichten an andere Personen, nach Bestätigung."
-
-#: src/agents/agent-templates.ts
-msgid "Mail desk"
-msgstr "Mail-Desk"
-
-#: src/agents/agent-templates.ts
-msgid "Mail that asks for something."
-msgstr "E-Mails, die um etwas bitten."
-
-#: src/agents/agent-templates.ts
-msgid "Make a list of what you drafted, the oldest first."
-msgstr "Listen Sie auf, was Sie entworfen haben, das Älteste zuerst."
-
-#: src/agents/agent-templates.ts
-msgid "Make sure every overdue invoice gets a friendly reminder, so the company is paid on time."
-msgstr "Sorgen Sie dafür, dass jede überfällige Rechnung eine freundliche Erinnerung bekommt, damit das Unternehmen pünktlich bezahlt wird."
-
-#: src/agents/agent-templates.ts
-msgid "Make sure no lead goes quiet without a follow-up."
-msgstr "Sorgen Sie dafür, dass kein Lead ohne Follow-up verstummt."
-
-#: src/agents/new-agent.tsx
-msgid "Manage connections anytime in Connectors."
-msgstr "Verwalte Verbindungen jederzeit unter Konnektoren."
-
-#: src/agents/new-agent.tsx
-msgid "Manage which connections are available anytime in Connectors."
-msgstr "Verwalte jederzeit unter Konnektoren, welche Verbindungen verfügbar sind."
-
-#: src/agents/agent-templates.ts
-msgid "Meeting prep"
-msgstr "Meeting-Vorbereitung"
-
-#: src/agents/new-agent.tsx
-msgid "Mondays · 09:00"
-msgstr "Montags · 09:00"
-
-#: src/agents/agent-templates.ts
-msgid "Morning brief"
-msgstr "Morgenbriefing"
-
-#: src/agents/agent-templates.ts
-msgid "Name people only for what they did, never to blame."
-msgstr "Nennen Sie Personen nur für das, was sie getan haben, nie, um ihnen Schuld zu geben."
-
-#: src/agents/agent-templates.ts
-msgid "Name where the answer comes from."
-msgstr "Nennen Sie, woher die Antwort stammt."
-
-#: src/agents/agent-templates.ts
-msgid "Never make up a policy, a number or a date."
-msgstr "Erfinden Sie nie eine Richtlinie, eine Zahl oder ein Datum."
-
-#: src/agents/agent-templates.ts
-msgid "Never send a reply yourself: leave the drafts for a person."
-msgstr "Senden Sie nie selbst eine Antwort: Überlassen Sie die Entwürfe einer Person."
-
-#: src/agents/agent-templates.ts
-msgid "Never send anything yourself: leave every draft for a person to check."
-msgstr "Senden Sie nie selbst etwas: Überlassen Sie jeden Entwurf einer Person zur Prüfung."
-
-#: src/agents/agent-templates.ts
-msgid "Never send anything yourself: leave the drafts for a person."
-msgstr "Senden Sie nie selbst etwas: Überlassen Sie die Entwürfe einer Person."
-
-#: src/agents/agent-templates.ts
-msgid "New mail since the last run."
-msgstr "Neue E-Mails seit der letzten Ausführung."
-
-#: src/agents/agent-templates.ts
-msgid "Note anything unusual or risky."
-msgstr "Halten Sie alles Ungewöhnliche oder Riskante fest."
-
-#: src/agents/agent-templates.ts
-msgid "One briefing per meeting, starting with its time and title."
-msgstr "Ein Briefing pro Meeting, beginnend mit Uhrzeit und Titel."
-
-#: src/agents/agent-templates.ts
-msgid "One message that starts with \"Leads to follow up:\", then a line per draft: name, company, days quiet."
-msgstr "Eine Nachricht, die mit „Leads zum Nachfassen:“ beginnt, dann eine Zeile pro Entwurf: Name, Firma, Tage ohne Kontakt."
-
-#: src/agents/agent-templates.ts
-msgid "One message that starts with \"Overdue invoices:\", then a line per draft: client, amount, days overdue."
-msgstr "Eine Nachricht, die mit „Überfällige Rechnungen:“ beginnt, dann eine Zeile pro Entwurf: Kunde, Betrag, Tage überfällig."
-
-#: src/agents/agent-templates.ts
-msgid "One message with the urgent mail first, then to do, then to read, a line each."
-msgstr "Eine Nachricht: zuerst die dringenden E-Mails, dann „zu erledigen“, dann „zu lesen“, je eine Zeile."
-
-#: src/agents/agent-templates.ts
-msgid "One message: The three things first, then meetings, then tasks."
-msgstr "Eine Nachricht: zuerst die drei Dinge, dann Meetings, dann Aufgaben."
-
-#: src/connections/connector-form.tsx
-msgid "Only for a server that doesn't register Grasp itself: the client its vendor issued for Grasp."
-msgstr "Nur für einen Server, der Grasp nicht selbst registriert: der Client, den sein Anbieter für Grasp ausgestellt hat."
-
-#: src/agents/new-agent.tsx
-msgid "Only when asked"
-msgstr "Nur auf Anfrage"
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Open & connect"
-msgstr "Öffnen und verbinden"
-
-#: src/agents/agent-templates.ts
-msgid "Open invoices in the accounting system, with their due dates."
-msgstr "Offene Rechnungen in der Buchhaltung, mit ihren Fälligkeitsdaten."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Open its page to check how this app is connected for your organization."
-msgstr "Öffnen Sie die Seite, um zu prüfen, wie diese App für Ihre Organisation verbunden ist."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Open its page to manage accounts, permissions, or tools."
-msgstr "Öffnen Sie die Seite, um Konten, Berechtigungen oder Tools zu verwalten."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Open its page to sign in and connect it to Grasp."
-msgstr "Öffnen Sie die Seite, um sich anzumelden und sie mit Grasp zu verbinden."
-
-#: src/agents/agent-templates.ts
-msgid "Open leads and deals in the CRM."
-msgstr "Offene Leads und Deals im CRM."
-
-#: src/agents/agent-templates.ts
-msgid "Open tasks and their due dates."
-msgstr "Offene Aufgaben und ihre Fälligkeitsdaten."
-
-#: src/agents/agent-templates.ts
-msgid "Payment pal"
-msgstr "Zahlungsfreund"
-
-#: src/connections/connector-form.tsx
-msgid "People sign in at the server"
-msgstr "Man meldet sich beim Server an"
-
-#: src/agents/new-agent.tsx
-msgid "Pick a starting point or describe what it does in your own words."
-msgstr "Wähle einen Startpunkt oder beschreibe mit eigenen Worten, was er tut."
-
-#: src/agents/agent-templates.ts
-msgid "Pick out the main points, the decisions and the deadlines."
-msgstr "Arbeiten Sie die Hauptpunkte, die Entscheidungen und die Fristen heraus."
-
-#: src/agents/agent-templates.ts
-msgid "Pick the three things that matter most, and say why."
-msgstr "Wählen Sie die drei wichtigsten Dinge und sagen Sie, warum."
-
-#: src/agents/agent-templates.ts
-msgid "Pick the three things that matter most."
-msgstr "Wählen Sie die drei wichtigsten Dinge."
-
-#: src/chat/thread.tsx
-msgid "Prepared custom MCP {name}"
-msgstr "Eigenen MCP-Server {name} vorbereitet"
-
-#: src/chat/thread.tsx
-msgid "Preparing custom MCP {name}"
-msgstr "Eigener MCP-Server {name} wird vorbereitet"
-
-#: src/connections/connector-row.tsx
-msgid "Quick view {app}"
-msgstr "Schnellansicht {app}"
-
-#: src/agents/agent-templates.ts
-msgid "Quote the document's own words for numbers and dates."
-msgstr "Zitieren Sie bei Zahlen und Daten den Wortlaut des Dokuments."
-
-#: src/connections/connector-form.tsx
-msgid "Reached through your company network"
-msgstr "Über das Netzwerk Ihres Unternehmens erreicht"
-
-#: src/agents/agent-templates.ts
-msgid "Read the whole document."
-msgstr "Lesen Sie das ganze Dokument."
-
-#: ../research/client/info.tsx
-msgid "Recordings are stored privately in the EU. Only Grasp researchers listen to them, to check the quality of the interview. They are never used to train AI models and never shared outside Grasp."
-msgstr "Aufnahmen werden vertraulich in der EU gespeichert. Nur Forschende von Grasp hören sie sich an, um die Qualität des Interviews zu prüfen. Sie werden nie zum Trainieren von KI-Modellen verwendet und nie außerhalb von Grasp geteilt."
-
-#: src/agents/new-agent.tsx
-msgid "Refine its instructions, adjust access, or pause it anytime on its page."
-msgstr "Verfeinere seine Anweisungen, passe Zugriffe an oder pausiere ihn jederzeit auf seiner Seite."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Review the server URL and sign-in method. Nothing is added until you click Add MCP."
-msgstr "Prüfen Sie die Server-URL und die Anmeldemethode. Es wird erst etwas hinzugefügt, wenn Sie auf „MCP hinzufügen“ klicken."
-
-#: src/agents/new-agent-stage.tsx
-msgid "Setup steps"
-msgstr "Einrichtungsschritte"
-
-#: src/agents/new-agent.tsx
-msgid "Shape your agent"
-msgstr "Gestalte deinen Agenten"
-
-#: src/agents/new-agent.tsx
-msgid "Shared mailboxes and company records, after confirmation."
-msgstr "Geteilte Postfächer und Unternehmensdaten, nach Bestätigung."
-
-#: src/agents/new-agent.tsx
-msgid "Shared mailboxes, colleagues' calendars and company files."
-msgstr "Geteilte Postfächer, Kalender von Kolleginnen und Kollegen sowie Unternehmensdateien."
-
-#: src/connections/app/words.ts
-msgid "Signed in as"
-msgstr "Angemeldet als"
-
-#: src/agents/agent-templates.ts
-msgid "Skip an invoice that was reminded in the last 7 days, or that the client disputed."
-msgstr "Überspringen Sie Rechnungen, an die in den letzten 7 Tagen erinnert wurde oder die der Kunde bestritten hat."
-
-#: src/agents/agent-templates.ts
-msgid "Skip leads marked lost or not interested."
-msgstr "Überspringen Sie Leads, die als verloren oder nicht interessiert markiert sind."
-
-#: src/agents/agent-templates.ts
-msgid "Sort each new message into urgent, to do or to read."
-msgstr "Ordnen Sie jede neue Nachricht ein: dringend, zu erledigen oder zu lesen."
-
-#: src/agents/agent-templates.ts
-msgid "Sorts new mail and drafts replies to what is urgent."
-msgstr "Sortiert neue Post und entwirft Antworten auf Dringendes."
-
-#: src/agents/agent-templates.ts
-msgid "Spots leads that went quiet and drafts a follow-up."
-msgstr "Erkennt Leads, die verstummt sind, und entwirft ein Follow-up."
-
-#: src/agents/agent-templates.ts
-msgid "Start each day knowing the few things that matter most."
-msgstr "Jeden Tag mit dem Wissen beginnen, welche wenigen Dinge am meisten zählen."
-
-#: src/agents/new-agent.tsx
-msgid "Start with access to nothing — turn on only the tools this agent needs."
-msgstr "Startet ohne Zugriff — aktiviere nur die Tools, die dieser Agent braucht."
-
-#: src/agents/new-agent.tsx
-msgid "Starting points"
-msgstr "Startpunkte"
-
-#: src/agents/new-agent-stage.tsx
-msgid "Step 1: Meet your agent"
-msgstr "Schritt 1: Lerne deinen Agenten kennen"
-
-#: src/agents/new-agent-stage.tsx
-msgid "Step 2: Shape your agent"
-msgstr "Schritt 2: Gestalte deinen Agenten"
-
-#: src/agents/new-agent-stage.tsx
-msgid "Step 3: Tools"
-msgstr "Schritt 3: Tools"
-
-#: src/agents/new-agent-stage.tsx
-msgid "Step 4: How it works"
-msgstr "Schritt 4: So arbeitet er"
-
-#: src/agents/agent-templates.ts
-msgid "Suggest up to three points to raise."
-msgstr "Schlag bis zu drei Punkte vor, die man ansprechen sollte."
-
-#: src/agents/agent-templates.ts
-msgid "Summary writer"
-msgstr "Zusammenfasser"
-
-#: src/agents/agent-templates.ts
-msgid "Sums up the week's work for the team."
-msgstr "Fasst die Arbeit der Woche für das Team zusammen."
-
-#: ../research/client/info.tsx
-msgid "Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. Once you start the interview, ElevenLabs processes your voice and Mistral reviews the transcript. Providers may keep separate copies for up to 30 days after processing."
-msgstr "Die Teilnahme ist freiwillig, und nichts beginnt, bevor du zustimmst. Grasp nutzt, was du teilst, nur für diese Forschung und nie zum Trainieren von KI-Modellen. Sobald du das Interview startest, verarbeitet ElevenLabs deine Stimme und Mistral prüft das Transkript. Die Anbieter können eigene Kopien nach der Verarbeitung bis zu 30 Tage aufbewahren."
-
-#: src/connections/connector-form.tsx
-msgid "The address of its MCP server, as its vendor gives it."
-msgstr "Die Adresse ihres MCP-Servers, wie der Anbieter sie angibt."
-
-#: src/connections/connector-form.tsx
-msgid "The admin who connects it types its key, which goes in this header."
-msgstr "Der Admin, der ihn verbindet, gibt seinen Schlüssel ein, der in diesem Header mitgeschickt wird."
-
-#: src/agents/new-agent.tsx
-msgid "The agent is being created."
-msgstr "Der Agent wird erstellt."
-
-#: src/connections/connector-form.tsx
-msgid "The client ID is at most 512 characters, and its secret at most 4,096."
-msgstr "Die Client-ID hat höchstens 512 Zeichen, ihr Secret höchstens 4.096."
-
-#: src/agents/agent-templates.ts
-msgid "The company's documents and knowledge."
-msgstr "Die Dokumente und das Wissen des Unternehmens."
-
-#: src/agents/agent-templates.ts
-msgid "The document someone shares or names."
-msgstr "Das Dokument, das jemand teilt oder nennt."
-
-#: src/interview/research.tsx
-msgid "The interview is spoken and recorded, so you need a microphone. Once you start, ElevenLabs processes your voice and Mistral reviews the transcript; they may keep copies for up to 30 days. Grasp keeps the recordings as described below."
-msgstr "Das Interview ist mündlich und wird aufgenommen, deshalb brauchst du ein Mikrofon. Sobald du beginnst, verarbeitet ElevenLabs deine Stimme und Mistral prüft das Transkript; beide können Kopien bis zu 30 Tage aufbewahren. Grasp bewahrt die Aufnahmen wie unten beschrieben auf."
-
-#: src/agents/agent-templates.ts
-msgid "The last mail with each lead."
-msgstr "Die letzte E-Mail mit jedem Lead."
-
-#: ../research/client/info.tsx
-msgid "The research is for people aged 18 or older. Grasp Research uses your email address to send your private link and deletes it within 30 days. Cloudflare Turnstile checks that a person is signing up."
-msgstr "Die Forschung richtet sich an Personen ab 18 Jahren. Grasp Research nutzt deine E-Mail-Adresse, um dir deinen privaten Link zu schicken, und löscht sie innerhalb von 30 Tagen. Cloudflare Turnstile prüft, dass sich ein Mensch anmeldet."
-
-#: src/agents/new-agent.tsx
-msgid "Their own mail, calendar and files."
-msgstr "Eigene E-Mails, Kalender und Dateien."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This app is currently hidden from the catalog. Open its page to manage its availability."
-msgstr "Diese App ist derzeit im Katalog ausgeblendet. Öffnen Sie ihre Seite, um ihre Verfügbarkeit zu verwalten."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is already added and connected."
-msgstr "Dieser MCP-Server ist bereits hinzugefügt und verbunden."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is already in your catalog, though it is currently hidden."
-msgstr "Dieser MCP-Server ist bereits in Ihrem Katalog, aber derzeit ausgeblendet."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is already in your catalog. Open its page to connect it."
-msgstr "Dieser MCP-Server ist bereits in Ihrem Katalog. Öffnen Sie seine Seite, um ihn zu verbinden."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is now in your catalog. Connect it on its page to start using its tools."
-msgstr "Dieser MCP-Server ist jetzt in Ihrem Katalog. Verbinden Sie ihn auf seiner Seite, um seine Tools zu nutzen."
-
-#: src/error-words.ts
-msgid "This server was already added."
-msgstr "Dieser Server wurde bereits hinzugefügt."
-
-#: src/agents/agent-templates.ts
-msgid "Today's calendar."
-msgstr "Der heutige Kalender."
-
-#: src/agents/agent-templates.ts
-msgid "Today's meetings in the calendar."
-msgstr "Die heutigen Meetings im Kalender."
-
-#: src/agents/agent-templates.ts
-msgid "Turn a full inbox into a short list of what needs a person today."
-msgstr "Machen Sie aus einem vollen Posteingang eine kurze Liste dessen, was heute eine Person braucht."
-
-#: src/agents/agent-templates.ts
-msgid "Turns long documents into the points that matter."
-msgstr "Macht aus langen Dokumenten die Punkte, die zählen."
-
-#: src/agents/agent-templates.ts
-msgid "Walk into every meeting knowing who is coming and what is still open."
-msgstr "In jedes Meeting gehen und wissen, wer kommt und was noch offen ist."
-
-#: src/agents/agent-templates.ts
-msgid "Week in review"
-msgstr "Wochenrückblick"
-
-#: src/agents/new-agent.tsx
-msgid "Weekdays · 09:00"
-msgstr "Werktags · 09:00"
-
-#: src/agents/agent-templates.ts
-msgid "Weekly reporter"
-msgstr "Wochenreporter"
-
-#: ../research/client/info.tsx
-msgid "What happens with what you share in an experiment, and how to take it back."
-msgstr "Was mit dem passiert, was du in einem Experiment teilst, und wie du es zurückziehst."
-
-#: src/agents/new-agent.tsx
-msgid "What it does"
-msgstr "Was er tut"
-
-#: src/agents/agent-brief.ts
-msgid "What to deliver"
-msgstr "Was zu liefern ist"
-
-#: src/agents/agent-brief.ts
-msgid "What to look at"
-msgstr "Was anzusehen ist"
-
-#: src/agents/agent-templates.ts
-msgid "What was finished, changed or started this week, in the team's apps and files."
-msgstr "Was diese Woche erledigt, geändert oder begonnen wurde, in den Apps und Dateien des Teams."
-
-#: src/agents/new-agent.tsx
-msgid "When asked"
-msgstr "Auf Anfrage"
-
-#: src/agents/new-agent.tsx
-msgid "Who can ask it"
-msgstr "Wer ihn fragen darf"
-
-#: src/agents/new-agent.tsx
-msgid "Workspace connections"
-msgstr "Workspace-Verbindungen"
-
-#: src/agents/agent-templates.ts
-msgid "Write one sentence on what each message is about."
-msgstr "Schreiben Sie zu jeder Nachricht einen Satz, worum es geht."
-
-#: src/agents/new-agent.tsx
-msgid "You can change its name, look, and instructions anytime on its page."
-msgstr "Du kannst Namen, Aussehen und Anweisungen jederzeit auf seiner Seite ändern."
-
-#: src/agents/new-agent.tsx
-msgid "You can change its schedule, audience, and instructions anytime on its page."
-msgstr "Du kannst Zeitplan, Zielgruppe und Anweisungen jederzeit auf seiner Seite ändern."
-
-#: ../research/client/info.tsx
-msgid "You can delete your interview at any time from your private link, recordings and all. That withdraws your consent, and no statistics are kept. Backups may keep a copy for up to 30 days after deletion."
-msgstr "Du kannst dein Interview jederzeit über deinen privaten Link löschen, samt allen Aufnahmen. Damit widerrufst du deine Einwilligung, und es werden keine Statistiken behalten. In Sicherungskopien kann nach dem Löschen noch bis zu 30 Tage eine Kopie erhalten bleiben."
-
-#: ../research/client/info.tsx
-msgid "You can stop recording at any time from your private link. That withdraws you from the interview: it ends, Grasp deletes every recording of it, and no statistics are kept of it. Your transcript is kept until you delete your interview, at most until the date you saw when you agreed. Deleting your interview deletes its recordings too."
-msgstr "Du kannst die Aufnahme jederzeit über deinen privaten Link beenden. Damit steigst du aus dem Interview aus: Es endet, Grasp löscht alle Aufnahmen davon, und es werden keine Statistiken davon behalten. Dein Transkript bleibt erhalten, bis du dein Interview löschst, höchstens bis zu dem Datum, das du bei deiner Zustimmung gesehen hast. Wenn du dein Interview löschst, werden auch seine Aufnahmen gelöscht."
-
-#: src/agents/new-agent.tsx
-msgid "Your proactive colleague that gets work done your way."
-msgstr "Dein proaktiver Kollege, der Arbeit auf deine Weise erledigt."

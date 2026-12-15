@@ -1,3 +1,4 @@
+import { canConnect } from "@grasp-os/shared/connect";
 import type { CatalogGroup } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
@@ -33,7 +34,7 @@ import { formatList, formatNumber } from "../format.ts";
 import { useAppOf } from "./app-of.tsx";
 import type { AppState } from "./app/model.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
-import { canConnect, ConnectDialog, waitsForAdmin } from "./connect-dialog.tsx";
+import { ConnectDialog, waitsForAdmin } from "./connect-dialog.tsx";
 import { fixOf } from "./fix.ts";
 import {
   aboutOf,

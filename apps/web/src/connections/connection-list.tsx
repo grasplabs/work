@@ -1,4 +1,5 @@
 import {
+  canConnect,
   composioConsentText,
   composioKeyConsentText,
   signsInAgainHere,
@@ -46,7 +47,7 @@ import { holderName } from "../activity/pending.tsx";
 import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { FactRow, RowAlert, SettingsRows } from "./app/rows.tsx";
-import { canConnect, canReconnect, ConnectDialog } from "./connect-dialog.tsx";
+import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { AudienceChoice } from "./connection-audience.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
 import { connectionLabel } from "./integrations.ts";

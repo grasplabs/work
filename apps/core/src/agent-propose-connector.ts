@@ -5,6 +5,7 @@ import { urlConnectorFields } from "@grasp-os/compiler/connector-source";
 import { mcpManifestSchema } from "@grasp-os/runtime/connector";
 import {
   addConnectorSchema,
+  canConnect,
   connectorUrlMaxLength,
 } from "@grasp-os/shared/connect";
 import type {
@@ -30,9 +31,9 @@ import {
 //   execution): validates the name, URL and sign-in method with the exact
 //   same schemas `ConnectionsRpc.addConnector` uses, checks whether connect
 //   already serves that server (`connectorAt`), and returns verified card
-//   details. It NEVER registers a connector itself — the admin must review
-//   the exact URL and sign-in method and click Add MCP on the card, which
-//   calls `session.connections.addConnector` over their authenticated `/rpc`
+//   details. It registers nothing itself: the admin reviews the exact URL
+//   and sign-in method and clicks Add MCP on the card, which calls
+//   `session.connections.addConnector` over their authenticated `/rpc`
 //   session.
 // - `proposeConnectApp` (any web chat user): resolves an app against the
 //   real catalog entries visible to that person (by ID, name, or product
@@ -109,31 +110,6 @@ const sourceRank = (source: CatalogEntry["source"]): number => {
     return 0;
   }
   return source === "connector" ? 1 : 2;
-};
-
-/**
- * Whether `role` can start connecting `entry` when it is `offered`: mirrors
- * `canConnect` in `apps/web/src/connections/connect-dialog.tsx`.
- */
-const canConnectEntry = (
-  entry: CatalogEntry,
-  offered: boolean,
-  role: string
-): boolean => {
-  if (!offered || entry.auth === "own") {
-    return false;
-  }
-  if (
-    entry.companyNetwork !== undefined ||
-    entry.sharedOnly === true ||
-    entry.companyClient === "needed"
-  ) {
-    return isAdmin(role);
-  }
-  if (entry.source === "native") {
-    return entry.suite === true || entry.auth === "key";
-  }
-  return entry.source === "connector" || isAdmin(role);
 };
 
 interface VisibleEntry extends CatalogEntry {
@@ -279,7 +255,7 @@ export const proposeAddMcp = async (
           },
   };
   return {
-    text: `Prepared a confirmation card to add custom MCP "${details.name}" (${details.url}, auth: ${details.auth.kind}). Nothing has been added yet — tell the admin to review the card and click Add MCP.`,
+    text: `Prepared a confirmation card to add custom MCP "${details.name}" (${details.url}, auth: ${details.auth.kind}). Nothing has been added yet — ask them to review the card and click Add MCP.`,
     details,
   };
 };
@@ -356,11 +332,7 @@ export const proposeConnectAppTool = (
           connection.source === match.source &&
           connection.provider === match.id
       );
-      const canConnect = canConnectEntry(
-        match,
-        match.offered,
-        member.identity.role
-      );
+      const connectable = canConnect(match, member.identity);
       const details: ChatConnectionProposal = {
         kind: "connect_app",
         source: match.source,
@@ -368,14 +340,14 @@ export const proposeConnectAppTool = (
         name: match.name,
         offered: match.offered,
         connected,
-        canConnect,
+        canConnect: connectable,
       };
       let summary: string;
       if (connected) {
         summary = `${match.name} is already connected. A card is shown to open its page.`;
       } else if (!match.offered) {
         summary = `${match.name} is in the catalog but currently hidden. A card is shown to open its page.`;
-      } else if (canConnect) {
+      } else if (connectable) {
         summary = `Prepared a card to connect ${match.name}. The person can click Connect ${match.name} on the card.`;
       } else {
         summary = `${match.name} is in the catalog, but only an organization admin can connect it for the company. A card is shown to open its page.`;

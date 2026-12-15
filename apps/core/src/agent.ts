@@ -648,14 +648,15 @@ const promptSections: readonly {
   // After the docs, so their cached part is the same whether or not the
   // turn may propose a plan.
   { name: "making", text: ({ plans }) => (plans ? making : null) },
-  {
-    name: "connectors",
-    text: ({ context }) => connectorsSection(context),
-  },
   { name: "code", text: () => codeSection },
   {
     name: "charts",
     text: ({ context }) => (context.channel === undefined ? charts : null),
+  },
+  // Differs for an admin, so after what admins and members share.
+  {
+    name: "connectors",
+    text: ({ context }) => connectorsSection(context),
   },
   // Not `instructions`: pi keeps that key for a conversation's own.
   {
