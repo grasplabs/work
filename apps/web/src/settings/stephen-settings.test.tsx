@@ -12,6 +12,7 @@ import type {
   PlaceAudience,
   StephenReach,
 } from "@grasp-os/shared/stephen-reach";
+import type { StephenWeek } from "@grasp-os/shared/stephen-requests";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -111,11 +112,13 @@ const fakeConnections = () => {
 
 let root: Root | undefined;
 
-/** The page on the settings its route read. */
+/** The page on the settings its route read, and his week where it could be read. */
 const Page = ({
   data,
+  week,
 }: {
   data: { reach: StephenReach; classes: ToolClassSetting[] };
+  week: StephenWeek | null;
 }) => {
   const { busy, change } = useAgentChange();
   return (
@@ -124,13 +127,15 @@ const Page = ({
       change={change}
       classes={data.classes}
       reach={data.reach}
+      week={week}
     />
   );
 };
 
-/** The page on what `connections` holds. */
+/** The page on what `connections` holds, and on `week`: null where it couldn't be read. */
 const shown = async (
-  connections: ReturnType<typeof fakeConnections>["connections"]
+  connections: ReturnType<typeof fakeConnections>["connections"],
+  week: StephenWeek | null = null
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -146,7 +151,7 @@ const shown = async (
   });
   const rootRoute = createRootRoute({
     loader: load,
-    component: () => <Page data={rootRoute.useLoaderData()} />,
+    component: () => <Page data={rootRoute.useLoaderData()} week={week} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -271,6 +276,31 @@ const button = (name: string): HTMLElement => {
   return found;
 };
 
+/** His week, as core reads it, with `packs` and nothing else. */
+const weekOf = (packs: StephenWeek["packs"]): StephenWeek => ({
+  asked: 0,
+  reach: 0,
+  weeks: [],
+  answeredShare: null,
+  answered: 0,
+  questions: 0,
+  unanswered: [],
+  packs,
+});
+
+/** What the Apps list says on `week`, the page then taken down. */
+const appsSaid = async (week: StephenWeek | null): Promise<string> => {
+  await shown(fakeConnections().connections, week);
+  const apps = document.querySelector('[aria-label="Apps"]');
+  const said = apps === null ? "" : wordsOf(apps);
+  act(() => {
+    root?.unmount();
+  });
+  root = undefined;
+  document.body.innerHTML = "";
+  return said;
+};
+
 describe("Settings › Stephen", () => {
   afterEach(() => {
     act(() => {
@@ -323,6 +353,21 @@ describe("Settings › Stephen", () => {
       teams: wordsOf(choice("Who reaches him in Microsoft Teams")),
       on: toggle("Stephen outside Grasp").getAttribute("aria-checked"),
     }).toStrictEqual({ who: "Chosen teams", teams: "Nobody yet", on: "false" });
+  });
+
+  it("says how his actions in each app went from chat apps, an app fewer than five people used there as such, and nothing where his week couldn't be read", async () => {
+    expect({
+      unread: await appsSaid(null),
+      fewPeople: await appsSaid(weekOf([])),
+      counted: await appsSaid(
+        weekOf([{ pack: "microsoft", done: 12, failed: 1 }])
+      ),
+    }).toStrictEqual({
+      unread: "Microsoft 365",
+      fewPeople:
+        "Microsoft 365 · Fewer than 5 people used it in chat apps · 30 days",
+      counted: "Microsoft 365 · 12 done · 1 failed · 30 days",
+    });
   });
 
   it("lets an admin turn a kind of action on or off for the whole company, never for some teams, and narrows nothing per app", async () => {

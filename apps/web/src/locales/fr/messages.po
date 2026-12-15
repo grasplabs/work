@@ -9171,6 +9171,10 @@ msgstr "Récupéré depuis une connexion"
 msgid "Fetched from a connection, version {version}"
 msgstr "Récupéré depuis une connexion, version {version}"
 
+#: src/settings/stephen-settings.tsx
+msgid "Fewer than {fewest} people used it in chat apps · 30 days"
+msgstr "Moins de {fewest} personnes l’ont utilisé dans les applications de chat · 30 jours"
+
 #: src/apps/field-editor.tsx
 msgid "Fewest characters"
 msgstr "Nombre minimal de caractères"
@@ -14927,10 +14931,6 @@ msgstr "Pas la même chose chez {team}"
 #: src/frame/ui-words.tsx
 msgid "Not ticked"
 msgstr "Non coché"
-
-#: src/settings/stephen-settings.tsx
-msgid "Not used in the last 30 days"
-msgstr "Pas utilisé ces 30 derniers jours"
 
 #: src/settings/ai-providers.tsx
 msgid "Not used yet"
@@ -22477,8 +22477,8 @@ msgid "The steps, in Markdown."
 msgstr "Les étapes, en Markdown."
 
 #: src/settings/stephen-settings.tsx
-msgid "The systems he acts in, with each person's own sign-in, and how his actions there went."
-msgstr "Les systèmes où il agit avec la connexion de chaque personne, et comment ses actions s’y sont passées."
+msgid "The systems he acts in, with each person's own sign-in, and how his actions there went when he was asked in chat apps, not in Grasp's own chat."
+msgstr "Les systèmes où il agit avec la connexion de chaque personne, et comment ses actions s’y sont passées quand on le lui a demandé dans les applications de chat, pas dans le chat de Grasp."
 
 #: src/settings/teams.tsx
 msgid "The team couldn't be created. Try again."
