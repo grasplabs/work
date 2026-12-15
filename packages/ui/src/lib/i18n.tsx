@@ -669,7 +669,7 @@ export interface I18nCatalog {
     error: string;
     /** The button that tries again after a failure. */
     retry: string;
-    /** Under a message stopped part way, and said once when it stops. */
+    /** Read out at a message stopped part way, and said once when it stops; never shown. */
     stopped: string;
     /** Said to a screen reader while the agent writes. */
     streaming: string;

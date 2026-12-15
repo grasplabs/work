@@ -289,18 +289,13 @@ const lineFor = async (
 };
 
 /**
- * What the stopped answer shows: its words, and each Stopped shown. Damsko
- * draws Stopped on the actions' row when the answer has actions, and hides
- * the one under its words then (by CSS, which this DOM does not apply).
+ * What the stopped answer holds: its words, and each Stopped a screen reader
+ * is told (it is never shown).
  */
 const stoppedShown = () => ({
   status: answer()?.dataset.status,
   notes: [
-    ...(answer()?.querySelectorAll(
-      answer()?.querySelector('[data-slot="message-actions"]')
-        ? '[data-slot="message-actions"] [data-slot="message-stopped"]'
-        : '[data-slot="message-stopped"]'
-    ) ?? []),
+    ...(answer()?.querySelectorAll('[data-slot="message-stopped"]') ?? []),
   ].map((note) => note.textContent),
   words: [
     ...(answer()?.querySelectorAll('[data-slot="message-response"]') ?? []),
@@ -1911,7 +1906,7 @@ describe(ChatThread, () => {
     });
   });
 
-  describe("an answer stopped part way says so once, under its words", () => {
+  describe("an answer stopped part way tells a screen reader so once", () => {
     const at = "2026-10-27T09:00:05.000Z";
     /** A reply of the answer, ended as `end`. */
     const reply = (

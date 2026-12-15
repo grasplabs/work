@@ -1389,7 +1389,7 @@ const AnswerBody = ({
         <SeeInBrain chatId={context.chatId} thinking={context.again} />
       )}
       {/* All its replies' words as one response, as Damsko draws a
-        Message: so a stopped answer says Stopped once under its words,
+        Message: so a screen reader is told once that it was stopped,
         and also when it was stopped before any. */}
       {text === "" && status !== "stopped" ? null : (
         <MessageResponse streaming={partial !== null}>{text}</MessageResponse>

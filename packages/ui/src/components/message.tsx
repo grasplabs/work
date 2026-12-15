@@ -44,13 +44,8 @@ import {
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { useI18n } from "../lib/i18n";
-import {
-  Icon,
-  RefreshCwIcon,
-  SquareIcon,
-  TriangleAlertIcon,
-} from "../lib/icons";
-import { focusRingText, scrollbarHidden } from "../lib/styles";
+import { Icon, RefreshCwIcon, TriangleAlertIcon } from "../lib/icons";
+import { focusRingText, scrollbarHidden, visuallyHidden } from "../lib/styles";
 import {
   colors,
   duration,
@@ -102,8 +97,8 @@ export interface MessageProps {
   align?: Align;
   /**
    * For the assistant's message: `thinking` before it writes, `streaming` while it writes, `done`
-   * once written, `stopped` when stopped part way (its words kept, Stopped first on its actions'
-   * row, or under them with no actions), `error`
+   * once written, `stopped` when stopped part way (its words kept; only a screen reader is
+   * told, as whoever stopped it knows), `error`
    * when it could not be written (put a MessageError in it). Said once to a screen reader as it
    * changes.
    * @default "done"
@@ -271,11 +266,6 @@ const styles = stylex.create({
       default: "0px",
       ":has([data-slot='message-footer'])": `calc(${font.textXsLine} + ${space["2"]})`,
     },
-    // Stopped is said once: on the actions' row when the Message holds actions, else under the words.
-    [messageVars.stoppedUnder]: {
-      default: "inline-flex",
-      ":has([data-slot='message-actions'])": "none",
-    },
     position: "relative",
     display: "flex",
     gap: space["2"],
@@ -339,19 +329,6 @@ const styles = stylex.create({
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
   },
-  // A stopped answer's one quiet line. With actions it stands on their row, before them
-  // (MessageActions draws it there): the one under the words is for a Message that holds none
-  // (messageVars.stoppedUnder, set by the Message from what it holds).
-  note: {
-    display: "inline-flex",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: space["1"],
-    margin: 0,
-    color: colors.mutedForeground,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-  },
   error: {
     display: "flex",
     flexWrap: "wrap",
@@ -405,16 +382,6 @@ const styles = stylex.create({
     transitionProperty: "opacity, visibility",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
-  },
-  // After Stopped on the row, the actions start after its words, not under the first letter.
-  actionsStopped: { marginInlineStart: 0 },
-  // Stopped under the words: only when the Message holds no actions.
-  noteUnder: { display: messageVars.stoppedUnder },
-  // Stopped on the actions' row: a space-3 before the first button.
-  noteInRow: {
-    display: "inline-flex",
-    alignSelf: "center",
-    marginInlineEnd: `calc(${space["3"]} - ${space["1"]})`,
   },
   actionsEnd: {
     alignSelf: "flex-end",
@@ -652,9 +619,9 @@ const Markdown = lazyPart(
 );
 
 /**
- * The assistant's answer, drawn from Markdown, its words coming in smoothly while it is written;
- * Stopped under it when it was stopped part way and its Message holds no actions (MessageActions
- * says it on its row otherwise), wherever in the Message either stands.
+ * The assistant's answer, drawn from Markdown, its words coming in smoothly while it is written.
+ * Stopped part way, its words just end, as whoever stopped it knows; a screen reader reading back
+ * is told.
  */
 export const MessageResponse = ({
   children,
@@ -695,11 +662,7 @@ export const MessageResponse = ({
         </Suspense>
       </div>
       {status === "stopped" && (
-        <p
-          data-slot="message-stopped"
-          {...stylex.props(styles.note, styles.noteUnder)}
-        >
-          <Icon icon={SquareIcon} />
+        <p data-slot="message-stopped" {...stylex.props(visuallyHidden)}>
           {words.stopped}
         </p>
       )}
@@ -733,7 +696,7 @@ export const MessageAfter = ({ children }: MessageAfterProps) => {
 
 /**
  * A named row of quiet buttons: hidden and out of reach (its room kept) while the answer is
- * written, and in a moment after its last words. A stopped answer's Stopped stands at its start.
+ * written, and in a moment after its last words.
  */
 export const MessageActions = ({
   children,
@@ -756,23 +719,12 @@ export const MessageActions = ({
       inert={waiting}
       {...stylex.props(
         styles.actions,
-        status === "stopped" && styles.actionsStopped,
         align === "end" && styles.actionsEnd,
         waiting && styles.waiting,
         waited && !waiting && styles.actionsCome,
         style
       )}
     >
-      {/* A stopped answer says so on this row, before its buttons, as the original did. */}
-      {status === "stopped" && (
-        <p
-          data-slot="message-stopped"
-          {...stylex.props(styles.note, styles.noteInRow)}
-        >
-          <Icon icon={SquareIcon} />
-          {words.stopped}
-        </p>
-      )}
       {children}
     </fieldset>
   );
