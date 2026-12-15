@@ -39,7 +39,7 @@ import { ErrorText } from "../error-text.tsx";
 import { formatDateTime } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 
-// What a source received, in its inspector in Settings › Incoming events
+// What a source received, in its inspector in Workflows › Webhooks
 // (core's workflows/source-deliveries.ts): when its last event came and
 // how many it accepted and refused in the last 24 hours, always; and, once
 // opened, why it refused them, its recent deliveries, each payload read on
@@ -102,7 +102,7 @@ const Refusals = ({
         return t`${plural(count, { one: "# delivery refused in the last seven days: its signing headers were missing or more than five minutes old.", other: "# deliveries refused in the last seven days: their signing headers were missing or more than five minutes old." })}`;
       }
       case "signature": {
-        return t`${plural(count, { one: "# delivery refused in the last seven days: it wasn't signed with this source's secret.", other: "# deliveries refused in the last seven days: they weren't signed with this source's secret." })}`;
+        return t`${plural(count, { one: "# delivery refused in the last seven days: it wasn't signed with this webhook's secret.", other: "# deliveries refused in the last seven days: they weren't signed with this webhook's secret." })}`;
       }
       case "rotated": {
         return t`${plural(count, { one: "# delivery refused in the last seven days: the secret changed as it arrived.", other: "# deliveries refused in the last seven days: the secret changed as they arrived." })}`;

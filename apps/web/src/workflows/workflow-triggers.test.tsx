@@ -1127,8 +1127,8 @@ describe("when a workflow runs, in its Settings", () => {
   it("adds a webhook trigger on the source and event type chosen, by the source's name", async () => {
     const asked = await shown(true, false, false, []);
     await openAdd();
-    await choose("What starts it", "An event from a webhook source");
-    const sources = await offeredIn("Source");
+    await choose("What starts it", "An event from a webhook");
+    const sources = await offeredIn("Webhook");
     const offered = sources.map((each) => wordsOf(each));
     await pickFrom(sources, "Shop system");
     await fill("Event type", " order.paid ");
@@ -1151,13 +1151,13 @@ describe("when a workflow runs, in its Settings", () => {
   it("asks for a source before adding a webhook trigger, and says where sources come from when there are none", async () => {
     const asked = await shown(true, false, false, [], []);
     await openAdd();
-    await choose("What starts it", "An event from a webhook source");
+    await choose("What starts it", "An event from a webhook");
     const text = document.body.textContent;
     await submit();
 
     expect({
-      where: text.includes("an admin adds one in Settings"),
-      said: document.body.textContent.includes("Choose a source."),
+      where: text.includes("an admin adds one in Workflows › Webhooks"),
+      said: document.body.textContent.includes("Choose a webhook."),
       asked,
     }).toStrictEqual({ where: true, said: true, asked: [] });
   });
@@ -1175,10 +1175,8 @@ describe("when a workflow runs, in its Settings", () => {
 
     expect({
       named: text.includes("On order.paid events from Shop system"),
-      deleted: text.includes(
-        "On order.paid events from a deleted webhook source"
-      ),
-      said: text.includes("Its source was deleted"),
+      deleted: text.includes("On order.paid events from a deleted webhook"),
+      said: text.includes("Its webhook was deleted"),
     }).toStrictEqual({ named: true, deleted: true, said: true });
   });
 

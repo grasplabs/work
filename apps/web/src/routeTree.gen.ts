@@ -54,6 +54,7 @@ import { Route as ShellSettingsWorkspaceRouteImport } from './routes/_shell.sett
 import { Route as ShellWorkflowsIndexRouteImport } from './routes/_shell.workflows.index'
 import { Route as ShellWorkflowsWorkflowRouteImport } from './routes/_shell.workflows.$workflow'
 import { Route as ShellWorkflowsRunsRouteImport } from './routes/_shell.workflows.runs'
+import { Route as ShellWorkflowsWebhooksRouteImport } from './routes/_shell.workflows.webhooks'
 import { Route as AppsAppDraftRouteImport } from './routes/apps.$app.draft'
 import { Route as AppsAppFullRouteImport } from './routes/apps.$app.full'
 import { Route as ShellAppsAppSettingsRouteImport } from './routes/_shell.apps.$app_.settings'
@@ -290,6 +291,11 @@ const ShellWorkflowsRunsRoute = ShellWorkflowsRunsRouteImport.update({
   path: '/workflows/runs',
   getParentRoute: () => ShellRoute,
 } as any)
+const ShellWorkflowsWebhooksRoute = ShellWorkflowsWebhooksRouteImport.update({
+  id: '/workflows/webhooks',
+  path: '/workflows/webhooks',
+  getParentRoute: () => ShellRoute,
+} as any)
 const AppsAppDraftRoute = AppsAppDraftRouteImport.update({
   id: '/apps/$app/draft',
   path: '/apps/$app/draft',
@@ -372,6 +378,7 @@ export interface FileRoutesByFullPath {
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
   '/workflows/runs': typeof ShellWorkflowsRunsRoute
+  '/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
   '/agents/': typeof ShellAgentsIndexRoute
@@ -424,6 +431,7 @@ export interface FileRoutesByTo {
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
   '/workflows/runs': typeof ShellWorkflowsRunsRoute
+  '/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
   '/agents': typeof ShellAgentsIndexRoute
@@ -480,6 +488,7 @@ export interface FileRoutesById {
   '/_shell/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/_shell/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
   '/_shell/workflows/runs': typeof ShellWorkflowsRunsRoute
+  '/_shell/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
   '/_shell/agents/': typeof ShellAgentsIndexRoute
@@ -536,6 +545,7 @@ export interface FileRouteTypes {
     | '/settings/workspace'
     | '/workflows/$workflow'
     | '/workflows/runs'
+    | '/workflows/webhooks'
     | '/apps/$app/draft'
     | '/apps/$app/full'
     | '/agents/'
@@ -588,6 +598,7 @@ export interface FileRouteTypes {
     | '/settings/workspace'
     | '/workflows/$workflow'
     | '/workflows/runs'
+    | '/workflows/webhooks'
     | '/apps/$app/draft'
     | '/apps/$app/full'
     | '/agents'
@@ -643,6 +654,7 @@ export interface FileRouteTypes {
     | '/_shell/settings/workspace'
     | '/_shell/workflows/$workflow'
     | '/_shell/workflows/runs'
+    | '/_shell/workflows/webhooks'
     | '/apps/$app/draft'
     | '/apps/$app/full'
     | '/_shell/agents/'
@@ -989,6 +1001,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellWorkflowsRunsRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/workflows/webhooks': {
+      id: '/_shell/workflows/webhooks'
+      path: '/workflows/webhooks'
+      fullPath: '/workflows/webhooks'
+      preLoaderRoute: typeof ShellWorkflowsWebhooksRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/apps/$app/draft': {
       id: '/apps/$app/draft'
       path: '/apps/$app/draft'
@@ -1135,6 +1154,7 @@ interface ShellRouteChildren {
   ShellConnectorsIntegrationRoute: typeof ShellConnectorsIntegrationRoute
   ShellWorkflowsWorkflowRoute: typeof ShellWorkflowsWorkflowRoute
   ShellWorkflowsRunsRoute: typeof ShellWorkflowsRunsRoute
+  ShellWorkflowsWebhooksRoute: typeof ShellWorkflowsWebhooksRoute
   ShellAgentsIndexRoute: typeof ShellAgentsIndexRoute
   ShellAppsIndexRoute: typeof ShellAppsIndexRoute
   ShellConnectorsIndexRoute: typeof ShellConnectorsIndexRoute
@@ -1158,6 +1178,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellConnectorsIntegrationRoute: ShellConnectorsIntegrationRoute,
   ShellWorkflowsWorkflowRoute: ShellWorkflowsWorkflowRoute,
   ShellWorkflowsRunsRoute: ShellWorkflowsRunsRoute,
+  ShellWorkflowsWebhooksRoute: ShellWorkflowsWebhooksRoute,
   ShellAgentsIndexRoute: ShellAgentsIndexRoute,
   ShellAppsIndexRoute: ShellAppsIndexRoute,
   ShellConnectorsIndexRoute: ShellConnectorsIndexRoute,

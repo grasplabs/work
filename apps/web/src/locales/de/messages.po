@@ -417,8 +417,8 @@ msgid "{count, plural, one {# delivery refused in the last seven days: it was si
 msgstr "{count, plural, one {# Zustellung in den letzten sieben Tagen abgelehnt: Sie war signiert, aber ihr Inhalt war kein JSON-Objekt mit Typ und Daten.} other {# Zustellungen in den letzten sieben Tagen abgelehnt: Sie waren signiert, aber ihr Inhalt war kein JSON-Objekt mit Typ und Daten.}}"
 
 #: src/settings/event-source-activity.tsx
-msgid "{count, plural, one {# delivery refused in the last seven days: it wasn't signed with this source's secret.} other {# deliveries refused in the last seven days: they weren't signed with this source's secret.}}"
-msgstr "{count, plural, one {# Zustellung in den letzten sieben Tagen abgelehnt: Sie war nicht mit dem Geheimnis dieser Quelle signiert.} other {# Zustellungen in den letzten sieben Tagen abgelehnt: Sie waren nicht mit dem Geheimnis dieser Quelle signiert.}}"
+msgid "{count, plural, one {# delivery refused in the last seven days: it wasn't signed with this webhook's secret.} other {# deliveries refused in the last seven days: they weren't signed with this webhook's secret.}}"
+msgstr "{count, plural, one {# Zustellung in den letzten sieben Tagen abgelehnt: Sie war nicht mit dem Geheimnis dieses Webhooks signiert.} other {# Zustellungen in den letzten sieben Tagen abgelehnt: Sie waren nicht mit dem Geheimnis dieses Webhooks signiert.}}"
 
 #: src/settings/event-source-activity.tsx
 msgid "{count, plural, one {# delivery refused in the last seven days: its secret was revoked.} other {# deliveries refused in the last seven days: its secret was revoked.}}"
@@ -2661,14 +2661,6 @@ msgstr "Anbieter hinzufügen"
 msgid "Add a short description"
 msgstr "Kurze Beschreibung hinzufügen"
 
-#: src/settings/event-sources.tsx
-msgid "Add a source"
-msgstr "Quelle hinzufügen"
-
-#: src/settings/event-sources.tsx
-msgid "Add a source for each system that sends Grasp events."
-msgstr "Fügen Sie für jedes System, das Grasp Events sendet, eine Quelle hinzu."
-
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step after {after}"
 msgstr "Schritt nach {after} hinzufügen"
@@ -2692,6 +2684,14 @@ msgstr "Einen Auslöser hinzufügen"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a way to {name}"
 msgstr "Zweig zu {name} hinzufügen"
+
+#: src/settings/event-sources.tsx
+msgid "Add a webhook"
+msgstr "Webhook hinzufügen"
+
+#: src/settings/event-sources.tsx
+msgid "Add a webhook for each system that sends Grasp events."
+msgstr "Fügen Sie für jedes System, das Grasp Events sendet, einen Webhook hinzu."
 
 #: src/brain/interview-links.tsx
 msgid "Add an address"
@@ -3442,8 +3442,8 @@ msgid "An event at a connection"
 msgstr "Ein Ereignis bei einer Verbindung"
 
 #: src/workflows/workflow-triggers.tsx
-msgid "An event from a webhook source"
-msgstr "Ein Ereignis aus einer Webhook-Quelle"
+msgid "An event from a webhook"
+msgstr "Ein Ereignis aus einem Webhook"
 
 #: src/settings/event-source-activity.tsx
 msgid "An event from the sender would not start {name}: its trigger has no approval."
@@ -5690,10 +5690,6 @@ msgstr "Wählen Sie ein PNG-, JPEG- oder WebP-Bild."
 msgid "Choose a provider."
 msgstr "Wählen Sie einen Anbieter."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Choose a source."
-msgstr "Wählen Sie eine Quelle."
-
 #: src/agents/agent-empty.tsx
 msgid "Choose a task or start from scratch."
 msgstr "Wähle eine Aufgabe oder starte selbst."
@@ -5705,6 +5701,10 @@ msgstr "Team auswählen"
 #: src/agents/agent-wakes.tsx
 msgid "Choose a time."
 msgstr "Uhrzeit auswählen."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Choose a webhook."
+msgstr "Wählen Sie einen Webhook."
 
 #: src/apps/app-workflows.tsx
 msgid "Choose a workflow"
@@ -7359,13 +7359,13 @@ msgstr "Nur Aufnahmen löschen"
 msgid "Delete the {label} key?"
 msgstr "Den {label}-Schlüssel löschen?"
 
-#: src/settings/event-sources.tsx
-msgid "Delete the source"
-msgstr "Quelle löschen"
-
 #: src/workflows/workflow-triggers.tsx
 msgid "Delete the trigger"
 msgstr "Auslöser löschen"
+
+#: src/settings/event-sources.tsx
+msgid "Delete the webhook"
+msgstr "Webhook löschen"
 
 #: src/workflows/delete-workflow.tsx
 msgid "Delete the workflow"
@@ -11495,10 +11495,6 @@ msgstr "In Workflows"
 msgid "Incoming email isn't set up for this organization, so no email reaches it."
 msgstr "Eingehende E-Mail ist für diese Organisation nicht eingerichtet, daher kommt keine E-Mail an."
 
-#: src/settings/sections.ts
-msgid "Incoming events"
-msgstr "Eingehende Events"
-
 #: src/frame/ui-words.tsx
 msgid "Increase"
 msgstr "Erhöhen"
@@ -12115,10 +12111,6 @@ msgstr "Seine Ausführungen konnten immer wieder nicht starten, deshalb startet 
 msgid "Its schedule is paused"
 msgstr "Sein Zeitplan ist pausiert"
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
-msgstr "Seine Quelle wurde gelöscht, daher startet er nichts: Löschen Sie ihn, oder fügen Sie einen Auslöser für eine andere Quelle hinzu."
-
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
 msgstr "Ihre Tabellen können festlegen, wer welche Zeilen sieht und ändert."
@@ -12146,6 +12138,10 @@ msgstr "Ihre URL nimmt nichts mehr an, und kein Workflow startet mehr bei ihren 
 #: src/workflows/item-test.tsx
 msgid "Its version"
 msgstr "Version der Ausführung"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Its webhook was deleted, so it starts nothing: delete this trigger, or add one on another webhook."
+msgstr "Sein Webhook wurde gelöscht, daher startet er nichts: Löschen Sie diesen Auslöser, oder fügen Sie einen für einen anderen Webhook hinzu."
 
 #: src/workflows/insert-data.tsx
 msgid "Its whole result"
@@ -14271,13 +14267,13 @@ msgstr "Keine E-Mail an diese Person ist fehlgeschlagen."
 msgid "No event accepted in the last seven days."
 msgstr "In den letzten sieben Tagen wurde kein Ereignis angenommen."
 
-#: src/settings/event-sources.tsx
-msgid "No event from this source starts anything until you make it a new secret."
-msgstr "Kein Ereignis aus dieser Quelle startet etwas, bis Sie ihr ein neues Geheimnis erzeugen."
-
 #: src/settings/event-source-activity.tsx
 msgid "No event in the last seven days."
 msgstr "Kein Ereignis in den letzten sieben Tagen."
+
+#: src/settings/event-sources.tsx
+msgid "No event sent to this webhook starts anything until you make it a new secret."
+msgstr "Kein an diesen Webhook gesendetes Ereignis startet etwas, bis Sie ihm ein neues Geheimnis erzeugen."
 
 #: src/activity/audit-log.tsx
 msgid "No events match in the latest stretch of the log."
@@ -14576,8 +14572,8 @@ msgid "No version of a code package fits and is at least three days old. Ask Gra
 msgstr "Keine Version eines Code-Pakets passt und ist mindestens drei Tage alt. Bitten Sie Grasp im Chat, ein anderes zu verwenden, oder versuchen Sie es später erneut."
 
 #: src/workflows/workflow-triggers.tsx
-msgid "No webhook source yet: an admin adds one in Settings, with the URL and secret its sender uses."
-msgstr "Noch keine Webhook-Quelle: Ein Admin fügt eine in den Einstellungen hinzu, mit der URL und dem Geheimnis, die ihr Absender verwendet."
+msgid "No webhook yet: an admin adds one in Workflows › Webhooks, with the URL and secret its sender uses."
+msgstr "Noch kein Webhook: Ein Admin fügt einen unter Workflows › Webhooks hinzu, mit der URL und dem Geheimnis, die sein Absender verwendet."
 
 #: src/apps/app-webhooks.tsx
 msgid "No webhooks yet."
@@ -15486,8 +15482,8 @@ msgid "On {type} events from {name}"
 msgstr "Bei {type}-Ereignissen von {name}"
 
 #: src/workflows/trigger-description.ts
-msgid "On {type} events from a deleted webhook source"
-msgstr "Bei {type}-Ereignissen einer gelöschten Webhook-Quelle"
+msgid "On {type} events from a deleted webhook"
+msgstr "Bei {type}-Ereignissen eines gelöschten Webhooks"
 
 #: src/chat/held-writes.tsx
 #: src/inbox/outcome-details.tsx
@@ -20485,7 +20481,6 @@ msgstr "Posteingang sortieren"
 
 #: src/brain/brain.ts
 #: src/brain/sources-page.tsx
-#: src/workflows/workflow-triggers.tsx
 msgid "Source"
 msgstr "Quelle"
 
@@ -20505,7 +20500,6 @@ msgstr "Quelldateien von {label}"
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
-#: src/settings/event-sources.tsx
 msgid "Sources"
 msgstr "Quellen"
 
@@ -22558,8 +22552,8 @@ msgid "The schedule of {workflowName} stopped"
 msgstr "Der Zeitplan von {workflowName} wurde gestoppt"
 
 #: src/settings/event-sources.tsx
-msgid "The secret is revoked: nothing this source sends starts a workflow until you make it a new one."
-msgstr "Das Geheimnis ist widerrufen: Nichts von dieser Quelle startet einen Workflow, bis Sie ein neues erstellen."
+msgid "The secret is revoked: nothing sent to this webhook starts a workflow until you make it a new one."
+msgstr "Das Geheimnis ist widerrufen: Nichts, was an diesen Webhook gesendet wird, startet einen Workflow, bis Sie ein neues erstellen."
 
 #: src/settings/event-sources.tsx
 msgid "The sender must sign with the new secret, which you see only once."
@@ -24023,14 +24017,6 @@ msgid "This skill or version no longer exists."
 msgstr "Diesen Skill oder diese Version gibt es nicht mehr."
 
 #: src/error-words.ts
-msgid "This source can't be added. Check its name and try again."
-msgstr "Diese Quelle kann nicht hinzugefügt werden. Prüfen Sie ihren Namen und versuchen Sie es erneut."
-
-#: src/error-words.ts
-msgid "This source no longer exists."
-msgstr "Diese Quelle gibt es nicht mehr."
-
-#: src/error-words.ts
 msgid "This start is no longer waiting for you: it was confirmed, declined or expired."
 msgstr "Dieser Start wartet nicht mehr auf Sie: Er wurde bestätigt, abgelehnt oder ist abgelaufen."
 
@@ -24224,6 +24210,10 @@ msgstr "Das wurde anderswo schon geklärt oder geändert."
 #: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere. Look at it again in Memories."
 msgstr "Das wurde anderswo schon geklärt oder geändert. Sehen Sie es sich in Erinnerungen noch einmal an."
+
+#: src/error-words.ts
+msgid "This webhook can't be added. Check its name and try again."
+msgstr "Dieser Webhook kann nicht hinzugefügt werden. Prüfen Sie seinen Namen und versuchen Sie es erneut."
 
 #: src/error-words.ts
 msgid "This webhook no longer exists."
@@ -25139,6 +25129,10 @@ msgstr "Wird hochgeladen…"
 msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Mit einem Team oder allen geteilte Uploads, die nur ein Admin löschen kann."
 
+#: src/settings/webhooks-header.tsx
+msgid "URLs external systems call to start workflows."
+msgstr "URLs, die externe Systeme aufrufen, um Workflows zu starten."
+
 #: src/connections/integration-facts.ts
 msgid "Use {app} in Grasp through its connected tools. Grasp reads on its own and asks before making changes."
 msgstr "Nutzen Sie {app} in Grasp über seine verbundenen Tools. Grasp liest selbstständig und fragt, bevor es etwas ändert."
@@ -25866,6 +25860,7 @@ msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear
 msgstr "Wir sind fast da. Bevor ich jemanden anspreche, hilft es, wenn sie zuerst durch Sie von mir hören. Menschen erzählen viel mehr, wenn sie wissen, warum ich frage. Schicken Sie ihnen diese Nachricht also selbst und wählen Sie dann den Tag, an dem ich anfangen kann."
 
 #: src/workflows/canvas/workflow-canvas.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Webhook"
 msgstr "Webhook"
 
@@ -25882,6 +25877,9 @@ msgid "Webhook trigger for {workflow} ({what})"
 msgstr "Webhook-Auslöser für {workflow} ({what})"
 
 #: src/apps/app-webhooks.tsx
+#: src/routes/_shell.workflows.index.tsx
+#: src/settings/event-sources.tsx
+#: src/settings/webhooks-header.tsx
 msgid "Webhooks"
 msgstr "Webhooks"
 
@@ -27072,6 +27070,7 @@ msgstr "Workflow-Ausführungen einer App, in älteren Ereignissen"
 #: src/routes/_shell.workflows.runs.tsx
 #: src/routes/decisions.$decision.tsx
 #: src/settings/stephen-settings.tsx
+#: src/settings/webhooks-header.tsx
 #: src/workflows/run-page.tsx
 #: src/workflows/workflow-section.tsx
 msgid "Workflows"

@@ -22,7 +22,7 @@ import { Route } from "../routes/_shell.workflows.index.tsx";
 import { untilShown } from "../test-dom.ts";
 
 // The Workflows page: its clean header (no Make something action), the
-// link to every run, the loading lines while core reads, the rows once
+// link to every run, an admin's link to the webhooks, the loading lines while core reads, the rows once
 // loaded, and the error state when the overview fails.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -99,6 +99,11 @@ const shown = ({
         }),
         createRoute({
           getParentRoute: () => shell,
+          path: "/workflows/webhooks",
+          component: () => <p>Webhooks</p>,
+        }),
+        createRoute({
+          getParentRoute: () => shell,
           path: "/workflows/$workflow",
           component: () => <p>Workflow</p>,
         }),
@@ -135,7 +140,7 @@ describe("Workflows page", () => {
     document.body.replaceChildren();
   });
 
-  it("shows the Workflows heading, Runs, and the loading lines while loading", async () => {
+  it("shows the Workflows heading, Runs, and the loading lines while loading, and no Webhooks to a builder", async () => {
     const overview = Promise.withResolvers<WorkflowSummary[]>();
     const { loaded } = shown({ overview: overview.promise, role: "builder" });
     await untilShown('[aria-busy="true"]');
@@ -143,9 +148,12 @@ describe("Workflows page", () => {
     expect({
       title: document.querySelector("h1")?.textContent,
       runs: document.querySelector('a[href="/workflows/runs"]')?.textContent,
+      webhooks: document.querySelector('a[href="/workflows/webhooks"]')
+        ?.textContent,
     }).toStrictEqual({
       title: "Workflows",
       runs: "Runs",
+      webhooks: undefined,
     });
 
     await act(async () => {
@@ -154,7 +162,7 @@ describe("Workflows page", () => {
     });
   });
 
-  it("shows Workflows, Runs, and each workflow's row once loaded", async () => {
+  it("shows an admin Workflows, Runs, Webhooks, and each workflow's row once loaded", async () => {
     const { loaded } = shown({
       role: "admin",
       overview: Promise.resolve([summary("wf-invoices", "Invoice approval")]),
@@ -166,12 +174,15 @@ describe("Workflows page", () => {
     expect({
       title: document.querySelector("h1")?.textContent,
       runs: document.querySelector('a[href="/workflows/runs"]')?.textContent,
+      webhooks: document.querySelector('a[href="/workflows/webhooks"]')
+        ?.textContent,
       row: document
         .querySelector('a[data-workflow-row="wf-invoices"]')
         ?.getAttribute("href"),
     }).toStrictEqual({
       title: "Workflows",
       runs: "Runs",
+      webhooks: "Webhooks",
       row: "/workflows/wf-invoices",
     });
   });

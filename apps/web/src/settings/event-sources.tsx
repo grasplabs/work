@@ -100,9 +100,10 @@ import { SecretOnce, ShownOnceDialog } from "../shown-once.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { RefusedBadge, SourceActivity } from "./event-source-activity.tsx";
-import { SettingsGroup, SettingsStack } from "./section.tsx";
+import { SettingsCard, SettingsStack } from "./section.tsx";
+import { WebhooksHeader } from "./webhooks-header.tsx";
 
-// Settings › Incoming events, for the organization's own admins: the event
+// Workflows › Webhooks, for the organization's own admins: the event
 // sources outside systems send events to (core's event-sources.ts), one per
 // sender ("Stripe", "Shop system"). One compact card, a row per source: its
 // name, its secret's state only when it needs someone (revoked), how many
@@ -242,13 +243,13 @@ const ConfirmChange = ({
         },
     revoke: {
       title: t`Revoke the secret of ${name}?`,
-      description: t`No event from this source starts anything until you make it a new secret.`,
+      description: t`No event sent to this webhook starts anything until you make it a new secret.`,
       confirm: t`Revoke`,
     },
     delete: {
       title: t`Delete ${name}?`,
       description: t`Its URL takes nothing more, and no workflow starts on its events. This can't be undone.`,
-      confirm: t`Delete the source`,
+      confirm: t`Delete the webhook`,
     },
   };
   const { title, description, confirm } = words[change];
@@ -621,7 +622,7 @@ const SourceInspector = ({
         )}
         {changes.revoked ? (
           <Alert variant="warning">
-            {t`The secret is revoked: nothing this source sends starts a workflow until you make it a new one.`}
+            {t`The secret is revoked: nothing sent to this webhook starts a workflow until you make it a new one.`}
           </Alert>
         ) : null}
         {url === undefined ? null : <Recipe url={url} />}
@@ -776,11 +777,11 @@ const AddSource = ({
       {made === undefined ? (
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t`Add a source`}</DialogTitle>
+            <DialogTitle>{t`Add a webhook`}</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <form
-              aria-label={t`Add a source`}
+              aria-label={t`Add a webhook`}
               id="new-source"
               onSubmit={(submitted) => {
                 submitted.preventDefault();
@@ -839,8 +840,8 @@ const besideFrom = 60 * 16;
 
 /**
  * The organization's event sources, for an admin, each with the workflows
- * it starts, as their list's read came to (`page`): the list, or why it
- * couldn't be read, in its place.
+ * it starts, as their list's read came to (`page`), under the page's
+ * header: the list, or why it couldn't be read, in its place.
  */
 export const EventSourcesSettings = ({
   page,
@@ -881,7 +882,7 @@ export const EventSourcesSettings = ({
       variant="outline"
     >
       <Icon icon={PlusIcon} />
-      {t`Add a source`}
+      {t`Add a webhook`}
     </Button>
   );
   const changed = async (): Promise<void> => {
@@ -903,34 +904,22 @@ export const EventSourcesSettings = ({
       />
     );
   const list = (
-    <SettingsGroup
-      actions={sources.length > 0 ? addButton : null}
-      flush
-      title={t`Sources`}
-    >
-      <ShownOnceDialog
-        onClose={() => {
-          setSecret(undefined);
-        }}
-        secret={secret}
-        title={t`The new secret`}
-      />
-      <AddSource onChanged={changed} onOpenChange={setAdding} open={adding} />
+    <SettingsCard aria-label={t`Webhooks`}>
       {page.state === "ready" ? null : (
-        <NotLoadedState heading="h3" page={page} />
+        <NotLoadedState heading="h2" page={page} />
       )}
       {page.state === "ready" && sources.length === 0 ? (
         <Empty>
           <EmptyHeader>
             <EmptyDescription>
-              {t`Add a source for each system that sends Grasp events.`}
+              {t`Add a webhook for each system that sends Grasp events.`}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{addButton}</EmptyContent>
         </Empty>
       ) : null}
       {sources.length > 0 ? (
-        <ItemGroup separated aria-label={t`Sources`}>
+        <ItemGroup separated aria-label={t`Webhooks`}>
           {sources.map((source) => (
             <SourceRow
               key={source.id}
@@ -944,34 +933,45 @@ export const EventSourcesSettings = ({
           ))}
         </ItemGroup>
       ) : null}
-    </SettingsGroup>
+    </SettingsCard>
   );
   return (
-    <div ref={holder}>
-      {wide && open !== undefined ? (
-        <div {...stylex.props(styles.split)}>
-          {list}
-          {inspector(true)}
-        </div>
-      ) : (
-        list
-      )}
-      <Sheet
-        onOpenChange={(next) => {
-          if (!next) {
-            setOpened(undefined);
-          }
-        }}
-        open={!wide && open !== undefined}
-      >
-        {/* The panel draws the title and the close: the sheet names it only. */}
-        <SheetContent showCloseButton={false}>
-          <SheetTitle>
-            <span {...stylex.props(visuallyHidden)}>{open?.name ?? ""}</span>
-          </SheetTitle>
-          {inspector(false)}
-        </SheetContent>
-      </Sheet>
-    </div>
+    <>
+      <WebhooksHeader actions={sources.length > 0 ? addButton : undefined} />
+      <div ref={holder}>
+        <ShownOnceDialog
+          onClose={() => {
+            setSecret(undefined);
+          }}
+          secret={secret}
+          title={t`The new secret`}
+        />
+        <AddSource onChanged={changed} onOpenChange={setAdding} open={adding} />
+        {wide && open !== undefined ? (
+          <div {...stylex.props(styles.split)}>
+            {list}
+            {inspector(true)}
+          </div>
+        ) : (
+          list
+        )}
+        <Sheet
+          onOpenChange={(next) => {
+            if (!next) {
+              setOpened(undefined);
+            }
+          }}
+          open={!wide && open !== undefined}
+        >
+          {/* The panel draws the title and the close: the sheet names it only. */}
+          <SheetContent showCloseButton={false}>
+            <SheetTitle>
+              <span {...stylex.props(visuallyHidden)}>{open?.name ?? ""}</span>
+            </SheetTitle>
+            {inspector(false)}
+          </SheetContent>
+        </Sheet>
+      </div>
+    </>
   );
 };

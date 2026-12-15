@@ -7,7 +7,6 @@ import {
   ClockIcon,
   ContrastIcon,
   FileInvoiceIcon,
-  LinkIcon,
   LockIcon,
   StickyNoteIcon,
   UsersIcon,
@@ -31,7 +30,6 @@ type SettingsHref =
   | "/settings/teams"
   | "/settings/ai-providers"
   | "/settings/audit"
-  | "/settings/webhooks"
   | "/settings/billing"
   | "/settings/profile"
   | "/settings/appearance"
@@ -149,16 +147,6 @@ const settingsSections: readonly SettingsSection[] = [
     icon: ClockIcon,
     audience: "admins",
     wide: true,
-  },
-  {
-    // The event sources outside systems send events to.
-    id: "webhooks",
-    // Where outside systems send events in (settings/event-sources.tsx).
-    label: msg`Incoming events`,
-    href: "/settings/webhooks",
-    group: "workspace",
-    icon: LinkIcon,
-    audience: "admins",
   },
   {
     id: "billing",

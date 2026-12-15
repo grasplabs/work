@@ -132,7 +132,7 @@ import {
 //
 // A webhook trigger (GRA-1560) starts on the events of one of the
 // workspace's event sources, of one type, chosen by name: an admin makes
-// the sources, with their URLs and secrets, in Settings › Incoming events.
+// the sources, with their URLs and secrets, in Workflows › Webhooks.
 
 /** What starts a run of `trigger`, in words; an email trigger by its name when it has one. */
 const TriggerWhat = ({
@@ -522,7 +522,7 @@ const TriggerRow = ({
           ) : null}
           {trigger.source?.deleted === true ? (
             <Text as="span" color="muted" size="sm">
-              {t`Its source was deleted, so it starts nothing: delete it, or add a trigger on another source.`}
+              {t`Its webhook was deleted, so it starts nothing: delete this trigger, or add one on another webhook.`}
             </Text>
           ) : null}
           <TriggerAccess
@@ -656,7 +656,7 @@ const kindLabels = {
   schedule: msg`A schedule`,
   connector: msg`An event at a connection`,
   email: msg`An email to its own address`,
-  webhook: msg`An event from a webhook source`,
+  webhook: msg`An event from a webhook`,
 } as const satisfies Record<AddedKind, MessageDescriptor>;
 
 /**
@@ -1009,7 +1009,7 @@ const AddressPreview = ({ inbox }: { inbox: string | null }) => {
 
 /**
  * A new trigger, for a builder, in a dialog: a schedule, a connection's
- * event, an email or an event from a webhook source.
+ * event, an email or an event from a webhook.
  * What is typed stays while the list behind it is read again, and when
  * the dialog closes without adding.
  */
@@ -1063,7 +1063,7 @@ const AddTrigger = ({
     // Each event's data is its run's input, as is.
     if (kind === "webhook") {
       if (source === "") {
-        setProblem(t`Choose a source.`);
+        setProblem(t`Choose a webhook.`);
         return undefined;
       }
       return { source, type: sourceType.trim() };
@@ -1281,7 +1281,7 @@ const AddTrigger = ({
                 <>
                   <FormRow>
                     <Field>
-                      <FieldLabel>{t`Source`}</FieldLabel>
+                      <FieldLabel>{t`Webhook`}</FieldLabel>
                       <Select
                         items={sources.map((each) => ({
                           value: each.id,
@@ -1310,7 +1310,7 @@ const AddTrigger = ({
                   </FormRow>
                   {sources.length === 0 ? (
                     <Text color="muted" size="sm">
-                      {t`No webhook source yet: an admin adds one in Settings, with the URL and secret its sender uses.`}
+                      {t`No webhook yet: an admin adds one in Workflows › Webhooks, with the URL and secret its sender uses.`}
                     </Text>
                   ) : null}
                 </>

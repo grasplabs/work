@@ -141,7 +141,7 @@ export const triggerDescription = (
   }
   const type = summary.event ?? "";
   if (summary.source === null || summary.source.deleted) {
-    return i18n._(msg`On ${type} events from a deleted webhook source`);
+    return i18n._(msg`On ${type} events from a deleted webhook`);
   }
   const { name } = summary.source;
   return i18n._(msg`On ${type} events from ${name}`);
