@@ -8424,6 +8424,10 @@ msgstr "Edit {name}"
 msgid "Edit access"
 msgstr "Edit access"
 
+#: src/apps/studio-frame.tsx
+msgid "Edit app"
+msgstr "Edit app"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "Edit as SKILL.md"
 msgstr "Edit as SKILL.md"
@@ -25633,6 +25637,9 @@ msgstr "View and organize visual boards"
 #: src/settings/staff-access.tsx
 msgid "View audit log"
 msgstr "View audit log"
+#: src/apps/app-workspace.tsx
+msgid "View app"
+msgstr "View app"
 
 #: src/drafts/draft-history.tsx
 msgid "View changes"

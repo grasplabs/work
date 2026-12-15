@@ -97,6 +97,8 @@ export const SettingUpBar = ({
     back={back}
     inSidebar
     name={name}
+    // On the App's studio surface (apps/studio-frame.tsx), as its bar is.
+    seamless
     state={<SettingUpBadge />}
   />
 );

@@ -31,6 +31,7 @@ import {
   AppWindowIcon,
   ArchiveIcon,
   EllipsisIcon,
+  EyeIcon,
   Icon,
   Maximize2Icon,
   RefreshCwIcon,
@@ -64,7 +65,7 @@ import { useMembersRead } from "../drafts/sharing.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
 import type { DraftHeard } from "../drafts/use-draft.ts";
 import type { LinkedCrumb } from "../frame/crumb.tsx";
-import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
+import { ItemBar } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUpBar } from "../frame/setting-up.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -100,6 +101,7 @@ import type {
   PreviewWidth,
 } from "./preview-controls.tsx";
 import type { AppSettingsSection } from "./settings-sections.ts";
+import { StudioShell, useStudioMode } from "./studio-frame.tsx";
 import {
   TestDataEmptied,
   useAskForTestData,
@@ -128,6 +130,11 @@ const AppCode = lazy(async () => {
 // always shows the App: an App with no page yet asks what it should do
 // (app-start.tsx), and one just made says what to do next, once
 // (made-tip.ts).
+// The workspace is a studio (studio-frame.tsx): the bar on its soft
+// surface, the main area a framed stage under it. "View app" in the bar
+// folds the studio away over the running preview, the App alone on the
+// whole card, and "Edit app" over it brings the studio back, the same
+// frame inside all along.
 // The main area shows the builders' version, the App as its draft has
 // it: the compiled pages of core's draft, shared by all its builders, on
 // test data they share; Data shows that test data, and Code the draft's
@@ -350,6 +357,8 @@ const WorkspaceBar = ({
   status,
   testData = false,
   team = false,
+  onView,
+  viewButton,
 }: {
   app: ViewedApp;
   back: LinkedCrumb;
@@ -372,6 +381,10 @@ const WorkspaceBar = ({
   settingUp?: boolean;
   /** Told once it was shared or published from here. */
   onShared?: () => void;
+  /** "View app": folds the studio away, the App alone (studio-frame.tsx); none where it can't be. */
+  onView?: (() => void) | undefined;
+  /** "View app" itself, which keyboard focus comes back to with the studio. */
+  viewButton?: Ref<HTMLButtonElement>;
 }) => {
   const { t } = useLingui();
   const shares = sharesApp(app);
@@ -383,6 +396,17 @@ const WorkspaceBar = ({
     <ItemBar
       actions={
         <>
+          {onView === undefined ? null : (
+            <Button
+              aria-label={t`View app`}
+              onClick={onView}
+              ref={viewButton}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Icon icon={EyeIcon} />
+            </Button>
+          )}
           <BarMenus
             app={app.id}
             preview={previewing ? preview : undefined}
@@ -413,6 +437,9 @@ const WorkspaceBar = ({
       // their own: they give way first where the bar narrows.
       middle={previewing ? <PreviewControls {...preview} /> : undefined}
       name={app.name}
+      // On the studio's surface, nestled over the stage with no line
+      // between (studio-frame.tsx).
+      seamless
       // Which version the preview shows, where it stands at the bar's start:
       // the builders', on its test data.
       // It gives way where the bar is narrow.
@@ -1483,8 +1510,13 @@ const Building = ({
   const reloadPreview = (): void => {
     dropFrame(frame.current, controls.onReload);
   };
+  // The App alone, its studio folded away, only over its preview as it
+  // runs: setting up, or showing a state read-only, the bar says what it is.
+  const studio = useStudioMode(
+    view === "preview" && !settingUp && shown === undefined
+  );
   return (
-    <ItemShell
+    <StudioShell
       bar={
         <WorkspaceBar
           app={app}
@@ -1495,6 +1527,7 @@ const Building = ({
             reread();
             setShares((before) => before + 1);
           }}
+          onView={studio.handleView}
           preview={{
             ...controls,
             onReload: reloadPreview,
@@ -1505,8 +1538,12 @@ const Building = ({
           testData={!theirs && shown === undefined}
           team={offersTeam({ app, theirs, changesLine, view })}
           view={view}
+          viewButton={studio.viewButton}
         />
       }
+      editing={studio.editing}
+      name={app.name}
+      onEdit={studio.handleEdit}
     >
       {theirs ? <TeamViewBar app={app.id} /> : null}
       {changesLine && draft !== undefined ? (
@@ -1580,7 +1617,7 @@ const Building = ({
         // Setting up, there is only the App on its way to look at.
         view={settingUp ? "preview" : view}
       />
-    </ItemShell>
+    </StudioShell>
   );
 };
 
@@ -1601,7 +1638,7 @@ const Archived = ({
   const { t } = useLingui();
   const { busy, failure, move } = useStatusMove(app.id);
   return (
-    <ItemShell
+    <StudioShell
       bar={
         <WorkspaceBar
           app={app}
@@ -1611,6 +1648,7 @@ const Archived = ({
           view={view}
         />
       }
+      name={app.name}
     >
       <MainArea
         app={app}
@@ -1639,7 +1677,7 @@ const Archived = ({
         section={section}
         view={view}
       />
-    </ItemShell>
+    </StudioShell>
   );
 };
 

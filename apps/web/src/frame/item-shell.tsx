@@ -81,6 +81,7 @@ export const ItemBar = ({
   status,
   middle,
   actions,
+  seamless,
 }: {
   back: LinkedCrumb;
   /** The page's heading, for a screen reader. */
@@ -103,6 +104,8 @@ export const ItemBar = ({
   middle?: ReactNode;
   /** The page's actions, ending with Publish. */
   actions?: ReactNode;
+  /** Whether it stands on a studio's surface (apps/studio-frame.tsx), with no ground or line of its own. */
+  seamless?: boolean;
 }) => (
   <>
     <h1 {...stylex.props(visuallyHidden)}>{name}</h1>
@@ -111,6 +114,7 @@ export const ItemBar = ({
       back={back}
       center={middle}
       inSidebar={inSidebar}
+      seamless={seamless}
       status={status}
       title={title}
       // Where it stands gives way to its actions where the bar is narrow.
