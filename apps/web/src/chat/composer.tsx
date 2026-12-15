@@ -52,7 +52,7 @@ import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { promptStatusOf } from "./chat-states.ts";
 import type { AnswerUnderWay, PromptStatus } from "./chat-states.ts";
-import { useOwnComposerLook } from "./composer-look.ts";
+import { useOwnComposerLight } from "./composer-light.ts";
 import { ConnectAiProvider } from "./connect-ai-provider.tsx";
 import { useDictation } from "./dictation.ts";
 import type { StopNote } from "./dictation.ts";
@@ -992,8 +992,8 @@ export const Composer = ({
   // No AI provider to call yet: the box takes nothing. Not while the models
   // are still being read, so what is typed then stays.
   const noProvider = boxOff(offered, model);
-  // The person's own look at work (Settings › Appearance).
-  const look = useOwnComposerLook();
+  // The person's own working light (Settings › Appearance).
+  const light = useOwnComposerLight();
   // A box turned off (no AI provider) stops dictating into it at once.
   const dictation = useDictation(text, onText, {
     off: !dictates || noProvider,
@@ -1042,11 +1042,10 @@ export const Composer = ({
   }
   return (
     <PromptInput
-      accent={look.accent}
+      accent={light}
       compact={compact}
       controller={controller}
       voiceField={loadVoiceHill}
-      edge={look.edge}
       maxLength={maxQuestionLength}
       onSubmit={() => {
         // What this send meets is newer than why dictating stopped before it.

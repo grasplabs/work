@@ -1,6 +1,6 @@
 // The footage of the plan's story (plan-story.tsx): a short stock clip for
-// each part, which plan-pictures.tsx dithers into the brand's greens by the
-// Appearance page's scene shader (chat/backdrop/shader.ts). Each clip is
+// each part, which plan-pictures.tsx dithers into the brand's greens by a
+// shader of its own (scene-shader.ts). Each clip is
 // cut to a few seconds, made small and grey (only its light is used), and
 // served from the web app's public/plan-story/. They are from Pexels, free
 // to use and change (https://www.pexels.com/license/).

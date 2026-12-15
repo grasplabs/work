@@ -2,7 +2,7 @@ import { keptWord } from "../chat/kept-word.ts";
 import { forgetStoredUnder } from "../stored.ts";
 
 // What a person keeps of the Apps page in this browser, as the chat's pins
-// (chat/pinned-chats.ts) and its box (chat/composer-look.ts) are kept: one
+// (chat/pinned-chats.ts) and its box (chat/composer-light.ts) are kept: one
 // word each, one entry per person (chat/kept-word.ts). Their pinned Apps,
 // the most recently pinned first, and whether they look at the Apps as a
 // grid or a list.

@@ -1,7 +1,7 @@
 // Stephen's field, as one WebGL fragment shader drawn on a canvas under
 // the page. Stephen is never shown as a figure in the setup: he is the
-// light behind the page, drawn as a halftone grid of dots (as Chat's dotted
-// backdrop and the composer's voice hill are): one dot every 6 CSS pixels,
+// light behind the page, drawn as a halftone grid of dots (as the
+// composer's voice hill is): one dot every 6 CSS pixels,
 // growing from a pixel to a square of four to a cross of five, and
 // deepening, with how much of him is there, set by Bayer's threshold.
 // Where he rests on this screen (`u_rest`, each screen its own place and

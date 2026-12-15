@@ -114,7 +114,7 @@ export const users = sqliteTable(
     disconnectedAt: timestamp("disconnected_at"),
     /**
      * What stands behind their Chat's start, as they chose it in Settings ›
-     * Appearance (own-backdrop.ts), as one word, `backdrop:pattern:tone`
+     * Appearance (own-backdrop.ts), as its one word
      * (@grasp-os/shared/backdrop); null until they choose.
      */
     backdrop: text(),

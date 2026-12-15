@@ -17,13 +17,12 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouteContext } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { useOwnSidebarTrigger } from "../frame/header-presence.tsx";
 import { useCodeAhead } from "../navigation.ts";
 import { useMinute } from "../use-minute.ts";
-import { useLook } from "./backdrop-look.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { preloadThread } from "./chat-body.tsx";
 import { useChatList } from "./chat-list.ts";
@@ -35,6 +34,7 @@ import {
   ModelsUnavailableNotice,
   unavailableText,
 } from "./models-unavailable.tsx";
+import { useOwnBackdrop } from "./own-backdrop.ts";
 import { StarterTip } from "./starter-tip.tsx";
 import { useNewChat } from "./use-new-chat.ts";
 
@@ -328,8 +328,7 @@ export const ChatStart = () => {
   const { t } = useLingui();
   const { composer, modelsUnavailable, retry, start } = useNewChat("start");
   const { identity } = useRouteContext({ from: "/_shell" });
-  const look = useLook();
-  const column = useRef<HTMLDivElement>(null);
+  const backdrop = useOwnBackdrop();
   useOwnSidebarTrigger();
   const { state, isMobile } = useSidebar();
   const away = isMobile || state === "collapsed";
@@ -342,8 +341,7 @@ export const ChatStart = () => {
     void preloadThread();
   }, []);
   // The frame's control, outside the backdrop, as #2503's frame draws its
-  // menu button over the page: in the page's own mode, never turned dark
-  // with what stands on a scene.
+  // menu button over the page.
   const trigger = (
     <span
       inert={!away}
@@ -370,9 +368,9 @@ export const ChatStart = () => {
   return (
     <>
       {trigger}
-      <Backdrop clear={column} variant={look}>
+      <Backdrop backdrop={backdrop}>
         <section aria-labelledby="new-chat" {...stylex.props(styles.screen)}>
-          <div ref={column} {...stylex.props(styles.column)}>
+          <div {...stylex.props(styles.column)}>
             <div {...stylex.props(styles.hero)}>
               <HomeGreeting fullName={identity.name} />
             </div>

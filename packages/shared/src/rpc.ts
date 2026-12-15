@@ -1,7 +1,7 @@
 import type { AiProvidersApi } from "./ai-providers.ts";
 import type { AppsApi } from "./apps.ts";
 import type { AuditApi } from "./audit-log.ts";
-import type { BackdropLook } from "./backdrop.ts";
+import type { BackdropKind } from "./backdrop.ts";
 import type { BindingApprovalsApi } from "./binding-approvals.ts";
 import type { BrainMemoriesApi } from "./brain-memories.ts";
 import type { BrainSourcesApi } from "./brain-sources.ts";
@@ -93,16 +93,16 @@ export interface SessionApi {
   setName: (name: string) => Promise<void>;
   /**
    * What stands behind the person's Chat's start, as they last chose it,
-   * on any browser; `defaultLook` until they choose.
+   * on any browser; `defaultBackdrop` until they choose.
    */
-  backdrop: () => Promise<BackdropLook>;
+  backdrop: () => Promise<BackdropKind>;
   /**
-   * Keeps `look` as the person's own background (`backdropLookSchema`),
+   * Keeps `backdrop` as the person's own background (`backdropSchema`),
    * for every browser they sign in on; `member.backdrop_invalid` for one
    * Grasp doesn't offer. Anyone signed in, Grasp staff too, for
    * themselves; never a guest.
    */
-  setBackdrop: (look: BackdropLook) => Promise<void>;
+  setBackdrop: (backdrop: BackdropKind) => Promise<void>;
   /**
    * Whether live transcription is set up for this deployment right now, so
    * a page offers dictation only where core would listen

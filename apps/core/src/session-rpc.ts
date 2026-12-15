@@ -1,4 +1,4 @@
-import type { BackdropLook } from "@grasp-os/shared/backdrop";
+import type { BackdropKind } from "@grasp-os/shared/backdrop";
 import { authErrors } from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
@@ -479,19 +479,19 @@ export class SessionRpc
     this.#check.forget?.();
   }
 
-  async backdrop(): Promise<BackdropLook> {
+  async backdrop(): Promise<BackdropKind> {
     return await withPerson(this.#check, async (person) => {
       const { ownBackdrop } = await import("./own-backdrop.ts");
       return await ownBackdrop(this.#env, person);
     });
   }
 
-  async setBackdrop(look: BackdropLook): Promise<void> {
+  async setBackdrop(backdrop: BackdropKind): Promise<void> {
     // Anyone signed in, Grasp's staff too, for themselves: how their own
     // page looks. Never a guest, whose connection reaches neither.
     await withPerson(this.#check, async (person) => {
       const { setOwnBackdrop } = await import("./own-backdrop.ts");
-      await setOwnBackdrop(this.#env, person, look);
+      await setOwnBackdrop(this.#env, person, backdrop);
     });
   }
 

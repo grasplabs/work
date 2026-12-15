@@ -454,7 +454,7 @@ export const rpcParamNames: ParamNames = {
   "SessionRpc": {
     "backdrop": [],
     "dictationSetUp": [],
-    "setBackdrop": ["look"],
+    "setBackdrop": ["backdrop"],
     "setName": ["name"],
     "whoami": [],
   },
