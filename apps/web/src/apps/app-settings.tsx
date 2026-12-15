@@ -19,6 +19,7 @@ import {
 import {
   Field,
   FieldContent,
+  FieldDescription,
   FieldGroup,
   FieldTitle,
 } from "@grasp-os/ui/components/field";
@@ -31,9 +32,10 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { ArchiveIcon, Icon, LinkIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
@@ -47,7 +49,7 @@ import { readPeople, readTeams } from "../directory.ts";
 import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
-import { formatDateTime } from "../format.ts";
+import { formatDateTime, formatList } from "../format.ts";
 import { InfoTip, WithInfo } from "../frame/info-tip.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
@@ -492,16 +494,104 @@ const ForBuilders = ({
   </>
 );
 
+/** Where an App's settings are: beside the chat in its workspace, or on their own page. */
+type SettingsWithin = "workspace" | "page";
+
+/** How many of whom it is shared with are named before the rest are counted. */
+const NAMED = 3;
+
+/**
+ * Who opens the App, at a glance: whom it is shared with, a few by name
+ * and the rest counted, besides whoever made it and the admins, who
+ * always may;
+ * and the way to Sharing, which keeps the chat, the environment and the
+ * preview's width in the workspace.
+ */
+const WhoHasAccess = ({
+  app,
+  members,
+  nameOf,
+  within,
+}: {
+  app: ViewedApp;
+  members: readonly SubjectMember[];
+  nameOf: (member: SubjectMember) => string;
+  within: SettingsWithin;
+}) => {
+  const { t } = useLingui();
+  const named = members.slice(0, NAMED).map((member) => {
+    if (member.type === "person") {
+      return nameOf(member);
+    }
+    const team = nameOf(member);
+    return t`${team} (team)`;
+  });
+  const rest = members.length - named.length;
+  const summary =
+    members.length === 0
+      ? t`It isn’t shared with anyone.`
+      : formatList(
+          rest === 0
+            ? named
+            : [...named, t`${plural(rest, { one: "# more", other: "# more" })}`]
+        );
+  const label = sharesApp(app) ? t`Manage` : t`See all`;
+  return (
+    <Field orientation="responsive">
+      <FieldContent>
+        <FieldTitle>{t`Who has access`}</FieldTitle>
+        <FieldDescription>
+          {t`Whoever made it and the admins can always open it.`}
+        </FieldDescription>
+      </FieldContent>
+      <div {...stylex.props(styles.line, styles.value)}>
+        <Text as="span" size="sm">
+          {summary}
+        </Text>
+        <Button asChild size="sm" variant="outline">
+          {within === "workspace" ? (
+            <Link
+              params={{ app: app.id }}
+              replace
+              search={(held) => ({
+                chat: held.chat,
+                env: held.env,
+                width: held.width,
+                view: "settings",
+                section: "sharing",
+              })}
+              to="/apps/$app"
+            >
+              {label}
+            </Link>
+          ) : (
+            <Link
+              params={{ app: app.id }}
+              replace
+              search={{ section: "sharing" }}
+              to="/apps/$app/settings"
+            >
+              {label}
+            </Link>
+          )}
+        </Button>
+      </div>
+    </Field>
+  );
+};
+
 const GeneralForm = ({
   app,
   read,
   identity,
   builds,
+  within,
 }: {
   app: ViewedApp;
   read: GeneralRead;
   identity: Identity;
   builds: boolean;
+  within: SettingsWithin;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
@@ -609,6 +699,12 @@ const GeneralForm = ({
               <StatusNote app={app} />
             </div>
           </Field>
+          <WhoHasAccess
+            app={app}
+            members={members}
+            nameOf={nameOf}
+            within={within}
+          />
           <SettingRow
             info={t`Shown with the App. It opens the App to nobody: who may use it is who it is shared with.`}
             infoLabel={t`More about who it’s for`}
@@ -696,10 +792,12 @@ const General = ({
   app,
   identity,
   builds,
+  within,
 }: {
   app: ViewedApp;
   identity: Identity;
   builds: boolean;
+  within: SettingsWithin;
 }) => {
   const read = useAppRead(
     app.id,
@@ -713,6 +811,7 @@ const General = ({
           builds={builds}
           identity={identity}
           read={loaded}
+          within={within}
         />
       )}
     </Read>
@@ -903,14 +1002,18 @@ const SectionBody = ({
   app,
   identity,
   builds,
+  within,
 }: {
   section: AppSettingsSection;
   app: ViewedApp;
   identity: Identity;
   builds: boolean;
+  within: SettingsWithin;
 }) => {
   if (section === "general") {
-    return <General app={app} builds={builds} identity={identity} />;
+    return (
+      <General app={app} builds={builds} identity={identity} within={within} />
+    );
   }
   if (section === "sharing") {
     return <AppSharing app={app} identity={identity} />;
@@ -945,7 +1048,7 @@ export const AppSettings = ({
   app: ViewedApp;
   identity: Identity;
   section: AppSettingsSection | undefined;
-  within: "workspace" | "page";
+  within: SettingsWithin;
 }) => {
   const builds = buildsApp(app);
   const sections = shownSections(app, identity);
@@ -973,6 +1076,7 @@ export const AppSettings = ({
             identity={identity}
             key={`${app.id}/${section}`}
             section={section}
+            within={within}
           />
         </div>
       </div>

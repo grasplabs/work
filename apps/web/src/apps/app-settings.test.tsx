@@ -385,6 +385,28 @@ describe(AppSettings, () => {
     }).toStrictEqual({ marks: true, inside: 0, madeFor: true });
   });
 
+  it("says in General who has access, and leads to Sharing keeping the chat, environment and width", async () => {
+    const router = await opened(fakeCore("builder"), "workspace");
+    await act(async () => {
+      router.history.push("/?chat=chat-1&env=live&width=tablet&view=settings");
+      await router.load();
+    });
+    await settled();
+
+    const manage = [...document.querySelectorAll("a")].find(
+      (each) => each.textContent.trim() === "Manage"
+    );
+    expect({
+      said: document.body.textContent.includes("Who has accessWhoever made it"),
+      shared: manage?.parentElement?.textContent,
+      to: manage?.getAttribute("href"),
+    }).toStrictEqual({
+      said: true,
+      shared: "AnnManage",
+      to: "/apps/invoice-desk?chat=chat-1&env=live&width=tablet&view=settings&section=sharing",
+    });
+  });
+
   it("shows someone who uses the App its settings to read, and nothing to change", async () => {
     await opened(fakeCore("user"));
 

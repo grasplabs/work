@@ -1558,6 +1558,7 @@ msgstr "{removed, plural, =0 {ninguna quitada} one {# quitada} other {# quitadas
 msgid "{removed} removed"
 msgstr "{removed} quitadas"
 
+#: src/apps/app-settings.tsx
 #: src/connections/connector-row.tsx
 msgid "{rest, plural, one {# more} other {# more}}"
 msgstr "{rest, plural, one {# más} other {# más}}"
@@ -1760,6 +1761,7 @@ msgstr "{taking} de {0}"
 msgid "{talked} of {asked}"
 msgstr "{talked} de {asked}"
 
+#: src/apps/app-settings.tsx
 #: src/drafts/sharing.tsx
 msgid "{team} (team)"
 msgstr "{team} (equipo)"
@@ -11941,6 +11943,7 @@ msgstr "Aún no está publicado."
 msgid "It isn't set up to answer the person its schedule works for."
 msgstr "No está configurado para la persona para la que trabaja su horario."
 
+#: src/apps/app-settings.tsx
 #: src/drafts/sharing.tsx
 msgid "It isn’t shared with anyone."
 msgstr "No está compartido con nadie."
@@ -13208,6 +13211,7 @@ msgstr "Fabricantes"
 msgid "Makes {table} sensitive: its history keeps no values, and every read is recorded."
 msgstr "Hace sensible {table}: su historial no guarda valores y cada lectura queda registrada."
 
+#: src/apps/app-settings.tsx
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
 #: src/settings/ai-providers.tsx
@@ -19450,6 +19454,10 @@ msgstr "Seguridad"
 msgctxt "connectors not shown yet"
 msgid "See {list}"
 msgstr "Ver {list}"
+
+#: src/apps/app-settings.tsx
+msgid "See all"
+msgstr "Ver todo"
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
@@ -27005,6 +27013,10 @@ msgstr "Quién lo hace"
 msgid "Who gets it"
 msgstr "Quién lo recibe"
 
+#: src/apps/app-settings.tsx
+msgid "Who has access"
+msgstr "Quién tiene acceso"
+
 #: src/connections/connector-prompts.ts
 msgid "Who joins or leaves the company in the next month?"
 msgstr "¿Quién se incorpora o deja la empresa el próximo mes?"
@@ -27078,6 +27090,10 @@ msgstr "quien añadió la fila"
 #: src/connections/connector-form.tsx
 msgid "Whoever connects it types the key. Grasp sends it in this header exactly as typed."
 msgstr "Quien lo conecta escribe la clave. Grasp la envía en esta cabecera tal como se escribió."
+
+#: src/apps/app-settings.tsx
+msgid "Whoever made it and the admins can always open it."
+msgstr "Quien la creó y los administradores siempre pueden abrirla."
 
 #: src/connections/sync-places.tsx
 msgid "Whoever you let use {label} will be able to read everything in the places you pick, whatever their permissions in {label}."
