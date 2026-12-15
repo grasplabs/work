@@ -5546,6 +5546,10 @@ msgstr "Chats met Grasp"
 msgid "Check again"
 msgstr "Opnieuw controleren"
 
+#: src/connections/descriptions.ts
+msgid "Check balances and exchange rates"
+msgstr "Saldi en wisselkoersen bekijken"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Nu controleren"
@@ -5573,6 +5577,10 @@ msgstr "Controleer de verbinding en probeer het opnieuw."
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
 msgstr "Controleer de instructies."
+
+#: src/connections/descriptions.ts
+msgid "Check transactions and account activity"
+msgstr "Transacties en accountactiviteit bekijken"
 
 #: ../research/client/enroll.tsx
 msgid "Check your email address and the fields above, then try again."
@@ -5990,10 +5998,6 @@ msgstr "Code"
 #: src/apps/app-code.tsx
 msgid "Code of {file}"
 msgstr "Code van {file}"
-
-#: src/connections/descriptions.ts
-msgid "Collaborate on visual whiteboards"
-msgstr "Samenwerken op visuele whiteboards"
 
 #: src/apps/app-code.tsx
 msgid "Collapse all"
@@ -13341,6 +13345,10 @@ msgid "Manage email and calendar"
 msgstr "E-mail en agenda beheren"
 
 #: src/connections/descriptions.ts
+msgid "Manage employee records and benefits"
+msgstr "Medewerkersgegevens en voordelen beheren"
+
+#: src/connections/descriptions.ts
 msgid "Manage employee records and leave"
 msgstr "Medewerkersgegevens en verlof beheren"
 
@@ -13349,12 +13357,12 @@ msgid "Manage ERP, financials, and inventory"
 msgstr "ERP, financiën en voorraad beheren"
 
 #: src/connections/descriptions.ts
-msgid "Manage HR, payroll, and finance"
-msgstr "HR, loonadministratie en financiën beheren"
+msgid "Manage HR, people, and finance"
+msgstr "HR, personeel en financiën beheren"
 
 #: src/connections/descriptions.ts
-msgid "Manage HR, recruiting, and payroll"
-msgstr "HR, werving en loonadministratie beheren"
+msgid "Manage HR, recruiting, and attendance"
+msgstr "HR, werving en aanwezigheid beheren"
 
 #: src/connections/connector-information.tsx
 msgid "Manage in Settings"
@@ -13362,7 +13370,7 @@ msgstr "Beheren in Instellingen"
 
 #: src/connections/descriptions.ts
 msgid "Manage incidents and on-call schedules"
-msgstr "Incidenten en piketroosters beheren"
+msgstr "Incidenten en wachtdiensten beheren"
 
 #: src/connections/descriptions.ts
 msgid "Manage IT tickets and workflows"
@@ -13374,15 +13382,15 @@ msgstr "Leads, gesprekken en deals beheren"
 
 #: src/connections/descriptions.ts
 msgid "Manage pages, posts, and messages"
-msgstr "Pagina's, berichten en chats beheren"
+msgstr "Pagina's, posts en berichten beheren"
 
 #: src/connections/descriptions.ts
-msgid "Manage payments, invoices, and subscriptions"
-msgstr "Betalingen, facturen en abonnementen beheren"
+msgid "Manage Postgres databases and tables"
+msgstr "Postgres-databases en tabellen beheren"
 
 #: src/connections/descriptions.ts
-msgid "Manage Postgres databases and auth"
-msgstr "Postgres-databases en authenticatie beheren"
+msgid "Manage posts and company updates"
+msgstr "Berichten en bedrijfsupdates beheren"
 
 #: src/connections/descriptions.ts
 msgid "Manage recruiting and candidate pipelines"
@@ -16981,7 +16989,7 @@ msgstr "Abonnement"
 
 #: src/connections/descriptions.ts
 msgid "Plan projects and track deliverables"
-msgstr "Projecten plannen en mijlpalen volgen"
+msgstr "Projecten plannen en opleveringen volgen"
 
 #: src/connections/descriptions.ts
 msgid "Plan projects and track tasks"
@@ -17180,10 +17188,6 @@ msgstr "Alleen in je eigen chats"
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
 msgstr "Problemen"
-
-#: src/connections/descriptions.ts
-msgid "Process payments and track sales"
-msgstr "Betalingen verwerken en verkopen volgen"
 
 #: src/brain/memory-words.tsx
 msgctxt "a kind of thing the Brain remembers, as one"
@@ -18880,10 +18884,6 @@ msgstr "Run van {date}"
 msgid "run on their own"
 msgstr "gaan vanzelf"
 
-#: src/connections/descriptions.ts
-msgid "Run payroll and employee benefits"
-msgstr "Loonadministratie en arbeidsvoorwaarden regelen"
-
 #: src/workflows/today-lanes.tsx
 msgctxt "a run going on now"
 msgid "running"
@@ -19322,6 +19322,14 @@ msgid "Search and edit team wikis"
 msgstr "Teamwiki's doorzoeken en bewerken"
 
 #: src/connections/descriptions.ts
+msgid "Search and organize cloud files"
+msgstr "Cloudbestanden zoeken en ordenen"
+
+#: src/connections/descriptions.ts
+msgid "Search and organize synced files"
+msgstr "Gesynchroniseerde bestanden zoeken en ordenen"
+
+#: src/connections/descriptions.ts
 msgid "Search and synthesize web answers"
 msgstr "Webantwoorden zoeken en samenvatten"
 
@@ -19644,16 +19652,8 @@ msgid "Send again"
 msgstr "Opnieuw versturen"
 
 #: src/connections/descriptions.ts
-msgid "Send and convert international payments"
-msgstr "Internationale betalingen versturen en omrekenen"
-
-#: src/connections/descriptions.ts
 msgid "Send and manage electronic signatures"
 msgstr "Elektronische handtekeningen versturen en beheren"
-
-#: src/connections/descriptions.ts
-msgid "Send and receive online payments"
-msgstr "Online betalingen versturen en ontvangen"
 
 #: src/connections/descriptions.ts
 msgid "Send and track e-signatures"
@@ -19931,10 +19931,6 @@ msgstr "{name} met het bedrijf delen?"
 #: src/frame/setting-up.tsx
 msgid "Share once it's ready"
 msgstr "Delen zodra het klaar is"
-
-#: src/connections/descriptions.ts
-msgid "Share posts and manage networks"
-msgstr "Berichten delen en netwerken beheren"
 
 #: src/brain/memory-share.tsx
 msgid "Share this memory?"
@@ -21372,14 +21368,6 @@ msgstr "Gestopt."
 #: src/workflows/run-panel.tsx
 msgid "Stops the run"
 msgstr "Stopt de run"
-
-#: src/connections/descriptions.ts
-msgid "Store and share cloud files"
-msgstr "Cloudbestanden opslaan en delen"
-
-#: src/connections/descriptions.ts
-msgid "Store, sync, and share files"
-msgstr "Bestanden opslaan, synchroniseren en delen"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Stored encrypted. Only the last four characters remain visible."
@@ -24928,6 +24916,10 @@ msgid "Track corporate cards and spend"
 msgstr "Zakelijke kaarten en uitgaven volgen"
 
 #: src/connections/descriptions.ts
+msgid "Track customers, products, and balances"
+msgstr "Klanten, producten en saldi volgen"
+
+#: src/connections/descriptions.ts
 msgid "Track deals and sales pipelines"
 msgstr "Deals en verkooppipelines volgen"
 
@@ -24952,12 +24944,16 @@ msgid "Track open quotes"
 msgstr "Openstaande offertes volgen"
 
 #: src/connections/descriptions.ts
+msgid "Track orders, catalog, and sales"
+msgstr "Bestellingen, catalogus en verkopen volgen"
+
+#: src/connections/descriptions.ts
 msgid "Track product analytics and flags"
 msgstr "Productanalyses en feature flags volgen"
 
 #: src/connections/descriptions.ts
-msgid "Track time and send invoices"
-msgstr "Tijd bijhouden en facturen versturen"
+msgid "Track time and project hours"
+msgstr "Tijd en projecturen bijhouden"
 
 #: src/connections/descriptions.ts
 msgid "Track website traffic and conversions"
@@ -25735,6 +25731,10 @@ msgstr "Bekijken"
 #: src/connections/permissions/permission-choice.tsx
 msgid "View and change"
 msgstr "Bekijken en wijzigen"
+
+#: src/connections/descriptions.ts
+msgid "View and organize visual boards"
+msgstr "Visuele borden bekijken en ordenen"
 
 #: src/drafts/draft-history.tsx
 msgid "View changes"

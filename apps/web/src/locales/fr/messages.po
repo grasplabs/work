@@ -5546,6 +5546,10 @@ msgstr "Échanges avec Grasp"
 msgid "Check again"
 msgstr "Vérifier à nouveau"
 
+#: src/connections/descriptions.ts
+msgid "Check balances and exchange rates"
+msgstr "Consulter soldes et taux de change"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Vérifier maintenant"
@@ -5573,6 +5577,10 @@ msgstr "Vérifiez la connexion, puis réessayez."
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
 msgstr "Vérifiez les instructions."
+
+#: src/connections/descriptions.ts
+msgid "Check transactions and account activity"
+msgstr "Consulter transactions et activité du compte"
 
 #: ../research/client/enroll.tsx
 msgid "Check your email address and the fields above, then try again."
@@ -5990,10 +5998,6 @@ msgstr "Code"
 #: src/apps/app-code.tsx
 msgid "Code of {file}"
 msgstr "Code de {file}"
-
-#: src/connections/descriptions.ts
-msgid "Collaborate on visual whiteboards"
-msgstr "Collaborer sur des tableaux blancs visuels"
 
 #: src/apps/app-code.tsx
 msgid "Collapse all"
@@ -13341,6 +13345,10 @@ msgid "Manage email and calendar"
 msgstr "Gérer les e-mails et le calendrier"
 
 #: src/connections/descriptions.ts
+msgid "Manage employee records and benefits"
+msgstr "Gérer dossiers employés et avantages"
+
+#: src/connections/descriptions.ts
 msgid "Manage employee records and leave"
 msgstr "Gérer les dossiers employés et congés"
 
@@ -13349,12 +13357,12 @@ msgid "Manage ERP, financials, and inventory"
 msgstr "Gérer ERP, finances et stocks"
 
 #: src/connections/descriptions.ts
-msgid "Manage HR, payroll, and finance"
-msgstr "Gérer RH, paie et finances"
+msgid "Manage HR, people, and finance"
+msgstr "Gérer RH, personnel et finances"
 
 #: src/connections/descriptions.ts
-msgid "Manage HR, recruiting, and payroll"
-msgstr "Gérer RH, recrutement et paie"
+msgid "Manage HR, recruiting, and attendance"
+msgstr "Gérer RH, recrutement et présences"
 
 #: src/connections/connector-information.tsx
 msgid "Manage in Settings"
@@ -13377,12 +13385,12 @@ msgid "Manage pages, posts, and messages"
 msgstr "Gérer pages, publications et messages"
 
 #: src/connections/descriptions.ts
-msgid "Manage payments, invoices, and subscriptions"
-msgstr "Gérer paiements, factures et abonnements"
+msgid "Manage Postgres databases and tables"
+msgstr "Gérer bases Postgres et tables"
 
 #: src/connections/descriptions.ts
-msgid "Manage Postgres databases and auth"
-msgstr "Gérer bases Postgres et authentification"
+msgid "Manage posts and company updates"
+msgstr "Gérer publications et actualités d'entreprise"
 
 #: src/connections/descriptions.ts
 msgid "Manage recruiting and candidate pipelines"
@@ -17181,10 +17189,6 @@ msgstr "Uniquement dans vos propres chats"
 msgid "Problems"
 msgstr "Problèmes"
 
-#: src/connections/descriptions.ts
-msgid "Process payments and track sales"
-msgstr "Traiter les paiements et suivre les ventes"
-
 #: src/brain/memory-words.tsx
 msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Product"
@@ -18880,10 +18884,6 @@ msgstr "Exécution du {date}"
 msgid "run on their own"
 msgstr "se font d’elles-mêmes"
 
-#: src/connections/descriptions.ts
-msgid "Run payroll and employee benefits"
-msgstr "Gérer la paie et les avantages sociaux"
-
 #: src/workflows/today-lanes.tsx
 msgctxt "a run going on now"
 msgid "running"
@@ -19322,6 +19322,14 @@ msgid "Search and edit team wikis"
 msgstr "Rechercher et modifier les wikis d'équipe"
 
 #: src/connections/descriptions.ts
+msgid "Search and organize cloud files"
+msgstr "Rechercher et organiser des fichiers cloud"
+
+#: src/connections/descriptions.ts
+msgid "Search and organize synced files"
+msgstr "Rechercher et organiser des fichiers synchronisés"
+
+#: src/connections/descriptions.ts
 msgid "Search and synthesize web answers"
 msgstr "Rechercher et synthétiser des réponses web"
 
@@ -19644,16 +19652,8 @@ msgid "Send again"
 msgstr "Renvoyer"
 
 #: src/connections/descriptions.ts
-msgid "Send and convert international payments"
-msgstr "Envoyer et convertir des paiements internationaux"
-
-#: src/connections/descriptions.ts
 msgid "Send and manage electronic signatures"
 msgstr "Envoyer et gérer des signatures électroniques"
-
-#: src/connections/descriptions.ts
-msgid "Send and receive online payments"
-msgstr "Envoyer et recevoir des paiements en ligne"
 
 #: src/connections/descriptions.ts
 msgid "Send and track e-signatures"
@@ -19931,10 +19931,6 @@ msgstr "Partager {name} avec l'entreprise ?"
 #: src/frame/setting-up.tsx
 msgid "Share once it's ready"
 msgstr "Partagez-le dès qu’il est prêt"
-
-#: src/connections/descriptions.ts
-msgid "Share posts and manage networks"
-msgstr "Partager des publications et gérer son réseau"
 
 #: src/brain/memory-share.tsx
 msgid "Share this memory?"
@@ -21372,14 +21368,6 @@ msgstr "Arrêté."
 #: src/workflows/run-panel.tsx
 msgid "Stops the run"
 msgstr "Arrête l’exécution"
-
-#: src/connections/descriptions.ts
-msgid "Store and share cloud files"
-msgstr "Stocker et partager des fichiers cloud"
-
-#: src/connections/descriptions.ts
-msgid "Store, sync, and share files"
-msgstr "Stocker, synchroniser et partager des fichiers"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Stored encrypted. Only the last four characters remain visible."
@@ -24928,6 +24916,10 @@ msgid "Track corporate cards and spend"
 msgstr "Suivre les cartes d'entreprise et dépenses"
 
 #: src/connections/descriptions.ts
+msgid "Track customers, products, and balances"
+msgstr "Suivre clients, produits et soldes"
+
+#: src/connections/descriptions.ts
 msgid "Track deals and sales pipelines"
 msgstr "Suivre les affaires et pipelines commerciaux"
 
@@ -24952,12 +24944,16 @@ msgid "Track open quotes"
 msgstr "Suivre les devis en cours"
 
 #: src/connections/descriptions.ts
+msgid "Track orders, catalog, and sales"
+msgstr "Suivre commandes, catalogue et ventes"
+
+#: src/connections/descriptions.ts
 msgid "Track product analytics and flags"
 msgstr "Suivre l'analytique produit et les flags"
 
 #: src/connections/descriptions.ts
-msgid "Track time and send invoices"
-msgstr "Suivre le temps et envoyer des factures"
+msgid "Track time and project hours"
+msgstr "Suivre le temps et les heures projet"
 
 #: src/connections/descriptions.ts
 msgid "Track website traffic and conversions"
@@ -25735,6 +25731,10 @@ msgstr "Consulter"
 #: src/connections/permissions/permission-choice.tsx
 msgid "View and change"
 msgstr "Consulter et modifier"
+
+#: src/connections/descriptions.ts
+msgid "View and organize visual boards"
+msgstr "Consulter et organiser des tableaux visuels"
 
 #: src/drafts/draft-history.tsx
 msgid "View changes"

@@ -7,17 +7,112 @@ import { messages as french } from "../locales/fr/messages.po";
 import { messages as dutch } from "../locales/nl/messages.po";
 import { promptsOf } from "./connector-prompts.ts";
 import {
+  allCuratedDescriptions,
   descriptionOf,
   matchedDescriptionOf,
   shortTagline,
+  taglineOf,
 } from "./descriptions.ts";
 
-// What an app in the catalog is for: Grasp's own connectors and curated
-// well-known Composio toolkits in the page's language, and every remaining
-// long-tail toolkit shortened cleanly from the catalog's own description while
-// preserving the full English and raw catalog text for search.
+// What an app in the catalog is for: `descriptionOf` keeps the full catalog
+// description for detail pages, panels, and tooltips (with Grasp's own
+// built-ins localized); `taglineOf` returns crisp short taglines for compact
+// list rows; `matchedDescriptionOf` preserves curated localized, English, and
+// raw catalog text so search finds every app cleanly.
 
 describe(descriptionOf, () => {
+  afterEach(() => {
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  const microsoft = {
+    source: "native",
+    id: "microsoft",
+    name: "Microsoft 365",
+    description: null,
+  };
+  const notion = {
+    source: "connector",
+    id: "notion",
+    name: "Notion",
+    description: null,
+  };
+  const github = {
+    source: "composio",
+    id: "github",
+    name: "GitHub",
+    description:
+      "GitHub is a cloud-based developer platform for hosting code repositories and pull requests.",
+  };
+  const apaleo = {
+    source: "composio",
+    id: "apaleo",
+    name: "Apaleo",
+    description:
+      "Apaleo is a cloud-based property management platform handling reservations, billing, and housekeeping.",
+  };
+  const madeFromUrl = {
+    source: "connector",
+    id: `mcp_${"0".repeat(32)}`,
+    name: "Internal MCP",
+    description: null,
+  };
+
+  it("words Grasp's own connectors in the page's language and keeps full catalog descriptions for Composio apps", () => {
+    expect(promptsOf({ id: "constructor", group: "Other" })).toStrictEqual(
+      promptsOf({ id: madeFromUrl.id, group: "Other" })
+    );
+    const entries = [microsoft, notion, github, apaleo, madeFromUrl];
+    const english = entries.map(descriptionOf);
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const inDutch = entries.map(descriptionOf);
+    expect({ english, inDutch }).toStrictEqual({
+      english: [
+        "Outlook email, calendar, and OneDrive files",
+        "Search and update pages, wikis, and databases",
+        github.description,
+        apaleo.description,
+        null,
+      ],
+      inDutch: [
+        "Outlook-e-mail, agenda en OneDrive-bestanden",
+        "Pagina's, wiki's en databases doorzoeken en bijwerken",
+        github.description,
+        apaleo.description,
+        null,
+      ],
+    });
+  });
+
+  it("matches curated connectors in the page's language, English, and their raw catalog description", () => {
+    const own = [
+      ...["microsoft", "google"].map((id) => ({ source: "native", id })),
+      ...["linear", "notion", "sentry", "canva"].map((id) => ({
+        source: "connector",
+        id,
+      })),
+    ].map((entry) => ({ ...entry, description: null }));
+    const english = own.map(descriptionOf);
+    i18n.loadAndActivate({ locale: "de", messages: german });
+    expect(own.map(matchedDescriptionOf)).toStrictEqual(
+      own.map((entry, at) => `${descriptionOf(entry)} ${english[at]}`)
+    );
+
+    const googledocs = {
+      source: "composio",
+      id: "googledocs",
+      name: "Google Docs",
+      description:
+        "Google Docs is a cloud-based word processor with real-time collaboration.",
+    };
+    expect(matchedDescriptionOf(googledocs)).toBe(
+      "Dokumente schreiben und bearbeiten Write and edit documents Google Docs is a cloud-based word processor with real-time collaboration."
+    );
+    expect(matchedDescriptionOf(apaleo)).toBe(apaleo.description);
+  });
+});
+
+describe(taglineOf, () => {
   afterEach(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
   });
@@ -61,15 +156,12 @@ describe(descriptionOf, () => {
     name: "Internal MCP",
     description: null,
   };
-  const entries = [microsoft, notion, github, calendly, apaleo, madeFromUrl];
 
   it("words curated connectors in the page's language and shortens long-tail catalog descriptions", () => {
-    expect(promptsOf({ id: "constructor", group: "Other" })).toStrictEqual(
-      promptsOf({ id: madeFromUrl.id, group: "Other" })
-    );
-    const english = entries.map(descriptionOf);
+    const entries = [microsoft, notion, github, calendly, apaleo, madeFromUrl];
+    const english = entries.map(taglineOf);
     i18n.loadAndActivate({ locale: "nl", messages: dutch });
-    const inDutch = entries.map(descriptionOf);
+    const inDutch = entries.map(taglineOf);
     expect({ english, inDutch }).toStrictEqual({
       english: [
         "Outlook email, calendar, and OneDrive files",
@@ -99,11 +191,11 @@ describe(descriptionOf, () => {
         "SendGrid is a cloud-based email delivery platform providing transactional and marketing email.",
     };
     i18n.loadAndActivate({ locale: "de", messages: german });
-    const de = descriptionOf(sample);
+    const de = taglineOf(sample);
     i18n.loadAndActivate({ locale: "es", messages: spanish });
-    const es = descriptionOf(sample);
+    const es = taglineOf(sample);
     i18n.loadAndActivate({ locale: "fr", messages: french });
-    const fr = descriptionOf(sample);
+    const fr = taglineOf(sample);
     expect({ de, es, fr }).toStrictEqual({
       de: "Transaktions-E-Mails senden",
       es: "Envía correos transaccionales",
@@ -111,36 +203,29 @@ describe(descriptionOf, () => {
     });
   });
 
-  it("matches curated connectors in the page's language, English, and their raw catalog description", () => {
-    const own = [
-      ...["microsoft", "google"].map((id) => ({ source: "native", id })),
-      ...["linear", "notion", "sentry", "canva"].map((id) => ({
-        source: "connector",
-        id,
-      })),
-    ].map((entry) => ({ ...entry, description: null }));
-    const english = own.map(descriptionOf);
-    i18n.loadAndActivate({ locale: "de", messages: german });
-    expect(own.map(matchedDescriptionOf)).toStrictEqual(
-      own.map((entry, at) => `${descriptionOf(entry)} ${english[at]}`)
+  it("keeps every curated entry's English field aligned with its message and free of trailing periods", () => {
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+    const mismatches = allCuratedDescriptions().flatMap(
+      ([source, id, entry]) => {
+        const rendered = i18n._(entry.words);
+        const problems: string[] = [];
+        if (rendered !== entry.english) {
+          problems.push(
+            `${source}:${id} drift: "${rendered}" !== "${entry.english}"`
+          );
+        }
+        if (entry.english.endsWith(".")) {
+          problems.push(`${source}:${id} ends with a period`);
+        }
+        return problems;
+      }
     );
-
-    const googledocs = {
-      source: "composio",
-      id: "googledocs",
-      name: "Google Docs",
-      description:
-        "Google Docs is a cloud-based word processor with real-time collaboration.",
-    };
-    expect(matchedDescriptionOf(googledocs)).toBe(
-      "Dokumente schreiben und bearbeiten Write and edit documents Google Docs is a cloud-based word processor with real-time collaboration."
-    );
-    expect(matchedDescriptionOf(apaleo)).toBe(apaleo.description);
+    expect(mismatches).toStrictEqual([]);
   });
 
   it("returns null for empty or whitespace-only descriptions", () => {
     expect(
-      descriptionOf({
+      taglineOf({
         source: "composio",
         id: "unknown_tool",
         name: "Unknown",
@@ -198,43 +283,88 @@ describe(shortTagline, () => {
     expect(shortTagline(input, name)).toBe(want);
   });
 
-  it("strips stacked marketing adjectives and audience boilerplate", () => {
+  it("keeps 'X, Y, and Z' lists intact instead of cutting mid-list", () => {
     expect(
+      shortTagline(
+        "Asana helps teams organize, track, and manage their work.",
+        "Asana"
+      )
+    ).toBe("Organize, track, and manage their work");
+    expect(
+      shortTagline(
+        "Microsoft Teams integrates chat, video meetings, and file storage across your organization.",
+        "Microsoft Teams"
+      )
+    ).toBe("Chat, video meetings, and file storage");
+  });
+
+  it("strips any leading third-person verb, 'Use {Name} to', and leftover leading articles", () => {
+    expect(
+      shortTagline("Mem0 assists with long-term memory for AI agents.", "Mem0")
+    ).toBe("Assists with long-term memory");
+    expect(shortTagline("iCloud stores photos.", "iCloud")).toBe(
+      "Stores photos"
+    );
+    expect(
+      shortTagline("Use Acme to manage invoices and expenses.", "Acme")
+    ).toBe("Manage invoices and expenses");
+    expect(shortTagline("Acme - the best CRM for small teams.", "Acme")).toBe(
+      "CRM for small teams"
+    );
+  });
+
+  it("strips stacked marketing adjectives and audience or generic-noun wrappers", () => {
+    expect([
       shortTagline(
         "Acme is a modern, cloud-based, and AI-powered billing tool for SaaS teams.",
         "Acme"
-      )
-    ).toBe("Billing tool for SaaS teams");
-    expect(
+      ),
       shortTagline(
         "Acme helps teams track inventory and shipments across warehouses.",
         "Acme"
-      )
-    ).toBe("Track inventory and shipments");
-    expect(
+      ),
       shortTagline(
         "Acme allows users to automate onboarding checklists and tasks.",
         "Acme"
-      )
-    ).toBe("Automate onboarding checklists and tasks");
-    expect(
-      shortTagline("Acme lets you publish interactive product guides.", "Acme")
-    ).toBe("Publish interactive product guides");
-    expect(
+      ),
+      shortTagline("Acme lets you publish interactive product guides.", "Acme"),
       shortTagline(
         "Acme, a cloud-based sales platform, manages pipelines and quotes.",
         "Acme"
-      )
-    ).toBe("Sales platform");
+      ),
+      shortTagline(
+        "Platform to help you manage your business finances and operations.",
+        "FinApp"
+      ),
+    ]).toStrictEqual([
+      "Billing tool for SaaS teams",
+      "Track inventory and shipments",
+      "Automate onboarding checklists and tasks",
+      "Publish interactive product guides",
+      "Sales platform",
+      "Manage your business finances and operations",
+    ]);
   });
 
-  it("caps long phrases without mid-word truncation or dangling prepositions", () => {
+  it("backs up cleanly instead of cutting mid-phrase on long descriptions", () => {
+    expect(
+      shortTagline(
+        "Social news website focusing on computer science and entrepreneurship.",
+        "Hacker News"
+      )
+    ).toBe("Social news website");
+    expect(
+      shortTagline(
+        "Real-time API for structured search engine results from Google and Bing.",
+        "SerpApi"
+      )
+    ).toBe("Real-time API");
     expect(
       shortTagline(
         "Automate complex workflows across teams and enterprises everywhere.",
         "FlowTool"
       )
-    ).toBe("Automate complex workflows across teams");
+    ).toBe("Automate complex workflows");
     expect(
       shortTagline(
         "Customer relationship management software for enterprise sales and marketing teams.",
@@ -243,19 +373,28 @@ describe(shortTagline, () => {
     ).toBe("Customer relationship management software");
   });
 
-  it("handles missing names, short phrases, mixed-case terms, and bare prepositions", () => {
-    expect(
+  it("handles missing names, short phrases, special casing, and bare prepositions", () => {
+    expect([
       shortTagline(
         "Apaleo is a cloud-based property management platform handling reservations."
-      )
-    ).toBe("Property management platform");
-    expect(shortTagline("A toolkit.", "Google")).toBe("A toolkit");
-    expect(shortTagline("Foo integrates with Slack and Jira.", "Foo")).toBe(
-      "Integrates with Slack and Jira"
-    );
-    expect(
-      shortTagline("Foo offers iOS app testing, crash logs, and builds.", "Foo")
-    ).toBe("iOS app testing");
-    expect(shortTagline("   ")).toBe("");
+      ),
+      shortTagline("A toolkit.", "Google"),
+      shortTagline("Foo integrates with Slack and Jira.", "Foo"),
+      shortTagline(
+        "Foo offers iOS app testing, crash logs, and builds.",
+        "Foo"
+      ),
+      shortTagline("macOS window manager for power users.", "Magnet"),
+      shortTagline("npm package registry for JavaScript libraries.", "npm"),
+      shortTagline("   "),
+    ]).toStrictEqual([
+      "Property management platform",
+      "A toolkit",
+      "Integrates with Slack and Jira",
+      "iOS app testing",
+      "macOS window manager",
+      "npm package registry",
+      "",
+    ]);
   });
 });

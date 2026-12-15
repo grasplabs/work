@@ -2,15 +2,18 @@ import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-// What each app in the catalog is for, in a short tagline (3-5 words, never
-// repeating the app's name or ending in a period). Grasp's own connectors
-// (`native` and `connector`) and the best-known Composio toolkits have curated
-// taglines translated into every page language; every remaining Composio
-// toolkit is shortened deterministically from the catalog's own description so
-// rows stay crisp without truncating mid-sentence.
+// What each app in the catalog is for. Grasp's own connectors (`native` and
+// `connector`) carry no catalog description, so `descriptionOf` returns their
+// localized sentence while leaving every other connector's full catalog
+// description intact for detail pages, panels, and tooltips. For compact list
+// rows (`taglineOf`), curated well-known apps use short action-oriented
+// taglines (3-5 words, never repeating the app's name or ending in a period)
+// in all five page languages, and every remaining long-tail toolkit is
+// shortened deterministically (up to 6 words / 44 chars) from its catalog
+// description.
 
-/** A curated connector description: shown in the page's language, matched in English too. */
-interface OwnDescription {
+/** A curated connector tagline: shown in the page's language, matched in English too. */
+export interface OwnDescription {
   words: MessageDescriptor;
   /**
    * The same tagline in English, which matching reads in every language:
@@ -42,8 +45,8 @@ const canvaTagline = tagline(
   "Create, review, and update team designs"
 );
 
-/** Curated taglines for Grasp's own connectors and the best-known Composio toolkits. */
-const ownDescriptions: Readonly<
+/** Grasp's own connectors (`native` and `connector`), which have no catalog description. */
+const ownBuiltInDescriptions: Readonly<
   Partial<Record<string, Readonly<Partial<Record<string, OwnDescription>>>>>
 > = {
   native: {
@@ -62,6 +65,13 @@ const ownDescriptions: Readonly<
     sentry: sentryTagline,
     canva: canvaTagline,
   },
+};
+
+/** Curated short taglines for Grasp's own connectors and the best-known Composio toolkits. */
+const curatedDescriptions: Readonly<
+  Partial<Record<string, Readonly<Partial<Record<string, OwnDescription>>>>>
+> = {
+  ...ownBuiltInDescriptions,
   composio: {
     linear: linearTagline,
     notion: notionTagline,
@@ -108,8 +118,8 @@ const ownDescriptions: Readonly<
       "Chat in servers and channels"
     ),
     linkedin: tagline(
-      msg`Share posts and manage networks`,
-      "Share posts and manage networks"
+      msg`Manage posts and company updates`,
+      "Manage posts and company updates"
     ),
     youtube: tagline(
       msg`Manage videos, channels, and playlists`,
@@ -132,12 +142,12 @@ const ownDescriptions: Readonly<
       "Manage CRM, finance, and operations"
     ),
     box: tagline(
-      msg`Store and share cloud files`,
-      "Store and share cloud files"
+      msg`Search and organize cloud files`,
+      "Search and organize cloud files"
     ),
     miro: tagline(
-      msg`Collaborate on visual whiteboards`,
-      "Collaborate on visual whiteboards"
+      msg`View and organize visual boards`,
+      "View and organize visual boards"
     ),
     gitlab: tagline(
       msg`Manage repositories, issues, and pipelines`,
@@ -148,8 +158,8 @@ const ownDescriptions: Readonly<
       "Manage repositories and pull requests"
     ),
     supabase: tagline(
-      msg`Manage Postgres databases and auth`,
-      "Manage Postgres databases and auth"
+      msg`Manage Postgres databases and tables`,
+      "Manage Postgres databases and tables"
     ),
     snowflake: tagline(
       msg`Query cloud data warehouses`,
@@ -192,20 +202,20 @@ const ownDescriptions: Readonly<
       "Manage IT tickets and workflows"
     ),
     workday: tagline(
-      msg`Manage HR, payroll, and finance`,
-      "Manage HR, payroll, and finance"
+      msg`Manage HR, people, and finance`,
+      "Manage HR, people, and finance"
     ),
     bamboohr: tagline(
       msg`Manage employee records and leave`,
       "Manage employee records and leave"
     ),
     personio: tagline(
-      msg`Manage HR, recruiting, and payroll`,
-      "Manage HR, recruiting, and payroll"
+      msg`Manage HR, recruiting, and attendance`,
+      "Manage HR, recruiting, and attendance"
     ),
     gusto: tagline(
-      msg`Run payroll and employee benefits`,
-      "Run payroll and employee benefits"
+      msg`Manage employee records and benefits`,
+      "Manage employee records and benefits"
     ),
     greenhouse: tagline(
       msg`Track candidates and hiring pipelines`,
@@ -252,12 +262,12 @@ const ownDescriptions: Readonly<
       "Manage ERP, financials, and inventory"
     ),
     paypal: tagline(
-      msg`Send and receive online payments`,
-      "Send and receive online payments"
+      msg`Check transactions and account activity`,
+      "Check transactions and account activity"
     ),
     square: tagline(
-      msg`Process payments and track sales`,
-      "Process payments and track sales"
+      msg`Track orders, catalog, and sales`,
+      "Track orders, catalog, and sales"
     ),
     ramp: tagline(
       msg`Track corporate cards and spend`,
@@ -268,8 +278,8 @@ const ownDescriptions: Readonly<
       "Manage business cards and expenses"
     ),
     wise: tagline(
-      msg`Send and convert international payments`,
-      "Send and convert international payments"
+      msg`Check balances and exchange rates`,
+      "Check balances and exchange rates"
     ),
     tableau: tagline(
       msg`Explore dashboards and visual analytics`,
@@ -316,8 +326,8 @@ const ownDescriptions: Readonly<
       "Plan projects and track deliverables"
     ),
     harvest: tagline(
-      msg`Track time and send invoices`,
-      "Track time and send invoices"
+      msg`Track time and project hours`,
+      "Track time and project hours"
     ),
     toggl: tagline(
       msg`Track work hours and projects`,
@@ -404,8 +414,8 @@ const ownDescriptions: Readonly<
       "Resolve customer support tickets"
     ),
     stripe: tagline(
-      msg`Manage payments, invoices, and subscriptions`,
-      "Manage payments, invoices, and subscriptions"
+      msg`Track customers, products, and balances`,
+      "Track customers, products, and balances"
     ),
     docusign: tagline(
       msg`Send and manage electronic signatures`,
@@ -420,8 +430,8 @@ const ownDescriptions: Readonly<
       "Schedule and manage video meetings"
     ),
     dropbox: tagline(
-      msg`Store, sync, and share files`,
-      "Store, sync, and share files"
+      msg`Search and organize synced files`,
+      "Search and organize synced files"
     ),
     confluence: tagline(
       msg`Search and edit team wikis`,
@@ -437,6 +447,20 @@ const ownDescriptions: Readonly<
     ),
   },
 };
+
+/** Every curated entry as `[source, id, entry]`, for catalog integrity checks. */
+export const allCuratedDescriptions = (): readonly (readonly [
+  source: string,
+  id: string,
+  entry: OwnDescription,
+])[] =>
+  Object.entries(curatedDescriptions).flatMap(([source, byId]) =>
+    byId === undefined
+      ? []
+      : Object.entries(byId).flatMap(([id, entry]) =>
+          entry === undefined ? [] : ([[source, id, entry]] as const)
+        )
+  );
 
 /** Maximum words kept by {@link shortTagline} for long-tail catalog descriptions. */
 const maxTaglineWords = 6;
@@ -454,6 +478,7 @@ const fluffAdjectives = new Set([
   "ai-powered",
   "all-in-one",
   "automated",
+  "best",
   "best-in-class",
   "cloud-based",
   "collaborative",
@@ -463,11 +488,15 @@ const fluffAdjectives = new Set([
   "customizable",
   "cutting-edge",
   "digital",
+  "easiest",
   "easy-to-use",
   "end-to-end",
   "enterprise",
   "enterprise-grade",
   "fast",
+  "fastest",
+  "favorite",
+  "favourite",
   "flexible",
   "free",
   "full-featured",
@@ -483,6 +512,7 @@ const fluffAdjectives = new Set([
   "multi-channel",
   "next-gen",
   "next-generation",
+  "number-one",
   "omnichannel",
   "online",
   "open-source",
@@ -494,9 +524,13 @@ const fluffAdjectives = new Set([
   "scalable",
   "secure",
   "simple",
+  "simplest",
   "smart",
+  "smartest",
   "streamlined",
+  "top",
   "trusted",
+  "ultimate",
   "unified",
   "user-friendly",
   "versatile",
@@ -550,14 +584,63 @@ const trailingStopwords = new Set([
   "/",
 ]);
 
+/** Introducers where a truncated phrase backs up cleanly instead of stopping mid-phrase. */
+const phraseIntroducers = new Set([
+  "about",
+  "across",
+  "and",
+  "as",
+  "at",
+  "by",
+  "focusing",
+  "for",
+  "from",
+  "in",
+  "including",
+  "into",
+  "like",
+  "of",
+  "on",
+  "onto",
+  "or",
+  "that",
+  "through",
+  "to",
+  "using",
+  "via",
+  "when",
+  "where",
+  "which",
+  "while",
+  "who",
+  "whose",
+  "with",
+  "without",
+]);
+
+/** Lowercase proper technical names whose leading letter stays lowercase. */
+const lowercaseProperNames = new Set([
+  "curl",
+  "ffmpeg",
+  "git",
+  "jq",
+  "kubectl",
+  "npm",
+  "pnpm",
+  "ssh",
+]);
+
 const barePreposition = /^(?:with|to|for|in|on|into|from|by|at)\s+/iu;
-const leadingArticle = /^(?:a|an)\s+/iu;
+const leadingArticle = /^(?:a|an|the)\s+/iu;
 const genericSubject = String.raw`(?:[A-Z][\w.-]*(?:\s+[A-Z][\w.-]*){0,2}|This\s+(?:app|tool|platform|service|connector|integration))`;
 const audience = String.raw`(?:teams|users|businesses|companies|organizations|developers|people|customers|you)`;
 const leadingVerbs = String.raw`(?:offers|provides|enables|helps|lets|allows|delivers|automates|simplifies|streamlines|connects|integrates)`;
 const genericVerbs = String.raw`(?:offers|provides|delivers|automates|simplifies|streamlines)`;
+const genericWrapper =
+  /^(?:(?:a|an|the)\s+)?(?:platform|tool|app|service|solution|software|workspace|system|suite)\s+(?:to\s+help\s+(?:(?:you|teams|users|businesses|companies|organizations|developers|people)\s+)?|that\s+(?:helps|lets|allows|enables)\s+(?:you|teams|users|businesses|companies|organizations|developers|people)\s+(?:to\s+)?|designed\s+to\s+|built\s+to\s+)/iu;
 
 const genericBoilerplate: readonly RegExp[] = [
+  new RegExp(String.raw`^Use\s+${genericSubject}\s+to\s+`, "u"),
   new RegExp(String.raw`^${genericSubject}\s+is\s+(?:a|an|the)\s+`, "u"),
   new RegExp(
     String.raw`^${genericSubject}\s+(?:helps|lets|allows|enables)\s+${audience}\s+(?:to\s+)?`,
@@ -573,20 +656,34 @@ const sentenceBoundary = /(?<!\b[A-Za-z])[.!?]\s+|;\s+|\s+[—–]\s+|\s+\(/u;
 
 /** Clause boundaries cut once at least two words precede them. */
 const twoWordClause =
-  /,\s+|\s+(?:that|which|with|providing|offering|handling|enabling|helping|designed|built|used|featuring|allowing|integrating|powering|combining|supporting|where)\s+|\s+to\s+(?:help|streamline|automate|simplify)\s+|\s+for\s+[a-z]+ing\b/giu;
+  /,\s+|\s+(?:that|which|with|providing|offering|handling|enabling|helping|designed|built|used|featuring|allowing|integrating|powering|combining|supporting|where|focusing|focused|specializing|specialized|tailored|geared|aimed|dedicated|including|from|across|without|through)\s+|\s+to\s+(?:help|streamline|automate|simplify)\s+|\s+for\s+[a-z]+ing\b/giu;
 
 /** Prepositional boundaries cut once at least three words precede them. */
 const threeWordClause = /\s+(?:for|to)\s+/giu;
 
-const wordCount = (text: string): number =>
-  text.trim() === "" ? 0 : text.trim().split(/\s+/u).length;
+const commaListContinuation = /^,\s+(?:and|or)\b/iu;
 
-/** Strips leading `"{Name} is a/an ..."` or `"{Name} provides/automates ..."` boilerplate. */
-const stripBoilerplate = (text: string, name?: string): string => {
-  const trimmedName = name?.trim() ?? "";
-  if (trimmedName !== "") {
-    const subject = String.raw`${escapeRegex(trimmedName)}(?:\s+(?:API|app|platform|integration))?`;
-    const namedPatterns: readonly RegExp[] = [
+interface NamedMatcher {
+  stripPatterns: readonly RegExp[];
+  subjectPrefix: RegExp;
+  anyVerbPrefix: RegExp;
+}
+
+const maxCachedNames = 512;
+const namedMatcherCache = new Map<string, NamedMatcher>();
+
+const namedMatcherFor = (trimmedName: string): NamedMatcher => {
+  const cached = namedMatcherCache.get(trimmedName);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const subject = String.raw`${escapeRegex(trimmedName)}(?:\s+(?:API|app|platform|integration))?`;
+  const built: NamedMatcher = {
+    stripPatterns: [
+      new RegExp(
+        String.raw`^(?:Use|Connect|Integrate)\s+${subject}\s+to\s+`,
+        "iu"
+      ),
       new RegExp(String.raw`^${subject}\s+is\s+(?:(?:a|an|the)\s+)?`, "iu"),
       new RegExp(String.raw`^${subject},\s+(?:a|an|the)\s+`, "iu"),
       new RegExp(
@@ -598,41 +695,87 @@ const stripBoilerplate = (text: string, name?: string): string => {
         "iu"
       ),
       new RegExp(String.raw`^${subject}\s*[-–—:]\s+`, "iu"),
-    ];
-    for (const pattern of namedPatterns) {
-      const match = pattern.exec(text);
+    ],
+    subjectPrefix: new RegExp(String.raw`^${subject}\s+`, "iu"),
+    anyVerbPrefix: new RegExp(
+      String.raw`^${subject}\s+(?=(?:[a-z]{3,}s|has|does|goes|can|will)\b)`,
+      "iu"
+    ),
+  };
+  if (namedMatcherCache.size >= maxCachedNames) {
+    namedMatcherCache.clear();
+  }
+  namedMatcherCache.set(trimmedName, built);
+  return built;
+};
+
+const wordCount = (text: string): number =>
+  text.trim() === "" ? 0 : text.trim().split(/\s+/u).length;
+
+/** Strips leading `"{Name} is a/an ..."`, `"{Name} <verb> ..."`, or `"Use {Name} to ..."` boilerplate. */
+const stripBoilerplate = (text: string, name?: string): string => {
+  let result = text;
+  const trimmedName = name?.trim() ?? "";
+  let strippedLead = false;
+
+  if (trimmedName !== "") {
+    const { stripPatterns, subjectPrefix, anyVerbPrefix } =
+      namedMatcherFor(trimmedName);
+    for (const pattern of stripPatterns) {
+      const match = pattern.exec(result);
       if (match !== null) {
-        const rest = text.slice(match[0].length);
+        const rest = result.slice(match[0].length);
         if (rest !== "" && !barePreposition.test(rest)) {
-          return rest;
+          result = rest;
+          strippedLead = true;
+          break;
         }
         // e.g. "Foo integrates with Slack": keep the verb, drop only the name.
-        const subjectOnly = new RegExp(String.raw`^${subject}\s+`, "iu").exec(
-          text
-        );
+        const subjectOnly = subjectPrefix.exec(result);
         if (subjectOnly !== null) {
-          return text.slice(subjectOnly[0].length);
+          result = result.slice(subjectOnly[0].length);
+          strippedLead = true;
+          break;
+        }
+      }
+    }
+    if (!strippedLead) {
+      // Any other third-person verb after the app name ("iCloud stores photos", "Mem0 assists with ...").
+      const verbLead = anyVerbPrefix.exec(result);
+      if (verbLead !== null) {
+        result = result.slice(verbLead[0].length);
+        strippedLead = true;
+      }
+    }
+  }
+
+  if (!strippedLead) {
+    for (const pattern of genericBoilerplate) {
+      const match = pattern.exec(result);
+      if (match !== null) {
+        const rest = result.slice(match[0].length);
+        if (rest !== "" && !barePreposition.test(rest)) {
+          result = rest;
+          break;
         }
       }
     }
   }
-  for (const pattern of genericBoilerplate) {
-    const match = pattern.exec(text);
-    if (match !== null) {
-      const rest = text.slice(match[0].length);
-      if (rest !== "" && !barePreposition.test(rest)) {
-        return rest;
-      }
-    }
+
+  const wrapper = genericWrapper.exec(result);
+  if (wrapper !== null && wordCount(result.slice(wrapper[0].length)) >= 2) {
+    result = result.slice(wrapper[0].length);
   }
-  const article = leadingArticle.exec(text);
+
+  const article = leadingArticle.exec(result);
   if (article !== null) {
-    const rest = text.slice(article[0].length);
+    const rest = result.slice(article[0].length);
     if (wordCount(rest) >= 2) {
-      return rest;
+      result = rest;
     }
   }
-  return text;
+
+  return result;
 };
 
 /** Strips leading marketing adjectives while at least two words remain. */
@@ -669,7 +812,7 @@ const stripLeadingFluff = (text: string): string => {
   return current;
 };
 
-/** Finds the earliest match of `pattern` with at least `minWords` before it (never leaving just `name`). */
+/** Finds the earliest match of `pattern` with at least `minWords` before it (never leaving just `name` or breaking an "X, Y, and Z" list). */
 const earliestBoundary = (
   text: string,
   pattern: RegExp,
@@ -683,6 +826,14 @@ const earliestBoundary = (
     match = pattern.exec(text)
   ) {
     const prefix = text.slice(0, match.index).trim();
+    const isComma = match[0].startsWith(",");
+    if (
+      isComma &&
+      (prefix.includes(",") ||
+        commaListContinuation.test(text.slice(match.index)))
+    ) {
+      continue;
+    }
     if (
       wordCount(prefix) >= minWords &&
       (lowerName === "" || prefix.toLowerCase() !== lowerName)
@@ -710,7 +861,18 @@ const cutAtClause = (text: string, name?: string): string => {
   return boundary === undefined ? cut : cut.slice(0, boundary);
 };
 
-/** Caps `text` to the word and character budgets without dangling prepositions or trailing punctuation. */
+/** When a phrase had to be truncated by the cap, backs up to the last safe phrase introducer rather than cutting mid-phrase. */
+const backUpFromMidPhrase = (kept: readonly string[]): string[] => {
+  for (let i = kept.length - 1; i >= 2; i -= 1) {
+    const word = (kept[i] ?? "").replace(/[.,;:!?…]+$/u, "").toLowerCase();
+    if (phraseIntroducers.has(word)) {
+      return kept.slice(0, i);
+    }
+  }
+  return [...kept];
+};
+
+/** Caps `text` to the word and character budgets without mid-phrase cuts, dangling prepositions, or trailing punctuation. */
 const capWords = (text: string): string => {
   const cleaned = text.replace(/[.,;:!?…]+$/u, "").trim();
   if (cleaned === "") {
@@ -731,24 +893,29 @@ const capWords = (text: string): string => {
     kept.push(word);
     length = nextLength;
   }
-  while (kept.length > 0) {
-    const last = (kept.at(-1) ?? "").replace(/[.,;:!?…–—-]+$/u, "");
+  const trimmed = kept.length < words.length ? backUpFromMidPhrase(kept) : kept;
+  while (trimmed.length > 0) {
+    const last = (trimmed.at(-1) ?? "").replace(/[.,;:!?…–—-]+$/u, "");
     if (last === "") {
-      kept.pop();
+      trimmed.pop();
       continue;
     }
-    kept[kept.length - 1] = last;
-    if (kept.length > 1 && trailingStopwords.has(last.toLowerCase())) {
-      kept.pop();
+    trimmed[trimmed.length - 1] = last;
+    if (trimmed.length > 1 && trailingStopwords.has(last.toLowerCase())) {
+      trimmed.pop();
       continue;
     }
     break;
   }
-  return kept.join(" ");
+  return trimmed.join(" ");
 };
 
 const capitalize = (text: string): string => {
-  if (text === "" || /^[a-z][A-Z]/u.test(text)) {
+  if (text === "") {
+    return "";
+  }
+  const firstWord = text.split(/\s+/u)[0] ?? "";
+  if (/^[a-z]+[A-Z]/u.test(firstWord) || lowercaseProperNames.has(firstWord)) {
     return text;
   }
   return `${text.slice(0, 1).toLocaleUpperCase()}${text.slice(1)}`;
@@ -756,7 +923,7 @@ const capitalize = (text: string): string => {
 
 /**
  * Turns a verbose catalog description into a short, crisp tagline without
- * repeating the app's name or ending in a trailing period or preposition.
+ * repeating the app's name, breaking lists, or ending mid-phrase.
  */
 export const shortTagline = (description: string, name?: string): string => {
   const normalized = description.trim().replaceAll(/\s+/gu, " ");
@@ -777,25 +944,37 @@ interface Described {
   description: string | null;
 }
 
-/** The curated description of an entry, if it has one. */
-const ownOf = ({ source, id }: Described): OwnDescription | undefined => {
-  const ofSource = Object.hasOwn(ownDescriptions, source)
-    ? ownDescriptions[source]
-    : undefined;
+const lookupIn = (
+  table: Readonly<
+    Partial<Record<string, Readonly<Partial<Record<string, OwnDescription>>>>>
+  >,
+  { source, id }: Described
+): OwnDescription | undefined => {
+  const ofSource = Object.hasOwn(table, source) ? table[source] : undefined;
   return ofSource !== undefined && Object.hasOwn(ofSource, id)
     ? ofSource[id]
     : undefined;
 };
 
 /**
- * What a catalog entry is for, in a short tagline: curated in the page's
- * language where we have one, otherwise shortened deterministically from the
- * catalog's description. Read when rendering, so it follows the page's language.
+ * What a catalog entry is for, in full: Grasp's own connectors in the web's
+ * words, and any other entry as the catalog describes it. Used on the
+ * connector's own page, side panel, and hover tooltip.
  */
 export const descriptionOf = (entry: Described): string | null => {
-  const own = ownOf(entry);
-  if (own !== undefined) {
-    return i18n._(own.words);
+  const own = lookupIn(ownBuiltInDescriptions, entry);
+  return own === undefined ? entry.description : i18n._(own.words);
+};
+
+/**
+ * What a catalog entry is for, in a short tagline for compact list rows:
+ * curated in the page's language where we have one, otherwise shortened
+ * deterministically from the catalog's description.
+ */
+export const taglineOf = (entry: Described): string | null => {
+  const curated = lookupIn(curatedDescriptions, entry);
+  if (curated !== undefined) {
+    return i18n._(curated.words);
   }
   if (entry.description === null) {
     return null;
@@ -810,11 +989,11 @@ export const descriptionOf = (entry: Described): string | null => {
  * raw catalog description so keyword search finds every app cleanly.
  */
 export const matchedDescriptionOf = (entry: Described): string => {
-  const own = ownOf(entry);
-  if (own === undefined) {
+  const curated = lookupIn(curatedDescriptions, entry);
+  if (curated === undefined) {
     return entry.description ?? "";
   }
-  const curated = `${i18n._(own.words)} ${own.english}`;
+  const words = `${i18n._(curated.words)} ${curated.english}`;
   const raw = entry.description?.trim() ?? "";
-  return raw === "" ? curated : `${curated} ${raw}`;
+  return raw === "" ? words : `${words} ${raw}`;
 };

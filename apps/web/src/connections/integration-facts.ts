@@ -5,7 +5,7 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
 import { canConnect } from "./connect-dialog.tsx";
-import { descriptionOf } from "./descriptions.ts";
+import { descriptionOf, taglineOf } from "./descriptions.ts";
 import type { Integration } from "./integrations.ts";
 
 // What the Integrations pages say about one app, in the same words
@@ -26,9 +26,9 @@ export const useNotOfferedTip = (identity: Pick<Identity, "role">): string => {
     : t`Not offered in your organization. Ask an admin to enable it.`;
 };
 
-/** What the app is for: in a sentence where there is one, else its kind. */
+/** What the app is for, in a short tagline for list rows where there is one, else its kind. */
 export const aboutOf = (integration: Integration): string | undefined =>
-  descriptionOf(integration) ?? integration.categories[0];
+  taglineOf(integration) ?? integration.categories[0];
 
 /**
  * What the app is for, always in a sentence, for its own page: its own
