@@ -63,6 +63,9 @@ interface Instance {
   ctx: CanvasRenderingContext2D;
   motion: ReturnType<typeof orbMotion>;
   pigment: Rgb;
+  /** The colour it is going to, and how much of that way it still has, 1 to 0. */
+  toward: Rgb;
+  fading: number;
   framing: OrbFraming;
   live: boolean;
   /** Seconds it moves on for, answering a change, before it stands as a still again. */
@@ -147,7 +150,23 @@ const measure = (each: Instance): boolean => {
   return sized || moved;
 };
 
+/** Its colour this frame: a new one is reached over one answer, at once in a still of its pose. */
+const tint = (each: Instance, dt: number, calm: boolean) => {
+  if (each.fading === 0) {
+    return;
+  }
+  const left = calm ? 0 : Math.max(0, each.fading - dt / answer);
+  const share = 1 - left / each.fading;
+  each.pigment = [
+    each.pigment[0] + (each.toward[0] - each.pigment[0]) * share,
+    each.pigment[1] + (each.toward[1] - each.pigment[1]) * share,
+    each.pigment[2] + (each.toward[2] - each.pigment[2]) * share,
+  ];
+  each.fading = left;
+};
+
 const paint = (each: Instance, dt: number, calm: boolean) => {
+  tint(each, dt, calm);
   if (each.levelOf !== undefined) {
     each.motion.level(each.levelOf());
   }
@@ -535,6 +554,8 @@ export const mountOrb = (
     ctx,
     motion: orbMotion(answer),
     pigment: rgbOf(colour),
+    toward: rgbOf(colour),
+    fading: 0,
     framing,
     live,
     settling: 0,
@@ -597,7 +618,8 @@ export const mountOrb = (
       }
       if (hex !== pigment) {
         pigment = hex;
-        each.pigment = rgbOf(hex);
+        each.toward = rgbOf(hex);
+        each.fading = 1;
         changed();
       }
     },

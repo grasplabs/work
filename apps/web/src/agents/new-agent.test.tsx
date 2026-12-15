@@ -41,7 +41,7 @@ import { pickSetupConnectors } from "./new-agent-connectors.ts";
 import type { SetupConnector } from "./new-agent-connectors.ts";
 import { selectablePalettes } from "./new-agent-stage.tsx";
 import { NewAgent } from "./new-agent.tsx";
-import type { NewAgentData } from "./new-agent.tsx";
+import type { NewAgentData, StageTimes } from "./new-agent.tsx";
 import { faceOf, orbColours } from "./orb/palette.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -301,6 +301,7 @@ const setField = async (label: string, value: string): Promise<void> => {
   ].find((each) => {
     const labelled = each.getAttribute("aria-labelledby") ?? each.id;
     return (
+      each.getAttribute("aria-label") === label ||
       document
         .querySelector(`label[for='${labelled}'], #${CSS.escape(labelled)}`)
         ?.textContent?.trim() === label
@@ -351,14 +352,41 @@ const switchNamed = (name: string): HTMLElement => {
   return found;
 };
 
-const stepDot = (label: string): HTMLButtonElement => {
-  const found = document.querySelector<HTMLButtonElement>(
-    `nav[aria-label='Setup steps'] button[aria-label='${label}']`
+/** The person asked their system for less motion, for this test. */
+const reduceMotion = () => {
+  const matchMedia = window.matchMedia.bind(window);
+  const spy = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    const list = matchMedia(query);
+    if (query.includes("prefers-reduced-motion: reduce")) {
+      Object.defineProperty(list, "matches", { value: true });
+    }
+    return list;
+  });
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+};
+
+/** What is on the stage now. */
+const onStage = () => ({
+  phase: document.querySelector<HTMLElement>("[data-phase]")?.dataset.phase,
+  heading: document.querySelector("h1")?.textContent,
+});
+
+/** Lets `ms` of fake time pass. */
+const pass = (ms: number) => {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+};
+
+/** Every beat passes at once. */
+const noTimes: StageTimes = { leave: 0, alone: 0, finale: 0 };
+
+const goBack = async () => {
+  await press(
+    document.querySelector<HTMLButtonElement>("button[aria-label='Back']")
   );
-  if (found === null) {
-    throw new TypeError(`No step dot ${label}`);
-  }
-  return found;
 };
 
 const renderSetup = async ({
@@ -368,7 +396,7 @@ const renderSetup = async ({
   taken = ["Stephen"],
   connectors = sampleConnectors,
   initialTemplate,
-  celebrateMs = 0,
+  times = noTimes,
 }: {
   fake: FakeSetupCore;
   company?: boolean;
@@ -376,7 +404,7 @@ const renderSetup = async ({
   taken?: readonly string[];
   connectors?: readonly SetupConnector[];
   initialTemplate?: string;
-  celebrateMs?: number;
+  times?: StageTimes;
 }) => {
   const page: Promise<Loaded<NewAgentData>> = Promise.resolve({
     state: "ready",
@@ -388,7 +416,7 @@ const renderSetup = async ({
     path: "/agents/new",
     component: () => (
       <NewAgent
-        celebrateMs={celebrateMs}
+        times={times}
         company={company}
         initialTemplate={initialTemplate}
         page={page}
@@ -465,6 +493,7 @@ describe("guided new agent onboarding stage", () => {
   });
 
   it("loads the stage cleanly when one of catalog or connections list fails in the route loader", async () => {
+    reduceMotion();
     const core = {
       connected: true,
       onConnected: () => () => {},
@@ -634,8 +663,9 @@ describe("guided new agent onboarding stage", () => {
     )?.textContent;
     const step4Heading = document.querySelector("h1")?.textContent;
 
+    await press(exactButton("Add instructions"));
     await setField("Instructions", "Check invoices older than 14 days.");
-    await press(buttonStarting("Create Invoice helper"));
+    await press(buttonStarting("Create agent"));
 
     expect({
       step1,
@@ -663,7 +693,7 @@ describe("guided new agent onboarding stage", () => {
         switchCount: 6,
         allOff: true,
         switchLabel: "Read their own",
-        switchDesc: "Their own mail, calendar and files.",
+        switchDesc: "Mail, calendar and files",
       },
       haloActivated: true,
       step4: {
@@ -704,47 +734,39 @@ describe("guided new agent onboarding stage", () => {
     ]);
   });
 
-  it("blocks jumping from Step 1 straight to Step 3 or 4 via progress dots when Name is empty or duplicate", async () => {
+  it("holds the shaping until the name is there and free, and keeps every answer on the way back", async () => {
     const fake = makeFakeCore();
     await renderSetup({ fake, taken: ["Stephen"] });
-
-    // Reach Step 4 so maxReached is 3
     await press(exactButton("Continue"));
+    const held = () =>
+      exactButton("Continue").getAttribute("aria-disabled") === "true";
+    const whenEmpty = held();
+    await setField("Name", "stephen");
+    const whenTaken = held();
     await setField("Name", "Claire");
     await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
-
-    // Go back to Step 2, clear the name, then back to Step 1
-    await press(stepDot("Step 2: Shape your agent"));
-    await setField("Name", "");
-    await press(stepDot("Step 1: Meet your agent"));
-    const whenEmpty = {
-      step2Disabled: stepDot("Step 2: Shape your agent").disabled,
-      step3Disabled: stepDot("Step 3: Tools").disabled,
-      step4Disabled: stepDot("Step 4: How it works").disabled,
+    await goBack();
+    const kept = {
+      heading: document.querySelector("h1")?.textContent,
+      name: document.querySelector<HTMLInputElement>("form input")?.value,
     };
-
-    // Enter a duplicate name, then back to Step 1
-    await press(stepDot("Step 2: Shape your agent"));
-    await setField("Name", "stephen");
-    await press(stepDot("Step 1: Meet your agent"));
-    const whenDuplicate = {
-      step2Disabled: stepDot("Step 2: Shape your agent").disabled,
-      step3Disabled: stepDot("Step 3: Tools").disabled,
-      step4Disabled: stepDot("Step 4: How it works").disabled,
-    };
-
-    expect({ whenEmpty, whenDuplicate }).toStrictEqual({
-      whenEmpty: {
-        step2Disabled: false,
-        step3Disabled: true,
-        step4Disabled: true,
-      },
-      whenDuplicate: {
-        step2Disabled: false,
-        step3Disabled: true,
-        step4Disabled: true,
-      },
+    await goBack();
+    expect({
+      whenEmpty,
+      whenTaken,
+      kept,
+      heading: document.querySelector("h1")?.textContent,
+      // The first step has nothing to go back to: it closes the stage.
+      closes:
+        document
+          .querySelector("a[href='/agents']")
+          ?.getAttribute("aria-label") ?? null,
+    }).toStrictEqual({
+      whenEmpty: true,
+      whenTaken: true,
+      kept: { heading: "Shape your agent", name: "Claire" },
+      heading: "Meet your agent",
+      closes: "Close",
     });
   });
 
@@ -761,11 +783,11 @@ describe("guided new agent onboarding stage", () => {
     // Switch to Just for me, then back to Everyone in the company
     await press(exactButton("Just for me"));
     await press(exactButton("Everyone in the company"));
-    await press(stepDot("Step 3: Tools"));
+    await goBack();
     const readOwnCheckedAfter =
       switchNamed("Read their own").getAttribute("aria-checked");
-    await press(exactButton("Continue"));
-    await press(buttonStarting("Create Desk helper"));
+    await press(exactButton("Continue without tools"));
+    await press(buttonStarting("Create agent"));
 
     expect({
       readOwnCheckedAfter,
@@ -776,7 +798,7 @@ describe("guided new agent onboarding stage", () => {
     });
   });
 
-  it("clears toggled tool classes when Continue without tools is pressed and makes zero setAgentToolClass calls", async () => {
+  it("offers one quiet way on with every tool off, and grants nothing", async () => {
     const fake = makeFakeCore();
     await renderSetup({ fake });
     await press(exactButton("Continue"));
@@ -786,19 +808,97 @@ describe("guided new agent onboarding stage", () => {
     await press(switchNamed("Read their own"));
     await press(switchNamed("Reach others"));
     const withCount = exactButton("Continue with 2 tools");
+    await press(switchNamed("Read their own"));
+    await press(switchNamed("Reach others"));
 
     await press(exactButton("Continue without tools"));
-    await press(buttonStarting("Create Quiet helper"));
+    await press(buttonStarting("Create agent"));
 
     expect({
       hasCountButton: withCount instanceof HTMLButtonElement,
-      toolClassCalls: fake.calls.filter(([call]) => call === "toolClass"),
       calls: fake.calls.map(([call]) => call),
     }).toStrictEqual({
       hasCountButton: true,
-      toolClassCalls: [],
       calls: ["make", "reach"],
     });
+  });
+
+  it("takes the person's own instructions while shaping, and saves them as typed", async () => {
+    const fake = makeFakeCore();
+    await renderSetup({ fake, initialTemplate: "meetings" });
+    // A template's words make way for the person's own.
+    await press(exactButton("Write my own"));
+    const box = document.querySelector("textarea");
+    const opened = {
+      empty: box?.value === "",
+      focused: document.activeElement === box,
+    };
+    await setField("Instructions", "Only prepare client meetings.");
+    await press(exactButton("Continue"));
+    await press(exactButton("Continue without tools"));
+    await press(exactButton("Edit instructions"));
+    const atTheEnd = document.querySelector("textarea")?.value;
+    await press(buttonStarting("Create agent"));
+    expect({
+      opened,
+      atTheEnd,
+      told: fake.calls.filter(([call]) => call === "instructions"),
+    }).toStrictEqual({
+      opened: { empty: true, focused: true },
+      atTheEnd: "Only prepare client meetings.",
+      told: [
+        [
+          "instructions",
+          { scope: "agent", agentId: "agent-1" },
+          "Only prepare client meetings.",
+        ],
+      ],
+    });
+  });
+
+  it("keeps one Orb through every step, alone on the canvas between two", async () => {
+    const fake = makeFakeCore();
+    await renderSetup({ fake, times: { leave: 160, alone: 250, finale: 0 } });
+    const orb = document.querySelector("[data-slot='agent-orb']");
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const seen: unknown[] = [];
+    act(() => {
+      const button = exactButton("Continue");
+      // Pressed twice, it still goes one step on.
+      button.click();
+      button.click();
+    });
+    seen.push(onStage());
+    pass(160);
+    seen.push(onStage());
+    pass(250);
+    seen.push(onStage());
+    expect({
+      seen,
+      sameOrb: document.querySelector("[data-slot='agent-orb']") === orb,
+      focused: document.activeElement === document.querySelector("h1"),
+    }).toStrictEqual({
+      seen: [
+        { phase: "leaving", heading: "Meet your agent" },
+        { phase: "alone", heading: undefined },
+        { phase: "here", heading: "Shape your agent" },
+      ],
+      sameOrb: true,
+      focused: true,
+    });
+  });
+
+  it("goes from step to step at once under reduced motion", async () => {
+    reduceMotion();
+    await renderSetup({
+      fake: makeFakeCore(),
+      times: { leave: 60_000, alone: 60_000, finale: 60_000 },
+    });
+    await press(exactButton("Continue"));
+    expect(document.querySelector("h1")?.textContent).toBe("Shape your agent");
   });
 
   it("skips Step 1 straight to Step 2 with template Name, Job, and Instructions prefilled", async () => {
@@ -807,7 +907,8 @@ describe("guided new agent onboarding stage", () => {
 
     const heading = document.querySelector("h1")?.textContent;
     await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
+    await press(exactButton("Continue without tools"));
+    await press(exactButton("Edit instructions"));
     const instructions = document.querySelector("textarea")?.value ?? "";
     expect({
       heading,
@@ -837,17 +938,12 @@ describe("guided new agent onboarding stage", () => {
     };
 
     await press(exactButton("Continue"));
-    const step4PromisesSchedule = document.body.textContent.includes(
-      "You can change its schedule"
-    );
-    const step4PersonalCopy = document.body.textContent.includes(
-      "You can change its name, look, and instructions anytime on its page."
-    );
-    await press(buttonStarting("Create My helper"));
+    const asksSchedule =
+      document.querySelector("fieldset[aria-label='When it runs']") !== null;
+    await press(buttonStarting("Create agent"));
     expect({
       step3,
-      step4PromisesSchedule,
-      step4PersonalCopy,
+      asksSchedule,
       calls: fake.calls,
     }).toStrictEqual({
       step3: {
@@ -856,8 +952,7 @@ describe("guided new agent onboarding stage", () => {
         calendar: true,
         withoutTools: false,
       },
-      step4PromisesSchedule: false,
-      step4PersonalCopy: true,
+      asksSchedule: false,
       calls: [
         [
           "makeOwn",
@@ -872,18 +967,21 @@ describe("guided new agent onboarding stage", () => {
   it("shows thinking while creating, ignores rapid double-clicks, and celebrates in complete state before navigating", async () => {
     const fake = makeFakeCore();
     fake.holdMake = Promise.withResolvers<boolean>();
-    const router = await renderSetup({ fake, celebrateMs: 250 });
+    const router = await renderSetup({
+      fake,
+      times: { ...noTimes, finale: 250 },
+    });
 
     await press(exactButton("Continue"));
     await setField("Name", "Spark");
     await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
+    await press(exactButton("Continue without tools"));
 
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    const createBtn = buttonStarting("Create Spark");
+    const createBtn = buttonStarting("Create agent");
     await act(async () => {
       // Rapid double-click before state commits must only fire one create call.
       createBtn.click();
@@ -894,17 +992,17 @@ describe("guided new agent onboarding stage", () => {
     const orb = document.querySelector<HTMLElement>("[data-slot='agent-orb']");
     const whileSaving = {
       state: orb?.dataset.state,
-      dotsDisabled: [
-        ...document.querySelectorAll<HTMLButtonElement>(
-          "nav[aria-label='Setup steps'] button"
-        ),
-      ].every((dot) => dot.disabled),
+      backHeld: document
+        .querySelector("button[aria-label='Back']")
+        ?.getAttribute("aria-disabled"),
     };
 
     fake.holdMake.resolve(true);
     await flushMicrotasks();
     const whileCelebrating = {
       state: orb?.dataset.state,
+      // Nothing but the Orb on the canvas.
+      buttons: document.querySelectorAll("section button").length,
       pathname: router.state.location.pathname,
     };
 
@@ -920,8 +1018,12 @@ describe("guided new agent onboarding stage", () => {
       afterCelebration: router.state.location.pathname,
       makeCount: fake.calls.filter(([call]) => call === "make").length,
     }).toStrictEqual({
-      whileSaving: { state: "think", dotsDisabled: true },
-      whileCelebrating: { state: "complete", pathname: "/agents/new" },
+      whileSaving: { state: "think", backHeld: "true" },
+      whileCelebrating: {
+        state: "complete",
+        buttons: 0,
+        pathname: "/agents/new",
+      },
       afterCelebration: "/agents/agent-1",
       makeCount: 1,
     });
@@ -930,19 +1032,22 @@ describe("guided new agent onboarding stage", () => {
   it("cancels the celebration timer and does not navigate if unmounted while celebrating", async () => {
     const fake = makeFakeCore();
     fake.holdMake = Promise.withResolvers<boolean>();
-    const router = await renderSetup({ fake, celebrateMs: 250 });
+    const router = await renderSetup({
+      fake,
+      times: { ...noTimes, finale: 250 },
+    });
 
     await press(exactButton("Continue"));
     await setField("Name", "Early leave");
     await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
+    await press(exactButton("Continue without tools"));
 
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.useRealTimers();
     });
     await act(async () => {
-      buttonStarting("Create Early leave").click();
+      buttonStarting("Create agent").click();
       await Promise.resolve();
     });
     fake.holdMake.resolve(true);
@@ -963,7 +1068,7 @@ describe("guided new agent onboarding stage", () => {
     expect(router.state.location.pathname).toBe("/agents/new");
   });
 
-  it("deletes the unfinished agent on retry after a failed tool class save and allows jumping back via step dots", async () => {
+  it("deletes the unfinished agent on retry after a failed tool class save and lets the person go back and change it", async () => {
     const fake = makeFakeCore();
     fake.failToolClassOnce = true;
     await renderSetup({ fake });
@@ -975,16 +1080,17 @@ describe("guided new agent onboarding stage", () => {
     await press(exactButton("Continue with 1 tool"));
 
     // First attempt fails during setAgentToolClass
-    await press(buttonStarting("Create Retry agent"));
+    await press(buttonStarting("Create agent"));
     const errorShown = document.body.textContent.includes(
       "Could not grant tool access."
     );
 
-    // Jump back to Step 3 via progress dot, turn off the tool, and retry
-    await press(stepDot("Step 3: Tools"));
+    // Back to the tools, turn it off, and retry
+    await goBack();
     const step3Heading = document.querySelector("h1")?.textContent;
+    await press(switchNamed("Read their own"));
     await press(exactButton("Continue without tools"));
-    await press(buttonStarting("Create Retry agent"));
+    await press(buttonStarting("Create agent"));
 
     expect({ errorShown, step3Heading, calls: fake.calls }).toStrictEqual({
       errorShown: true,

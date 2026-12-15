@@ -97,6 +97,7 @@ import {
 } from "./agent-activity-panel.tsx";
 import { AgentAppsPanel } from "./agent-apps-card.tsx";
 import type { AgentAppsShown } from "./agent-apps-card.tsx";
+import { AgentArrival } from "./agent-arrival.tsx";
 import { AgentDocuments } from "./agent-documents.tsx";
 import { AgentFailure } from "./agent-facts.tsx";
 import { AgentForm } from "./agent-form.tsx";
@@ -838,7 +839,8 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
     instructions,
     draft,
   } = editor;
-  const { people, userId, wakes } = editor;
+  const { people, settings, unsaved, userId, wakes } = editor;
+  const told = useRef<HTMLTextAreaElement>(null);
   const model = agent.model === null ? null : modelName(agent.model);
   const modelLabel =
     model === null ? t`Model: picked in the chat` : t`Model: ${model}`;
@@ -879,6 +881,26 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
           <StatusLine agent={agent} failing={failing} wakes={wakes} />
         </div>
       </div>
+      <AgentArrival
+        agentId={agent.id}
+        name={agent.name}
+        nobody={settings?.audience.who === "nobody"}
+        onAccess={() => {
+          show("access");
+        }}
+        onInstructions={() => {
+          told.current?.focus();
+        }}
+        onSchedule={() => {
+          show("schedule");
+        }}
+        own={own}
+        scheduled={wakes.length > 0}
+        told={
+          instructions === undefined ||
+          (instructions?.text ?? unsaved?.text ?? "").trim() !== ""
+        }
+      />
       <div {...stylex.props(styles.pills)}>
         <Button
           truncate
@@ -963,6 +985,7 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
           <textarea
             {...stylex.props(styles.field, styles.document, focusRingText)}
             aria-label={t`Instructions`}
+            ref={told}
             placeholder={t`What it should know and how it should work.`}
             value={draft.text}
             readOnly={!can}

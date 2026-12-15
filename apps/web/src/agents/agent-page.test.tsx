@@ -39,7 +39,14 @@ import { act } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import type { Loaded } from "../load-from-core.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
@@ -445,7 +452,7 @@ const Page = ({
   if (typeof open === "string") {
     return (
       <NewAgent
-        celebrateMs={0}
+        times={{ leave: 0, alone: 0, finale: 0 }}
         company={admin}
         page={data.newAgent}
         personId={anna.userId}
@@ -921,6 +928,25 @@ const withClaire = async () => {
   return fake;
 };
 
+/** What a new agent says as its page opens. */
+const greeting = () =>
+  document.querySelector("[data-slot='agent-arrival']")?.textContent;
+
+/** The person asked their system for less motion, for this test. */
+const reduceMotion = () => {
+  const matchMedia = window.matchMedia.bind(window);
+  const spy = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    const list = matchMedia(query);
+    if (query.includes("prefers-reduced-motion: reduce")) {
+      Object.defineProperty(list, "matches", { value: true });
+    }
+    return list;
+  });
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+};
+
 /**
  * Walks through the 4-step guided stage: Meet -> Shape (fills Name & Job) ->
  * Tools (Continue) -> Work (picks audience if asked, enters Instructions, and
@@ -951,7 +977,7 @@ const completeSetup = async ({
     await press(swatchButton(palette));
   }
   await press(exactButton("Continue"));
-  await press(exactButton("Continue"));
+  await press(button("Continue"));
   if (whose === "mine") {
     await press(exactButton("Just for me"));
   } else if (whose === "nobody") {
@@ -959,9 +985,10 @@ const completeSetup = async ({
   } else if (whose === "offered") {
     await press(exactButton("Everyone in the company"));
   }
+  await press(exactButton("Add instructions"));
   await set(field("Instructions"), instructions, "input");
   if (make) {
-    await press(button(`Create ${name.trim()}`));
+    await press(button("Create agent"));
   }
 };
 
@@ -985,7 +1012,7 @@ describe("an agent's page", () => {
     expect(document.body.textContent).toContain("Grasp's chat");
   });
 
-  it("makes an agent from the guided setup, in the colours chosen, and leads to its access", async () => {
+  it("makes an agent from the guided setup, in the colours chosen, and leads to its page", async () => {
     const fake = fakeConnections();
     const { asked } = fake;
     const router = await shown(fake, "new");
@@ -1000,7 +1027,7 @@ describe("an agent's page", () => {
       // What it is told: its instruction file's first version.
       ["told", "agent-1", claireTold],
     ]);
-    expect(router.state.location.href).toBe("/agents/agent-1?tab=access");
+    expect(router.state.location.href).toBe("/agents/agent-1");
   });
 
   it("opens on Meet your agent with the living Orb, then advances into Shape and Tools", async () => {
@@ -1026,10 +1053,10 @@ describe("an agent's page", () => {
     await press(exactButton("Continue"));
     await press(exactButton("Chase unpaid invoices"));
     await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
+    await press(exactButton("Continue without tools"));
     await press(exactButton("Everyone in the company"));
     await press(exactButton("Weekdays · 09:00"));
-    await press(button("Create Invoice chaser"));
+    await press(button("Create agent"));
     const [made] = asked;
     expect(made?.[1]).toMatchObject({ name: "Invoice chaser" });
     expect({
@@ -1053,7 +1080,7 @@ describe("an agent's page", () => {
     // Its page opens where it was made, not on its access: that is chosen already.
     expect({
       page: router.state.location.pathname,
-      access: router.state.location.href.includes("tab=access"),
+      access: router.state.location.href.includes("tab="),
     }).toStrictEqual({ page: "/agents/agent-1", access: false });
   });
 
@@ -1471,8 +1498,8 @@ describe("an agent's page", () => {
       whose: "offered",
       make: false,
     });
-    await press(button("Create Claire"));
-    const why = await disabledReason(exactButton("Back"));
+    await press(button("Create agent"));
+    const why = await disabledReason(button("Back"));
     held.resolve(true);
     await settled();
     expect(why).toBe("The agent is being created.");
@@ -1487,9 +1514,10 @@ describe("an agent's page", () => {
     await press(exactButton("Chase unpaid invoices"));
     const keptName = field("Name").value;
     await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
+    await press(exactButton("Continue without tools"));
+    await press(exactButton("Edit instructions"));
     await set(field("Instructions"), claireTold, "input");
-    await press(button("Create Claire"));
+    await press(button("Create agent"));
     expect({ keptName, made: asked.slice(0, 2) }).toStrictEqual({
       keptName: "Claire",
       made: [
@@ -1839,7 +1867,7 @@ describe("an agent's page", () => {
       whose: "offered",
     });
     await press(exactButton("Just for me"));
-    await press(button("Create Claire"));
+    await press(button("Create agent"));
     expect(fake.asked).toStrictEqual([
       ["make", expect.objectContaining({ name: "Claire" })],
       ["told", "agent-1", claireTold],
@@ -1960,9 +1988,10 @@ describe("an agent's page", () => {
     await press(exactButton("Continue"));
     await press(exactButton("Chase unpaid invoices"));
     await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
+    await press(exactButton("Continue without tools"));
+    await press(exactButton("Edit instructions"));
     await set(field("Instructions"), "", "input");
-    await press(button("Create Invoice chaser"));
+    await press(button("Create agent"));
     // Made and reaching everyone, and given no instruction file.
     expect(asked.map(([call]) => call)).toStrictEqual(["make", "reach"]);
   });
@@ -2089,7 +2118,7 @@ describe("an agent's page", () => {
     const { asked } = fake;
     await shown(fake, { agent: "Claire" });
 
-    await press(button("Change colours"));
+    await press(button("Change name and look"));
     const group = document.querySelector('fieldset[aria-label="Colours"]');
     const choices = [...(group?.querySelectorAll("button") ?? [])].map(
       (each) => each.getAttribute("aria-label") ?? ""
@@ -2211,7 +2240,7 @@ describe("an agent's page", () => {
     };
     await shown(fake, { agent: "Claire" });
 
-    await press(button("Change colours"));
+    await press(button("Change name and look"));
     const group = document.querySelector('fieldset[aria-label="Colours"]');
     // PopoverContent focuses the first swatch on open; at most one swatch is live at a time.
     const swatchesOnOpen = [
@@ -2269,7 +2298,7 @@ describe("an agent's page", () => {
 
     // A subsequent succeeding save updates the palette and nods once.
     failNext = false;
-    await press(button("Change colours"));
+    await press(button("Change name and look"));
     await press(button("Ocean"));
 
     expect({
@@ -2281,8 +2310,9 @@ describe("an agent's page", () => {
         '[data-slot="agent-orb-trigger"]'
       )?.dataset.nods,
     }).toStrictEqual({
-      liveOnOpen: 1,
-      stillOnOpen: 7,
+      // The card opens on the name, so no swatch is alive yet.
+      liveOnOpen: 0,
+      stillOnOpen: 8,
       emberLiveOnHover: true,
       disabledWhileSaving: true,
       popoverWhileDisabled: null,
@@ -2292,6 +2322,90 @@ describe("an agent's page", () => {
       paletteAfterSuccess: "ocean",
       nodsAfterSuccess: "1",
     });
+  });
+
+  it("greets the person once as a new agent's page opens, with the way to its settings", async () => {
+    reduceMotion();
+    const fake = fakeConnections();
+    const router = await shown(fake, "new");
+    await completeSetup({
+      name: "Claire",
+      instructions: claireTold,
+      whose: "offered",
+    });
+    const greeted = greeting();
+    await press(button("Adjust my instructions"));
+    const atInstructions = document.activeElement === field("Instructions");
+    await press(button("Give me a schedule"));
+    const at = router.state.location.href;
+    await act(async () => {
+      await router.navigate({ to: "/" });
+      await router.navigate({
+        to: "/agents/$agent",
+        params: { agent: "agent-1" },
+      });
+    });
+    await settled();
+    expect({
+      hello: greeted?.includes("Hi! I'm Claire, your new agent."),
+      stands: greeted?.includes("I know what to do, and I'm ready."),
+      atInstructions,
+      at,
+      page: document.querySelector("h1")?.textContent,
+      again: greeting(),
+    }).toStrictEqual({
+      hello: true,
+      stands: true,
+      atInstructions: true,
+      at: "/agents/agent-1?tab=schedule",
+      page: "Claire",
+      again: undefined,
+    });
+  });
+
+  it("seems to type before a new agent says hello, and greets nobody on an older agent's page", async () => {
+    const fake = fakeConnections();
+    await shown(fake, "new");
+    await completeSetup({
+      name: "Claire",
+      instructions: claireTold,
+      whose: "offered",
+    });
+    const typing = {
+      dots: document.querySelector("[data-slot='agent-typing']") !== null,
+      said: document.body.textContent.includes("Hi! I'm Claire"),
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown(await withClaire(), { agent: "Claire" });
+    expect({
+      typing,
+      older: document.querySelector("[data-slot='agent-arrival']"),
+    }).toStrictEqual({ typing: { dots: true, said: false }, older: null });
+  });
+
+  it("renames an agent from the card under its Orb", async () => {
+    const fake = await withClaire();
+    await shown(fake, { agent: "Claire" });
+    await press(button("Change name and look"));
+    const input = document.querySelector<HTMLInputElement>(
+      "[data-slot='popover-content'] input"
+    );
+    if (input === null) {
+      throw new TypeError("No name in the card");
+    }
+    await set(input, "Clara", "input");
+    await act(async () => {
+      input.form?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+    expect({
+      heading: document.querySelector("h1")?.textContent,
+      open: document.querySelector("[data-slot='popover-content']") !== null,
+    }).toStrictEqual({ heading: "Clara", open: false });
   });
 
   it("closes the docked Activity panel on Escape returning focus to its trigger, without stealing Escape from an open dialog", async () => {

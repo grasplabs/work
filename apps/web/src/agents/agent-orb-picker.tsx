@@ -1,4 +1,6 @@
+import { agentNameMax } from "@grasp-os/shared/agents";
 import type { Agent, AgentFace } from "@grasp-os/shared/agents";
+import { Input } from "@grasp-os/ui/components/input";
 import {
   Popover,
   PopoverContent,
@@ -29,8 +31,8 @@ import type { AgentPalette } from "./orb/palette.ts";
 
 // The agent's living Orb at the head of its page. For every agent but the
 // company's first (whose evergreen look is fixed), pressing the Orb opens a
-// floating palette grid right beneath it so a person can change its colours
-// directly on the page.
+// floating card right beneath it with its name and its colours, so a person
+// can rename it or change its look directly on the page.
 
 /** The palettes any agent but the first may wear: evergreen stays Stephen's. */
 const pickablePalettes = agentPalettes.filter(
@@ -83,7 +85,7 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["1"],
     margin: 0,
-    paddingBlock: space["2"],
+    paddingBlock: space["1"],
     paddingInline: space["1"],
     borderWidth: size.hairline,
     borderStyle: "solid",
@@ -145,6 +147,8 @@ export const AgentOrbPicker = ({
   const [pickedFace, setPickedFace] = useState<AgentFace>();
   const [nods, setNods] = useState(0);
   const requestRef = useRef(0);
+  // The name being typed in the card; kept when Enter is pressed or it closes.
+  const [typedName, setTypedName] = useState<string>();
 
   if (first) {
     return (
@@ -160,13 +164,24 @@ export const AgentOrbPicker = ({
   const displayedFace = pickedFace ?? agent.face;
   const displayedPalette = paletteOf({ face: displayedFace });
 
+  const rename = async () => {
+    const name = typedName?.trim() ?? "";
+    setTypedName(undefined);
+    if (can && name !== "" && name !== agent.name && (await save({ name }))) {
+      setNods((count) => count + 1);
+    }
+  };
+
   const choose = async (face: AgentFace) => {
     if (!can) {
       return;
     }
     setOpen(false);
     setHovered(null);
-    if (face === agent.face) {
+    const typed = typedName?.trim() ?? "";
+    const name = typed === "" ? agent.name : typed;
+    setTypedName(undefined);
+    if (face === agent.face && name === agent.name) {
       return;
     }
     const id = requestRef.current + 1;
@@ -174,7 +189,7 @@ export const AgentOrbPicker = ({
     setPickedFace(face);
     let ok = false;
     try {
-      ok = await save({ face });
+      ok = await save({ face, name });
     } catch {
       ok = false;
     }
@@ -195,6 +210,7 @@ export const AgentOrbPicker = ({
         }
         if (!next) {
           setHovered(null);
+          void rename();
         }
         setOpen(next);
       }}
@@ -204,7 +220,7 @@ export const AgentOrbPicker = ({
           type="button"
           data-slot="agent-orb-trigger"
           data-nods={String(nods)}
-          aria-label={t`Change colours`}
+          aria-label={t`Change name and look`}
           disabled={!can}
           {...stylex.props(styles.trigger, focusRing)}
         >
@@ -219,8 +235,22 @@ export const AgentOrbPicker = ({
       </PopoverTrigger>
       <PopoverContent side="bottom" align="center">
         <PopoverHeader>
-          <PopoverTitle>{t`Look`}</PopoverTitle>
+          <PopoverTitle>{t`Name and look`}</PopoverTitle>
         </PopoverHeader>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setOpen(false);
+            void rename();
+          }}
+        >
+          <Input
+            aria-label={t`Name`}
+            maxLength={agentNameMax}
+            onValueChange={setTypedName}
+            value={typedName ?? agent.name}
+          />
+        </form>
         <fieldset aria-label={t`Colours`} {...stylex.props(styles.grid)}>
           {pickablePalettes.map((palette) => {
             const face = faceOf(palette);
