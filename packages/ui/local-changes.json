@@ -230,9 +230,24 @@
     "since": "2026-12-13"
   },
   {
+    "path": "src/components/tabs.tsx",
+    "reason": "Segmented tabs (the default variant, not the line) are full capsules on the capsule track, with the same room at the track's sides as above and below, so the chosen tab's ends run concentric with the track's.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/components/theme-toggle.tsx",
     "reason": "Update the stale comment above iconXs that still referred to Button's squircle corner.",
     "since": "2026-12-13"
+  },
+  {
+    "path": "src/components/theme-toggle.tsx",
+    "reason": "The segmented form's pill and segments are full capsules, concentric with the capsule track they share with ToggleGroup and Tabs.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/toggle-group.tsx",
+    "reason": "The track and its items are full capsules, matching Buttons and standalone toggles. A group that wraps or stands upright keeps the corner of a single row, so its track never cuts into the items at its corners.",
+    "since": "2026-12-15"
   },
   {
     "path": "src/components/toggle.tsx",
@@ -267,6 +282,11 @@
   {
     "path": "src/lib/styles.ts",
     "reason": "A checked checkbox or radio has an inside hairline edge in colors.progressBg, so its outline reads on white when a theme's action fill is bright (the default theme's emerald); pine and paper look as before.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/lib/styles.ts",
+    "reason": "The segmented track (Tabs' default list, ToggleGroup, ThemeToggle's segmented form) is a full capsule, matching Buttons.",
     "since": "2026-12-15"
   },
   {

@@ -139,10 +139,17 @@ const styles = stylex.create({
     "--tap-room-inline": `calc(${sizes.toggleGap} / 2)`,
     boxSizing: "border-box",
     maxWidth: "100%",
+    // A capsule on one row. On more than one, a full round would cut into the items at its corners,
+    // so the track keeps the corner of a single row, still concentric with them.
+    borderRadius: {
+      default: radius.full,
+      ":is([data-wrapped])": "var(--toggle-row-corner)",
+    },
   },
   vertical: {
     flexDirection: "column",
     alignItems: "stretch",
+    borderRadius: "var(--toggle-row-corner)",
     "--tap-room-inline": sizes.tapTarget,
     "--tap-room-block": `calc(${sizes.toggleGap} / 2)`,
   },
@@ -163,6 +170,15 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  // Half the height of the track on one row, by size: half an item and the track's room.
+  cornerXs: {
+    "--toggle-row-corner": `calc(${sizes.toggleHeight} / 2 - ${sizes.toggleGap} + ${space.toggleTrackPadding})`,
+  },
+  cornerSm: { "--toggle-row-corner": `calc(${sizes.controlSm} / 2)` },
+  cornerDefault: {
+    "--toggle-row-corner": `calc(${sizes.controlDefault} / 2)`,
+  },
+  cornerLg: { "--toggle-row-corner": `calc(${sizes.controlLg} / 2)` },
   // A step shorter than the size, inside a track that leaves the same room on every side, so the
   // track itself stands at the size's height.
   xs: {
@@ -182,8 +198,8 @@ const styles = stylex.create({
     minWidth: `calc(${sizes.controlLg} - 2 * ${space.toggleTrackPadding})`,
   },
   item: {
-    borderRadius: `calc(${radius.xl} - ${space.toggleTrackPadding})`,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
   },
   // An icon alone: square.
   square: { paddingInline: 0 },
@@ -215,6 +231,14 @@ const sizeStyle = (size: ToggleSize) => {
     return styles.lg;
   }
   return styles.xs;
+};
+
+/** The track's corner where its items take more than one row, by the group's size. */
+const cornerStyle = {
+  xs: styles.cornerXs,
+  sm: styles.cornerSm,
+  default: styles.cornerDefault,
+  lg: styles.cornerLg,
 };
 
 // The group's size, which every item in it takes.
@@ -250,6 +274,7 @@ export const ToggleGroup = ({
           {...stylex.props(
             segmentedStyles.track,
             styles.group,
+            cornerStyle[size],
             tapRows,
             fullWidth && styles.fullWidth,
             upright && styles.vertical,
