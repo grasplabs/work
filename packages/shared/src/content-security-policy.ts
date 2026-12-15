@@ -106,22 +106,19 @@ const interviewVoiceEuSources = [
 ];
 
 /**
- * The interview page's directives: the frontend's, and its voice
- * conversation's hosts, where the deployment's `usual` providers
- * (`usualHostProviders`) send ElevenLabs, or the lab’s dedicated EU workspace. Only that page connects to
- * them; it loads its own route tree from its address alone (the web's
- * lean-pages.ts `routesAt`, by `pageAt`), so no other page of the app
- * becomes it without loading again under this policy.
+ * The interview page adds the voice hosts for the deployment's ElevenLabs
+ * route. Research explicitly selects the standard hosts for its own key.
+ * The web app loads the interview's route tree separately (lean-pages.ts),
+ * so navigating to it loads the page under this policy.
  */
 export const interviewDirectives = (
   origin: string,
-  usual: readonly AiProviderId[] | "eu-residency"
+  usual: readonly AiProviderId[]
 ): Record<string, string> => ({
   ...frontendDirectives(origin),
   "connect-src": [
     "'self'",
-    ...(usual === "eu-residency" ||
-    platformHostOf("elevenlabs", usual) === "api.eu.residency.elevenlabs.io"
+    ...(platformHostOf("elevenlabs", usual) === "api.eu.residency.elevenlabs.io"
       ? interviewVoiceEuSources
       : interviewVoiceSources),
   ].join(" "),

@@ -138,9 +138,10 @@ const SettingsForm = ({
               <FieldDescription>
                 Anyone can sign up by email. Every new participant must agree to
                 audio recording to take part. Before enabling this, verify the
-                EU processing agreements, agent settings and retention limits.
-                Run a graded staging interview and check recording playback and
-                deletion on a phone.
+                EU processing agreements, arrangements for US voice processing
+                by ElevenLabs, agent settings and retention limits. Run a graded
+                staging interview and check recording playback and deletion on a
+                phone.
               </FieldDescription>
             </FieldContent>
             <Switch

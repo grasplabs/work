@@ -58,7 +58,7 @@ export const LabWelcome = ({
       <Page>
         <Words
           title={t`Your interview with Stephen`}
-          line={t`Open this private link on the device and in the browser you’ll use for the interview.`}
+          line={t`Open this private link on the device and in the browser you’ll use for the interview. ElevenLabs processes your voice in real time in the United States. Grasp stores any recordings in the EU with Cloudflare.`}
         />
         {failed === "refused" ? (
           <TopError>{t`This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com.`}</TopError>

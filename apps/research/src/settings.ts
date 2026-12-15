@@ -3,9 +3,9 @@ import { interviewLabHost } from "@grasp-os/shared/names";
 
 import type { ProviderConfig } from "./providers.ts";
 
-// Research uses dedicated EU credentials, independently of tenant routing.
-export const labLocation = "eu-residency";
-export const elevenHost = "api.eu.residency.elevenlabs.io";
+// Research uses dedicated credentials, independently of tenant routing.
+export const labLocation = "us";
+export const elevenHost = "api.elevenlabs.io";
 
 // In tests and local development the bindings are strings. A deployment
 // omits any secret that hasn't been provisioned yet. No customer fallback.

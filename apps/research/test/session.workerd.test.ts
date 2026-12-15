@@ -1120,30 +1120,62 @@ describe("Grasp Research sessions", () => {
 
   it("joins the research voice agent without disclosing the private brief", async () => {
     const { role, browser } = await startRole();
-    const provider = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
-      providerResponse({
-        token: "test-conversation",
-        conversation_id: "conv_test",
-      })
-    );
-    try {
-      const session = await success(
-        await post(browser, "interview", openVoice)
-      );
-      expect(session).toMatchObject({
-        location: "eu-residency",
-        conversationToken: "test-conversation",
-      });
-      const context = JSON.stringify(session);
-      expect(context).not.toContain(role.background);
-      for (const fact of role.facts) {
-        expect(context).not.toContain(fact);
-      }
-      expect(context).not.toContain("distracted");
-    } finally {
-      provider.mockRestore();
+    const session = await success(await post(browser, "interview", openVoice));
+    expect(session).toMatchObject({
+      location: "us",
+      conversationToken: "test-conversation",
+    });
+    const context = JSON.stringify(session);
+    expect(context).not.toContain(role.background);
+    for (const fact of role.facts) {
+      expect(context).not.toContain(fact);
     }
+    expect(context).not.toContain("distracted");
   });
+
+  it.each([
+    ["agent_recorded", false],
+    ["agent_forever", false],
+    ["agent_archived", false],
+    ["agent_outage", false],
+    ["agent_saved", true],
+  ] as const)(
+    "checks current privacy before issuing a token for previously attested %s",
+    async (agentId, allowed) => {
+      // Model a manual attestation before the interview pins the saved version.
+      await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
+        state.storage.sql.exec(
+          "UPDATE interviewer_versions SET agent_id = ?, prompt_version = 'manual', conversation_settings = 'manual' WHERE label = ?",
+          agentId,
+          invite.version
+        );
+      });
+      const { browser } = await startRole();
+      const provider = vi.spyOn(globalThis, "fetch");
+      try {
+        const response = await post(browser, "interview", openVoice);
+        const inspect = `https://api.elevenlabs.io/v1/convai/agents/${agentId}`;
+        expect(response.ok).toBe(allowed);
+        await expect(response.json()).resolves.toMatchObject(
+          allowed
+            ? { conversationToken: "test-conversation" }
+            : { code: "interview.voice_not_started" }
+        );
+        expect(
+          provider.mock.calls.map(([url]) => new Request(url).url)
+        ).toStrictEqual(
+          allowed
+            ? [
+                inspect,
+                `https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=${agentId}`,
+              ]
+            : [inspect]
+        );
+      } finally {
+        provider.mockRestore();
+      }
+    }
+  );
 
   it("blocks new invitations and voice while paused but preserves withdrawal", async () => {
     const browser = await claim();
@@ -1177,9 +1209,17 @@ describe("Grasp Research sessions", () => {
     expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin");
     expect(page.headers.get("strict-transport-security")).toContain("max-age=");
     const policy = page.headers.get("content-security-policy");
-    expect(policy).toContain("wss://api.eu.residency.elevenlabs.io");
-    expect(policy).toContain("wss://livekit.rtc.eu.residency.elevenlabs.io");
-    expect(policy).not.toContain("wss://api.elevenlabs.io");
+    const connections = policy
+      ?.split("; ")
+      .find((directive) => directive.startsWith("connect-src "));
+    expect(new Set(connections?.split(" ").slice(1))).toStrictEqual(
+      new Set([
+        "'self'",
+        "wss://api.elevenlabs.io",
+        "wss://livekit.rtc.elevenlabs.io",
+        "https://livekit.rtc.elevenlabs.io",
+      ])
+    );
   });
 
   it("sets a protected browser cookie without claiming the invitation on a link preview", async () => {

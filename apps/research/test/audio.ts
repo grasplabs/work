@@ -1,14 +1,8 @@
 import { exports } from "cloudflare:workers";
-import { expect, vi } from "vite-plus/test";
+import { expect } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  openVoice,
-  origin,
-  post,
-  providerResponse,
-  success,
-} from "./interview.ts";
+import { openVoice, origin, post, success } from "./interview.ts";
 import type { Browser } from "./interview.ts";
 
 export const wave = (channels = 2, samples = 1600) => {
@@ -30,21 +24,10 @@ export const wave = (channels = 2, samples = 1600) => {
   header.setUint32(40, data, true);
   return buffer;
 };
-export const join = async (browser: Browser) => {
-  const provider = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
-    providerResponse({
-      token: "test-conversation",
-      conversation_id: "conv_test",
-    })
-  );
-  try {
-    return z
-      .object({ pass: z.string() })
-      .parse(await success(await post(browser, "interview", openVoice))).pass;
-  } finally {
-    provider.mockRestore();
-  }
-};
+export const join = async (browser: Browser) =>
+  z
+    .object({ pass: z.string() })
+    .parse(await success(await post(browser, "interview", openVoice))).pass;
 export const upload = async (
   {
     id,

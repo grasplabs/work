@@ -7,7 +7,7 @@ import { speechPath } from "@grasp-os/shared/voice";
 import { z } from "zod";
 
 import { inviteOf, routeOf } from "../client/routes.ts";
-import { labLocation, originOf, stageOf } from "./settings.ts";
+import { originOf, stageOf } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 
 const address = z.union([z.ipv4(), z.ipv6()]);
@@ -53,7 +53,7 @@ export const researchRoute = (request: Request, env: Settings) => {
   }
   const page = privateLink || routeOf(pathname).page !== "missing";
   const missing = !page && !api && !asset && !robots && pathname !== "/";
-  const directives = interviewDirectives(url.origin, labLocation);
+  const directives = interviewDirectives(url.origin, ["elevenlabs"]);
   // The 404 page links on to sign-up within the page, so it loads
   // Turnstile under its own policy as every other public page does.
   if (!legacy && !privateLink && (page || missing)) {

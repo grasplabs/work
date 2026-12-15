@@ -422,7 +422,7 @@ const classifyAgentBadRequest = async (
   return "http";
 };
 
-/** Research reads only its own EU workspace. Permission failures and
+/** Research reads only its own workspace. Permission failures and
  * provider outages both block saving, with different recovery steps. */
 export const readElevenLabsAgents = async (
   env: Pick<Settings, "LAB_ELEVENLABS_KEY">,
@@ -463,7 +463,7 @@ export const readElevenLabsAgents = async (
       return {
         type: "error",
         message:
-          "ElevenLabs rejected the Research API key. Replace it with a key from your ElevenLabs EU workspace, then try again.",
+          "ElevenLabs rejected the Research API key. Replace it with a key from the standard ElevenLabs workspace for Research, then try again.",
       };
     }
     const status = error instanceof ProviderError ? error.status : undefined;

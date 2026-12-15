@@ -8526,8 +8526,8 @@ msgid "Editing a workflow"
 msgstr "Modification d'un workflow"
 
 #: ../research/client/interview.tsx
-msgid "ElevenLabs processes your voice and Mistral reviews the transcript. Grasp records the conversation. Grasp researchers read and listen to your interview to improve the interviewer, never to train AI models, and nothing goes to your employer. If you play a fictional person, an AI review may also estimate how the role was played, for researchers only. You can withdraw at any time from your private link: that ends your interview and deletes its recordings. You can also delete your whole interview. Read the full <0>privacy page</0>."
-msgstr "ElevenLabs traite votre voix et Mistral analyse la transcription. Grasp enregistre la conversation. Les chercheurs de Grasp lisent et écoutent votre entretien pour améliorer l’intervieweur, jamais pour entraîner des modèles d’IA, et rien n’est transmis à votre employeur. Si vous jouez une personne fictive, une analyse par IA peut aussi estimer comment le rôle a été joué, uniquement pour les chercheurs. Vous pouvez vous retirer à tout moment depuis votre lien privé : cela met fin à votre entretien et supprime ses enregistrements. Vous pouvez aussi supprimer tout votre entretien. Lisez la <0>page confidentialité</0> complète."
+msgid "ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Grasp records the conversation and stores the recording in the EU with Cloudflare. Grasp researchers read and listen to your interview to improve the interviewer, never to train AI models, and nothing goes to your employer. If you play a fictional person, an AI review may also estimate how the role was played, for researchers only. You can withdraw at any time from your private link: that ends your interview and deletes its recordings. You can also delete your whole interview. Read the full <0>privacy page</0>."
+msgstr "ElevenLabs traite votre voix en temps réel aux États-Unis. Mistral analyse la transcription. Grasp enregistre la conversation et stocke l’enregistrement dans l’UE chez Cloudflare. Les chercheurs de Grasp lisent et écoutent votre entretien pour améliorer l’intervieweur, jamais pour entraîner des modèles d’IA, et rien n’est transmis à votre employeur. Si vous jouez une personne fictive, une analyse par IA peut aussi estimer comment le rôle a été joué, uniquement pour les chercheurs. Vous pouvez vous retirer à tout moment depuis votre lien privé : cela met fin à votre entretien et supprime ses enregistrements. Vous pouvez aussi supprimer tout votre entretien. Lisez la <0>page confidentialité</0> complète."
 
 #: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
@@ -10866,6 +10866,10 @@ msgstr "Grasp cesse d’y envoyer les événements de l’App. Son secret ne peu
 #: src/onboarding/ai-choice.tsx
 msgid "Grasp stops using it and its key is removed. You can choose another way right after."
 msgstr "Grasp cesse de l’utiliser et sa clé est supprimée. Vous pourrez choisir une autre option juste après."
+
+#: ../research/client/info.tsx
+msgid "Grasp stores recordings privately in the EU with Cloudflare. Only Grasp researchers listen to them, to check the quality of the interview. They are never used to train AI models and never shared outside Grasp."
+msgstr "Grasp stocke les enregistrements de façon confidentielle dans l’UE chez Cloudflare. Seuls les chercheurs de Grasp les écoutent, pour vérifier la qualité de l’entretien. Ils ne servent jamais à entraîner des modèles d’IA et ne sont jamais partagés en dehors de Grasp."
 
 #: src/routes/_shell.settings.workspace.tsx
 #: src/settings/staff-access.tsx
@@ -16133,8 +16137,8 @@ msgid "Open the run"
 msgstr "Ouvrir l'exécution"
 
 #: src/interview/lab.tsx
-msgid "Open this private link on the device and in the browser you’ll use for the interview."
-msgstr "Ouvrez ce lien privé sur l’appareil et dans le navigateur que vous utiliserez pour l’entretien."
+msgid "Open this private link on the device and in the browser you’ll use for the interview. ElevenLabs processes your voice in real time in the United States. Grasp stores any recordings in the EU with Cloudflare."
+msgstr "Ouvrez ce lien privé sur l’appareil et dans le navigateur que vous utiliserez pour l’entretien. ElevenLabs traite votre voix en temps réel aux États-Unis. Grasp stocke les éventuels enregistrements dans l’UE chez Cloudflare."
 
 #: src/connections/connection-audience.tsx
 msgid "Open to"
@@ -17841,10 +17845,6 @@ msgstr "L’enregistrement s’arrête maintenant et Grasp supprime tous les enr
 #: ../research/client/info.tsx
 msgid "Recordings"
 msgstr "Enregistrements"
-
-#: ../research/client/info.tsx
-msgid "Recordings are stored privately in the EU, with Cloudflare. Only Grasp researchers listen to them, to check the quality of the interview. They are never used to train AI models and never shared outside Grasp."
-msgstr "Les enregistrements sont stockés de façon confidentielle dans l’UE, chez Cloudflare. Seuls les chercheurs de Grasp les écoutent, pour vérifier la qualité de l’entretien. Ils ne servent jamais à entraîner des modèles d’IA et ne sont jamais partagés en dehors de Grasp."
 
 #: src/apps/app-data.tsx
 msgid "records"
@@ -21622,8 +21622,8 @@ msgid "Taking part is by invitation at the moment. If you were invited, open the
 msgstr "Pour le moment, la participation se fait sur invitation. Si vous avez été invité, ouvrez le lien privé reçu par e-mail."
 
 #: ../research/client/info.tsx
-msgid "Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. Once you start the interview, ElevenLabs processes your voice and Mistral reviews the transcript. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them. Providers may keep separate copies for up to 30 days after processing."
-msgstr "La participation est facultative, et rien ne commence avant votre accord. Grasp utilise ce que vous partagez uniquement pour cette recherche, jamais pour entraîner des modèles d’IA. Dès que vous commencez l’entretien, ElevenLabs traite votre voix et Mistral analyse la transcription. Si vous parlez de votre propre travail, ElevenLabs reçoit aussi votre prénom, votre rôle, votre équipe et votre entreprise, pour que Stephen puisse vous interroger à leur sujet. Les prestataires peuvent conserver des copies distinctes jusqu’à 30 jours après le traitement."
+msgid "Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
+msgstr "La participation est facultative, et rien ne commence avant votre accord. Grasp utilise ce que vous partagez uniquement pour cette recherche, jamais pour entraîner des modèles d’IA. ElevenLabs traite votre voix en temps réel aux États-Unis. Mistral analyse la transcription. Les deux prestataires peuvent conserver des données de la transcription pendant 30 jours maximum. Si vous parlez de votre propre travail, ElevenLabs reçoit aussi votre prénom, votre rôle, votre équipe et votre entreprise, pour que Stephen puisse vous interroger à leur sujet."
 
 #: ../research/client/info.tsx
 msgid "Taking part means being recorded: you confirm it with its own tick box before the interview starts. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
@@ -22602,16 +22602,16 @@ msgid "The interview is about"
 msgstr "L’entretien porte sur"
 
 #: src/interview/research.tsx
-msgid "The interview is spoken and recorded, so you need a microphone. Once you start, ElevenLabs processes your voice and Mistral reviews the transcript; they may keep copies for up to 30 days. Cloudflare hosts this site, stores the recordings in the EU and delivers your invitation email. Grasp keeps the recordings as described below."
-msgstr "L’entretien se fait à l’oral et est enregistré : il vous faut donc un micro. Dès que vous commencez, ElevenLabs traite votre voix et Mistral analyse la transcription ; ils peuvent en conserver des copies pendant 30 jours maximum. Cloudflare héberge ce site, stocke les enregistrements dans l’UE et achemine votre e-mail d’invitation. Grasp conserve les enregistrements comme décrit ci-dessous."
+msgid "The interview is spoken and recorded, so you need a microphone. ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. Grasp stores recordings in the EU with Cloudflare. Cloudflare hosts this site and delivers your invitation email."
+msgstr "L’entretien se fait à l’oral et est enregistré : il vous faut donc un micro. ElevenLabs traite votre voix en temps réel aux États-Unis. Mistral analyse la transcription. Les deux prestataires peuvent conserver des données de la transcription pendant 30 jours maximum. Grasp stocke les enregistrements dans l’UE chez Cloudflare. Cloudflare héberge ce site et achemine votre e-mail d’invitation."
 
 #: src/interview/research.tsx
-msgid "The interview is spoken, so you need a microphone. Once you start, ElevenLabs processes your voice and Mistral reviews the transcript; they may keep copies for up to 30 days. Grasp keeps audio only if you choose to be recorded below."
-msgstr "L’entretien se fait à l’oral, vous avez donc besoin d’un micro. Dès que vous commencez, ElevenLabs traite votre voix et Mistral analyse la transcription ; ils peuvent en conserver des copies jusqu’à 30 jours. Grasp ne conserve le son que si vous choisissez d’être enregistré ci-dessous."
+msgid "The interview is spoken, so you need a microphone. ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. Grasp keeps no audio."
+msgstr "L’entretien se fait à l’oral, vous avez donc besoin d’un micro. ElevenLabs traite votre voix en temps réel aux États-Unis. Mistral analyse la transcription. Les deux prestataires peuvent conserver des données de la transcription pendant 30 jours maximum. Grasp ne conserve aucun son."
 
 #: src/interview/research.tsx
-msgid "The interview is spoken, so you need a microphone. Once you start, ElevenLabs processes your voice and Mistral reviews the transcript; they may keep copies for up to 30 days. Grasp keeps no audio."
-msgstr "L’entretien se fait à l’oral, vous avez donc besoin d’un micro. Dès que vous commencez, ElevenLabs traite votre voix et Mistral analyse la transcription ; ils peuvent en conserver des copies jusqu’à 30 jours. Grasp ne conserve aucun son."
+msgid "The interview is spoken, so you need a microphone. ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. If you choose to be recorded below, Grasp stores the recordings in the EU with Cloudflare."
+msgstr "L’entretien se fait à l’oral, vous avez donc besoin d’un micro. ElevenLabs traite votre voix en temps réel aux États-Unis. Mistral analyse la transcription. Les deux prestataires peuvent conserver des données de la transcription pendant 30 jours maximum. Si vous acceptez ci-dessous que l’entretien soit enregistré, Grasp stocke les enregistrements dans l’UE chez Cloudflare."
 
 #: src/interview/sound-check.tsx
 msgid "The interview is spoken. Make sure {who} can hear you and you can hear {who}. Headphones and a quiet room work best."

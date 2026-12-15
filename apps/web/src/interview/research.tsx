@@ -237,26 +237,29 @@ export const ResearchConsent = ({
       <Text>
         {recordingRequired ? (
           <Trans>
-            The interview is spoken and recorded, so you need a microphone. Once
-            you start, ElevenLabs processes your voice and Mistral reviews the
-            transcript; they may keep copies for up to 30 days. Cloudflare hosts
-            this site, stores the recordings in the EU and delivers your
-            invitation email. Grasp keeps the recordings as described below.
+            The interview is spoken and recorded, so you need a microphone.
+            ElevenLabs processes your voice in real time in the United States.
+            Mistral reviews the transcript. Both providers may keep transcript
+            data for up to 30 days. Grasp stores recordings in the EU with
+            Cloudflare. Cloudflare hosts this site and delivers your invitation
+            email.
           </Trans>
         ) : null}
         {!recordingRequired && recordingAvailable ? (
           <Trans>
-            The interview is spoken, so you need a microphone. Once you start,
-            ElevenLabs processes your voice and Mistral reviews the transcript;
-            they may keep copies for up to 30 days. Grasp keeps audio only if
-            you choose to be recorded below.
+            The interview is spoken, so you need a microphone. ElevenLabs
+            processes your voice in real time in the United States. Mistral
+            reviews the transcript. Both providers may keep transcript data for
+            up to 30 days. If you choose to be recorded below, Grasp stores the
+            recordings in the EU with Cloudflare.
           </Trans>
         ) : null}
         {recordingAvailable ? null : (
           <Trans>
-            The interview is spoken, so you need a microphone. Once you start,
-            ElevenLabs processes your voice and Mistral reviews the transcript;
-            they may keep copies for up to 30 days. Grasp keeps no audio.
+            The interview is spoken, so you need a microphone. ElevenLabs
+            processes your voice in real time in the United States. Mistral
+            reviews the transcript. Both providers may keep transcript data for
+            up to 30 days. Grasp keeps no audio.
           </Trans>
         )}
       </Text>

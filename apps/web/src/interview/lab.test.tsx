@@ -290,7 +290,7 @@ describe("lab participation", () => {
     });
     // Adults only, by their own statement: the agreement says so and no birth date is asked.
     expect(document.body.textContent).toMatch(
-      /18 or older.*never to train AI models.*Grasp keeps no audio.*measurements contain no audio.*at most five years.*contact details — your email address and invite details — are deleted within 30 days.*by you or Stephen, including your first name, job title, team or company, stays in the transcript.*only anonymous statistics that can’t be linked to you: scores, your rating, review grades.*device type, language and the month you were invited.*info@joingrasp\.com, and nothing is kept, not even these statistics.*30 days after deletion/su
+      /18 or older.*never to train AI models.*ElevenLabs processes your voice in real time in the United States.*Mistral reviews the transcript.*Grasp keeps no audio.*measurements contain no audio.*at most five years.*contact details — your email address and invite details — are deleted within 30 days.*by you or Stephen, including your first name, job title, team or company, stays in the transcript.*only anonymous statistics that can’t be linked to you: scores, your rating, review grades.*device type, language and the month you were invited.*info@joingrasp\.com, and nothing is kept, not even these statistics.*30 days after deletion/su
     );
     expect(document.body.textContent).not.toContain(
       "Only Grasp researchers see these estimates"
@@ -512,9 +512,14 @@ describe("lab participation", () => {
     });
     await render(api, { recording: { host, consent: false } });
     await press("English");
+    expect(document.body.textContent).toContain(
+      "ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. If you choose to be recorded below, Grasp stores the recordings in the EU with Cloudflare."
+    );
     const box = document.querySelector('[role="checkbox"]');
-    expect(box?.getAttribute("aria-checked")).toBe("false");
-    expect(document.body.textContent).toContain("recorder:off");
+    expect({
+      ticked: box?.getAttribute("aria-checked"),
+      recorder: document.body.textContent.includes("recorder:off"),
+    }).toStrictEqual({ ticked: "false", recorder: true });
     await act(async () => {
       box?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await Promise.resolve();
@@ -650,6 +655,12 @@ describe("lab participation", () => {
       });
     };
     show(false);
+    expect(document.body.textContent).toContain(
+      "ElevenLabs processes your voice in real time in the United States."
+    );
+    expect(document.body.textContent).toContain(
+      "Grasp stores any recordings in the EU with Cloudflare."
+    );
     expect(onOpen).not.toHaveBeenCalled();
     await press("Open interview");
     show(true);
@@ -778,6 +789,12 @@ describe("research that needs recording", () => {
     });
     await render(api, { recording: { host, consent: false, required: true } });
     await press("English");
+    expect(document.body.textContent).toContain(
+      "ElevenLabs processes your voice in real time in the United States."
+    );
+    expect(document.body.textContent).toContain(
+      "Grasp stores recordings in the EU with Cloudflare."
+    );
     expect(document.body.textContent).toContain(
       "This research records every interview, so you can only take part if you agree."
     );

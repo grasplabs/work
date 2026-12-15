@@ -9,6 +9,7 @@ const scheduledDeletion = (days: number) => ({
 
 // The outbound service recognizes only the study's test agents.
 const agentPrivacy: Record<string, object | number> = {
+  agent_archived: scheduledDeletion(0),
   agent_saved: scheduledDeletion(0),
   agent_test: scheduledDeletion(30),
   agent_week: scheduledDeletion(7),
@@ -40,7 +41,7 @@ const agentAnswer = (agentId: string) => {
           agent: { prompt: { prompt: "Private prompt", llm: "gpt-4o-mini" } },
           tts: { voice_id: "voice_week" },
         },
-        platform_settings: { privacy },
+        platform_settings: { privacy, archived: agentId === "agent_archived" },
       });
 };
 
@@ -78,16 +79,20 @@ export default defineProject({
         outboundService: (request) => {
           const url = new URL(request.url);
           if (
-            url.hostname === "api.eu.residency.elevenlabs.io" &&
+            url.origin === "https://api.elevenlabs.io" &&
             request.headers.get("xi-api-key") === "research-key"
           ) {
             if (
-              url.pathname === "/v1/convai/conversation/get-signed-url" &&
-              url.searchParams.get("agent_id") === "agent_test"
+              url.pathname === "/v1/convai/conversation/token" &&
+              request.method === "GET" &&
+              Object.hasOwn(
+                agentPrivacy,
+                url.searchParams.get("agent_id") ?? ""
+              )
             ) {
               return Response.json({
-                signed_url:
-                  "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?agent_id=agent_test&conversation_signature=signed",
+                token: "test-conversation",
+                conversation_id: "conv_test",
               });
             }
             if (

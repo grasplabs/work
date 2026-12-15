@@ -35,7 +35,7 @@ const joined = (pass: string) =>
   Response.json({
     pass,
     conversationToken: "token",
-    location: "eu-residency",
+    location: "us",
     context: "",
   });
 

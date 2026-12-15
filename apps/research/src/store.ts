@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/shared/encoding";
 import {
   agentPrivacyProblem,
+  agentRetentionDays,
   agentVersionInput,
   labInviteDays,
   researchMetricsSchema,
@@ -1069,8 +1070,7 @@ export class InterviewLab extends DurableObject<Settings> {
     return record;
   }
 
-  async #join(who: Participant, input: z.output<typeof voiceOpenSchema>) {
-    const config = await voiceConfig(this.env);
+  #availableVoice(who: Participant) {
     const record = this.#voiceSession(who);
     const now = Date.now();
     if (activeVoice(record, now)) {
@@ -1086,6 +1086,26 @@ export class InterviewLab extends DurableObject<Settings> {
     if (record.voiceStarts >= 8) {
       throw interviewErrors.create("interview.limited");
     }
+    return record;
+  }
+
+  async #join(who: Participant, input: z.output<typeof voiceOpenSchema>) {
+    const config = await voiceConfig(this.env);
+    const { agent } = this.#availableVoice(who);
+    // A saved attestation may predate a provider settings or region change.
+    const read = await readElevenLabsAgents(config, {
+      action: "inspectAgent",
+      agentId: agent,
+    });
+    if (read.type !== "agent" || agentRetentionDays(read.agent) === null) {
+      throw interviewErrors.create("interview.voice_not_started");
+    }
+    // Consent, the pin or the active call may have changed during inspection.
+    const record = this.#availableVoice(who);
+    if (record.agent !== agent) {
+      throw interviewErrors.create("interview.voice_not_started");
+    }
+    const now = Date.now();
     const pass = randomToken();
     record.finalUpload = undefined;
     record.voiceStarts += 1;

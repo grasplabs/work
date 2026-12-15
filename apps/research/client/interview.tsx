@@ -162,14 +162,15 @@ export const Interviews = ({ catalog }: { catalog: ResearchCatalog }) => {
       <Section title={t`Your privacy`}>
         <Text>
           <Trans>
-            ElevenLabs processes your voice and Mistral reviews the transcript.
-            Grasp records the conversation. Grasp researchers read and listen to
-            your interview to improve the interviewer, never to train AI models,
-            and nothing goes to your employer. If you play a fictional person,
-            an AI review may also estimate how the role was played, for
-            researchers only. You can withdraw at any time from your private
-            link: that ends your interview and deletes its recordings. You can
-            also delete your whole interview. Read the full{" "}
+            ElevenLabs processes your voice in real time in the United States.
+            Mistral reviews the transcript. Grasp records the conversation and
+            stores the recording in the EU with Cloudflare. Grasp researchers
+            read and listen to your interview to improve the interviewer, never
+            to train AI models, and nothing goes to your employer. If you play a
+            fictional person, an AI review may also estimate how the role was
+            played, for researchers only. You can withdraw at any time from your
+            private link: that ends your interview and deletes its recordings.
+            You can also delete your whole interview. Read the full{" "}
             <PageLink to="/privacy" variant="underline">
               privacy page
             </PageLink>
