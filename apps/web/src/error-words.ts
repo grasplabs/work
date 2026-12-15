@@ -96,6 +96,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "version.migration_fixtures_failed": msg`A change to the App's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it.`,
   "permission.not_found": msg`This request no longer exists. Reload the page.`,
   "permission.not_requested": msg`Someone already answered this request.`,
+  "permission.unavailable": msg`This App doesn't have access to that connection yet. Connect it in the App's settings, or publish the App if you're viewing test data.`,
   "draft.conflict": msg`Someone else changed this at the same time. Check the changes, then try again.`,
   "draft.empty": msg`There are no changes to publish.`,
   "draft.checkpoint_not_found": msg`This earlier version is no longer available.`,

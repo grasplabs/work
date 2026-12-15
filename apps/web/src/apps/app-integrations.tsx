@@ -8,6 +8,7 @@ import {
   Card,
   CardAction,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
@@ -32,6 +33,7 @@ import {
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
 import { Text } from "@grasp-os/ui/components/text";
+import { toast } from "@grasp-os/ui/components/toast";
 import { Icon, PlusIcon, XIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { msg } from "@lingui/core/macro";
@@ -41,8 +43,8 @@ import { useRouter } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
-import { AppLogo } from "../connections/app-logo.tsx";
 import { integrationKey } from "../connections/integrations.ts";
+import { ProviderMark } from "../connections/provider-mark.tsx";
 import type { Session } from "../core.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
 import { useCoreAction } from "../use-core-action.ts";
@@ -110,6 +112,14 @@ const AddPicker = ({
             value: integrationKey(entry.source, entry.id),
             label: entry.name,
             keywords: [...entry.categories],
+            media: (
+              <ProviderMark
+                id={entry.id}
+                logo={entry.logo}
+                name={entry.name}
+                size="xs"
+              />
+            ),
           }))}
           onAction={(value) => {
             const entry = byKey.get(value);
@@ -179,12 +189,14 @@ export const AppIntegrations = ({
       entry.offered && !listed.has(integrationKey(entry.source, entry.id))
   );
   const change = (
-    act: (api: Session["apps"]["integrations"]) => Promise<void>
+    act: (api: Session["apps"]["integrations"]) => Promise<void>,
+    onDone: () => void
   ): void => {
     void run(async (session) => {
       await changeThenRefresh(
         async () => {
           await act(session.apps.integrations);
+          onDone();
         },
         async () => {
           await router.invalidate({ sync: true });
@@ -203,15 +215,26 @@ export const AppIntegrations = ({
           >
             <CardTitle level={3}>{t`Connectors it needs`}</CardTitle>
           </WithInfo>
+          <CardDescription>
+            {t`Connectors listed for this App. Listing one doesn't grant access.`}
+          </CardDescription>
           <CardAction>
             {builds ? (
               <AddPicker
                 disabled={busy || catalog === null}
                 entries={addable}
                 onAdd={(entry) => {
-                  change(async (api) => {
-                    await api.add(app.id, refOf(entry));
-                  });
+                  const { name } = entry;
+                  change(
+                    async (api) => {
+                      await api.add(app.id, refOf(entry));
+                    },
+                    () => {
+                      toast.success(t`Added ${name} to the list`, {
+                        description: t`Listing a connector doesn't grant access. Connect it under Resources below.`,
+                      });
+                    }
+                  );
                 }}
               />
             ) : undefined}
@@ -234,10 +257,11 @@ export const AppIntegrations = ({
                       {at === 0 ? null : <ItemSeparator />}
                       <Item size="xs">
                         <ItemMedia align="center">
-                          <AppLogo
+                          <ProviderMark
+                            id={line.ref.id}
                             logo={line.logo}
                             name={line.name}
-                            size="xs"
+                            size="sm"
                           />
                         </ItemMedia>
                         <ItemContent>
@@ -252,9 +276,16 @@ export const AppIntegrations = ({
                               aria-label={t`Take ${integrationName} off ${appName}`}
                               disabled={busy}
                               onClick={() => {
-                                change(async (api) => {
-                                  await api.remove(app.id, line.ref);
-                                });
+                                change(
+                                  async (api) => {
+                                    await api.remove(app.id, line.ref);
+                                  },
+                                  () => {
+                                    toast.success(
+                                      t`Removed ${integrationName} from the list`
+                                    );
+                                  }
+                                );
                               }}
                               size="icon-xs"
                               variant="ghost"

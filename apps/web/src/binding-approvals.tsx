@@ -4,6 +4,10 @@ import type {
   BindingTarget,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
+import type {
+  ListedConnection,
+  OfferedCatalog,
+} from "@grasp-os/shared/connect";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -11,6 +15,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemGroup,
+  ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
@@ -28,8 +33,13 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
+import {
+  connectorDisplay,
+  parseConnectorContract,
+} from "./apps/binding-connect.ts";
+import { ProviderMark } from "./connections/provider-mark.tsx";
 import { ErrorText } from "./error-text.tsx";
 import { formatList } from "./format.ts";
 import { roleLabel } from "./labels.ts";
@@ -79,10 +89,18 @@ const styles = stylex.create({
     listStyle: "none",
   },
   frame: { display: "flex", flexDirection: "column", gap: space["2"] },
+  titleRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+  },
 });
 
 /** One binding that waits. */
-type PendingBinding = PendingBindings["bindings"][number];
+export type PendingBinding = PendingBindings["bindings"][number];
+
+type CatalogEntry = OfferedCatalog["entries"][number];
 
 type Offered = PendingBinding["offered"][number];
 
@@ -343,18 +361,21 @@ const SubjectPage = ({ subject }: { subject: BindingSubject }) => {
  */
 const BindingChoice = ({
   subject,
-  binding: { alias, kind, offered },
+  binding,
   busy,
   onApprove,
   elsewhere,
+  renderEmpty,
 }: {
   subject: BindingSubject;
   binding: PendingBinding;
   busy: boolean;
   onApprove: Approve;
   elsewhere: boolean;
-}) => {
+  renderEmpty?: ((binding: PendingBinding) => ReactElement | null) | undefined;
+}): ReactElement => {
   const { t } = useLingui();
+  const { alias, kind, offered } = binding;
   const [first, ...rest] = offered;
   if (kind === "decision") {
     return <DecidersChoice alias={alias} busy={busy} onApprove={onApprove} />;
@@ -365,6 +386,10 @@ const BindingChoice = ({
     return <SubjectPage subject={subject} />;
   }
   if (first === undefined) {
+    const custom = renderEmpty?.(binding);
+    if (custom !== undefined && custom !== null) {
+      return custom;
+    }
     return (
       <Text color="muted" size="sm">
         {subject.type === "app"
@@ -385,28 +410,58 @@ const BindingChoice = ({
 
 /**
  * One binding of a version: its alias and kind, with its contract where
- * the reader may see it, above `children`.
+ * the reader may see it, above `children`. Connector contracts display their
+ * provider logo and friendly name beside the alias.
  */
 export const BindingFrame = ({
   alias,
   kind,
   contractId,
+  catalog,
+  connections,
   children,
 }: {
   alias: string;
   kind: string;
   contractId: string;
+  catalog?: readonly CatalogEntry[] | null | undefined;
+  connections?: readonly ListedConnection[] | undefined;
   children: ReactNode;
 }) => {
   const { t } = useLingui();
+  const parsed =
+    kind === "connector" ? parseConnectorContract(contractId) : null;
+  const display =
+    parsed === null ? null : connectorDisplay(parsed, catalog, connections);
   return (
     <Item size="sm" variant="outline">
+      {parsed !== null && display !== null ? (
+        <ItemMedia align="start">
+          <ProviderMark
+            id={parsed.iconId}
+            logo={display.logo}
+            name={display.label}
+            size="sm"
+          />
+        </ItemMedia>
+      ) : null}
       <ItemContent>
         <div {...stylex.props(styles.frame)}>
           <ItemTitle>
-            <code>{alias}</code>
+            {display === null ? (
+              <code>{alias}</code>
+            ) : (
+              <span {...stylex.props(styles.titleRow)}>
+                <span>{display.label}</span>
+                <Badge variant="secondary">
+                  <code>{alias}</code>
+                </Badge>
+              </span>
+            )}
           </ItemTitle>
-          <ItemDescription>{t`${kind}: ${contractId}`}</ItemDescription>
+          <ItemDescription>
+            {display === null ? t`${kind}: ${contractId}` : contractId}
+          </ItemDescription>
           {children}
         </div>
       </ItemContent>
@@ -424,11 +479,18 @@ export const PendingBindingList = ({
   busy,
   onApprove,
   elsewhere = false,
+  catalog,
+  connections,
+  renderEmpty,
 }: {
   pending: PendingBindings;
   busy: boolean;
   onApprove: Approve;
   elsewhere?: boolean;
+  catalog?: readonly CatalogEntry[] | null | undefined;
+  connections?: readonly ListedConnection[] | undefined;
+  /** Custom fallback when a binding has no offered target yet (e.g. 1-click grant & connect). */
+  renderEmpty?: ((binding: PendingBinding) => ReactElement | null) | undefined;
 }) => {
   const { t } = useLingui();
   return (
@@ -436,6 +498,8 @@ export const PendingBindingList = ({
       {bindings.map((binding) => (
         <BindingFrame
           alias={binding.alias}
+          catalog={catalog}
+          connections={connections}
           contractId={binding.contractId}
           key={binding.alias}
           kind={binding.kind}
@@ -445,6 +509,7 @@ export const PendingBindingList = ({
             busy={busy}
             elsewhere={elsewhere}
             onApprove={onApprove}
+            renderEmpty={renderEmpty}
             subject={subject}
           />
         </BindingFrame>

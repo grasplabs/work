@@ -688,6 +688,18 @@ describe("a refusal's text", () => {
     expect(drifted).toStrictEqual([]);
   });
 
+  it("translates permission.unavailable into plain words explaining how to fix it", () => {
+    i18n.loadAndActivate({ locale: "en", messages: englishCatalog });
+    const en = codeText("permission.unavailable", "");
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const nl = codeText("permission.unavailable", "");
+
+    expect(en).toContain("Connect it in the App's settings");
+    expect(en).toContain("publish the App");
+    expect(nl).not.toBe("");
+    expect(nl).not.toBe(en);
+  });
+
   it("has words of its own, translated, for every code of company settings, the setup and the interview that a person or an admin reads", () => {
     i18n.loadAndActivate({ locale: "nl", messages: dutch });
     const untranslated = settingsCodes.flatMap(([code, english]) => {

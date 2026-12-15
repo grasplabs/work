@@ -15,7 +15,7 @@ import { brands, isBrand } from "./brands.ts";
 // app's panel, `lg` 48px at the head of its page.
 
 /** The size of an app's mark: Damsko's BrandIcon's own, by where it stands. */
-export type MarkSize = "sm" | "default" | "lg";
+export type MarkSize = "xs" | "sm" | "default" | "lg";
 
 const styles = stylex.create({
   // A served logo on BrandIcon's tile: its ground, its edge and its corner.
@@ -29,6 +29,11 @@ const styles = stylex.create({
     cornerShape: radius.shape,
     boxShadow: sizes.borderStrong,
     backgroundColor: colors.card,
+  },
+  xs: {
+    width: sizes.avatarXs,
+    height: sizes.avatarXs,
+    borderRadius: radius.sm,
   },
   sm: { width: sizes.avatarSm, height: sizes.avatarSm },
   default: { width: sizes.avatarDefault, height: sizes.avatarDefault },

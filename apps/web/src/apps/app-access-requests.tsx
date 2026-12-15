@@ -53,12 +53,16 @@ import {
   TableRow,
 } from "@grasp-os/ui/components/table";
 import { Text } from "@grasp-os/ui/components/text";
+import { toast } from "@grasp-os/ui/components/toast";
 import { Icon, KeyIcon } from "@grasp-os/ui/lib/icons";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
 import { workflowNamed } from "../activity/pending.tsx";
+import { changeThenRefresh } from "../change-then-refresh.ts";
 import { connectionName } from "../connections/connection-name.ts";
 import { integrationsOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
@@ -151,6 +155,7 @@ const styles = stylex.create({
   // The tools of a connection scroll inside the dialog, so it keeps its
   // size with a connection of sixty.
   tools: { maxHeight: "15rem" },
+  failure: { marginTop: space[3], marginInline: space[4] },
 });
 
 /**
@@ -415,21 +420,42 @@ const AskDialog = ({
 /** The App's requests waiting for an admin, and asking for another. */
 const RequestsView = ({
   app,
+  version,
   read,
   asks,
+  decides,
   onAsked,
 }: {
   app: string;
+  version: number | null;
   read: Read;
   /** Whether the person may ask: not on an archived App. */
   asks: boolean;
+  /** Whether the person may approve requests inline (org admin, not archived). */
+  decides: boolean;
   onAsked: () => void;
 }) => {
   const { t } = useLingui();
+  const router = useRouter();
+  const { busy, failure, run } = useCoreAction();
   const [asking, setAsking] = useState(false);
   const { requested } = read;
   const unnamed = {
     connection: t`A connection`,
+  };
+  const grant = (permission: Permission): void => {
+    void run(async (session) => {
+      await changeThenRefresh(
+        async () => {
+          await session.permissions.grant(permission.id, { version });
+          toast.success(t`Approved access`);
+        },
+        async () => {
+          onAsked();
+          await router.invalidate({ sync: true });
+        }
+      );
+    });
   };
   return (
     <Card size="sm" asChild>
@@ -467,23 +493,51 @@ const RequestsView = ({
                   <TableHead>{t`To`}</TableHead>
                   <TableHead>{t`Name of this access`}</TableHead>
                   <TableHead>{t`Asked`}</TableHead>
+                  {decides ? <TableHead aria-label={t`Actions`} /> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {requested.map((permission) => (
-                  <TableRow key={permission.id}>
-                    <TableCell rowHeader>
-                      {objectName(permission, read, unnamed)}
-                    </TableCell>
-                    <TableCell wrap>{formatList(permission.actions)}</TableCell>
-                    <TableCell>{permission.binding}</TableCell>
-                    <TableCell>
-                      {formatDateTime(permission.requestedAt)}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {requested.map((permission) => {
+                  const bindingName = permission.binding;
+                  return (
+                    <TableRow key={permission.id}>
+                      <TableCell rowHeader>
+                        {objectName(permission, read, unnamed)}
+                      </TableCell>
+                      <TableCell wrap>
+                        {formatList(permission.actions)}
+                      </TableCell>
+                      <TableCell>{bindingName}</TableCell>
+                      <TableCell>
+                        {formatDateTime(permission.requestedAt)}
+                      </TableCell>
+                      {decides ? (
+                        <TableCell align="end">
+                          <Button
+                            aria-label={t`Approve ${bindingName}`}
+                            disabled={busy}
+                            onClick={() => {
+                              grant(permission);
+                            }}
+                            size="xs"
+                            variant="success"
+                          >
+                            {t`Approve`}
+                          </Button>
+                        </TableCell>
+                      ) : null}
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
+          )}
+          {failure === undefined ? null : (
+            <div {...stylex.props(requested.length > 0 && styles.failure)}>
+              <Alert variant="destructive">
+                <AlertDescription>{failure}</AlertDescription>
+              </Alert>
+            </div>
           )}
           {asking ? (
             <AskDialog
@@ -502,19 +556,27 @@ const RequestsView = ({
 };
 
 /**
- * An App's requests for access, and asking for more, for its builders:
- * read when the Integrations tab opens and again after each request.
+ * An App's requests for access, and asking for more, for its builders (and
+ * inline approval for organization admins): read when the Connections tab
+ * opens and again after each change.
  */
-export const AppAccessRequests = ({ app }: { app: ViewedApp }) => {
+export const AppAccessRequests = ({
+  app,
+  decides = false,
+}: {
+  app: ViewedApp;
+  decides?: boolean;
+}) => {
   const core = useCore();
   const builds = buildsApp(app);
+  const canView = builds || decides;
   const [read, setRead] = useState<Loaded<Read>>();
   // Counts the requests made here, so each reads them again.
   const [asked, setAsked] = useState(0);
   useEffect(() => {
     const left = new AbortController();
     const load = async (): Promise<void> => {
-      if (!builds) {
+      if (!canView) {
         return;
       }
       const loaded = await loadFromCore(
@@ -544,8 +606,8 @@ export const AppAccessRequests = ({ app }: { app: ViewedApp }) => {
       left.abort();
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `asked` says when to read again
-  }, [app.id, asked, builds, core]);
-  if (!builds) {
+  }, [app.id, asked, canView, core]);
+  if (!canView) {
     return null;
   }
   if (read === undefined) {
@@ -565,11 +627,13 @@ export const AppAccessRequests = ({ app }: { app: ViewedApp }) => {
   return (
     <RequestsView
       app={app.id}
-      asks={!app.archived}
+      asks={builds && !app.archived}
+      decides={decides && !app.archived}
       onAsked={() => {
         setAsked((count) => count + 1);
       }}
       read={read.data}
+      version={app.currentVersion}
     />
   );
 };

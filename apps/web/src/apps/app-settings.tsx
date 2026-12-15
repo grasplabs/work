@@ -5,7 +5,10 @@ import type {
   AppChanges,
   ViewedApp,
 } from "@grasp-os/shared/apps";
-import type { OfferedCatalog } from "@grasp-os/shared/connect";
+import type {
+  ListedConnection,
+  OfferedCatalog,
+} from "@grasp-os/shared/connect";
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
@@ -811,18 +814,31 @@ const readDeclared = async (session: Session, app: string) => {
   return { integrations, catalog };
 };
 
+/** The viewer's connections, or empty when they can't be read in time. */
+const connectionsOrEmpty = async (
+  session: Session
+): Promise<ListedConnection[]> => {
+  try {
+    return await withTimeout(session.connections.list(), timeoutMs / 2);
+  } catch {
+    return [];
+  }
+};
+
 /** The App's declared resources and their approvals, the teams to name them by, and for an admin what waits. */
 const readResources =
   (decides: boolean) =>
   async (session: Session, app: string): Promise<ResourcesPage> => {
-    const [review, pending, teams] = await Promise.all([
+    const [review, pending, teams, connections, catalog] = await Promise.all([
       session.bindingApprovals.review(app),
       decides
         ? session.bindingApprovals.pendingOf({ type: "app", id: app })
         : [],
       readTeams(session),
+      connectionsOrEmpty(session),
+      catalogOrNone(session),
     ]);
-    return { review, pending, teams };
+    return { review, pending, teams, connections, catalog };
   };
 
 const readResourcesAsAdmin = readResources(true);
@@ -891,9 +907,11 @@ const Connections = ({
           </CardContent>
         </section>
       </Card>
-      <AppAccessRequests app={app} />
+      <AppAccessRequests app={app} decides={decides} />
       <Read notedAbove part="connections" read={resources}>
-        {(page) => <ResourceBindings decides={decides} page={page} />}
+        {(page) => (
+          <ResourceBindings builds={builds} decides={decides} page={page} />
+        )}
       </Read>
       <AppWorkflows app={app} />
     </div>

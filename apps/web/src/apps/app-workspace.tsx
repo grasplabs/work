@@ -105,6 +105,7 @@ import {
   useAskForTestData,
   useTurnsEnded,
 } from "./test-data.tsx";
+import { UnboundResourcesBanner } from "./unbound-resources-banner.tsx";
 import { readTables, useAppRead } from "./use-app-read.ts";
 import { useCoreRead } from "./use-core-read.ts";
 import { useWorkspaceSearch } from "./workspace-search.ts";
@@ -1369,6 +1370,41 @@ const isPagelessDraft = ({
       draft !== undefined &&
       hasNoPage(app, draft);
 
+/** Shown above a published App's workspace preview when resources aren't served yet. */
+const WorkspaceResourcesBanner = ({
+  app,
+  identity,
+  view,
+  shown,
+  settingUp,
+  onConnected,
+}: {
+  app: ViewedApp;
+  identity: Identity;
+  view: WorkspaceView;
+  shown: ReadOnlyShown | undefined;
+  settingUp: boolean;
+  onConnected: () => void;
+}) => {
+  if (
+    view !== "preview" ||
+    shown !== undefined ||
+    settingUp ||
+    app.currentVersion === null
+  ) {
+    return null;
+  }
+  return (
+    <UnboundResourcesBanner
+      app={app}
+      identity={identity}
+      onConnected={onConnected}
+      style={styles.strip}
+      within="workspace"
+    />
+  );
+};
+
 const Building = ({
   app,
   back,
@@ -1484,6 +1520,16 @@ const Building = ({
           teamView={<TeamViewLink app={app.id} />}
         />
       ) : null}
+      <WorkspaceResourcesBanner
+        app={app}
+        identity={identity}
+        onConnected={() => {
+          controls.onReload();
+        }}
+        settingUp={settingUp}
+        shown={shown}
+        view={view}
+      />
       <MainArea
         app={app}
         building={theirs ? undefined : draft}

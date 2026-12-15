@@ -2475,6 +2475,11 @@ msgstr "Accès et connexions"
 msgid "Access for {name}"
 msgstr "Accès pour {name}"
 
+#: src/apps/resource-bindings.tsx
+#: src/apps/unbound-resources-banner.tsx
+msgid "Access for {providerLabel} is already waiting for approval."
+msgstr "L'accès à {providerLabel} attend déjà une approbation."
+
 #: src/drafts/share-access.tsx
 msgid "Access for who you add"
 msgstr "Accès pour les personnes que vous ajoutez"
@@ -2519,6 +2524,7 @@ msgstr "A donné suite au rapport du Brain"
 msgid "Action"
 msgstr "Action"
 
+#: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
 #: src/apps/resource-bindings.tsx
 msgid "Actions"
@@ -2877,6 +2883,10 @@ msgctxt "note property: what a source added"
 msgid "Added"
 msgstr "Apports"
 
+#: src/apps/app-integrations.tsx
+msgid "Added {name} to the list"
+msgstr "{name} ajouté à la liste"
+
 #: src/activity/audit-words.ts
 msgid "Added a connector by its server's address"
 msgstr "A ajouté un connecteur par l’adresse de son serveur"
@@ -3080,6 +3090,7 @@ msgid "Agents people make for themselves. Only their owner sees and asks them, a
 msgstr "Des agents que les personnes créent pour elles-mêmes. Seul leur propriétaire les voit et les interroge, et ils font au plus ce que Grasp peut faire pour cette personne. Vous voyez combien chacun en a et ce qu'ils coûtent, jamais ce qu'on leur dit."
 
 #: src/apps/resource-bindings.tsx
+#: src/apps/unbound-resources-banner.tsx
 #: src/brain/brain.ts
 #: src/interview/words.ts
 #: src/routes/_shell.brain.$noteId.tsx
@@ -3765,6 +3776,7 @@ msgctxt "skills"
 msgid "Approvals"
 msgstr "Approbations"
 
+#: src/apps/app-access-requests.tsx
 #: src/apps/app-webhooks.tsx
 #: src/binding-approvals.tsx
 #: src/brain/skill-doc-dialog.tsx
@@ -3787,6 +3799,14 @@ msgstr "Approuver"
 #: src/binding-approvals.tsx
 msgid "Approve {alias}"
 msgstr "Approuver {alias}"
+
+#: src/apps/app-access-requests.tsx
+msgid "Approve {bindingName}"
+msgstr "Approuver {bindingName}"
+
+#: src/apps/unbound-resources-banner.tsx
+msgid "Approve AI"
+msgstr "Approuver l'IA"
 
 #: src/chat/approval-card.tsx
 msgid "Approve all"
@@ -3829,6 +3849,14 @@ msgstr "A approuvé le code d’une page"
 #: src/activity/audit-words.ts
 msgid "Approved a version of the company's own connector"
 msgstr "A approuvé une version du connecteur propre à l’entreprise"
+
+#: src/apps/app-access-requests.tsx
+msgid "Approved access"
+msgstr "Accès approuvé"
+
+#: src/apps/unbound-resources-banner.tsx
+msgid "Approved AI access"
+msgstr "Accès IA approuvé"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Approved by {approver} on {at}"
@@ -4636,6 +4664,11 @@ msgstr "Lié à"
 #: src/workflows/step-inspector.tsx
 msgid "Brain"
 msgstr "Cerveau"
+
+#: src/apps/resource-bindings.tsx
+#: src/apps/unbound-resources-banner.tsx
+msgid "Brain access is already waiting for approval."
+msgstr "L'accès au Cerveau attend déjà une approbation."
 
 #: src/connections/connector-information.tsx
 msgid "Brain sync"
@@ -5562,6 +5595,10 @@ msgstr "Choisir"
 msgid "Choose {name}"
 msgstr "Choisir {name}"
 
+#: src/apps/resource-bindings.tsx
+msgid "Choose a {providerLabel} account"
+msgstr "Choisir un compte {providerLabel}"
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose a connection."
 msgstr "Choisissez une connexion."
@@ -6117,6 +6154,11 @@ msgstr "Connecter {name}"
 msgid "Connect {name} again"
 msgstr "Reconnecter {name}"
 
+#: src/apps/resource-bindings.tsx
+#: src/apps/unbound-resources-banner.tsx
+msgid "Connect {providerLabel}"
+msgstr "Connecter {providerLabel}"
+
 #: src/onboarding/company-step.tsx
 msgid "Connect {signIn} again"
 msgstr "Reconnecter {signIn}"
@@ -6162,6 +6204,10 @@ msgstr "Connectez une app, et Grasp la lit pour vous."
 msgid "Connect another account"
 msgstr "Connecter un autre compte"
 
+#: src/apps/unbound-resources-banner.tsx
+msgid "Connect Brain"
+msgstr "Connecter le Cerveau"
+
 #: src/brain/opportunities-page.tsx
 msgid "Connect first"
 msgstr "Connectez d’abord"
@@ -6177,6 +6223,10 @@ msgstr "Connectez-le avec une clé de {app}. Grasp conserve l’accès dans votr
 #: src/connections/connect-dialog.tsx
 msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Connectez-le avec une clé de {app}. Il est connecté une seule fois, pour tout le monde : votre organisation l’utilise via les autorisations que vous accordez."
+
+#: src/apps/resource-bindings.tsx
+msgid "Connect this before the App can use it."
+msgstr "Connectez ceci avant que l'App puisse l'utiliser."
 
 #: src/chat/home-starters.ts
 msgid "Connect your mail"
@@ -6219,6 +6269,11 @@ msgctxt "state of one app"
 msgid "Connected"
 msgstr "Connectée"
 
+#: src/apps/resource-bindings.tsx
+#: src/apps/unbound-resources-banner.tsx
+msgid "Connected {providerLabel}"
+msgstr "{providerLabel} connecté"
+
 #: src/apps/app-settings.tsx
 msgid "Connected accounts in use"
 msgstr "Comptes connectés utilisés"
@@ -6234,6 +6289,11 @@ msgstr "App connectée"
 #: src/workflows/canvas/action-picker.tsx
 msgid "Connected apps"
 msgstr "Apps connectées"
+
+#: src/apps/resource-bindings.tsx
+#: src/apps/unbound-resources-banner.tsx
+msgid "Connected Brain"
+msgstr "Cerveau connecté"
 
 #: src/connections/integration-item.tsx
 msgid "Connected for the company"
@@ -6351,6 +6411,10 @@ msgstr "Connecteurs"
 #: src/apps/app-integrations.tsx
 msgid "Connectors it needs"
 msgstr "Connecteurs dont elle a besoin"
+
+#: src/apps/app-integrations.tsx
+msgid "Connectors listed for this App. Listing one doesn't grant access."
+msgstr "Connecteurs listés pour cette App. En lister un n'accorde aucun accès."
 
 #: src/connections/integration-item.tsx
 msgid "Connects with a key"
@@ -10078,6 +10142,18 @@ msgstr "Accorder {name}"
 msgid "Grant {who}?"
 msgstr "Accorder {who} ?"
 
+#: src/apps/resource-bindings.tsx
+msgid "Grant & connect"
+msgstr "Autoriser et connecter"
+
+#: src/apps/resource-bindings.tsx
+msgid "Grant & connect {account}"
+msgstr "Autoriser et connecter {account}"
+
+#: src/apps/resource-bindings.tsx
+msgid "Grant & connect Brain"
+msgstr "Autoriser et connecter le Cerveau"
+
 #: src/home/home-action-body.tsx
 msgid "Grant it"
 msgstr "L’accorder"
@@ -12763,6 +12839,10 @@ msgstr "À l’écoute"
 #: src/error-words.ts
 msgid "Listening is busy right now. Type your answer, or try again in a moment."
 msgstr "L’écoute est occupée pour le moment. Tapez votre réponse, ou réessayez dans un instant."
+
+#: src/apps/app-integrations.tsx
+msgid "Listing a connector doesn't grant access. Connect it under Resources below."
+msgstr "Lister un connecteur n'accorde aucun accès. Connectez-le ci-dessous dans Ressources."
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -15761,6 +15841,10 @@ msgstr "Ouvrir en page"
 msgid "Open chat"
 msgstr "Ouvrir la conversation"
 
+#: src/apps/unbound-resources-banner.tsx
+msgid "Open Connections"
+msgstr "Ouvrir Connexions"
+
 #: src/brain/opportunities-page.tsx
 msgid "Open connectors"
 msgstr "Ouvrir les connecteurs"
@@ -16498,6 +16582,10 @@ msgstr "Personne ou ID"
 #: src/activity/audit-log.tsx
 msgid "Person or ID: {name}"
 msgstr "Personne ou ID : {name}"
+
+#: src/apps/resource-bindings.tsx
+msgid "Personal"
+msgstr "Personnel"
 
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "connectors each person connects"
@@ -17834,6 +17922,10 @@ msgstr "Retirée"
 msgid "Removed {date}"
 msgstr "Retiré le {date}"
 
+#: src/apps/app-integrations.tsx
+msgid "Removed {integrationName} from the list"
+msgstr "{integrationName} retiré de la liste"
+
 #: src/activity/audit-words.ts
 msgid "Removed a document from an agent"
 msgstr "A retiré un document d’un agent"
@@ -17976,6 +18068,11 @@ msgctxt "ask an admin to let a trigger start"
 msgid "Request"
 msgstr "Demander"
 
+#: src/apps/resource-bindings.tsx
+#: src/apps/unbound-resources-banner.tsx
+msgid "Request access"
+msgstr "Demander l'accès"
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Request again"
 msgstr "Redemander"
@@ -18005,6 +18102,16 @@ msgstr "Demandées"
 #: src/connections/requested-apps.tsx
 msgid "Requested {date}"
 msgstr "Demandée le {date}"
+
+#: src/apps/resource-bindings.tsx
+#: src/apps/unbound-resources-banner.tsx
+msgid "Requested access to {providerLabel}"
+msgstr "Accès demandé à {providerLabel}"
+
+#: src/apps/resource-bindings.tsx
+#: src/apps/unbound-resources-banner.tsx
+msgid "Requested access to the Brain"
+msgstr "Accès demandé au Cerveau"
 
 #: src/apps/field-editor.tsx
 msgid "Required"
@@ -18226,6 +18333,10 @@ msgstr "Renvoie"
 #: src/workflows/workflow-rows.tsx
 msgid "Review"
 msgstr "Examiner"
+
+#: src/apps/unbound-resources-banner.tsx
+msgid "Review access"
+msgstr "Examiner l'accès"
 
 #: src/workflows/workflow-menu.tsx
 msgid "Review in Inbox"
@@ -19513,6 +19624,10 @@ msgstr "Partager avec votre équipe"
 #: src/brain/memory-document.tsx
 msgid "Share…"
 msgstr "Partager…"
+
+#: src/apps/resource-bindings.tsx
+msgid "Shared"
+msgstr "Partagé"
 
 #: src/brain/memory-document.tsx
 msgctxt "a memory others may read too"
@@ -21723,10 +21838,6 @@ msgstr "La réponse, et qui l’a donnée, sont retirées définitivement. La qu
 msgid "The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it."
 msgstr "L’application ne peut plus l’utiliser, et les actions qui l’attendent sont annulées. Reconnectez-le pour l’utiliser."
 
-#: src/apps/resource-bindings.tsx
-msgid "The App can't use this until an admin connects it."
-msgstr "L’application ne peut pas l’utiliser tant qu’un administrateur ne l’a pas connecté."
-
 #: src/error-words.ts
 msgid "The App changed since this preview opened. Reload the page."
 msgstr "L’application a changé depuis l’ouverture de cet aperçu. Rechargez la page."
@@ -21752,12 +21863,12 @@ msgid "The App starts no workflow of its own."
 msgstr "L’application ne lance aucun workflow qui lui soit propre."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
-msgstr "Les actions de l’application n'atteignent un modèle, un connecteur ou le Cerveau que par une liaison qu'un admin approuve ici. Déclarer une ressource n'accorde rien, et révoquer une liaison arrête la requête suivante qui passe par elle."
+msgid "The App's actions reach a model, a connector or the Brain only through a binding approved here. Declaring one grants nothing, and revoking a binding stops the next request through it."
+msgstr "Les actions de l'App n'accèdent à un modèle, à un connecteur ou au Cerveau que via une liaison approuvée ici. En déclarer une n'accorde rien, et révoquer une liaison bloque la requête suivante."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
-msgstr "Les actions de l’application n'atteignent un modèle, un connecteur ou le Cerveau que par une liaison qu'approuve un admin de votre organisation."
+msgid "The App's actions reach a model, a connector or the Brain only through an approved binding."
+msgstr "Les actions de l'App n'accèdent à un modèle, à un connecteur ou au Cerveau que via une liaison approuvée."
 
 #: src/apps/access-view.tsx
 #: src/apps/draft-changes.tsx
@@ -21819,6 +21930,10 @@ msgstr "La chaîne du journal d’audit est rompue"
 #: src/brain/sources-page.tsx
 msgid "The best part of its passage"
 msgstr "La meilleure partie de son passage"
+
+#: src/apps/unbound-resources-banner.tsx
+msgid "the Brain"
+msgstr "le Cerveau"
 
 #: src/apps/draft-changes.tsx
 msgid "The Brain"
@@ -22938,6 +23053,10 @@ msgstr "Cette application ne peut pas fonctionner pour le moment. Réessayez dan
 msgid "This App can't take this file."
 msgstr "Cette application ne peut pas accepter ce fichier."
 
+#: src/apps/resource-bindings.tsx
+msgid "This App can't use this until access is approved."
+msgstr "Cette App ne peut pas utiliser ceci tant que l'accès n'est pas approuvé."
+
 #: src/error-words.ts
 msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
 msgstr "Cette application ne peut pas écrire dans le Brain : elle peut contenir des données que tout le monde dans l’entreprise n’est pas autorisé à voir, ou qui viennent de personnes extérieures à l’entreprise, et tout le monde dans l’entreprise lit le Brain. Pour écrire dans le Brain, utilisez une application qui ne contient ni l’un ni l’autre."
@@ -22949,6 +23068,10 @@ msgstr "Cette application a changé depuis que vous l’avez ouverte. Rechargez 
 #: src/apps/app-data.tsx
 msgid "This App changed. Reload to see its current version."
 msgstr "Cette application a changé. Rechargez pour voir sa version actuelle."
+
+#: src/error-words.ts
+msgid "This App doesn't have access to that connection yet. Connect it in the App's settings, or publish the App if you're viewing test data."
+msgstr "Cette App n'a pas encore accès à cette connexion. Connectez-la dans les paramètres de l'App, ou publiez l'App si vous consultez les données de test."
 
 #: src/apps/app-settings.tsx
 msgid "This App doesn't use a connection yet."
@@ -23015,6 +23138,10 @@ msgstr "Cette application conserve ce que des personnes extérieures à l’entr
 #: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Cette application a demandé trop de puissance de calcul et a été arrêtée. Prévenez la personne qui l’a créée."
+
+#: src/apps/unbound-resources-banner.tsx
+msgid "This App needs access to {needed} before it can run."
+msgstr "Cette App a besoin d'accéder à {needed} avant de pouvoir s'exécuter."
 
 #: src/error-words.ts
 msgid "This App no longer exists, or it isn't shared with you."

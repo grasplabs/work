@@ -67,6 +67,7 @@ const fakeCore = ({
   waiting = [],
 }: { refusing?: string; waiting?: unknown[] } = {}) => {
   const asked: PermissionRequest[] = [];
+  const granted: { id: string; reviewed: unknown }[] = [];
   const requested: unknown[] = [...waiting];
   const session = {
     organization: {
@@ -83,6 +84,20 @@ const fakeCore = ({
           status: "requested",
         });
         return requested;
+      },
+      grant: async (id: string, reviewed: unknown) => {
+        await Promise.resolve();
+        granted.push({ id, reviewed });
+        const index = requested.findIndex(
+          (each) =>
+            typeof each === "object" &&
+            each !== null &&
+            Reflect.get(each, "id") === id
+        );
+        if (index !== -1) {
+          requested.splice(index, 1);
+        }
+        return { id, status: "active" };
       },
       request: async (request: PermissionRequest) => {
         await Promise.resolve();
@@ -121,7 +136,7 @@ const fakeCore = ({
       },
     },
   };
-  return { session, asked };
+  return { session, asked, granted };
 };
 
 let root: Root | undefined;
@@ -138,7 +153,7 @@ const settled = async (): Promise<void> => {
 
 const shown = async (
   session: ReturnType<typeof fakeCore>["session"],
-  { app = crm } = {}
+  { app = crm, decides = false } = {}
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -146,7 +161,7 @@ const shown = async (
     ): Promise<T> => await run(session),
   };
   const rootRoute = createRootRoute({
-    component: () => <AppAccessRequests app={app} />,
+    component: () => <AppAccessRequests app={app} decides={decides} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -347,6 +362,30 @@ describe("Asking for access for an App, for its builders", () => {
       ),
       open: button("Ask an admin") !== undefined,
     }).toStrictEqual({ told: true, open: true });
+  });
+
+  it("lets an admin approve a waiting request inline without leaving the App", async () => {
+    const { session, granted } = fakeCore({
+      waiting: [
+        waitingFor(
+          "perm-mail",
+          { type: "connection", connectionId: "connection-1" },
+          ["HUBSPOT_LIST_DEALS"]
+        ),
+      ],
+    });
+    await shown(session, { decides: true });
+    expect(listed()).toHaveLength(1);
+
+    const approveButton = [...document.querySelectorAll("button")].find(
+      (each) => each.getAttribute("aria-label") === "Approve PERM-MAIL"
+    );
+    await press(approveButton);
+
+    expect(granted).toStrictEqual([
+      { id: "perm-mail", reviewed: { version: 1 } },
+    ]);
+    expect(listed()).toStrictEqual([]);
   });
 
   it("is not offered on an archived App, and shows nothing to who doesn't build it", async () => {

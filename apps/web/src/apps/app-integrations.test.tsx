@@ -24,8 +24,12 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 type Entry = OfferedCatalog["entries"][number];
 
-const entry = (id: string, name: string): Entry => ({
-  source: "composio",
+const entry = (
+  id: string,
+  name: string,
+  source: Entry["source"] = "composio"
+): Entry => ({
+  source,
   id,
   name,
   categories: [],
@@ -42,6 +46,7 @@ const catalog: Entry[] = [
   entry("notion", "Notion"),
   entry("slack", "Slack"),
   entry("jira", "Jira"),
+  entry("google", "Google Workspace", "native"),
 ];
 
 const integrations: AppIntegration[] = [
@@ -133,6 +138,17 @@ const buttons = (): string[] =>
     )
     .filter((name) => name !== "More about this section");
 
+/** Visible label of an element without aria-hidden decorative icons/letters. */
+const visibleText = (element: Element): string => {
+  const copy = element.cloneNode(true);
+  if (copy instanceof HTMLElement) {
+    for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) {
+      hidden.remove();
+    }
+  }
+  return copy.textContent?.trim() ?? "";
+};
+
 describe("an App's connectors in its settings", () => {
   afterEach(() => {
     act(() => {
@@ -175,22 +191,38 @@ describe("an App's connectors in its settings", () => {
       buttonNamed("Add a connector")?.click();
       await Promise.resolve();
     });
-    // Only what is offered and not there yet is listed: Jira alone.
+    // Only what is offered and not there yet is listed: Jira and Google Workspace.
     const offered = [...document.querySelectorAll("[role=option]")];
+    const googleOption = offered.find((each) =>
+      visibleText(each).includes("Google Workspace")
+    );
     await act(async () => {
       offered
-        .find((each) => each.textContent?.includes("Jira"))
+        .find((each) => visibleText(each).includes("Jira"))
         ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await Promise.resolve();
     });
 
     expect({
-      // Each listed by its name.
-      offered: offered.map((each) => each.textContent?.trim()),
+      // Each listed by its name, with real brand SVGs (not fallback letters) for known brands.
+      offered: offered.map(visibleText),
+      googlePickerHasBrandSvg:
+        googleOption?.querySelector('[data-slot="brand-icon"] svg') !== null,
+      googlePickerHasFallbackLetter:
+        googleOption?.querySelector(
+          '[data-slot="brand-icon"][data-fallback]'
+        ) !== null,
+      rowBrandsUseSvg:
+        document.querySelectorAll(
+          '[aria-label="Connectors it needs"] [data-slot="brand-icon"] svg'
+        ).length >= 2,
       changes: asked.changes,
       readAgain: asked.loads > before,
     }).toStrictEqual({
-      offered: ["Jira"],
+      offered: ["Jira", "Google Workspace"],
+      googlePickerHasBrandSvg: true,
+      googlePickerHasFallbackLetter: false,
+      rowBrandsUseSvg: true,
       changes: [["add", "app-1", { source: "composio", id: "jira" }]],
       readAgain: true,
     });

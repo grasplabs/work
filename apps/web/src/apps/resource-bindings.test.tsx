@@ -6,7 +6,17 @@ import type {
   DeclaredResource,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
-import { permissionIdSchema } from "@grasp-os/shared/ids";
+import type { ListedConnection } from "@grasp-os/shared/connect";
+import {
+  appIdSchema,
+  connectionIdSchema,
+  permissionIdSchema,
+} from "@grasp-os/shared/ids";
+import type {
+  GrantReview,
+  Permission,
+  PermissionRequest,
+} from "@grasp-os/shared/permissions";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -214,7 +224,206 @@ const press = async (name: string, within: ParentNode = document) => {
   });
 };
 
-const unbound = "The App can't use this until an admin connects it.";
+const unboundAdmin = "Connect this before the App can use it.";
+const unboundViewer = "This App can't use this until access is approved.";
+
+const googleConnection = (
+  id: string,
+  accountName: string,
+  scope: ListedConnection["scope"] = "shared"
+): ListedConnection => ({
+  id,
+  source: "native",
+  provider: "google",
+  name: "Google Workspace",
+  scope,
+  status: "active",
+  ownerUserId: scope === "personal" ? "user-1" : null,
+  connectedBy: "admin-1",
+  connectedByName: "Ada",
+  accountName,
+  createdAt: "2026-11-27T09:00:00.000Z",
+});
+
+const mailResource: DeclaredResource = {
+  alias: "mail",
+  kind: "connector",
+  contract: "google-workspace.gmail.users.messages@1",
+  actions: ["list", "get"],
+  operations: [],
+  maxOutputTokens: null,
+  state: "unbound",
+  approval: null,
+};
+
+const pendingMail: PendingBindings = {
+  subject: { ...subject, name: "Top 5 Emails" },
+  version: 1,
+  bindings: [
+    {
+      alias: "mail",
+      kind: "connector",
+      contractId: "google-workspace.gmail.users.messages@1",
+      offered: [],
+    },
+  ],
+};
+
+/** Renders ResourceBindings with full permissions + bindingApprovals fake session. */
+const shownConnector = async ({
+  decides,
+  builds = false,
+  connections,
+  pending = [],
+}: {
+  decides: boolean;
+  builds?: boolean;
+  connections: ListedConnection[];
+  pending?: PendingBindings[];
+}) => {
+  const recorded: {
+    requests: PermissionRequest[];
+    grants: { id: string; reviewed: GrantReview }[];
+    approvals: { subject: BindingSubject; input: BindingApprovalInput }[];
+  } = { requests: [], grants: [], approvals: [] };
+  const permissions: Permission[] = [];
+  let connected = false;
+  const session = {
+    permissions: {
+      list: async () => await Promise.resolve([...permissions]),
+      request: async (request: PermissionRequest): Promise<Permission> => {
+        recorded.requests.push(request);
+        const created: Permission = {
+          id: permissionIdSchema.parse(`perm-${permissions.length + 1}`),
+          subject: { type: "app", appId: appIdSchema.parse(app) },
+          object:
+            request.object.type === "connection"
+              ? {
+                  type: "connection",
+                  connectionId: connectionIdSchema.parse(
+                    request.object.connectionId
+                  ),
+                }
+              : { type: "platform" },
+          actions: [...request.actions],
+          binding: request.binding,
+          status: "requested",
+          requestedBy: "user-1",
+          requestedAt: "2026-11-27T09:00:00.000Z",
+          grantedBy: null,
+          grantedAt: null,
+          revokedBy: null,
+          revokedAt: null,
+          requestedVia: null,
+          chat: null,
+        };
+        permissions.push(created);
+        return await Promise.resolve(created);
+      },
+      grant: async (id: string, reviewed: GrantReview): Promise<Permission> => {
+        recorded.grants.push({ id, reviewed });
+        const found = permissions.find((each) => each.id === id);
+        if (found === undefined) {
+          throw new Error(`Missing permission ${id}`);
+        }
+        found.status = "active";
+        return await Promise.resolve(found);
+      },
+    },
+    bindingApprovals: {
+      approve: async (
+        to: BindingSubject,
+        input: BindingApprovalInput
+      ): Promise<AppBindingApproval> => {
+        recorded.approvals.push({ subject: to, input });
+        connected = true;
+        return await Promise.resolve({
+          ...bound,
+          id: "binding-mail",
+          alias: input.alias,
+          kind: "connector",
+          target:
+            input.target.kind === "connector"
+              ? input.target
+              : {
+                  kind: "connector",
+                  permissionId: permissionIdSchema.parse("perm-1"),
+                  contract: "google-workspace.gmail.users.messages@1",
+                },
+        });
+      },
+      revoke: async () => await Promise.resolve(bound),
+    },
+  };
+  const core = {
+    withSession: async <T,>(
+      action: (given: typeof session) => Promise<T>
+    ): Promise<T> => await action(session),
+  };
+  const page = createRootRoute({
+    loader: (): ResourcesPage => ({
+      review: {
+        app,
+        version: 1,
+        resources: [
+          connected
+            ? {
+                ...mailResource,
+                state: "served",
+                approval: {
+                  ...bound,
+                  id: "binding-mail",
+                  alias: "mail",
+                  kind: "connector",
+                  target: {
+                    kind: "connector",
+                    permissionId: permissionIdSchema.parse("perm-1"),
+                    contract: "google-workspace.gmail.users.messages@1",
+                  },
+                  label: {
+                    connection: {
+                      name: "Google Workspace",
+                      account: connections[0]?.accountName ?? null,
+                    },
+                    teams: null,
+                  },
+                },
+              }
+            : mailResource,
+        ],
+        undeclared: [],
+      },
+      pending: connected ? [] : pending,
+      teams: new Map(),
+      connections,
+      catalog: null,
+    }),
+    component: () => (
+      <ResourceBindings
+        builds={builds}
+        decides={decides}
+        page={page.useLoaderData()}
+      />
+    ),
+  });
+  const router = createRouter({
+    routeTree: page,
+    history: createMemoryHistory(),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  return recorded;
+};
 
 describe("an App's declared resources", () => {
   afterEach(() => {
@@ -228,13 +437,14 @@ describe("an App's declared resources", () => {
   it("are approved by an admin, for the version reviewed, from what waits, and revoked only once confirmed", async () => {
     const asked = await shown(true, null);
     const before = {
-      unbound: said().includes(unbound),
+      unbound: said().includes(unboundAdmin),
+      mentionsAdmin: said().includes("until an admin connects"),
       waiting: said().includes("Waiting for your approval"),
     };
     await press("Approve ai");
     const afterApproving = {
       bound: said().includes("Bound to"),
-      unbound: said().includes(unbound),
+      unbound: said().includes(unboundAdmin),
       waiting: said().includes("Waiting for your approval"),
     };
     await press("Revoke the binding of ai");
@@ -250,11 +460,11 @@ describe("an App's declared resources", () => {
       confirming,
       asked,
       after: {
-        unbound: said().includes(unbound),
+        unbound: said().includes(unboundAdmin),
         bound: said().includes("Bound to"),
       },
     }).toStrictEqual({
-      before: { unbound: true, waiting: true },
+      before: { unbound: true, mentionsAdmin: false, waiting: true },
       afterApproving: { bound: true, unbound: false, waiting: false },
       // Asked first: nothing revoked until the admin confirms.
       confirming: 1,
@@ -271,6 +481,118 @@ describe("an App's declared resources", () => {
       ],
       after: { unbound: true, bound: false },
     });
+  });
+
+  it("lets an admin grant & connect an unbound connector in one click when one eligible account is active", async () => {
+    const recorded = await shownConnector({
+      decides: true,
+      connections: [googleConnection("conn-1", "ruben@acme.test")],
+      pending: [pendingMail],
+    });
+
+    expect(
+      document.querySelector(
+        '[aria-label="Resources"] [data-slot="brand-icon"] svg'
+      )
+    ).not.toBeNull();
+    expect(said()).toContain("Google Workspace");
+    expect(said()).not.toContain("Nothing this App has access to");
+
+    await press("Grant & connect ruben@acme.test");
+
+    expect(recorded).toStrictEqual({
+      requests: [
+        {
+          subject: { type: "app", appId: app },
+          object: { type: "connection", connectionId: "conn-1" },
+          actions: ["gmail.users.messages.list", "gmail.users.messages.get"],
+          binding: "MAIL",
+        },
+      ],
+      grants: [{ id: "perm-1", reviewed: { version: 1 } }],
+      approvals: [
+        {
+          subject,
+          input: {
+            alias: "mail",
+            target: {
+              kind: "connector",
+              permissionId: "perm-1",
+              contract: "google-workspace.gmail.users.messages@1",
+            },
+            reviewed: { version: 1 },
+          },
+        },
+      ],
+    });
+    expect(said()).toContain("Bound to");
+  });
+
+  it("offers an account picker for an admin when two eligible connections exist, and a Connectors link when none exist", async () => {
+    const recorded = await shownConnector({
+      decides: true,
+      connections: [
+        googleConnection("conn-shared", "team@acme.test", "shared"),
+        googleConnection("conn-personal", "ruben@acme.test", "personal"),
+      ],
+      pending: [pendingMail],
+    });
+
+    await press("Choose a Google Workspace account");
+    const option = [...document.querySelectorAll('[role="option"]')].find(
+      (each) => each.textContent?.includes("ruben@acme.test")
+    );
+    await act(async () => {
+      if (option instanceof HTMLElement) {
+        option.click();
+      }
+      await Promise.resolve();
+    });
+    await press("Grant & connect");
+
+    expect(recorded.requests[0]?.object).toStrictEqual({
+      type: "connection",
+      connectionId: "conn-personal",
+    });
+
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+
+    await shownConnector({
+      decides: true,
+      connections: [],
+      pending: [pendingMail],
+    });
+    const link = document.querySelector(
+      '[aria-label="Resources"] a[href="/connectors/native%3Agoogle"]'
+    );
+    expect(link?.textContent?.trim()).toBe("Connect Google Workspace");
+  });
+
+  it("lets a non-admin builder request access in one click with exact derived tools and actor-free alert wording", async () => {
+    const recorded = await shownConnector({
+      decides: false,
+      builds: true,
+      connections: [googleConnection("conn-1", "ruben@acme.test")],
+    });
+
+    expect(said()).toContain(unboundViewer);
+    expect(said()).not.toContain("until an admin connects");
+
+    await press("Request access");
+
+    expect(recorded.requests).toStrictEqual([
+      {
+        subject: { type: "app", appId: app },
+        object: { type: "connection", connectionId: "conn-1" },
+        actions: ["gmail.users.messages.list", "gmail.users.messages.get"],
+        binding: "MAIL",
+      },
+    ]);
+    expect(recorded.grants).toStrictEqual([]);
+    expect(recorded.approvals).toStrictEqual([]);
   });
 
   it("name a Brain grant approved by its teams' names, never by its ID", async () => {
