@@ -1,9 +1,13 @@
-import type { SkillNeeds } from "./skill-needs.ts";
+import type { HomeSkillMeta, SkillNeeds } from "./skill-needs.ts";
 
-/** What a listing keeps of a skill version: when to use it, and what it needs. */
+/**
+ * What a listing keeps of a skill version: when to use it, what it needs,
+ * and what it says of itself for Home.
+ */
 export interface SkillCardText {
   description: string;
   needs: SkillNeeds;
+  home: HomeSkillMeta;
 }
 
 /**

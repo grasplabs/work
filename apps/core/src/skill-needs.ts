@@ -86,6 +86,8 @@ export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean =>
 //     readTools: [attio.search_records]  # it may look things up with these
 //     writeTools: [attio.create_note]    # it may offer these as follow-ups
 //     alwaysInclude: true                # a policy every Home prompt holds
+//     only: true                         # for Home alone: no chat, App or
+//                                        # workflow lists, selects or reads it
 //
 // Like a need, it grants nothing: each tool is still the caller's own to
 // call, checked when it is called. Checked when a skill is written
@@ -97,6 +99,7 @@ const homeMetaSchema = z
     readTools: z.array(permissionActionSchema).min(1).optional(),
     writeTools: z.array(permissionActionSchema).min(1).optional(),
     alwaysInclude: z.boolean().optional(),
+    only: z.boolean().optional(),
   })
   .optional();
 
@@ -105,6 +108,8 @@ export interface HomeSkillMeta {
   readTools: readonly string[];
   writeTools: readonly string[];
   alwaysInclude: boolean;
+  /** For Home alone (brain-skills.ts leaves it out everywhere else). */
+  only: boolean;
 }
 
 /**
@@ -124,5 +129,6 @@ export const homeSkillMetaOf = (text: string): HomeSkillMeta | null => {
     readTools: parsed.data?.readTools ?? [],
     writeTools: parsed.data?.writeTools ?? [],
     alwaysInclude: parsed.data?.alwaysInclude ?? false,
+    only: parsed.data?.only ?? false,
   };
 };

@@ -331,7 +331,7 @@ describe("a draft", () => {
   it("holds why it matters and its follow-ups to their bounds, two follow-ups at most", () => {
     const action = {
       skill: "home-attio",
-      tool: "attio.create_note",
+      tool: "ATTIO_CREATE_NOTE",
       label: "Log note in Attio",
       summary: "Adds what was agreed to the account.",
       input: { note: "Renewal from the first." },
@@ -402,6 +402,122 @@ describe("a person's overlay", () => {
       empty: "ok",
       backwards: ["workingHours"],
       other: [""],
+    });
+  });
+});
+
+describe("a fairly sure draft", () => {
+  it("names its one missing detail, which every draft it writes may leave as the same gap, and which a draft of nothing to send leaves nowhere", () => {
+    const decision = {
+      cardType: "needs_decision",
+      confidence: "medium",
+      title: "Pick the start date",
+      summary: "The client asks when we start.",
+      recommendation: "Start in January.",
+      missingDetail: "The start date",
+      options: [
+        { label: "January", body: "We start on [the date] in January." },
+        { label: "February", body: "We start on [the date] in February." },
+      ],
+    };
+    expect({
+      sharedGap: issuesOf(homeDraftOutputSchema, decision),
+      twoGaps: issuesOf(homeDraftOutputSchema, {
+        ...decision,
+        options: [
+          decision.options[0],
+          { ...decision.options[1], body: "On [another day]." },
+        ],
+      }),
+      replyAndDecline: issuesOf(homeDraftOutputSchema, {
+        ...reply,
+        confidence: "medium",
+        missingDetail: "The date",
+        primaryDraft: { mode: "reply", body: "Yes, from [the date]." },
+        declineDraft: "Not from [the date], sorry. Let's talk later.",
+      }),
+      prep: issuesOf(homeDraftOutputSchema, {
+        cardType: "needs_prep",
+        confidence: "medium",
+        title: "Board call at three",
+        summary: "Quarterly board call.",
+        missingDetail: "Who else joins",
+        prepBullets: ["Meeting the board about the quarter."],
+        rsvpRecommendation: "accept",
+      }),
+      actionOnly: issuesOf(homeDraftOutputSchema, {
+        cardType: "needs_action",
+        confidence: "medium",
+        title: "Log the renewal",
+        summary: "The renewal was agreed.",
+        missingDetail: "The deal's stage",
+        followUpActions: [
+          {
+            skill: "home-attio",
+            tool: "ATTIO_CREATE_NOTE",
+            label: "Log note in Attio",
+            summary: "Adds what was agreed.",
+            input: {},
+          },
+        ],
+      }),
+      unnamed: issuesOf(homeDraftOutputSchema, {
+        cardType: "needs_prep",
+        confidence: "medium",
+        title: "Board call at three",
+        summary: "Quarterly board call.",
+        prepBullets: ["Meeting the board about the quarter."],
+        rsvpRecommendation: "accept",
+      }),
+    }).toStrictEqual({
+      sharedGap: "ok",
+      twoGaps: ["missingDetail"],
+      replyAndDecline: "ok",
+      prep: "ok",
+      actionOnly: "ok",
+      unnamed: ["missingDetail"],
+    });
+  });
+});
+
+/** What the draft schema says of `reply` with `title`. */
+const titled = (title: string) =>
+  issuesOf(homeDraftOutputSchema, { ...reply, title });
+
+describe("a line shown on Home", () => {
+  it("keeps a company named for its domain, and refuses an address, a link, an IP address or a phone number", () => {
+    expect(
+      Object.fromEntries(
+        [
+          "Reply to Booking.com",
+          "Monday.com renewal",
+          "Ocean.io intro",
+          "Character.ai pricing",
+          "Data: Q3 numbers",
+          "Meet at 3:30",
+          "Write dana@acme.test",
+          "See https://acme.test",
+          "Open mailto:dana",
+          "Run javascript:alert(1)",
+          "Host 10.0.0.1 is down",
+          "Call +31 6 1234 5678",
+          "See www.acme.test",
+        ].map((title) => [title, titled(title)])
+      )
+    ).toStrictEqual({
+      "Reply to Booking.com": "ok",
+      "Monday.com renewal": "ok",
+      "Ocean.io intro": "ok",
+      "Character.ai pricing": "ok",
+      "Data: Q3 numbers": "ok",
+      "Meet at 3:30": "ok",
+      "Write dana@acme.test": ["title"],
+      "See https://acme.test": ["title"],
+      "Open mailto:dana": ["title"],
+      "Run javascript:alert(1)": ["title"],
+      "Host 10.0.0.1 is down": ["title"],
+      "Call +31 6 1234 5678": ["title"],
+      "See www.acme.test": ["title"],
     });
   });
 });

@@ -47,9 +47,15 @@ export const unresolvedPlaceholdersOf = (text: string): string[] =>
 export const hasUnresolvedPlaceholders = (text: string): boolean =>
   placeholderRegex.test(text);
 
-/** An address, a link or a host, which a line a person reads on Home never holds. */
+/**
+ * What a line a person reads on Home never holds, as the skills say: an
+ * email address, a link (any scheme with "//", a bare `mailto:`, `tel:`,
+ * `javascript:` or `data:`, or one starting "www."), an IPv4 address,
+ * or a phone number in international form. A company named for its
+ * domain ("Booking.com", "Monday.com") is a name, and stays.
+ */
 const addressLike =
-  /[\w.+-]+@[\w-]+\.[\w.-]+|[a-z][\w+.-]*:\/\/|\bwww\.|\b[\w-]+\.(?:com|net|org|io|ai|co|nl|de|fr|es|eu|uk)\b/iu;
+  /[\w.+-]+@[\w-]+\.[\w.-]+|\b[a-z][\w+.-]*:\/\/|\b(?:mailto|tel|javascript):\S|\bdata:[\w.+-]+\/[\w.+-]+[;,]|\bwww\.|\b(?:\d{1,3}\.){3}\d{1,3}\b|\+\d[\d\s().-]{6,}\d/iu;
 
 /** A line a person reads on Home: one line, `max` at most, with no address in it. */
 const displayLine = (max: number) =>
@@ -216,7 +222,7 @@ type HomeDraftFields = z.output<typeof homeDraftFieldsSchema>;
 
 /** What the rules of a draft weigh, beside its fields. */
 interface DraftFacts {
-  /** The gaps its drafts leave, all of them. */
+  /** How many different gaps its drafts leave, all of them together. */
   gaps: number;
   /** Whether it drafts anything to send. */
   drafted: boolean;
@@ -244,7 +250,9 @@ const draftRules: readonly DraftRule[] = [
         "confidence",
         "A sure draft leaves no gap and asks nothing",
       ]),
-      medium: when(gaps !== 1 || draft.missingDetail === null, [
+      // One detail is missing: named, and, in whatever it drafts, left as
+      // one gap (two options may each leave the same one).
+      medium: when((drafted && gaps !== 1) || draft.missingDetail === null, [
         "missingDetail",
         "A fairly sure draft leaves one gap and names it",
       ]),
@@ -331,7 +339,8 @@ export const homeDraftOutputSchema = homeDraftFieldsSchema.superRefine(
       ...draft.options.map(({ body }) => body),
     ].filter((text) => text !== null && text !== undefined);
     const facts: DraftFacts = {
-      gaps: texts.flatMap((text) => unresolvedPlaceholdersOf(text)).length,
+      gaps: new Set(texts.flatMap((text) => unresolvedPlaceholdersOf(text)))
+        .size,
       drafted:
         draft.primaryDraft !== null ||
         draft.options.length > 0 ||

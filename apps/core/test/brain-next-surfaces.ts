@@ -5689,6 +5689,119 @@ export const skillProbes = {
       )),
     ];
   },
+  // Home's own listing: the person's own reach, never anyone else's.
+  homeSkillsFor: async ({ personId, markers }) => [
+    await answer(
+      "the reader's agent",
+      async () =>
+        await brainSkills.homeSkillsFor(
+          env,
+          readersAgent(personId),
+          holdsNothing
+        )
+    ),
+    await answer(
+      "the reader's agent, holding every need the markers name",
+      async () =>
+        await brainSkills.homeSkillsFor(
+          env,
+          readersAgent(personId),
+          holding({ connections: [...markers], tools: [...markers] })
+        )
+    ),
+    await answer(
+      "an agent of someone who isn't a member",
+      async () =>
+        await brainSkills.homeSkillsFor(
+          env,
+          readersAgent(stranger()),
+          holdsNothing
+        )
+    ),
+    await answer(
+      "no authority",
+      async () =>
+        await brainSkills.homeSkillsFor(
+          env,
+          unchecked({ onBehalfOf: personId }),
+          holdsNothing
+        )
+    ),
+  ],
+  readHomeSkillFor: async ({
+    personId,
+    markers,
+    hiddenSkills,
+    hiddenTeamSkills,
+  }) => {
+    const read = async (name: string, skill: unknown) =>
+      await answer(
+        name,
+        async () =>
+          await brainSkills.readHomeSkillFor(
+            env,
+            readersAgent(personId),
+            holdsNothing,
+            { skill }
+          )
+      );
+    await brainSkills.installShippedSkills(env);
+    const usable = await brainSkills.homeSkillsFor(
+      env,
+      readersAgent(personId),
+      holdsNothing
+    );
+    const shipped = usable.find(({ card }) => card.scope === "grasp")?.card;
+    return [
+      await read("a skill the release ships", shipped),
+      await read("a skill never written", {
+        scope: "company",
+        name: "unwritten",
+        version: 1,
+      }),
+      await read("a name of the markers", {
+        scope: "company",
+        name: markers.join("-"),
+        version: 1,
+      }),
+      await read("a team of the markers", {
+        scope: "team",
+        team: markers.join(""),
+        name: "unwritten",
+        version: 1,
+      }),
+      await answer(
+        "as someone who isn't a member",
+        async () =>
+          await brainSkills.readHomeSkillFor(
+            env,
+            readersAgent(stranger()),
+            holdsNothing,
+            { skill: { scope: "grasp", name: "file-an-expense", version: 1 } }
+          )
+      ),
+      ...(await pairedOverSkills(
+        hiddenSkills,
+        async (name) =>
+          await brainSkills.readHomeSkillFor(
+            env,
+            readersAgent(personId),
+            holdsNothing,
+            { skill: { scope: "person", name, version: 1 } }
+          )
+      )),
+      ...(await pairedOverTeamSkills(
+        hiddenTeamSkills,
+        async (team, name) =>
+          await brainSkills.readHomeSkillFor(
+            env,
+            readersAgent(personId),
+            holdsNothing,
+            { skill: { scope: "team", team, name, version: 1 } }
+          )
+      )),
+    ];
+  },
 } satisfies Record<SkillMember, Probe>;
 
 /** What no caller reaches over RPC: the runtime's own handlers, such as the alarm. */

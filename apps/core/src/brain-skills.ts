@@ -25,11 +25,12 @@ import { shippedSkills } from "./shipped-skills.ts";
 import type { ShippedSkill } from "./shipped-skills.ts";
 import {
   heldNothing,
+  homeSkillMetaOf,
   meets,
   needsAnything,
   skillNeedsOf,
 } from "./skill-needs.ts";
-import type { HeldCapabilities } from "./skill-needs.ts";
+import type { HeldCapabilities, HomeSkillMeta } from "./skill-needs.ts";
 
 export type { SkillAt, SkillCardAt, SkillVersion } from "./brain-next.ts";
 
@@ -60,6 +61,9 @@ export type { SkillAt, SkillCardAt, SkillVersion } from "./brain-next.ts";
 // - Needs (skill-needs.ts): a skill that declares a connection or a tool
 //   the caller doesn't hold now is never listed, selected or read: it is
 //   as if it weren't there, so nothing of it reaches the model.
+// - Home alone: a skill that says it is for Home (`home: { only: true }`)
+//   is listed, selected and read only by Home (home-skills-resolve.ts);
+//   for every chat, App and workflow it is as if it weren't there.
 // - Which, of one name: Grasp's only by the names this release ships (one
 //   a release dropped stays in the Brain as history, never selected or
 //   read); then the company's over Grasp's, a team's over both for its
@@ -232,25 +236,34 @@ const cardOf = (skill: SkillListed): SkillCard =>
       };
 
 /**
- * The skills the code `by` acts with may use, by name, as far as `reach`
- * goes (brain-next.ts `listSkillsAs`): only those whose needs `held`
- * meets, asked only when one declares a need; then, of one name, those of
- * the highest scope alone, a person's own over their team's, a team's over
- * the company's, the company's over Grasp's (two teams' of one name are
- * both kept). A skill whose needs aren't met is dropped first, so it
- * takes no other's place: it is as if it weren't there. Refused with
- * `permission.person_inactive` once the person it acts for is no longer a
- * member.
+ * Who reads a listing or a skill: every chat, App and workflow, or Home
+ * alone (home-skills-resolve.ts). A skill that says it is for Home alone
+ * (`home: { only: true }`, skill-needs.ts) is as if it weren't there for
+ * everyone else: its instructions answer Home's questions in Home's
+ * shape, and would answer a chat's in that shape too.
  */
-export const skillsFor = async (
+type SkillsAudience = "everywhere" | "home";
+
+/**
+ * The skills the code `by` acts with may use, by name, as far as `reach`
+ * goes (brain-next.ts `listSkillsAs`): only those `audience` reads,
+ * then only those whose needs `held` meets, asked only when one declares
+ * a need; then, of one name, those of the highest scope alone, a person's
+ * own over their team's, a team's over the company's, the company's over
+ * Grasp's (two teams' of one name are both kept, in team order). A skill
+ * left out is dropped first, so it takes no other's place: it is as if it
+ * weren't there. Refused with `permission.person_inactive` once the person
+ * it acts for is no longer a member.
+ */
+const usableSkills = async (
   env: Env,
   by: Authority,
   reach: SkillsReach,
-  held: HeldNow
-): Promise<SkillCard[]> => {
-  const listed = await listSkillsAs(env, personOf(by), shippedNames, {
-    reach,
-  });
+  held: HeldNow,
+  audience: SkillsAudience
+): Promise<SkillListed[]> => {
+  const all = await listSkillsAs(env, personOf(by), shippedNames, { reach });
+  const listed = all.filter(({ home }) => audience === "home" || !home.only);
   const holds = listed.some(({ needs }) => needsAnything(needs))
     ? await held()
     : heldNothing;
@@ -261,7 +274,6 @@ export const skillsFor = async (
   }
   return usable
     .filter(({ name, scope }) => rankOf[scope] === top.get(name))
-    .map((skill) => cardOf(skill))
     .toSorted(
       (a, b) =>
         a.name.localeCompare(b.name) ||
@@ -269,6 +281,40 @@ export const skillsFor = async (
           ? a.team.localeCompare(b.team)
           : 0)
     );
+};
+
+/**
+ * The skills a chat, an App or a workflow acting as `by` may use, by name
+ * (`usableSkills`): never one for Home alone.
+ */
+export const skillsFor = async (
+  env: Env,
+  by: Authority,
+  reach: SkillsReach,
+  held: HeldNow
+): Promise<SkillCard[]> => {
+  const usable = await usableSkills(env, by, reach, held, "everywhere");
+  return usable.map((skill) => cardOf(skill));
+};
+
+/** A skill as Home lists it: its card, and what it says of itself for Home. */
+export interface HomeSkillCard {
+  card: SkillCard;
+  home: HomeSkillMeta;
+}
+
+/**
+ * The skills Home may use for the person `by` acts for (`usableSkills`),
+ * those for Home alone included, as far as the person's own reach goes:
+ * Home reaches them alone.
+ */
+export const homeSkillsFor = async (
+  env: Env,
+  by: Authority,
+  held: HeldNow
+): Promise<HomeSkillCard[]> => {
+  const usable = await usableSkills(env, by, "person", held, "home");
+  return usable.map((skill) => ({ card: cardOf(skill), home: skill.home }));
 };
 
 /** A task, in the asker's words, as a question to the Brain is. */
@@ -329,18 +375,20 @@ const skillAtSchema = z.strictObject({
  * alike, for a skill or version there isn't, one the person may no longer
  * read (a team's they left), one past `reach` (their own short of the
  * person's, a team's at the company's), one of Grasp's this release
- * doesn't ship, and one whose needs `held` doesn't meet;
+ * doesn't ship, one whose needs `held` doesn't meet, and one for Home
+ * alone unless `audience` is Home;
  * `skills.invalid` for input that isn't a skill at a version. A skill
  * that another of its name replaces is still read when named by its
  * scope: the replacing decides what is listed and selected, so a task
  * that pinned it before keeps reading what it pinned.
  */
-export const readSkillFor = async (
+const readUsableSkill = async (
   env: Env,
   by: Authority,
   reach: SkillsReach,
   held: HeldNow,
-  input: unknown
+  input: unknown,
+  audience: SkillsAudience
 ): Promise<SkillVersion> => {
   const { skill } = skillErrors.parse("skills.invalid", skillAtSchema, input);
   const wanted: SkillAt = skill;
@@ -353,9 +401,35 @@ export const readSkillFor = async (
   ) {
     throw skillErrors.create("skills.not_found");
   }
+  const home = homeSkillMetaOf(read.text);
+  if (home === null || (home.only && audience !== "home")) {
+    throw skillErrors.create("skills.not_found");
+  }
   const needs = skillNeedsOf(read.text);
   if (needs === null || (needsAnything(needs) && !meets(await held(), needs))) {
     throw skillErrors.create("skills.not_found");
   }
   return read;
 };
+
+/** A skill at its version, whole, for a chat, an App or a workflow (`readUsableSkill`). */
+export const readSkillFor = async (
+  env: Env,
+  by: Authority,
+  reach: SkillsReach,
+  held: HeldNow,
+  input: unknown
+): Promise<SkillVersion> =>
+  await readUsableSkill(env, by, reach, held, input, "everywhere");
+
+/**
+ * A skill at its version, whole, for Home (`readUsableSkill`), as far as
+ * the person's own reach goes: those for Home alone too.
+ */
+export const readHomeSkillFor = async (
+  env: Env,
+  by: Authority,
+  held: HeldNow,
+  input: unknown
+): Promise<SkillVersion> =>
+  await readUsableSkill(env, by, "person", held, input, "home");

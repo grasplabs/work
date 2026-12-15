@@ -2,6 +2,8 @@
 name: home-triage
 description: "Triages personal mail, commitments, and calendar deltas for Grasp Home; ranks what needs judgment, consolidates or resolves related cards, and routes items to active connector or company skills."
 status: accepted
+home:
+  only: true
 ---
 
 # Home triage

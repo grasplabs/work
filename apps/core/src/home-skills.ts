@@ -5,26 +5,24 @@ import type {
   HomeSkillOverlay,
 } from "@grasp-os/shared/home-skills";
 
-import type { SkillCard } from "./brain-skills.ts";
-import { homeSkillMetaOf } from "./skill-needs.ts";
-import type { HomeSkillMeta } from "./skill-needs.ts";
+import type { HomeSkillCard } from "./brain-skills.ts";
 
-// Home's skills, hub and spokes: `home-triage` turns what
-// changed in a person's mail and calendar into cards, `home-draft`
-// prepares one card, and every other skill named `home-…` is a spoke
-// they route a card to (`home-attio`), or, when it says `alwaysInclude`,
-// a policy every Home prompt holds. Grasp ships the hub and its spokes
-// (release-skills.ts); a company adapts any of them, or adds its own, as
-// it does any skill, and the person's listing decides which one is theirs
-// (home-skills-resolve.ts). A skill is guidance and grants nothing: every
-// tool a spoke names is still called as the person, checked when called.
+// Home's skills, hub and spokes: `home-triage` turns what changed in a
+// person's mail and calendar into cards, `home-draft` prepares one card,
+// and every other skill the person may use is a spoke a card may be
+// routed to (`home-attio`, a company's `pricing-approvals`), or, when it
+// says `alwaysInclude`, a policy every Home prompt holds, whatever its
+// name. Grasp ships the hub and its spokes (release-skills.ts), each for
+// Home alone (`home: { only: true }`), so no chat, App or workflow is
+// given them (brain-skills.ts); a company adapts any of them, or adds its
+// own, as it does any skill, and the person's listing decides which one is
+// theirs (home-skills-resolve.ts). A skill is guidance and grants nothing:
+// every tool a spoke names is still called as the person, checked when
+// called.
 //
-// This file holds what needs nothing of the platform: how the read skills
-// split into the suite, the prompts, and the checks on what a draft
+// This file holds what needs nothing of the platform: how the listing
+// splits into the suite, the prompts, and the checks on what a draft
 // offers and on a card's lookups.
-
-/** Every skill of Home's suite is named with this. */
-export const homeSkillPrefix = "home-";
 
 /** The hub's two skills. */
 export const homeTriageSkillName = "home-triage";
@@ -36,55 +34,61 @@ export const homeCardReadBudget = 2;
 /** How long one lookup may take before the card is prepared without it. */
 export const homeCardReadTimeoutMs = 4000;
 
-/** A skill of Home's suite, read whole, with what it says of itself for Home. */
-export interface HomeSkill {
-  card: SkillCard;
+/** A skill of Home's suite, read whole. */
+export interface HomeSkill extends HomeSkillCard {
   text: string;
-  home: HomeSkillMeta;
 }
 
-/** The person's Home suite, as their listing gives it. */
+/** Which of a person's skills Home reads whole, and which it only lists. */
+export interface HomeSuitePlan {
+  triage: HomeSkillCard | null;
+  draft: HomeSkillCard | null;
+  policies: HomeSkillCard[];
+  spokes: HomeSkillCard[];
+}
+
+/** The person's Home suite. */
 export interface HomeSkills {
   triageSkill: HomeSkill | null;
   draftSkill: HomeSkill | null;
-  /** Policies every Home prompt holds (`alwaysInclude`). */
+  /** Policies every Home prompt holds (`alwaysInclude`), whole. */
   mandatoryPolicies: HomeSkill[];
-  /** The spokes a card may be routed to. */
-  availableSpokes: HomeSkill[];
+  /**
+   * The spokes a card may be routed to, by name and description: one is
+   * read whole only once a card is routed to it.
+   */
+  availableSpokes: HomeSkillCard[];
 }
 
 /**
- * The suite of the `home-…` skills `read`, each whole: one whose Home
- * declaration can't be read is left out (failing closed), the first of a
- * hub's name is the hub (two teams' of one name are listed in team
- * order), a policy is never a spoke, and the hub is neither.
+ * The suite of the skills `listed` (brain-skills.ts `homeSkillsFor`, in
+ * name and then team order): the first of each hub's name is the hub;
+ * every skill that says `alwaysInclude` is a policy, two teams' of one
+ * name both; every other is a spoke, the first of a name alone, so a
+ * routed name means one skill. The hub is neither a policy nor a spoke.
  */
-export const homeSuiteOf = (
-  read: readonly { card: SkillCard; text: string }[]
-): HomeSkills => {
-  const suite: HomeSkills = {
-    triageSkill: null,
-    draftSkill: null,
-    mandatoryPolicies: [],
-    availableSpokes: [],
+export const homeSuitePlanOf = (
+  listed: readonly HomeSkillCard[]
+): HomeSuitePlan => {
+  const plan: HomeSuitePlan = {
+    triage: null,
+    draft: null,
+    policies: [],
+    spokes: [],
   };
-  for (const { card, text } of read) {
-    const home = homeSkillMetaOf(text);
-    if (home === null || !card.name.startsWith(homeSkillPrefix)) {
-      continue;
-    }
-    const skill: HomeSkill = { card, text, home };
-    if (card.name === homeTriageSkillName) {
-      suite.triageSkill ??= skill;
-    } else if (card.name === homeDraftSkillName) {
-      suite.draftSkill ??= skill;
-    } else if (home.alwaysInclude) {
-      suite.mandatoryPolicies.push(skill);
-    } else {
-      suite.availableSpokes.push(skill);
+  for (const skill of listed) {
+    const { name } = skill.card;
+    if (name === homeTriageSkillName) {
+      plan.triage ??= skill;
+    } else if (name === homeDraftSkillName) {
+      plan.draft ??= skill;
+    } else if (skill.home.alwaysInclude) {
+      plan.policies.push(skill);
+    } else if (!plan.spokes.some(({ card }) => card.name === name)) {
+      plan.spokes.push(skill);
     }
   }
-  return suite;
+  return plan;
 };
 
 /**
@@ -136,7 +140,7 @@ export const buildHomeTriagePrompt = ({
 }: {
   triage: HomeSkill;
   mandatoryPolicies: readonly HomeSkill[];
-  availableSpokes: readonly HomeSkill[];
+  availableSpokes: readonly HomeSkillCard[];
   clock: HomeClock;
   preferences: unknown;
   openStackCards: unknown;
@@ -168,7 +172,7 @@ export const buildHomeTriagePrompt = ({
 export const routedSpokesOf = (
   suite: Pick<HomeSkills, "availableSpokes">,
   names: readonly string[]
-): HomeSkill[] =>
+): HomeSkillCard[] =>
   [...new Set(names)]
     .flatMap((name) => {
       const spoke = suite.availableSpokes.find(
@@ -229,11 +233,25 @@ export const buildHomeDraftPrompt = ({
   ].join("\n\n"),
 });
 
+/** Whether `accepts` takes `input` for `tool`: a check that throws drops that action alone. */
+const acceptedBy = (
+  accepts: (tool: string, input: Readonly<Record<string, unknown>>) => boolean,
+  tool: string,
+  input: Readonly<Record<string, unknown>>
+): boolean => {
+  try {
+    return accepts(tool, input);
+  } catch {
+    return false;
+  }
+};
+
 /**
  * The follow-up actions of a draft Home may offer: each through a skill
  * the card was routed to, by a tool that skill lists among its write
  * tools, with input `accepts` takes for that tool (its schema, as the
- * caller has it), at most as many as a draft offers. The rest are
+ * caller has it; one it throws on is dropped), at most as many as a
+ * draft offers. The rest are
  * dropped: a model's answer never widens what a spoke offers.
  */
 export const filterFollowUpActions = (
@@ -242,7 +260,7 @@ export const filterFollowUpActions = (
     routedSkills,
     accepts,
   }: {
-    routedSkills: readonly HomeSkill[];
+    routedSkills: readonly HomeSkillCard[];
     accepts: (
       tool: string,
       input: Readonly<Record<string, unknown>>
@@ -255,7 +273,7 @@ export const filterFollowUpActions = (
       return (
         spoke !== undefined &&
         spoke.home.writeTools.includes(tool) &&
-        accepts(tool, input)
+        acceptedBy(accepts, tool, input)
       );
     })
     .slice(0, homeSkillLimits.followUpActions);
@@ -306,7 +324,7 @@ export const runBoundedSpokeReads = async <T>(
     spokes,
     wait = waitFor,
   }: {
-    spokes: readonly HomeSkill[];
+    spokes: readonly HomeSkillCard[];
     wait?: (ms: number, signal: AbortSignal) => Promise<void>;
   }
 ): Promise<SpokeReadResult<T>[]> => {
