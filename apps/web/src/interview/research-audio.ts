@@ -500,6 +500,21 @@ const agentTrack = async (conversation: object) => {
   };
 };
 
+// Require 5 ms above threshold within a 20 ms batch. Allow speech to
+// cross zero without counting an isolated click as the opening line.
+const hasAgentSignal = (samples: Float32Array): boolean => {
+  let audible = 0;
+  for (const sample of samples) {
+    if (Math.abs(sample) > 0.01) {
+      audible += 1;
+      if (audible >= samples.length / 4) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 /**
  * Records the conversation in stereo, them left and the agent right, under
  * the consent there is; null without one, after a failure, or while
@@ -697,7 +712,7 @@ export const recordVoice = (
                 if (
                   heardAgent &&
                   capturedFrames >= unmutedFrame &&
-                  data[1].some((sample) => Math.abs(sample) > 0.01)
+                  hasAgentSignal(data[1])
                 ) {
                   heardAgent();
                   heardAgent = undefined;
@@ -732,6 +747,7 @@ export const recordVoice = (
   return {
     mute,
     started: started.promise,
+    isFull: () => owner === consent && status === "full",
     onFirstAgentAudio(heard: () => void) {
       if (context && active()) {
         unmutedFrame = Math.round(

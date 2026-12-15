@@ -365,8 +365,15 @@ export const joinAgent = async (
   let hisCount = 0;
   /** What they typed last, not yet heard back from the agent, if it echoes it. */
   let typed: string | null = null;
-  /** Whether his first line came. */
-  let begun = false;
+  let heardAgent = false;
+  let receivedLine = false;
+  const receiveLine = (message: string) => {
+    receivedLine ||= !recorded || message.trim() !== "";
+  };
+  // A queued clip can fill the recording after his line arrived. Only then
+  // does its transcript suffice for a call that required audio at setup.
+  const begun = () =>
+    heardAgent || (receivedLine && (!recorded || recording?.isFull() === true));
   /**
    * Their turns as he asks about his summary, and again at
    * every summary he says (a long line of his, well into the conversation, ending in a question
@@ -684,10 +691,7 @@ export const joinAgent = async (
           on.doing("thinking");
           return;
         }
-        // A transcript can arrive while required recording still mutes playback.
-        if (!recorded) {
-          begun = true;
-        }
+        receiveLine(message);
         if (asksAboutSummary(message.trim())) {
           summaryAt = turns;
         }
@@ -731,7 +735,7 @@ export const joinAgent = async (
       onError: () => {
         // Provider errors can contain what was said.
         console.warn("[interview] Conversation error");
-        if (!begun) {
+        if (!begun()) {
           fail?.();
         }
       },
@@ -747,12 +751,12 @@ export const joinAgent = async (
             endAs(ending);
             return;
           }
-          if (begun && quietTurns > 0) {
+          if (begun() && quietTurns > 0) {
             // He hung up on a silence (the agent's own "nobody there"): stopped for now, never the end.
             endAs("stopped");
             return;
           }
-          if (begun && details.reason === "agent") {
+          if (begun() && details.reason === "agent") {
             if (summaryAt !== null && turns > summaryAt) {
               // He summed it up, they answered, he said goodbye and ended it: the interview is through.
               on.finished();
@@ -809,7 +813,7 @@ export const joinAgent = async (
       conversation.setVolume({ volume: 1 });
       recording.onFirstAgentAudio(() => {
         window.clearTimeout(firstLineTimer);
-        begun = true;
+        heardAgent = true;
       });
       const told = unrecorded ?? [];
       unrecorded = null;
@@ -840,7 +844,7 @@ export const joinAgent = async (
     }
     // Begun, but without his first line, it is no conversation: closed, and the page goes on without it.
     fail = () => {
-      if (closed || begun || ending !== null) {
+      if (closed || begun() || ending !== null) {
         return;
       }
       console.warn("[interview] Stephen's first line never came");

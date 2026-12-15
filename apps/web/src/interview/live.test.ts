@@ -33,6 +33,7 @@ import type {
 import { hangUp, muteMic, reachMic } from "./mic.ts";
 import { freshProgress } from "./progress.ts";
 import { configureRecording } from "./research-audio.ts";
+import { ClipRefusedError } from "./research-clip.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import {
   askedNames,
@@ -252,12 +253,12 @@ const recordable = async () => {
     }),
   };
   Object.setPrototypeOf(connection, WebRTCConnection.prototype);
-  const batch = (agent = 0, person = 0) => {
+  const batch = (agent: number | Float32Array = 0, person = 0) => {
     port.dispatchEvent(
       new MessageEvent("message", {
         data: [
           new Float32Array(960).fill(person),
-          new Float32Array(960).fill(agent),
+          typeof agent === "number" ? new Float32Array(960).fill(agent) : agent,
         ],
       })
     );
@@ -1022,9 +1023,60 @@ describe("the live interview with the ElevenLabs agent", () => {
     });
   });
 
-  it.each([false, true])(
+  it("does not accept a transcript when recording consent is withdrawn", async () => {
+    const { connection, batch } = await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    const { joining, started, ends, hungUp } = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    batch();
+    const live = await joining;
+    started.options?.onMessage?.(lineOf("agent", "Hallo?"));
+    configureRecording(null);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ends).toStrictEqual(["failed"]);
+    expect(hungUp.times).toBe(1);
+    await live?.close();
+  });
+
+  it.each(["before", "after", "missing", "blank"])(
+    "uses the agent transcript when a clip fills the recording (transcript: %s)",
+    async (timing) => {
+      const { connection, batch } = await recordable();
+      configureRecording(async () => {
+        await Promise.reject(new ClipRefusedError(429));
+      }, true);
+      const { joining, started, ends, hungUp } = spokenWith(connection);
+      await vi.advanceTimersByTimeAsync(200);
+      const transcript = (message: string) =>
+        started.options?.onMessage?.(lineOf("agent", message));
+      if (timing === "before") {
+        transcript("Goedemorgen.");
+      }
+      batch();
+      const live = await joining;
+      expect(live).not.toBeNull();
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+      visibility.mockRestore();
+      await vi.advanceTimersByTimeAsync(0);
+      if (timing === "after" || timing === "blank") {
+        transcript(timing === "after" ? "Hallo?" : "  ");
+      }
+      await vi.advanceTimersByTimeAsync(10_000);
+      const valid = timing === "before" || timing === "after";
+      expect(ends).toStrictEqual(valid ? [] : ["failed"]);
+      expect(hungUp.times).toBe(valid ? 0 : 1);
+      await live?.close();
+    }
+  );
+
+  it.each(["speech", "silence", "click"])(
     "requires agent audio after unmute even when the opening arrived during setup (audio afterwards: %s)",
-    async (speaks) => {
+    async (signal) => {
       const { connection, batch } = await recordable();
       configureRecording(async () => {
         await Promise.resolve();
@@ -1041,7 +1093,12 @@ describe("the live interview with the ElevenLabs agent", () => {
         batch(0.2);
       }
       started.options?.onMessage?.(lineOf("agent", "Hallo?"));
-      batch(speaks ? -0.1 : 0, 0.3);
+      const speaks = signal === "speech";
+      const samples = new Float32Array(960).fill(speaks ? -0.1 : 0);
+      if (signal === "click") {
+        samples[480] = 1;
+      }
+      batch(samples, 0.3);
       await vi.advanceTimersByTimeAsync(5000);
       // Keep the recorder running even when the agent track is silent.
       batch();
