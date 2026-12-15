@@ -5018,7 +5018,7 @@ const agentFileSides = async (
     const side = async (about: "hidden" | "nothing", agentId: string) =>
       await answer(
         `${like}: ${about}`,
-        async () => await call(member, agentId),
+        async () => await refusalOf(async () => await call(member, agentId)),
         about,
         like
       );
@@ -5029,6 +5029,19 @@ const agentFileSides = async (
       await side("hidden", id)
     );
   }
+  asked.push(
+    await answer(
+      "an agent no one made",
+      async () =>
+        await refusalOf(
+          async () => await call(member, `agent-${crypto.randomUUID()}`)
+        )
+    ),
+    await answer(
+      "an agent named by the markers",
+      async () => await call(member, probing.markers.join(""))
+    )
+  );
   return asked;
 };
 
