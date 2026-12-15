@@ -78,7 +78,6 @@ const Starters = ({
           onClick={() => {
             onPick(template);
           }}
-          shape="pill"
           size="sm"
           tooltip={reason}
           variant="secondary"

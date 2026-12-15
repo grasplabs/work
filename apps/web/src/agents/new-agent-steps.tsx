@@ -84,12 +84,7 @@ export const MeetStep = ({ headingRef, leaving, onContinue }: StepProps) => {
   return (
     <StepCopy
       actions={
-        <Button
-          onClick={onContinue}
-          shape="pill"
-          size="lg"
-          style={newAgentStyles.fullWidth}
-        >
+        <Button onClick={onContinue} size="lg" style={newAgentStyles.fullWidth}>
           {t`Continue`}
         </Button>
       }
@@ -259,7 +254,6 @@ export const ToolsStep = ({
         <>
           <Button
             onClick={onContinue}
-            shape="pill"
             size="lg"
             style={newAgentStyles.fullWidth}
           >
@@ -267,7 +261,6 @@ export const ToolsStep = ({
           </Button>
           <Button
             onClick={onWithout}
-            shape="pill"
             size="lg"
             style={newAgentStyles.fullWidth}
             variant="ghost"

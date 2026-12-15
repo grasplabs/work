@@ -62,7 +62,7 @@ export const FirstAccount = ({
             }}
           >
             <PopoverTrigger asChild>
-              <Button ref={button} shape="pill" size="lg">
+              <Button ref={button} size="lg">
                 {t`Set up Home`}
               </Button>
             </PopoverTrigger>
