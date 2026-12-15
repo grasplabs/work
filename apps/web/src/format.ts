@@ -160,11 +160,30 @@ export const formatMeasure = (value: number, currency?: string): string =>
 export const formatCompact = (value: number): string =>
   new Intl.NumberFormat(i18n.locale, { notation: "compact" }).format(value);
 
-/** 0.42 as "42%", or "42 %" where a language puts a space before it. */
-export const formatPercent = (fraction: number): string =>
+/**
+ * A round value beside a chart, short, to three figures: "500", "12.5K";
+ * in `currency`, with its sign: "€40K".
+ */
+export const formatScale = (value: number, currency?: string): string =>
+  new Intl.NumberFormat(i18n.locale, {
+    ...(currency !== undefined && {
+      style: "currency",
+      currency,
+      currencyDisplay: "narrowSymbol",
+    }),
+    notation: "compact",
+    maximumSignificantDigits: 3,
+  }).format(value);
+
+/**
+ * 0.42 as "42%", or "42 %" where a language puts a space before it; with
+ * `decimals`, so a column of them lines up: "42.0%".
+ */
+export const formatPercent = (fraction: number, decimals = 0): string =>
   new Intl.NumberFormat(i18n.locale, {
     style: "percent",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   }).format(fraction);
 
 /** A part of a whole to one decimal, "45.0%"; one too small for that as "<0.1%", never as nothing. */

@@ -23,8 +23,8 @@ import { ChatChart } from "./chat-chart.tsx";
 
 // A `chart` block of an answer, as the thread draws the answer: the chart
 // it holds, its room while it is being written, and its code when it holds
-// none. What a person does with it: turn it into bars, read a value, and
-// copy it.
+// none. What a person does with it: draw it another way, read a value, hide
+// a series, and copy it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -97,6 +97,29 @@ const orders = {
   ],
 };
 
+const spending = {
+  title: "Spending · Q3",
+  type: "donut",
+  unit: "€",
+  data: [
+    { label: "Hosting", value: 250 },
+    { label: "Salaries", value: 600 },
+    { label: "Travel", value: 150 },
+  ],
+};
+
+const result = {
+  title: "Revenue and expenses",
+  type: "line",
+  unit: "€",
+  series: ["Revenue", "Expenses"],
+  data: [
+    { label: "Jan", values: [400, 300] },
+    { label: "Feb", values: [500, 350] },
+    { label: "Mar", values: [600, 320] },
+  ],
+};
+
 const fenced = (value: unknown): string =>
   `\`\`\`chart\n${JSON.stringify(value)}\n\`\`\``;
 
@@ -136,12 +159,38 @@ const slider = (): HTMLInputElement => {
   return found;
 };
 
+/** What is in the table a screen reader reads, its names first. */
+const table = (): string[][] =>
+  [...document.querySelectorAll("table tr")].map((row) =>
+    [...row.children].map((cell) => cell.textContent)
+  );
+
+const summary = (): string | undefined =>
+  document.querySelector(
+    `[id="${document.querySelector("figure")?.getAttribute("aria-describedby") ?? ""}"]`
+  )?.textContent;
+
+/** Moves the pointer onto an element, or off it. */
+const over = async (
+  element: Element | undefined,
+  type: "pointerover" | "pointerout"
+): Promise<void> => {
+  await act(async () => {
+    element?.dispatchEvent(new PointerEvent(type, { bubbles: true }));
+    await Promise.resolve();
+  });
+};
+
 const pointer = async (type: string, clientX = 0): Promise<void> => {
   await act(async () => {
     slider().dispatchEvent(new PointerEvent(type, { bubbles: true, clientX }));
     await Promise.resolve();
   });
 };
+
+/** Whether each series of `result` shows, by the button of its name. */
+const pressed = () =>
+  result.series.map((name) => button(name).getAttribute("aria-pressed"));
 
 describe(ChatChart, () => {
   beforeEach(() => {
@@ -199,11 +248,7 @@ describe(ChatChart, () => {
 
   it("says the chart to a screen reader: what stands out, and every value", async () => {
     await shown(fenced({ ...orders, unit: "€", headline: undefined }), chart);
-    const figure = document.querySelector("figure");
-    const summary = document.querySelector(
-      `[id="${figure?.getAttribute("aria-describedby") ?? ""}"]`
-    );
-    expect(summary?.textContent).toBe(
+    expect(summary()).toBe(
       "From €178 (Oct 1) to €226 (Oct 4). Highest: €1,241.5 (Oct 3). Lowest: €122 (Oct 2)."
     );
     expect(
@@ -327,6 +372,234 @@ describe(ChatChart, () => {
     expect(part("")).not.toBeNull();
   });
 
+  it("draws the parts of a whole round their sum, each named with its value and share", async () => {
+    await shown(fenced(spending), chart);
+    expect({
+      slices: parts("slice").length,
+      middle: parts("middle"),
+      named: parts("part"),
+      summary: summary(),
+      table: table(),
+    }).toStrictEqual({
+      slices: 3,
+      middle: ["€1,000Total"],
+      named: ["Hosting€25025.0%", "Salaries€60060.0%", "Travel€15015.0%"],
+      summary:
+        "Total: €1,000. Largest: €600 (Salaries). Smallest: €150 (Travel).",
+      table: [
+        ["Label", "Value", "Share"],
+        ["Hosting", "€250", "25.0%"],
+        ["Salaries", "€600", "60.0%"],
+        ["Travel", "€150", "15.0%"],
+      ],
+    });
+  });
+
+  it("reads a part in the ring's middle, from its name and from the keys", async () => {
+    await shown(fenced({ ...spending, type: "pie" }), chart);
+    const [, salaries] = document.querySelectorAll(
+      '[data-slot="chat-chart-part"]'
+    );
+    await over(salaries, "pointerover");
+    const named = parts("middle");
+    await over(salaries, "pointerout");
+    const left = parts("middle");
+    await act(async () => {
+      slider().focus();
+      await Promise.resolve();
+    });
+    expect({
+      named,
+      left,
+      keys: parts("middle"),
+      said: slider().getAttribute("aria-valuetext"),
+    }).toStrictEqual({
+      named: ["€600Salaries"],
+      left: ["€1,000Total"],
+      keys: ["€250Hosting"],
+      said: "Hosting: €250 (25.0%)",
+    });
+  });
+
+  it("turns a ring into a ranking, the largest first, and back", async () => {
+    await shown(fenced(spending), chart);
+    await press("Ranking");
+    const ranking = { rows: parts("ranked"), slices: parts("slice").length };
+    await press("Donut");
+    expect({ ranking, slices: parts("slice").length }).toStrictEqual({
+      ranking: {
+        rows: [
+          "#1Salaries€60060.0%",
+          "#2Hosting€25025.0%",
+          "#3Travel€15015.0%",
+        ],
+        slices: 0,
+      },
+      slices: 3,
+    });
+  });
+
+  it("ranks rates and losses without a share, as they make no whole", async () => {
+    await shown(
+      fenced({
+        title: "Margin",
+        type: "horizontal-bar",
+        unit: "%",
+        data: [
+          { label: "North", value: 12 },
+          { label: "South", value: 31 },
+        ],
+      }),
+      chart
+    );
+    const rates = { rows: parts("ranked"), summary: summary() };
+    await draw(
+      fenced({
+        title: "Result",
+        type: "horizontal-bar",
+        unit: "€",
+        data: [
+          { label: "North", value: -12 },
+          { label: "South", value: 31 },
+        ],
+      }),
+      false
+    );
+    expect({ rates, losses: parts("ranked") }).toStrictEqual({
+      rates: {
+        rows: ["#1South31%", "#2North12%"],
+        summary: "Largest: 31% (South). Smallest: 12% (North).",
+      },
+      losses: ["#1South€31", "#2North-€12"],
+    });
+    // A ranking need not make a whole, so it can't be turned into a ring.
+    expect(document.querySelector('[aria-label="Chart type"]')).toBeNull();
+  });
+
+  it("draws several series with their names, and reads all of a point at once, never summed", async () => {
+    await shown(fenced(result), chart);
+    await pointer("pointermove", 300);
+    const read = part("-tooltip")?.textContent;
+    await press("Grouped bars");
+    expect({
+      read,
+      said: slider().getAttribute("aria-valuetext"),
+      bars: parts("bar").length,
+      lines: parts("line").length,
+      summary: summary(),
+      table: table(),
+    }).toStrictEqual({
+      read: "FebRevenue€500Expenses€350",
+      said: "Feb: Revenue €500, Expenses €350",
+      bars: 6,
+      lines: 0,
+      summary: "Revenue and Expenses, from Jan to Mar.",
+      table: [
+        ["Label", "Revenue", "Expenses"],
+        ["Jan", "€400", "€300"],
+        ["Feb", "€500", "€350"],
+        ["Mar", "€600", "€320"],
+      ],
+    });
+  });
+
+  it("sums a point of a stack, and no longer once its bars stand side by side", async () => {
+    await shown(fenced({ ...result, type: "stacked-bar" }), chart);
+    await pointer("pointermove", 300);
+    const stacked = part("-tooltip")?.textContent;
+    await press("Grouped bars");
+    await pointer("pointermove", 300);
+    expect({ stacked, grouped: part("-tooltip")?.textContent }).toStrictEqual({
+      stacked: "FebRevenue€500Expenses€350Total€850",
+      grouped: "FebRevenue€500Expenses€350",
+    });
+  });
+
+  it("never sums rates, stacked or round a ring", async () => {
+    await shown(fenced({ ...result, type: "stacked-bar", unit: "%" }), chart);
+    const said = slider().getAttribute("aria-valuetext");
+    await draw(fenced({ ...spending, unit: "%" }), false);
+    const middle = parts("middle");
+    await over(
+      document.querySelector('[data-slot="chat-chart-part"]') ?? undefined,
+      "pointerover"
+    );
+    expect({ said, middle, read: parts("middle") }).toStrictEqual({
+      said: "Mar: Revenue 600%, Expenses 320%",
+      middle: [""],
+      read: ["250%Hosting"],
+    });
+  });
+
+  it("offers no stack of series written as bars side by side", async () => {
+    await shown(fenced({ ...result, type: "grouped-bar" }), chart);
+    expect(parts("bar")).toHaveLength(6);
+    expect(document.querySelector('[aria-label="Chart type"]')).toBeNull();
+  });
+
+  it("hides a series and shows it again, but never the last one", async () => {
+    await shown(fenced({ ...result, type: "stacked-bar" }), chart);
+    const all = { bars: parts("bar").length, pressed: pressed() };
+    await press("Revenue");
+    const one = {
+      bars: parts("bar").length,
+      pressed: pressed(),
+      said: slider().getAttribute("aria-valuetext"),
+    };
+    await press("Expenses");
+    const still = { bars: parts("bar").length, pressed: pressed() };
+    await press("Revenue");
+    expect({ all, one, still, again: parts("bar").length }).toStrictEqual({
+      all: { bars: 6, pressed: ["true", "true"] },
+      one: {
+        bars: 3,
+        pressed: ["false", "true"],
+        // One value needs no sum.
+        said: "Mar: Expenses €320",
+      },
+      still: { bars: 3, pressed: ["false", "true"] },
+      again: 6,
+    });
+  });
+
+  it.each([
+    [
+      "parts with their share",
+      {
+        ...spending,
+        data: [
+          { label: "=HYPERLINK(1)", value: 1 },
+          { label: "Salaries", value: 2 },
+        ],
+      },
+      "'=HYPERLINK(1)\t1\t33.33%\nSalaries\t2\t66.67%",
+    ],
+    [
+      "a ranking in its order",
+      { ...spending, type: "horizontal-bar" },
+      "Salaries\t600\t60%\nHosting\t250\t25%\nTravel\t150\t15%",
+    ],
+    [
+      "series under their names",
+      {
+        ...result,
+        series: ["+Revenue", "Expenses"],
+        data: [
+          { label: "@Jan", values: [400.5, 300] },
+          { label: "Feb", values: [500, -350] },
+        ],
+      },
+      "Label\t'+Revenue\tExpenses\n'@Jan\t400.5\t300\nFeb\t500\t-350",
+    ],
+  ])(
+    "copies %s for a spreadsheet, no words as a formula",
+    async (_name, written, rows) => {
+      await shown(fenced(written), chart);
+      await press("Copy data");
+      expect(copied).toStrictEqual([rows]);
+    }
+  );
+
   it("shows that it is being drawn while it is written, never its JSON, then the chart", async () => {
     const whole = fenced(orders);
     await shown(
@@ -345,6 +618,11 @@ describe(ChatChart, () => {
   it.each([
     ["isn't JSON", "```chart\n{oops}\n```", "{oops}"],
     ["holds no chart", '```chart\n{"title":"A","data":[]}\n```', '"data"'],
+    [
+      "names series its points don't have",
+      '```chart\n{"title":"A","type":"stacked-bar","series":["B","C"],"data":[{"label":"D","values":[1]},{"label":"E","values":[2]}]}\n```',
+      '"series"',
+    ],
     ["is of another language", '```json\n{"title":"A"}\n```', '"title"'],
     ["the answer stopped in", '```chart\n{"title":"Half', "Half"],
   ])("leaves a block that %s as its code", async (_name, text, code) => {

@@ -1157,6 +1157,9 @@ importers:
       '@grasp-os/workflow-schema':
         specifier: workspace:*
         version: link:../../packages/workflow-schema
+      '@hugeicons/core-free-icons':
+        specifier: 'catalog:'
+        version: 4.4.0
       '@lingui/core':
         specifier: 'catalog:'
         version: 6.12.0(@babel/core@7.29.7(supports-color@10.2.2))

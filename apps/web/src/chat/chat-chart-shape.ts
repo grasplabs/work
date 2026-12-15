@@ -1,8 +1,12 @@
-import type { ChatChartType } from "./chat-chart-schema.ts";
+import type { PointsChart } from "./chat-chart-schema.ts";
 
-// Where everything in a chart of the chat stands, in CSS pixels: pure
-// sums, which its drawing on the page (chat-chart.tsx) and as a picture
-// (chat-chart-picture.ts) share, so the two are the same.
+// Where everything in a chart of one series stands, in CSS pixels: pure
+// sums, which its drawing on the page (chat-chart-points.tsx) and as a
+// picture (chat-chart-picture.ts) share, so the two are the same. The
+// other charts' own are in chat-chart-parts-shape.ts and
+// chat-chart-series-shape.ts.
+
+type PointsType = PointsChart["type"];
 
 /** How tall the plot is. */
 export const plotHeight = 188;
@@ -67,13 +71,13 @@ export interface PlotShape {
   ticks: PlotTick[];
 }
 
-const round = (value: number): number => Math.round(value * 100) / 100;
+export const round = (value: number): number => Math.round(value * 100) / 100;
 
 const clamp = (value: number, from: number, to: number): number =>
   Math.min(Math.max(value, from), to);
 
 /** A bar from the foot to its tip, up or down, its two corners at the tip round. */
-const barPath = (
+export const barPath = (
   middle: number,
   width: number,
   base: number,
@@ -96,7 +100,7 @@ const barPath = (
  */
 const scaleOf = (
   values: readonly number[],
-  type: ChatChartType
+  type: PointsType
 ): ((value: number) => number) => {
   const largest = Math.max(...values.map(Math.abs)) || 1;
   const least = Math.min(...values) / largest;
@@ -146,7 +150,10 @@ const labelAt = (
 };
 
 /** The names under the plot: the first, the one nearest the middle and the last. */
-const ticksOf = (points: readonly PlotPoint[], width: number): PlotTick[] => {
+export const ticksOf = (
+  points: readonly PlotPoint[],
+  width: number
+): PlotTick[] => {
   const last = points.length - 1;
   const side = width * (last > 1 ? 0.28 : 0.48);
   const ends: PlotTick[] = [
@@ -170,7 +177,7 @@ const ticksOf = (points: readonly PlotPoint[], width: number): PlotTick[] => {
 /** Where `values` stand in a plot `width` wide; `format` writes the highest and the lowest. */
 export const plotOf = (
   values: readonly number[],
-  type: ChatChartType,
+  type: PointsType,
   width: number,
   format: (value: number) => string
 ): PlotShape => {
@@ -242,20 +249,29 @@ const cellText = (label: string): string => {
   return /^["\s]*[=+\-@]/u.test(text) ? `'${text}` : text;
 };
 
+/** One cell of a copied table: words, a value, or a share of the whole (0 to 1). */
+export type TableCell = string | number | { share: number };
+
 /**
- * The points as a spreadsheet takes them: a row each, the label and the
- * value, a tab between. The value is whole, with the decimal sign of
- * `locale` and no other, as a spreadsheet in that language reads it.
+ * Rows as a spreadsheet takes them, a tab between the cells. A value is
+ * whole, with the decimal sign of `locale` and no other, as a spreadsheet
+ * in that language reads it; a share is a percentage, to two decimals.
  */
 export const tableText = (
-  data: readonly { label: string; value: number }[],
+  rows: readonly (readonly TableCell[])[],
   locale: string
 ): string => {
   const figures = new Intl.NumberFormat(locale, {
     useGrouping: false,
     maximumFractionDigits: 20,
   });
-  return data
-    .map(({ label, value }) => `${cellText(label)}\t${figures.format(value)}`)
-    .join("\n");
+  const written = (cell: TableCell): string => {
+    if (typeof cell === "string") {
+      return cellText(cell);
+    }
+    return typeof cell === "number"
+      ? figures.format(cell)
+      : `${figures.format(round(cell.share * 100))}%`;
+  };
+  return rows.map((row) => row.map(written).join("\t")).join("\n");
 };
