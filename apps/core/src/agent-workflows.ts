@@ -314,6 +314,7 @@ export const workflowsApi: AgentApi = {
     }),
     defineCapability({
       name: "workflowsIndependent",
+      reads: true,
       callers: ["code"],
       description:
         "The independent workflows (`workflowBuild*`) you may follow, of those the person has a role in. `title` is the name people gave one, to call it by when you speak of it; null for none. A workflow is still referenced by its `id` and `name`, never by its title.",
@@ -332,6 +333,7 @@ export const workflowsApi: AgentApi = {
     }),
     defineCapability({
       name: "workflowsIndependentRuns",
+      reads: true,
       callers: ["code"],
       description:
         "An independent workflow's runs, newest first, at most 50: every run for its builders, the person's own for a user. Their state, never what a run returned or why it failed.",

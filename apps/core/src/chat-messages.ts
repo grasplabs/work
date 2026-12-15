@@ -8,12 +8,14 @@ import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
+  chatAppPlanSchema,
   chatAskSchema,
   chatPlanSchema,
   chatToolPreviewChars,
   scriptDescription,
 } from "@grasp-os/shared/chat";
 import type {
+  ChatAppPlanned,
   ChatAsked,
   ChatCode,
   ChatPlan,
@@ -38,6 +40,7 @@ import {
   proposeConnectAppName,
   rememberName,
   showThinkingName,
+  writeAppPlanName,
 } from "./agent-messages.ts";
 import { contextWindowOf, modelFailureOf } from "./models.ts";
 
@@ -219,17 +222,42 @@ const plannedOf = (message: AssistantMessage): ChatPlanned | undefined => {
 };
 
 /**
- * What a response ended on for the person to answer: questions or a
- * plan; each only where it was offered.
+ * The plan of a change to an App a response wrote in Plan mode
+ * (`writeAppPlan`), as the tool took it: its last call the tool took;
+ * none when it wrote none.
+ */
+const appPlannedOf = (
+  message: AssistantMessage
+): ChatAppPlanned | undefined => {
+  let written: ChatAppPlanned | undefined;
+  for (const part of message.content) {
+    if (part.type === "toolCall" && part.name === writeAppPlanName) {
+      const plan = chatAppPlanSchema.safeParse(part.arguments);
+      if (plan.success) {
+        written = { callId: part.id, ...plan.data };
+      }
+    }
+  }
+  return written;
+};
+
+/**
+ * What a response ended on for the person to answer: questions, a plan,
+ * or the plan of a change to an App; each only where it was offered.
  */
 const cardsOf = (
   message: AssistantMessage
-): Pick<Extract<ChatMessage, { role: "assistant" }>, "asked" | "planned"> => {
+): Pick<
+  Extract<ChatMessage, { role: "assistant" }>,
+  "asked" | "planned" | "appPlan"
+> => {
   const asked = askedOf(message);
   const planned = plannedOf(message);
+  const appPlan = appPlannedOf(message);
   return {
     ...(asked === undefined ? {} : { asked }),
     ...(planned === undefined ? {} : { planned }),
+    ...(appPlan === undefined ? {} : { appPlan }),
   };
 };
 
@@ -333,7 +361,8 @@ export type ShownBody = Message | UnansweredMessage;
  * plan (`proposePlan`) only there too: one a chat app's
  * model calls anyway was never offered, so it shows as the failed call it
  * is, never as questions. The person's Build it shows what it built
- * (`built`). A question carries the key the page sent it with (`key`).
+ * (`built`). A question carries the key the page sent it with (`key`),
+ * and says it was asked in Plan mode (`plan`).
  * One a stop withdrew before it was asked shows as not answered.
  */
 export const chatMessageOf = (
@@ -343,7 +372,8 @@ export const chatMessageOf = (
   thinkingMs: number | null = null,
   asking = false,
   built?: ShownBuilt,
-  key?: string
+  key?: string,
+  plan?: true
 ): ChatMessage | undefined => {
   const at = createdAt.toISOString();
   if (message.role === "unanswered") {
@@ -361,6 +391,7 @@ export const chatMessageOf = (
       role: "user",
       text: textOf(message.content),
       ...(built === undefined ? {} : { built }),
+      ...(plan === undefined ? {} : { planMode: plan }),
       ...(key === undefined ? {} : { key }),
       at,
     };

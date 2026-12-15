@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 
 import { forgetCardGround } from "../brain/thinking/card-ground.ts";
 import { forgetThinking } from "../brain/thinking/log.ts";
+import { forgetPlans } from "./app-plan.ts";
 import { resetChatLayout } from "./chat-layout.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
 
@@ -135,13 +136,15 @@ export const forgetChat = (chatId: string): void => {
 /**
  * Forgets every open chat, the views the tab kept of chats
  * (chat-watch.ts), what it saw and read of their thinking
- * (brain/thinking/log.ts, card-ground.ts), and where the chat was open
- * (chat-layout.ts): they were the person's who signed out.
+ * (brain/thinking/log.ts, card-ground.ts), where the chat was open
+ * (chat-layout.ts) and Plan mode in their App chats (app-plan.ts): they
+ * were the person's who signed out.
  */
 export const forgetActiveChats = (): void => {
   forgetKeptViews();
   forgetThinking();
   forgetCardGround();
+  forgetPlans();
   resetChatLayout();
   for (const slot of new Set<ChatSlot>([
     "chat",

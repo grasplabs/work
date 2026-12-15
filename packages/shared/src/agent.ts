@@ -92,6 +92,9 @@ export const agentErrors = defineErrorFamily({
   "agent.plan_needs_connection":
     "This plan needs a connection that isn't set up yet. Connect it, then choose Build it.",
   "agent.file_not_found": "This file is no longer attached. Attach it again.",
+  // A turn in Plan mode (`ChatQuestion.planMode`) changes nothing.
+  "agent.plan_mode_read_only":
+    "This turn is in Plan mode, which only reads: nothing was changed. Write the plan with writeAppPlan; the change is built once the person approves it.",
   "agent.run_revoked":
     "A permission of this chat's agent was revoked while this code run was under way, so its APIs don't answer any more.",
   // A turn its guard stopped: said beside Continue, or beside a Try

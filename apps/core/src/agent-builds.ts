@@ -2460,6 +2460,7 @@ const defineAsKnown = async (
 export const buildFileCapabilities: readonly Capability[] = [
   defineCapability({
     name: "readFile",
+    reads: true,
     callers: ["model"],
     executionMode: "parallel",
     description:
@@ -2594,6 +2595,7 @@ export const buildFileCapabilities: readonly Capability[] = [
   }),
   defineCapability({
     name: "searchFiles",
+    reads: true,
     callers: ["model"],
     executionMode: "parallel",
     description: `Finds the lines of an App's draft that contain \`text\` (ignoring case), as \`path:line:text\`, up to ${maxMatches}: \`leftOut\` says how many more there are. With \`path\`, only that file, or the files under that folder (\`server\`).`,
@@ -2797,6 +2799,7 @@ systems only through its connections.`,
     ...buildFileCapabilities,
     defineCapability({
       name: "buildBlueprints",
+      reads: true,
       callers: ["code"],
       description:
         "The blueprints an App may start from, newest first: `id` names each, which a plan's App part names (`blueprint`, `proposePlan`) when one fits. Build it makes the App from it.",
@@ -2830,6 +2833,7 @@ systems only through its connections.`,
     }),
     defineCapability({
       name: "buildFiles",
+      reads: true,
       callers: ["code"],
       description:
         "The App's draft: every file as the draft has them, the version it is over (the App's latest when the draft began), its revision, and the paths it changed.",

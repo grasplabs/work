@@ -64,6 +64,10 @@ import {
 } from "./answer-thinking.tsx";
 import { AnswerLinks } from "./answer-words.tsx";
 import { answeredOf } from "./answered.ts";
+import { AppPlanCard } from "./app-plan-card.tsx";
+import type { ThreadAppPlan } from "./app-plan-card.tsx";
+import { planStatesOf } from "./app-plan.ts";
+import type { PlanStates } from "./app-plan.ts";
 import { askedOf } from "./asked-questions.tsx";
 import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
@@ -1265,11 +1269,15 @@ interface AnswerContext extends StepContext {
   build: ThreadBuild | undefined;
   /** The plan waiting for the person, by its call. */
   waiting: string | undefined;
+  /** What an App's plan cards do, in its chat; none elsewhere. */
+  appPlan: ThreadAppPlan | undefined;
+  /** How the chat's App plans stand: the newest, and those approved. */
+  plans: PlanStates;
   /** What the chat read, folded under its words: the last answer's alone, once it is done. */
   sources: ReactNode;
 }
 
-/** What follows a stored reply: the plan or connector cards it proposed. */
+/** What follows a stored reply: the plan, App plan or connector cards it proposed. */
 const AnswerAfter = ({
   reply,
   context,
@@ -1281,11 +1289,24 @@ const AnswerAfter = ({
     const proposal = context.results.get(callId)?.connectorProposal;
     return proposal === undefined ? [] : [{ callId, proposal }];
   });
-  if (reply.planned === undefined && proposals.length === 0) {
+  const { appPlan } = reply;
+  if (
+    reply.planned === undefined &&
+    appPlan === undefined &&
+    proposals.length === 0
+  ) {
     return null;
   }
   return (
     <>
+      {appPlan === undefined ? null : (
+        <AppPlanCard
+          actions={context.appPlan}
+          approved={context.plans.approved.has(appPlan.callId)}
+          latest={context.plans.latest === appPlan.callId}
+          plan={appPlan}
+        />
+      )}
       {proposals.map(({ callId, proposal }) => (
         <ConnectorProposalCard key={callId} proposal={proposal} />
       ))}
@@ -2027,6 +2048,7 @@ export const ChatThread = ({
   thinkingControl = false,
   compact = false,
   build,
+  appPlan,
   newLineBefore,
   sources,
   pending,
@@ -2086,6 +2108,8 @@ export const ChatThread = ({
    * chat): without it, a plan shows with no way to build it.
    */
   build?: ThreadBuild;
+  /** What an App's plan cards do, in its chat: without it, they only show. */
+  appPlan?: ThreadAppPlan;
   /**
    * The answer the New line goes over, the first the person hadn't seen
    * as the chat opened: the thread opens with it near the top, or at its
@@ -2167,6 +2191,7 @@ export const ChatThread = ({
   const recovered = recoveredSteps(messages);
   // The plan that waits for the person, if one does.
   const waiting = pendingCard(messages, running)?.callId;
+  const plans = planStatesOf(messages);
   const cardOf = (turn: AnswerTurn): ReactNode => {
     const id = turn.replies[0]?.id;
     const thinking =
@@ -2225,6 +2250,8 @@ export const ChatThread = ({
       again: inBrain && !turn.live ? thinking : undefined,
       build,
       waiting,
+      appPlan,
+      plans,
       sources:
         turn.id === lastAnswerRow?.id && !turn.live ? sources : undefined,
     };

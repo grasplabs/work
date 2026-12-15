@@ -31,6 +31,8 @@ import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import type { ThreadAppPlan } from "./app-plan-card.tsx";
+import { openPlan, usePlanOpen } from "./app-plan.ts";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
@@ -346,6 +348,30 @@ const useForYou = ({
 };
 
 /**
+ * What the thread's plan cards do in an App's chat (`ChatPlan`), with
+ * whether its plan is open over the App's preview; nothing elsewhere.
+ */
+const useThreadPlan = ({
+  plan,
+  view,
+  composer,
+}: GlobalChat): { appPlan?: ThreadAppPlan } => {
+  const open = usePlanOpen(plan?.appId);
+  return plan === undefined
+    ? {}
+    : {
+        appPlan: {
+          open,
+          onReview: () => {
+            openPlan(plan.appId);
+          },
+          onApprove: plan.approve,
+          ready: !view.running && !composer.busy,
+        },
+      };
+};
+
+/**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
  * each chat opens afresh, with its own New line.
@@ -392,6 +418,8 @@ export const ChatConversation = ({
   // What waits for the person: its state here, whichever row of the thread
   // draws it (its last answer, or after it), so a move keeps every press.
   const forYou = useForYou(chat);
+  // What its App plan cards do, in an App's chat.
+  const threadPlan = useThreadPlan(chat);
   // A subject's chat, while core finds it, or why it gave none.
   if (finding.searching || finding.failure !== undefined) {
     return finding.failure === undefined ? (
@@ -486,6 +514,7 @@ export const ChatConversation = ({
           effort: composer.effort,
           onChangePlan: focusBox,
         }}
+        {...threadPlan}
         forYou={forYou}
       >
         {failure === undefined && stopped === null ? null : (

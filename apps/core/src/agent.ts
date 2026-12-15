@@ -8,13 +8,20 @@ import {
 } from "@earendil-works/pi-durable/codemode";
 import { obj, str, unsafe } from "@earendil-works/pi-schema";
 import {
+  chatAppPlanLimits,
+  chatAppPlanSchema,
   chatAskLimits,
   chatAskSchema,
   chatMakeLimits,
   chatPlanSchema,
   isChatPictureType,
 } from "@grasp-os/shared/chat";
-import type { ChatAsk, ChatMake, ChatPlan } from "@grasp-os/shared/chat";
+import type {
+  ChatAppPlan,
+  ChatAsk,
+  ChatMake,
+  ChatPlan,
+} from "@grasp-os/shared/chat";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { lazy } from "@grasp-os/shared/lazy";
@@ -22,6 +29,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import { z } from "zod";
 
 import { docsSection } from "./agent-docs.ts";
+import { writeAppPlanName } from "./agent-messages.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { ChannelText } from "./channels/stephen-rules.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
@@ -267,6 +275,51 @@ export const proposePlan = () =>
       }),
   });
 
+/** `chatAppPlanSchema` as JSON Schema: what the model is told is what core checks. */
+const appPlanParameters = lazy(() => {
+  const { $schema: _dialect, ...schema } = z.toJSONSchema(chatAppPlanSchema);
+  return unsafe<ChatAppPlan>(schema);
+});
+
+/**
+ * The tool by which a turn in Plan mode writes its plan of a change to an
+ * App (`ChatAppPlan`), shown as a card with Review and Approve. It writes
+ * nothing anywhere: the plan is the call itself, kept in the chat as any
+ * call is, so the person's page reads it from there. Only in Plan mode
+ * (`AgentScope.plan`). It ends the turn, as the person answers next: a
+ * comment, a change, or their approval. Out of bounds is refused back to
+ * the model, never trimmed.
+ */
+export const writeAppPlan = () =>
+  defineTool({
+    name: writeAppPlanName,
+    // The model's own: a script never calls it.
+    callers: ["model"],
+    outputLimits: resultLimits,
+    description: `Shows the person your plan of a change to the App, as a card with Review and Approve: a short \`title\` and the whole plan in Markdown (\`markdown\`, at most ${chatAppPlanLimits.markdownLength} characters). It changes nothing. Each call is the whole plan: to revise it, call it again with all of it. Call it on its own, as the last thing in your response: the person's comments, or their approval, come as their next message.`,
+    parameters: appPlanParameters(),
+    prepareArguments: (args) => {
+      const plan = chatAppPlanSchema.safeParse(args);
+      if (!plan.success) {
+        throw new Error(
+          `writeAppPlan refused: ${z.prettifyError(plan.error)}\nWrite it again within its parameters.`
+        );
+      }
+      return plan.data;
+    },
+    execute: async () =>
+      await Promise.resolve({
+        output: [
+          {
+            type: "text" as const,
+            text: "Shown. Nothing is built until the person approves the plan; their comments or approval come as their next message.",
+          },
+        ],
+        // The person reviews it next: the turn ends here.
+        control: { terminate: true },
+      }),
+  });
+
 /** Whose an instruction file is, as the model reads it. */
 const whoseFile = (file: InstructionFileRef): string => {
   switch (file.scope) {
@@ -431,6 +484,8 @@ export interface QuestionAbout {
   make?: ChatMake | undefined;
   /** Build it, said to the chat's plan: what Grasp made of it. */
   built?: QuestionBuilt | undefined;
+  /** Asked in Plan mode (`ChatQuestion.planMode`). */
+  plan?: true | undefined;
 }
 
 /**
@@ -485,6 +540,27 @@ export const builtNoteText = ({ app, workflow }: QuestionBuilt): string => {
   ].join("\n");
 };
 
+/**
+ * What the model reads beside a question asked in Plan mode
+ * (`AgentScope.plan`): with the question, never in the system prompt, so
+ * the prompt every chat shares stays the same whether or not a turn plans.
+ * Its tools only read, whatever this says: it only says how to plan well.
+ */
+export const planNoteText = `<mode name="plan">
+The person turned on Plan mode: explore and plan the change with them before anything is built. Your tools here only read; every change is refused until they approve the plan.
+- First read what is there now: the App's files (readFile, searchFiles), its data model in its definition, and the connections it may use (tools.connectionsList, tools.connectionsAvailable). Never assume or guess its current state.
+- Where an answer would change the plan materially, ask at most 2 or 3 tight questions with askQuestions first; otherwise write the plan at once.
+- Write it with writeAppPlan: a short title, and a crisp, scannable Markdown plan in plain words (well under 10,000 characters), in these sections:
+  1. What you'll get: what the person and their team can do with it, without jargon.
+  2. Data & connections: the real tables and connections it uses, any connection set up while building it (never now), and sensible limits.
+  3. Visual direction: calm and specific, in the kit's semantic tokens, without clichés.
+  4. Technical approach: the exact pages, server functions, data changes, and who may see and do what.
+  5. Verification: concrete checks and tests, and what to try in Preview.
+  Say plainly which pages, data and features it replaces and which it keeps.
+- When the person comments on a quoted part of the plan or asks for a change, revise it and call writeAppPlan again with the whole updated plan.
+- Make no change until they approve the plan: building starts in the turn after.
+</mode>`;
+
 /** One mention as the note lists it; its names quoted, as the person's data. */
 const mentionLine = (mention: QuestionMention): string => {
   const name = JSON.stringify(mention.name);
@@ -505,15 +581,17 @@ const mentionLine = (mention: QuestionMention): string => {
  * note: the page it was asked on (`subject`), so "this", "it" and "the
  * App" mean that App; and what the person picked with `@` as they wrote
  * it (`mentions`), so a name in their words means exactly that one; in a
- * chat "Make something" started (`make`), what it came to make; and after Build it
- * (`built`), what Grasp made and how to build it. The names are the
- * person's data, quoted.
+ * chat "Make something" started (`make`), what it came to make; after Build it
+ * (`built`), what Grasp made and how to build it; and in Plan mode
+ * (`plan`), how to plan, last, as it holds back what the others ask. The
+ * names are the person's data, quoted.
  */
 export const aboutNotes = ({
   subject,
   mentions = [],
   make,
   built,
+  plan,
 }: QuestionAbout): string[] => [
   ...(make === undefined ? [] : [makeNoteText(make)]),
   ...(built === undefined ? [] : [builtNoteText(built)]),
@@ -526,6 +604,7 @@ export const aboutNotes = ({
           ...mentions.map(mentionLine),
         ].join("\n"),
       ]),
+  ...(plan === true ? [planNoteText] : []),
 ];
 
 /** A skill, as a turn lists it: read it at this version (a team's, of its team). */

@@ -1038,6 +1038,17 @@ describe("a chat's own page", () => {
     expect(seen.chat?.summary?.title).toBe("Chat chat-b");
   });
 
+  it("offers Plan mode only in an App's chat: a chat about nothing in particular asks as it is", async () => {
+    await opened("chat-a");
+    await settled();
+
+    expect(
+      [...(box()?.closest("form")?.querySelectorAll("button") ?? [])].map(
+        (each) => wordsOf(each) || each.getAttribute("aria-label")
+      )
+    ).toStrictEqual(["Add", "GPT-5", "Dictate", "Send"]);
+  });
+
   it("takes a question while the answer is written, in one button: Stop in an empty box, Send in its place once something is typed", async () => {
     const { asked } = await opened("chat-a", undefined, answeringWithQueued);
     await settled();

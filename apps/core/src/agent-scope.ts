@@ -74,6 +74,14 @@ export interface AgentScope extends ChatRef {
    * its roster was last kept (`chat_audiences`), and nothing without one.
    */
   shared?: boolean;
+  /**
+   * A turn in Plan mode (`ChatQuestion.planMode`): it only reads. Its
+   * turn is offered only the capabilities that read (`Capability.reads`,
+   * agent-apis.ts `apisFor`), any other is refused as it is called
+   * (agent-tools.ts), and every effect is refused as it commits
+   * (`admitEffect`), whatever reached it.
+   */
+  plan?: true;
   /** The code run the stub was made for: it answers only while that runs. */
   runId: string;
 }
@@ -564,6 +572,19 @@ export const admitEffect = async (
   scope: AgentScope,
   method?: string
 ): Promise<void> => {
+  // A turn in Plan mode changes nothing, whatever reached this far.
+  if (scope.plan === true) {
+    const refusal = agentErrors.create("agent.plan_mode_read_only");
+    if (method !== undefined) {
+      await auditToolCall(
+        env,
+        scope,
+        { method },
+        { outcome: "refused", reason: refusal.code }
+      );
+    }
+    throw refusal;
+  }
   const chat = conversation(env, scope);
   const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
   let refused: "waits" | "ended" | "revoked" | undefined;

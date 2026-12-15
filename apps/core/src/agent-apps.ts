@@ -417,6 +417,7 @@ export const appsApi: AgentApi = {
   capabilities: [
     defineCapability({
       name: "appsList",
+      reads: true,
       callers: ["code"],
       description: "The Apps the person has a role in, oldest first.",
       parameters: obj({}),
@@ -458,6 +459,7 @@ export const appsApi: AgentApi = {
     }),
     defineCapability({
       name: "appsFiles",
+      reads: true,
       callers: ["code"],
       description:
         "An App's files by path, at `version`, or at its latest version without one. Only for Apps the person builds.",
@@ -531,6 +533,7 @@ export const appsApi: AgentApi = {
     }),
     defineCapability({
       name: "appsVersions",
+      reads: true,
       callers: ["code"],
       description:
         "An App's versions, newest first, at most 100 before `before`. Only for Apps the person builds.",

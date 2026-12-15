@@ -2654,6 +2654,10 @@ msgstr "Añadir {section}"
 msgid "Add a comment"
 msgstr "Añadir un comentario"
 
+#: src/apps/app-plan-view.tsx
+msgid "Add a comment…"
+msgstr "Añade un comentario…"
+
 #: src/settings/add-connection/words.ts
 msgid "Add a connection"
 msgstr "Añadir una conexión"
@@ -3852,9 +3856,11 @@ msgid "Approvals"
 msgstr "Aprobaciones"
 
 #: src/apps/app-access-requests.tsx
+#: src/apps/app-plan-view.tsx
 #: src/apps/app-webhooks.tsx
 #: src/binding-approvals.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/chat/app-plan-card.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
 msgid "Approve"
@@ -3907,7 +3913,9 @@ msgstr "Aprobar a qué accede {name}"
 msgid "Approve: {what}"
 msgstr "Aprobar: {what}"
 
+#: src/apps/app-plan-view.tsx
 #: src/apps/app-webhooks.tsx
+#: src/chat/app-plan-card.tsx
 #: src/chat/approval-parts.tsx
 #: src/frame/ui-words.tsx
 msgid "Approved"
@@ -3980,6 +3988,10 @@ msgstr "Aprobado: {alias}."
 #: src/home/home-yes-no.tsx
 msgid "Approved: {title}"
 msgstr "Aprobado: {title}"
+
+#: src/chat/global-chat.tsx
+msgid "Approved. Build it as planned."
+msgstr "Aprobado. Constrúyelo según el plan."
 
 #: src/brain/brain.ts
 msgid "Approver for new tools named"
@@ -4545,6 +4557,7 @@ msgstr "Esperando aprobación"
 
 #: ../research/client/results.tsx
 #: src/agents/new-agent-stage.tsx
+#: src/apps/app-plan-view.tsx
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
 #: src/connections/integrations-sidebar.tsx
@@ -6083,6 +6096,10 @@ msgstr "Comentario"
 #: src/inbox/decision-card.tsx
 msgid "Comment (optional)"
 msgstr "Comentario (opcional)"
+
+#: src/apps/app-plan-view.tsx
+msgid "Comment on the plan"
+msgstr "Comenta el plan"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -10555,6 +10572,10 @@ msgstr "Grasp está ocupado un momento. Tu entrevista se abrirá sola enseguida.
 #: src/onboarding/waiting-for-go.tsx
 msgid "Grasp is now processing your team’s interviews as they come in. Grasp will let you know when you can start using it."
 msgstr "Grasp está procesando las entrevistas de tu equipo a medida que llegan. Grasp te avisará cuando puedas empezar a usarlo."
+
+#: src/apps/app-plan-view.tsx
+msgid "Grasp is revising the plan…"
+msgstr "Grasp está revisando el plan…"
 
 #: src/error-words.ts
 msgid "Grasp is still answering in this chat. Wait for it to finish, or stop it."
@@ -16857,6 +16878,17 @@ msgstr "Lugares"
 msgid "Plan"
 msgstr "Plan"
 
+#: src/apps/app-plan-view.tsx
+#: src/chat/app-plan-card.tsx
+#: src/chat/composer.tsx
+msgctxt "what Grasp will build, before it builds it"
+msgid "Plan"
+msgstr "Plan"
+
+#: src/chat/composer.tsx
+msgid "Plan first: Grasp reads the app and writes a plan, and changes nothing until you approve it"
+msgstr "Primero el plan: Grasp lee la app, escribe un plan y no cambia nada hasta que lo apruebes"
+
 #: src/connections/descriptions.ts
 msgid "Plan projects and track deliverables"
 msgstr "Planifica proyectos y sigue entregables"
@@ -16868,6 +16900,10 @@ msgstr "Planifica proyectos y sigue tareas"
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
 msgstr "Planificar el día"
+
+#: src/chat/app-plan-card.tsx
+msgid "Plan: {title}"
+msgstr "Plan: {title}"
 
 #: src/activity/audit-event.tsx
 msgid "Platform"
@@ -18473,6 +18509,7 @@ msgstr "Campos devueltos"
 msgid "Returns"
 msgstr "Devuelve"
 
+#: src/chat/app-plan-card.tsx
 #: src/home/home-decision-body.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Review"
@@ -18493,6 +18530,10 @@ msgstr "Revisar en la bandeja de entrada"
 #: src/apps/new-app-workspace.tsx
 msgid "Review the plan in chat."
 msgstr "Revisa el plan en el chat."
+
+#: src/chat/app-plan-card.tsx
+msgid "Review the plan: {title}"
+msgstr "Revisar el plan: {title}"
 
 #: src/chat/connector-proposal-card.tsx
 msgid "Review the server URL and sign-in method. Nothing is added until you click Add MCP."
@@ -19500,6 +19541,7 @@ msgstr "Seleccionar {name}"
 msgid "Select every team a reminder can go to"
 msgstr "Seleccionar todos los equipos a los que puede ir un recordatorio"
 
+#: src/apps/app-plan-view.tsx
 #: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
 #: src/interview/rating.tsx
@@ -22969,6 +23011,10 @@ msgstr "No hay nadie en esta lista."
 msgid "There's no more room for files here. Delete files you no longer need."
 msgstr "Aquí ya no hay espacio para archivos. Elimina los archivos que ya no necesites."
 
+#: src/apps/app-plan-view.tsx
+msgid "There's no plan yet. Turn on Plan in the chat and say what the app should do."
+msgstr "Aún no hay ningún plan. Activa Plan en el chat y di qué debe hacer la app."
+
 #: src/error-words.ts
 msgid "There's no text in this to save."
 msgstr "Aquí no hay texto que guardar."
@@ -24993,6 +25039,10 @@ msgstr "Activar"
 #: src/workflows/workflow-triggers.tsx
 msgid "Turn on again"
 msgstr "Volver a activar"
+
+#: src/chat/composer.tsx
+msgid "Turn Plan mode off"
+msgstr "Desactivar el modo Plan"
 
 #: src/frame/ui-words.tsx
 msgid "Turn sound off"
@@ -27928,6 +27978,10 @@ msgstr "Tus cambios solo se publicaron en parte. Vuelve a publicar para terminar
 #: src/error-words.ts
 msgid "Your choices weren't kept. Save them again."
 msgstr "Tu elección no se guardó. Guárdala de nuevo."
+
+#: src/apps/app-plan-view.tsx
+msgid "Your comment"
+msgstr "Tu comentario"
 
 #: src/interview/guide.tsx
 msgid "your company"

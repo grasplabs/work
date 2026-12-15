@@ -287,6 +287,7 @@ as an App's draft is (\`draft.conflict\` if anyone saved since).`,
   capabilities: [
     defineCapability({
       name: "connectorBuildList",
+      reads: true,
       callers: ["code"],
       description: "The company's connectors, newest first.",
       parameters: obj({}),
@@ -355,6 +356,7 @@ as an App's draft is (\`draft.conflict\` if anyone saved since).`,
     }),
     defineCapability({
       name: "connectorBuildFiles",
+      reads: true,
       callers: ["code"],
       description:
         "The connector's draft: every file by path, and its revision. Return only what you need of them: its spec and `tools.gen.ts` are long.",

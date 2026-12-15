@@ -70,6 +70,7 @@ import {
   sectionsOf,
   withheldAssistant,
   withheldResult,
+  writeAppPlan,
 } from "./agent.ts";
 import type { CodeRuns, QuestionAbout, TurnContext } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
@@ -1087,7 +1088,12 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
  * tools in a chat that builds, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, and the guards before every
- * request and compaction.
+ * request and compaction. A turn in Plan mode (`AgentScope.plan`) gets
+ * only what reads, `askQuestions` and `writeAppPlan`: its APIs hold only
+ * their capabilities that read (agent-apis.ts `apisFor`), and nothing
+ * that proposes, keeps or changes anything is offered. Its system prompt
+ * is the same as any turn's, so the cached prefix holds: what it is told
+ * of planning comes with its question (`planNoteText`).
  */
 export const chatAgent = (agent: ChatAgent): Extension[] => {
   const { env, apis, scope, runs, assets } = agent;
@@ -1100,6 +1106,8 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       ? chatAskLimits.questions
       : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context);
+  // Plan mode: only reads, asks and writes the plan (`AgentScope.plan`).
+  const planning = scope.plan === true;
   // The files its runs and tools may write over, as this chat knows them.
   const known = filesKnownIn(agent.history);
   const sandbox = new ChatSandbox({
@@ -1125,17 +1133,20 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       (each) => !callableBy(each, "code")
     ),
     ...(agent.thinking === undefined ? [] : [agent.thinking]),
-    ...(agent.remember === undefined ? [] : [agent.remember]),
+    ...(agent.remember === undefined || planning ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
     ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
-    ...(plans ? [proposePlan()] : []),
-    ...(agent.context.channel === undefined
+    ...(planning ? [writeAppPlan()] : []),
+    ...(plans && !planning ? [proposePlan()] : []),
+    ...(agent.context.channel === undefined && !planning
       ? [proposeConnectAppTool(env, scope)]
       : []),
-    ...(agent.context.channel === undefined && agent.context.admin === true
+    ...(agent.context.channel === undefined &&
+    agent.context.admin === true &&
+    !planning
       ? [proposeAddMcpTool(env, scope)]
       : []),
   ];

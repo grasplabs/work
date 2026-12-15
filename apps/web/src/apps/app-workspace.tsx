@@ -51,6 +51,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 
 import { setActiveChat } from "../chat/active-chat.ts";
+import { closePlan, usePlanOpen } from "../chat/app-plan.ts";
 import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
 import { ConfirmChange, useDraftChange } from "../drafts/draft-history.tsx";
@@ -115,6 +116,13 @@ import { useWorkspaceSearch } from "./workspace-search.ts";
 const AppCode = lazy(async () => {
   const { AppCode: code } = await loadAppCode();
   return { default: code };
+});
+
+// The App's plan, over its preview while the person reviews it
+// (chat/app-plan.ts): its Markdown loads only then.
+const AppPlanView = lazy(async () => {
+  const { AppPlanView: view } = await import("./app-plan-view.tsx");
+  return { default: view };
 });
 
 // An App's workspace, where its builders change it, at the App's own
@@ -1076,6 +1084,7 @@ const MainArea = ({
   section,
   identity,
   preview,
+  plan,
   building,
   modelDraft,
 }: {
@@ -1085,16 +1094,38 @@ const MainArea = ({
   section: AppSettingsSection | undefined;
   identity: Identity;
   preview: ReactNode;
+  /**
+   * The App's plan, while the person reviews it: in the place of every
+   * view, the preview's frame kept beneath it.
+   */
+  plan?: ReactNode;
   /** The App's draft the preview shows, which the code shows too. */
   building?: Draft | undefined;
   /** The draft the Data view changes; none without one. */
   modelDraft?: ModelDraft;
 }) => (
   <div {...stylex.props(styles.fill)}>
-    <div {...stylex.props(view === "preview" ? styles.column : styles.hidden)}>
+    {plan === undefined ? null : (
+      <div {...stylex.props(styles.column)}>
+        <Suspense
+          fallback={
+            <div {...stylex.props(styles.padded)}>
+              <LoadingLines lines={6} />
+            </div>
+          }
+        >
+          {plan}
+        </Suspense>
+      </div>
+    )}
+    <div
+      {...stylex.props(
+        view === "preview" && plan === undefined ? styles.column : styles.hidden
+      )}
+    >
       {preview}
     </div>
-    {view === "code" ? (
+    {plan === undefined && view === "code" ? (
       <div {...stylex.props(styles.column)}>
         <Suspense
           fallback={
@@ -1107,12 +1138,12 @@ const MainArea = ({
         </Suspense>
       </div>
     ) : null}
-    {view === "data" ? (
+    {plan === undefined && view === "data" ? (
       <div {...stylex.props(styles.column)}>
         <DataArea app={app.id} env={env} modelDraft={modelDraft} />
       </div>
     ) : null}
-    {view === "settings" ? (
+    {plan === undefined && view === "settings" ? (
       <AppSettings
         app={app}
         identity={identity}
@@ -1420,9 +1451,19 @@ const Building = ({
   identity: Identity;
 }) => {
   const testData = useAskForTestData();
+  const navigate = useNavigate();
   const { running, busy, waiting, worked } = useChatAbout(
     { kind: "app", id: app.id },
     app.name
+  );
+  // The plan over the preview while the person reviews it, closed as they
+  // leave the App.
+  const planOpen = usePlanOpen(app.id);
+  useEffect(
+    () => () => {
+      closePlan(app.id);
+    },
+    [app.id]
   );
   // Its preview's frame stays in the page whatever view shows: it takes
   // each build.
@@ -1541,6 +1582,28 @@ const Building = ({
           fillUnavailable: testData.unavailable,
         }}
         identity={identity}
+        {...(planOpen
+          ? {
+              plan: (
+                <AppPlanView
+                  appId={app.id}
+                  // Back to the preview, whichever view it opened over.
+                  onBack={() => {
+                    closePlan(app.id);
+                    if (view !== "preview") {
+                      void navigate({
+                        to: ".",
+                        search: (held: Record<string, unknown>) => ({
+                          ...held,
+                          view: undefined,
+                        }),
+                      });
+                    }
+                  }}
+                />
+              ),
+            }
+          : {})}
         preview={
           theirs ? (
             <LivePreview
