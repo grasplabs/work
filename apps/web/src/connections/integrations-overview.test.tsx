@@ -360,8 +360,8 @@ describe("the Connectors overview", () => {
       // A suite says what it is for in the page's own words.
       "Microsoft 365Needs youOutlook email, calendar, and OneDrive files",
       "Google WorkspaceNeeds sign-inGmail, Google Calendar, and Drive files",
-      "Acme CRMAcme CRM, in a sentence.",
-      "LedgerLedger, in a sentence.",
+      "Acme CRMAcme CRM, in a sentence",
+      "LedgerLedger, in a sentence",
     ]);
   });
 
@@ -401,7 +401,7 @@ describe("the Connectors overview", () => {
     }).toStrictEqual({
       google:
         "Google WorkspaceWaiting for an adminGmail, Google Calendar, and Drive files",
-      books: "BooksConnect againBooks, in a sentence.",
+      books: "BooksConnect againBooks, in a sentence",
     });
   });
 
@@ -507,7 +507,7 @@ describe("the Connectors overview", () => {
       tips: memberTips,
       nav: memberNav,
     }).toStrictEqual({
-      heard: "NotionNotion, in a sentence.",
+      heard: "NotionSearch and update pages, wikis, and databases",
       muted: true,
       end: [],
       tips: {
@@ -540,7 +540,7 @@ describe("the Connectors overview", () => {
       tips: adminTips,
       nav: adminNav,
     }).toStrictEqual({
-      heard: "NotionNotion, in a sentence.",
+      heard: "NotionSearch and update pages, wikis, and databases",
       muted: true,
       end: [],
       tips: {
