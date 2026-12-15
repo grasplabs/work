@@ -51,7 +51,11 @@ const wranglerBundle = (
       // As core's own wrangler.jsonc: migrations and Grasp skills come
       // along as text modules.
       rules: [
-        { type: "Text", globs: ["**/*.sql", "**/SKILL.md"], fallthrough: true },
+        {
+          type: "Text",
+          globs: ["**/*.sql", "**/*SKILL.md"],
+          fallthrough: true,
+        },
       ],
     })
   );

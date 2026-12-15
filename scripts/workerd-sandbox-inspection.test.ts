@@ -75,6 +75,15 @@ const bundle = (out: string): string[] => {
         "#version": path.join(out, "version.js"),
         "#frame-bootstrap": path.join(out, "frame-bootstrap.js"),
       },
+      // As core's own wrangler.jsonc: migrations and Grasp skills come
+      // along as text modules.
+      rules: [
+        {
+          type: "Text",
+          globs: ["**/*.sql", "**/*SKILL.md"],
+          fallthrough: true,
+        },
+      ],
     })
   );
   const bundled = path.join(out, "bundle");
@@ -83,11 +92,11 @@ const bundle = (out: string): string[] => {
     ["deploy", "--dry-run", "--outdir", bundled, "--config", config],
     { cwd: core, stdio: "ignore" }
   );
-  // Durable Object migrations come along as text modules.
+  // Durable Object migrations and Grasp skills come along as text modules.
   return [
     `(name = "worker.js", esModule = embed "bundle/inspection-worker.js")`,
     ...readdirSync(bundled)
-      .filter((file) => file.endsWith(".sql"))
+      .filter((file) => file.endsWith(".sql") || file.endsWith(".md"))
       .map((file) => `(name = "${file}", text = embed "bundle/${file}")`),
   ];
 };
