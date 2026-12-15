@@ -595,3 +595,12 @@ export const asksConnect = (app: App, actions: AppActions) =>
   (app.connection.state === "reconnect" &&
     (canConnect(actions) ||
       (actions.member === true && app.connection.forWhom === "everyone")));
+
+/**
+ * Whether the head of the app's page and panel says "An admin connects
+ * this", in place of Connect: for a member, where the app asks to be
+ * connected. The page's notice reads it too, so it says it only where the
+ * head doesn't (app-page.tsx).
+ */
+export const headSaysAdminConnects = (app: App, actions: AppActions) =>
+  actions.member === true && asksConnect(app, actions);

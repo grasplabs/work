@@ -862,6 +862,34 @@ const link = (text: string): HTMLElement | undefined =>
     (each) => each.textContent.trim() === text
   );
 
+/** The catalog that lists `entries`, Composio's among them. */
+const catalogOf =
+  (...entries: OfferedCatalog["entries"]) =>
+  async (): Promise<OfferedCatalog> =>
+    await Promise.resolve({ entries, composio: "listed" as const });
+
+/**
+ * Whether `who` (a member, unless said) reads in the page's head at
+ * `address` that an admin connects the app, and how often the page says
+ * it, then unmounted.
+ */
+const adminConnectsSaid = async (
+  address: string,
+  connections: ListedConnection[],
+  catalog?: () => Promise<OfferedCatalog>,
+  who: Identity = person({ role: "user" })
+): Promise<{ head: boolean; times: number }> => {
+  await shown(address, connections, who, catalog);
+  const head =
+    document.querySelector("h1")?.closest("header")?.textContent ?? "";
+  const said = {
+    head: head.includes("An admin connects this"),
+    times: document.body.textContent.split("An admin connects this").length - 1,
+  };
+  unmounted();
+  return said;
+};
+
 describe("the Connectors pages, back from a sign-in", () => {
   afterEach(unmounted);
 
@@ -889,6 +917,107 @@ describe("the Connectors pages, back from a sign-in", () => {
       said: alerts.some((each) => each.includes("The catalog can't be read.")),
       searched: document.body.textContent.includes("No apps match"),
     }).toStrictEqual({ app: true, said: true, searched: false });
+  });
+
+  it("tells a member once in each view that an admin connects an app, in the head where it asks to be connected, else in a notice", async () => {
+    // Linear, waiting for the client the company registers at its vendor.
+    const waiting = catalogOf(entry, microsoft, {
+      ...linear,
+      companyClient: "needed",
+    });
+    const lapsed = { ...sharedLinear, status: "needs_reauth" as const };
+
+    expect({
+      nobodyConnected: await adminConnectsSaid(
+        "/connectors/composio:hubspot",
+        []
+      ),
+      itsSettings: await adminConnectsSaid(
+        "/connectors/composio:hubspot?tab=settings",
+        []
+      ),
+      sharedOneLapsed: await adminConnectsSaid(
+        `/connectors/connector:${linear.id}`,
+        [lapsed],
+        waiting
+      ),
+      sharedOneWorks: await adminConnectsSaid(
+        `/connectors/connector:${linear.id}`,
+        [sharedLinear],
+        waiting
+      ),
+      ownOneLapsed: await adminConnectsSaid(
+        `/connectors/connector:${linear.id}`,
+        [linearConnection({ status: "needs_reauth" })],
+        waiting
+      ),
+    }).toStrictEqual({
+      nobodyConnected: { head: true, times: 1 },
+      itsSettings: { head: false, times: 1 },
+      sharedOneLapsed: { head: true, times: 1 },
+      sharedOneWorks: { head: false, times: 1 },
+      ownOneLapsed: { head: false, times: 1 },
+    });
+  });
+
+  it("never tells an admin that an admin connects an app, nor a member where no admin could", async () => {
+    const admin = person();
+    const waiting = catalogOf(entry, microsoft, {
+      ...linear,
+      companyClient: "needed",
+    });
+    const linearAt = `/connectors/connector:${linear.id}`;
+    const lapsedShared = { ...sharedLinear, status: "needs_reauth" as const };
+    const never = { head: false, times: 0 };
+
+    expect({
+      admin: [
+        await adminConnectsSaid(
+          "/connectors/composio:hubspot",
+          [],
+          undefined,
+          admin
+        ),
+        await adminConnectsSaid(
+          "/connectors/composio:hubspot?tab=settings",
+          [],
+          undefined,
+          admin
+        ),
+        await adminConnectsSaid(linearAt, [lapsedShared], waiting, admin),
+        await adminConnectsSaid(linearAt, [sharedLinear], waiting, admin),
+      ],
+      // Hidden from the company: no one can connect it.
+      hidden: await adminConnectsSaid(
+        "/connectors/composio:hubspot",
+        [],
+        catalogOf({ ...entry, offered: false }, microsoft, linear)
+      ),
+      // Grasp still has to set it up.
+      ownAuth: await adminConnectsSaid(
+        linearAt,
+        [],
+        catalogOf(entry, microsoft, { ...linear, auth: "own" })
+      ),
+      // The catalog doesn't list it any more: nobody can connect it again.
+      unlisted: [
+        await adminConnectsSaid(
+          "/connectors/composio:hubspot",
+          [stopped],
+          catalogOf(microsoft, linear)
+        ),
+        await adminConnectsSaid(
+          "/connectors/composio:hubspot?tab=settings",
+          [stopped],
+          catalogOf(microsoft, linear)
+        ),
+      ],
+    }).toStrictEqual({
+      admin: [never, never, never, never],
+      hidden: never,
+      ownAuth: never,
+      unlisted: [never, never],
+    });
   });
 
   it("stands kinds of one app together under one title, and gives an admin one Add menu where anyone else asks for an app", async () => {

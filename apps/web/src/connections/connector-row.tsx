@@ -367,7 +367,7 @@ const RowEnd = ({
       </>
     );
   }
-  if (waitsForAdmin(integration, identity) && integration.offered) {
+  if (waitsForAdmin(integration, identity)) {
     const why = t`An admin connects this for the company.`;
     return (
       // An icon button as the info mark (`frame/info-tip.tsx`): the keyboard
