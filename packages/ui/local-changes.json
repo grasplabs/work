@@ -51,11 +51,6 @@
   },
   {
     "path": "src/components/button.tsx",
-    "reason": "The first-run actions use shape=\"pill\" for a flat text button with round ends, without the bevel or sheen.",
-    "since": "2026-12-13"
-  },
-  {
-    "path": "src/components/button.tsx",
     "reason": "Every standalone Button is a round pill at every size and variant (icon-only sizes stay circles), with inline padding scaled (xs 12px, sm 12px, default 16px, lg 20px; footers 12px) so text clears the round ends while buttons in a ButtonGroup inherit outer corners and keep straight inner joins.",
     "since": "2026-12-13"
   },
