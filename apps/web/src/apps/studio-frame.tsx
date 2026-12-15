@@ -33,9 +33,14 @@ import { ownCard } from "../frame/own-card.stylex.ts";
 // the card never starts again. Between the two the row opens from nothing
 // to its height as the card's top glides down, in the time of a panel
 // opening (`motionVars.open`), and folds faster than it came
-// (`motionVars.leave`). Under reduced motion both are instant (`motionVars`
-// is 0s there): nothing slides or grows. Under lg, where the frame's page
-// is the window's whole width, so is the stage, as every page's is.
+// (`motionVars.leave`); the card itself never fades, only the bar's
+// strip comes in, from a little above where it stands. An App opened from
+// another page arrives the same way: its card stands where that page's
+// was, the whole height, with no fade between them (navigation.ts), and
+// glides down as the bar opens over it. Under reduced motion all of it is
+// instant (`motionVars` is 0s there): nothing slides or grows. Under lg,
+// where the frame's page is the window's whole width, so is the stage, as
+// every page's is.
 
 /** "Edit app" lifted in from where the bar was, the time of a popup opening. */
 const arrive = stylex.keyframes({
@@ -43,6 +48,14 @@ const arrive = stylex.keyframes({
     opacity: 0,
     transform: `translateY(calc(-1 * ${space[1]}))`,
   },
+});
+
+/** The bar's row opening from nothing as the studio comes. */
+const unfold = stylex.keyframes({ from: { gridTemplateRows: "0fr" } });
+
+/** The bar's strip coming in from a little above where it stands. */
+const emerge = stylex.keyframes({
+  from: { opacity: 0, transform: `translateY(calc(-1.5 * ${space[1]}))` },
 });
 
 const styles = stylex.create({
@@ -64,15 +77,30 @@ const styles = stylex.create({
     transitionProperty: "grid-template-rows",
     transitionDuration: motionVars.open,
     transitionTimingFunction: duration.easeDrawer,
+    animationName: unfold,
+    animationDuration: motionVars.open,
+    animationTimingFunction: duration.easeDrawer,
   },
   barRowFolded: {
     gridTemplateRows: "0fr",
     transitionDuration: motionVars.leave,
   },
-  // What the row shows of the bar while it opens or folds.
+  // What the row shows of the bar while it opens or folds: the strip,
+  // which comes in as the row opens and goes as it folds.
   barClip: {
     minHeight: 0,
     overflow: "clip",
+    transitionProperty: "opacity, transform",
+    transitionDuration: motionVars.open,
+    transitionTimingFunction: duration.easeDrawer,
+    animationName: emerge,
+    animationDuration: motionVars.open,
+    animationTimingFunction: duration.easeDrawer,
+  },
+  barClipFolded: {
+    opacity: 0,
+    transform: `translateY(calc(-1.5 * ${space[1]}))`,
+    transitionDuration: motionVars.leave,
   },
   // The stage: the frame's card, as the frame draws it (app-frame.tsx,
   // own-card.stylex.ts), with what the workspace shows on it. Its edge is
@@ -219,7 +247,11 @@ export const StudioShell = ({
           inert={!editing}
           {...stylex.props(styles.barRow, !editing && styles.barRowFolded)}
         >
-          <div {...stylex.props(styles.barClip)}>{bar}</div>
+          <div
+            {...stylex.props(styles.barClip, !editing && styles.barClipFolded)}
+          >
+            {bar}
+          </div>
         </div>
       }
     >

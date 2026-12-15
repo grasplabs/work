@@ -560,7 +560,7 @@ const browserTransitions = (
   return started;
 };
 
-/** A chat's start and the Apps page with a search of its own, under the app's router settings. */
+/** A chat's start, the Apps page with a search of its own, and an App with its routes, under the app's router settings. */
 const twoPages = async () => {
   const top = createRootRoute({ component: Outlet });
   const router = createRouter({
@@ -577,6 +577,21 @@ const twoPages = async () => {
           tab: typeof search.tab === "string" ? search.tab : undefined,
         }),
         component: () => <p>Apps</p>,
+      }),
+      createRoute({
+        getParentRoute: () => top,
+        path: "/apps/$app",
+        component: () => <p>An App</p>,
+      }),
+      createRoute({
+        getParentRoute: () => top,
+        path: "/apps/$app/pages/$",
+        component: () => <p>A page of an App</p>,
+      }),
+      createRoute({
+        getParentRoute: () => top,
+        path: "/apps/new",
+        component: () => <p>A new App</p>,
       }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -629,6 +644,42 @@ describe("a page arriving", () => {
     await settled();
     expect(document.body.textContent).toBe("Apps");
     expect(started).toHaveLength(3);
+  });
+
+  it("opens an App from another page with no fade, its canvas gliding down itself, but fades between its own routes and out of it", async () => {
+    const started = browserTransitions(() => false);
+    const router = await twoPages();
+    // Those started since the first page faded in.
+    const first = started.length;
+    const went = async (to: string) => {
+      act(() => {
+        router.history.push(to);
+      });
+      await settled();
+      return started.length - first;
+    };
+    const fromChat = await went("/apps/desk");
+    const ownRoute = await went("/apps/desk/pages/orders");
+    const anotherApp = await went("/apps/ledger");
+    const back = await went("/apps");
+    const fromApps = await went("/apps/desk/pages/orders");
+    const newApp = await went("/apps/new");
+
+    expect({
+      fromChat,
+      ownRoute,
+      anotherApp,
+      back,
+      fromApps,
+      newApp,
+    }).toStrictEqual({
+      fromChat: 0,
+      ownRoute: 1,
+      anotherApp: 1,
+      back: 2,
+      fromApps: 2,
+      newApp: 3,
+    });
   });
 
   it("starts none in a browser that has view transitions but not their types, where none could leave out a change of search or reduced motion", async () => {

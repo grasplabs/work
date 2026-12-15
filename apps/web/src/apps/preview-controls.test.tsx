@@ -296,7 +296,7 @@ describe("the preview's controls", () => {
     });
   });
 
-  it("says no page has what was typed, and lists nothing for an App with no pages", async () => {
+  it("says no page has what was typed, and lists Home with nothing typed, before the frame named any page", async () => {
     await shown(["/", "/orders"]);
     await press(button("Page: "));
     await type("/nowhere");
@@ -310,11 +310,19 @@ describe("the preview's controls", () => {
 
     await shown([]);
     await press(button("Page: "));
+    const untyped = {
+      name: button("Page: ")?.getAttribute("aria-label"),
+      options: options(),
+      empty: document.body.textContent.includes(
+        "No page has that name or address"
+      ),
+    };
+    await type("/nowhere");
 
     expect({
       typed,
+      untyped,
       none: {
-        name: button("Page: ")?.getAttribute("aria-label"),
         options: options(),
         empty: document.body.textContent.includes(
           "No page has that name or address"
@@ -322,7 +330,8 @@ describe("the preview's controls", () => {
       },
     }).toStrictEqual({
       typed: { options: [], empty: true },
-      none: { name: "Page: Home", options: [], empty: true },
+      untyped: { name: "Page: Home", options: ["Home/"], empty: false },
+      none: { options: [], empty: true },
     });
   });
 
@@ -363,12 +372,13 @@ describe("the preview's controls", () => {
     const back = await picked();
 
     expect({ before, draft, opening, checkpoint, back, asked }).toStrictEqual({
-      before: [],
+      // Until the frame names its build's pages, its `/` alone.
+      before: ["Home/"],
       draft: ["Home/", "Orders/orders", "Orders/orders/…"],
       // Never the draft's pages under a checkpoint, while it opens.
-      opening: [],
+      opening: ["Home/"],
       checkpoint: ["Home/", "Invoices/invoices"],
-      back: [],
+      back: ["Home/"],
       // The pages come with the build: no file of the App is read.
       asked: [],
     });
@@ -400,10 +410,10 @@ describe("the preview's controls", () => {
       afterReload,
       afterPageless,
     }).toStrictEqual({
-      afterTheirs: [],
-      afterQuickSwitch: [],
-      afterReload: [],
-      afterPageless: [],
+      afterTheirs: ["Home/"],
+      afterQuickSwitch: ["Home/"],
+      afterReload: ["Home/"],
+      afterPageless: ["Home/"],
     });
   });
 
