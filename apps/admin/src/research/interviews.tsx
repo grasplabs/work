@@ -16,6 +16,7 @@ import {
 } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { Combobox } from "@grasp-os/ui/components/combobox";
 import {
   Empty,
   EmptyDescription,
@@ -24,10 +25,6 @@ import {
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { Input } from "@grasp-os/ui/components/input";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   ToggleGroup,
@@ -50,7 +47,7 @@ import type { DataColumn, RowLook } from "../admin/data-rows.tsx";
 import { PageLoading } from "../admin/failure.tsx";
 import { EmptyPart, PagePart } from "../admin/page-part.tsx";
 import { AdminPage } from "../admin/page.tsx";
-import { formatDate, plural } from "../admin/words.ts";
+import { formatDate, formatList, plural } from "../admin/words.ts";
 import { InterviewDetail } from "./detail.tsx";
 import { Invite } from "./invite.tsx";
 import { loadResearch, useRefresh } from "./load.ts";
@@ -116,38 +113,31 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
-  // A card's own facts, below 84rem where the table stacks: how it
-  // stands first, then each fact as a small label over its value.
+  // An interview on a card, below 84rem where the table stacks, in as few
+  // lines as its words allow: its stage and persona, then the facts it
+  // has, each its quiet label before its value.
   summary: {
     display: "grid",
     justifySelf: "stretch",
-    rowGap: space["3"],
+    rowGap: space["1"],
     minWidth: 0,
   },
-  badges: {
+  line: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: space["1"],
+    columnGap: space["2"],
+    rowGap: space["1"],
+    minWidth: 0,
   },
   facts: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 7rem), 1fr))",
-    columnGap: space["4"],
-    rowGap: space["3"],
+    display: "flex",
+    flexWrap: "wrap",
+    columnGap: space["3"],
+    rowGap: 0,
+    minWidth: 0,
   },
-  fact: { display: "grid", alignContent: "start", minWidth: 0 },
-  across: { gridColumn: "1 / -1" },
-  label: {
-    color: colors.mutedForeground,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-  },
-  value: {
-    color: colors.foreground,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-  },
+  value: { color: colors.foreground, fontVariantNumeric: "tabular-nums" },
 });
 
 const personaOf = (row: LabRow) =>
@@ -282,41 +272,73 @@ const columns: DataColumn<LabRow>[] = [
   { id: "rating", head: "Rating", cell: ratingCell, fact: onCard },
 ];
 
-/** One fact on a card: a small quiet label over its value. */
-const Fact = ({
+/** One fact on a card: its quiet label, then its value. */
+const CardFact = ({
   label,
-  across = false,
   children,
 }: {
   label: string;
-  across?: boolean;
   children: ReactNode;
 }) => (
-  <span {...stylex.props(styles.fact, across && styles.across)}>
-    <span {...stylex.props(styles.label)}>{label}</span>
+  <span>
+    {`${label} `}
     <span {...stylex.props(styles.value)}>{children}</span>
   </span>
 );
 
+// A card names a score, a rating or audio only where there is one, or,
+// once the interview is completed, where its absence says something.
+const cardScore = (row: LabRow) => {
+  if (row.score === undefined) {
+    return row.status === "completed" ? <Quiet>No score</Quiet> : null;
+  }
+  return (
+    <CardFact label="Score">
+      {`${row.score} / 100`}
+      {row.weightedScore === undefined ? null : (
+        <Quiet>{`, ${row.weightedScore} weighted`}</Quiet>
+      )}
+    </CardFact>
+  );
+};
+
+const cardAudio = (row: LabRow) => {
+  if (row.recordedMs !== undefined && row.recordedMs > 0) {
+    return <CardFact label="Audio">{audioOf(row)}</CardFact>;
+  }
+  return row.status === "completed" ? (
+    <CardFact label="Audio">
+      <Quiet>{audioOf(row)}</Quiet>
+    </CardFact>
+  ) : null;
+};
+
 /**
- * An interview on a phone or a narrow window, under its name: where it
- * stands, then its facts in a grid that keeps each label over its value.
+ * An interview on a phone or a narrow window, under its name: its stage
+ * and persona on one line, then the facts it has on the next, each with
+ * its label, so a phone shows a few interviews at once.
  */
 const Summary = ({ row }: { row: LabRow }) => (
   <span {...stylex.props(styles.summary)}>
-    <span {...stylex.props(styles.badges)}>
+    <span {...stylex.props(styles.line)}>
       {standing(row)}
       {offScript(row)}
+      {row.persona === undefined ? (
+        <span {...stylex.props(styles.value)}>{personaOf(row)}</span>
+      ) : (
+        <CardFact label="Persona">{personaOf(row)}</CardFact>
+      )}
     </span>
     <span {...stylex.props(styles.facts)}>
-      <Fact label="Persona" across>
-        {personaOf(row)}
-      </Fact>
-      <Fact label="Invited">{invitedCell(row)}</Fact>
-      <Fact label="Version">{row.version}</Fact>
-      <Fact label="Audio">{audioCell(row)}</Fact>
-      <Fact label="Score">{scoreCell(row)}</Fact>
-      <Fact label="Rating">{ratingCell(row)}</Fact>
+      {cardScore(row)}
+      {row.rating === null ? null : (
+        <CardFact label="Rating">{`${row.rating} / 5`}</CardFact>
+      )}
+      {cardAudio(row)}
+      <CardFact label="Version">{row.version}</CardFact>
+      <CardFact label="Invited">
+        {formatDate(new Date(row.createdAt).toISOString())}
+      </CardFact>
     </span>
   </span>
 );
@@ -442,6 +464,116 @@ const Stages = ({
 
 type Inviting = "link" | "email" | null;
 
+/** What any invite needs that this environment lacks. */
+type Need = "version" | "voice" | "audio";
+
+// Each as it finishes "Invites need …".
+const needWords: Record<Need, string> = {
+  version: "an active interviewer version",
+  voice: "the ElevenLabs key",
+  audio: "audio storage",
+};
+
+/**
+ * Whether each way to invite can be used now, as Settings' checks read the
+ * setup: a link needs an active version, voice and audio storage, and an
+ * email the mail binding too, both while interviews run. An older Research
+ * deployment doesn't report its setup: invites stay held, never sent to
+ * people whose interview can't record.
+ */
+const availabilityOf = (data: ResearchData) => {
+  const setup = data.invitationSetup;
+  const link: Need[] = [];
+  if (data.versions.length === 0) {
+    link.push("version");
+  }
+  if (setup?.voice === false) {
+    link.push("voice");
+  }
+  if (setup?.audio === false) {
+    link.push("audio");
+  }
+  const noMail = setup?.email === false;
+  const unknown = setup?.voice === undefined || setup.audio === undefined;
+  const canLink = link.length === 0 && !unknown && !data.settings.paused;
+  return {
+    link,
+    noMail,
+    unknown,
+    canLink,
+    canEmail: canLink && setup?.email,
+  };
+};
+
+type Availability = ReturnType<typeof availabilityOf>;
+
+/**
+ * Why an invite can't be sent, once, under the header: a pause says so in
+ * the page's own alert, so this names only what else is missing.
+ */
+const InviteNotice = ({
+  availability,
+  paused,
+  refresh,
+}: {
+  availability: Availability;
+  paused: boolean;
+  refresh: () => void;
+}) => {
+  const { link, noMail, unknown } = availability;
+  if (link.length > 0) {
+    return (
+      <Alert variant="warning">
+        <AlertTitle>Invites unavailable</AlertTitle>
+        <AlertDescription>
+          {`Invites need ${formatList(link.map((need) => needWords[need]))}.${noMail ? " Email invites also need email sending." : ""} `}
+          <Link to="/research/settings">Settings</Link> shows what to set up.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (unknown) {
+    return (
+      <Alert variant="warning">
+        <AlertTitle>Couldn’t confirm the invitation setup</AlertTitle>
+        <AlertDescription>
+          This Research deployment doesn’t report whether voice and audio
+          storage are set up, so invites stay off. Update Research, then check
+          again.
+        </AlertDescription>
+        <AlertAction>
+          <Button size="xs" variant="outline" onClick={refresh}>
+            Check again
+          </Button>
+        </AlertAction>
+      </Alert>
+    );
+  }
+  // While paused, the page's alert already says why nothing can be sent.
+  if (noMail && !paused) {
+    return (
+      <Alert>
+        <AlertTitle>Email invites unavailable</AlertTitle>
+        <AlertDescription>
+          Email sending isn’t set up in this environment. Create a personal link
+          instead and share it yourself.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  return null;
+};
+
+/** What the empty list suggests: only a way to invite that works now. */
+const emptyWords = ({ canLink, canEmail }: Availability) => {
+  const shown =
+    "Interviews, recordings, feedback, and scores will appear here.";
+  if (canEmail) {
+    return `Send an email invitation or create a personal link. ${shown}`;
+  }
+  return canLink ? `Create a personal link to share yourself. ${shown}` : shown;
+};
+
 const Directory = ({
   data,
   refresh,
@@ -457,8 +589,19 @@ const Directory = ({
   const { versions, settings } = data;
   const rows = data.rows.toSorted((a, b) => b.createdAt - a.createdAt);
   const personas = personasOf(data.personas);
-  const options = [
-    ...new Set([...versions, ...rows.map((row) => row.version)]),
+  const versionItems = [
+    { value: anyValue, label: "All versions" },
+    ...[...new Set([...versions, ...rows.map((row) => row.version)])].map(
+      (version) => ({ value: version, label: version })
+    ),
+  ];
+  const personaItems = [
+    { value: anyValue, label: "All personas" },
+    { value: ownWork, label: "Own work" },
+    ...personas.map(({ current }) => ({
+      value: current.id,
+      label: current.name,
+    })),
   ];
   const others = rows.filter((row) => matchesOthers(row, filters));
   const shown = others.filter((row) => inStage(row, filters.stage));
@@ -486,58 +629,67 @@ const Directory = ({
       setInviting(null);
     }
   };
-  const cannotInvite = versions.length === 0 || settings.paused;
+  const availability = availabilityOf(data);
+  const { canLink, canEmail } = availability;
+  // The way to invite that works is the main one, last: on a phone the
+  // header keeps it in sight and folds the other into More. One that
+  // can't be used stays in place, disabled, never the main one.
+  const linkButton = (
+    <Button
+      variant={canLink && !canEmail ? "default" : "outline"}
+      disabled={!canLink}
+      onClick={() => {
+        setInviting("link");
+      }}
+    >
+      <Icon icon={LinkIcon} />
+      Personal link
+    </Button>
+  );
+  const emailButton = (
+    <Button
+      variant={canEmail ? "default" : "outline"}
+      disabled={!canEmail}
+      onClick={() => {
+        setInviting("email");
+      }}
+    >
+      <Icon icon={MailIcon} />
+      Invite by email
+    </Button>
+  );
   return (
     <>
       <ResearchPage
         title="Interviews"
         description="Invite participants, track progress, and review transcripts, audio, and scores."
         paused={settings.paused}
-        // Bare Buttons, so the header folds them on a phone: the email
-        // invite stays in sight and the personal link goes under More.
+        // Bare Buttons, so the header folds them on a phone.
         action={
-          <>
-            <Button
-              variant="outline"
-              disabled={cannotInvite}
-              onClick={() => {
-                setInviting("link");
-              }}
-            >
-              <Icon icon={LinkIcon} />
-              Personal link
-            </Button>
-            <Button
-              disabled={cannotInvite}
-              onClick={() => {
-                setInviting("email");
-              }}
-            >
-              <Icon icon={MailIcon} />
-              Invite by email
-            </Button>
-          </>
+          canLink && !canEmail ? (
+            <>
+              {emailButton}
+              {linkButton}
+            </>
+          ) : (
+            <>
+              {linkButton}
+              {emailButton}
+            </>
+          )
         }
       >
-        {versions.length === 0 ? (
-          <Alert variant="warning">
-            <AlertTitle>No active interviewer version</AlertTitle>
-            <AlertDescription>
-              Add an interviewer version in{" "}
-              <Link to="/research/settings">Settings</Link> before inviting
-              participants.
-            </AlertDescription>
-          </Alert>
-        ) : null}
+        <InviteNotice
+          availability={availability}
+          paused={settings.paused}
+          refresh={refresh}
+        />
         {rows.length === 0 ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia illustration="nothing" />
               <EmptyTitle>No interviews yet</EmptyTitle>
-              <EmptyDescription>
-                Send an email invitation or create a personal link. Interviews,
-                recordings, feedback, and scores will appear here.
-              </EmptyDescription>
+              <EmptyDescription>{emptyWords(availability)}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
@@ -590,41 +742,27 @@ const Directory = ({
                     change({ query: event.target.value });
                   }}
                 />
-                <NativeSelect
+                {/* Emptied text chooses every one again: a filter is never blank. */}
+                <Combobox
                   aria-label="Filter by persona"
+                  triggerLabel="Show the personas"
+                  placeholder="Search personas"
+                  items={personaItems}
                   value={filters.persona}
-                  onChange={(event) => {
-                    change({ persona: event.target.value });
+                  onValueChange={(persona) => {
+                    change({ persona: persona ?? anyValue });
                   }}
-                >
-                  <NativeSelectOption value={anyValue}>
-                    All personas
-                  </NativeSelectOption>
-                  <NativeSelectOption value={ownWork}>
-                    Own work
-                  </NativeSelectOption>
-                  {personas.map(({ current }) => (
-                    <NativeSelectOption key={current.id} value={current.id}>
-                      {current.name}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-                <NativeSelect
+                />
+                <Combobox
                   aria-label="Filter by version"
+                  triggerLabel="Show the versions"
+                  placeholder="Search versions"
+                  items={versionItems}
                   value={filters.version}
-                  onChange={(event) => {
-                    change({ version: event.target.value });
+                  onValueChange={(version) => {
+                    change({ version: version ?? anyValue });
                   }}
-                >
-                  <NativeSelectOption value={anyValue}>
-                    All versions
-                  </NativeSelectOption>
-                  {options.map((version) => (
-                    <NativeSelectOption key={version} value={version}>
-                      {version}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                />
               </div>
               <div {...stylex.props(styles.stages)}>
                 <Stages

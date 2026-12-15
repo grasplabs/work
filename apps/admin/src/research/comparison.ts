@@ -96,6 +96,12 @@ export interface Filters {
   role: string;
 }
 
+/** The role filter's choices, the same on the results and the comparison. */
+export const roleItems = [
+  { value: anyValue, label: "All interviews" },
+  { value: playedAsAssigned, label: "Played as assigned only" },
+] as const;
+
 /**
  * Whether an interview passes the role filter: `playedAsAssigned` keeps
  * only reviewed persona interviews estimated as played as assigned. Own
@@ -220,14 +226,35 @@ export const figuresOf = (
   };
 };
 
-/** Each interviewer version's figures, the version first used on the left. */
-export const compare = (rows: readonly Outcome[]): VersionFigures[] =>
-  [
-    ...Map.groupBy(
-      rows.toSorted((a, b) => a.createdAt - b.createdAt),
-      (row) => row.version
-    ).entries(),
-  ].map(([version, members]) => figuresOf(version, members));
+const byName = new Intl.Collator("en", { numeric: true });
+
+/**
+ * Each interviewer version's figures, in the order staff added the
+ * versions (`added`, oldest first), so a filter never reorders them. A
+ * version with no record there (an interview's label from before the
+ * catalog) comes after them, by name.
+ */
+export const compare = (
+  rows: readonly Outcome[],
+  added: readonly string[]
+): VersionFigures[] => {
+  const place = (version: string) => {
+    const index = added.indexOf(version);
+    return index === -1 ? added.length : index;
+  };
+  return [...Map.groupBy(rows, (row) => row.version).entries()]
+    .toSorted(([a], [b]) => place(a) - place(b) || byName.compare(a, b))
+    .map(([version, members]) => figuresOf(version, members));
+};
+
+/** How a comparison's versions are ordered, as its caption says it. */
+export const orderWords = (
+  versions: readonly VersionFigures[],
+  added: readonly string[]
+): string =>
+  versions.every(({ version }) => added.includes(version))
+    ? "Interviewer versions in the order they were added, oldest first."
+    : "Interviewer versions in the order they were added, oldest first, then any without a record, by name.";
 
 export interface Cell {
   value: string;
@@ -426,13 +453,17 @@ export const roleRows: { title: string; measures: Figure[] }[] = [
 
 /**
  * What leaving out or keeping off-script interviews means for the figures
- * shown, from the interviews before the role filter.
+ * shown, from the interviews before the role filter. `scope` says which
+ * interviews those are ("with Stephen v1"), as the results and the
+ * comparison count different ones: each note names its own.
  */
 export const roleNote = (
   rows: readonly Outcome[],
-  role: string
+  role: string,
+  scope: string
 ): string | null => {
   const persona = rows.filter((row) => row.persona !== undefined);
+  const of = `of ${persona.length} ${plural(persona.length, "interview", "interviews")} ${scope}`;
   if (role === playedAsAssigned) {
     const left = persona.filter((row) => rolePlayOf(row) !== "assigned");
     const unreviewed = left.filter(
@@ -440,12 +471,12 @@ export const roleNote = (
     ).length;
     return left.length === 0
       ? null
-      : `Excluded ${left.length} of ${persona.length} ${plural(persona.length, "interview", "interviews")}${unreviewed === 0 ? "" : ` (${unreviewed} without a role review)`}. Because interviewers can influence how participants play a role, this filter may bias the comparison.`;
+      : `Excluded ${left.length} ${of}${unreviewed === 0 ? "" : ` (${unreviewed} without a role review)`}. Because interviewers can influence how participants play a role, this filter may bias these figures.`;
   }
   const off = persona.filter((row) => rolePlayOf(row) === "off").length;
   return off === 0
     ? null
-    : `${off} ${plural(off, "interview was", "interviews were")} flagged off script by the AI review and ${plural(off, "remains", "remain")} in these figures. Switch Role play to “Played as assigned only” to exclude ${plural(off, "it", "them")}.`;
+    : `${off} ${of} ${plural(off, "was", "were")} flagged off script by the AI review and ${plural(off, "remains", "remain")} in these figures. Switch Role play to “Played as assigned only” to exclude ${plural(off, "it", "them")}.`;
 };
 
 const notMeasured: Cell = { value: "Not measured" };
@@ -616,12 +647,12 @@ export const limitsOf = (
   return [
     ...(unmeasured > 0
       ? [
-          `${unmeasured} ${plural(unmeasured, "interview has", "interviews have")} no timing measurements (typed interviews, sessions before measuring began, or visits without a consented voice call).`,
+          `${unmeasured} ${plural(unmeasured, "interview has", "interviews have")} no timing: typed, held before timing began, or without a consented voice call.`,
         ]
       : []),
     ...(persona && filters.variant === anyValue && mixes.size > 1
       ? [
-          "These versions met a different mix of variants. Filter to one variant to compare like for like.",
+          "These versions met a different mix of variants. Pick one variant to compare like for like.",
         ]
       : []),
   ];

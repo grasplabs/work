@@ -12,6 +12,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
+import { Button } from "@grasp-os/ui/components/button";
 import {
   Card,
   CardAction,
@@ -20,11 +21,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -42,6 +38,7 @@ import {
   outOf,
   playsRole,
   ratingFigure,
+  roleItems,
   roleNote,
   roleRows,
   scoreFigure,
@@ -52,7 +49,13 @@ import type { Cell, Figure, MeasureGroup } from "./comparison.ts";
 import { ConversationComparison } from "./conversation.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
 import { ResearchLoad, ResearchPage } from "./page.tsx";
-import { FigureGroup, FigureMatrix, ScoreChart } from "./result-parts.tsx";
+import {
+  ChoiceField,
+  ComboboxField,
+  FigureGroup,
+  FigureMatrix,
+  ScoreChart,
+} from "./result-parts.tsx";
 import { outcomesOf, statusCounts, summarize } from "./summary.ts";
 import type { Outcome, Summary } from "./summary.ts";
 import {
@@ -62,7 +65,6 @@ import {
   ownWork,
   ownWorkLabel,
   personasOf,
-  playedAsAssigned,
   revisionLabel,
   shortRevisionLabel,
   usedRevision,
@@ -353,7 +355,7 @@ export const Results = ({
   const played = showRoleReview
     ? used.filter((row) => playsRole(row, role))
     : used;
-  const note = roleNote(used, role);
+  const note = roleNote(used, role, `with ${version}`);
   const byVariant = personaVariants.map((variant) => {
     const rows = played.filter((row) => row.persona?.variant === variant);
     return { variant, rows, summary: summarize(rows) };
@@ -364,67 +366,49 @@ export const Results = ({
       description="Pick one persona revision and one interviewer version. Figures are never combined across revisions or versions."
     >
       <div {...stylex.props(styles.pickers)}>
-        <Field>
-          <FieldLabel>Persona revision</FieldLabel>
-          <NativeSelect
-            name="results-persona"
-            value={persona}
-            onChange={(event) => {
-              setPersona(event.target.value);
-              setRole(anyValue);
-            }}
-          >
-            {personasOf(data.personas).flatMap(({ history }) =>
-              history.map((option) => (
-                <NativeSelectOption
-                  key={`${option.id}:${option.version}`}
-                  value={`${option.id}:${option.version}`}
-                >
-                  {`${shortRevisionLabel(option)}${option.archived ? " (archived)" : ""}`}
-                </NativeSelectOption>
-              ))
-            )}
-            <NativeSelectOption value={ownWork}>
-              {ownWorkLabel}
-            </NativeSelectOption>
-          </NativeSelect>
-        </Field>
-        <Field>
-          <FieldLabel>Interviewer version</FieldLabel>
-          <NativeSelect
-            name="results-version"
-            value={version}
-            disabled={start.versions.length === 0}
-            onChange={(event) => {
-              setVersion(event.target.value);
-              setRole(anyValue);
-            }}
-          >
-            {start.versions.map((option) => (
-              <NativeSelectOption key={option} value={option}>
-                {option}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
+        <ComboboxField
+          label="Persona revision"
+          name="results-persona"
+          search="revisions"
+          missing="Revision no longer listed"
+          value={persona}
+          onChange={(value) => {
+            setPersona(value);
+            setRole(anyValue);
+          }}
+          items={[
+            ...personasOf(data.personas).flatMap(({ history }) =>
+              history.map((option) => ({
+                value: `${option.id}:${option.version}`,
+                label: `${shortRevisionLabel(option)}${option.archived ? " (archived)" : ""}`,
+              }))
+            ),
+            { value: ownWork, label: ownWorkLabel },
+          ]}
+        />
+        <ComboboxField
+          label="Interviewer version"
+          name="results-version"
+          search="versions"
+          value={version}
+          disabled={start.versions.length === 0}
+          onChange={(value) => {
+            setVersion(value);
+            setRole(anyValue);
+          }}
+          items={start.versions.map((option) => ({
+            value: option,
+            label: option,
+          }))}
+        />
         {showRoleReview ? (
-          <Field>
-            <FieldLabel>Role play</FieldLabel>
-            <NativeSelect
-              name="results-role"
-              value={role}
-              onChange={(event) => {
-                setRole(event.target.value);
-              }}
-            >
-              <NativeSelectOption value={anyValue}>
-                All interviews
-              </NativeSelectOption>
-              <NativeSelectOption value={playedAsAssigned}>
-                Played as assigned only
-              </NativeSelectOption>
-            </NativeSelect>
-          </Field>
+          <ChoiceField
+            label="Role play"
+            name="results-role"
+            value={role}
+            onChange={setRole}
+            items={roleItems}
+          />
         ) : null}
       </div>
       {revision === undefined ? (
@@ -463,12 +447,17 @@ export const Results = ({
                   .join(" · ")}
               </CardDescription>
               <CardAction>
-                <Link
-                  to="/research/personas"
-                  search={{ persona: revision.id, revision: revision.version }}
-                >
-                  View persona
-                </Link>
+                <Button asChild variant="outline" size="sm">
+                  <Link
+                    to="/research/personas"
+                    search={{
+                      persona: revision.id,
+                      revision: revision.version,
+                    }}
+                  >
+                    View persona
+                  </Link>
+                </Button>
               </CardAction>
             </CardHeader>
             <CardContent>
@@ -516,7 +505,7 @@ export const Results = ({
                 }))}
               />
               <FigureMatrix
-                caption={`Variants of ${revisionLabel(revision)} with ${version}. Under each figure, what it rests on.`}
+                caption={`Variants of ${revisionLabel(revision)} with ${version}.`}
                 columns={byVariant.map(({ variant, rows }) => ({
                   name: variantWords[variant].label,
                   detail: interviewCount(rows.length),
@@ -548,7 +537,10 @@ export const ResultsPage = ({ loaded }: { loaded: Loaded }) => (
         >
           <Overview rows={data.rows} expired={data.benchmarks.length} />
           <Results data={data} outcomes={outcomes} />
-          <ConversationComparison rows={outcomes} />
+          <ConversationComparison
+            rows={outcomes}
+            added={data.interviewers.map(({ label }) => label)}
+          />
         </ResearchPage>
       );
     }}

@@ -33,6 +33,24 @@ const revisionTwo: PersonaVersion = {
   createdAt: 60,
   facts: [...revisionOne.facts, "Reports to the CFO"],
 };
+const expiredBenchmark = (
+  variant: "open" | "reserved",
+  score: number
+): AnonymousBenchmark => ({
+  version: "Stephen v1",
+  locale: "de",
+  kind: "own",
+  persona: { id: personaId, version: 1, variant },
+  personaName: "Ines",
+  score,
+  rating: 2,
+  facts: 1,
+  corrections: 0,
+  durationMs: 60_000,
+  review: null,
+  month: "2026-11",
+});
+
 const settings: ResearchSettings = {
   paused: false,
   publicRegistration: false,
@@ -138,7 +156,7 @@ const interviewer = (label: string): InterviewerVersion => ({
   archivedBy: null,
 });
 
-const agentSelect = '[role="dialog"] select[name="agentId"]';
+const agentField = "ElevenLabs agent";
 const addDisabled = () =>
   document.querySelector<HTMLButtonElement>(
     '[role="dialog"] button[type="submit"]'
@@ -237,6 +255,21 @@ const nameOf = (button: HTMLButtonElement) => {
   return copy.textContent.trim();
 };
 
+const disabled = (name: string) =>
+  [...document.querySelectorAll("button")].find(
+    (button) => nameOf(button) === name
+  )?.disabled;
+
+const changeAvailability = async () => {
+  const pause = document.querySelector<HTMLElement>('[role="switch"]');
+  if (!pause) {
+    throw new Error("Missing pause switch");
+  }
+  await act(() => {
+    pause.click();
+  });
+};
+
 const press = async (name: string) => {
   const scope =
     document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document;
@@ -252,12 +285,34 @@ const press = async (name: string) => {
   await settle();
 };
 
-const selectOf = (selector: string): HTMLSelectElement => {
-  const element = document.querySelector(selector);
-  if (!(element instanceof HTMLSelectElement)) {
-    throw new TypeError(`Missing ${selector}`);
+const manage = async (label: "Revoke link" | "Delete interview") => {
+  await press("Manage");
+  const item = () =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (choice) => choice.textContent?.trim() === label
+    );
+  await until(() => item() !== undefined);
+  await act(() => {
+    item()?.click();
+  });
+  await settle();
+};
+
+const combo = (name: string) => {
+  const scope = document.querySelector('[role="dialog"]') ?? document;
+  const input = [
+    ...scope.querySelectorAll<HTMLInputElement>('input[role="combobox"]'),
+  ].find(
+    (item) =>
+      item.getAttribute("aria-label") === name ||
+      [...(item.labels ?? [])].some(
+        (label) => label.textContent.trim() === name
+      )
+  );
+  if (!input) {
+    throw new Error(`Missing combobox: ${name}`);
   }
-  return element;
+  return input;
 };
 
 // Types into an input or a text area as a person does, through React.
@@ -281,15 +336,57 @@ const type = async (selector: string | Element, value: string) => {
   });
 };
 
-const choose = async (selector: string | Element, value: string) => {
-  const select = typeof selector === "string" ? selectOf(selector) : selector;
-  if (!(select instanceof HTMLSelectElement)) {
-    throw new TypeError("Not a select");
+const openChoices = async (control: string | Element) => {
+  const field = typeof control === "string" ? combo(control) : control;
+  const trigger =
+    field instanceof HTMLInputElement
+      ? field.closest('[data-slot="combobox"]')?.querySelector("button")
+      : field;
+  if (!(trigger instanceof HTMLElement)) {
+    throw new TypeError("Missing picker trigger");
   }
   await act(() => {
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    trigger.click();
   });
+  await until(
+    () =>
+      trigger.getAttribute("aria-expanded") === "true" ||
+      document.querySelector('[role="option"], [role="menuitemradio"]') !== null
+  );
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      '[role="option"], [role="menuitemradio"]'
+    ),
+  ];
+};
+
+const optionLabel = (option: HTMLElement) =>
+  option.getAttribute("aria-label") ?? option.textContent.trim();
+
+const pick = async (options: HTMLElement[], value: string) => {
+  const option = options.find((item) => optionLabel(item) === value);
+  if (!option) {
+    throw new Error(
+      `Missing ${value} among ${options.map(optionLabel).join(", ")}`
+    );
+  }
+  await act(() => {
+    option.click();
+  });
+  // A staff member can choose a second agent before the first check returns.
+  await until(() => !option.isConnected);
+};
+
+const choose = async (control: string | Element, value: string) => {
+  await pick(await openChoices(control), value);
+};
+
+const chooseFilter = async (label: string, value: string) => {
+  await press(label);
+  await pick(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')],
+    value
+  );
 };
 
 // The editor's row of the fact with these words: its fact, topic, depth and
@@ -297,13 +394,13 @@ const choose = async (selector: string | Element, value: string) => {
 const factRow = (words: string) => {
   const fact = [
     ...document.querySelectorAll<HTMLInputElement>(
-      '[role="dialog"] input[aria-label]'
+      '[role="dialog"] input[aria-label]:not([role="combobox"]):not([type="search"])'
     ),
   ].find((input) => input.value === words);
   let holder = fact?.parentElement ?? null;
   while (
     holder !== null &&
-    holder.querySelector('select[aria-label^="Depth for "]') === null
+    holder.querySelector('button[aria-label^="Depth for "]') === null
   ) {
     holder = holder.parentElement;
   }
@@ -319,8 +416,8 @@ const factRow = (words: string) => {
   };
   return {
     fact,
-    topic: part('select[aria-label^="Topic for "]'),
-    depth: part('select[aria-label^="Depth for "]'),
+    topic: part('[aria-label^="Topic for "]'),
+    depth: part('button[aria-label^="Depth for "]'),
     remove: async () => {
       const button = part('button[aria-label^="Remove "]');
       await act(() => {
@@ -448,22 +545,22 @@ describe("Interviews", () => {
       },
     ];
     await openResearch("/research", { manageInterview: research({ rows }) });
-    await choose('select[name="results-persona"]', `${personaId}:1`);
-    await choose('select[name="results-version"]', "Stephen v1");
+    await choose("Persona revision", "Ines · rev 1");
+    await choose("Interviewer version", "Stephen v1");
     expect(matrix("Weighted score")).toStrictEqual({
       Open: "70 / 100 (1 scored)",
       Reserved: "30 / 100 (1 scored)",
       Distracted: "No scores yet",
     });
     expect(matrix("Matched style").Open).toBe("1 of 1");
-    await choose('select[name="results-role"]', "assigned");
+    await chooseFilter("Role play: All interviews", "Played as assigned only");
     expect(matrix("Completed")).toStrictEqual({
       Open: "1 of 1 (started)",
       Reserved: "No interviews yet",
       Distracted: "No interviews yet",
     });
-    await choose('select[name="results-persona"]', `${personaId}:2`);
-    expect(document.querySelector('select[name="results-role"]')).toBeNull();
+    await choose("Persona revision", "Ines · rev 2");
+    expect(document.querySelector('input[name="results-role"]')).toBeNull();
   });
 
   it("compares the three variants of one persona revision with one interviewer version, never mixing results", async () => {
@@ -500,27 +597,27 @@ describe("Interviews", () => {
     const page = await openResearch("/research", {
       manageInterview: research({ rows }),
     });
-    await choose('select[name="results-persona"]', `${personaId}:1`);
-    await choose('select[name="results-version"]', "Stephen v1");
-    expect(
-      missing(page.main(), [
-        "All three variants share this exact persona data",
-        "Ines · rev 1",
-      ])
-    ).toStrictEqual([]);
+    await choose("Persona revision", "Ines · rev 1");
+    await choose("Interviewer version", "Stephen v1");
+    expect({
+      same: page
+        .main()
+        .includes("All three variants share this exact persona data"),
+      revision: combo("Persona revision").value,
+    }).toStrictEqual({ same: true, revision: "Ines · rev 1" });
     expect(matrix("Raw score")).toStrictEqual({
       Open: "80 / 100 (1 scored)",
       Reserved: "40 / 100 (1 scored)",
       Distracted: "No scores yet",
     });
-    await choose('select[name="results-persona"]', `${personaId}:2`);
+    await choose("Persona revision", "Ines · rev 2");
     expect(matrix("Raw score")).toStrictEqual({
       Open: "10 / 100 (1 scored)",
       Reserved: "No scores yet",
       Distracted: "No scores yet",
     });
-    await choose('select[name="results-persona"]', `${personaId}:1`);
-    await choose('select[name="results-version"]', "Stephen v2");
+    await choose("Persona revision", "Ines · rev 1");
+    await choose("Interviewer version", "Stephen v2");
     expect(matrix("Raw score")).toStrictEqual({
       Open: "99 / 100 (1 scored)",
       Reserved: "No scores yet",
@@ -534,24 +631,10 @@ describe("Interviews", () => {
   });
 
   it("counts what expired interviews left in every comparison, never as an interview", async () => {
-    const archived = (
-      variant: "open" | "reserved",
-      score: number
-    ): AnonymousBenchmark => ({
-      version: "Stephen v1",
-      locale: "de",
-      kind: "own",
-      persona: { id: personaId, version: 1, variant },
-      personaName: "Ines",
-      score,
-      rating: 2,
-      facts: 1,
-      corrections: 0,
-      durationMs: 60_000,
-      review: null,
-      month: "2026-11",
-    });
-    const benchmarks = [archived("open", 40), archived("reserved", 60)];
+    const benchmarks = [
+      expiredBenchmark("open", 40),
+      expiredBenchmark("reserved", 60),
+    ];
     const manageInterview = research({
       rows: [
         played(
@@ -565,8 +648,8 @@ describe("Interviews", () => {
       benchmarks,
     });
     const page = await openResearch("/research", { manageInterview });
-    await choose('select[name="results-persona"]', `${personaId}:1`);
-    await choose('select[name="results-version"]', "Stephen v1");
+    await choose("Persona revision", "Ines · rev 1");
+    await choose("Interviewer version", "Stephen v1");
     expect({
       score: matrix("Raw score"),
       completed: matrix("Completed"),
@@ -597,13 +680,16 @@ describe("Interviews", () => {
     expect(
       missing(page.main(), [
         "also include 2 expired completed interviews kept only as anonymous statistics. Completion rates count only current interviews that started.",
-        "German",
       ])
     ).toStrictEqual([]);
     expect(
       document.querySelector('[aria-label="Interview overview"]')?.textContent
     ).toContain("Invites1");
-    expect(document.querySelector('option[value="2026-11"]')).not.toBeNull();
+    await chooseFilter("Language: All languages", "German");
+    await chooseFilter("Invited in: Any month", "Nov 2026");
+    expect(
+      document.querySelector('button[aria-label="Invited in: Nov 2026"]')
+    ).not.toBeNull();
     await openResearch("/research/interviews", { manageInterview });
     expect(
       [...document.querySelectorAll("tbody tr")].map((each) =>
@@ -633,8 +719,8 @@ describe("Interviews", () => {
         benchmarks: Array.from({ length: 4 }, () => archived),
       }),
     });
-    await choose('select[name="results-persona"]', "none");
-    await choose('select[name="results-version"]', "Stephen v1");
+    await choose("Persona revision", "Own work (no persona)");
+    await choose("Interviewer version", "Stephen v1");
     expect({
       completed: ownFigure("Completed"),
       expired: ownFigure("Expired (anonymous stats)"),
@@ -675,8 +761,8 @@ describe("Interviews", () => {
         ],
       }),
     });
-    await choose('select[name="results-persona"]', `${personaId}:1`);
-    await choose('select[name="results-version"]', "Stephen v1");
+    await choose("Persona revision", "Ines · rev 1");
+    await choose("Interviewer version", "Stephen v1");
     expect({
       nan: page.main().includes("NaN"),
       broken: [...document.querySelectorAll("main a")]
@@ -787,13 +873,13 @@ describe("Interviews", () => {
         })(command),
     });
     await press("Edit persona");
-    await choose(factRow("Closes the books on day five").topic, "workflow");
-    await choose(factRow("Approves every refund").topic, "exceptions");
+    await choose(factRow("Closes the books on day five").topic, "Workflow");
+    await choose(factRow("Approves every refund").topic, "Exceptions");
     expect(page.text()).not.toContain("Needs a topic");
-    await choose(factRow("Approves every refund").depth, "operational");
+    await choose(factRow("Approves every refund").depth, "Operational · 2×");
     await press("Add fact to Responsibilities");
     await type(factRow("").fact, "Reports to the CFO");
-    await choose(factRow("Reports to the CFO").depth, "hidden");
+    await choose(factRow("Reports to the CFO").depth, "Hidden · 3×");
     await factRow("Closes the books on day five").remove();
     await press("Save revision 2");
     expect(saved).toMatchObject([
@@ -868,7 +954,7 @@ describe("Interviews", () => {
       'textarea[name="emails"]',
       "a@acme.test\nb@acme.test, c@acme.test\nd@acme.test A@acme.test"
     );
-    await choose('select[name="persona"]', personaId);
+    await choose("Persona", "Ines (revision 2)");
     await type('textarea[name="message"]', "Thanks for helping.");
     await press("Send invitations");
     const invite = {
@@ -881,29 +967,25 @@ describe("Interviews", () => {
       version: "Stephen v1",
       retentionDays: 90,
     };
-    const persona = (variant: string) => ({
-      id: personaId,
-      version: 2,
-      variant,
-    });
+    const assigned = { id: personaId, version: 2 };
     expect(sent).toStrictEqual([
       {
         action: "email",
         message: "Thanks for helping.",
         emails: ["a@acme.test", "d@acme.test"],
-        invite: { ...invite, persona: persona("open") },
+        invite: { ...invite, persona: { ...assigned, variant: "open" } },
       },
       {
         action: "email",
         message: "Thanks for helping.",
         emails: ["b@acme.test"],
-        invite: { ...invite, persona: persona("reserved") },
+        invite: { ...invite, persona: { ...assigned, variant: "reserved" } },
       },
       {
         action: "email",
         message: "Thanks for helping.",
         emails: ["c@acme.test"],
-        invite: { ...invite, persona: persona("distracted") },
+        invite: { ...invite, persona: { ...assigned, variant: "distracted" } },
       },
     ]);
     expect(page.text()).toContain("4 invitations sent");
@@ -945,6 +1027,42 @@ describe("Interviews", () => {
     expect(page.html()).not.toContain(link);
   });
 
+  it.each([
+    { voice: false, audio: true, email: true },
+    { voice: true, audio: false, email: true },
+    undefined,
+  ])(
+    "holds both invitation methods until voice and recording are available (%j)",
+    async (invitationSetup) => {
+      const configured = research({});
+      await openResearch("/research/interviews", {
+        manageInterview: (command) => {
+          const reply = configured(command);
+          return reply.type === "research"
+            ? { ...reply, enrollmentConfigured: false, invitationSetup }
+            : reply;
+        },
+      });
+      expect(disabled("Personal link")).toBeTruthy();
+      expect(disabled("Invite by email")).toBeTruthy();
+    }
+  );
+
+  it("still lets staff create a personal link when only email is unavailable", async () => {
+    await openResearch("/research/interviews", {
+      manageInterview: research({
+        enrollmentConfigured: false,
+        invitationSetup: { voice: true, audio: true, email: false },
+      }),
+    });
+    await press("Invite by email");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await press("Personal link");
+    expect(
+      document.querySelector('[role="dialog"] input[name="name"]')
+    ).toBeTruthy();
+  });
+
   it("filters interviews by persona and version and offers no invite while paused", async () => {
     const page = await openResearch("/research/interviews", {
       manageInterview: research({
@@ -964,17 +1082,13 @@ describe("Interviews", () => {
     expect(
       missing(page.main(), ["Interviews are paused", "Ines · Open"])
     ).toStrictEqual([]);
-    expect(
-      [...document.querySelectorAll("button")].find(
-        (button) => button.textContent.trim() === "Invite by email"
-      )?.disabled
-    ).toBeTruthy();
-    await choose('select[aria-label="Filter by persona"]', "none");
+    expect(disabled("Invite by email")).toBeTruthy();
+    await choose("Filter by persona", "Own work");
     expect(missing(page.main(), ["Maya", "Ines · Open"])).toStrictEqual([
       "Ines · Open",
     ]);
-    await choose('select[aria-label="Filter by persona"]', "all");
-    await choose('select[aria-label="Filter by version"]', "Stephen v2");
+    await choose("Filter by persona", "All personas");
+    await choose("Filter by version", "Stephen v2");
     expect(page.main()).not.toContain("Maya");
   });
 
@@ -1072,7 +1186,7 @@ describe("Interviews", () => {
         "Who signs off?",
       ])
     ).toStrictEqual([]);
-    await press("Delete interview");
+    await manage("Delete interview");
     await press("Delete interview");
     expect(actions).toStrictEqual(["delete"]);
   });
@@ -1181,15 +1295,15 @@ describe("Interviews", () => {
     );
     await press("Resend invitation");
     expect(actions).toStrictEqual(["resend"]);
-    await press("Revoke link");
+    await manage("Revoke link");
     await press("Cancel");
     expect(actions).toStrictEqual(["resend"]);
-    await press("Revoke link");
+    await manage("Revoke link");
     await press("Revoke link");
     expect(
       missing(page.main(), ["Revoked", "Email failed", "Resend invitation"])
     ).toStrictEqual(["Resend invitation"]);
-    await press("Delete interview");
+    await manage("Delete interview");
     await press("Delete interview");
     expect(actions).toStrictEqual(["resend", "revoke", "delete"]);
     expect(page.main()).toContain("No interviews yet");
@@ -1304,14 +1418,11 @@ describe("Interviews", () => {
     expect(page.main()).toContain("Sign in again.");
     available = true;
     await press("Try again");
-    expect(page.main()).toContain(
-      "Add an interviewer version in Settings before inviting participants."
-    );
+    expect(page.main()).toContain("an active interviewer version");
     expect(
-      [...document.querySelectorAll("button")].find(
-        (button) => button.textContent.trim() === "Personal link"
-      )?.disabled
-    ).toBeTruthy();
+      document.querySelector('main [data-slot="alert"] a')?.getAttribute("href")
+    ).toBe("/research/settings");
+    expect(disabled("Personal link")).toBeTruthy();
   });
 
   it("retries a failed review and shows the new result", async () => {
@@ -1370,11 +1481,11 @@ describe("Interviews", () => {
       },
     });
     await press("Add version");
-    await choose(agentSelect, "agent_test");
+    await choose(agentField, "Trial");
     await until(() => reads === 1);
-    await choose(agentSelect, "agent_other");
+    await choose(agentField, "Other");
     await until(() => reads === 2);
-    await choose(agentSelect, "agent_test");
+    await choose(agentField, "Trial");
     await until(
       () => reads === 3 && page.text().includes("retention is set to 7 days")
     );
@@ -1384,7 +1495,7 @@ describe("Interviews", () => {
     });
     await settle();
     expect(page.text()).toContain("retention is set to 7 days");
-    expect(selectOf(agentSelect).value).toBe("agent_test");
+    expect(combo(agentField).value).toBe("Trial");
   });
 
   it("retries unavailable agents and blocks recording until ElevenLabs confirms the new settings", async () => {
@@ -1426,7 +1537,7 @@ describe("Interviews", () => {
       "Give the ElevenLabs key permission to read agents."
     );
     await press("Retry loading agents");
-    await choose(agentSelect, "agent_test");
+    await choose(agentField, "Trial");
     await settle();
     const blocked = {
       recording: page.text().includes("Turn off voice recording"),
@@ -1495,14 +1606,12 @@ describe("Interviews", () => {
     await press("Add version");
     const initial = addDisabled();
     await press("Load more agents");
-    expect(
-      [...selectOf(agentSelect).options].map((option) => option.textContent)
-    ).toStrictEqual([
-      "Choose an agent",
+    const options = await openChoices(agentField);
+    expect(options.map(optionLabel)).toStrictEqual([
       "Internal (agent_first)",
       "Internal (agent_test)",
     ]);
-    await choose(agentSelect, "agent_test");
+    await pick(options, "Internal (agent_test)");
     await settle();
     const suggested = document.querySelector<HTMLInputElement>(
       field("label")
@@ -1530,7 +1639,7 @@ describe("Interviews", () => {
     });
     await type(field("label"), " Stephen v3 ");
     // Two submits before React can disable the button still make only one version.
-    const { form } = selectOf(agentSelect);
+    const { form } = combo(agentField);
     if (!form) {
       throw new Error("Missing version form");
     }
@@ -1564,11 +1673,8 @@ describe("Interviews", () => {
     });
     await settle();
     await press("Personal link");
-    expect(
-      [...selectOf('select[name="version"]').options].map(
-        (option) => option.value
-      )
-    ).toStrictEqual(["Stephen v3"]);
+    const available = await openChoices("Interviewer version");
+    expect(available.map(optionLabel)).toStrictEqual(["Stephen v3"]);
   });
 
   it("archives an interviewer version after confirmation, keeping it listed with who archived it", async () => {
@@ -1662,8 +1768,8 @@ describe("Interviews", () => {
         "Returning participants1",
       ])
     ).toStrictEqual([]);
-    await choose('select[name="results-persona"]', "none");
-    await choose('select[name="results-version"]', "Stephen v1");
+    await choose("Persona revision", "Own work (no persona)");
+    await choose("Interviewer version", "Stephen v1");
     expect({
       results: ownFigure("Completed"),
       compared: measure("Completed"),
@@ -1690,8 +1796,8 @@ describe("Interviews", () => {
         ],
       }),
     });
-    await choose('select[name="results-persona"]', `${personaId}:1`);
-    await choose('select[name="results-version"]', "Stephen v1");
+    await choose("Persona revision", "Ines · rev 1");
+    await choose("Interviewer version", "Stephen v1");
     expect({
       matrix: matrix("Weighted score"),
       compared: measure("Weighted score"),
@@ -1709,6 +1815,7 @@ describe("Interviews", () => {
     const page = await openResearch("/research/settings", {
       manageInterview: research({}),
     });
+    await changeAvailability();
     // Access, once the staff member's session ended (plain text refusal).
     vi.stubGlobal(
       "fetch",
@@ -1725,6 +1832,7 @@ describe("Interviews", () => {
     const jsonPage = await openResearch("/research/settings", {
       manageInterview: research({}),
     });
+    await changeAvailability();
     vi.stubGlobal(
       "fetch",
       async () =>
@@ -1756,7 +1864,7 @@ describe("Interviews", () => {
       'textarea[name="emails"]',
       "a@acme.test b@acme.test c@acme.test"
     );
-    await choose('select[name="persona"]', personaId);
+    await choose("Persona", "Ines (revision 2)");
     await press("Send invitations");
     expect(sent).toHaveLength(3);
     const unsentAddress = sent.find(

@@ -1,8 +1,8 @@
 /**
  * Interviewer versions: the ElevenLabs agents participants talk to, each
  * kept with the configuration recorded when staff added it, so results
- * stay comparable. Adding one is three steps in a dialog: choose the
- * agent, let Grasp check its privacy settings with ElevenLabs, then give
+ * stay comparable. Adding one happens in one progressive dialog: choose the
+ * agent, let Grasp verify its privacy settings with ElevenLabs, then give
  * it a public label. Nothing is stored until the check passes.
  */
 import {
@@ -43,6 +43,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
+import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import {
   Dialog,
   DialogBody,
@@ -69,12 +70,6 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
-import { Stepper } from "@grasp-os/ui/components/stepper";
-import type { StepperStep } from "@grasp-os/ui/components/stepper";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   ArchiveIcon,
@@ -98,6 +93,7 @@ const styles = stylex.create({
   form: { display: "grid", gap: space["5"] },
   badges: { display: "flex", flexWrap: "wrap", gap: space["2"] },
   details: { paddingBlockStart: space["2"] },
+  picker: { width: "100%" },
   start: { justifySelf: "start" },
 });
 
@@ -294,6 +290,18 @@ const AgentPicker = ({
     }
     names.add(agent.name);
   }
+  const items = agents.map((agent) => ({
+    value: agent.agentId,
+    label: duplicates.has(agent.name)
+      ? `${agent.name} (${agent.agentId})`
+      : agent.name,
+    keywords: [agent.agentId],
+  }));
+  const selected =
+    selection !== null &&
+    agents.some((agent) => agent.agentId === selection.agentId)
+      ? selection.agentId
+      : null;
   const empty =
     !directory.loading &&
     agents.length === 0 &&
@@ -308,23 +316,24 @@ const AgentPicker = ({
       {agents.length > 0 && (
         <Field>
           <FieldLabel>ElevenLabs agent</FieldLabel>
-          <NativeSelect
+          <Combobox
             name="agentId"
-            value={selection?.agentId ?? ""}
+            items={items}
+            value={selected}
             disabled={busy}
-            onChange={(event) => {
-              choose(event.target.value);
+            placeholder="Choose an agent"
+            triggerLabel="Show ElevenLabs agents"
+            style={styles.picker}
+            onValueChange={(agentId) => {
+              choose(agentId ?? "");
             }}
           >
-            <NativeSelectOption value="">Choose an agent</NativeSelectOption>
-            {agents.map((agent) => (
-              <NativeSelectOption key={agent.agentId} value={agent.agentId}>
-                {duplicates.has(agent.name)
-                  ? `${agent.name} (${agent.agentId})`
-                  : agent.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            <ComboboxEmpty>
+              {directory.nextCursor === undefined
+                ? "No matching agents"
+                : "No matching agents loaded yet. Load more agents below."}
+            </ComboboxEmpty>
+          </Combobox>
         </Field>
       )}
       {directory.loading && (
@@ -358,32 +367,6 @@ const AgentPicker = ({
           </Button>
         )}
     </>
-  );
-};
-
-/** Where adding a version is: choosing the agent, checking it, then naming it. */
-const AddSteps = ({ selection }: { selection: Selection | null }) => {
-  let step = 0;
-  if (selection?.status === "ready") {
-    step = 2;
-  } else if (selection !== null) {
-    step = 1;
-  }
-  const steps: StepperStep[] = [
-    { label: "Choose agent" },
-    {
-      label: "Check privacy",
-      status: selection?.status === "failed" ? "error" : undefined,
-    },
-    { label: "Name it" },
-  ];
-  return (
-    <Stepper
-      aria-label="Adding a version"
-      steps={steps}
-      value={step}
-      loading={selection?.status === "reading"}
-    />
   );
 };
 
@@ -567,7 +550,6 @@ const AddVersion = ({
             }}
             {...stylex.props(styles.form)}
           >
-            <AddSteps selection={selection} />
             {directory && (
               <AgentPicker
                 directory={directory}
@@ -671,7 +653,7 @@ export const InterviewerVersions = ({
     <PagePart
       id={versionsPart}
       title="Interviewer versions"
-      description="Verified ElevenLabs agents that participants talk to. New invites and public sign-ups use active versions only."
+      description="Verified ElevenLabs agents for new invites and sign-ups. Adding or archiving takes effect immediately."
       action={
         active.length === 0 ? null : (
           <AddVersion taken={versions} added={changed} />
@@ -684,9 +666,8 @@ export const InterviewerVersions = ({
             <EmptyMedia icon={AudioWaveformIcon} />
             <EmptyTitle>No active interviewer version</EmptyTitle>
             <EmptyDescription>
-              Add a verified version before inviting participants or opening
-              public sign-ups. Grasp checks the agent’s privacy settings for
-              you.
+              Add a verified ElevenLabs agent before inviting participants or
+              opening public sign-ups.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>

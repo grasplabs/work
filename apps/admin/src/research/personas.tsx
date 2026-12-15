@@ -5,10 +5,10 @@
  * public site but keeps every revision and the interviews that used it.
  *
  * The list reads as a directory: who each persona is, how many facts it
- * holds and how often it was played. A persona's page leads with what it
- * is now (its background and facts by topic), then how its three variants
- * were played, then its other revisions, each a link to it as it was
- * saved. Results and interviews link to the revision they used
+ * holds and how often it was played, those last played or saved first or
+ * by name. A persona's page leads with what it is now (its background and
+ * facts by topic), then how its three variants were played, then its other
+ * revisions, each a link to it as it was saved. Results and interviews link to the revision they used
  * (`?persona=…&revision=…`), which reads the same way but can't be edited.
  */
 import type { LabRow, PersonaVersion } from "@grasp-os/shared/interview-lab";
@@ -45,10 +45,6 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { Meter } from "@grasp-os/ui/components/progress";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -65,6 +61,7 @@ import { useState } from "react";
 import { formatTime } from "../admin/format.ts";
 import { PagePart } from "../admin/page-part.tsx";
 import { plural, whole } from "../admin/words.ts";
+import { Choice } from "./choice.tsx";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
 import { ResearchLoad, ResearchPage, researchCrumb } from "./page.tsx";
@@ -97,7 +94,7 @@ const styles = stylex.create({
   toolbar: {
     display: "grid",
     gridTemplateColumns: {
-      default: "minmax(0, 2fr) repeat(2, minmax(0, 1fr))",
+      default: "minmax(0, 2fr) repeat(3, minmax(0, 1fr))",
       "@media (width < 56rem)": "minmax(0, 1fr)",
     },
     gap: space["2"],
@@ -494,6 +491,16 @@ const FirstPersona = ({ created }: { created: () => void }) => (
 
 type Shown = "active" | "archived" | "all";
 type Focus = "all" | PersonaVersion["kind"];
+type Order = "recent" | "name";
+
+/** When the persona was last used or saved: its latest interview, or its current revision if newer. */
+const lastActive = ({ current }: Persona, rows: readonly LabRow[]) =>
+  Math.max(
+    current.createdAt,
+    ...rows.flatMap((row) =>
+      row.persona?.id === current.id ? [row.createdAt] : []
+    )
+  );
 
 /** Whether the persona's name or profile holds every word of the search. */
 const matches = ({ current }: Persona, query: string): boolean => {
@@ -519,6 +526,8 @@ const Directory = ({
   const archived = personas.filter(({ current }) => current.archived);
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<Focus>("all");
+  // Recent first, so the personas in use are at hand; the rest follow by name.
+  const [order, setOrder] = useState<Order>("recent");
   const [shown, setShown] = useState<Shown>(
     active.length > 0 ? "active" : "all"
   );
@@ -531,12 +540,19 @@ const Directory = ({
     void navigate({ to: "/research/personas" });
   };
   const words = query.trim();
-  const kept = (list: Persona[]) =>
-    list.filter(
+  const kept = (list: Persona[]) => {
+    const found = list.filter(
       (persona) =>
         (focus === "all" || persona.current.kind === focus) &&
         (words === "" || matches(persona, words))
     );
+    // A stable sort: personas as recent as each other keep their order by name.
+    return order === "name"
+      ? found
+      : found.toSorted(
+          (a, b) => lastActive(b, data.rows) - lastActive(a, data.rows)
+        );
+  };
   const keptActive = shown === "archived" ? [] : kept(active);
   const keptArchived = shown === "active" ? [] : kept(archived);
   const inView = { active, archived, all: personas }[shown].length;
@@ -567,47 +583,54 @@ const Directory = ({
                 setQuery(event.target.value);
               }}
             />
-            <NativeSelect
-              aria-label="Filter by focus"
+            <Choice
+              label="Filter by focus"
+              items={[
+                { value: "all", label: "All focuses" },
+                { value: "own", label: kindWords.own },
+                { value: "lead", label: kindWords.lead },
+              ]}
               value={focus}
-              onChange={(event) => {
-                const next = event.target.value;
+              onValueChange={(next) => {
                 setFocus(next === "own" || next === "lead" ? next : "all");
               }}
-            >
-              <NativeSelectOption value="all">All focuses</NativeSelectOption>
-              <NativeSelectOption value="own">
-                {kindWords.own}
-              </NativeSelectOption>
-              <NativeSelectOption value="lead">
-                {kindWords.lead}
-              </NativeSelectOption>
-            </NativeSelect>
-            <NativeSelect
-              aria-label="Show"
+            />
+            <Choice
+              label="Show"
+              items={[
+                {
+                  value: "active",
+                  label: `Active (${whole(active.length)})`,
+                },
+                {
+                  value: "archived",
+                  label: `Archived (${whole(archived.length)})`,
+                },
+                { value: "all", label: `All (${whole(personas.length)})` },
+              ]}
               value={shown}
-              onChange={(event) => {
-                const next = event.target.value;
+              onValueChange={(next) => {
                 setShown(
                   next === "active" || next === "archived" ? next : "all"
                 );
               }}
-            >
-              <NativeSelectOption value="active">
-                {`Active (${whole(active.length)})`}
-              </NativeSelectOption>
-              <NativeSelectOption value="archived">
-                {`Archived (${whole(archived.length)})`}
-              </NativeSelectOption>
-              <NativeSelectOption value="all">
-                {`All (${whole(personas.length)})`}
-              </NativeSelectOption>
-            </NativeSelect>
+            />
+            <Choice
+              label="Sort"
+              items={[
+                { value: "recent", label: "Recent first" },
+                { value: "name", label: "Name, A to Z" },
+              ]}
+              value={order}
+              onValueChange={(next) => {
+                setOrder(next === "name" ? "name" : "recent");
+              }}
+            />
           </search>
           <Text size="sm" color="muted">
             <output {...stylex.props(styles.figure)}>
               {filtered
-                ? `${whole(found)} of ${whole(inView)} ${plural(inView, "persona", "personas")} match`
+                ? `${whole(found)} of ${whole(inView)} ${plural(inView, "persona", "personas")} ${plural(found, "matches", "match")}`
                 : `${whole(inView)} ${plural(inView, "persona", "personas")}`}
             </output>
           </Text>

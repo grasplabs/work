@@ -6,6 +6,9 @@
  * The form reads top to bottom as staff think about a person: who they
  * are, their background, then the facts an interviewer should uncover,
  * filed by topic, each topic with a prompt and each fact with a depth.
+ * A search finds a fact among many; it only narrows what shows, so every
+ * fact is still saved, and a refused save ends a search that hides what to
+ * fix.
  */
 import {
   factDepths,
@@ -32,6 +35,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
+import { Combobox } from "@grasp-os/ui/components/combobox";
 import {
   Dialog,
   DialogBody,
@@ -52,10 +56,6 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Form } from "@grasp-os/ui/components/form";
 import { Input } from "@grasp-os/ui/components/input";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Icon, PencilIcon, PlusIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
@@ -64,13 +64,18 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { Choice } from "./choice.tsx";
 import { requestLab } from "./manage.ts";
 import {
   depthHints,
   depthWords,
+  FactSearchField,
+  FactSearchStatus,
   guidesOf,
+  searchFrom,
   topicHints,
   topicWords,
+  useFactSearch,
 } from "./persona-facts.tsx";
 import { kindWords } from "./words.ts";
 
@@ -221,6 +226,19 @@ const factName = (section: Section, place: number) =>
     ? `fact ${place} without a topic`
     : `${topicWords[section]} fact ${place}`;
 
+const topicItems = personaTopics.map((topic) => ({
+  value: topic,
+  label: topicWords[topic],
+}));
+const depthItems = factDepths.map((depth) => ({
+  value: depth,
+  label: depthWords(depth),
+}));
+const kindItems = (["own", "lead"] as const).map((kind) => ({
+  value: kind,
+  label: kindWords[kind],
+}));
+
 const capital = (words: string) =>
   `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}`;
 
@@ -246,14 +264,16 @@ export const PersonaEditor = ({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [rows, setRows] = useState<FactRow[]>([]);
-  const [opened, setOpened] = useState<string[]>([]);
+  const search = useFactSearch();
+  const opened = search.open;
+  const setOpened = search.setOpen;
   const idOf = (part: string) => `${formId}-${part}`;
   const change = (next: boolean) => {
     if (!busy) {
       if (next) {
         const start = rowsOf(persona);
         setRows(start);
-        setOpened(openedFor(start));
+        search.reset(openedFor(start));
       }
       setOpen(next);
       setProblem(null);
@@ -265,14 +285,13 @@ export const PersonaEditor = ({
     );
   };
   const add = (topic: PersonaTopic) => {
+    const key = crypto.randomUUID();
     setRows((current) => [
       ...current,
-      {
-        key: crypto.randomUUID(),
-        text: "",
-        guide: { topic, depth: topicDepths[topic] },
-      },
+      { key, text: "", guide: { topic, depth: topicDepths[topic] } },
     ]);
+    // A fact added while searching shows, though it holds none of the words yet.
+    search.keep(key);
   };
   const move = (row: FactRow, topic: PersonaTopic) => {
     edit(row.key, {
@@ -293,16 +312,15 @@ export const PersonaEditor = ({
       ...new Set([...current.filter((each) => each !== "none"), topic]),
     ]);
   };
-  // Says what to fix, opens the section that holds it and puts focus on it,
-  // so it is in view however long the persona is. Nothing typed is lost:
-  // the dialog stays open with every field as it was.
+  // Says what to fix, ends a search that hides it, opens the section that
+  // holds it and puts focus on it, so it is in view however long the persona
+  // is. Nothing typed is lost: the dialog stays open with every field as it was.
   const refuse = (found: Problem, form: HTMLFormElement | null) => {
     setProblem(found);
     const row = rows.find((each) => each.key === found.row);
-    const section = row === undefined ? found.add : sectionOf(row);
-    if (section !== undefined) {
+    if (found.field === undefined) {
       flushSync(() => {
-        setOpened((current) => [...new Set([...current, section])]);
+        search.reveal(row === undefined ? found.add : sectionOf(row), row?.key);
       });
     }
     const target =
@@ -358,7 +376,21 @@ export const PersonaEditor = ({
     ...(rows.some((row) => row.guide === null) ? (["none"] as const) : []),
     ...personaTopics,
   ];
-  const allOpen = sections.every((section) => opened.includes(section));
+  // Each section's facts, numbered in it, and those the search shows: while
+  // searching, only the sections holding a fact it found.
+  const { found } = search;
+  const listed = sections.flatMap((section) => {
+    const all = rows
+      .filter((row) => sectionOf(row) === section)
+      .map((row, index) => ({ row, place: index + 1 }));
+    const shown =
+      found === null ? all : all.filter(({ row }) => found.includes(row.key));
+    return found !== null && shown.length === 0
+      ? []
+      : [{ section, all, shown }];
+  });
+  const matched = listed.reduce((sum, each) => sum + each.shown.length, 0);
+  const allOpen = listed.every(({ section }) => opened.includes(section));
   const unfiled = rows.filter((row) => row.guide === null).length;
   // The problem is a fact without a topic: every such fact's topic is marked.
   const topicsMissing =
@@ -450,17 +482,12 @@ export const PersonaEditor = ({
                   </Field>
                   <Field>
                     <FieldLabel>Interview focus</FieldLabel>
-                    <NativeSelect
+                    <Choice
+                      label="Interview focus"
                       name="kind"
+                      items={kindItems}
                       defaultValue={persona?.kind ?? "own"}
-                    >
-                      <NativeSelectOption value="own">
-                        {kindWords.own}
-                      </NativeSelectOption>
-                      <NativeSelectOption value="lead">
-                        {kindWords.lead}
-                      </NativeSelectOption>
-                    </NativeSelect>
+                    />
                     <FieldDescription>
                       Whether they talk about their own work or lead a team.
                     </FieldDescription>
@@ -516,25 +543,43 @@ export const PersonaEditor = ({
                     variant="ghost"
                     size="sm"
                     onClick={() => {
-                      setOpened(allOpen ? [] : sections);
+                      setOpened(
+                        allOpen ? [] : listed.map(({ section }) => section)
+                      );
                     }}
                   >
                     {allOpen ? "Collapse all topics" : "Expand all topics"}
                   </Button>
                 </div>
+                {rows.length >= searchFrom || search.query !== "" ? (
+                  <FactSearchField
+                    search={search}
+                    facts={rows.map((row) => ({
+                      key: row.key,
+                      section: sectionOf(row),
+                      text: row.text,
+                    }))}
+                  />
+                ) : null}
+                {found === null ? null : (
+                  <FactSearchStatus
+                    search={search}
+                    found={matched}
+                    total={rows.length}
+                  />
+                )}
                 <Accordion multiple value={opened} onValueChange={setOpened}>
-                  {sections.map((section) => {
-                    const shown = rows.filter(
-                      (row) => sectionOf(row) === section
-                    );
+                  {listed.map(({ section, all, shown }) => {
                     const name = sectionWords(section);
+                    let count = "";
+                    if (found !== null) {
+                      count = ` · ${shown.length} of ${all.length}`;
+                    } else if (all.length > 0) {
+                      count = ` · ${all.length}`;
+                    }
                     return (
                       <AccordionItem key={section} value={section}>
-                        <AccordionTrigger>
-                          {shown.length === 0
-                            ? name
-                            : `${name} · ${shown.length}`}
-                        </AccordionTrigger>
+                        <AccordionTrigger>{`${name}${count}`}</AccordionTrigger>
                         <AccordionContent>
                           <div {...stylex.props(styles.facts)}>
                             <Text size="xs" color="muted">
@@ -543,31 +588,25 @@ export const PersonaEditor = ({
                                 : topicHints[section]}
                             </Text>
                             {section === "none" && unfiled > 1 ? (
-                              <NativeSelect
+                              <Combobox
                                 aria-label={`Topic for all ${unfiled} facts without one`}
-                                value=""
+                                triggerLabel={`Show the topics for all ${unfiled} facts without one`}
+                                placeholder={`File all ${unfiled} under…`}
+                                items={topicItems}
+                                value={null}
                                 style={styles.add}
-                                onChange={(event) => {
+                                onValueChange={(value) => {
                                   const next = personaTopics.find(
-                                    (each) => each === event.currentTarget.value
+                                    (each) => each === value
                                   );
                                   if (next !== undefined) {
                                     fileAll(next);
                                   }
                                 }}
-                              >
-                                <NativeSelectOption value="">
-                                  {`File all ${unfiled} under…`}
-                                </NativeSelectOption>
-                                {personaTopics.map((each) => (
-                                  <NativeSelectOption key={each} value={each}>
-                                    {topicWords[each]}
-                                  </NativeSelectOption>
-                                ))}
-                              </NativeSelect>
+                              />
                             ) : null}
-                            {shown.map((row, index) => {
-                              const fact = factName(section, index + 1);
+                            {shown.map(({ row, place }) => {
+                              const fact = factName(section, place);
                               const needsTopic =
                                 row.guide === null && topicsMissing;
                               return (
@@ -594,54 +633,32 @@ export const PersonaEditor = ({
                                       });
                                     }}
                                   />
-                                  <NativeSelect
+                                  <Combobox
                                     id={idOf(`topic-${row.key}`)}
                                     aria-label={`Topic for ${fact}`}
-                                    value={row.guide?.topic ?? ""}
+                                    triggerLabel={`Show the topics for ${fact}`}
+                                    placeholder="Choose topic"
+                                    items={topicItems}
+                                    value={row.guide?.topic ?? null}
                                     style={styles.choice}
-                                    {...(needsTopic
-                                      ? {
-                                          "aria-invalid": true as const,
-                                          "aria-describedby": problemId,
-                                        }
-                                      : {})}
-                                    onChange={(event) => {
+                                    aria-invalid={needsTopic}
+                                    onValueChange={(value) => {
                                       const next = personaTopics.find(
-                                        (each) =>
-                                          each === event.currentTarget.value
+                                        (each) => each === value
                                       );
                                       if (next !== undefined) {
                                         move(row, next);
                                       }
                                     }}
-                                  >
-                                    {[
-                                      ...(row.guide === null
-                                        ? [
-                                            <NativeSelectOption key="" value="">
-                                              Choose topic
-                                            </NativeSelectOption>,
-                                          ]
-                                        : []),
-                                      ...personaTopics.map((each) => (
-                                        <NativeSelectOption
-                                          key={each}
-                                          value={each}
-                                        >
-                                          {topicWords[each]}
-                                        </NativeSelectOption>
-                                      )),
-                                    ]}
-                                  </NativeSelect>
-                                  <NativeSelect
-                                    aria-label={`Depth for ${fact}`}
+                                  />
+                                  <Choice
+                                    label={`Depth for ${fact}`}
+                                    items={depthItems}
                                     disabled={row.guide === null}
                                     value={row.guide?.depth ?? ""}
-                                    style={styles.choice}
-                                    onChange={(event) => {
+                                    onValueChange={(value) => {
                                       const depth = factDepths.find(
-                                        (each) =>
-                                          each === event.currentTarget.value
+                                        (each) => each === value
                                       );
                                       if (depth !== undefined && row.guide) {
                                         edit(row.key, {
@@ -649,25 +666,7 @@ export const PersonaEditor = ({
                                         });
                                       }
                                     }}
-                                  >
-                                    {[
-                                      ...(row.guide === null
-                                        ? [
-                                            <NativeSelectOption key="" value="">
-                                              Depth
-                                            </NativeSelectOption>,
-                                          ]
-                                        : []),
-                                      ...factDepths.map((each) => (
-                                        <NativeSelectOption
-                                          key={each}
-                                          value={each}
-                                        >
-                                          {depthWords(each)}
-                                        </NativeSelectOption>
-                                      )),
-                                    ]}
-                                  </NativeSelect>
+                                  />
                                   <Button
                                     type="button"
                                     variant="ghost"

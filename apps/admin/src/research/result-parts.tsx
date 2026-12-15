@@ -5,6 +5,8 @@
  * A meter's track is always the whole scale (100 points, or all measured
  * time), never the largest value shown, so 83 / 100 fills 83% of it.
  */
+import { Combobox } from "@grasp-os/ui/components/combobox";
+import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Heading } from "@grasp-os/ui/components/heading";
 import {
   Meter,
@@ -12,11 +14,13 @@ import {
   MeterValue,
 } from "@grasp-os/ui/components/progress";
 import { Text } from "@grasp-os/ui/components/text";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import type { ComponentProps } from "react";
 
 import { PartNote } from "../admin/page-part.tsx";
 import { formatList, plural } from "../admin/words.ts";
+import { Choice } from "./choice.tsx";
 import type { Cell, MeasureGroup } from "./comparison.ts";
 
 /**
@@ -24,6 +28,16 @@ import type { Cell, MeasureGroup } from "./comparison.ts";
  * and its values share the full width under it, one column each.
  */
 const narrow = "@container (width < 36rem)";
+
+/**
+ * From this many columns a matrix lists each measure's values one under
+ * the other, each with its column's name: side by side they would be too
+ * narrow to read on a phone, and too many to keep apart on a wide screen.
+ */
+const listFrom = 4;
+
+/** The line under the column heads, drawn on them so it moves with them. */
+const headLine = `inset 0 calc(-1 * ${size.hairline}) 0 ${colors.border}`;
 
 const styles = stylex.create({
   group: { display: "grid", gap: space["2"], minWidth: 0 },
@@ -75,12 +89,11 @@ const styles = stylex.create({
   },
   caption: { display: "grid", gap: space["1"] },
   rows: { display: "grid", gap: space["3"] },
-  // The matrix's width, which its layout follows; a matrix of many
-  // columns on a phone scrolls sideways inside it.
+  // The matrix's width, which its layout follows. Nothing in it scrolls
+  // sideways: that would stop its heads from staying in view.
   matrixBox: {
     position: "relative",
     containerType: "inline-size",
-    overflowX: "auto",
     minWidth: 0,
   },
   matrix: {
@@ -93,6 +106,14 @@ const styles = stylex.create({
     fontVariantNumeric: "tabular-nums",
   },
   rowGroup: { display: { default: null, [narrow]: "block" } },
+  // The column heads stay under the page's bar while the rows scroll
+  // under them, so every value keeps its column's name in view.
+  head: {
+    position: "sticky",
+    insetBlockStart: size.appShellBar,
+    zIndex: 1,
+    backgroundColor: colors.sidebarCard,
+  },
   // Wide, a table row. Narrow, the name on a line of its own and the
   // values under it in equal columns, the same in every row.
   matrixRow: {
@@ -106,7 +127,12 @@ const styles = stylex.create({
     borderBlockStartColor: colors.border,
   },
   groupRow: { borderBlockStartWidth: 0 },
-  headRow: { borderBlockStartWidth: 0 },
+  // Wide, the line is the cells' (a row draws none); narrow, the row's,
+  // which leaves no gaps between its heads.
+  headRow: {
+    borderBlockStartWidth: 0,
+    boxShadow: { default: null, [narrow]: headLine },
+  },
   // The measures' column: named on a wide matrix; on a phone the names
   // stand over their values, so only a screen reader hears it.
   cornerHead: {
@@ -121,6 +147,7 @@ const styles = stylex.create({
     verticalAlign: "bottom",
     fontWeight: font.weightNormal,
     color: colors.mutedForeground,
+    boxShadow: { default: headLine, [narrow]: null },
   },
   columnHead: {
     display: { default: null, [narrow]: "block" },
@@ -133,6 +160,7 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
     color: colors.foreground,
     overflowWrap: "anywhere",
+    boxShadow: { default: headLine, [narrow]: null },
   },
   groupHead: {
     display: { default: null, [narrow]: "block" },
@@ -190,6 +218,43 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     color: colors.mutedForeground,
+  },
+  // A list (`listFrom`): the heads are only heard, each measure's name
+  // stands over its values, and each value names its column before it.
+  listMatrix: { display: "block", maxWidth: "40rem" },
+  listBlock: { display: "block" },
+  listHead: {
+    position: "absolute",
+    width: 1,
+    height: 1,
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+    whiteSpace: "nowrap",
+  },
+  listRow: {
+    display: "grid",
+    rowGap: space["1"],
+    paddingBlock: space["2"],
+  },
+  listRowHead: {
+    display: "block",
+    paddingBlock: 0,
+    color: colors.foreground,
+  },
+  listCell: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) fit-content(60%)",
+    columnGap: space["4"],
+    alignItems: "baseline",
+    paddingBlock: 0,
+    paddingInlineStart: space["3"],
+    textAlign: "end",
+  },
+  listName: {
+    gridRow: "span 2",
+    textAlign: "start",
+    color: colors.mutedForeground,
+    overflowWrap: "anywhere",
   },
 });
 
@@ -363,10 +428,12 @@ export interface MatrixColumn {
 /**
  * Groups of figures as one table, a column per group of interviews (a
  * variant, a version), so the same measure always sits on the same line
- * whatever its basis. Each value keeps what it rests on under it. On a
- * phone a measure's name takes its own line and the values share the
- * width under it, so every column stays in view. The table's elements
- * keep their table semantics under that layout (never `display:
+ * whatever its basis. Each value keeps what it rests on under it, and the
+ * column heads stay in view while the measures scroll. On a phone a
+ * measure's name takes its own line and the values share the width under
+ * it. From `listFrom` columns each measure lists its values one under the
+ * other, each named, so any number of them stays readable. The table's
+ * elements keep their table semantics under every layout (never `display:
  * contents`, which some browsers still read as no table).
  */
 export const FigureMatrix = ({
@@ -374,62 +441,192 @@ export const FigureMatrix = ({
   columns,
   groups,
 }: {
-  /** What the columns are and how to read a cell. */
+  /** What the columns are, in what order. */
   caption: string;
   columns: readonly MatrixColumn[];
   groups: readonly MeasureGroup[];
-}) => (
-  <div {...stylex.props(styles.matrixBox)}>
-    <table {...stylex.props(styles.matrix)}>
-      <caption {...stylex.props(styles.matrixCaption)}>{caption}</caption>
-      <thead {...stylex.props(styles.rowGroup)}>
-        <tr {...stylex.props(styles.matrixRow, styles.headRow)}>
-          <th scope="col" {...stylex.props(styles.cornerHead)}>
-            Measure
-          </th>
-          {columns.map(({ name, detail }) => (
-            <th key={name} scope="col" {...stylex.props(styles.columnHead)}>
-              {name}
-              {detail === undefined ? null : (
-                <span {...stylex.props(styles.columnDetail)}>{detail}</span>
-              )}
+}) => {
+  const listed = columns.length >= listFrom;
+  return (
+    <div {...stylex.props(styles.matrixBox)}>
+      <table {...stylex.props(styles.matrix, listed && styles.listMatrix)}>
+        <caption {...stylex.props(styles.matrixCaption)}>{caption}</caption>
+        <thead
+          {...stylex.props(
+            styles.rowGroup,
+            styles.head,
+            listed && styles.listHead
+          )}
+        >
+          <tr {...stylex.props(styles.matrixRow, styles.headRow)}>
+            <th scope="col" {...stylex.props(styles.cornerHead)}>
+              Measure
             </th>
-          ))}
-        </tr>
-      </thead>
-      {groups.map(({ title, measures }) => (
-        <tbody key={title} {...stylex.props(styles.rowGroup)}>
-          <tr {...stylex.props(styles.matrixRow, styles.groupRow)}>
-            <th
-              scope="rowgroup"
-              colSpan={columns.length + 1}
-              {...stylex.props(styles.groupHead)}
-            >
-              {title}
-            </th>
-          </tr>
-          {measures.map(({ label, cells }) => (
-            <tr key={label} {...stylex.props(styles.matrixRow)}>
-              <th scope="row" {...stylex.props(styles.rowHead)}>
-                {label}
+            {columns.map(({ name, detail }) => (
+              <th key={name} scope="col" {...stylex.props(styles.columnHead)}>
+                {name}
+                {detail === undefined ? null : (
+                  <span {...stylex.props(styles.columnDetail)}>{detail}</span>
+                )}
               </th>
-              {cells.map((cell, index) => (
-                <td
-                  key={columns[index]?.name ?? index}
-                  {...stylex.props(styles.cell)}
-                >
-                  <span {...stylex.props(styles.cellValue)}>{cell.value}</span>
-                  {cell.basis === undefined || cell.basis === "" ? null : (
-                    <span {...stylex.props(styles.cellBasis)}>
-                      {cell.basis}
-                    </span>
-                  )}
-                </td>
-              ))}
+            ))}
+          </tr>
+        </thead>
+        {groups.map(({ title, measures }) => (
+          <tbody
+            key={title}
+            {...stylex.props(styles.rowGroup, listed && styles.listBlock)}
+          >
+            <tr
+              {...stylex.props(
+                styles.matrixRow,
+                styles.groupRow,
+                listed && styles.listBlock
+              )}
+            >
+              <th
+                scope="rowgroup"
+                colSpan={columns.length + 1}
+                {...stylex.props(styles.groupHead, listed && styles.listBlock)}
+              >
+                {title}
+              </th>
             </tr>
-          ))}
-        </tbody>
-      ))}
-    </table>
-  </div>
+            {measures.map(({ label, cells }) => (
+              <tr
+                key={label}
+                {...stylex.props(styles.matrixRow, listed && styles.listRow)}
+              >
+                <th
+                  scope="row"
+                  {...stylex.props(
+                    styles.rowHead,
+                    listed && styles.listRowHead
+                  )}
+                >
+                  {label}
+                </th>
+                {cells.map((cell, index) => (
+                  <td
+                    key={columns[index]?.name ?? index}
+                    {...stylex.props(styles.cell, listed && styles.listCell)}
+                  >
+                    {/* Its column's head says it to a screen reader already. */}
+                    {listed ? (
+                      <span aria-hidden {...stylex.props(styles.listName)}>
+                        {columns[index]?.name}
+                      </span>
+                    ) : null}
+                    <span {...stylex.props(styles.cellValue)}>
+                      {cell.value}
+                    </span>
+                    {cell.basis === undefined || cell.basis === "" ? null : (
+                      <span {...stylex.props(styles.cellBasis)}>
+                        {cell.basis}
+                      </span>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </div>
+  );
+};
+
+/** One thing a person can pick: what is kept, and what it says. */
+export interface Pick {
+  value: string;
+  label: string;
+}
+
+/**
+ * `items`, and the chosen value too when they no longer hold it (a
+ * refresh took it away), under `missing` or its own words: a choice never
+ * drops out of sight while it still decides what the page shows.
+ */
+const withChosen = (
+  items: readonly Pick[],
+  value: string,
+  missing = value
+): readonly Pick[] =>
+  value === "" || items.some((item) => item.value === value)
+    ? items
+    : [...items, { value, label: missing }];
+
+type FieldStyle = ComponentProps<typeof Field>["style"];
+
+/**
+ * One value of a long list under its label, typed to find it. Emptying the
+ * text is only a search: the choice stays until another is made.
+ */
+export const ComboboxField = ({
+  label,
+  name,
+  items,
+  value,
+  onChange,
+  search,
+  missing,
+  disabled = false,
+  style,
+}: {
+  label: string;
+  name: string;
+  items: readonly Pick[];
+  value: string;
+  onChange: (value: string) => void;
+  /** What the list holds, as its button and search say it ("versions"). */
+  search: string;
+  /** What a chosen value the list no longer holds says. */
+  missing?: string;
+  disabled?: boolean;
+  style?: FieldStyle;
+}) => (
+  <Field style={style}>
+    <FieldLabel>{label}</FieldLabel>
+    <Combobox
+      name={name}
+      items={[...withChosen(items, value, missing)]}
+      value={value === "" ? null : value}
+      disabled={disabled}
+      placeholder={`Search ${search}`}
+      triggerLabel={`Show the ${search}`}
+      onValueChange={(next) => {
+        if (next !== null) {
+          onChange(next);
+        }
+      }}
+    />
+  </Field>
+);
+
+/** One value of a short list under its label, from a menu. */
+export const ChoiceField = ({
+  label,
+  name,
+  items,
+  value,
+  onChange,
+  style,
+}: {
+  label: string;
+  name: string;
+  items: readonly Pick[];
+  value: string;
+  onChange: (value: string) => void;
+  style?: FieldStyle;
+}) => (
+  <Field style={style}>
+    <FieldLabel>{label}</FieldLabel>
+    <Choice
+      label={label}
+      name={name}
+      items={withChosen(items, value)}
+      value={value}
+      onValueChange={onChange}
+    />
+  </Field>
 );

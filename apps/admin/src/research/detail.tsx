@@ -1,13 +1,15 @@
 /**
- * One interview for staff, laid out for review: where it stands and what
- * can be done with it first, then what it found (the participant's
+ * One interview for staff, laid out for review: on a narrow screen a row
+ * of jumps first; where it stands, then what it found (the participant's
  * feedback, the persona's results and the reviews, the long fact lists
  * folded under their counts), staff notes, the recording with the
- * transcript under it (its player stays in view, and each line with audio
- * plays from there), and reference folded at the end: the facts noted,
- * timing, the version, the persona, details and who read it. Beside it on
- * a wide screen, in view as the page scrolls: where to go on the page and
- * the timeline; on a narrow one, a row of jumps at the top instead.
+ * transcript under it (its player stays in view, each line with audio
+ * plays from there and the line heard is marked), and reference folded at
+ * the end: the facts noted, timing, the version, the persona, details and
+ * who read it. What can't be undone (revoking the link, deleting the
+ * interview) waits in the Manage menu by the title. Beside it on a wide
+ * screen, in view as the page scrolls: where to go on the page and the
+ * timeline.
  */
 import type { LabDetail } from "@grasp-os/shared/interview-lab";
 import {
@@ -52,7 +54,6 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { formatTime } from "../admin/format.ts";
 import { PagePart, PartNote } from "../admin/page-part.tsx";
 import { AdminPage } from "../admin/page.tsx";
 import {
@@ -61,15 +62,16 @@ import {
   plural,
   reviewProblemWords,
 } from "../admin/words.ts";
-import { AddNote, DeleteInterview, Resend, RevokeLink } from "./actions.tsx";
+import { AddNote, ManageInterview, Resend, utc } from "./actions.tsx";
 import type { DetailProps } from "./actions.tsx";
 import { ConversationMeasures, InterviewRecording } from "./conversation.tsx";
 import { requestLab } from "./manage.ts";
 import { researchCrumb } from "./page.tsx";
 import { guidesOf, PersonaFacts } from "./persona-facts.tsx";
-import { playFromWords } from "./playback.tsx";
-import type { RecordingPlayback } from "./playback.tsx";
+import { heardLine, playFromWords, usePlayerState } from "./playback.tsx";
+import type { AskResearch, RecordingPlayback } from "./playback.tsx";
 import { clock, marksOf, recordingOf } from "./recording.ts";
+import type { LineMark } from "./recording.ts";
 import { RoleReviewPart } from "./role-review.tsx";
 import { Delivery, Status } from "./status.tsx";
 import { kindWords, languages, revisionLabel, variantWords } from "./words.ts";
@@ -165,6 +167,18 @@ const styles = stylex.create({
     outlineStyle: { default: "none", ":focus": "solid" },
   },
   participant: { backgroundColor: colors.muted },
+  // The line the recording plays now.
+  heard: { boxShadow: `inset 2px 0 0 ${colors.primary}` },
+  // The transcript's part, holding where links to it lead.
+  transcript: { position: "relative", minWidth: 0 },
+  // Where the contents list and the jumps lead for the transcript: this
+  // far above its heading, so the heading lands, and counts as being read,
+  // below the recording's player docked over the transcript, not under it.
+  transcriptTarget: {
+    position: "absolute",
+    insetBlockStart: `calc(-1 * (${size.appShellBar} + ${space["24"]}))`,
+    scrollMarginTop: space["6"],
+  },
   speaker: {
     display: "flex",
     alignItems: "center",
@@ -190,8 +204,6 @@ const styles = stylex.create({
   figure: { fontVariantNumeric: "tabular-nums" },
   words: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
 });
-
-const utc = (at: number) => `${formatTime(new Date(at))} UTC`;
 
 const reviewStates = {
   pending: "Review is in progress. Refresh in a moment.",
@@ -319,19 +331,16 @@ const Notes = ({ notes }: { notes: LabDetail["notes"] }) =>
     </div>
   ));
 
-/** Where in the recording to hear each transcript line from, by line. */
-const marksByLine = (interview: LabDetail): ReadonlyMap<number, number> => {
+/** Where in the recording to hear each transcript line from. */
+const lineMarks = (interview: LabDetail): readonly LineMark[] => {
   const recording = recordingOf(interview);
-  if (recording.kind !== "kept") {
-    return new Map();
-  }
-  return new Map(
-    marksOf(
-      recording.session,
-      interview.lineTimes,
-      interview.progress?.lines ?? []
-    ).map(({ line, at }) => [line, at])
-  );
+  return recording.kind === "kept"
+    ? marksOf(
+        recording.session,
+        interview.lineTimes,
+        interview.progress?.lines ?? []
+      )
+    : [];
 };
 
 const Transcript = ({
@@ -348,96 +357,133 @@ const Transcript = ({
     interview.findings,
     (finding) => finding.line
   );
-  const marks = marksByLine(interview);
+  const marks = lineMarks(interview);
+  const places = new Map(marks.map(({ line, at }) => [line, at]));
+  const state = usePlayerState(player);
+  const heard = player === null ? undefined : heardLine(marks, state);
   const turns = lines.map((line, index) => ({
     line,
     index,
     time: interview.lineTimes[index],
-    at: player === null ? undefined : marks.get(index),
+    at: player === null ? undefined : places.get(index),
   }));
   return (
-    <PagePart
-      id="transcript"
-      title="Transcript"
-      description={
-        lines.length === 0
-          ? undefined
-          : `${lines.length} ${plural(lines.length, "line", "lines")}. Play a line with audio from its time, or select the comment icon to add a private staff note.`
-      }
-    >
-      {lines.length === 0 ? (
-        <PartNote>No conversation yet.</PartNote>
-      ) : (
-        <div {...stylex.props(styles.stack)}>
-          {turns.map(({ line, index, time, at }) => (
-            <div
-              key={`line-${index}`}
-              id={`line-${index}`}
-              tabIndex={-1}
-              {...stylex.props(
-                styles.line,
-                line.from === "person" && styles.participant
-              )}
-            >
-              <div {...stylex.props(styles.speaker)}>
-                <div {...stylex.props(styles.row)}>
-                  <Text size="sm" weight="medium" color="default">
-                    {line.from === "person" ? interview.name : "Stephen"}
-                  </Text>
-                  <Text size="xs" color="muted">
-                    <span {...stylex.props(styles.figure)}>
-                      {`Line ${index + 1}`}
-                      {time === null || time === undefined
-                        ? ""
-                        : ` · ${new Date(time).toISOString().slice(11, 19)} UTC`}
-                    </span>
-                  </Text>
+    <div {...stylex.props(styles.transcript)}>
+      <span
+        id="transcript"
+        aria-hidden="true"
+        {...stylex.props(styles.transcriptTarget)}
+      />
+      <PagePart
+        title="Transcript"
+        description={
+          lines.length === 0
+            ? undefined
+            : `${lines.length} ${plural(lines.length, "line", "lines")}. Play from a line’s time, or add a private note to it.`
+        }
+      >
+        {lines.length === 0 ? (
+          <PartNote>No conversation yet.</PartNote>
+        ) : (
+          <div {...stylex.props(styles.stack)}>
+            {turns.map(({ line, index, time, at }) => (
+              <div
+                key={`line-${index}`}
+                id={`line-${index}`}
+                tabIndex={-1}
+                aria-current={index === heard ? "true" : undefined}
+                {...stylex.props(
+                  styles.line,
+                  line.from === "person" && styles.participant,
+                  index === heard && styles.heard
+                )}
+              >
+                <div {...stylex.props(styles.speaker)}>
+                  <div {...stylex.props(styles.row)}>
+                    <Text size="sm" weight="medium" color="default">
+                      {line.from === "person" ? interview.name : "Stephen"}
+                    </Text>
+                    <Text size="xs" color="muted">
+                      <span {...stylex.props(styles.figure)}>
+                        {`Line ${index + 1}`}
+                        {time === null || time === undefined
+                          ? ""
+                          : ` · ${new Date(time).toISOString().slice(11, 19)} UTC`}
+                      </span>
+                    </Text>
+                  </div>
+                  <div {...stylex.props(styles.row)}>
+                    {at === undefined || player === null ? null : (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        aria-label={playFromWords(index)}
+                        onClick={() => {
+                          player.seek(at);
+                          player.play();
+                        }}
+                      >
+                        <Icon icon={PlayIcon} />
+                        <span {...stylex.props(styles.figure)}>
+                          {clock(at)}
+                        </span>
+                      </Button>
+                    )}
+                    {line.removed ? null : (
+                      <AddNote
+                        id={interview.id}
+                        line={index}
+                        refresh={refresh}
+                      />
+                    )}
+                  </div>
                 </div>
-                <div {...stylex.props(styles.row)}>
-                  {at === undefined || player === null ? null : (
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      aria-label={playFromWords(index)}
-                      onClick={() => {
-                        player.seek(at);
-                        player.play();
-                      }}
-                    >
-                      <Icon icon={PlayIcon} />
-                      <span {...stylex.props(styles.figure)}>{clock(at)}</span>
-                    </Button>
-                  )}
-                  {line.removed ? null : (
-                    <AddNote id={interview.id} line={index} refresh={refresh} />
-                  )}
-                </div>
+                <Text color={line.removed ? "muted" : "default"}>
+                  <span {...stylex.props(styles.words)}>
+                    {line.removed ? "Line removed by participant" : line.text}
+                  </span>
+                </Text>
+                {line.file === undefined ? null : (
+                  <PartNote>{line.file}</PartNote>
+                )}
+                {(suggestions.get(index) ?? []).map(({ suggestion }) => (
+                  <div
+                    key={suggestion}
+                    {...stylex.props(styles.note, styles.suggestion)}
+                  >
+                    <Text size="xs" color="muted">
+                      Review suggestion
+                    </Text>
+                    <Text size="sm">{suggestion}</Text>
+                  </div>
+                ))}
+                <Notes notes={notes.get(index) ?? []} />
               </div>
-              <Text color={line.removed ? "muted" : "default"}>
-                <span {...stylex.props(styles.words)}>
-                  {line.removed ? "Line removed by participant" : line.text}
-                </span>
-              </Text>
-              {line.file === undefined ? null : (
-                <PartNote>{line.file}</PartNote>
-              )}
-              {(suggestions.get(index) ?? []).map(({ suggestion }) => (
-                <div
-                  key={suggestion}
-                  {...stylex.props(styles.note, styles.suggestion)}
-                >
-                  <Text size="xs" color="muted">
-                    Review suggestion
-                  </Text>
-                  <Text size="sm">{suggestion}</Text>
-                </div>
-              ))}
-              <Notes notes={notes.get(index) ?? []} />
-            </div>
-          ))}
-        </div>
-      )}
-    </PagePart>
+            ))}
+          </div>
+        )}
+      </PagePart>
+    </div>
+  );
+};
+
+/**
+ * The recording with the transcript under it: each line with audio plays
+ * from the recording's player, and the line heard is marked.
+ */
+export const ListenAndRead = ({
+  interview,
+  refresh,
+  ask,
+}: DetailProps & {
+  /** How the recording's clips are asked of Research: `requestLab` by default. */
+  ask?: AskResearch;
+}) => {
+  const [player, setPlayer] = useState<RecordingPlayback | null>(null);
+  return (
+    <InterviewRecording interview={interview} ask={ask} onPlayer={setPlayer}>
+      <Transcript interview={interview} refresh={refresh} player={player} />
+    </InterviewRecording>
   );
 };
 
@@ -703,17 +749,17 @@ const standingOf = (interview: LabDetail): string => {
   switch (status) {
     case "revoked": {
       if (consentAt === null) {
-        return `Link revoked — ${name} can no longer open it. Invitation deleted by ${utc(interview.expiresAt)}.`;
+        return `Link revoked before ${name} agreed. Invitation deleted by ${utc(interview.expiresAt)}.`;
       }
       const before =
         completedAt === null
           ? "Link revoked before the interview was completed."
           : `Completed ${utc(completedAt)}, then the link was revoked.`;
-      return `${before} Only the browser ${name} used can still open it, and only to withdraw or delete the interview. Audio training isn’t allowed and it won’t count toward anonymous statistics. Staff can read it until it’s deleted by ${utc(interview.expiresAt)}.`;
+      return `${before} ${name} can now only withdraw or delete it, and it’s left out of audio training and anonymous statistics. ${ends}`;
     }
     case "invited": {
       if (email === undefined) {
-        return `Personal link created. Waiting for ${name} to open it. ${ends}`;
+        return `Waiting for ${name} to open their personal link. ${ends}`;
       }
       if (delivery === "failed") {
         return `Invitation email couldn’t be delivered. Check the address and resend. ${ends}`;
@@ -739,9 +785,9 @@ const standingOf = (interview: LabDetail): string => {
   }
 };
 
-/** What can be done with the interview now, and where it stands. */
+/** Where the interview stands, and an invitation to send again while unused. */
 const Standing = ({ interview, refresh }: DetailProps) => (
-  <Card variant="outline" padding="lg">
+  <Card variant="outline">
     <div {...stylex.props(styles.band)}>
       <div {...stylex.props(styles.standing)}>
         <div {...stylex.props(styles.row)}>
@@ -754,22 +800,12 @@ const Standing = ({ interview, refresh }: DetailProps) => (
         <Text size="sm" color="secondary">
           <span {...stylex.props(styles.figure)}>{standingOf(interview)}</span>
         </Text>
-        {/* Revoking a finished interview changes no result: say what it does. */}
-        {interview.status === "completed" ? (
-          <Text size="xs" color="muted">
-            {`Revoking the link doesn’t remove these results: staff can still read them. It ends any audio training permission and keeps the interview out of anonymous statistics; ${interview.name} can then only withdraw or delete it, from the browser they used.`}
-          </Text>
-        ) : null}
       </div>
-      <div {...stylex.props(styles.row)}>
-        {interview.email !== undefined && interview.status === "invited" ? (
+      {interview.email !== undefined && interview.status === "invited" ? (
+        <div {...stylex.props(styles.row)}>
           <Resend interview={interview} refresh={refresh} />
-        ) : null}
-        {interview.status === "revoked" ? null : (
-          <RevokeLink interview={interview} refresh={refresh} />
-        )}
-        <DeleteInterview interview={interview} />
-      </div>
+        </div>
+      ) : null}
     </div>
   </Card>
 );
@@ -938,7 +974,7 @@ const Access = ({ interview }: { interview: LabDetail }) => (
 const Summary = ({ interview }: { interview: LabDetail }) => (
   <StatGroup aria-label="Interview summary" columns={4}>
     <Stat
-      label="Facts"
+      label="Facts noted"
       value={String(interview.facts)}
       change={`${interview.corrections} ${plural(interview.corrections, "correction", "corrections")}`}
     />
@@ -1042,8 +1078,6 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
     ...destinations.filter((part) => part.jump !== undefined),
     { id: "timeline", label: "Timeline", jump: "Timeline" },
   ];
-  // The recording's player, once it has one, so transcript lines play from it.
-  const [player, setPlayer] = useState<RecordingPlayback | null>(null);
   return (
     <AdminPage
       title={interview.name}
@@ -1060,32 +1094,37 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
         .filter(Boolean)
         .join(" · ")}
       action={
-        <Button
-          aria-label="Refresh interview"
-          size="icon-sm"
-          variant="ghost"
-          onClick={refresh}
-        >
-          <Icon icon={RefreshCwIcon} />
-        </Button>
+        <>
+          <ManageInterview interview={interview} refresh={refresh} />
+          <Button
+            aria-label="Refresh interview"
+            size="icon-sm"
+            variant="ghost"
+            onClick={refresh}
+          >
+            <Icon icon={RefreshCwIcon} />
+          </Button>
+        </>
       }
     >
       <div {...stylex.props(styles.layout)}>
         <div {...stylex.props(styles.column)}>
+          {agreed ? (
+            <nav
+              aria-label="Jump to a part of this interview"
+              {...stylex.props(styles.jumps)}
+            >
+              {jumps.map(({ id, jump }) => (
+                <Button key={id} asChild size="sm" variant="outline">
+                  <a href={`#${id}`}>{jump}</a>
+                </Button>
+              ))}
+            </nav>
+          ) : null}
           <Standing interview={interview} refresh={refresh} />
           {agreed ? (
             <>
               <Summary interview={interview} />
-              <nav
-                aria-label="Jump to a part of this interview"
-                {...stylex.props(styles.jumps)}
-              >
-                {jumps.map(({ id, jump }) => (
-                  <Button key={id} asChild size="sm" variant="outline">
-                    <a href={`#${id}`}>{jump}</a>
-                  </Button>
-                ))}
-              </nav>
               {interview.completedAt === null ? null : (
                 <>
                   <PagePart id="feedback" title="Participant feedback">
@@ -1114,20 +1153,14 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
               >
                 {notes.length === 0 ? (
                   <PartNote>
-                    Add a private note about the whole interview. Line notes
-                    appear inside the transcript.
+                    No notes on the whole interview. Notes on a line show in the
+                    transcript.
                   </PartNote>
                 ) : (
                   <Notes notes={notes} />
                 )}
               </PagePart>
-              <InterviewRecording interview={interview} onPlayer={setPlayer}>
-                <Transcript
-                  interview={interview}
-                  refresh={refresh}
-                  player={player}
-                />
-              </InterviewRecording>
+              <ListenAndRead interview={interview} refresh={refresh} />
               <Facts interview={interview} />
               <ConversationMeasures interview={interview} />
             </>
@@ -1142,7 +1175,7 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
               <PartNote>
                 {interview.status === "revoked"
                   ? "This link was revoked and can no longer be opened."
-                  : "The transcript, recording, and results will appear here once the participant agrees to the privacy notice (including audio recording) and starts talking."}
+                  : "The transcript, recording and results show here once the participant agrees to the privacy notice and starts talking."}
               </PartNote>
             </PagePart>
           )}

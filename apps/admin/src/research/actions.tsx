@@ -12,16 +12,29 @@ import {
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
+import {
   Field,
   FieldDescription,
   FieldLabel,
 } from "@grasp-os/ui/components/field";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import { Icon, MessageSquareIcon } from "@grasp-os/ui/lib/icons";
+import {
+  ChevronDownIcon,
+  TrashIcon,
+  Icon,
+  LinkIcon,
+  MessageSquareIcon,
+} from "@grasp-os/ui/lib/icons";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { formatTime } from "../admin/format.ts";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
 import { requestLab } from "./manage.ts";
 
@@ -37,42 +50,95 @@ export interface DetailProps {
   refresh: () => void;
 }
 
-/** Revokes the participant's link, once staff confirm. */
-export const RevokeLink = ({ interview, refresh }: DetailProps) => (
-  <ConfirmDialog
-    trigger={
-      <Button size="sm" variant="outline">
-        Revoke link
-      </Button>
-    }
-    title={`Revoke link for ${interview.name}?`}
-    description="The participant loses access to continue immediately, audio training stops, and no anonymous statistics will be kept. Staff can still read the interview until it is deleted or expires."
-    confirm="Revoke link"
-    command={{ action: "revoke", id: interview.id }}
-    done={refresh}
-  />
-);
+/** A time as the page shows it, in UTC. */
+export const utc = (at: number) => `${formatTime(new Date(at))} UTC`;
 
-/** Deletes the interview, once staff confirm, and returns to the list. */
-export const DeleteInterview = ({
-  interview,
-}: Pick<DetailProps, "interview">) => {
+/** What revoking the link does, said where staff confirm it. */
+const revokeWords = ({
+  name,
+  consentAt,
+  completedAt,
+  expiresAt,
+}: LabDetail): string => {
+  const until = utc(expiresAt);
+  if (consentAt === null) {
+    return `${name} can no longer open the link. The invitation is deleted by ${until}.`;
+  }
+  const after =
+    "Audio training stops, and the interview no longer counts toward anonymous statistics.";
+  return completedAt === null
+    ? `${name} can no longer continue; from the browser they used, they can only withdraw or delete the interview. ${after} Staff can read it until it’s deleted by ${until}.`
+    : `The results stay: staff can read them until they’re deleted by ${until}. ${name} can then only withdraw or delete the interview, from the browser they used. ${after}`;
+};
+
+/**
+ * What can't be undone, kept out of the way of reviewing: a menu that
+ * revokes the link (while it works) or deletes the interview, each only
+ * once staff confirm in a question that says what it does. The questions
+ * sit outside the menu, so they stay once it closes.
+ */
+export const ManageInterview = ({ interview, refresh }: DetailProps) => {
   const navigate = useNavigate();
+  const [asking, setAsking] = useState<"revoke" | "delete" | null>(null);
+  const answer = (question: "revoke" | "delete") => (open: boolean) => {
+    setAsking(open ? question : null);
+  };
+  const revocable = interview.status !== "revoked";
   return (
-    <ConfirmDialog
-      trigger={
-        <Button size="sm" variant="ghost">
-          Delete interview
-        </Button>
-      }
-      title={`Delete interview with ${interview.name}?`}
-      description="Permanently deletes the link, recordings, transcript, facts, feedback, reviews, and staff notes. No anonymous statistics will be kept. This can’t be undone."
-      confirm="Delete interview"
-      command={{ action: "delete", id: interview.id }}
-      done={async () => {
-        await navigate({ to: "/research/interviews", replace: true });
-      }}
-    />
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="outline">
+            Manage
+            <Icon icon={ChevronDownIcon} />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {revocable ? (
+            <DropdownMenuItem
+              icon={LinkIcon}
+              variant="destructive"
+              onSelect={() => {
+                setAsking("revoke");
+              }}
+            >
+              Revoke link
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem
+            icon={TrashIcon}
+            variant="destructive"
+            onSelect={() => {
+              setAsking("delete");
+            }}
+          >
+            Delete interview
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {revocable ? (
+        <ConfirmDialog
+          open={asking === "revoke"}
+          onOpenChange={answer("revoke")}
+          title={`Revoke link for ${interview.name}?`}
+          description={revokeWords(interview)}
+          confirm="Revoke link"
+          command={{ action: "revoke", id: interview.id }}
+          done={refresh}
+        />
+      ) : null}
+      <ConfirmDialog
+        open={asking === "delete"}
+        onOpenChange={answer("delete")}
+        title={`Delete interview with ${interview.name}?`}
+        description="Permanently deletes the link, recording, transcript, facts, feedback, reviews and staff notes. No anonymous statistics are kept. This can’t be undone."
+        confirm="Delete interview"
+        command={{ action: "delete", id: interview.id }}
+        done={async () => {
+          await navigate({ to: "/research/interviews", replace: true });
+        }}
+      />
+    </>
   );
 };
 

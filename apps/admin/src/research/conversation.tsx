@@ -21,14 +21,9 @@ import {
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -55,6 +50,8 @@ import {
   matching,
   measuresOf,
   monthsOf,
+  orderWords,
+  roleItems,
   roleNote,
 } from "./comparison.ts";
 import type { Filters } from "./comparison.ts";
@@ -68,14 +65,15 @@ import {
   recordingOf,
 } from "./recording.ts";
 import type { RecordingState } from "./recording.ts";
-import { FigureMatrix, MeterChart, ScoreChart } from "./result-parts.tsx";
-import type { Outcome } from "./summary.ts";
 import {
-  anyValue,
-  languages,
-  playedAsAssigned,
-  variantWords,
-} from "./words.ts";
+  ChoiceField,
+  ComboboxField,
+  FigureMatrix,
+  MeterChart,
+  ScoreChart,
+} from "./result-parts.tsx";
+import type { Outcome } from "./summary.ts";
+import { anyValue, languages, variantWords } from "./words.ts";
 
 const styles = stylex.create({
   filters: {
@@ -83,9 +81,10 @@ const styles = stylex.create({
     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))",
     gap: space["4"],
   },
-  // The group decides what can be compared at all, so it leads, wider.
+  // The group decides what can be compared at all, so it leads, wider:
+  // on a phone a row of its own, so a revision's name isn't cut off.
   group: {
-    gridColumn: { default: "span 2", "@media (width < 40rem)": "auto" },
+    gridColumn: { default: "span 2", "@media (width < 40rem)": "1 / -1" },
   },
   sample: {
     display: "flex",
@@ -99,57 +98,27 @@ const styles = stylex.create({
   list: { margin: 0, paddingInlineStart: space["5"] },
 });
 
-const Choice = ({
-  label,
-  value,
-  onChange,
-  options,
-  wide = false,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: readonly (readonly [string, string])[];
-  wide?: boolean;
-}) => (
-  <Field style={wide ? styles.group : undefined}>
-    <FieldLabel>{label}</FieldLabel>
-    <NativeSelect
-      value={value}
-      onChange={(event) => {
-        onChange(event.target.value);
-      }}
-    >
-      {options.map(([option, words]) => (
-        <NativeSelectOption key={option} value={option}>
-          {words}
-        </NativeSelectOption>
-      ))}
-    </NativeSelect>
-  </Field>
-);
-
 // What each kind of figure rests on, grouped as the table groups them.
 const howMeasured = [
   [
     "Conversation timing",
-    "Estimated in the participant’s browser while speaking, never from audio. Background noise, detector latency, and voice-service delay shift all timing numbers. Response gap averages the pause from the participant’s last words to Stephen starting (overlaps excluded). Interviewer share counts single-speaker time; both speaking counts all measured time. Interruptions count participant starts during Stephen’s speech per 10 minutes — treat as a rough signal only. Screen size reflects browser width, not the hardware device.",
+    "Estimated in the participant’s browser while they spoke, never from audio, so noise and delays shift it. Response gap is the pause from the participant’s last words to Stephen’s reply. Interviewer share counts only time one side spoke alone. Interruptions are the participant starting while Stephen spoke, a rough signal. Screen size is the browser’s width, not the device.",
   ],
   [
-    "Discovery scores and corrections",
-    "Scores count only facts Stephen noted and the participant approved unchanged. Because notes come from the participant’s browser, verify unusual scores against the transcript. Raw score weights every fact equally; weighted score counts Surface 1×, Operational 2×, and Hidden 3× (older revisions without depths have raw scores only). Corrections count facts edited, removed, or added during read-back.",
+    "Scores and corrections",
+    "Scores count only facts Stephen noted and the participant approved unchanged; check an unusual score against the transcript. Raw score weighs every fact the same; weighted counts Surface 1×, Operational 2× and Hidden 3×, and older revisions have none. Corrections are facts edited, removed or added at read-back.",
   ],
   [
-    "Role-play review (AI estimate)",
-    "AI estimates from the transcript, for staff only. Never use them to judge a participant. Interviews without a role review are excluded. “Played as assigned only” keeps interviews where both style and facts matched; a different style or contradiction sets the “Off script” badge. Note support excludes uncertain notes — check possibly unsupported notes against the transcript.",
+    "Role play (AI estimate)",
+    "Estimated by AI from the transcript, for staff only, never to judge a participant. Only interviews with a role review count. “Played as assigned only” keeps interviews whose style and facts both matched; a different style or a contradiction marks one Off script. Note support leaves out uncertain notes.",
   ],
   [
     "Audio kept",
-    "Counts current started interviews with saved audio and their total recorded length. New interviews require recording; earlier ones used an optional opt-in. Audio omits pauses, mutes, and gaps, so its length is shorter than total interview time. Audio is used for research and quality review and deleted with the interview; training Stephen requires separate per-interview permission.",
+    "Current started interviews with saved audio, and its length. Audio leaves out pauses and muted time, so it runs shorter than the interview. It’s deleted with the interview, and training Stephen on it needs the participant’s separate permission.",
   ],
   [
     "Sample size",
-    "Small groups vary widely by chance. Compare versions only once each has a solid sample of completed interviews.",
+    "Small groups vary a lot by chance: compare versions once each has enough completed interviews.",
   ],
 ] as const;
 
@@ -168,8 +137,11 @@ const unfiltered = {
  */
 export const ConversationComparison = ({
   rows,
+  added,
 }: {
   rows: readonly Outcome[];
+  /** Every interviewer version's label, archived ones too, oldest added first. */
+  added: readonly string[];
 }) => {
   const groups = groupsOf(rows);
   const [filters, setFilters] = useState<Filters>({
@@ -196,11 +168,12 @@ export const ConversationComparison = ({
     group: group.key,
     role: showRoleReview ? filters.role : anyValue,
   });
-  const versions = compare(shown);
+  const versions = compare(shown, added);
   const role = showRoleReview
     ? roleNote(
         matching(rows, { ...filters, group: group.key, role: anyValue }),
-        filters.role
+        filters.role,
+        "across all versions"
       )
     : null;
   const limits = [
@@ -217,81 +190,91 @@ export const ConversationComparison = ({
   return (
     <PagePart
       title="Compare interviewer versions"
-      description="Side-by-side results for one persona revision or own work. Figures are never combined across revisions."
+      description="Every interviewer version side by side, within one persona revision or own work."
     >
       <div {...stylex.props(styles.filters)}>
-        <Choice
+        <ComboboxField
           label="Group"
-          wide
+          name="compare-group"
+          search="groups"
+          style={styles.group}
           value={group.key}
           onChange={(value) => {
             set({ group: value, ...unfiltered });
           }}
-          options={groups.map((option) => [option.key, option.label])}
+          items={groups.map(({ key, label }) => ({ value: key, label }))}
         />
         {group.persona ? (
-          <Choice
+          <ChoiceField
             label="Variant"
+            name="compare-variant"
             value={filters.variant}
             onChange={(value) => {
               set({ variant: value });
             }}
-            options={[
-              [anyValue, "All variants"],
-              ...personaVariants.map(
-                (variant) => [variant, variantWords[variant].label] as const
-              ),
+            items={[
+              { value: anyValue, label: "All variants" },
+              ...personaVariants.map((variant) => ({
+                value: variant,
+                label: variantWords[variant].label,
+              })),
             ]}
           />
         ) : null}
         {showRoleReview ? (
-          <Choice
+          <ChoiceField
             label="Role play"
+            name="compare-role"
             value={filters.role}
             onChange={(value) => {
               set({ role: value });
             }}
-            options={[
-              [anyValue, "All interviews"],
-              [playedAsAssigned, "Played as assigned only"],
-            ]}
+            items={roleItems}
           />
         ) : null}
-        <Choice
+        <ChoiceField
           label="Language"
+          name="compare-language"
           value={filters.locale}
           onChange={(value) => {
             set({ locale: value });
           }}
-          options={[
-            [anyValue, "All languages"],
-            ...localesOf(inGroup).map(
-              (locale) => [locale, languages[locale]] as const
-            ),
+          items={[
+            { value: anyValue, label: "All languages" },
+            ...localesOf(inGroup).map((locale) => ({
+              value: locale,
+              label: languages[locale],
+            })),
           ]}
         />
-        <Choice
+        <ChoiceField
           label="Screen size"
+          name="compare-screen"
           value={filters.device}
           onChange={(value) => {
             set({ device: value });
           }}
-          options={[
-            [anyValue, "All screen sizes"],
-            ...devices.map((device) => [device, deviceWords[device]] as const),
+          items={[
+            { value: anyValue, label: "All screen sizes" },
+            ...devices.map((device) => ({
+              value: device,
+              label: deviceWords[device],
+            })),
           ]}
         />
-        <Choice
+        <ChoiceField
           label="Invited in"
+          name="compare-month"
           value={filters.month}
           onChange={(value) => {
             set({ month: value });
           }}
-          options={[
-            [anyValue, "Any month"],
-            ...monthsOf(inGroup).map(
-              (month) => [month, formatMonth(month)] as const
-            ),
+          items={[
+            { value: anyValue, label: "Any month" },
+            ...monthsOf(inGroup).map((month) => ({
+              value: month,
+              label: formatMonth(month),
+            })),
           ]}
         />
       </div>
@@ -338,7 +321,7 @@ export const ConversationComparison = ({
             />
           ) : null}
           <FigureMatrix
-            caption="Interviewer versions from oldest to newest. Under each figure, what it rests on."
+            caption={orderWords(versions, added)}
             columns={versions.map(({ version, interviews }) => ({
               name: version,
               detail: `${interviews} ${plural(interviews, "interview", "interviews")}`,

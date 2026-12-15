@@ -59,6 +59,13 @@ const revisionTwo: PersonaVersion = {
   ],
 };
 
+// Another persona, unplayed, saved at `createdAt`.
+const other = (
+  id: string,
+  name: string,
+  createdAt: number
+): PersonaVersion => ({ ...revisionOne, id, name, createdAt });
+
 // One interview pinned to revision 1.
 const pinnedRow: LabRow = {
   id: "94787f3f-5e86-421d-8755-175f6df5fd89",
@@ -170,11 +177,9 @@ const button = (name: string) => {
 };
 
 const field = (name: string) => {
-  const found = named("input, select, textarea", name);
+  const found = named("input, textarea", name);
   if (!(
-    found instanceof HTMLInputElement ||
-    found instanceof HTMLSelectElement ||
-    found instanceof HTMLTextAreaElement
+    found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement
   )) {
     throw new TypeError(`Missing field: ${name}`);
   }
@@ -206,14 +211,23 @@ const type = async (element: unknown, value: string) => {
   });
 };
 
-const choose = async (select: unknown, value: string) => {
-  if (!(select instanceof HTMLSelectElement)) {
-    throw new TypeError("Not a select");
+// Opens the control named `name` (a dropdown, or a combobox's list by its button) and picks `option`.
+// A dropdown's name also says its choice ("Sort: Recent first").
+const pick = async (name: string, option: string) => {
+  const control = [...scope().querySelectorAll("button")].find(
+    (each) => nameOf(each) === name || nameOf(each).startsWith(`${name}: `)
+  );
+  if (!(control instanceof HTMLButtonElement)) {
+    throw new TypeError(`Missing control: ${name}`);
   }
-  await act(() => {
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await press(control);
+  const item = [
+    ...document.querySelectorAll('[role="menuitemradio"], [role="option"]'),
+  ].find((each) => each.textContent.trim() === option);
+  if (!(item instanceof HTMLElement)) {
+    throw new TypeError(`Missing choice: ${option}`);
+  }
+  await press(item);
 };
 
 // What the page shows that `expected` lists, and what it shows that it shouldn't.
@@ -345,17 +359,15 @@ describe("personas", () => {
     }
   });
 
-  it("reads many facts calmly: topics closed with a count, a search that opens what it finds, and every topic on request", async () => {
+  it("reads many facts calmly: topics closed with a count, how depth counts on request, and every topic open on request", async () => {
     const page = await openPersonas(
       `/research/personas?persona=${personaId}`,
       () => [revisionTwo, revisionOne]
     );
+    const scoring = button("How depth counts");
     expect({
       rows: topicRows(),
-      // The weights are said once for the revision, not on every row.
-      weights: page
-        .main()
-        .includes("3 surface (1×) · 3 operational (2×) · 3 hidden (3×)"),
+      scoring: scoring.getAttribute("aria-expanded"),
     }).toStrictEqual({
       rows: {
         "Responsibilities · 3 facts": "false",
@@ -364,17 +376,18 @@ describe("personas", () => {
         "Exceptions · 2 facts": "false",
         "Knowledge · 1 fact": "false",
       },
-      weights: true,
+      scoring: "false",
     });
-    await type(field("Search facts"), "REFUND");
+    // How the facts spread over the depths, and what each counts, a press away.
+    await press(scoring);
     expect({
-      found: page.main().includes("1 of 9 facts match"),
-      rows: topicRows(),
-    }).toStrictEqual({
-      found: true,
-      rows: { "Exceptions · 1 of 2 facts": "true" },
-    });
-    await type(field("Search facts"), "");
+      open: scoring.getAttribute("aria-expanded"),
+      said: missing(page.main(), [
+        "3 surface facts, each counted 1×",
+        "3 operational facts, each counted 2×",
+        "3 hidden facts, each counted 3×",
+      ]),
+    }).toStrictEqual({ open: "true", said: [] });
     await press("Expand all");
     // Open, each fact says its own depth.
     expect({
@@ -388,6 +401,135 @@ describe("personas", () => {
     });
     await press("Collapse all");
     expect(Object.values(topicRows())).not.toContain("true");
+  });
+
+  it("searches every fact, lets topics open and close meanwhile, and on clearing gives back the topics open before it", async () => {
+    const page = await openPersonas(
+      `/research/personas?persona=${personaId}`,
+      () => [revisionTwo, revisionOne]
+    );
+    await press("Workflow · 2 facts");
+    await type(field("Search facts"), "REFUND");
+    expect({
+      found: page.main().includes("1 of 9 facts matches"),
+      rows: topicRows(),
+    }).toStrictEqual({
+      found: true,
+      rows: { "Exceptions · 1 of 2 facts": "true" },
+    });
+    // Topics still open and close while searching, and the search spans all facts.
+    await press("Exceptions · 1 of 2 facts");
+    await type(field("Search facts"), "close");
+    expect({
+      found: page.main().includes("2 of 9 facts match"),
+      rows: topicRows(),
+    }).toStrictEqual({
+      found: true,
+      rows: {
+        "Responsibilities · 1 of 3 facts": "true",
+        "Workflow · 1 of 2 facts": "true",
+      },
+    });
+    await press("Clear search");
+    const browsing = {
+      "Responsibilities · 3 facts": "false",
+      "Workflow · 2 facts": "true",
+      "Tools · 1 fact": "false",
+      "Exceptions · 2 facts": "false",
+      "Knowledge · 1 fact": "false",
+    };
+    expect({
+      search: field("Search facts").value,
+      rows: topicRows(),
+    }).toStrictEqual({ search: "", rows: browsing });
+    // A search that finds nothing says so and offers the way back.
+    await type(field("Search facts"), "payroll");
+    expect({
+      said: page.main().includes("No facts match “payroll”."),
+      rows: topicRows(),
+    }).toStrictEqual({ said: true, rows: {} });
+    await press("Show all facts");
+    expect({
+      search: field("Search facts").value,
+      focused: document.activeElement === field("Search facts"),
+      rows: topicRows(),
+    }).toStrictEqual({ search: "", focused: true, rows: browsing });
+  });
+
+  it("finds a fact to edit among many, and saves every fact, ending a search that hides what to fix", async () => {
+    const saved: LabCommand[] = [];
+    await openPersonas(
+      `/research/personas?persona=${personaId}`,
+      () => [revisionTwo, revisionOne],
+      (command) => {
+        saved.push(command);
+      }
+    );
+    await press("Edit persona");
+    await type(field("Search facts"), "vendor");
+    expect({
+      found: scope().textContent.includes("1 of 9 facts matches"),
+      knowledge: field("Knowledge fact 1").value,
+      others: named("input", "Workflow fact 1"),
+    }).toStrictEqual({
+      found: true,
+      knowledge: "Keeps a private list of vendor quirks",
+      others: undefined,
+    });
+    // Escape clears the search, not the dialog and what was typed in it.
+    await act(() => {
+      field("Search facts").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await settle();
+    expect({
+      dialog: scope() === document.body,
+      search: field("Search facts").value,
+      others: named("input", "Workflow fact 1") !== undefined,
+    }).toStrictEqual({ dialog: false, search: "", others: true });
+    await type(field("Search facts"), "vendor");
+    // Edited past the words searched, the fact stays in view; one added while searching shows too.
+    await type(field("Knowledge fact 1"), "x".repeat(501));
+    await press("Add fact to Knowledge");
+    await type(field("Knowledge fact 2"), "Knows each supplier’s cut-off");
+    // A search that hides the fact to fix ends on Save, which opens and focuses it.
+    await type(field("Search facts"), "ERP");
+    await press("Save revision 3");
+    const fix = field("Knowledge fact 1");
+    expect({
+      problem: scope().textContent.includes(
+        "Keep up to 30 facts, at most 500 characters each."
+      ),
+      search: field("Search facts").value,
+      opened: button("Knowledge · 2").getAttribute("aria-expanded"),
+      focused: document.activeElement === fix,
+      saved,
+    }).toStrictEqual({
+      problem: true,
+      search: "",
+      opened: "true",
+      focused: true,
+      saved: [],
+    });
+    await type(fix, "Keeps a private list of vendor quirks");
+    await press("Save revision 3");
+    expect(saved).toMatchObject([
+      {
+        action: "savePersona",
+        persona: {
+          facts: [...revisionTwo.facts, "Knows each supplier’s cut-off"],
+          factGuides: [
+            ...(revisionTwo.factGuides ?? []),
+            { topic: "knowledge", depth: "hidden" },
+          ],
+        },
+      },
+    ]);
   });
 
   it("names each fact's controls after it, and on a refused save opens and focuses what to fix and keeps what was typed", async () => {
@@ -407,7 +549,7 @@ describe("personas", () => {
     ].map((each) => each.getAttribute("aria-label"));
     expect(new Set(labels).size).toBe(labels.length);
     expect(labels).toContain("Remove fact 3 without a topic");
-    await choose(field("Topic for fact 1 without a topic"), "workflow");
+    await pick("Show the topics for fact 1 without a topic", "Workflow");
     await type(field("Name"), "Ines Vos");
     // Every topic closed: the fact to fix is out of sight when Save is pressed.
     await press("Expand all topics");
@@ -434,7 +576,7 @@ describe("personas", () => {
       saved: [],
     });
     // The rest filed at once, under one topic.
-    await choose(field("Topic for all 2 facts without one"), "exceptions");
+    await pick("Show the topics for all 2 facts without one", "Exceptions");
     await press("Save revision 2");
     expect(saved).toStrictEqual([
       {
@@ -457,6 +599,28 @@ describe("personas", () => {
         },
       },
     ]);
+  });
+
+  it("lists the personas last played or saved first, the rest by name, and every one by name on request", async () => {
+    await openPersonas("/research/personas", () => [
+      revisionTwo,
+      revisionOne,
+      other("3b8f1c2d-0a4e-4f6b-9c7d-1e2f3a4b5c6d", "Bram", 10),
+      other("4c9a2d3e-1b5f-4a7c-8d9e-2f3a4b5c6d7e", "Aart", 10),
+      // Saved after Ines Vos was last played.
+      other("5d0b3e4f-2c6a-4b8d-9e0f-3a4b5c6d7e8f", "Zoe", 150),
+    ]);
+    const names = ["Aart", "Bram", "Ines Vos", "Zoe"];
+    const listed = () =>
+      [...document.querySelectorAll("main a[href*='persona=']")].map((link) =>
+        names.find((name) => link.textContent.includes(name))
+      );
+    const recent = listed();
+    await pick("Sort", "Name, A to Z");
+    expect({ recent, byName: listed() }).toStrictEqual({
+      recent: ["Zoe", "Ines Vos", "Aart", "Bram"],
+      byName: names,
+    });
   });
 
   it("clears the list's filters once a persona is created, so the new one shows", async () => {

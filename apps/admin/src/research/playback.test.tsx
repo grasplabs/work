@@ -9,7 +9,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { ConversationDetails } from "./conversation.tsx";
+import { ConversationMeasures } from "./conversation.tsx";
+import { ListenAndRead } from "./detail.tsx";
 import { marksOf, sessionOf, wavOf } from "./recording.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -226,6 +227,9 @@ const interview = (change: Partial<LabDetail> = {}): LabDetail => ({
   ...change,
 });
 
+const keep = () => {
+  // Nothing here reads the interview again.
+};
 const show = async (
   detail: LabDetail,
   ask?: (command: LabCommand) => Promise<LabResult>
@@ -234,7 +238,14 @@ const show = async (
   document.body.replaceChildren(container);
   const root = createRoot(container);
   await act(async () => {
-    root.render(<ConversationDetails interview={detail} ask={ask} />);
+    // The recording with the transcript under it, as the interview's page
+    // shows them: its lines play from the recording's player.
+    root.render(
+      <>
+        <ListenAndRead interview={detail} ask={ask} refresh={keep} />
+        <ConversationMeasures interview={detail} />
+      </>
+    );
     await Promise.resolve();
   });
   return root;
@@ -271,6 +282,9 @@ const look = (lab: { asked: string[] }) => ({
       .map((element) => element.getAttribute("aria-label") ?? "")
       .find((label) => label.endsWith(" recording")) ?? "",
   time: /\d+:\d\d \/ \d+:\d\d/u.exec(text())?.[0] ?? "",
+  /** The transcript line marked as heard, and the player's words for it. */
+  heard: document.querySelector('[aria-current="true"]')?.id ?? "",
+  says: /Line \d+ · (?:Maya|Stephen)/u.exec(text())?.[0] ?? "",
 });
 
 describe("playing an interview's recording", () => {
@@ -316,6 +330,8 @@ describe("playing an interview's recording", () => {
         let: 0,
         control: "Play recording",
         time: "0:00 / 0:36",
+        heard: "",
+        says: "",
       },
       {
         asked: [0],
@@ -323,6 +339,8 @@ describe("playing an interview's recording", () => {
         let: 0,
         control: "Loading recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       // The next clip is read only once the first is in, one at a time.
       {
@@ -331,6 +349,8 @@ describe("playing an interview's recording", () => {
         let: 0,
         control: "Pause recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       {
         asked: [0, 1],
@@ -338,6 +358,8 @@ describe("playing an interview's recording", () => {
         let: 0,
         control: "Pause recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       // The first clip is let go once the second plays.
       {
@@ -346,6 +368,8 @@ describe("playing an interview's recording", () => {
         let: 1,
         control: "Pause recording",
         time: "0:10 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       {
         asked: [0, 1, 2],
@@ -353,6 +377,8 @@ describe("playing an interview's recording", () => {
         let: 1,
         control: "Pause recording",
         time: "0:10 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       {
         asked: [0, 1, 2],
@@ -360,6 +386,8 @@ describe("playing an interview's recording", () => {
         let: 1,
         control: "Pause recording",
         time: "0:14 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
     ]);
     await act(async () => {
@@ -369,7 +397,7 @@ describe("playing an interview's recording", () => {
     expect(held()).toStrictEqual([]);
   });
 
-  it("goes to a transcript line, reading only the clip there and the next", async () => {
+  it("plays from a transcript line, reading only the clip there and the next, and marks the line heard", async () => {
     browser();
     const lab = research();
     const root = await show(interview(), lab.ask);
@@ -384,12 +412,15 @@ describe("playing an interview's recording", () => {
     await lab.answer();
     steps.push({ ...look(lab), at: media.at(-1)?.currentTime });
     expect(steps).toStrictEqual([
+      // The line heard is marked in the transcript and named in the player.
       {
         asked: [2, 3],
         held: 2,
         let: 0,
         control: "Pause recording",
         time: "0:23 / 0:36",
+        heard: "line-1",
+        says: "Line 2 · Maya",
         at: 3,
       },
       // Clips 2 and 3 are let go: only the one playing and the next are held.
@@ -399,6 +430,8 @@ describe("playing an interview's recording", () => {
         let: 2,
         control: "Pause recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
         at: 0,
       },
     ]);
@@ -436,6 +469,8 @@ describe("playing an interview's recording", () => {
         let: 0,
         control: "Pause recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       {
         asked: [0, 1, 1, 2],
@@ -443,6 +478,8 @@ describe("playing an interview's recording", () => {
         let: 1,
         control: "Pause recording",
         time: "0:10 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
       {
         asked: [0, 1, 1, 2, 3, 0, 1],
@@ -450,6 +487,8 @@ describe("playing an interview's recording", () => {
         let: 4,
         control: "Pause recording",
         time: "0:00 / 0:36",
+        heard: "line-0",
+        says: "Line 1 · Stephen",
       },
     ]);
     await act(async () => {

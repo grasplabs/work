@@ -47,9 +47,9 @@ test("staff add an interviewer version and a persona, issue one personal link wi
     .toBe(true);
   await page.getByRole("button", { name: "Add version" }).click();
   const adding = page.getByRole("dialog");
-  await adding
-    .getByLabel("ElevenLabs agent")
-    .selectOption({ label: "Research interviewer" });
+  const agent = adding.getByRole("combobox", { name: "ElevenLabs agent" });
+  await agent.fill("Research");
+  await page.getByRole("option", { name: "Research interviewer" }).click();
   await expect(adding.getByText("Privacy settings verified")).toBeVisible();
   await expectUsableField(page, adding.getByLabel("Public label"));
   await adding.getByLabel("Public label").fill(version);
@@ -91,12 +91,26 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await page.getByRole("button", { name: "Personal link" }).click();
   const dialog = page.getByRole("dialog");
   await expectUsableField(page, dialog.getByLabel("Participant name"));
-  await dialog
-    .getByRole("combobox", { name: "Persona", exact: true })
-    .selectOption({ label: `${persona} (revision 1)` });
-  await dialog.getByLabel("Variant").selectOption("reserved");
-  await dialog.getByLabel("Interviewer version").selectOption(version);
+  const role = dialog.getByRole("combobox", { name: "Persona", exact: true });
+  await role.fill(persona);
+  await page.getByRole("option", { name: `${persona} (revision 1)` }).click();
+  await dialog.getByRole("button", { name: /^Variant\b/u }).click();
+  await page
+    .getByRole("menuitemradio", { name: "Reserved", exact: true })
+    .click();
+  const interviewer = dialog.getByRole("combobox", {
+    name: "Interviewer version",
+  });
+  await interviewer.press("ArrowDown");
+  await expect(
+    page.getByRole("option", { name: version, exact: true })
+  ).toBeVisible();
+  await interviewer.press("Enter");
+  await expect(interviewer).toHaveValue(version);
   await dialog.getByLabel("Participant name").fill(name);
+  await expect(
+    dialog.getByRole("button", { name: "Create link" })
+  ).toHaveAccessibleDescription(/Recording required.*deleted by/u);
   await dialog.getByRole("button", { name: "Create link" }).click();
   // The interview's own address, its token only in the fragment.
   await expect(
@@ -126,14 +140,17 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await expect(
     page.getByText("Reserved variant", { exact: false })
   ).toBeVisible();
-  await page.getByRole("button", { name: "Revoke link" }).click();
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Revoke link" }).click();
   const confirmation = page.getByRole("alertdialog");
   await confirmation.getByRole("button", { name: "Cancel" }).click();
   await expect(confirmation).toBeHidden();
-  await page.getByRole("button", { name: "Revoke link" }).click();
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Revoke link" }).click();
   await confirmation.getByRole("button", { name: "Revoke link" }).click();
   await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Delete interview" }).click();
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete interview" }).click();
   await confirmation.getByRole("button", { name: "Delete interview" }).click();
   await expect(
     page.getByRole("button", { name: "Personal link" })
@@ -192,6 +209,12 @@ test("staff find a fact in a collapsed topic and open the exact earlier revision
   ).toBeVisible();
   await expect(page.getByText("Books coaches", { exact: true })).toBeHidden();
   await search.clear();
+  await expect(topic).toHaveAttribute("aria-expanded", "false");
+  await topic.click();
+  await search.fill("refunds");
+  await search.clear();
+  await expect(topic).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("Books coaches", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Edit persona" }).click();
   await dialog.getByLabel("Background").fill("Manages all bookings.");
   await dialog.getByRole("button", { name: "Save revision 2" }).click();

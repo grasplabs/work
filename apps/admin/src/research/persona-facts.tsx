@@ -4,8 +4,9 @@
  * line, each with its depth. A revision of many facts can be searched and
  * opened whole. Older revisions have no topics or depths: their facts open
  * as one list, and their interviews keep the raw score only.
- * DepthMix says once, in one quiet line, how a revision's facts spread over
- * the depths and how much each depth counts.
+ * DepthMix keeps how a revision's facts spread over the depths, and how
+ * much each depth counts, behind one quiet "How depth counts".
+ * The fact search here serves the editor too.
  */
 import {
   factDepths,
@@ -25,11 +26,23 @@ import {
   AccordionTrigger,
 } from "@grasp-os/ui/components/accordion";
 import { Button } from "@grasp-os/ui/components/button";
-import { Input } from "@grasp-os/ui/components/input";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupClear,
+  InputGroupInput,
+} from "@grasp-os/ui/components/input-group";
 import { Text } from "@grasp-os/ui/components/text";
+import { Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { plural, whole } from "../admin/words.ts";
 
@@ -83,8 +96,8 @@ export const guidesOf = (
     ? persona.factGuides
     : null;
 
-// From this many facts a revision offers a search over them: fewer read at a glance.
-const searchFrom = 8;
+// From this many facts a search over them is offered: fewer read at a glance.
+export const searchFrom = 8;
 
 const styles = stylex.create({
   facts: { display: "grid", gap: space["3"] },
@@ -123,11 +136,24 @@ const styles = stylex.create({
   },
   quiet: { color: colors.mutedForeground },
   figure: { fontVariantNumeric: "tabular-nums" },
+  depths: {
+    display: "grid",
+    gap: space["2"],
+    margin: 0,
+    paddingBlockStart: space["2"],
+    paddingInlineStart: space["5"],
+    color: colors.bodyForeground,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+  },
 });
+
+const factsWords = (count: number) =>
+  `${whole(count)} ${plural(count, "fact", "facts")}`;
 
 /**
  * How a guided revision's facts spread over the depths and what each counts
- * in the weighted score, in one quiet line; nothing for an older one.
+ * in the weighted score, folded away until asked for; nothing for an older one.
  */
 export const DepthMix = ({
   persona,
@@ -145,18 +171,180 @@ export const DepthMix = ({
     }))
     .filter(({ count }) => count > 0);
   return (
-    <Text size="xs" color="muted">
-      <span {...stylex.props(styles.figure)}>
-        {counts
-          .map(
-            ({ depth, count }) =>
-              `${whole(count)} ${depthNames[depth].toLocaleLowerCase()} (${factWeights[depth]}×)`
-          )
-          .join(" · ")}
-      </span>
-    </Text>
+    <Collapsible variant="plain" fitContent>
+      <CollapsibleTrigger>How depth counts</CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul {...stylex.props(styles.depths, styles.figure)}>
+          {counts.map(({ depth, count }) => (
+            <li key={depth}>
+              {`${whole(count)} ${depthNames[depth].toLocaleLowerCase()} ${plural(count, "fact, counted", "facts, each counted")} ${factWeights[depth]}×`}
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   );
 };
+
+/** A fact a search can find: its key, the topic it sits under, and its words. */
+export interface Findable {
+  key: string;
+  section: string;
+  text: string;
+}
+
+const wordsOf = (query: string) =>
+  query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
+
+/** Whether the fact holds every word of the search. */
+const matches = (fact: string, words: string[]) => {
+  const text = fact.toLocaleLowerCase();
+  return words.every((word) => text.includes(word));
+};
+
+/**
+ * A search over facts filed in topics. It opens the topics that hold what it
+ * found; staff can still open and close topics while it runs, and clearing it
+ * gives back the topics open before it. What it found is fixed when the words
+ * change, so a fact edited while found stays in view.
+ */
+export const useFactSearch = () => {
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<string[] | null>(null);
+  const [browsing, setBrowsing] = useState<string[]>([]);
+  const [searched, setSearched] = useState<string[]>([]);
+  const inputId = useId();
+  const searching = found !== null;
+  const end = () => {
+    setQuery("");
+    setFound(null);
+  };
+  return {
+    query,
+    /** The keys of the facts found, or null when nothing is searched. */
+    found,
+    /** The search field's id, to put focus back in it. */
+    inputId,
+    /** The topics open now: the search's while it runs, otherwise staff's own. */
+    open: searching ? searched : browsing,
+    setOpen: searching ? setSearched : setBrowsing,
+    search: (next: string, facts: readonly Findable[]) => {
+      setQuery(next);
+      const words = wordsOf(next);
+      if (words.length === 0) {
+        setFound(null);
+        return;
+      }
+      const hits = facts.filter((fact) => matches(fact.text, words));
+      setFound(hits.map((fact) => fact.key));
+      setSearched([...new Set(hits.map((fact) => fact.section))]);
+    },
+    /** Ends the search, with focus in its field to search again. */
+    clear: () => {
+      end();
+      const field = document.querySelector(`#${CSS.escape(inputId)}`);
+      if (field instanceof HTMLElement) {
+        field.focus();
+      }
+    },
+    /** Starts afresh: no search, these topics open. */
+    reset: (open: string[]) => {
+      end();
+      setBrowsing(open);
+    },
+    /** Keeps a fact in view while searching, as one just added. */
+    keep: (key: string) => {
+      setFound((current) => (current === null ? null : [...current, key]));
+    },
+    /**
+     * Brings a fact, or a topic, into view: ends a search that hides it and
+     * opens its topic.
+     */
+    reveal: (section: string | undefined, key?: string) => {
+      const hidden = searching && (key === undefined || !found.includes(key));
+      if (hidden) {
+        end();
+      }
+      if (section !== undefined) {
+        (searching && !hidden ? setSearched : setBrowsing)((current) => [
+          ...new Set([...current, section]),
+        ]);
+      }
+    },
+  };
+};
+
+/**
+ * The search field over facts, with its clear button. Enter never sends the
+ * form round it, and Escape clears the search before it closes a dialog.
+ */
+export const FactSearchField = ({
+  search,
+  facts,
+  style,
+}: {
+  search: ReturnType<typeof useFactSearch>;
+  facts: readonly Findable[];
+  style?: LayoutStyle;
+}) => (
+  <InputGroup size="sm" style={style}>
+    <InputGroupAddon>
+      <Icon icon={SearchIcon} />
+    </InputGroupAddon>
+    <InputGroupInput
+      id={search.inputId}
+      type="search"
+      aria-label="Search facts"
+      placeholder="Search facts"
+      value={search.query}
+      onValueChange={(next: string) => {
+        search.search(next, facts);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+        }
+        if (event.key === "Escape" && search.query !== "") {
+          event.preventDefault();
+          search.clear();
+        }
+      }}
+    />
+    <InputGroupClear aria-label="Clear search" />
+  </InputGroup>
+);
+
+/** How many facts a search found, or, when none, the way back to all of them. */
+export const FactSearchStatus = ({
+  search,
+  found,
+  total,
+}: {
+  search: ReturnType<typeof useFactSearch>;
+  found: number;
+  total: number;
+}) => (
+  <div {...stylex.props(styles.tools)}>
+    <Text size="sm" color="muted">
+      <output {...stylex.props(styles.figure)}>
+        {found === 0
+          ? `No facts match “${search.query.trim()}”.`
+          : `${whole(found)} of ${factsWords(total)} ${plural(found, "matches", "match")}`}
+      </output>
+    </Text>
+    {found === 0 ? (
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          search.clear();
+        }}
+      >
+        Show all facts
+      </Button>
+    ) : null}
+  </div>
+);
 
 interface Fact {
   text: string;
@@ -201,15 +389,6 @@ const sectionsOf = (
   });
 };
 
-const factsWords = (count: number) =>
-  `${whole(count)} ${plural(count, "fact", "facts")}`;
-
-/** Whether the fact holds every word of the search. */
-const matches = (fact: string, words: string[]) => {
-  const text = fact.toLocaleLowerCase();
-  return words.every((word) => text.includes(word));
-};
-
 export const PersonaFacts = ({
   persona,
   headingLevel = 3,
@@ -218,55 +397,36 @@ export const PersonaFacts = ({
   /** The topics' heading level, to fit the page's outline. */
   headingLevel?: 3 | 4 | 5;
 }) => {
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<string[]>([]);
+  const search = useFactSearch();
   const sections = sectionsOf(persona);
   const total = persona.facts.length;
-  const words = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
-  const searching = words.length > 0;
+  const facts = sections.flatMap((section) =>
+    section.facts.map((fact) => ({
+      key: String(fact.index),
+      section: section.key,
+      text: fact.text,
+    }))
+  );
+  const { found } = search;
   const shown = sections
     .map((section) => ({
       ...section,
-      found: searching
-        ? section.facts.filter((fact) => matches(fact.text, words))
-        : section.facts,
+      found:
+        found === null
+          ? section.facts
+          : section.facts.filter((fact) => found.includes(String(fact.index))),
     }))
     .filter((section) => section.found.length > 0);
-  const found = shown.reduce((sum, section) => sum + section.found.length, 0);
-  const allOpen = shown.every((section) => open.includes(section.key));
-  const search = (next: string) => {
-    setQuery(next);
-    const nextWords = next
-      .trim()
-      .toLocaleLowerCase()
-      .split(/\s+/u)
-      .filter(Boolean);
-    // A search opens every topic that holds what it found.
-    if (nextWords.length > 0) {
-      setOpen(
-        sections
-          .filter((section) =>
-            section.facts.some((fact) => matches(fact.text, nextWords))
-          )
-          .map((section) => section.key)
-      );
-    }
-  };
+  const allOpen = shown.every((section) => search.open.includes(section.key));
   return (
     <div {...stylex.props(styles.facts)}>
       {total >= searchFrom || sections.length > 1 ? (
         <div {...stylex.props(styles.tools)}>
           {total >= searchFrom ? (
-            <Input
-              type="search"
-              size="sm"
-              aria-label="Search facts"
-              placeholder="Search facts"
-              value={query}
+            <FactSearchField
+              search={search}
+              facts={facts}
               style={styles.search}
-              onChange={(event) => {
-                search(event.target.value);
-              }}
             />
           ) : null}
           {shown.length > 1 ? (
@@ -274,7 +434,9 @@ export const PersonaFacts = ({
               variant="ghost"
               size="sm"
               onClick={() => {
-                setOpen(allOpen ? [] : shown.map((section) => section.key));
+                search.setOpen(
+                  allOpen ? [] : shown.map((section) => section.key)
+                );
               }}
             >
               {allOpen ? "Collapse all" : "Expand all"}
@@ -282,24 +444,23 @@ export const PersonaFacts = ({
           ) : null}
         </div>
       ) : null}
-      {searching ? (
-        <Text size="sm" color="muted">
-          <output {...stylex.props(styles.figure)}>
-            {`${whole(found)} of ${factsWords(total)} match`}
-          </output>
-        </Text>
-      ) : null}
+      {found === null ? null : (
+        <FactSearchStatus search={search} found={found.length} total={total} />
+      )}
       {shown.length === 0 ? null : (
         <Accordion
           multiple
           headingLevel={headingLevel}
-          value={open}
-          onValueChange={setOpen}
+          value={search.open}
+          onValueChange={(value) => {
+            search.setOpen(value);
+          }}
         >
           {shown.map((section) => {
-            const count = searching
-              ? `${whole(section.found.length)} of ${factsWords(section.facts.length)}`
-              : factsWords(section.facts.length);
+            const count =
+              found === null
+                ? factsWords(section.facts.length)
+                : `${whole(section.found.length)} of ${factsWords(section.facts.length)}`;
             return (
               <AccordionItem key={section.key} value={section.key}>
                 <AccordionTrigger>

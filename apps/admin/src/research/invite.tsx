@@ -22,6 +22,7 @@ import {
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import { Combobox } from "@grasp-os/ui/components/combobox";
 import {
   Dialog,
   DialogBody,
@@ -40,20 +41,25 @@ import {
   FieldSet,
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { NumberField } from "@grasp-os/ui/components/number-field";
+import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { CopyIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { formatDate, formatList, plural, whole } from "../admin/words.ts";
+import { Choice } from "./choice.tsx";
 import { requestLab } from "./manage.ts";
-import { kindWords, languages, textOf, variantWords } from "./words.ts";
+import {
+  kindWords,
+  languages,
+  ownWork,
+  ownWorkLabel,
+  textOf,
+  variantWords,
+} from "./words.ts";
 
 const styles = stylex.create({
   // The form holds the dialog's body and footer: it shrinks with the
@@ -72,6 +78,9 @@ const styles = stylex.create({
     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
     gap: space["4"],
   },
+  // What sending means for the participant, a line of its own over the
+  // actions: in sight however short the window, as the actions are.
+  consequence: { flexBasis: "100%" },
 });
 
 /** Most invitations one email command sends. */
@@ -151,23 +160,30 @@ const spreadWords = (count: number) =>
     })
   );
 
+/** The days typed, while they are a retention the service takes. */
+const keptOf = (days: number | null) =>
+  days !== null && days >= 1 && days <= labRetentionDays ? days : null;
+
 const InviteFields = ({
   setup,
   email,
+  kept,
+  now,
+  onDays,
 }: {
   setup: InviteSetup;
   email: boolean;
+  /** The retention typed, or null while it isn't one. */
+  kept: number | null;
+  /** The moment the form opened, that days count from. */
+  now: number;
+  onDays: (days: number | null) => void;
 }) => {
-  const [persona, setPersona] = useState("");
+  const [persona, setPersona] = useState(ownWork);
   const [variant, setVariant] = useState(email ? spread : "open");
   const [emails, setEmails] = useState("");
-  const [days, setDays] = useState<number | null>(setup.retentionDays);
-  // oxlint-disable-next-line react/hook-use-state -- the moment the form opened, never set
-  const [now] = useState(() => Date.now());
   const chosen = setup.personas.find((option) => option.id === persona);
   const count = addressesOf(emails).length;
-  const kept =
-    days !== null && days >= 1 && days <= labRetentionDays ? days : null;
   const variantNote = () => {
     if (variant !== spread) {
       return variantWords[
@@ -179,8 +195,11 @@ const InviteFields = ({
       : "Assigned evenly across Open, Reserved, and Distracted.";
   };
   const addressNote = () => {
+    // The limit, before anything is typed: own work carries one name.
     if (count === 0) {
-      return `One per line or comma-separated, up to ${emailBatch}. Each person receives a unique private link.`;
+      return chosen === undefined
+        ? `One address for own work, or up to ${emailBatch} with a persona. Each person receives a unique private link.`
+        : `Up to ${emailBatch}, one per line or comma-separated. Each person receives a unique private link.`;
     }
     if (count > emailBatch) {
       return `${count} addresses — send at most ${emailBatch} at once.`;
@@ -231,44 +250,47 @@ const InviteFields = ({
           <div {...stylex.props(styles.pair)}>
             <Field>
               <FieldLabel>Persona</FieldLabel>
-              <NativeSelect
+              <Combobox
                 name="persona"
+                placeholder="Search personas"
+                triggerLabel="Show the personas"
+                items={[
+                  { value: ownWork, label: ownWorkLabel },
+                  ...setup.personas.map((option) => ({
+                    value: option.id,
+                    label: `${option.name} (revision ${option.version})`,
+                  })),
+                ]}
                 value={persona}
-                onChange={(event) => {
-                  setPersona(event.target.value);
+                onValueChange={(next) => {
+                  // Cleared, it falls back to the participant's own work.
+                  setPersona(next ?? ownWork);
                 }}
-              >
-                <NativeSelectOption value="">
-                  Own work (no persona)
-                </NativeSelectOption>
-                {setup.personas.map((option) => (
-                  <NativeSelectOption key={option.id} value={option.id}>
-                    {`${option.name} (revision ${option.version})`}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+              />
             </Field>
             {chosen === undefined ? null : (
               <Field>
                 <FieldLabel>Variant</FieldLabel>
-                <NativeSelect
+                <Choice
+                  label="Variant"
                   name="variant"
+                  items={[
+                    ...(email
+                      ? [
+                          {
+                            value: spread,
+                            label: "Spread evenly across all three",
+                          },
+                        ]
+                      : []),
+                    ...personaVariants.map((option) => ({
+                      value: option,
+                      label: variantWords[option].label,
+                    })),
+                  ]}
                   value={variant}
-                  onChange={(event) => {
-                    setVariant(event.target.value);
-                  }}
-                >
-                  {email ? (
-                    <NativeSelectOption value={spread}>
-                      Spread evenly across all three
-                    </NativeSelectOption>
-                  ) : null}
-                  {personaVariants.map((option) => (
-                    <NativeSelectOption key={option} value={option}>
-                      {variantWords[option].label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                  onValueChange={setVariant}
+                />
               </Field>
             )}
           </div>
@@ -298,14 +320,15 @@ const InviteFields = ({
               </Field>
               <Field>
                 <FieldLabel>Interview focus</FieldLabel>
-                <NativeSelect name="kind" defaultValue="own">
-                  <NativeSelectOption value="own">
-                    {kindWords.own}
-                  </NativeSelectOption>
-                  <NativeSelectOption value="lead">
-                    {kindWords.lead}
-                  </NativeSelectOption>
-                </NativeSelect>
+                <Choice
+                  label="Interview focus"
+                  name="kind"
+                  items={[
+                    { value: "own", label: kindWords.own },
+                    { value: "lead", label: kindWords.lead },
+                  ]}
+                  defaultValue="own"
+                />
               </Field>
             </div>
           ) : null}
@@ -317,23 +340,25 @@ const InviteFields = ({
           <div {...stylex.props(styles.pair)}>
             <Field>
               <FieldLabel>Language</FieldLabel>
-              <NativeSelect name="locale" defaultValue="en">
-                {interviewLocales.map((locale) => (
-                  <NativeSelectOption key={locale} value={locale}>
-                    {languages[locale]}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+              <Choice
+                label="Language"
+                name="locale"
+                items={interviewLocales.map((locale) => ({
+                  value: locale,
+                  label: languages[locale],
+                }))}
+                defaultValue="en"
+              />
             </Field>
             <Field>
               <FieldLabel>Interviewer version</FieldLabel>
-              <NativeSelect name="version" defaultValue={setup.versions[0]}>
-                {setup.versions.map((version) => (
-                  <NativeSelectOption key={version} value={version}>
-                    {version}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+              <Combobox
+                name="version"
+                placeholder="Search versions"
+                triggerLabel="Show the versions"
+                items={setup.versions}
+                defaultValue={setup.versions[0] ?? null}
+              />
             </Field>
           </div>
           {email ? (
@@ -359,13 +384,13 @@ const InviteFields = ({
               name="retentionDays"
               suffix="days"
               defaultValue={setup.retentionDays}
-              onValueChange={setDays}
+              onValueChange={onDays}
             />
             <FieldDescription>
               <span {...stylex.props(styles.figure)}>
                 {kept === null
                   ? `Enter 1 to ${whole(labRetentionDays)} days (5 years), counted from today.`
-                  : `The interview and its audio are deleted on ${daysFrom(now, kept)}. If they haven’t agreed to take part by ${daysFrom(now, Math.min(labInviteDays, kept))}, the link stops working and the invitation is deleted then.`}
+                  : `Counted from today. If they haven’t agreed to take part by ${daysFrom(now, Math.min(labInviteDays, kept))}, the link stops working and the invitation is deleted then.`}
               </span>
             </FieldDescription>
           </Field>
@@ -584,6 +609,96 @@ const send = async (
 };
 
 /**
+ * The form: its fields in the body, which scrolls, and under it what
+ * sending means for the participant, then Cancel and the main action.
+ * The retention lives here, so that line follows the days typed.
+ */
+const InviteForm = ({
+  setup,
+  email,
+  busy,
+  error,
+  submit,
+  cancel,
+}: {
+  setup: InviteSetup;
+  email: boolean;
+  busy: boolean;
+  error: string | null;
+  submit: (form: FormData) => void;
+  cancel: () => void;
+}) => {
+  const [days, setDays] = useState<number | null>(setup.retentionDays);
+  // oxlint-disable-next-line react/hook-use-state -- the moment the form opened, never set
+  const [now] = useState(() => Date.now());
+  const consequenceId = useId();
+  const kept = keptOf(days);
+  const submitLabel = email ? "Send invitations" : "Create link";
+  const busyLabel = email ? "Sending…" : "Creating…";
+  return (
+    <form
+      autoComplete="off"
+      {...stylex.props(styles.dialogForm)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy) {
+          submit(new FormData(event.currentTarget));
+        }
+      }}
+    >
+      <DialogBody>
+        <div {...stylex.props(styles.form)}>
+          <InviteFields
+            setup={setup}
+            email={email}
+            kept={kept}
+            now={now}
+            onDays={setDays}
+          />
+          {error === null ? null : (
+            // Last in a body that may scroll: brought into view
+            // each time it says something new.
+            <div
+              key={error}
+              ref={(node) => {
+                node?.scrollIntoView({ block: "nearest" });
+              }}
+            >
+              <Alert variant="destructive">
+                <AlertTitle>{error}</AlertTitle>
+              </Alert>
+            </div>
+          )}
+        </div>
+      </DialogBody>
+      <DialogFooter>
+        <Text
+          id={consequenceId}
+          size="sm"
+          color="muted"
+          style={styles.consequence}
+        >
+          {kept === null
+            ? `Recording required. Enter 1 to ${whole(labRetentionDays)} days.`
+            : `Recording required. Interview and audio deleted by ${daysFrom(now, kept)}.`}
+        </Text>
+        <Button
+          type="button"
+          disabled={busy}
+          variant="outline"
+          onClick={cancel}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" disabled={busy} aria-describedby={consequenceId}>
+          {busy ? busyLabel : submitLabel}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+};
+
+/**
  * A dialog that invites by personal link or, with `email`, by email. The
  * page opens it from its own header Button, so the header can fold that
  * Button into its More menu on a phone.
@@ -628,8 +743,6 @@ export const Invite = ({
     refresh();
   };
   const title = email ? "Invite by email" : "Create personal link";
-  const submitLabel = email ? "Send invitations" : "Create link";
-  const busyLabel = email ? "Sending…" : "Creating…";
   return (
     <Dialog
       open={open}
@@ -659,51 +772,18 @@ export const Invite = ({
                   : "Create a private voice interview link to share yourself. Only a name is required."}
               </DialogDescription>
             </DialogHeader>
-            <form
-              autoComplete="off"
-              {...stylex.props(styles.dialogForm)}
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!busy) {
-                  void submit(new FormData(event.currentTarget));
-                }
+            <InviteForm
+              setup={setup}
+              email={email}
+              busy={busy}
+              error={error}
+              submit={(form) => {
+                void submit(form);
               }}
-            >
-              <DialogBody>
-                <div {...stylex.props(styles.form)}>
-                  <InviteFields setup={setup} email={email} />
-                  {error === null ? null : (
-                    // Last in a body that may scroll: brought into view
-                    // each time it says something new.
-                    <div
-                      key={error}
-                      ref={(node) => {
-                        node?.scrollIntoView({ block: "nearest" });
-                      }}
-                    >
-                      <Alert variant="destructive">
-                        <AlertTitle>{error}</AlertTitle>
-                      </Alert>
-                    </div>
-                  )}
-                </div>
-              </DialogBody>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  disabled={busy}
-                  variant="outline"
-                  onClick={() => {
-                    change(false);
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={busy}>
-                  {busy ? busyLabel : submitLabel}
-                </Button>
-              </DialogFooter>
-            </form>
+              cancel={() => {
+                change(false);
+              }}
+            />
           </>
         ) : null}
       </DialogContent>

@@ -105,33 +105,39 @@ const review = (change: Partial<RoleReview> = {}): RoleReview => ({
   ...change,
 });
 
+// The versions as staff added them, oldest first.
+const added = ["Stephen v1", "Stephen v2", "Stephen v3"];
+
 const cellsOf = (rows: LabRow[], label: string) =>
-  measuresOf(compare(rows), true)
+  measuresOf(compare(rows, added), true)
     .flatMap((group) => group.measures)
     .find((measure) => measure.label === label)?.cells;
 
 describe("comparing interviewer versions", () => {
   it("counts completion and kept audio against the same started interviews, never more than all of them", () => {
     const measures = measuresOf(
-      compare([
-        row({ recordedMs: 60_000, metrics: undefined }),
-        // Completed, then revoked: still completed, and still started.
-        row({ status: "revoked", recordedMs: 60_000, metrics: undefined }),
-        row({ status: "revoked", recordedMs: 0, metrics: undefined }),
-        row({ status: "invited", completedAt: null, metrics: undefined }),
-        archivedOutcome({
-          version: "Stephen v1",
-          locale: "en",
-          kind: "own",
-          score: 80,
-          rating: null,
-          facts: 1,
-          corrections: 0,
-          durationMs: 60_000,
-          review: null,
-          month: "2026-11",
-        }),
-      ]),
+      compare(
+        [
+          row({ recordedMs: 60_000, metrics: undefined }),
+          // Completed, then revoked: still completed, and still started.
+          row({ status: "revoked", recordedMs: 60_000, metrics: undefined }),
+          row({ status: "revoked", recordedMs: 0, metrics: undefined }),
+          row({ status: "invited", completedAt: null, metrics: undefined }),
+          archivedOutcome({
+            version: "Stephen v1",
+            locale: "en",
+            kind: "own",
+            score: 80,
+            rating: null,
+            facts: 1,
+            corrections: 0,
+            durationMs: 60_000,
+            review: null,
+            month: "2026-11",
+          }),
+        ],
+        added
+      ),
       false
     ).flatMap((group) => group.measures);
     const cells = (label: string) =>
@@ -182,8 +188,8 @@ describe("comparing interviewer versions", () => {
       { value: "1 of 2" },
       { value: "1 of 2", basis: "2 corrections" },
     ]);
-    expect(limitsOf(compare(rows), all, true)).toStrictEqual([
-      "1 interview has no timing measurements (typed interviews, sessions before measuring began, or visits without a consented voice call).",
+    expect(limitsOf(compare(rows, added), all, true)).toStrictEqual([
+      "1 interview has no timing: typed, held before timing began, or without a consented voice call.",
     ]);
   });
 
@@ -218,11 +224,13 @@ describe("comparing interviewer versions", () => {
         persona: { ...persona, variant: "distracted" },
       }),
     ];
-    expect(limitsOf(compare(rows), all, true)).toContain(
-      "These versions met a different mix of variants. Filter to one variant to compare like for like."
+    expect(limitsOf(compare(rows, added), all, true)).toContain(
+      "These versions met a different mix of variants. Pick one variant to compare like for like."
     );
-    expect(limitsOf(compare(rows), { variant: "open" }, true)).not.toContain(
-      "These versions met a different mix of variants. Filter to one variant to compare like for like."
+    expect(
+      limitsOf(compare(rows, added), { variant: "open" }, true)
+    ).not.toContain(
+      "These versions met a different mix of variants. Pick one variant to compare like for like."
     );
   });
 });
@@ -285,7 +293,7 @@ describe("role play in the comparison", () => {
     ]);
     // Own work has no role to play and no persona score.
     expect(
-      measuresOf(compare([row({ persona: undefined })]), false).map(
+      measuresOf(compare([row({ persona: undefined })], added), false).map(
         (group) => group.title
       )
     ).toStrictEqual([
@@ -308,7 +316,9 @@ describe("role play in the comparison", () => {
     expect(
       matching([own], { ...all, group: "none", role: "assigned" })
     ).toStrictEqual([own]);
-    expect(roleNote([row({ roleReview: review() })], "all")).toBeNull();
+    expect(
+      roleNote([row({ roleReview: review() })], "all", "with Stephen v1")
+    ).toBeNull();
   });
 
   it("keeps off-script interviews unless only those played as assigned are asked for, and says what that leaves out", () => {
@@ -322,11 +332,11 @@ describe("role play in the comparison", () => {
     expect(matching(rows, { ...all, role: "assigned" })).toStrictEqual([
       rows[0],
     ]);
-    expect(roleNote(rows, "all")).toBe(
-      "1 interview was flagged off script by the AI review and remains in these figures. Switch Role play to “Played as assigned only” to exclude it."
+    expect(roleNote(rows, "all", "with Stephen v1")).toBe(
+      "1 of 4 interviews with Stephen v1 was flagged off script by the AI review and remains in these figures. Switch Role play to “Played as assigned only” to exclude it."
     );
-    expect(roleNote(rows, "assigned")).toBe(
-      "Excluded 3 of 4 interviews (1 without a role review). Because interviewers can influence how participants play a role, this filter may bias the comparison."
+    expect(roleNote(rows, "assigned", "with Stephen v1")).toBe(
+      "Excluded 3 of 4 interviews with Stephen v1 (1 without a role review). Because interviewers can influence how participants play a role, this filter may bias these figures."
     );
   });
 });
@@ -341,6 +351,44 @@ const show = async (node: ReactNode) => {
   });
   return root;
 };
+// Lets the menu and list open and close, as a browser would between presses.
+const settled = async () => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    setTimeout(() => {
+      resolve(true);
+    }, 0);
+    await promise;
+  });
+};
+const press = async (element: Element | null | undefined) => {
+  if (!(element instanceof HTMLElement)) {
+    throw new TypeError("Nothing to press");
+  }
+  await act(async () => {
+    element.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+/** Picks `words` from a filter's menu, its button named by its label and what it holds. */
+const choose = async (label: string, words: string) => {
+  await press(document.querySelector(`button[aria-label^="${label}: "]`));
+  await press(
+    [...document.querySelectorAll('[role="menuitemradio"]')].find(
+      (item) => item.textContent.trim() === words
+    )
+  );
+};
+/** Picks `words` from a searchable list, opened by its button. */
+const pick = async (list: string, words: string) => {
+  await press(document.querySelector(`button[aria-label="Show the ${list}"]`));
+  await press(
+    [...document.querySelectorAll('[role="option"]')].find(
+      (option) => option.textContent.trim() === words
+    )
+  );
+};
 const headings = () =>
   [...document.querySelectorAll("thead th")].map(
     (cell) => cell.firstChild?.textContent
@@ -350,6 +398,7 @@ describe("the comparison on the page", () => {
   it("shows a column per version of the chosen group, and switches groups", async () => {
     const root = await show(
       <ConversationComparison
+        added={added}
         rows={[
           row({ metrics: metrics() }),
           row({ version: "Stephen v2" }),
@@ -362,17 +411,84 @@ describe("the comparison on the page", () => {
       />
     );
     expect(headings()).toStrictEqual(["Measure", "Stephen v3"]);
-    const groups = document.querySelector("select");
-    await act(async () => {
-      if (groups !== null) {
-        groups.value = `${persona.id}:2`;
-        groups.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      await Promise.resolve();
-    });
+    await pick("groups", "Ada · rev 2");
     expect(headings()).toContain("Stephen v1");
     expect(headings()).toContain("Stephen v2");
-    expect(document.body.textContent).toContain("Ada · rev 2");
+    expect(
+      document.querySelector<HTMLInputElement>('[role="combobox"]')?.value
+    ).toBe("Ada · rev 2");
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+});
+
+const caption = () => document.querySelector("caption")?.textContent;
+
+describe("the order and layout of versions on the page", () => {
+  it("keeps versions in the order staff added them whatever was invited first or filtered, and says so", async () => {
+    const root = await show(
+      <ConversationComparison
+        added={added}
+        rows={[
+          // Stephen v2 was invited first, and alone in Dutch.
+          row({ version: "Stephen v2", locale: "nl" }),
+          row({ version: "Stephen v2" }),
+          row({ version: "Pilot 10" }),
+          row({ version: "Pilot 9" }),
+          row(),
+        ]}
+      />
+    );
+    expect({ headings: headings(), caption: caption() }).toStrictEqual({
+      headings: ["Measure", "Stephen v1", "Stephen v2", "Pilot 9", "Pilot 10"],
+      caption:
+        "Interviewer versions in the order they were added, oldest first, then any without a record, by name.",
+    });
+    await choose("Language", "English");
+    expect(headings()).toStrictEqual([
+      "Measure",
+      "Stephen v1",
+      "Stephen v2",
+      "Pilot 9",
+      "Pilot 10",
+    ]);
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
+  it("names the version beside each value once there are too many to set side by side", async () => {
+    const many = ["v1", "v2", "v3", "v4"].map((name) => `Stephen ${name}`);
+    const root = await show(
+      <ConversationComparison
+        added={many}
+        rows={[
+          row(),
+          row({ version: "Stephen v2", status: "started", completedAt: null }),
+          row({ version: "Stephen v3" }),
+          row({ version: "Stephen v4" }),
+        ]}
+      />
+    );
+    const completed = [...document.querySelectorAll("tbody tr")].find(
+      (each) => each.firstElementChild?.textContent === "Completed"
+    );
+    // Each named on sight; a screen reader hears the column head instead.
+    expect(
+      [...(completed?.querySelectorAll("td") ?? [])].map((cell) => [
+        cell.querySelector('[aria-hidden="true"]')?.textContent,
+        cell.textContent,
+      ])
+    ).toStrictEqual([
+      ["Stephen v1", "Stephen v11 of 1started"],
+      ["Stephen v2", "Stephen v20 of 1started"],
+      ["Stephen v3", "Stephen v31 of 1started"],
+      ["Stephen v4", "Stephen v41 of 1started"],
+    ]);
+    expect(headings()).toStrictEqual(["Measure", ...many]);
     await act(async () => {
       root.unmount();
       await Promise.resolve();
@@ -384,6 +500,7 @@ describe("the score chart and filters on the page", () => {
   it("draws a meter out of 100 only for scored versions, naming what each rests on, and clears filters back to every interview", async () => {
     const root = await show(
       <ConversationComparison
+        added={added}
         rows={[
           row({ score: 80 }),
           row({ score: 60, locale: "nl" }),
@@ -410,16 +527,7 @@ describe("the score chart and filters on the page", () => {
         ["40", "100", "40 / 100 over 1 interview"],
       ],
     });
-    const language = [...document.querySelectorAll("select")].find((select) =>
-      [...select.options].some((option) => option.value === "nl")
-    );
-    await act(async () => {
-      if (language !== undefined) {
-        language.value = "nl";
-        language.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      await Promise.resolve();
-    });
+    await choose("Language", "Dutch");
     // One version left: nothing to compare, so no chart.
     expect({
       headings: headings(),
@@ -430,13 +538,11 @@ describe("the score chart and filters on the page", () => {
       sample: true,
       chart: "",
     });
-    const clear = [...document.querySelectorAll("button")].find(
-      (button) => button.textContent === "Clear filters"
+    await press(
+      [...document.querySelectorAll("button")].find(
+        (button) => button.textContent === "Clear filters"
+      )
     );
-    await act(async () => {
-      clear?.click();
-      await Promise.resolve();
-    });
     expect(headings()).toStrictEqual([
       "Measure",
       "Stephen v1",
@@ -459,6 +565,7 @@ describe("the role filter on the page", () => {
   it("compares versions on interviews played as assigned only", async () => {
     const root = await show(
       <ConversationComparison
+        added={added}
         rows={[
           row({ roleReview: review() }),
           row({
@@ -470,20 +577,13 @@ describe("the role filter on the page", () => {
     );
     expect(headings()).toStrictEqual(["Measure", "Stephen v1", "Stephen v2"]);
     expect(document.body.textContent).toContain(
-      "1 interview was flagged off script"
+      "1 of 2 interviews across all versions was flagged off script"
     );
-    const role = [...document.querySelectorAll("select")].find((select) =>
-      [...select.options].some((option) => option.value === "assigned")
-    );
-    await act(async () => {
-      if (role !== undefined) {
-        role.value = "assigned";
-        role.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      await Promise.resolve();
-    });
+    await choose("Role play", "Played as assigned only");
     expect(headings()).toStrictEqual(["Measure", "Stephen v1"]);
-    expect(document.body.textContent).toContain("Excluded 1 of 2 interviews.");
+    expect(document.body.textContent).toContain(
+      "Excluded 1 of 2 interviews across all versions."
+    );
     await act(async () => {
       root.unmount();
       await Promise.resolve();
