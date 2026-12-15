@@ -26,9 +26,8 @@ import { FrameLevels } from "../frame/sidebar.tsx";
 import type { Outside } from "../frame/way-out.tsx";
 import { useIntegrationsSection } from "./integrations-sidebar.tsx";
 
-// The sidebar's kinds of app while Integrations is open: each counts as
-// many apps as its own page (`/connectors?group=`) lists, the connected
-// ones too, so a kind stays while all its apps are connected.
+// The sidebar's kinds of app while Integrations is open: each kind that
+// still has an app nobody connected yet appears by name, with no count.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -121,19 +120,16 @@ const shown = async (
   });
 };
 
-/** Each kind's row: its count as it shows, by the kind it opens. */
-const kinds = (): Record<string, string | undefined> => {
-  const counts: Record<string, string | undefined> = {};
+/** Each kind's row: its rendered text, by the kind it opens. */
+const kinds = (): Record<string, string> => {
+  const rows: Record<string, string> = {};
   for (const link of document.querySelectorAll<HTMLAnchorElement>("nav a")) {
     const group = new URLSearchParams(link.search).get("group");
     if (group !== null) {
-      // The icon is hidden too, before it.
-      counts[group] = [...link.querySelectorAll("[aria-hidden='true']")].at(
-        -1
-      )?.textContent;
+      rows[group] = link.textContent.trim();
     }
   }
-  return counts;
+  return rows;
 };
 
 describe("the sidebar's kinds of app", () => {
@@ -145,7 +141,7 @@ describe("the sidebar's kinds of app", () => {
     document.body.replaceChildren();
   });
 
-  it("counts the apps of a kind nobody connected yet, as its page lists them", async () => {
+  it("shows a kind with an app nobody connected yet, without a count", async () => {
     await shown(
       [
         entry("gmail", "Email and calendar"),
@@ -154,7 +150,9 @@ describe("the sidebar's kinds of app", () => {
       [connected("gmail")]
     );
     await vi.waitFor(() => {
-      expect(kinds()).toStrictEqual({ "Email and calendar": "1" });
+      expect(kinds()).toStrictEqual({
+        "Email and calendar": "Email and calendar",
+      });
     });
   });
 
@@ -164,7 +162,7 @@ describe("the sidebar's kinds of app", () => {
       [connected("gmail")]
     );
     await vi.waitFor(() => {
-      expect(kinds()).toStrictEqual({ Chat: "1" });
+      expect(kinds()).toStrictEqual({ Chat: "Chat" });
     });
   });
 });

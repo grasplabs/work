@@ -24,7 +24,6 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
 
-import { formatNumber } from "../format.ts";
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { WayOut } from "../frame/way-out.tsx";
 import type { Outside } from "../frame/way-out.tsx";
@@ -35,7 +34,7 @@ import { integrationsOf } from "./integrations.ts";
 // Settings and the Brain are (frame/app-sidebar.tsx): its name
 // opens the overview, Back returns to the page they came from, and each
 // kind of app is a row that opens that kind whole on the overview
-// (`?group=`), with how many apps it holds once the catalog is read.
+// (`?group=`).
 
 /** Each kind of app's icon, as its row shows it. */
 const kindIcons: Readonly<Record<CatalogGroup, IconData>> = {
@@ -59,21 +58,21 @@ const kindIcons: Readonly<Record<CatalogGroup, IconData>> = {
 };
 
 /**
- * How many apps each kind holds, by the same rule as the kind's own page:
- * the apps of that kind nobody connected yet (what is connected stands
- * under Connected).
+ * Which kinds hold at least one listed app nobody connected yet, by the
+ * same rule as the kind's own page (what is connected stands under
+ * Connected).
  */
-const kindCounts = (
+const availableKinds = (
   entries: Parameters<typeof integrationsOf>[0],
   connections: Parameters<typeof integrationsOf>[1]
-): Map<CatalogGroup, number> => {
-  const counts = new Map<CatalogGroup, number>();
+): Set<CatalogGroup> => {
+  const kinds = new Set<CatalogGroup>();
   for (const integration of integrationsOf(entries, connections)) {
     if (integration.listed && integration.connections.length === 0) {
-      counts.set(integration.group, (counts.get(integration.group) ?? 0) + 1);
+      kinds.add(integration.group);
     }
   }
-  return counts;
+  return kinds;
 };
 
 /** Integrations' kinds of app, as the sidebar's section; undefined outside Integrations. */
@@ -102,13 +101,14 @@ export const useIntegrationsSection = (
   const connections = read?.connections;
   const entries = catalog?.state === "ready" ? catalog.data.entries : [];
   const chosen = catalogGroups.find((group) => group === search.group);
-  const counts = kindCounts(
+  const available = availableKinds(
     entries,
     connections?.state === "ready" ? connections.data : []
   );
-  const kinds = catalogGroups.filter(
-    (group) => entries.length === 0 || (counts.get(group) ?? 0) > 0
-  );
+  const kinds =
+    entries.length === 0
+      ? catalogGroups
+      : catalogGroups.filter((group) => available.has(group));
   return {
     id: "integrations",
     title: t`Connectors`,
@@ -129,17 +129,13 @@ export const useIntegrationsSection = (
       {
         id: "kinds",
         label: t`Kinds of app`,
-        rows: kinds.map((group) => {
-          const count = counts.get(group);
-          return {
-            id: group,
-            label: i18n._(groupLabel[group]),
-            icon: kindIcons[group],
-            render: <Link search={{ group }} to="/connectors" />,
-            current: chosen === group,
-            ...(count === undefined ? {} : { end: formatNumber(count) }),
-          };
-        }),
+        rows: kinds.map((group) => ({
+          id: group,
+          label: i18n._(groupLabel[group]),
+          icon: kindIcons[group],
+          render: <Link search={{ group }} to="/connectors" />,
+          current: chosen === group,
+        })),
       },
     ],
     navLabel: t`Kinds of app`,
