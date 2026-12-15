@@ -50,10 +50,10 @@ export const manage = async (command: LabCommand) => {
 export const stephen: InterviewerVersionInput = {
   label: "Stephen v1",
   agentId: "agent_test",
-  promptVersion: "prompt-1",
-  model: "model-1",
-  voice: "voice-1",
-  conversationSettings: "settings-1",
+  promptVersion: "agtvrsn_saved",
+  model: "gpt-4o-mini",
+  voice: "voice_week",
+  conversationSettings: "agtvrsn_saved",
   providerRecordingOff: true,
   providerRetentionDays: 30,
 };

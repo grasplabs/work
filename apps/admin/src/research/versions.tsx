@@ -1,17 +1,14 @@
-/**
- * Interviewer versions, as staff manage them in Settings: each one
- * ElevenLabs agent with the public labels of its prompt, model, voice and
- * conversation settings, and staff's word that the provider records
- * nothing and keeps a conversation at most so many days. A version never
- * changes: a new configuration is a new version under a new label, so
- * results stay comparable. Archiving takes a version off new invites and
- * public sign-ups; its interviews and results stay.
- */
-import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
-import { interviewerVersionInputSchema } from "@grasp-os/shared/interview-lab";
+/** Interviewer versions keep the configuration recorded when staff added them. */
+import {
+  agentPrivacyProblem,
+  agentRetentionDays,
+  agentVersionInput,
+  interviewerVersionInputSchema,
+} from "@grasp-os/shared/interview-lab";
 import type {
+  AgentPrivacy,
   InterviewerVersion,
-  InterviewerVersionInput,
+  LabResult,
 } from "@grasp-os/shared/interview-lab";
 import {
   Accordion,
@@ -34,7 +31,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
-import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import {
   Dialog,
   DialogBody,
@@ -47,18 +43,20 @@ import {
 } from "@grasp-os/ui/components/dialog";
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldError,
   FieldLabel,
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
-import { NumberField } from "@grasp-os/ui/components/number-field";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@grasp-os/ui/components/native-select";
 import { ArchiveIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { PagePart } from "../admin/page-part.tsx";
 import { formatDate, plural } from "../admin/words.ts";
@@ -69,20 +67,15 @@ const styles = stylex.create({
   list: { display: "grid", gap: space["3"] },
   card: { display: "grid", gap: space["3"] },
   form: { display: "grid", gap: space["5"] },
-  pair: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
-    gap: space["4"],
-  },
   badges: { display: "flex", flexWrap: "wrap", gap: space["1"] },
 });
 
-/** What staff confirmed of the provider when they added the version, in a few words. */
-const attestationOf = ({
+/** Recording and retention as stored for this version. */
+const privacyOf = ({
   providerRetentionDays: days,
 }: Pick<InterviewerVersion, "providerRetentionDays">): string =>
   days === 0
-    ? "Provider recording off · no retention"
+    ? "Provider recording off · 0-day retention setting"
     : `Provider recording off · ≤ ${days}d retention`;
 
 const dateOf = (at: number) => formatDate(new Date(at).toISOString());
@@ -116,6 +109,38 @@ const ArchiveVersion = ({
   />
 );
 
+const AgentDetails = ({
+  agent,
+}: {
+  agent: AgentPrivacy | InterviewerVersion;
+}) => (
+  <KeyValueList
+    orientation="horizontal"
+    divided
+    items={[
+      {
+        id: "agent",
+        label: "ElevenLabs agent",
+        value: agent.agentId,
+        mono: true,
+        copyable: true,
+      },
+      {
+        id: "prompt",
+        label: "Prompt version",
+        value: agent.promptVersion,
+      },
+      { id: "model", label: "Model", value: agent.model },
+      { id: "voice", label: "Voice", value: agent.voice },
+      {
+        id: "settings",
+        label: "Conversation settings",
+        value: agent.conversationSettings,
+      },
+    ]}
+  />
+);
+
 const VersionCard = ({
   version,
   changed,
@@ -146,33 +171,9 @@ const VersionCard = ({
               <Badge dot variant={archivedAt === null ? "success" : "default"}>
                 {archivedAt === null ? "Active" : "Archived"}
               </Badge>
-              <Badge variant="outline">{attestationOf(version)}</Badge>
+              <Badge variant="outline">{privacyOf(version)}</Badge>
             </div>
-            <KeyValueList
-              orientation="horizontal"
-              divided
-              items={[
-                {
-                  id: "agent",
-                  label: "ElevenLabs agent",
-                  value: version.agentId,
-                  mono: true,
-                  copyable: true,
-                },
-                {
-                  id: "prompt",
-                  label: "Prompt version",
-                  value: version.promptVersion,
-                },
-                { id: "model", label: "Model", value: version.model },
-                { id: "voice", label: "Voice", value: version.voice },
-                {
-                  id: "settings",
-                  label: "Conversation settings",
-                  value: version.conversationSettings,
-                },
-              ]}
-            />
+            <AgentDetails agent={version} />
           </div>
         </CardContent>
       </section>
@@ -180,132 +181,134 @@ const VersionCard = ({
   );
 };
 
-/** The add form's fields as typed: words, the retention days and the attestation. */
-interface Draft {
-  label: string;
-  agentId: string;
-  promptVersion: string;
-  model: string;
-  voice: string;
-  conversationSettings: string;
-  providerRetentionDays: number | null;
-  providerRecordingOff: boolean;
-}
-type DraftField = keyof Draft;
-const blank: Draft = {
-  label: "",
-  agentId: "",
-  promptVersion: "",
-  model: "",
-  voice: "",
-  conversationSettings: "",
-  providerRetentionDays: 0,
-  providerRecordingOff: false,
+type AgentPage = Extract<LabResult, { type: "agents" }>;
+type Directory = Pick<AgentPage, "agents" | "nextCursor"> & {
+  loading: boolean;
+  error?: string;
+};
+type Selection =
+  | { agentId: string; status: "reading" }
+  | { agentId: string; status: "failed"; message: string }
+  | { agentId: string; status: "ready"; agent: AgentPrivacy };
+
+// Agent names belong to the private workspace. Suggest a separate public label.
+const suggestedLabel = (taken: readonly InterviewerVersion[]) => {
+  const labels = new Set(taken.map(({ label }) => label));
+  let index = 1;
+  while (labels.has(`Stephen v${index}`)) {
+    index += 1;
+  }
+  return `Stephen v${index}`;
 };
 
-const identifierWords =
-  "Use up to 128 letters, digits, spaces and . _ : / -, starting with a letter or a digit. “unspecified” is taken.";
-/** What to fix in a field the version's schema refused. */
-const fieldWords: Record<DraftField, string> = {
-  label: "Enter a label of up to 64 characters, such as “Stephen v2”.",
-  agentId:
-    "Enter the agent’s ID from ElevenLabs: “agent_” followed by letters and digits.",
-  promptVersion: identifierWords,
-  model: identifierWords,
-  voice: identifierWords,
-  conversationSettings: identifierWords,
-  providerRetentionDays: "Enter 0 to 30 days.",
-  providerRecordingOff:
-    "Confirm the provider settings in ElevenLabs before adding the version.",
-};
-const isField = (key: PropertyKey | undefined): key is DraftField =>
-  typeof key === "string" && Object.hasOwn(fieldWords, key);
-
-/**
- * The version to add, or what to fix in each field: the shared schema's
- * checks, the lab's own, said here first in words of each field. A label
- * is never reused, archived versions' included, and the agent is never
- * the one client interviews use.
- */
-const versionOf = (
-  draft: Draft,
-  taken: readonly InterviewerVersion[]
-):
-  | { version: InterviewerVersionInput }
-  | { problems: Partial<Record<DraftField, string>> } => {
-  const typed = {
-    ...draft,
-    label: draft.label.trim(),
-    agentId: draft.agentId.trim(),
-    promptVersion: draft.promptVersion.trim(),
-    model: draft.model.trim(),
-    voice: draft.voice.trim(),
-    conversationSettings: draft.conversationSettings.trim(),
-  };
-  const parsed = interviewerVersionInputSchema.safeParse(typed);
-  const problems: Partial<Record<DraftField, string>> = {};
-  for (const { path } of parsed.success ? [] : parsed.error.issues) {
-    const [field] = path;
-    if (isField(field)) {
-      problems[field] ??= fieldWords[field];
-    }
+const AgentSummary = ({ agent }: { agent: AgentPrivacy }) => {
+  const days = agentRetentionDays(agent);
+  if (days === null) {
+    return null;
   }
-  const owner = taken.find(({ label }) => label === typed.label);
-  if (owner !== undefined) {
-    problems.label = `${owner.archivedAt === null ? "A version" : "An archived version"} already has this label. Labels are never reused: give this configuration a new one.`;
-  }
-  if (typed.agentId === productionInterviewAgent) {
-    problems.agentId =
-      "This is the agent client interviews use. Create a separate ElevenLabs agent for Research.";
-  }
-  return parsed.success && Object.keys(problems).length === 0
-    ? { version: parsed.data }
-    : { problems };
+  return (
+    <div {...stylex.props(styles.list)}>
+      <Alert variant="success">
+        <AlertTitle>Privacy settings verified</AlertTitle>
+        <AlertDescription>
+          {agent.zeroRetentionMode
+            ? "Zero retention mode is on."
+            : `Voice recording is off. Retention is set to ${days} ${plural(days, "day", "days")}.`}
+        </AlertDescription>
+      </Alert>
+      <Accordion>
+        <AccordionItem value="details">
+          <AccordionTrigger>Agent details</AccordionTrigger>
+          <AccordionContent>
+            <AgentDetails agent={agent} />
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    </div>
+  );
 };
 
-const TextField = ({
-  field,
-  label,
-  description,
-  placeholder,
-  draft,
-  problems,
-  change,
-  mono = false,
+const AgentPicker = ({
+  directory,
+  selection,
+  busy,
+  choose,
+  loadMore,
 }: {
-  field: Exclude<DraftField, "providerRetentionDays" | "providerRecordingOff">;
-  label: string;
-  description?: string;
-  placeholder?: string;
-  draft: Draft;
-  problems: Partial<Record<DraftField, string>>;
-  change: (next: Partial<Draft>) => void;
-  mono?: boolean;
-}) => (
-  <Field data-invalid={problems[field] !== undefined}>
-    <FieldLabel>{label}</FieldLabel>
-    <Input
-      name={field}
-      autoComplete="off"
-      spellCheck={false}
-      maxLength={field === "label" ? 64 : 128}
-      placeholder={placeholder}
-      value={draft[field]}
-      mono={mono}
-      onChange={(event) => {
-        change({ [field]: event.currentTarget.value });
-      }}
-    />
-    {problems[field] === undefined ? null : (
-      <FieldError>{problems[field]}</FieldError>
-    )}
-    {problems[field] !== undefined || description === undefined ? null : (
-      <FieldDescription>{description}</FieldDescription>
-    )}
-  </Field>
-);
+  directory: Directory;
+  selection: Selection | null;
+  busy: boolean;
+  choose: (agentId: string) => void;
+  loadMore: () => void;
+}) => {
+  const { agents } = directory;
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const agent of agents) {
+    if (names.has(agent.name)) {
+      duplicates.add(agent.name);
+    }
+    names.add(agent.name);
+  }
+  const empty =
+    !directory.loading &&
+    agents.length === 0 &&
+    directory.nextCursor === undefined;
+  const error =
+    directory.error ??
+    (empty
+      ? "No Research agents found. Create a dedicated agent in ElevenLabs, then try again."
+      : null);
+  return (
+    <>
+      {agents.length > 0 && (
+        <Field>
+          <FieldLabel>ElevenLabs agent</FieldLabel>
+          <NativeSelect
+            name="agentId"
+            value={selection?.agentId ?? ""}
+            disabled={busy}
+            onChange={(event) => {
+              choose(event.target.value);
+            }}
+          >
+            <NativeSelectOption value="">Choose an agent</NativeSelectOption>
+            {agents.map((agent) => (
+              <NativeSelectOption key={agent.agentId} value={agent.agentId}>
+                {duplicates.has(agent.name)
+                  ? `${agent.name} (${agent.agentId})`
+                  : agent.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+      )}
+      {directory.loading && <output>Loading ElevenLabs agents…</output>}
+      {!directory.loading && agents.length === 0 && error === null && (
+        <output>
+          No eligible agents on this page. Load more to keep looking.
+        </output>
+      )}
+      {error !== null && (
+        <Alert variant="destructive">
+          <AlertTitle>{error}</AlertTitle>
+        </Alert>
+      )}
+      {!directory.loading &&
+        (error !== null || directory.nextCursor !== undefined) && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={loadMore}
+          >
+            {error === null ? "Load more agents" : "Retry loading agents"}
+          </Button>
+        )}
+    </>
+  );
+};
 
-/** Adds an interviewer version: its labels, its agent and staff's word on the provider. */
 const AddVersion = ({
   taken,
   added,
@@ -313,55 +316,148 @@ const AddVersion = ({
   taken: readonly InterviewerVersion[];
   added: () => void;
 }) => {
-  const [open, setOpen] = useState(false);
+  const [directory, setDirectory] = useState<Directory | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [label, setLabel] = useState("");
+  const [takenLabel, setTakenLabel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState(blank);
-  const [problems, setProblems] = useState<Partial<Record<DraftField, string>>>(
-    {}
-  );
-  const [error, setError] = useState<string | null>(null);
-  const change = (next: Partial<Draft>) => {
-    setDraft((now) => ({ ...now, ...next }));
-    // A field changed is checked again on the next submit.
-    setProblems((now) =>
-      Object.fromEntries(
-        Object.entries(now).filter(([field]) => !Object.hasOwn(next, field))
-      )
-    );
+  const saving = useRef(false);
+
+  const load = async (page?: Directory) => {
+    const pending = {
+      agents: page?.agents ?? [],
+      nextCursor: page?.nextCursor,
+      loading: true,
+    };
+    setDirectory(pending);
+    const result = await requestLab({
+      action: "listAgents",
+      cursor: pending.nextCursor,
+    });
+    setDirectory((current) => {
+      if (current !== pending) {
+        return current;
+      }
+      if (result.type !== "agents") {
+        return {
+          ...pending,
+          loading: false,
+          error:
+            result.type === "error"
+              ? result.message
+              : "Couldn’t load ElevenLabs agents. Try again.",
+        };
+      }
+      const agents = new Map(
+        pending.agents.map((agent) => [agent.agentId, agent])
+      );
+      for (const agent of result.agents) {
+        agents.set(agent.agentId, agent);
+      }
+      return {
+        agents: [...agents.values()],
+        nextCursor: result.nextCursor,
+        loading: false,
+      };
+    });
   };
-  const reset = (next: boolean) => {
-    if (busy) {
+  const openDialog = (open: boolean) => {
+    if (saving.current) {
       return;
     }
-    setOpen(next);
-    setDraft(blank);
-    setProblems({});
-    setError(null);
+    setSelection(null);
+    if (open) {
+      setLabel(suggestedLabel(taken));
+      void load();
+    } else {
+      setDirectory(null);
+    }
   };
+
+  const inspect = async (agentId: string) => {
+    if (!agentId) {
+      setSelection(null);
+      return;
+    }
+    // A previous request may complete after a new selection, even for the same ID.
+    const pending: Selection = { status: "reading", agentId };
+    setSelection(pending);
+    const result = await requestLab({ action: "inspectAgent", agentId });
+    setSelection((current) => {
+      if (current !== pending) {
+        return current;
+      }
+      if (result.type !== "agent" || result.agent.agentId !== agentId) {
+        return {
+          status: "failed",
+          agentId,
+          message:
+            result.type === "error"
+              ? result.message
+              : "Couldn’t verify this agent. Try again.",
+        };
+      }
+      const problem = agentPrivacyProblem(result.agent);
+      return problem === null
+        ? { status: "ready", agentId, agent: result.agent }
+        : { status: "failed", agentId, message: problem };
+    });
+  };
+
+  const name = label.trim();
+  const version =
+    selection?.status === "ready"
+      ? agentVersionInput(name, selection.agent)
+      : null;
+  let labelProblem = null;
+  if (takenLabel === name || taken.some((item) => item.label === name)) {
+    labelProblem = "This label is already in use or archived. Choose another.";
+  } else if (
+    version &&
+    !interviewerVersionInputSchema.shape.label.safeParse(name).success
+  ) {
+    labelProblem = "Enter a public label of up to 64 characters.";
+  }
   const submit = async () => {
-    const checked = versionOf(draft, taken);
-    if ("problems" in checked) {
-      setProblems(checked.problems);
-      setError(null);
+    if (saving.current || !version || labelProblem !== null) {
       return;
     }
+    saving.current = true;
     setBusy(true);
-    setError(null);
     const result = await requestLab({
       action: "addVersion",
-      version: checked.version,
+      version,
+      ...(selection?.status === "ready" && selection.agent.zeroRetentionMode
+        ? { zeroRetentionMode: true }
+        : {}),
     });
+    saving.current = false;
     setBusy(false);
-    if (result.type === "error") {
-      setError(result.message);
+    if (result.type === "error" && result.code === "label_taken") {
+      setTakenLabel(name);
       return;
     }
-    reset(false);
+    if (result.type !== "done") {
+      setSelection({
+        agentId: version.agentId,
+        status: "failed",
+        message:
+          result.type === "error"
+            ? result.message
+            : "Couldn’t save this version. Try again.",
+      });
+      return;
+    }
+    openDialog(false);
     added();
   };
-  const field = { draft, problems, change };
+
   return (
-    <Dialog open={open} dismissible={!busy} onOpenChange={reset}>
+    <Dialog
+      open={directory !== null}
+      dismissible={!busy}
+      onOpenChange={openDialog}
+    >
       <DialogTrigger asChild>
         <Button size="sm">
           <Icon icon={PlusIcon} />
@@ -372,118 +468,75 @@ const AddVersion = ({
         <DialogHeader>
           <DialogTitle>Add an interviewer version</DialogTitle>
           <DialogDescription>
-            One ElevenLabs agent and the labels of its configuration. A version
-            can’t be changed once added: for a new prompt, model, voice or
-            setting, add a new version.
+            Choose an ElevenLabs agent. Grasp checks its privacy settings. To
+            use different settings later, add a new version.
           </DialogDescription>
         </DialogHeader>
         <form
           autoComplete="off"
-          noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (!busy) {
-              void submit();
-            }
+            void submit();
           }}
         >
           <DialogBody>
             <div {...stylex.props(styles.form)}>
-              <TextField
-                {...field}
-                field="label"
-                label="Label"
-                placeholder="Stephen v2"
-                description="How invites, results and comparisons name it. Never reused."
-              />
-              <TextField
-                {...field}
-                field="agentId"
-                label="ElevenLabs agent ID"
-                placeholder="agent_…"
-                description="A Research agent of its own, never the one client interviews use."
-                mono
-              />
-              <div {...stylex.props(styles.pair)}>
-                <TextField
-                  {...field}
-                  field="promptVersion"
-                  label="Prompt version"
-                  placeholder="prompt-1"
-                />
-                <TextField
-                  {...field}
-                  field="model"
-                  label="Model"
-                  placeholder="The agent’s LLM"
-                />
-                <TextField
-                  {...field}
-                  field="voice"
-                  label="Voice"
-                  placeholder="The voice’s name"
-                />
-                <TextField
-                  {...field}
-                  field="conversationSettings"
-                  label="Conversation settings"
-                  placeholder="settings-1"
-                />
-              </div>
-              <FieldDescription>
-                Public labels only, as results show them: never a prompt’s text,
-                a key or a provider’s raw settings.
-              </FieldDescription>
-              <Field
-                data-invalid={problems.providerRetentionDays !== undefined}
-              >
-                <FieldLabel>Provider retention (days)</FieldLabel>
-                <NumberField
-                  name="providerRetentionDays"
-                  min={0}
-                  max={30}
-                  value={draft.providerRetentionDays}
-                  onValueChange={(providerRetentionDays) => {
-                    change({
-                      providerRetentionDays,
-                      providerRecordingOff: false,
-                    });
+              {directory && (
+                <AgentPicker
+                  directory={directory}
+                  selection={selection}
+                  busy={busy}
+                  choose={(id) => {
+                    void inspect(id);
+                  }}
+                  loadMore={() => {
+                    void load(directory);
                   }}
                 />
-                {problems.providerRetentionDays === undefined ? (
-                  <FieldDescription>
-                    The most days ElevenLabs keeps a conversation, as its
-                    agent’s privacy settings say: 0 to 30. Participants are told
-                    this.
-                  </FieldDescription>
-                ) : (
-                  <FieldError>{problems.providerRetentionDays}</FieldError>
-                )}
-              </Field>
-              <Field
-                orientation="horizontal"
-                data-invalid={problems.providerRecordingOff !== undefined}
-              >
-                <Checkbox
-                  name="providerRecordingOff"
-                  checked={draft.providerRecordingOff}
-                  onCheckedChange={(checked) => {
-                    change({ providerRecordingOff: checked === true });
-                  }}
-                />
-                <FieldContent>
-                  <FieldLabel>
-                    {`I confirmed in ElevenLabs that provider-side recording is turned off and retention is at most ${draft.providerRetentionDays ?? 0} ${plural(draft.providerRetentionDays ?? 0, "day", "days")}.`}
-                  </FieldLabel>
-                  {problems.providerRecordingOff === undefined ? null : (
-                    <FieldError>{problems.providerRecordingOff}</FieldError>
-                  )}
-                </FieldContent>
-              </Field>
-              {error === null ? null : (
-                <Alert variant="destructive">
-                  <AlertTitle>{error}</AlertTitle>
-                </Alert>
+              )}
+              {selection?.status === "reading" && (
+                <output>Checking privacy settings…</output>
+              )}
+              {selection?.status === "failed" && (
+                <>
+                  <Alert variant="destructive">
+                    <AlertTitle>{selection.message}</AlertTitle>
+                  </Alert>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      void inspect(selection.agentId);
+                    }}
+                  >
+                    Check again
+                  </Button>
+                </>
+              )}
+              {selection?.status === "ready" && (
+                <>
+                  <AgentSummary agent={selection.agent} />
+                  <Field data-invalid={labelProblem !== null}>
+                    <FieldLabel>Public label</FieldLabel>
+                    <Input
+                      name="label"
+                      maxLength={64}
+                      disabled={busy}
+                      value={label}
+                      onChange={(event) => {
+                        setLabel(event.currentTarget.value);
+                      }}
+                    />
+                    {labelProblem === null ? (
+                      <FieldDescription>
+                        Shown on invites and results. Choose a unique label
+                        without private details.
+                      </FieldDescription>
+                    ) : (
+                      <FieldError>{labelProblem}</FieldError>
+                    )}
+                  </Field>
+                </>
               )}
             </div>
           </DialogBody>
@@ -493,13 +546,16 @@ const AddVersion = ({
               variant="outline"
               disabled={busy}
               onClick={() => {
-                reset(false);
+                openDialog(false);
               }}
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
-              Add version
+            <Button
+              type="submit"
+              disabled={busy || !version || labelProblem !== null}
+            >
+              {busy ? "Adding…" : "Add version"}
             </Button>
           </DialogFooter>
         </form>

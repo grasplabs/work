@@ -17,6 +17,7 @@ import { seedPersonas } from "../src/personas.ts";
 import {
   ProviderError,
   evaluateInterview,
+  readElevenLabsAgents,
   joinInterview,
   matchesVersion,
   supportsRubric,
@@ -181,6 +182,216 @@ describe("lab providers", () => {
     vi.unstubAllGlobals();
   });
 
+  const agent = {
+    agent_id: "agent_saved",
+    version_id: "agtvrsn_saved",
+    name: "Private name",
+    conversation_config: {
+      agent: { prompt: { llm: "gpt-4o-mini", prompt: "Private prompt" } },
+      tts: { voice_id: "voice_1" },
+    },
+    platform_settings: {
+      privacy: {
+        delete_transcript_and_pii: true,
+        record_voice: false,
+        retention_days: 30,
+      },
+    },
+  };
+  const inspect = { action: "inspectAgent", agentId: agent.agent_id } as const;
+
+  it("uses only the EU agent endpoint and returns public fields", async () => {
+    const request = respond(agent);
+    await expect(readElevenLabsAgents(env, inspect)).resolves.toStrictEqual({
+      type: "agent",
+      agent: {
+        agentId: agent.agent_id,
+        model: "gpt-4o-mini",
+        voice: "voice_1",
+        promptVersion: agent.version_id,
+        conversationSettings: agent.version_id,
+        providerRecordingOff: true,
+        providerRetentionDays: 30,
+        deleteTranscriptAndPii: true,
+        zeroRetentionMode: false,
+      },
+    });
+    expect(request).toHaveBeenCalledWith(
+      new URL(
+        "https://api.eu.residency.elevenlabs.io/v1/convai/agents/agent_saved"
+      ),
+      expect.objectContaining({
+        headers: { "xi-api-key": "voice-key" },
+        redirect: "manual",
+      })
+    );
+    expect(request.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("filters archived, malformed and employee agents and strips private metadata", async () => {
+    const request = respond({
+      agents: [
+        { agent_id: productionInterviewAgent, name: "Employee" },
+        { agent_id: "agent_invalid/query", name: "Invalid" },
+        { agent_id: "agent_old", name: "Old", archived: true },
+        {
+          agent_id: "agent_new",
+          name: "New",
+          access_info: { creator_email: "private@example.test" },
+        },
+        { agent_id: "agent_hidden", name: env.LAB_ELEVENLABS_KEY },
+      ],
+      has_more: true,
+      next_cursor: "cursor+2=",
+    });
+    await expect(
+      readElevenLabsAgents(env, {
+        action: "listAgents",
+        cursor: "first&archived=true",
+      })
+    ).resolves.toStrictEqual({
+      type: "agents",
+      agents: [
+        { agentId: "agent_new", name: "New" },
+        { agentId: "agent_hidden", name: "agent_hidden" },
+      ],
+      nextCursor: "cursor+2=",
+    });
+    expect(request).toHaveBeenCalledWith(
+      new URL(
+        "https://api.eu.residency.elevenlabs.io/v1/convai/agents?cursor=first%26archived%3Dtrue"
+      ),
+      expect.objectContaining({ redirect: "manual" })
+    );
+  });
+
+  it.each([null, "page", "x".repeat(1025), env.LAB_ELEVENLABS_KEY])(
+    "refuses unsafe or stalled pagination (#%#)",
+    async (next) => {
+      respond({ agents: [], has_more: true, next_cursor: next });
+      await expect(
+        readElevenLabsAgents(env, { action: "listAgents", cursor: "page" })
+      ).resolves.toMatchObject({ type: "error" });
+    }
+  );
+
+  const readUnversioned = async (prompt: string, speed: number) => {
+    respond({
+      ...agent,
+      version_id: null,
+      conversation_config: {
+        agent: { prompt: { llm: "custom-llm", prompt } },
+        tts: { voice_id: "voice_1", speed },
+      },
+    });
+    const result = await readElevenLabsAgents(env, inspect);
+    if (result.type !== "agent") {
+      throw new Error("Expected an agent");
+    }
+    return result.agent;
+  };
+
+  it("fingerprints unversioned configurations without exposing the prompt", async () => {
+    const first = await readUnversioned("Private prompt", 1);
+    expect(first.promptVersion).toMatch(/^[a-f0-9]{24}$/u);
+    expect(first.conversationSettings).toMatch(/^[a-f0-9]{24}$/u);
+    const changed = await readUnversioned("Private prompt", 2);
+    expect(first.promptVersion).toBe(changed.promptVersion);
+    expect(first.conversationSettings).not.toBe(changed.conversationSettings);
+    const rewritten = await readUnversioned("Changed prompt", 1);
+    expect(first.promptVersion).not.toBe(rewritten.promptVersion);
+  });
+
+  it.each([
+    productionInterviewAgent,
+    "agent_x/../agent_y",
+    "agent_x?secret",
+    "agent_x&agent_id=y",
+  ])("refuses to inspect %s", async (agentId) => {
+    const request = respond(agent);
+    await expect(
+      readElevenLabsAgents(env, { ...inspect, agentId })
+    ).resolves.toMatchObject({ type: "error" });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("blocks missing keys and failed Secrets Store lookups with distinct recovery steps", async () => {
+    const request = respond(agent);
+    const missing = await readElevenLabsAgents({}, inspect);
+    expect(missing.type === "error" && missing.message).toContain(
+      "Set up the ElevenLabs API key"
+    );
+    const broken = {
+      LAB_ELEVENLABS_KEY: {
+        get: vi
+          .fn<() => Promise<string>>()
+          .mockRejectedValue(new Error("Private failure")),
+      },
+    };
+    await expect(readElevenLabsAgents(broken, inspect)).resolves.toStrictEqual({
+      type: "error",
+      message: "Couldn’t read agents from ElevenLabs. Try again in a moment.",
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ...agent, agent_id: "agent_other" },
+    { ...agent, agent_id: undefined },
+    { ...agent, version_id: env.LAB_ELEVENLABS_KEY },
+    {
+      ...agent,
+      conversation_config: { agent: agent.conversation_config.agent },
+    },
+    { ...agent, conversation_config: { tts: agent.conversation_config.tts } },
+    { ...agent, platform_settings: {} },
+    {
+      ...agent,
+      platform_settings: {
+        privacy: {
+          ...agent.platform_settings.privacy,
+          delete_transcript_and_pii: "true",
+        },
+      },
+    },
+    {
+      ...agent,
+      platform_settings: { ...agent.platform_settings, archived: true },
+    },
+    {
+      ...agent,
+      platform_settings: { privacy: { zero_retention_mode: "true" } },
+    },
+    {
+      ...agent,
+      platform_settings: {
+        privacy: { record_voice: "false", retention_days: 0 },
+      },
+    },
+    { ...agent, name: "x".repeat(1_048_576) },
+  ])(
+    "rejects mismatched, invalid or oversized agent responses (#%#)",
+    async (body) => {
+      respond(body);
+      await expect(readElevenLabsAgents(env, inspect)).resolves.toMatchObject({
+        type: "error",
+      });
+    }
+  );
+
+  it("fails closed on timeout without disclosing the provider error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockRejectedValue(new DOMException("Private failure", "TimeoutError"))
+    );
+    await expect(readElevenLabsAgents(env, inspect)).resolves.toStrictEqual({
+      type: "error",
+      message: "Couldn’t read agents from ElevenLabs. Try again in a moment.",
+    });
+  });
+
   const metadata = {
     promptVersion: "prompt-2",
     model: "model-1",
@@ -231,13 +442,13 @@ describe("lab providers", () => {
 
   it.each([productionInterviewAgent, "agent_x&agent_id=agent_y", "other"])(
     "never asks for a token for agent %s",
-    async (agent) => {
+    async (agentId) => {
       const request = respond({
         token: "joined",
         conversation_id: "conv_trial",
       });
       await expect(
-        joinInterview(env, invite, agent, open, "pass")
+        joinInterview(env, invite, agentId, open, "pass")
       ).rejects.toThrow(
         expect.objectContaining({
           message: "elevenlabs failed: unconfigured",

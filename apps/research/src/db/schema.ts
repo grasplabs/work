@@ -46,8 +46,9 @@ export const settings = sqliteTable(
  * its prompt, model, voice and conversation settings, under a label that
  * is never reused. Immutable once added; archiving it stops new
  * invitations and sign-ups from using it, while interviews already issued
- * with it go on and their results stay comparable. Staff attest that the
- * provider keeps no recording and keeps the conversation at most
+ * with it go on and their results stay comparable. Research checks with
+ * ElevenLabs when adding a version that it stores no recording and
+ * keeps the conversation at most
  * `provider_retention_days` (0 to 30), as the participant notice says.
  */
 export const interviewerVersions = sqliteTable(

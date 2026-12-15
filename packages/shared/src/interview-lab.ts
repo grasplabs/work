@@ -193,6 +193,12 @@ const identifier = z
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/ -]*$/u)
   .refine((value) => value === value.trim() && value !== "unspecified");
 
+// ElevenLabs also returns date-pinned Claude models, e.g. claude-sonnet-4@20250514.
+export const datedModelId = z
+  .string()
+  .max(128)
+  .regex(/^claude-[a-zA-Z0-9.-]+@\d{8}$/u);
+
 /**
  * Whether `agent` may run a research interview: an ElevenLabs agent ID the
  * token query takes as it is, and never the one client interviews use.
@@ -204,16 +210,14 @@ export const researchAgent = (agent: string): boolean =>
 /**
  * An interviewer version as staff add it: its label, never reused, the
  * ElevenLabs agent it runs (never the one client interviews use) and the
- * public labels of its configuration. Staff attest that the provider
- * records nothing and keeps a conversation at most
- * `providerRetentionDays`, as the participant notice says: confirm both
- * with the provider before adding one.
+ * public configuration labels. Research verifies them and the privacy
+ * settings with ElevenLabs again before storing the version.
  */
 export const interviewerVersionInputSchema = z.strictObject({
   label,
   agentId: z.string().refine(researchAgent),
   promptVersion: identifier,
-  model: identifier,
+  model: identifier.or(datedModelId),
   voice: identifier,
   conversationSettings: identifier,
   providerRecordingOff: z.literal(true),
@@ -222,6 +226,92 @@ export const interviewerVersionInputSchema = z.strictObject({
 export type InterviewerVersionInput = z.infer<
   typeof interviewerVersionInputSchema
 >;
+
+/** Public configuration identifiers and the provider's privacy controls.
+ * A retention of -1 is unlimited. Missing retention is never assumed safe. */
+export interface AgentPrivacy {
+  agentId: string;
+  model: string;
+  voice: string;
+  promptVersion: string;
+  conversationSettings: string;
+  providerRecordingOff: boolean;
+  providerRetentionDays: number | null;
+  deleteTranscriptAndPii: boolean;
+  zeroRetentionMode: boolean;
+}
+
+/**
+ * The days ElevenLabs keeps the agent's conversations, if a version may
+ * use it: zero retention mode, or voice recording off and deletion of
+ * transcripts and derived personal data within 30 days.
+ */
+export const agentRetentionDays = (agent: AgentPrivacy): number | null => {
+  if (agent.zeroRetentionMode) {
+    return 0;
+  }
+  const days = agent.providerRetentionDays;
+  return agent.providerRecordingOff &&
+    agent.deleteTranscriptAndPii &&
+    days !== null &&
+    Number.isInteger(days) &&
+    days >= 0 &&
+    days <= 30
+    ? days
+    : null;
+};
+
+/**
+ * What staff must change in ElevenLabs before a version may use the
+ * agent, in words, or `null` when nothing.
+ */
+export const agentPrivacyProblem = (agent: AgentPrivacy): string | null => {
+  if (agentRetentionDays(agent) !== null) {
+    return null;
+  }
+  if (!agent.providerRecordingOff) {
+    return "ElevenLabs records this agent’s conversations. Turn off voice recording in the agent’s privacy settings in ElevenLabs first.";
+  }
+  if (!agent.deleteTranscriptAndPii) {
+    return "In ElevenLabs, open the agent’s data retention settings and turn on “Delete Transcript and Derived Fields (PII)”. Then check again.";
+  }
+  const days = agent.providerRetentionDays;
+  if (days === null) {
+    return "ElevenLabs didn’t report a retention period. Set retention to 0–30 days in the agent’s privacy settings and try again.";
+  }
+  if (days < 0) {
+    return "ElevenLabs keeps this agent’s conversations without limit. Set retention to 0–30 days in the agent’s privacy settings in ElevenLabs first.";
+  }
+  return `ElevenLabs keeps this agent’s conversations ${days} days. Set retention to 0–30 days in the agent’s privacy settings in ElevenLabs first.`;
+};
+
+/** Build a version only from the settings the provider verified. */
+export const agentVersionInput = (
+  versionLabel: string,
+  agent: AgentPrivacy
+): InterviewerVersionInput | null => {
+  const days = agentRetentionDays(agent);
+  if (days === null) {
+    return null;
+  }
+  return {
+    label: versionLabel,
+    agentId: agent.agentId,
+    model: agent.model,
+    voice: agent.voice,
+    promptVersion: agent.promptVersion,
+    conversationSettings: agent.conversationSettings,
+    providerRecordingOff: true,
+    providerRetentionDays: days,
+  };
+};
+
+export const agentCursorSchema = z
+  .string()
+  .min(1)
+  .max(1024)
+  .regex(/^[!-~]+$/u);
+
 /** An interviewer version as stored: immutable but for its archiving. */
 export interface InterviewerVersion extends InterviewerVersionInput {
   createdAt: number;
@@ -284,8 +374,19 @@ export const labCommandSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("addVersion"),
     version: interviewerVersionInputSchema,
+    // At save, distinguish zero retention mode from scheduled deletion
+    // after zero days. Both store the same effective retention.
+    zeroRetentionMode: z.boolean().optional(),
   }),
   z.strictObject({ action: z.literal("archiveVersion"), label }),
+  z.strictObject({
+    action: z.literal("listAgents"),
+    cursor: agentCursorSchema.optional(),
+  }),
+  z.strictObject({
+    action: z.literal("inspectAgent"),
+    agentId: z.string().refine(researchAgent),
+  }),
   z.strictObject({
     action: z.literal("email"),
     invite: labInviteSchema,
@@ -430,6 +531,12 @@ export type LabResult =
       /** Whether this environment has what public enrollment needs. */
       enrollmentConfigured: boolean;
     }
+  | {
+      type: "agents";
+      agents: { agentId: string; name: string }[];
+      nextCursor?: string;
+    }
+  | { type: "agent"; agent: AgentPrivacy }
   | { type: "delivery"; sent: number; failed: number }
   | {
       type: "list";
@@ -439,7 +546,7 @@ export type LabResult =
   | { type: "created"; id: string; url: string }
   | { type: "detail"; interview: LabDetail }
   | { type: "done" }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; code?: "label_taken" };
 
 /**
  * A participant's interview as their link opens it: the session, and the

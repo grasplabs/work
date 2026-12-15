@@ -4,6 +4,8 @@ import {
   sha256HexOfBytes,
 } from "@grasp-os/shared/encoding";
 import {
+  agentPrivacyProblem,
+  agentVersionInput,
   labInviteDays,
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
@@ -60,6 +62,7 @@ import {
   grader,
   joinInterview,
   matchesVersion,
+  readElevenLabsAgents,
   rubricFor,
   supportsRubric,
   unknownConfiguration,
@@ -746,6 +749,46 @@ export class InterviewLab extends DurableObject<Settings> {
     };
   }
 
+  // Re-read before the transaction. Only the provider's configuration
+  // can be saved, and only if it still matches what staff selected.
+  async #addVersion(
+    staff: string,
+    command: Extract<LabCommand, { action: "addVersion" }>
+  ): Promise<LabResult> {
+    const { version } = command;
+    const read = await readElevenLabsAgents(this.env, {
+      action: "inspectAgent",
+      agentId: version.agentId,
+    });
+    if (read.type !== "agent") {
+      return read;
+    }
+    const verified = agentVersionInput(version.label, read.agent);
+    if (!verified) {
+      return {
+        type: "error",
+        message:
+          agentPrivacyProblem(read.agent) ??
+          "Check the agent’s privacy settings in ElevenLabs.",
+      };
+    }
+    if (
+      !matchesVersion(verified, version.agentId, version) ||
+      read.agent.zeroRetentionMode !== (command.zeroRetentionMode ?? false) ||
+      verified.providerRetentionDays !== version.providerRetentionDays
+    ) {
+      return {
+        type: "error",
+        message:
+          "The agent’s settings changed. Check again to review the latest settings.",
+      };
+    }
+    return this.#manageVersion(staff, {
+      action: "addVersion",
+      version: verified,
+    });
+  }
+
   #manageVersion(
     staff: string,
     command: Extract<LabCommand, { action: "addVersion" | "archiveVersion" }>
@@ -756,6 +799,7 @@ export class InterviewLab extends DurableObject<Settings> {
         if (!this.#versions.add(command.version, staff, now)) {
           return {
             type: "error",
+            code: "label_taken",
             message:
               "A version already has this label. Give the new configuration a label of its own.",
           };
@@ -804,7 +848,15 @@ export class InterviewLab extends DurableObject<Settings> {
         this.#log(staff, command.action, null);
         return result;
       }
-      case "addVersion":
+      case "listAgents":
+      case "inspectAgent": {
+        const read = await readElevenLabsAgents(this.env, command);
+        this.#log(staff, command.action, null);
+        return read;
+      }
+      case "addVersion": {
+        return await this.#addVersion(staff, command);
+      }
       case "archiveVersion": {
         return this.#manageVersion(staff, command);
       }

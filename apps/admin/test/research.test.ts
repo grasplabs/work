@@ -1,11 +1,14 @@
-import { isLabService } from "@grasp-os/shared/interview-lab";
+import {
+  agentVersionInput,
+  isLabService,
+} from "@grasp-os/shared/interview-lab";
 import type {
   LabCommand,
   LabRow,
   PersonaInput,
 } from "@grasp-os/shared/interview-lab";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
 import {
@@ -13,9 +16,25 @@ import {
   readAllInterviews,
   readInterviews,
 } from "../src/research/manage.ts";
+import { researchAgents } from "./lab-settings.ts";
 import { callServerFn } from "./pages.ts";
 
-mockAccess();
+const inspectedVersion = async (label: string) => {
+  const list = await callServerFn(manageInterview, { action: "listAgents" });
+  if (list.type !== "agents" || !list.agents[0]) {
+    throw new Error("Missing Research agent");
+  }
+  const read = await callServerFn(manageInterview, {
+    action: "inspectAgent",
+    agentId: list.agents[0].agentId,
+  });
+  const version =
+    read.type === "agent" ? agentVersionInput(label, read.agent) : null;
+  if (!version) {
+    throw new Error("Cannot verify Research agent");
+  }
+  return version;
+};
 
 // Every persona revision, as staff read them through the admin.
 const personas = async () => {
@@ -29,6 +48,23 @@ const personas = async () => {
 // A link grants access to the participant. Only staff can issue it, and
 // neither the list nor a later read may disclose it to another caller.
 describe("Research", () => {
+  beforeEach(() => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      const { url } = request;
+      const response = researchAgents(new URL(url));
+      if (
+        response &&
+        request.method === "GET" &&
+        (await request.text()) === ""
+      ) {
+        return response;
+      }
+      throw new Error(`Unexpected outbound request to ${url}`);
+    });
+  });
+  mockAccess();
+
   it("checks the staff pages audience again at the lab binding", async () => {
     const service: unknown = env.INTERVIEW_LAB;
     if (!isLabService(service)) {
@@ -52,16 +88,7 @@ describe("Research", () => {
     const version = `Stephen ${crypto.randomUUID()}`;
     const added = await callServerFn(manageInterview, {
       action: "addVersion",
-      version: {
-        label: version,
-        agentId: "agent_test",
-        promptVersion: "prompt-1",
-        model: "model-1",
-        voice: "voice-1",
-        conversationSettings: "settings-1",
-        providerRecordingOff: true,
-        providerRetentionDays: 0,
-      },
+      version: await inspectedVersion(version),
     });
     if (added.type !== "done") {
       throw new Error("Could not add an interviewer version");
@@ -104,7 +131,11 @@ describe("Research", () => {
     const list = await callServerFn(manageInterview, { action: "list" });
     expect(detail).toMatchObject({
       type: "detail",
-      interview: { id, name: "Maya" },
+      interview: {
+        id,
+        name: "Maya",
+        configuration: { model: "claude-sonnet-4-5@20250929" },
+      },
     });
     expect(
       list.type === "list" && list.rows.some((row) => row.id === id)
@@ -115,16 +146,7 @@ describe("Research", () => {
 
   it("adds an interviewer version once, archives it and reads every page of interviews in one call", async () => {
     const label = `Stephen ${crypto.randomUUID()}`;
-    const version = {
-      label,
-      agentId: "agent_paging",
-      promptVersion: "prompt-1",
-      model: "model-1",
-      voice: "voice-1",
-      conversationSettings: "settings-1",
-      providerRecordingOff: true,
-      providerRetentionDays: 7,
-    } as const;
+    const version = await inspectedVersion(label);
     const add = { action: "addVersion", version } as const;
     await expect(callServerFn(manageInterview, add)).resolves.toStrictEqual({
       type: "done",
