@@ -1,6 +1,7 @@
 import type { VoiceOpen } from "@grasp-os/shared/interview-voice";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { ClipRefusedError } from "../../web/src/interview/research-clip.ts";
 import {
   beginResearchMetrics,
   clearResearchMetrics,
@@ -159,17 +160,26 @@ describe("Interview lab transport", () => {
     request.mockResolvedValueOnce(Response.json({ removed: true }));
     request.mockResolvedValueOnce(new Response(null, { status: 204 }));
     request.mockResolvedValueOnce(new Response(null, { status: 200 }));
+    request.mockResolvedValueOnce(new Response(null, { status: 429 }));
     await expect(participate(6, true)).resolves.toStrictEqual({
       notice: 6,
       at: "2026-12-13T10:00:00Z",
     });
     await expect(removeRecording()).resolves.toStrictEqual({ removed: true });
     const wav = new Blob(["RIFF"], { type: "audio/wav" });
-    await upload("p".repeat(43), "clip-1", 1_765_620_000_000, wav);
-    // Anything but 204 is a clip not kept: the capture tries again or says it failed.
-    await expect(upload("p".repeat(43), "clip-2", 1, wav)).rejects.toThrow(
-      "Recording not saved"
+    const { signal } = new AbortController();
+    await upload("p".repeat(43), "clip-1", 1_765_620_000_000, wav, signal);
+    // Anything but 204 is a clip not kept: one the capture may try again, or a refusal it can't.
+    const again = await upload("p".repeat(43), "clip-2", 1, wav, signal).catch(
+      (error: unknown) => error
     );
+    const full = await upload("p".repeat(43), "clip-3", 1, wav, signal).catch(
+      (error: unknown) => error
+    );
+    expect([
+      again instanceof ClipRefusedError,
+      full instanceof ClipRefusedError && full.status,
+    ]).toStrictEqual([false, 429]);
     expect(
       request.mock.calls.slice(0, 2).map(([, options]) => options?.body)
     ).toStrictEqual([
@@ -177,7 +187,12 @@ describe("Interview lab transport", () => {
       JSON.stringify({ action: "removeRecording" }),
     ]);
     const [path, options] = request.mock.calls[2] ?? [];
-    expect([path, options?.headers, options?.body]).toStrictEqual([
+    expect([
+      path,
+      options?.headers,
+      options?.body,
+      options?.signal,
+    ]).toStrictEqual([
       "/api/audio",
       {
         "content-type": "audio/wav",
@@ -187,6 +202,7 @@ describe("Interview lab transport", () => {
         "x-clip-time": "1765620000000",
       },
       wav,
+      signal,
     ]);
   });
 
@@ -302,6 +318,29 @@ describe("Interview lab transport", () => {
       JSON.stringify({ action: "closeVoice", input: "p2" }),
     ]);
     expect(request.mock.calls[1]?.[1]?.keepalive).toBeTruthy();
+  });
+
+  it("treats 408 and 409 clip upload responses as retryable, not permanent refusals", async () => {
+    const { request, upload } = setup();
+    const wav = new Blob([new Uint8Array(44)], { type: "audio/wav" });
+    const checkRetryable = async (status: number) => {
+      request.mockResolvedValueOnce(new Response(null, { status }));
+      const caught = await upload(
+        "p1",
+        "clip-1",
+        0,
+        wav,
+        new AbortController().signal
+      ).catch((error: unknown) => error);
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(ClipRefusedError);
+    };
+    await checkRetryable(408);
+    await checkRetryable(409);
+    request.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expect(
+      upload("p1", "clip-1", 0, wav, new AbortController().signal)
+    ).rejects.toBeInstanceOf(ClipRefusedError);
   });
 
   it("says how a sign-up went without telling whether an address is known", async () => {

@@ -15,6 +15,7 @@ import type {
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
 
+import { ClipRefusedError } from "../../web/src/interview/research-clip.ts";
 import { readResearchMetrics } from "../../web/src/interview/research-metrics.ts";
 import type { ResearchInvite } from "../../web/src/interview/research.tsx";
 
@@ -124,6 +125,10 @@ export const labTransport = (
     action?: LabAction
   ): Promise<T> => {
     const response = await send(path, data, action);
+    // A server error says nothing of the interview: it may pass, as being offline does.
+    if (response.status >= 500) {
+      throw new Error("Interview unavailable");
+    }
     const result: unknown = await response.json();
     if (!response.ok) {
       const code = interviewErrors.codeOf(result);
@@ -231,9 +236,17 @@ export const labTransport = (
       }),
     /**
      * One clip of the conversation: the voice pass in a header, never the
-     * address. Its id makes a retry land once; 204 is the only success.
+     * address. Its id makes a retry land once; 204 is the only success. A
+     * refusal (4xx but a timeout of the request) is `ClipRefusedError`; the
+     * recorder retries anything else, under its own timeout (`signal`).
      */
-    upload: async (pass: string, clip: string, at: number, wav: Blob) => {
+    upload: async (
+      pass: string,
+      clip: string,
+      at: number,
+      wav: Blob,
+      signal: AbortSignal
+    ) => {
       const response = await fetch("/api/audio", {
         method: "POST",
         headers: {
@@ -244,11 +257,20 @@ export const labTransport = (
           "x-clip-time": String(at),
         },
         body: wav,
-        signal: AbortSignal.timeout(30_000),
+        signal,
       });
-      if (response.status !== 204) {
-        throw new Error("Recording not saved");
+      if (response.status === 204) {
+        return;
       }
+      if (
+        response.status >= 400 &&
+        response.status < 500 &&
+        response.status !== 408 &&
+        response.status !== 409
+      ) {
+        throw new ClipRefusedError(response.status);
+      }
+      throw new Error("Recording not saved");
     },
     /** The participant's own results, with the interview's credentials; null until it is complete. */
     results: async (): Promise<Assessment | null> => {
@@ -266,8 +288,7 @@ export const labTransport = (
   };
 };
 
-/** Whether anyone may sign up, and for whom, as the Worker lists it. */
-export const loadCatalog = async (): Promise<ResearchCatalog> => {
+const fetchCatalog = async (): Promise<ResearchCatalog> => {
   const response = await fetch("/api/catalog", {
     signal: AbortSignal.timeout(30_000),
   });
@@ -277,6 +298,25 @@ export const loadCatalog = async (): Promise<ResearchCatalog> => {
   // SAFETY: the same-origin lab Worker answers a ResearchCatalog.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   return (await response.json()) as ResearchCatalog;
+};
+
+let catalog: Promise<ResearchCatalog> | undefined;
+
+/**
+ * Whether anyone may sign up, and for whom, as the Worker lists it: asked
+ * once a visit, as every page reads it. One that failed is asked again.
+ */
+export const loadCatalog = async (): Promise<ResearchCatalog> => {
+  catalog ??= fetchCatalog();
+  const current = catalog;
+  try {
+    return await current;
+  } catch (error) {
+    if (catalog === current) {
+      catalog = undefined;
+    }
+    throw error;
+  }
 };
 
 /**

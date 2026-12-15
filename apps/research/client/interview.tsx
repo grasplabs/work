@@ -234,21 +234,26 @@ export const InterviewVisit = ({
 }) => {
   const [session, setSession] = useState<Claimed | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"refused" | "offline" | null>(null);
   const [report, setReport] = useState<{
     assessment: Assessment;
     at: number;
   } | null>(null);
   const open = async () => {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       const answer = await transport.claim(token);
       history.replaceState(null, "", location.pathname + location.search);
       await chooseLocale(answer.locale);
       setSession(answer);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      // Only a refusal says the link is no good; anything else may pass on a retry.
+      setFailed(
+        interviewErrors.codeOf(error) === "interview.closed"
+          ? "refused"
+          : "offline"
+      );
     }
     setBusy(false);
   };

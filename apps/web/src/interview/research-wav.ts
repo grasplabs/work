@@ -38,9 +38,13 @@ export const stereoClips = (
   let time = at;
   const flush = () => {
     if (offset > 0) {
-      save(time, wav(data.subarray(0, offset)));
-      time += 10_000;
+      // Whole milliseconds, as the server takes them; the sum stays exact.
+      const atMs = Math.round(time);
+      const audio = wav(data.subarray(0, offset));
+      // As long as the clip is: one flushed early is shorter than ten seconds.
+      time += (offset / frameBytes / transcriptionRate) * 1000;
       offset = 0;
+      save(atMs, audio);
     }
   };
   return {

@@ -2,15 +2,28 @@ import { useSyncExternalStore } from "react";
 
 import { micStream } from "./mic.ts";
 import workletUrl from "./research-audio.worklet.ts?worker&url";
+import { ClipRefusedError } from "./research-clip.ts";
 import { stereoClips } from "./research-wav.ts";
 
+/**
+ * Sends one clip; `signal` ends an attempt that takes too long. Throws
+ * `ClipRefusedError` for an answer no retry changes, anything else for one
+ * that may pass (offline, a timeout, the server busy).
+ */
 type Upload = (
   pass: string,
   id: string,
   at: number,
-  wav: Blob
+  wav: Blob,
+  signal: AbortSignal
 ) => Promise<void>;
-type Status = "off" | "ready" | "recording" | "saving" | "failed";
+
+/**
+ * `full`: the server keeps no more audio of this interview (its hour is
+ * recorded), so the conversation goes on unrecorded rather than pause on
+ * a recording that can never be made.
+ */
+type Status = "off" | "ready" | "recording" | "saving" | "failed" | "full";
 const listeners = new Set<() => void>();
 let status: Status = "off";
 const publish = (next: Status) => {
@@ -42,7 +55,13 @@ interface Consent {
   required: boolean;
   /** A clip of this interview is kept: one of an earlier visit, or one sent since. */
   saved: boolean;
-  pending: number;
+  /** Clips waiting to be sent, the one being sent first: sent one at a time, in order. */
+  queue: Clip[];
+  sending: boolean;
+  /** Aborted when this consent ends, fails, or fills: stops in-flight uploads and retry waits. */
+  uploads: AbortController;
+  /** The upload currently on the wire, so discarding its call aborts it without stopping others. */
+  activeUpload?: { pass: string; controller: AbortController };
   cancel?: () => void;
   /** Ends the running capture as `stop` does: its last clip is sent. */
   finish?: () => void;
@@ -56,9 +75,41 @@ interface Consent {
   worklet?: Promise<void>;
 }
 
-/** Ends capture under `owner` and lets go of its audio. */
+interface Clip {
+  pass: string;
+  /** Made once: every retry of the clip carries it, so the server keeps it once. */
+  id: string;
+  at: number;
+  wav: Blob;
+  /** Told when the clip can't be saved. */
+  failed: (error: unknown) => void;
+  /** True once its call was intentionally discarded (`notThem`). */
+  discarded: () => boolean;
+}
+
+/** About two minutes of audio: more waiting than that is a connection that isn't coming back. */
+const clipBacklog = 12;
+/** How long one attempt at a clip may take. */
+const clipTimeoutMs = 30_000;
+/** The waits before each retry of a clip that failed for a moment. */
+const retryDelaysMs = [1000, 2000, 4000];
+
+const fresh = (upload: Upload, required: boolean, saved: boolean): Consent => ({
+  upload,
+  required,
+  saved,
+  queue: [],
+  sending: false,
+  uploads: new AbortController(),
+});
+
+/** Ends capture under `owner`, aborts queued uploads, and lets go of its audio. */
 const release = (owner: Consent) => {
   owner.cancel?.();
+  owner.uploads.abort();
+  owner.activeUpload?.controller.abort();
+  owner.activeUpload = undefined;
+  owner.queue.length = 0;
   const { context } = owner;
   owner.context = undefined;
   owner.worklet = undefined;
@@ -100,21 +151,25 @@ export const configureRecording = (
   if (consent) {
     release(consent);
   }
-  consent = upload && { upload, required, saved, pending: 0 };
+  consent = upload && fresh(upload, required, saved);
   publish(upload ? "ready" : "off");
   tellSettled();
 };
 
 const fail = (owner: Consent) => {
-  if (owner === consent) {
+  if (owner === consent && status !== "full") {
     release(owner);
     publish("failed");
     tellSettled();
   }
 };
 
-/** Whether the yes to recording holds that the interview isn't held without it. */
-export const recordingRequired = (): boolean => consent?.required === true;
+/**
+ * Whether the yes to recording holds that the interview isn't held
+ * without it: no longer once the interview's audio is full.
+ */
+export const recordingRequired = (): boolean =>
+  consent?.required === true && status !== "full";
 
 /**
  * On their press to try again after the recording failed: a fresh start
@@ -125,7 +180,7 @@ export const retryRecording = (): void => {
   if (consent && status === "failed") {
     const { upload, required, saved } = consent;
     release(consent);
-    consent = { upload, required, saved, pending: 0 };
+    consent = fresh(upload, required, saved);
     publish("ready");
     tellSettled();
   }
@@ -140,12 +195,15 @@ export const retryRecording = (): void => {
  */
 export const recordingSaved = async (): Promise<boolean> => {
   const owner = consent;
-  if (owner?.required !== true) {
+  if (!owner || !recordingRequired()) {
     return true;
   }
   owner.finish?.();
   const done = () =>
-    owner !== consent || status === "failed" || owner.pending === 0;
+    owner !== consent ||
+    status === "failed" ||
+    status === "full" ||
+    owner.queue.length === 0;
   if (!done()) {
     const { promise, resolve } = Promise.withResolvers<null>();
     const waiter = () => {
@@ -159,6 +217,9 @@ export const recordingSaved = async (): Promise<boolean> => {
     } finally {
       settled.delete(waiter);
     }
+  }
+  if (owner === consent && status === "full") {
+    return true;
   }
   if (owner !== consent || status === "failed") {
     return false;
@@ -191,18 +252,40 @@ const audioOf = (owner: Consent): AudioContext => {
 };
 
 /**
+ * The processor, loaded once into the consent's audio: from the press
+ * that readies it, so a capture starts without waiting on it as the
+ * conversation opens. A failed load fails the capture that waits on it.
+ */
+const loadWorklet = async (owner: Consent, audio: AudioContext) => {
+  owner.worklet ??= audio.audioWorklet.addModule(workletUrl);
+  const pending = owner.worklet;
+  try {
+    await pending;
+  } catch (error) {
+    if (owner.worklet === pending) {
+      owner.worklet = undefined;
+    }
+    throw error;
+  }
+};
+
+/**
  * On the press that starts or continues the conversation: readies the
  * audio a recording will run in, without any source in it. Nothing is
  * captured until the conversation records (`recordVoice`); nothing is
  * readied without a yes to recording.
  */
 export const primeRecording = (): void => {
-  if (consent && status !== "failed") {
-    try {
-      audioOf(consent);
-    } catch {
-      // No audio here: the capture fails on its own, and the press still starts the conversation.
-    }
+  const owner = consent;
+  if (owner && status !== "failed" && status !== "full") {
+    // Made in the press, before anything is awaited.
+    void (async () => {
+      try {
+        await loadWorklet(owner, audioOf(owner));
+      } catch {
+        // No audio here: the capture fails on its own, and the press still starts the conversation.
+      }
+    })();
   }
 };
 
@@ -224,6 +307,9 @@ export const readyToRecord = (): boolean => {
   if (owner?.required !== true) {
     return true;
   }
+  if (status === "full") {
+    return true;
+  }
   if (status !== "failed" && micStream()?.active === true && canCapture()) {
     return true;
   }
@@ -231,30 +317,158 @@ export const readyToRecord = (): boolean => {
   return false;
 };
 
-const saveClip = async (
-  owner: Consent,
-  pass: string,
-  at: number,
-  wav: Blob,
-  onFailure: () => void
-) => {
-  if (owner.pending >= 3) {
-    onFailure();
+const wait = async (ms: number, signal: AbortSignal): Promise<boolean> => {
+  if (signal.aborted) {
+    return false;
+  }
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  let timer = 0;
+  const onAbort = () => {
+    window.clearTimeout(timer);
+    resolve(false);
+  };
+  timer = window.setTimeout(() => {
+    signal.removeEventListener("abort", onAbort);
+    resolve(true);
+  }, ms);
+  signal.addEventListener("abort", onAbort, { once: true });
+  return await promise;
+};
+
+/** One attempt at a clip, given up after `clipTimeoutMs` or when aborted. */
+const attempt = async (owner: Consent, clip: Clip) => {
+  const controller = new AbortController();
+  const late = Promise.withResolvers<never>();
+  const stop = (error: unknown) => {
+    controller.abort(error);
+    late.reject(error);
+  };
+  const onConsentAbort = () => {
+    stop(new Error("Recording upload cancelled"));
+  };
+  const onAttemptAbort = () => {
+    late.reject(
+      controller.signal.reason ?? new Error("Recording upload cancelled")
+    );
+  };
+  if (owner.uploads.signal.aborted || clip.discarded()) {
+    throw new Error("Recording upload cancelled");
+  }
+  owner.activeUpload = { pass: clip.pass, controller };
+  owner.uploads.signal.addEventListener("abort", onConsentAbort, {
+    once: true,
+  });
+  controller.signal.addEventListener("abort", onAttemptAbort, { once: true });
+  const timer = window.setTimeout(() => {
+    stop(new Error("Recording upload timed out"));
+  }, clipTimeoutMs);
+  try {
+    await Promise.race([
+      owner.upload(clip.pass, clip.id, clip.at, clip.wav, controller.signal),
+      late.promise,
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+    owner.uploads.signal.removeEventListener("abort", onConsentAbort);
+    controller.signal.removeEventListener("abort", onAttemptAbort);
+    if (owner.activeUpload?.controller === controller) {
+      owner.activeUpload = undefined;
+    }
+  }
+};
+
+type Delivery =
+  | { kind: "saved" }
+  | { kind: "cancelled" }
+  | { kind: "failed"; error: unknown };
+
+/** Sends a clip, again after a moment while it fails for a moment. */
+const deliver = async (owner: Consent, clip: Clip): Promise<Delivery> => {
+  for (let tries = 0; ; tries += 1) {
+    if (owner.uploads.signal.aborted || clip.discarded()) {
+      return { kind: "cancelled" };
+    }
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- each try waits on the one before
+      await attempt(owner, clip);
+      return owner.uploads.signal.aborted || clip.discarded()
+        ? { kind: "cancelled" }
+        : { kind: "saved" };
+    } catch (error) {
+      if (owner.uploads.signal.aborted || clip.discarded()) {
+        return { kind: "cancelled" };
+      }
+      const delay = retryDelaysMs[tries];
+      if (error instanceof ClipRefusedError || delay === undefined) {
+        return { kind: "failed", error };
+      }
+      // oxlint-disable-next-line no-await-in-loop -- each try waits on the one before
+      const waited = await wait(delay, owner.uploads.signal);
+      if (!waited || clip.discarded()) {
+        return { kind: "cancelled" };
+      }
+    }
+  }
+};
+
+/** Sends the consent's clips one at a time, in the order they were taken. */
+const drain = async (owner: Consent) => {
+  if (owner.sending) {
     return;
   }
-  owner.pending += 1;
-  const timeout = window.setTimeout(onFailure, 30_000);
+  owner.sending = true;
   try {
-    await owner.upload(pass, crypto.randomUUID(), at, wav);
-    owner.saved = true;
-  } catch {
-    onFailure();
-  } finally {
-    window.clearTimeout(timeout);
-    owner.pending -= 1;
-    if (owner === consent && !owner.pending && status === "saving") {
-      publish("ready");
+    let [clip] = owner.queue;
+    while (clip && !owner.uploads.signal.aborted) {
+      // oxlint-disable-next-line no-await-in-loop -- one clip at a time, in order
+      const result = await deliver(owner, clip);
+      const index = owner.queue.indexOf(clip);
+      if (index !== -1) {
+        owner.queue.splice(index, 1);
+      }
+      if (result.kind === "saved") {
+        owner.saved = true;
+      } else if (result.kind === "failed") {
+        clip.failed(result.error);
+      }
+      if (
+        owner === consent &&
+        owner.queue.length === 0 &&
+        status === "saving"
+      ) {
+        publish("ready");
+      }
+      tellSettled();
+      [clip] = owner.queue;
     }
+    if (owner.uploads.signal.aborted) {
+      owner.queue.length = 0;
+    }
+  } finally {
+    owner.sending = false;
+  }
+};
+
+/** Queues a clip to be sent; a backlog past `clipBacklog` fails it at once. */
+const saveClip = (owner: Consent, clip: Clip) => {
+  if (owner.uploads.signal.aborted || clip.discarded()) {
+    return;
+  }
+  if (owner.queue.length >= clipBacklog) {
+    clip.failed(new Error("Recording backlog"));
+    return;
+  }
+  owner.queue.push(clip);
+  void drain(owner);
+};
+
+/** The interview's audio is full: what is kept stays, and nothing more is recorded. */
+const full = (owner: Consent) => {
+  if (owner === consent && status !== "full") {
+    // Full of audio the server kept.
+    owner.saved = true;
+    release(owner);
+    publish("full");
     tellSettled();
   }
 };
@@ -299,7 +513,7 @@ export const recordVoice = (
   failedNow?: () => void
 ) => {
   const owner = consent;
-  if (!owner || status === "failed") {
+  if (!owner || status === "failed" || status === "full") {
     return null;
   }
   if (owner.cancel) {
@@ -318,13 +532,18 @@ export const recordVoice = (
   let discarded = false;
   /** Fails the recording under this consent, if it still is the one there is. */
   const lost = () => {
-    if (owner === consent) {
+    if (owner === consent && status !== "full") {
       fail(owner);
       failedNow?.();
     }
   };
-  const uploadFailed = () => {
-    if (!discarded) {
+  const uploadFailed = (error: unknown) => {
+    if (discarded) {
+      return;
+    }
+    if (error instanceof ClipRefusedError && error.status === 429) {
+      full(owner);
+    } else {
       lost();
     }
   };
@@ -334,9 +553,12 @@ export const recordVoice = (
   let clips: ReturnType<typeof stereoClips> | undefined;
   let flowing = false;
   const lifetime = new AbortController();
+  let micWatch: AbortController | undefined;
   let waiting: number | undefined;
   let watchdog: number | undefined;
   const cancel = () => {
+    micWatch?.abort();
+    micWatch = undefined;
     lifetime.abort();
     window.clearInterval(waiting);
     window.clearTimeout(watchdog);
@@ -364,8 +586,8 @@ export const recordVoice = (
       const last = clips;
       cancel();
       last?.flush();
-      if (status !== "failed") {
-        publish(owner.pending ? "saving" : "ready");
+      if (status !== "failed" && status !== "full") {
+        publish(owner.queue.length > 0 ? "saving" : "ready");
       }
     }
   };
@@ -379,6 +601,8 @@ export const recordVoice = (
     if (!active() || !tap || !context) {
       return;
     }
+    micWatch?.abort();
+    micWatch = undefined;
     microphone?.disconnect();
     microphone = undefined;
     if (!held) {
@@ -388,9 +612,11 @@ export const recordVoice = (
         return;
       }
       try {
-        stream.addEventListener("inactive", failed, {
-          signal: lifetime.signal,
-        });
+        // A track's end is what every browser fires; Firefox never fires the stream's own.
+        micWatch = new AbortController();
+        for (const track of stream.getAudioTracks()) {
+          track.addEventListener("ended", failed, { signal: micWatch.signal });
+        }
         microphone = context.createMediaStreamSource(stream);
         microphone.connect(tap, 0, 0);
       } catch {
@@ -405,7 +631,7 @@ export const recordVoice = (
       context = audio;
       const [findAgent] = await Promise.all([
         agentTrack(conversation),
-        (owner.worklet ??= audio.audioWorklet.addModule(workletUrl)),
+        loadWorklet(owner, audio),
         audio.resume(),
       ]);
       if (!active()) {
@@ -437,8 +663,25 @@ export const recordVoice = (
           node.addEventListener("processorerror", failed);
           track.addEventListener("ended", failed, { signal: lifetime.signal });
           clips = stereoClips(audio.sampleRate, Date.now(), (at, wav) => {
-            void saveClip(owner, pass, at, wav, uploadFailed);
+            saveClip(owner, {
+              pass,
+              id: crypto.randomUUID(),
+              at,
+              wav,
+              failed: uploadFailed,
+              discarded: () => discarded,
+            });
           });
+          // A phone may never come back to a page sent to the background: what is buffered goes now.
+          document.addEventListener(
+            "visibilitychange",
+            () => {
+              if (document.visibilityState === "hidden" && active()) {
+                clips?.flush();
+              }
+            },
+            { signal: lifetime.signal }
+          );
           node.port.addEventListener(
             "message",
             ({ data }: MessageEvent<[Float32Array, Float32Array]>) => {
@@ -475,10 +718,22 @@ export const recordVoice = (
     started: started.promise,
     discard() {
       discarded = true;
+      // Drop queued clips from this call and abort any in-flight upload for it.
+      for (let i = owner.queue.length - 1; i >= 0; i -= 1) {
+        if (owner.queue[i]?.pass === pass) {
+          owner.queue.splice(i, 1);
+        }
+      }
+      if (owner.activeUpload?.pass === pass) {
+        owner.activeUpload.controller.abort();
+      }
       if (active()) {
         cancel();
-        publish(owner.pending ? "saving" : "ready");
+        if (status !== "failed" && status !== "full") {
+          publish(owner.queue.length > 0 ? "saving" : "ready");
+        }
       }
+      tellSettled();
     },
     stop,
   };
