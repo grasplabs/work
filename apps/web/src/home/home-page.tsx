@@ -21,6 +21,7 @@ import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import { FirstAccount } from "./first-account.tsx";
 import { HomeCard } from "./home-card.tsx";
+import { HomeConnectMore } from "./home-connect-more.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
@@ -43,6 +44,8 @@ import { TuneButton } from "./home-tune.tsx";
 // (home-departed.ts); the row of the card looked at stands out
 // (home-looked-at.ts). Tune Home stands at the card's end, beside the
 // chat's button, and opens Home's preferences (home-preferences-dialog.tsx).
+// Once the person's work account is connected, a card under the list
+// offers a few more apps until they dismiss it (home-connect-more.tsx).
 // The count here and the sidebar's are the same read (`countOpenHomeItems`).
 
 // The shared clock ticks each minute and when the tab becomes visible.
@@ -221,7 +224,7 @@ export const HomePage = ({
       <div {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>
-            <div ref={leftCol} {...stylex.props(homeStyles.left)}>
+            <div ref={leftCol} tabIndex={-1} {...stylex.props(homeStyles.left)}>
               <HomeGreeting
                 brief={read.feed.brief}
                 complete={notLoaded.length === 0}
@@ -249,6 +252,11 @@ export const HomePage = ({
                   setAll(!all);
                 }}
                 onBack={onBack}
+              />
+              <HomeConnectMore
+                key={identity.userId}
+                identity={identity}
+                column={leftCol}
               />
             </div>
             <div ref={stream} {...stylex.props(homeStyles.cards)}>

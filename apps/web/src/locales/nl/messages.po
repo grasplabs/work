@@ -3194,8 +3194,8 @@ msgstr "Alle apps"
 msgid "All chats"
 msgstr "Alle chats"
 
+#: src/home/home-connect-more.tsx
 #: src/home/home-preferences-parts.tsx
-#: src/home/home-setup.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "All connectors"
 msgstr "Alle connectoren"
@@ -5757,6 +5757,10 @@ msgstr "Kies wie de agent mag gebruiken."
 msgid "Choose who to interview"
 msgstr "Kies wie je wilt laten interviewen"
 
+#: src/home/home-setup.tsx
+msgid "Choose your work account"
+msgstr "Kies je werkaccount"
+
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose…"
@@ -6129,7 +6133,7 @@ msgstr "Bevestigd. Ga verder."
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
 #: src/connections/request-app-dialog.tsx
-#: src/home/home-setup.tsx
+#: src/home/home-connect-more.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 msgid "Connect"
@@ -6152,7 +6156,7 @@ msgstr "{account} koppelen"
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-row.tsx
 #: src/connections/integration-item.tsx
-#: src/home/home-setup.tsx
+#: src/home/home-connect-more.tsx
 msgid "Connect {app}"
 msgstr "{app} koppelen"
 
@@ -6245,6 +6249,10 @@ msgstr "Koppel het met een sleutel van {app}. Grasp bewaart de toegang in je eig
 msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Koppel het met een sleutel van {app}. Het wordt één keer gekoppeld, voor iedereen: je organisatie gebruikt het via de toestemmingen die je geeft."
 
+#: src/home/home-connect-more.tsx
+msgid "Connect more apps"
+msgstr "Meer apps koppelen"
+
 #: src/apps/resource-bindings.tsx
 #: src/apps/unbound-resources-banner.tsx
 msgid "Connect the Brain"
@@ -6258,10 +6266,15 @@ msgstr "Koppel dit voordat deze app het kan gebruiken."
 msgid "Connect your mail"
 msgstr "Koppel je mail"
 
+#: src/home/home-setup.tsx
+msgid "Connect your work account"
+msgstr "Koppel je werkaccount"
+
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
 msgstr "Koppel je werkaccount, of upload een personeelslijst."
 
+#: src/home/home-setup.tsx
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
 msgid "connected"
@@ -6423,7 +6436,6 @@ msgstr "Connector"
 #: src/connections/integrations-sidebar.tsx
 #: src/connections/integrations-skeleton.tsx
 #: src/frame/app-sidebar.tsx
-#: src/home/home-setup.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Connectors"
@@ -7764,6 +7776,7 @@ msgid "Disconnecting"
 msgstr "Ontkoppelen"
 
 #: src/agents/agents-off.tsx
+#: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
 msgstr "Sluiten"
@@ -7893,7 +7906,6 @@ msgstr "klaar"
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
-#: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
 #: src/shown-once.tsx
@@ -10003,6 +10015,10 @@ msgstr "Geeft op na"
 #: src/workflows/step-inspector.tsx
 msgid "Gives up after {time}"
 msgstr "Geeft op na {time}"
+
+#: src/home/home-setup.tsx
+msgid "Gmail & calendar"
+msgstr "Gmail en agenda"
 
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and Drive files"
@@ -16134,7 +16150,7 @@ msgctxt "the team for people a staff list gives no team"
 msgid "Other"
 msgstr "Overig"
 
-#: src/home/home-setup.tsx
+#: src/home/home-connect-more.tsx
 msgid "Other apps Grasp can use for you."
 msgstr "Andere apps die Grasp voor je kan gebruiken."
 
@@ -16176,6 +16192,10 @@ msgstr "Uitkomst"
 #: src/chat/approval-parts.tsx
 msgid "Outcome unknown"
 msgstr "Uitkomst onbekend"
+
+#: src/home/home-setup.tsx
+msgid "Outlook & calendar"
+msgstr "Outlook en agenda"
 
 #: src/connections/descriptions.ts
 msgid "Outlook email, calendar, and OneDrive files"
@@ -19497,7 +19517,6 @@ msgid "Set up a schedule for an agent"
 msgstr "Een schema voor een agent ingesteld"
 
 #: src/home/first-account.tsx
-#: src/home/home-setup.tsx
 msgid "Set up Home"
 msgstr "Home instellen"
 
@@ -19927,7 +19946,6 @@ msgstr "Inloggen bij {app}"
 #: src/connections/connect-dialog.tsx
 #: src/connections/integration-item.tsx
 #: src/home/home-item-text.ts
-#: src/home/home-setup.tsx
 msgid "Sign in to {app} again"
 msgstr "Opnieuw inloggen bij {app}"
 
@@ -23400,7 +23418,6 @@ msgstr "Dit is bij de dienst niet afgerond, dus er is niets gewijzigd. Probeer h
 
 #: src/frame/part-not-loaded.tsx
 #: src/home/home-preferences-dialog.tsx
-#: src/home/home-setup.tsx
 msgid "This didn't load"
 msgstr "Dit is niet geladen"
 
@@ -24658,7 +24675,6 @@ msgstr "Try / Bij fout"
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-preferences-dialog.tsx
-#: src/home/home-setup.tsx
 #: src/inbox/decision-card.tsx
 #: src/interview-routes.tsx
 #: src/interview/conversation.tsx
@@ -26918,10 +26934,6 @@ msgstr "Teksten"
 msgid "Words and sentences"
 msgstr "Woorden en zinnen"
 
-#: src/home/home-setup.tsx
-msgid "Work account"
-msgstr "Werkaccount"
-
 #: src/settings/sign-in-settings.tsx
 msgid "work accounts at {hostedDomain}"
 msgstr "werkaccounts bij {hostedDomain}"
@@ -27874,10 +27886,6 @@ msgstr "Je eigen sleutel"
 #: src/onboarding/setup-steps.tsx
 msgid "Your own key is connected and works. You can keep it, or change it here."
 msgstr "Je eigen sleutel is gekoppeld en werkt. Je kunt hem houden, of hier wijzigen."
-
-#: src/home/home-setup.tsx
-msgid "Your own mail and calendar."
-msgstr "Je eigen mail en agenda."
 
 #: src/interview/role.tsx
 msgid "Your own ways around things"

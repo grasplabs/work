@@ -303,6 +303,10 @@ export const openHome = async ({
               auth: "managed",
               name: id === "google" ? "Google Workspace" : "Microsoft 365",
               offered: providers.includes(id),
+              products:
+                id === "google"
+                  ? ["Gmail", "Google Calendar", "Google Drive"]
+                  : ["Outlook", "OneDrive", "SharePoint"],
               logo: null,
               categories: [],
               group: "Other",
@@ -614,6 +618,10 @@ export const openHome = async ({
       await act(async () => {
         await router.invalidate({ sync: true });
       });
+    },
+    /** The person connects `theirs` in another tab: Home doesn't read again for it. */
+    connectElsewhere: (theirs: typeof accounts) => {
+      listing = theirs;
     },
     /** Core offers `next` from now on, as once an admin connected a provider. */
     offer: (next: readonly string[]) => {

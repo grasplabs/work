@@ -88,7 +88,9 @@ export const homeStyles = stylex.create({
     rowGap: space["12"],
     alignItems: "start",
   },
-  // The greeting and the list: they stay in view beside the cards.
+  // The greeting and the list, and the card of more apps under them: they
+  // stay in view beside the cards. Focus comes here, unmarked, once a button
+  // in that card is gone: it is a place to go on from, not a control.
   left: {
     containerType: "inline-size",
     display: "flex",
@@ -97,6 +99,7 @@ export const homeStyles = stylex.create({
     position: { default: "static", [beside]: "sticky" },
     top: space["5"],
     minWidth: 0,
+    outline: "none",
   },
   intro: { display: "flex", flexDirection: "column", gap: space["4"] },
   name: { color: colors.mutedForeground },
