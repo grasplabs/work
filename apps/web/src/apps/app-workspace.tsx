@@ -470,7 +470,7 @@ const PreviewState = ({
 
 /**
  * Grasp building or fixing the App with no version of it to show: Grasp's
- * cursors assembling an App in the preview's place (app-building/), and
+ * Orbs assembling an App in the preview's place (app-building/), and
  * one calm line, `step`. Only for work under way: a preview that merely
  * opens shows the frame's spinner (frame-cover.tsx).
  */
