@@ -2,8 +2,10 @@
  * Every interview, newest first unless staff sort it otherwise: where each
  * one stands at a glance, then searchable and filtered by stage, persona
  * and version, with the two ways to invite: by email, or by a personal
- * link staff share themselves. One interview opens in place, by its id in
- * the address. The filters and the order live in the route's own React
+ * link staff share themselves. Narrow, the menus wait in a Filter
+ * interviews dialog behind one Filters button, so a phone shows the
+ * interviews right under the search. One interview opens in place, by its
+ * id in the address. The filters and the order live in the route's own React
  * state, never storage or history (a search holds names and addresses), so
  * opening an interview and coming back by its crumb or Back finds the list
  * as it was left. The address names at most a stage, one of a fixed few,
@@ -21,12 +23,23 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Combobox } from "@grasp-os/ui/components/combobox";
 import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@grasp-os/ui/components/dialog";
+import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
+import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -37,11 +50,12 @@ import {
   RefreshCwIcon,
   SlidersHorizontalIcon,
 } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { useId, useRef, useState } from "react";
+import type { Dispatch, ReactElement, ReactNode, SetStateAction } from "react";
 
 import { DataRows } from "../admin/data-rows.tsx";
 import type { DataColumn, RowLook } from "../admin/data-rows.tsx";
@@ -75,17 +89,9 @@ import {
 } from "./words.ts";
 
 // Where the four menus, stage, order, persona and version, would no longer
-// sit side by side with their words whole, the list is narrow: they fold
-// under one Filters button.
+// sit side by side with their words whole, the list is narrow: they wait
+// in a dialog behind one Filters button.
 const NARROW = "@container (width < 48rem)";
-// Measured on the menus' own box (filters). Stage beside order where the
-// longest stage, "Email unconfirmed", fits beside "Newest": on a
-// 390px phone, not a 320px one. Persona beside version from a 320px phone
-// up: a persona's name too long for half of it ends in an ellipsis, never
-// cut mid-letter, and the menu and its name give it whole.
-const STAGE_BESIDE_ORDER = "@container (21rem <= width < 40rem)";
-const EVEN = "@container (width >= 40rem)";
-const PERSONA_BESIDE_VERSION = "@container (width >= 17rem)";
 
 const styles = stylex.create({
   // The two ways to invite, side by side at every width.
@@ -106,8 +112,7 @@ const styles = stylex.create({
   },
   // Wide, the search with how many are shown and Refresh at its end, the
   // menus in a row under it. Narrow, the search across the whole line, the
-  // Filters button and how many are shown under it, then the menus it
-  // opens.
+  // Filters button and how many are shown under it, then the filters on.
   toolbar: {
     display: "grid",
     gridTemplateColumns: {
@@ -128,50 +133,34 @@ const styles = stylex.create({
     justifySelf: "start",
     alignSelf: "start",
   },
-  // The menus in two groups: what stage and in which order, then whose
-  // and which version. Wide, the two side by side, all four in one row;
-  // narrow, under the Filters button while open, one group under the
-  // other, a little apart, each two menus abreast where their words fit,
-  // so a phone shows the matches under them.
+  // Wide, the menus in a row under the search, in two groups side by
+  // side: what stage and in which order, then whose and which version.
+  // Narrow, none here: the dialog holds them.
   filters: {
     display: { default: "grid", [NARROW]: "none" },
     gridColumn: "1 / -1",
-    gridRow: { default: 2, [NARROW]: 3 },
-    gridTemplateColumns: {
-      default: "repeat(2, minmax(0, 1fr))",
-      [NARROW]: "minmax(0, 1fr)",
-    },
+    gridRow: 2,
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
     columnGap: space["2"],
-    rowGap: space["3"],
     minWidth: 0,
-    containerType: "inline-size",
   },
-  filtersOpen: { display: "grid" },
   group: {
     display: "grid",
     margin: 0,
     padding: 0,
     borderWidth: 0,
-    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
     gap: space["2"],
     minWidth: 0,
   },
-  stageAndOrder: {
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [STAGE_BESIDE_ORDER]: "minmax(0, 1fr) minmax(7.5rem, 37%)",
-      [EVEN]: "repeat(2, minmax(0, 1fr))",
-    },
+  // In the dialog, each menu under its label on a row of its own, the
+  // width of the dialog, as far apart as the dialog's fields.
+  rows: {
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: space["5"],
   },
-  personaAndVersion: {
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [PERSONA_BESIDE_VERSION]: "repeat(2, minmax(0, 1fr))",
-    },
-  },
-  // Narrow and folded, the filters that are on, by name, and an order
-  // other than newest first, under the Filters button; wide, the menus
-  // show them.
+  // Narrow, the filters that are on, by name, and an order other than
+  // newest first, under the Filters button; wide, the menus show them.
   folded: {
     display: { default: "none", [NARROW]: "flex" },
     gridColumn: "1 / -1",
@@ -544,7 +533,8 @@ const offScriptStage = "off-script";
 const sorts = [
   { value: "newest", label: "Newest" },
   { value: "oldest", label: "Oldest" },
-  { value: "name", label: "Name A–Z" },
+  // As the personas' own order says it.
+  { value: "name", label: "Name A to Z" },
 ] as const;
 type Sort = (typeof sorts)[number]["value"];
 const newest: Sort = "newest";
@@ -761,24 +751,17 @@ const emptyWords = ({ canLink, canEmail }: Availability) => {
 };
 
 const FilterSummary = ({
-  filtersOpen,
   count,
   total,
   clear,
   refresh,
 }: {
-  filtersOpen: boolean;
   count: number;
   total: number;
   clear?: () => void;
   refresh: () => void;
 }) => (
-  <span
-    {...stylex.props(
-      styles.shown,
-      (filtersOpen || clear) && styles.compactCount
-    )}
-  >
+  <span {...stylex.props(styles.shown, clear && styles.compactCount)}>
     <Text size="sm" color="muted" as="span" aria-live="polite">
       {`${count} of ${total} shown`}
     </Text>
@@ -841,15 +824,123 @@ const Folded = ({
 };
 
 /**
- * The Filters button's words while the menus are open: what closing them
- * shows, counted as they change, the matches right under them.
+ * The dialog's way back to the list: what it shows, counted as the menus
+ * change.
  */
 const showWords = (count: number) =>
   `Show ${count} ${plural(count, "interview", "interviews")}`;
 
 /** The second group's name: the version alone while there is no persona. */
-const whoWords = (personas: number) =>
-  personas === 0 ? "Version" : "Persona and version";
+const whoWords = (personas: boolean) =>
+  personas ? "Persona and version" : "Version";
+
+/** One menu: in the dialog under its label, in the toolbar named alone. */
+const Labelled = ({
+  label,
+  labelled,
+  children,
+}: {
+  label: string;
+  labelled: boolean;
+  children: ReactElement;
+}) =>
+  labelled ? (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      {children}
+    </Field>
+  ) : (
+    children
+  );
+
+interface Choosing {
+  /** The interviews every filter but the stage leaves, counted by stage. */
+  others: readonly LabRow[];
+  filters: Filters;
+  change: (next: Partial<Filters>) => void;
+  personaItems: { value: string; label: string }[];
+  versionItems: { value: string; label: string }[];
+  /** Whether there is a persona to filter by. */
+  personas: boolean;
+}
+
+/**
+ * The menus that narrow and order the list, in two groups: what stage and
+ * in which order, then whose and which version. Drawn in one place at a
+ * time, never twice: in the toolbar where the list is wide, two abreast
+ * in each group; in the dialog where it is narrow, each under its label
+ * (`labelled`) on a row of its own.
+ */
+const FilterMenus = ({
+  others,
+  filters,
+  change,
+  personaItems,
+  versionItems,
+  personas,
+  labelled,
+}: Choosing & { labelled: boolean }) => (
+  <>
+    <fieldset
+      aria-label="Stage and order"
+      {...stylex.props(styles.group, labelled && styles.rows)}
+    >
+      <Labelled label="Stage" labelled={labelled}>
+        <Stages
+          rows={others}
+          stage={filters.stage}
+          onChange={(stage) => {
+            change({ stage });
+          }}
+        />
+      </Labelled>
+      <Labelled label="Sort" labelled={labelled}>
+        <Choice
+          label="Sort interviews"
+          items={sorts}
+          value={filters.sort}
+          onValueChange={(sort) => {
+            change({
+              sort: sorts.find(({ value }) => value === sort)?.value ?? newest,
+            });
+          }}
+        />
+      </Labelled>
+    </fieldset>
+    <fieldset
+      aria-label={whoWords(personas)}
+      {...stylex.props(styles.group, labelled && styles.rows)}
+    >
+      {/* Emptied text chooses every one again: a filter is never blank. */}
+      {personas ? (
+        <Labelled label="Persona" labelled={labelled}>
+          <Combobox
+            aria-label="Filter by persona"
+            triggerLabel="Show the personas"
+            placeholder="Search personas"
+            items={personaItems}
+            value={filters.persona}
+            onValueChange={(persona) => {
+              change({ persona: persona ?? anyValue });
+            }}
+          />
+        </Labelled>
+      ) : null}
+      <Labelled label="Version" labelled={labelled}>
+        <Combobox
+          aria-label="Filter by version"
+          triggerLabel="Show the versions"
+          placeholder="Search versions"
+          items={versionItems}
+          value={filters.version}
+          onValueChange={(version) => {
+            change({ version: version ?? anyValue });
+          }}
+        />
+      </Labelled>
+    </fieldset>
+  </>
+);
 
 const Directory = ({
   data,
@@ -863,9 +954,14 @@ const Directory = ({
   setFilters: Dispatch<SetStateAction<Filters>>;
 }) => {
   const [inviting, setInviting] = useState<Inviting>(null);
-  // Narrow, whether the filters under the Filters button are open.
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtersId = useId();
+  // Narrow, whether the Filter interviews dialog is open, and whether it
+  // is still on its way out: until it has gone, the menus are its, so
+  // they are never on the page twice.
+  const [filtering, setFiltering] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const inDialog = filtering || leaving;
+  const triggerId = useId();
+  const search = useRef<HTMLInputElement>(null);
   const { versions, settings } = data;
   const rows = ordered(data.rows, filters.sort);
   const personas = personasOf(data.personas);
@@ -877,7 +973,9 @@ const Directory = ({
     ),
   ];
   const personaItems = [
-    { value: anyValue, label: "All roles" },
+    // Every interview: with a persona, of the participant's own work, or
+    // with the role still to choose, as the Persona column lists them.
+    { value: anyValue, label: "All personas" },
     { value: ownWork, label: "Own work" },
     ...personas.map(({ current }) => ({
       value: current.id,
@@ -886,8 +984,8 @@ const Directory = ({
   ];
   const others = rows.filter((row) => matchesOthers(row, filters));
   const shown = others.filter((row) => inStage(row, filters.stage));
-  // The filters under the Filters button that narrow the list, by name:
-  // narrow and folded, they stay in sight under it.
+  // The filters of the menus that narrow the list, by name: narrow, they
+  // stay in sight under the Filters button.
   const narrowing = [
     ...(filters.stage === anyValue ? [] : [stageWords(filters.stage)]),
     ...(filters.persona === anyValue
@@ -915,6 +1013,27 @@ const Directory = ({
   // whole list newest first, where it is.
   const clear = () => {
     setFilters({ ...all, sort: filters.sort });
+  };
+  // The dialog clears what it holds: the search stays, in sight on the list.
+  const clearMenus = () => {
+    change({ stage: anyValue, persona: anyValue, version: anyValue });
+  };
+  const choosing: Choosing = {
+    others,
+    filters,
+    change,
+    personaItems,
+    versionItems,
+    personas: personas.length > 0,
+  };
+  // Back to the Filters button; widened while open (a phone turned), the
+  // list shows its menus instead of the button: back to the search.
+  const backToList = () => {
+    const trigger = document.querySelector(`#${CSS.escape(triggerId)}`);
+    return trigger instanceof HTMLElement &&
+      getComputedStyle(trigger).display !== "none"
+      ? trigger
+      : search.current;
   };
   const done = () => {
     setFilters(all);
@@ -1010,6 +1129,7 @@ const Directory = ({
             ) : null}
             <div {...stylex.props(styles.toolbar)}>
               <Input
+                ref={search}
                 type="search"
                 style={styles.search}
                 aria-label="Search interviews"
@@ -1021,91 +1141,76 @@ const Directory = ({
                   change({ query: event.target.value });
                 }}
               />
-              <Button
-                variant="outline"
-                aria-expanded={filtersOpen}
-                aria-controls={filtersId}
-                style={styles.filtersButton}
-                onClick={() => {
-                  setFiltersOpen((open) => !open);
+              {/* Narrow, the menus in a dialog: they change the list live,
+                  behind it, and its last button returns to the list with
+                  their count. */}
+              <Dialog
+                open={filtering}
+                onOpenChange={(open) => {
+                  setFiltering(open);
+                  if (!open) {
+                    setLeaving(true);
+                  }
+                }}
+                onOpenChangeComplete={(open) => {
+                  if (!open) {
+                    setLeaving(false);
+                  }
                 }}
               >
-                <Icon icon={SlidersHorizontalIcon} />
-                {filtersOpen ? showWords(shown.length) : "Filters"}
-                {filtersOpen || narrowed === 0 ? null : (
-                  <Badge variant="secondary" size="sm">
-                    {narrowed}
-                  </Badge>
-                )}
-              </Button>
-              <div
-                id={filtersId}
-                {...stylex.props(
-                  styles.filters,
-                  filtersOpen && styles.filtersOpen
-                )}
-              >
-                <fieldset
-                  aria-label="Stage and order"
-                  {...stylex.props(styles.group, styles.stageAndOrder)}
-                >
-                  <Stages
-                    rows={others}
-                    stage={filters.stage}
-                    onChange={(stage) => {
-                      change({ stage });
-                    }}
-                  />
-                  <Choice
-                    label="Sort interviews"
-                    items={sorts}
-                    value={filters.sort}
-                    onValueChange={(sort) => {
-                      change({
-                        sort:
-                          sorts.find(({ value }) => value === sort)?.value ??
-                          newest,
-                      });
-                    }}
-                  />
-                </fieldset>
-                <fieldset
-                  aria-label={whoWords(personas.length)}
-                  {...stylex.props(styles.group, styles.personaAndVersion)}
-                >
-                  {/* Emptied text chooses every one again: a filter is never blank. */}
-                  {personas.length === 0 ? null : (
-                    <Combobox
-                      aria-label="Filter by persona"
-                      triggerLabel="Show the personas"
-                      placeholder="Search personas"
-                      items={personaItems}
-                      value={filters.persona}
-                      onValueChange={(persona) => {
-                        change({ persona: persona ?? anyValue });
-                      }}
-                    />
-                  )}
-                  <Combobox
-                    aria-label="Filter by version"
-                    triggerLabel="Show the versions"
-                    placeholder="Search versions"
-                    items={versionItems}
-                    value={filters.version}
-                    onValueChange={(version) => {
-                      change({ version: version ?? anyValue });
-                    }}
-                  />
-                </fieldset>
-              </div>
-              {filtersOpen ? null : (
-                <Folded narrowing={narrowing} sort={filters.sort} />
+                <DialogTrigger asChild>
+                  <Button
+                    id={triggerId}
+                    variant="outline"
+                    style={styles.filtersButton}
+                  >
+                    <Icon icon={SlidersHorizontalIcon} />
+                    Filters
+                    {narrowed === 0 ? null : (
+                      <Badge variant="secondary" size="sm">
+                        {narrowed}
+                      </Badge>
+                    )}
+                  </Button>
+                </DialogTrigger>
+                <DialogContent finalFocus={backToList}>
+                  <DialogHeader>
+                    <DialogTitle>Filter interviews</DialogTitle>
+                  </DialogHeader>
+                  <DialogBody>
+                    <FilterMenus {...choosing} labelled />
+                    {/* The list's count is behind the dialog, out of a
+                        screen reader's reach while it is open. */}
+                    <output {...stylex.props(visuallyHidden)}>
+                      {`${shown.length} ${plural(shown.length, "interview matches", "interviews match")}`}
+                    </output>
+                  </DialogBody>
+                  <DialogFooter>
+                    <Button
+                      variant="outline"
+                      disabled={narrowed === 0}
+                      focusableWhenDisabled
+                      onClick={clearMenus}
+                    >
+                      Clear filters
+                    </Button>
+                    <DialogClose variant="default">
+                      {showWords(shown.length)}
+                    </DialogClose>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+              {inDialog ? null : (
+                <div {...stylex.props(styles.filters)}>
+                  <FilterMenus {...choosing} labelled={false} />
+                </div>
               )}
+              <Folded narrowing={narrowing} sort={filters.sort} />
               <FilterSummary
-                filtersOpen={filtersOpen}
                 count={shown.length}
                 total={rows.length}
-                clear={filtered(filters) ? clear : undefined}
+                // One Clear filters at a time: the dialog's, while it is open.
+                clear={filtered(filters) && !inDialog ? clear : undefined}
                 refresh={refresh}
               />
             </div>

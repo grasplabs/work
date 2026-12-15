@@ -11,7 +11,7 @@ import {
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { TabsLink, TabsNav } from "@grasp-os/ui/components/tabs";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import type { ReactElement, ReactNode } from "react";
@@ -22,7 +22,11 @@ import { useRefresh } from "./load.ts";
 import type { Loaded } from "./load.ts";
 
 const styles = stylex.create({
-  page: { display: "flex", flexDirection: "column", gap: space["8"] },
+  page: {
+    display: "flex",
+    flexDirection: "column",
+    gap: { default: space["8"], [media.maxSm]: space["4"] },
+  },
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
 });
 

@@ -434,7 +434,7 @@ describe("Inviting by email", () => {
 
   it("offers only the participant's own work while there is no persona", async () => {
     const page = await openInterviews(research({ personas: [], rows: [row] }));
-    expect(page.main()).not.toContain("All roles");
+    expect(page.main()).not.toContain("All personas");
     await press("Invite by email");
     expect({
       personaField: document.querySelector(
@@ -554,9 +554,15 @@ const folded = () =>
     (item) => item.textContent
   );
 
-/** The list's menu named `label`, by the name its button starts with. */
+/**
+ * The list's menu named `label`, by the name its button starts with: in
+ * the Filter interviews dialog while it is open, else in the toolbar.
+ */
 const menu = (label: string) => {
-  const button = [...document.querySelectorAll("main button")].find(
+  const scope = document.querySelector('[role="dialog"]') ?? document;
+  const button = [
+    ...scope.querySelectorAll("main button, [role=dialog] button"),
+  ].find(
     (each) => each.getAttribute("aria-label")?.startsWith(`${label}: `) === true
   );
   if (!(button instanceof HTMLElement)) {
@@ -597,12 +603,10 @@ const listed = () => [
   ),
 ];
 
-/** The button the narrow list's menus fold under, with its words. */
+/** The button that opens the narrow list's menus in a dialog. */
 const toggle = () => {
-  const button = [
-    ...document.querySelectorAll("main button[aria-controls]"),
-  ].find((each) =>
-    /^(?:Filters|Show [0-9]+ interviews?$)/u.test(each.textContent.trim())
+  const button = [...document.querySelectorAll("main button")].find((each) =>
+    each.textContent.trim().startsWith("Filters")
   );
   if (!(button instanceof HTMLElement)) {
     throw new TypeError("Missing the Filters button");
@@ -612,6 +616,53 @@ const toggle = () => {
 
 /** The Filters button's words: the count of filters on, if any. */
 const filtersButton = () => toggle().textContent.trim();
+
+/** The open dialog's name, by its title. */
+const dialogName = () => {
+  const named = document
+    .querySelector('[role="dialog"]')
+    ?.getAttribute("aria-labelledby");
+  return named === null || named === undefined
+    ? undefined
+    : document.querySelector(`#${CSS.escape(named)}`)?.textContent;
+};
+
+/** The words of each button at the open dialog's foot. */
+const footer = () =>
+  [
+    ...document.querySelectorAll(
+      '[role="dialog"] [data-slot="dialog-footer"] button'
+    ),
+  ].map((button) => button.textContent.trim());
+
+/** Each label in the open dialog, with the name of the control it labels. */
+const dialogLabels = () =>
+  [...document.querySelectorAll<HTMLLabelElement>('[role="dialog"] label')].map(
+    (label) => [
+      label.textContent.trim(),
+      label.control?.getAttribute("aria-label"),
+    ]
+  );
+
+/** How many controls on the whole page are named so, the dialog's too. */
+const named = (pattern: RegExp) =>
+  [...document.querySelectorAll("button, input")].filter((each) =>
+    pattern.test(each.getAttribute("aria-label") ?? each.textContent.trim())
+  ).length;
+
+/** Presses `key` in the element with focus. */
+const key = async (pressed: string) => {
+  await act(() => {
+    (document.activeElement ?? document.body).dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: pressed,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+  });
+  await settle();
+};
 
 /** Each card's words on a phone, by line: its name, then its lead's lines. */
 const cards = () =>
@@ -723,31 +774,131 @@ describe("The interview list", () => {
         ],
       ],
     });
-    // Narrow, the menus fold under one button that counts the filters on;
-    // open, it counts the matches it returns to, as each menu changes.
+    // Narrow, the menus wait in a dialog behind one button that counts the
+    // filters on: each on a row under its label, and on the page once,
+    // there. They change the list behind it as they change, and its last
+    // button returns to the list, counting what it shows.
     await press("Filters");
-    const opened = filtersButton();
+    const opened = {
+      name: dialogName(),
+      labels: dialogLabels(),
+      footer: footer(),
+      stages: named(/^Filter by stage: /u),
+    };
     await pickIn("Filter by stage", "Off script · 1");
     expect({
       opened,
-      open: filtersButton(),
-      expanded: toggle().getAttribute("aria-expanded"),
+      footer: footer(),
+      heard: document.querySelector('[role="dialog"] output')?.textContent,
+      behind: listed(),
+      clear: named(/^Clear filters$/u),
     }).toStrictEqual({
-      opened: "Show 3 interviews",
-      open: "Show 1 interview",
-      expanded: "true",
+      opened: {
+        name: "Filter interviews",
+        labels: [
+          ["Stage", "Filter by stage: All stages · 3"],
+          ["Sort", "Sort interviews: Newest"],
+          ["Persona", "Filter by persona"],
+          ["Version", "Filter by version"],
+        ],
+        footer: ["Clear filters", "Show 3 interviews"],
+        stages: 1,
+      },
+      footer: ["Clear filters", "Show 1 interview"],
+      heard: "1 interview matches",
+      behind: ["Ines (y@acme.test)"],
+      clear: 1,
     });
     await press("Show 1 interview");
     expect({
+      dialog: document.querySelector('[role="dialog"]'),
       shown: listed(),
       filters: filtersButton(),
-      expanded: toggle().getAttribute("aria-expanded"),
       folded: folded(),
+      // The toolbar's menus are back, and only they.
+      stage: menu("Filter by stage").getAttribute("aria-label"),
+      stages: named(/^Filter by stage: /u),
+      focus: document.activeElement === toggle(),
     }).toStrictEqual({
+      dialog: null,
       shown: ["Ines (y@acme.test)"],
       filters: "Filters1",
-      expanded: "false",
       folded: ["Off script"],
+      stage: "Filter by stage: Off script · 1",
+      stages: 1,
+      focus: true,
+    });
+  });
+
+  it("opens the narrow list's filters and each menu in them by keyboard, and Escape closes one at a time, keeping the search", async () => {
+    await openInterviews(
+      research({
+        rows: [
+          played(
+            "a1000000-0000-4000-8000-000000000002",
+            "x@acme.test",
+            "different"
+          ),
+          row,
+        ],
+      })
+    );
+    await type('input[type="search"]', "acme");
+    await press("Filters");
+    await pickIn("Filter by stage", "Off script · 1");
+    // The stage menu, from its button by key, and shut by Escape alone.
+    const stage = menu("Filter by stage");
+    stage.focus();
+    await key("ArrowDown");
+    const menuOpen = document.querySelector('[role="menuitemradio"]') !== null;
+    await key("Escape");
+    const afterMenu = {
+      menu: document.querySelector('[role="menuitemradio"]'),
+      dialog: dialogName(),
+      focus: document.activeElement === stage,
+    };
+    // The persona list likewise, from its field.
+    const personaFilter = document.querySelector<HTMLInputElement>(
+      '[role="dialog"] input[aria-label="Filter by persona"]'
+    );
+    if (!personaFilter) {
+      throw new TypeError("Missing the persona filter");
+    }
+    personaFilter.focus();
+    await key("ArrowDown");
+    const personas = [...document.querySelectorAll('[role="option"]')].map(
+      (option) => option.textContent.trim()
+    );
+    await key("Escape");
+    const afterList = {
+      list: document.querySelector('[role="option"]'),
+      dialog: dialogName(),
+    };
+    // Clear filters clears the dialog's menus, not the search on the list.
+    await press("Clear filters");
+    const cleared = footer();
+    await key("Escape");
+    expect({
+      menuOpen,
+      afterMenu,
+      personas,
+      afterList,
+      cleared,
+      dialog: document.querySelector('[role="dialog"]'),
+      focus: document.activeElement === toggle(),
+      search: document.querySelector<HTMLInputElement>('input[type="search"]')
+        ?.value,
+      shown: listed(),
+    }).toStrictEqual({
+      menuOpen: true,
+      afterMenu: { menu: null, dialog: "Filter interviews", focus: true },
+      personas: ["All personas", "Own work", "Ines"],
+      afterList: { list: null, dialog: "Filter interviews" },
+      cleared: ["Clear filters", "Show 2 interviews"],
+      dialog: null,
+      focus: true,
+      search: "acme",
+      shown: ["Ines", "Maya"],
     });
   });
 
@@ -852,7 +1003,7 @@ describe("The interview list", () => {
     const newestFirst = listed();
     await pickIn("Sort interviews", "Oldest");
     const oldestFirst = listed();
-    await pickIn("Sort interviews", "Name A–Z");
+    await pickIn("Sort interviews", "Name A to Z");
     // Opened and closed by Back, an interview leaves the order as it was.
     const open = document.querySelector('main a[aria-label="Open Cy"]');
     if (!(open instanceof HTMLElement)) {
@@ -875,7 +1026,7 @@ describe("The interview list", () => {
       byName: listed(),
       sort: menu("Sort interviews").getAttribute("aria-label"),
       // Folded, the order shows apart from the filters, which it isn't.
-      sortShown: badges.includes("Name A–Z"),
+      sortShown: badges.includes("Name A to Z"),
       folded: folded(),
       filters: filtersButton(),
       clear: page.main().includes("Clear filters"),
@@ -884,7 +1035,7 @@ describe("The interview list", () => {
       newestFirst: ["Bea", "Cy", "ada"],
       oldestFirst: ["ada", "Cy", "Bea"],
       byName: ["ada", "Bea", "Cy"],
-      sort: "Sort interviews: Name A–Z",
+      sort: "Sort interviews: Name A to Z",
       sortShown: true,
       folded: [],
       filters: "Filters",

@@ -104,9 +104,10 @@ const styles = stylex.create({
   notes: { display: "grid", gap: space["2"] },
   list: {
     display: "grid",
-    gap: space["1"],
+    gap: space["2"],
     margin: 0,
-    paddingInlineStart: space["4"],
+    paddingInlineStart: 0,
+    listStyleType: "none",
   },
 });
 

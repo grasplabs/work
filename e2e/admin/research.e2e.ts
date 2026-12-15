@@ -126,46 +126,35 @@ test("staff add an interviewer version and a persona, issue one personal link wi
     /^https:\/\/research\.test\/interviews\/[\da-f-]{36}#[\w-]{43}$/u
   );
   await dialog.getByRole("button", { name: "Done" }).click();
-  // At the narrowest supported width the filters and result count must
-  // both fit, including before a query or a stage has narrowed the list.
+  // At phone width staff can filter, return to the list and reopen
+  // the same filters after checking the matching interview.
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.getByRole("button", { name: /^Filters/u }).click();
-  const total = page.getByText(/^\d+ of \d+ shown$/u);
-  const expanded = page.getByRole("button", {
-    name: /^Show \d+ interviews?$/u,
-  });
-  await expect(total).toBeVisible();
-  await expect(expanded).toBeVisible();
-  await expect
-    .poll(async () => {
-      const count = await total.boundingBox();
-      const button = await expanded.boundingBox();
-      return (
-        count &&
-        button &&
-        (button.x + button.width <= count.x ||
-          button.y + button.height <= count.y)
-      );
-    })
-    .toBe(true);
   await page.getByRole("searchbox", { name: "Search interviews" }).fill(name);
   const participant = page.getByRole("link", { name: `Open ${name}` });
   await expect(participant).toBeVisible();
+  const filters = page.getByRole("button", { name: /^Filters/u });
+  await filters.click();
+  const matches = page.getByRole("button", { name: /^Show \d+ interviews?$/u });
+  await expect(matches).toBeInViewport({ ratio: 1 });
   const stages = page.getByRole("button", { name: /^Filter by stage:/u });
   await stages.click();
   await page.getByRole("menuitemradio", { name: /^Completed/u }).click();
-  await expect(participant).toHaveCount(0);
+  await expect(matches).toHaveAccessibleName("Show 0 interviews");
   await stages.click();
   await page.getByRole("menuitemradio", { name: /^Unopened/u }).click();
-  await expanded.click();
+  await expect(matches).toHaveAccessibleName("Show 1 interview");
+  await matches.click();
+  await expect(filters).toBeFocused();
   await participant.click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await page.goBack();
   await expect(
     page.getByRole("searchbox", { name: "Search interviews" })
   ).toHaveValue(name);
-  await page.getByRole("button", { name: /^Filters/u }).click();
+  await filters.click();
   await expect(stages).toHaveAccessibleName(/^Filter by stage: Unopened/u);
+  await page.keyboard.press("Escape");
+  await expect(filters).toBeFocused();
   await participant.click();
   await expect(
     page.getByText("Reserved variant", { exact: false })

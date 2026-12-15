@@ -127,8 +127,8 @@ const styles = stylex.create({
   },
   // On wide viewports, stays in view while any of the form is; on narrow
   // screens, flows below the form so it never covers controls or card footers.
+  editing: { position: { default: "static", [media.sm]: "sticky" } },
   bar: {
-    position: { default: "static", [media.sm]: "sticky" },
     insetBlockEnd: 0,
     zIndex: 1,
     display: "grid",
@@ -1032,7 +1032,7 @@ const Conflict = ({
   );
 };
 
-/** In view while any of the form is: whether it has unsaved changes, and saving them. */
+/** Keep pending edits and conflicts in view without covering saved settings. */
 const SaveBar = ({
   changed,
   blocked,
@@ -1047,7 +1047,12 @@ const SaveBar = ({
   save: () => Promise<void>;
   discard: () => void;
 }) => (
-  <div {...stylex.props(styles.bar)}>
+  <div
+    {...stylex.props(
+      styles.bar,
+      (changed || notice !== null) && styles.editing
+    )}
+  >
     {notice}
     <div {...stylex.props(styles.barRow)}>
       <output {...stylex.props(styles.status)}>

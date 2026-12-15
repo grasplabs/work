@@ -146,6 +146,12 @@ const styles = stylex.create({
       [media.pointerCoarse]: size.tapTarget,
     },
   },
+  options: {
+    minHeight: {
+      default: size.controlSm,
+      [media.pointerCoarse]: size.tapTarget,
+    },
+  },
   depth: {
     minWidth: { default: "6.25rem", "@media (width < 28rem)": "auto" },
     textAlign: "end",
@@ -401,6 +407,7 @@ const FactLine = ({
               id={optionsId}
               variant="ghost"
               size="sm"
+              style={styles.options}
               aria-label={
                 guide === null
                   ? `Options for ${name}`
@@ -778,7 +785,7 @@ export const PersonaEditor = ({
           <DialogDescription>
             {persona === undefined
               ? "A fictional person participants can play, the same in its Open, Reserved, and Distracted variants."
-              : `Saves as revision ${persona.version + 1}. Interviews keep revision ${persona.version}.`}
+              : `Saves as revision ${persona.version + 1}. Existing interviews keep their original revision.`}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>

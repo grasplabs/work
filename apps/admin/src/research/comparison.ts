@@ -491,7 +491,7 @@ export const roleRows: { title: string; about: string; measures: Figure[] }[] =
   [
     {
       title: "Role play (AI estimate)",
-      about: `${roleAbout} “Played as assigned” keeps only reviewed interviews where the AI estimates both style and facts matched. Off-script, mixed, unclear, and unreviewed interviews are excluded.`,
+      about: `${roleAbout} Set Role play to “Played as assigned” to keep only reviewed interviews where the AI estimates both style and facts matched (excluding off-script, mixed, unclear, and unreviewed interviews). Interviewers can influence role play, so filtering may bias figures.`,
       measures: [
         [
           adherenceWords.consistent,
@@ -586,14 +586,14 @@ export const roleNote = (
     const reasons = formatList([
       ...(off > 0 ? [`${off} off script`] : []),
       ...(unsure > 0 ? [`${unsure} mixed or unclear`] : []),
-      ...(unreviewed > 0 ? [`${unreviewed} without a role review`] : []),
+      ...(unreviewed > 0 ? [`${unreviewed} unreviewed`] : []),
     ]);
-    return `Excluded ${left.length} ${of} (${reasons}). Because interviewers can influence role play, this filter may bias figures.`;
+    return `Excludes ${left.length} ${of} (${reasons}). This filter may bias figures because interviewers can influence role play.`;
   }
   const off = persona.filter((row) => rolePlayOf(row) === "off").length;
   return off === 0
     ? null
-    : `${off} ${of} ${plural(off, "was", "were")} flagged off script (AI) and ${plural(off, "remains", "remain")} included. Set Role play to “Played as assigned” to keep only interviews the AI estimates were played as assigned.`;
+    : `Includes ${off} ${of} flagged off script (AI estimate).`;
 };
 
 const notMeasured: Cell = { value: "Not measured" };
@@ -633,7 +633,9 @@ export const measuresOf = (
   return [
     {
       title: "Sample",
-      about: groupAbout.sample,
+      about: persona
+        ? `${groupAbout.sample} When variant mixes differ, filter by Variant to compare like for like.`
+        : groupAbout.sample,
       measures: [
         row("Interviews", (figures) => ({
           value: String(figures.interviews),
@@ -773,12 +775,12 @@ export const limitsOf = (
   return [
     ...(unmeasured > 0
       ? [
-          `${unmeasured} ${plural(unmeasured, "interview has", "interviews have")} no voice timing. Only measured interviews count toward timing figures.`,
+          `Timing figures exclude ${unmeasured} ${plural(unmeasured, "interview", "interviews")} without voice timing.`,
         ]
       : []),
     ...(persona && filters.variant === anyValue && mixes.size > 1
       ? [
-          "Versions have different variant mixes — pick one variant to compare like for like.",
+          "Versions have different variant mixes — overall figures are not like for like.",
         ]
       : []),
   ];

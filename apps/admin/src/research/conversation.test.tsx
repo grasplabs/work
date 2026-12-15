@@ -190,7 +190,7 @@ describe("comparing interviewer versions", () => {
       { value: "1 of 2", basis: "2 corrections" },
     ]);
     expect(limitsOf(compare(rows, added), all, true)).toStrictEqual([
-      "1 interview has no voice timing. Only measured interviews count toward timing figures.",
+      "Timing figures exclude 1 interview without voice timing.",
     ]);
   });
 
@@ -288,12 +288,12 @@ describe("comparing interviewer versions", () => {
       }),
     ];
     expect(limitsOf(compare(rows, added), all, true)).toContain(
-      "Versions have different variant mixes — pick one variant to compare like for like."
+      "Versions have different variant mixes — overall figures are not like for like."
     );
     expect(
       limitsOf(compare(rows, added), { variant: "open" }, true)
     ).not.toContain(
-      "Versions have different variant mixes — pick one variant to compare like for like."
+      "Versions have different variant mixes — overall figures are not like for like."
     );
   });
 });
@@ -399,10 +399,10 @@ describe("role play in the comparison", () => {
       rows[0],
     ]);
     expect(roleNote(rows, "all", "with Stephen v1")).toBe(
-      "1 of 4 interviews with Stephen v1 was flagged off script (AI) and remains included. Set Role play to “Played as assigned” to keep only interviews the AI estimates were played as assigned."
+      "Includes 1 of 4 interviews with Stephen v1 flagged off script (AI estimate)."
     );
     expect(roleNote(rows, "assigned", "with Stephen v1")).toBe(
-      "Excluded 3 of 4 interviews with Stephen v1 (1 off script, 1 mixed or unclear, and 1 without a role review). Because interviewers can influence role play, this filter may bias figures."
+      "Excludes 3 of 4 interviews with Stephen v1 (1 off script, 1 mixed or unclear, and 1 unreviewed). This filter may bias figures because interviewers can influence role play."
     );
   });
 });
@@ -512,8 +512,16 @@ describe("what each group of figures rests on", () => {
     expect({
       expanded: mark?.getAttribute("aria-expanded"),
       says: panel?.textContent.includes("Small groups vary a lot by chance."),
+      variantTip: panel?.textContent.includes(
+        "When variant mixes differ, filter by Variant to compare like for like."
+      ),
       focus: document.activeElement === mark,
-    }).toStrictEqual({ expanded: "true", says: true, focus: true });
+    }).toStrictEqual({
+      expanded: "true",
+      says: true,
+      variantTip: true,
+      focus: true,
+    });
     await act(async () => {
       mark?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
@@ -698,16 +706,27 @@ describe("the role filter on the page", () => {
         ?.getAttribute("aria-label"),
       headings: headings(),
       warning: document.body.textContent.includes(
-        "1 of 2 interviews across all versions was flagged off script (AI)"
+        "Includes 1 of 2 interviews across all versions flagged off script (AI estimate)."
       ),
+      repeatsFilter: document.body.textContent.includes("Set Role play to"),
     };
+    const roleAboutButton = document.querySelector<HTMLButtonElement>(
+      'th[scope="rowgroup"] button[aria-label="About Role play (AI estimate)"]'
+    );
+    await press(roleAboutButton);
+    const roleDisclosure =
+      document.querySelector('[data-slot="popover-content"]')?.textContent ??
+      "";
     await choose("Role play", "Played as assigned");
     expect({
       before,
+      disclosure:
+        roleDisclosure.includes("Set Role play to “Played as assigned”") &&
+        roleDisclosure.includes("filtering may bias figures"),
       after: {
         headings: headings(),
         excluded: document.body.textContent.includes(
-          "Excluded 1 of 2 interviews across all versions (1 off script)."
+          "Excludes 1 of 2 interviews across all versions (1 off script). This filter may bias figures because interviewers can influence role play."
         ),
       },
     }).toStrictEqual({
@@ -716,7 +735,9 @@ describe("the role filter on the page", () => {
         defaultLabel: "Role play: Any",
         headings: ["Measure", "Stephen v1", "Stephen v2"],
         warning: true,
+        repeatsFilter: false,
       },
+      disclosure: true,
       after: {
         headings: ["Measure", "Stephen v1"],
         excluded: true,

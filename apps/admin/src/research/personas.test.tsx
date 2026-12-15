@@ -537,11 +537,15 @@ describe("personas", () => {
     await press("Edit persona");
     // Profile first; the facts a press away, every topic closed.
     expect({
+      description: scope().textContent.includes(
+        "Saves as revision 3. Existing interviews keep their original revision."
+      ),
       tab: shownTab(),
       open: [...scope().querySelectorAll("h3 button[aria-expanded]")].map(
         (each) => each.getAttribute("aria-expanded")
       ),
     }).toStrictEqual({
+      description: true,
       tab: "Profile",
       open: Array.from({ length: 9 }, () => "false"),
     });

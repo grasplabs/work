@@ -1192,7 +1192,7 @@ describe("Interviews", () => {
     expect(missing(page.main(), ["Maya", "Ines · Open"])).toStrictEqual([
       "Ines · Open",
     ]);
-    await choose("Filter by persona", "All roles");
+    await choose("Filter by persona", "All personas");
     await choose("Filter by version", "Stephen v2");
     expect(page.main()).not.toContain("Maya");
   });
@@ -1390,6 +1390,27 @@ describe("Interviews", () => {
         "Ask about the month-end calendar.",
       ])
     ).toStrictEqual([]);
+    await press("More sections");
+    const sections = document.querySelector('[role="dialog"]');
+    const reviewLink = sections?.querySelector<HTMLAnchorElement>(
+      'a[href="#ai-review"]'
+    );
+    if (!reviewLink) {
+      throw new Error("Missing AI review in the interview sections");
+    }
+    expect({
+      results: reviewLink.textContent,
+      notes: sections?.querySelector('a[href="#staff-notes"]')?.textContent,
+      session: sections?.querySelector('a[href="#access"]')?.textContent,
+    }).toStrictEqual({
+      results: "AI review",
+      notes: "Staff notes",
+      session: "Recent staff access",
+    });
+    await act(() => {
+      reviewLink.click();
+    });
+    await until(() => !reviewLink.isConnected);
     await press("Line 1");
     expect(document.activeElement?.textContent).toContain("Who signs off?");
     await press("Add note to line 2");

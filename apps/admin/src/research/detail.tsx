@@ -27,16 +27,6 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@grasp-os/ui/components/dropdown-menu";
-import {
   Item,
   ItemContent,
   ItemDescription,
@@ -50,6 +40,14 @@ import {
   MeterLabel,
   MeterValue,
 } from "@grasp-os/ui/components/progress";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@grasp-os/ui/components/sheet";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { Stepper } from "@grasp-os/ui/components/stepper";
 import type { StepperStep } from "@grasp-os/ui/components/stepper";
@@ -57,7 +55,7 @@ import { TableOfContents } from "@grasp-os/ui/components/table-of-contents";
 import type { TableOfContentsItem } from "@grasp-os/ui/components/table-of-contents";
 import { Text } from "@grasp-os/ui/components/text";
 import {
-  ChevronDownIcon,
+  ListIcon,
   Icon,
   PlayIcon,
   RefreshCwIcon,
@@ -131,6 +129,14 @@ const styles = stylex.create({
     flexWrap: "wrap",
     gap: space["1"],
   },
+  jump: {
+    minHeight: {
+      default: size.controlDefault,
+      [media.pointerCoarse]: size.tapTarget,
+    },
+  },
+  sections: { display: "grid", gap: space["5"] },
+  section: { display: "grid", gap: space["1"] },
   // Sending again, and why it can't be now: at the band's end, wrapping
   // under where the interview stands when the row is short.
   resend: {
@@ -234,7 +240,7 @@ const styles = stylex.create({
     gap: space["1"],
   },
   // Times up to 99:59 take the same room, so the play marks line up.
-  time: { minWidth: "5ch", textAlign: "end" },
+  time: { minWidth: "5ch", textAlign: "start" },
   note: {
     display: "grid",
     gap: space["1"],
@@ -1225,28 +1231,18 @@ const destinationsOf = (interview: LabDetail): TableOfContentsItem[] => {
 const isListeningSection = ({ id }: TableOfContentsItem) =>
   id === "recording" || id === "transcript";
 
-const sectionLink = ({
-  id,
-  label,
-}: Pick<TableOfContentsItem, "id" | "label">) => (
-  <DropdownMenuItem key={id} asChild>
-    <a href={`#${id}`}>{label}</a>
-  </DropdownMenuItem>
-);
-
-export const InterviewDetail = ({
-  interview,
-  refresh,
-  sending,
-}: DetailProps & {
-  /** What sending the invitation again needs; null when it couldn't be read. */
-  sending: Sending | null;
+/** Keep every destination one tap away inside a single scrollable list. */
+const SectionJumps = ({
+  destinations,
+}: {
+  destinations: readonly TableOfContentsItem[];
 }) => {
-  const notes = interview.notes.filter((note) => note.line === null);
-  const agreed = interview.consentAt !== null;
-  const destinations = destinationsOf(interview);
-  const findings = destinations.filter((section) => section.group === results);
-  const menus = [
+  const [open, setOpen] = useState(false);
+  const groups = [
+    {
+      label: results,
+      items: destinations.filter((section) => section.group === results),
+    },
     {
       label: "Notes",
       items: destinations.filter(
@@ -1261,6 +1257,93 @@ export const InterviewDetail = ({
       ],
     },
   ];
+  return (
+    <nav
+      aria-label="Jump to a part of this interview"
+      {...stylex.props(styles.jumps)}
+    >
+      {destinations.filter(isListeningSection).map(({ id, label }) => (
+        <Button
+          key={id}
+          asChild
+          size="xs"
+          variant="outline"
+          style={styles.jump}
+        >
+          <a href={`#${id}`}>{label}</a>
+        </Button>
+      ))}
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label="More sections"
+            style={styles.jump}
+          >
+            <Icon icon={ListIcon} /> More
+          </Button>
+        </SheetTrigger>
+        <SheetContent side="start">
+          <SheetHeader>
+            <SheetTitle>Interview sections</SheetTitle>
+          </SheetHeader>
+          <SheetBody>
+            <nav
+              aria-label="Interview sections"
+              {...stylex.props(styles.sections)}
+            >
+              {groups.map(({ label, items }) =>
+                items.length === 0 ? null : (
+                  <div key={label} {...stylex.props(styles.section)}>
+                    <Text size="sm" weight="medium" color="muted">
+                      {label}
+                    </Text>
+                    <ItemGroup aria-label={label} separated>
+                      {items.map(({ id, label: title }) => (
+                        <Item
+                          key={id}
+                          asChild
+                          size="xs"
+                          showChevron={false}
+                          style={styles.jump}
+                        >
+                          <a
+                            aria-label={title}
+                            href={`#${id}`}
+                            onClick={() => {
+                              setOpen(false);
+                            }}
+                          >
+                            <ItemContent>
+                              <ItemTitle>{title}</ItemTitle>
+                            </ItemContent>
+                          </a>
+                        </Item>
+                      ))}
+                    </ItemGroup>
+                  </div>
+                )
+              )}
+            </nav>
+          </SheetBody>
+        </SheetContent>
+      </Sheet>
+    </nav>
+  );
+};
+
+export const InterviewDetail = ({
+  interview,
+  refresh,
+  sending,
+}: DetailProps & {
+  /** What sending the invitation again needs; null when it couldn't be read. */
+  sending: Sending | null;
+}) => {
+  const notes = interview.notes.filter((note) => note.line === null);
+  const agreed = interview.consentAt !== null;
+  const destinations = destinationsOf(interview);
   return (
     <AdminPage
       title={interview.name}
@@ -1294,41 +1377,7 @@ export const InterviewDetail = ({
     >
       <div {...stylex.props(styles.layout)}>
         <div {...stylex.props(styles.column)}>
-          {agreed ? (
-            <nav
-              aria-label="Jump to a part of this interview"
-              {...stylex.props(styles.jumps)}
-            >
-              {destinations.filter(isListeningSection).map(({ id, label }) => (
-                <Button key={id} asChild size="xs" variant="outline">
-                  <a href={`#${id}`}>{label}</a>
-                </Button>
-              ))}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    aria-label="More sections"
-                  >
-                    More <Icon icon={ChevronDownIcon} />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {findings.map(sectionLink)}
-                  {findings.length > 0 ? <DropdownMenuSeparator /> : null}
-                  {menus.map(({ label, items }) => (
-                    <DropdownMenuSub key={label}>
-                      <DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent>
-                        {items.map(sectionLink)}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuSub>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </nav>
-          ) : null}
+          {agreed ? <SectionJumps destinations={destinations} /> : null}
           <Standing interview={interview} refresh={refresh} sending={sending} />
           {agreed ? (
             <>
