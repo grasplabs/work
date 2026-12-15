@@ -17,9 +17,12 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // says each call cost. Past the first bound no card is prepared before
 // someone opens it; past the second nothing runs in the background until
 // the company's next day. What a person asks for themself always runs,
-// and counts. A call is weighed before it is made by about what it will
-// cost (`projectedSpendOf`), so one dear call doesn't pass the bound, and
-// one that fails counts as that, as the gateway doesn't say what it cost.
+// and counts. About what a call will cost (`projectedSpendOf`) is reserved
+// before it is made, in the same transaction as the check of the bound, so
+// neither one dear call nor several at once pass it; what it did cost
+// takes its place after. One that fails keeps its reservation: the gateway
+// doesn't say what it cost, and letting go of it would let a call that
+// keeps failing run past the bound unseen.
 
 /** The bounds of a day, in millionths of a US dollar. */
 export const homeSpendLimits = {
@@ -108,32 +111,31 @@ export const homeModelCall = async <Output>(
     throw modelErrors.create("model.no_provider");
   }
   const projected = projectedSpendOf(modelId, call.prompt);
-  if (caller !== "asked") {
-    const before = await own.homeSpendOn(person.userId, day);
-    if (
-      (caller === "ahead" && before >= homeSpendLimits.ahead) ||
-      before >= homeSpendLimits.background ||
-      before + projected > homeSpendLimits.background
-    ) {
-      throw new HomeSpentError();
-    }
+  const reserved = await own.reserveHomeSpend(
+    person.userId,
+    day,
+    projected,
+    caller === "asked" ? null : homeSpendLimits[caller]
+  );
+  if (!reserved) {
+    throw new HomeSpentError();
   }
-  let spent = projected;
-  try {
-    const { output, cost } = await models(env).small({
-      purpose: call.purpose,
-      trigger: actorOf(person),
-      work: { platform: "home_briefing" },
-      effort: "low",
-      timeoutMs: call.timeoutMs,
-      provenance: call.provenance,
-      system: call.prompt.system,
-      input: call.prompt.prompt,
-      schema: call.schema,
-    });
-    spent = Math.ceil(cost * 1_000_000);
-    return output;
-  } finally {
-    await own.addHomeSpend(person.userId, day, spent);
-  }
+  const { output, cost } = await models(env).small({
+    purpose: call.purpose,
+    trigger: actorOf(person),
+    work: { platform: "home_briefing" },
+    effort: "low",
+    timeoutMs: call.timeoutMs,
+    provenance: call.provenance,
+    system: call.prompt.system,
+    input: call.prompt.prompt,
+    schema: call.schema,
+  });
+  await own.settleHomeSpend(
+    person.userId,
+    day,
+    projected,
+    Math.ceil(cost * 1_000_000)
+  );
+  return output;
 };

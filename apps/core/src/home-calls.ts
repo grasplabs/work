@@ -73,6 +73,8 @@ interface HomeTool {
   connectionId: ConnectionId;
   action: string;
   reads: boolean;
+  /** Whether what it is given may reach others: so too while its class is unknown. */
+  reachesOthers: boolean;
 }
 
 /** What a person's own connections offer Home now. */
@@ -198,6 +200,8 @@ export const homeReachOf = async (
         connectionId: connectionIdSchema.parse(owner.id),
         action,
         reads: readsOnly(owner, action),
+        reachesOthers:
+          (classOf(owner, action) ?? "reach-others") === "reach-others",
       }))
   );
   return {

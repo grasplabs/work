@@ -432,7 +432,7 @@ describe("Home's mail", () => {
             tool: "update-record",
             label: "Move to Won",
             summary: "Set the deal's stage to Won.",
-            input: '{"stage":"Won"}',
+            input: '{"record_id":"deal-7","stage":"Won"}',
             connectionId: connectionIdSchema.parse("connection-crm"),
             done: false,
           },
@@ -441,8 +441,8 @@ describe("Home's mail", () => {
     });
     const { asked } = await openHome({ items: [mail], brief: canMake });
     const before = [...asked.followUps];
-    await press(buttonIn(shown(), "Details"));
-    const exact = shown().querySelector("dd")?.textContent;
+    // All of it, IDs too, with nothing pressed first.
+    const exact = shown().querySelector("pre")?.textContent;
     await press(buttonIn(shown(), "Move to Won"));
 
     expect({
@@ -453,7 +453,7 @@ describe("Home's mail", () => {
       still: place(),
     }).toStrictEqual({
       before: [],
-      exact: "Won",
+      exact: '{\n  "record_id": "deal-7",\n  "stage": "Won"\n}',
       followUps: [{ itemId: mail.id, revision: "draft-1", index: 0 }],
       done: true,
       still: "Mail",

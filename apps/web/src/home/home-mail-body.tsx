@@ -16,8 +16,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
-import { SummaryList } from "../chat/approval-parts.tsx";
-import { summaryOf } from "../chat/held-summary.ts";
+import { ExactText } from "../chat/held-writes.tsx";
 import { codeText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { Why } from "../why-tooltip.tsx";
@@ -29,7 +28,6 @@ import type { HomeItem } from "./home-items.ts";
 import { MailDetails } from "./home-mail-details.tsx";
 import { answersOf, isMail, pickedOf } from "./home-mail-stack.ts";
 import type { MailItem, MailReply } from "./home-mail-stack.ts";
-import { Details } from "./home-yes-no.tsx";
 
 // The body of a mail that needs the person: the mail itself, why it
 // matters, and the reply prepared for it, to read, change and send
@@ -177,7 +175,10 @@ const Recipients = ({
   );
 };
 
-/** What Grasp could do in another app beside the reply, each done only once pressed. */
+/**
+ * What Grasp could do in another app beside the reply, each done only once
+ * pressed, under all of what it writes there: never behind a press.
+ */
 const FollowUps = ({
   act,
   item,
@@ -192,9 +193,8 @@ const FollowUps = ({
     <div key={`${revision}:${index}`} {...stylex.props(styles.followUp)}>
       <div {...stylex.props(styles.followUpWords)}>
         <Text size="sm">{summary}</Text>
-        <Details>
-          <SummaryList summary={summaryOf(input)} />
-        </Details>
+        <Text color="muted" size="xs">{t`Exactly what Grasp sends`}</Text>
+        <ExactText input={input} name={t`Exactly what Grasp sends`} />
       </div>
       <Button
         disabled={act.busy || done}

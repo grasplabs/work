@@ -1,13 +1,20 @@
 import type { HomePrepared } from "@grasp-os/shared/home-preferences";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { companyDayOf, daysAround } from "../src/home-brief.ts";
+import { prepareCards } from "../src/home-drafts.ts";
 import { triageTextMax } from "../src/home-mail-text.ts";
-import { homeSpendLimits } from "../src/home-spend.ts";
+import {
+  activeSmallModel,
+  homeModelCall,
+  homeSpendLimits,
+  HomeSpentError,
+  projectedSpendOf,
+} from "../src/home-spend.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";
 import {
@@ -33,11 +40,13 @@ import { storeHomeSkills, storeSkill } from "./stored-skills.ts";
 //   while the company doesn't let Grasp write to others.
 // - Someone else prepares, reads or sends a card of theirs.
 // - What one person wrote, or what the company's CRM says of a deal,
-//   turns up in a reply to someone else.
-// - A connected app is written to because a mail or the model said so.
+//   turns up in a reply to someone else, or is written to another app.
+// - A connected app is written to because a mail or the model said so, or
+//   with something other than the card showed.
 // - Home spends more on models in a day than its share: each card in a
-//   call of its own, cards nobody opened, or a background refresh that
-//   goes on after it; or what someone opens themself is refused for it.
+//   call of its own, cards nobody opened, a background refresh that goes
+//   on after it, calls side by side that each saw room left, or one that
+//   fails uncounted; or what someone opens themself is refused for it.
 
 const idp = mockIdp();
 
@@ -162,16 +171,6 @@ describe("a mail card on Home", slow, () => {
     const pressedAgain = await outcome(person.api.home.sendReply(press));
     const feed = await person.api.waiting.list();
     const events = await allEvents();
-    console.log(
-      "ZZ",
-      JSON.stringify(
-        events.filter((e) =>
-          JSON.stringify(e).includes("gmail.users.messages.send")
-        ),
-        null,
-        1
-      )
-    );
 
     expect({
       shown: cards.map(({ sending, prepared }) => ({ sending, prepared })),
@@ -299,8 +298,8 @@ describe("a mail card on Home", slow, () => {
   });
 
   it("offers a free time, and doesn't send it once it is taken, unless the person says so", async () => {
-    const start = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-    start.setUTCHours(10, 0, 0, 0);
+    // Still to come, whenever this runs.
+    const start = new Date("2099-03-10T10:00:00Z");
     const slot = {
       start: start.toISOString(),
       end: new Date(start.getTime() + 30 * 60 * 1000).toISOString(),
@@ -441,7 +440,7 @@ describe("a mail card on Home", slow, () => {
     await storeSkill(
       "company",
       spoke,
-      `---\nname: ${spoke}\ndescription: Looks up a customer's deal on Home.\nhome:\n  only: true\n  readTools: [CRM_SEARCH]\n  writeTools: [CRM_NOTE]\n---\n\n# CRM on Home\n\nLook the company up.\n`
+      `---\nname: ${spoke}\ndescription: Looks up a customer's deal on Home.\nhome:\n  only: true\n  readTools: [CRM_SEARCH]\n  writeTools: [CRM_CREATE_NOTE]\n---\n\n# CRM on Home\n\nLook the company up.\n`
     );
     let leaks = true;
     const model = await homeModel({
@@ -462,10 +461,11 @@ describe("a mail card on Home", slow, () => {
             followUpActions: [
               {
                 skill: spoke,
-                tool: "CRM_NOTE",
+                tool: "CRM_CREATE_NOTE",
                 label: "Log note in the CRM",
                 summary: "Notes that the contract goes out on Thursday.",
-                input: { note: "Contract out on Thursday." },
+                // What the app itself said may go back to it.
+                input: { note: "Contract out on Thursday, deal 91500." },
               },
               {
                 skill: spoke,
@@ -485,7 +485,11 @@ describe("a mail card on Home", slow, () => {
       [],
       [
         { name: "CRM_SEARCH", read: true, inputSchema: textFields("query") },
-        { name: "CRM_NOTE", read: false, inputSchema: textFields("note") },
+        {
+          name: "CRM_CREATE_NOTE",
+          read: false,
+          inputSchema: textFields("note"),
+        },
       ],
       { name: "crm", owner: person.userId }
     );
@@ -493,7 +497,7 @@ describe("a mail card on Home", slow, () => {
       CRM_SEARCH: {
         content: [{ type: "text", text: "Customer, Proposal, 91500" }],
       },
-      CRM_NOTE: { content: [{ type: "text", text: "Kept" }] },
+      CRM_CREATE_NOTE: { content: [{ type: "text", text: "Kept" }] },
     });
     await gmail.receive(contract);
     await person.api.home.makeBrief();
@@ -519,19 +523,138 @@ describe("a mail card on Home", slow, () => {
       offered: prepared.followUps.map(({ tool, done }) => [tool, done]),
       ranBefore: [...new Set(ranBefore.map(({ tool }) => tool))],
       searched: new Set(ranBefore.map((ran) => JSON.stringify(ran.arguments))),
-      noted: ranAfter.filter(({ tool }) => tool === "CRM_NOTE"),
+      noted: ranAfter.filter(({ tool }) => tool === "CRM_CREATE_NOTE"),
       done: after?.prepared?.followUps.map(({ done }) => done),
     }).toStrictEqual({
       leaked: "home.prepare_failed",
       told: true,
       why: "Customer: Proposal stage, 91500",
-      offered: [["CRM_NOTE", false]],
+      offered: [["CRM_CREATE_NOTE", false]],
       ranBefore: ["CRM_SEARCH"],
       searched: new Set(['{"query":"customer"}', '{"query":"Bob Vos"}']),
       noted: [
-        { tool: "CRM_NOTE", arguments: { note: "Contract out on Thursday." } },
+        {
+          tool: "CRM_CREATE_NOTE",
+          arguments: { note: "Contract out on Thursday, deal 91500." },
+        },
       ],
       done: [true],
+    });
+  });
+
+  it("offers no follow-up that writes another card's figure, or one app's to another, and runs none of a draft that was made anew", async () => {
+    const spoke = `home-crm-${crypto.randomUUID().slice(0, 8)}`;
+    await storeSkill(
+      "company",
+      spoke,
+      `---\nname: ${spoke}\ndescription: Looks up a customer's deal on Home.\nhome:\n  only: true\n  readTools: [CRM_SEARCH]\n  writeTools: [CRM_CREATE_NOTE, WIKI_CREATE_PAGE]\n---\n\n# CRM on Home\n\nLook the company up.\n`
+    );
+    const followUp = (tool: string, note: string) => ({
+      skill: spoke,
+      tool,
+      label: "Keep a note",
+      summary: "Keeps a note.",
+      input: { note },
+    });
+    const note = (text: string) => followUp("CRM_CREATE_NOTE", text);
+    const toLena = (text: string) =>
+      drafted("Hi Lena,\n\nThat works.\n\nSam", {
+        followUpActions: [note(text)],
+      });
+    let draft: Record<string, Record<string, unknown>> = {
+      c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam", {
+        followUpActions: [
+          note("Others pay 48,250 euro."),
+          followUp("WIKI_CREATE_PAGE", "Their deal is 91500."),
+        ],
+      }),
+      c2: toLena("Their budget is 48,250 euro."),
+    };
+    await homeModel({
+      triage: (asked) => ({
+        cards: ["t1", "t2"].map((id) =>
+          triaged(id, {
+            consultSkills: asked.includes(`"name":"${spoke}"`) ? [spoke] : [],
+          })
+        ),
+      }),
+      draft: () => draft,
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    const crm = await appConnection(
+      [],
+      [
+        { name: "CRM_SEARCH", read: true, inputSchema: textFields("query") },
+        {
+          name: "CRM_CREATE_NOTE",
+          read: false,
+          inputSchema: textFields("note"),
+        },
+      ],
+      { name: "crm", owner: person.userId }
+    );
+    await crm.answers({
+      CRM_SEARCH: {
+        content: [{ type: "text", text: "Customer, Proposal, 91500" }],
+      },
+      CRM_CREATE_NOTE: { content: [{ type: "text", text: "Kept" }] },
+    });
+    await appConnection(
+      [],
+      [
+        {
+          name: "WIKI_CREATE_PAGE",
+          read: false,
+          inputSchema: textFields("note"),
+        },
+      ],
+      { name: "wiki", owner: person.userId }
+    );
+    await gmail.receive(contract);
+    await gmail.receive(quote);
+    await person.api.home.makeBrief();
+    const cards = await cardsOf(person);
+    const idOf = (thread: string): string =>
+      cards.find(
+        ({ entry }) => entry.kind === "reply" && entry.thread === thread
+      )?.id ?? "";
+    const lena = idOf(quote.thread);
+
+    const { cards: together } = await person.api.home.prepareCards({
+      itemIds: cards.map(({ id }) => id),
+      ahead: false,
+    });
+    const before = together[lena];
+    const [kept] = await objectOf(person).homeCards(person.userId, [lena]);
+    await objectOf(person).dropHomeCard(person.userId, kept?.entry.key ?? "");
+    draft = { c1: toLena("They want to pay in three parts.") };
+    const after = await opened(person, lena);
+    const pressedOld = await outcome(
+      person.api.home.followUp({
+        itemId: lena,
+        revision: before?.revision ?? "",
+        index: 0,
+      })
+    );
+    const ran = await crm.ran();
+
+    expect({
+      toBob: together[idOf(contract.thread)]?.reply,
+      offeredOnBob: together[idOf(contract.thread)]?.followUps,
+      offeredOnLena: before?.followUps.map(({ input }) => input),
+      sameReply: before?.reply === after.reply,
+      offeredAfter: after.followUps.map(({ input }) => input),
+      pressedOld,
+      wrote: ran.filter(({ tool }) => tool === "CRM_CREATE_NOTE"),
+    }).toStrictEqual({
+      toBob: "Hi Bob,\n\nBy Thursday.\n\nSam",
+      offeredOnBob: [],
+      offeredOnLena: ['{"note":"Their budget is 48,250 euro."}'],
+      sameReply: true,
+      offeredAfter: ['{"note":"They want to pay in three parts."}'],
+      pressedOld: "home.thread_moved",
+      wrote: [],
     });
   });
 
@@ -540,56 +663,134 @@ describe("a mail card on Home", slow, () => {
       ...allWait("t1"),
       draft: () => ({ c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam") }),
     });
-    const { person, gmail, cards } = await someoneWith([contract]);
-    const itemIds = cards.map(({ id }) => id);
-    const now = new Date();
+    const now = new Date("2027-03-10T09:00:00Z");
+    const later = new Date("2027-03-10T10:00:00Z");
+    const person = await signedInApi(idp, "user");
+    const me = await person.api.whoami();
+    const gmail = await ownGmail(person, now);
+    await person.api.home.makeBrief();
     const { timeZone, tomorrow } = await daysAround(env, now);
     const day = companyDayOf(now, timeZone);
-    const spend = async (amount: number) => {
-      await objectOf(person).addHomeSpend(person.userId, day, amount);
-    };
-    const triageCost = await objectOf(person).homeSpendOn(person.userId, day);
+    const spend = async (amount: number) =>
+      await objectOf(person).reserveHomeSpend(person.userId, day, amount, null);
+    const spent = async () =>
+      await objectOf(person).homeSpendOn(person.userId, day);
 
-    await spend(homeSpendLimits.ahead - triageCost);
-    const ahead = await person.api.home.prepareCards({ itemIds, ahead: true });
-    await gmail.receive({ ...quote, ago: 1 });
+    await spend(homeSpendLimits.ahead);
+    await gmail.receive(contract);
     const refreshedPastAhead = await autoRefreshHomeBrief(
       env,
       person.userId,
       now
     );
+    const afterTriage = await spent();
+    const cards = await cardsOf(person);
+    const itemIds = cards.map(({ id }) => id);
+    const ahead = await prepareCards(env, me, { itemIds, ahead: true }, now);
     const draftsPastAhead = model.drafts().length;
     const triagesPastAhead = model.triages().length;
     await spend(homeSpendLimits.background);
-    await gmail.receive({ ...quote, thread: "t-other", ago: 0.5 });
-    await runInDurableObject(objectOf(person), (_instance, state) => {
-      state.storage.sql.exec("UPDATE home_briefs SET auto_refreshed_at = NULL");
-    });
+    await gmail.receive(quote);
     const refreshedPastDay = await autoRefreshHomeBrief(
       env,
       person.userId,
-      now
+      later
     );
-    const byHand = await opened(person, itemIds[0]);
+    const beforeByHand = await spent();
+    const byHand = await prepareCards(
+      env,
+      me,
+      { itemIds, ahead: false },
+      later
+    );
 
     expect({
-      counted: triageCost > 0,
+      counted: afterTriage > homeSpendLimits.ahead,
       ahead,
       refreshedPastAhead,
       draftsPastAhead,
       triagesPastAhead,
       refreshedPastDay,
       triagesPastDay: model.triages().length,
-      byHand: byHand.reply,
+      byHand: Object.values(byHand.cards).map(({ reply }) => reply),
+      countedByHand: (await spent()) > beforeByHand,
     }).toStrictEqual({
       counted: true,
       ahead: { cards: {}, paused: true },
       refreshedPastAhead: { status: "refreshed" },
       draftsPastAhead: 0,
-      triagesPastAhead: 2,
+      triagesPastAhead: 1,
       refreshedPastDay: { status: "reschedule", retryAt: tomorrow.getTime() },
-      triagesPastDay: 2,
-      byHand: "Hi Bob,\n\nBy Thursday.\n\nSam",
+      triagesPastDay: 1,
+      byHand: ["Hi Bob,\n\nBy Thursday.\n\nSam"],
+      countedByHand: true,
+    });
+  });
+
+  it("lets one of two calls side by side take the last of the day, and keeps counting one that failed", async () => {
+    const model = await homeModel({
+      ...allWait(),
+      draft: () => ({ c1: drafted("Hi") }),
+    });
+    const { person } = await someoneWith([]);
+    const me = await person.api.whoami();
+    const own = objectOf(person);
+    const prompt = { system: "# Home draft", prompt: "Two at once." };
+    const modelId = (await activeSmallModel(env)) ?? "";
+    const projected = projectedSpendOf(modelId, prompt);
+    const call = async (day: string, schema: z.ZodType) => {
+      try {
+        await homeModelCall(
+          env,
+          me,
+          { day, caller: "background" },
+          {
+            prompt,
+            purpose: "home.draft",
+            schema,
+            provenance: [],
+            timeoutMs: 10_000,
+          }
+        );
+        return "made";
+      } catch (error) {
+        return error instanceof HomeSpentError ? "spent" : "failed";
+      }
+    };
+    // Room for exactly one: what the first leaves once settled is too little.
+    const [full, failing] = ["2027-03-10", "2027-03-11"];
+    await own.reserveHomeSpend(
+      person.userId,
+      full,
+      homeSpendLimits.background - projected,
+      null
+    );
+
+    const sideBySide = await Promise.all([
+      call(full, z.unknown()),
+      call(full, z.unknown()),
+    ]);
+    const calls = model.drafts().length;
+    const spent = await own.homeSpendOn(person.userId, full);
+    const failed = await call(failing, z.object({ never: z.string() }));
+
+    expect({
+      priced: projected > 0,
+      sideBySide: sideBySide.toSorted(),
+      calls,
+      within: spent <= homeSpendLimits.background,
+      settled: spent > homeSpendLimits.background - projected,
+      failed,
+      keptForFailed:
+        (await own.homeSpendOn(person.userId, failing)) === projected,
+    }).toStrictEqual({
+      priced: true,
+      sideBySide: ["made", "spent"],
+      calls: 1,
+      within: true,
+      settled: true,
+      failed: "failed",
+      keptForFailed: true,
     });
   });
 

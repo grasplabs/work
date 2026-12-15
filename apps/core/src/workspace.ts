@@ -2787,30 +2787,65 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Adds what a model call of `personId`'s Home cost to `day`, and forgets
-   * the days before it. Nothing while there is no row of their brief: a
-   * run holds one until it ends, and an object that was emptied has none.
+   * Counts `microDollars`, about what a model call of `personId`'s Home
+   * will cost, on `day` before it is made, and forgets the days before it:
+   * false, counting nothing, when that takes the day past `limit`. Null
+   * for a call the person asked for, which none stops. The check and the
+   * count are one transaction, so calls side by side never pass the limit
+   * together. Counts nothing while there is no row of their brief: a run
+   * holds one until it ends, and an object that was emptied has none.
    */
-  addHomeSpend(personId: string, day: string, microDollars: number): void {
+  reserveHomeSpend(
+    personId: string,
+    day: string,
+    microDollars: number,
+    limit: number | null
+  ): boolean {
     this.#ownPersonal(personId);
-    const spent = z.int().min(0).parse(microDollars);
-    this.ctx.storage.transactionSync(() => {
+    const reserved = z.int().min(0).parse(microDollars);
+    return this.ctx.storage.transactionSync((): boolean => {
       if (
         this.#db.select({ id: homeBriefs.id }).from(homeBriefs).get() ===
         undefined
       ) {
-        return;
+        return limit === null;
+      }
+      if (
+        limit !== null &&
+        this.homeSpendOn(personId, day) + reserved > limit
+      ) {
+        return false;
       }
       this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
       this.#db
         .insert(homeSpend)
-        .values({ day, microDollars: spent })
+        .values({ day, microDollars: reserved })
         .onConflictDoUpdate({
           target: homeSpend.day,
-          set: { microDollars: sql`${homeSpend.microDollars} + ${spent}` },
+          set: { microDollars: sql`${homeSpend.microDollars} + ${reserved}` },
         })
         .run();
+      return true;
     });
+  }
+
+  /**
+   * Puts what a model call of `personId`'s Home did cost in place of what
+   * was `reserved` for it on `day`. Nothing once that day is forgotten.
+   */
+  settleHomeSpend(
+    personId: string,
+    day: string,
+    reserved: number,
+    spent: number
+  ): void {
+    this.#ownPersonal(personId);
+    const more = z.int().min(0).parse(spent) - z.int().min(0).parse(reserved);
+    this.#db
+      .update(homeSpend)
+      .set({ microDollars: sql`max(0, ${homeSpend.microDollars} + ${more})` })
+      .where(eq(homeSpend.day, day))
+      .run();
   }
 
   /**

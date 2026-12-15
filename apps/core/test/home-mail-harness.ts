@@ -118,8 +118,12 @@ const readMail = (raw: string) => {
   };
 };
 
-/** `person`'s own Gmail, connected by their own consent, on their Home. */
-export const ownGmail = async (person: Person) => {
+/**
+ * `person`'s own Gmail, connected by their own consent, on their Home. Its
+ * mail comes so long before `clock`: the moment it is received, unless a
+ * test runs Home at a time of its own.
+ */
+export const ownGmail = async (person: Person, clock?: Date) => {
   // Their own account: the address they sign in with.
   const [subject = ""] = String(person.person.email).toLowerCase().split("@");
   const mailbox = `${subject}@acme.test`;
@@ -172,7 +176,7 @@ export const ownGmail = async (person: Person) => {
       }: Mail,
       { unsynced = false } = {}
     ): Promise<void> => {
-      const at = Date.now() - ago * 60_000;
+      const at = (clock?.getTime() ?? Date.now()) - ago * 60_000;
       const id = `m-${crypto.randomUUID()}`;
       latest.set(thread, `<${id}@mail.test>`);
       messages.push({

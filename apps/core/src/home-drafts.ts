@@ -158,6 +158,12 @@ const inputsOf = async (
   return new Map(read.flat().toReversed());
 };
 
+/** What one lookup of a card came to, as its draft reads it. */
+type Lookup = { skill: string; tool: string } & (
+  | { found: string }
+  | { failed: true }
+);
+
 /** The lookups of a card through its `spokes`: built here, from who wrote. */
 const lookupsOf = async (
   env: Env,
@@ -165,7 +171,7 @@ const lookupsOf = async (
   entry: ReplyBriefEntry,
   spokes: readonly HomeSkill[],
   inputs: ToolInputs
-): Promise<unknown[]> => {
+): Promise<Lookup[]> => {
   const words = searchedFor(entry);
   const reads = spokes.flatMap((spoke): SpokeRead<unknown>[] => {
     for (const tool of spoke.home.readTools) {
@@ -194,7 +200,7 @@ const lookupsOf = async (
     return [];
   });
   const results = await runBoundedSpokeReads(reads, { spokes });
-  return results.flatMap((result): unknown[] => {
+  return results.flatMap((result): Lookup[] => {
     if (result.status === "over_budget" || result.status === "refused") {
       return [];
     }
@@ -252,10 +258,14 @@ const sendableOf = (draft: HomeDraftOutput): string =>
     ...draft.options.map(({ body }) => body),
   ].join("\n\n");
 
-/** Names this very draft, for the message it answers and the people it goes to. */
+/**
+ * Names this very draft, for the message it answers, the people it goes to
+ * and what it offers to do beside it, in order: a press names one of those
+ * by its place. Whether one was done is no part of it.
+ */
 const revisionOf = async (
   answers: LatestMessage | null,
-  prepared: Omit<HomePrepared, "revision" | "followUps">
+  prepared: Omit<HomePrepared, "revision">
 ): Promise<string> =>
   await sha256Hex(
     JSON.stringify([
@@ -265,6 +275,16 @@ const revisionOf = async (
       prepared.decline,
       prepared.options,
       prepared.slots,
+      prepared.followUps.map(
+        ({ skill, tool, label, summary, input, connectionId }) => [
+          skill,
+          tool,
+          label,
+          summary,
+          input,
+          connectionId,
+        ]
+      ),
     ])
   );
 
@@ -305,7 +325,7 @@ interface Material {
   latest: LatestMessage | null;
   text: string;
   spokes: HomeSkill[];
-  lookups: unknown[];
+  lookups: Lookup[];
   external: boolean;
 }
 
@@ -443,14 +463,77 @@ const answerSchema = z.object({
   ),
 });
 
+/** A card's own material, as the checks on its draft compare it. */
+const heldBy = ({ card: { entry }, text }: Material): string =>
+  [text, entry.subject ?? "", entry.from ?? "", entry.people.join(" ")].join(
+    "\n\n"
+  );
+
+/** What each other card of the run holds, what was looked up for it too. */
+const othersOf = (
+  material: Material,
+  materials: readonly Material[]
+): string[] =>
+  materials
+    .filter((other) => other !== material)
+    .map((other) => `${heldBy(other)}\n\n${JSON.stringify(other.lookups)}`);
+
+/** Every name and value `input` holds, as text. */
+const wordsIn = (input: unknown): string =>
+  typeof input === "object" && input !== null
+    ? Object.entries(input)
+        .map(([name, value]) => `${name}\n\n${wordsIn(value)}`)
+        .join("\n\n")
+    : String(input);
+
+/**
+ * Whether a follow-up's `input` carries what isn't its to write: anything
+ * of another card; and, on a card with someone outside the company, what
+ * was looked up in another app, or at all when the tool reaches others.
+ * What an app itself said may go back to it: a note names the record it
+ * is for.
+ */
+const followUpLeaks = (
+  { tool, input }: HomeDraftOutput["followUpActions"][number],
+  connectionId: ConnectionId,
+  {
+    material,
+    others,
+    run: { reach, inputs },
+  }: {
+    material: Material;
+    others: readonly string[];
+    run: Run;
+  }
+): boolean => {
+  const words = wordsIn(input);
+  const its = heldBy(material);
+  const { lookups, external } = material;
+  const own = `${its}\n\n${JSON.stringify(lookups)}`;
+  if (others.some((theirs) => carries(words, own, theirs))) {
+    return true;
+  }
+  const reachesOthers =
+    reach.tools.find(
+      (each) => each.connectionId === connectionId && each.action === tool
+    )?.reachesOthers ?? true;
+  const kept = lookups.filter(
+    (lookup) =>
+      reachesOthers || inputs.get(lookup.tool)?.connectionId !== connectionId
+  );
+  return external && carries(words, its, JSON.stringify(kept));
+};
+
 /** The follow-ups of a draft a card may offer, each with the connection it goes through. */
 const followUpsOf = (
   draft: HomeDraftOutput,
-  spokes: readonly HomeSkill[],
-  inputs: ToolInputs
-): HomeOfferedAction[] =>
-  filterFollowUpActions(draft.followUpActions, {
-    routedSkills: spokes,
+  material: Material,
+  others: readonly string[],
+  run: Run
+): HomeOfferedAction[] => {
+  const { inputs } = run;
+  return filterFollowUpActions(draft.followUpActions, {
+    routedSkills: material.spokes,
     accepts: (tool, input) => {
       const schema = inputs.get(tool)?.input;
       return (
@@ -459,23 +542,23 @@ const followUpsOf = (
     },
   }).flatMap((action) => {
     const connectionId = inputs.get(action.tool)?.connectionId;
-    return connectionId === undefined
-      ? []
-      : [
-          {
-            ...action,
-            input: JSON.stringify(action.input),
-            connectionId,
-            done: false,
-          },
-        ];
+    if (connectionId === undefined) {
+      return [];
+    }
+    if (followUpLeaks(action, connectionId, { material, others, run })) {
+      log.warn("home.follow_up_crossed", { tool: action.tool });
+      return [];
+    }
+    return [
+      {
+        ...action,
+        input: JSON.stringify(action.input),
+        connectionId,
+        done: false,
+      },
+    ];
   });
-
-/** A card's own material, as the checks on its draft compare it. */
-const heldBy = ({ card: { entry }, text }: Material): string =>
-  [text, entry.subject ?? "", entry.from ?? "", entry.people.join(" ")].join(
-    "\n\n"
-  );
+};
 
 /**
  * The draft of `material` in `raw`, or null for one that isn't the
@@ -483,7 +566,7 @@ const heldBy = ({ card: { entry }, text }: Material): string =>
  */
 const draftOf = (
   material: Material,
-  materials: readonly Material[],
+  others: readonly string[],
   raw: Record<string, unknown> | undefined
 ): HomeDraftOutput | null => {
   const parsed = homeDraftOutputSchema.safeParse({
@@ -499,15 +582,12 @@ const draftOf = (
   }
   const sendable = sendableOf(parsed.data);
   const its = heldBy(material);
-  const others = materials
-    .filter((other) => other !== material)
-    .map((other) => `${heldBy(other)}\n\n${JSON.stringify(other.lookups)}`);
   if (
     others.some((theirs) => carries(sendable, its, theirs)) ||
     (material.external &&
       carries(sendable, its, JSON.stringify(material.lookups)))
   ) {
-    log.warn("home.draft_crossed", { cards: materials.length });
+    log.warn("home.draft_crossed", { cards: others.length + 1 });
     return null;
   }
   return parsed.data;
@@ -517,13 +597,14 @@ const draftOf = (
 const preparedOf = async (
   materials: readonly Material[],
   { drafts }: z.output<typeof answerSchema>,
-  { reach, inputs }: Run
+  run: Run
 ): Promise<Record<string, HomePrepared>> => {
   const made = await Promise.all(
     materials.map(async (material, at) => {
+      const others = othersOf(material, materials);
       const draft = draftOf(
         material,
-        materials,
+        others,
         drafts.find(({ cardId }) => cardId === `c${at + 1}`)?.draft
       );
       if (draft === null) {
@@ -532,7 +613,7 @@ const preparedOf = async (
       const recipients: HomeRecipients | null =
         material.latest === null
           ? null
-          : recipientsOf(material.latest, reach.own, {
+          : recipientsOf(material.latest, run.reach.own, {
               all: draft.primaryDraft?.mode === "reply_all",
               introduced: draft.primaryDraft?.moveIntroducerToBcc ?? false,
             });
@@ -546,6 +627,7 @@ const preparedOf = async (
         ask: draft.missingDetail ?? draft.clarifyPrompt,
         slots: draft.proposedSlots,
         recipients,
+        followUps: followUpsOf(draft, material, others, run),
       };
       return [
         [
@@ -553,7 +635,6 @@ const preparedOf = async (
           {
             ...prepared,
             revision: await revisionOf(material.latest, prepared),
-            followUps: followUpsOf(draft, material.spokes, inputs),
           },
         ] as const,
       ];
