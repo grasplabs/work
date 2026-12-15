@@ -21,7 +21,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { ShareWithTeam } from "./share-with-team.tsx";
 
-// Publish's dialog on a workflow's page, against core's drafts as the page
+// Publish's popover on a workflow's page, against core's drafts as the page
 // reaches them over RPC, faked: where it stands names the version live by
 // its label (`YY.MM.N`), as an App's does.
 
@@ -178,20 +178,20 @@ const press = async (name: string): Promise<void> => {
   });
 };
 
-/** Opens Publish's dialog. */
+/** Opens Publish. */
 const openPublish = async (): Promise<void> => {
   await press("Publish");
 };
 
-/** Where Publish's dialog says it stands: its first fact. */
-const stands = (): string | undefined =>
-  document
-    .querySelector(
-      '[data-slot="dialog-content"] [data-slot="key-value-list"] dd'
-    )
-    ?.textContent.trim();
+/** Where Publish says it stands: the words beside its dot, and what they mean. */
+const stands = (): (string | undefined)[] =>
+  ["h3", '[data-slot="popover-description"]'].map((part) =>
+    document
+      .querySelector(`[data-slot="popover-content"] ${part}`)
+      ?.textContent.trim()
+  );
 
-describe("Publish's dialog on a workflow's page", () => {
+describe("Publish on a workflow's page", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -204,7 +204,10 @@ describe("Publish's dialog on a workflow's page", () => {
     await shown("26.12.3");
     await openPublish();
 
-    expect(stands()).toBe("Live, 26.12.3; changes not live yet");
+    expect(stands()).toStrictEqual([
+      "Unpublished changes",
+      "26.12.3 stays live until you publish.",
+    ]);
   });
 
   it("leads on to Share as a dialog, where a builder who stops all sharing is told theirs goes too, and leaves for the workflows", async () => {
@@ -222,7 +225,7 @@ describe("Publish's dialog on a workflow's page", () => {
       ],
     });
     await openPublish();
-    await press("Manage");
+    await press("Who can open it");
     const title = document.querySelector(
       '[data-slot="dialog-content"] h2'
     )?.textContent;

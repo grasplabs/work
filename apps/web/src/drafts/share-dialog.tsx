@@ -48,11 +48,11 @@ import type { ReactNode } from "react";
 import { useCopy } from "../copy.ts";
 import { ShareMembersAccess, StopSharingWithEveryone } from "./sharing.tsx";
 
-// Share, for the bar of an App's workspace and for Publish's dialog
+// Share, for the bar of an App's workspace and for Publish
 // (share-with-team.tsx): who can open it, its owner alone or the people and
 // teams it is shared with, its link to copy, an App's own link and where it
 // stands, and whom it is shared with, as its Sharing settings list them
-// (sharing.tsx). It hangs off the bar's Share button; Publish's dialog, the
+// (sharing.tsx). It hangs off the bar's Share button; Publish, the
 // only way to it where the bar is narrow or has no Share, goes on to it as
 // a dialog. Every change is saved as it is made, so there is nothing to
 // confirm on the way out: Escape and the close button leave.
@@ -425,16 +425,29 @@ export const SharePopover = ({
   );
 };
 
-/** Share as a dialog, where Publish's dialog goes on to it. */
+/** Share as a dialog, where Publish goes on to it. */
 export const ShareDialog = ({
   open,
   onOpenChange,
+  onClosed,
   ...panel
-}: SharePanelProps & OpenProps) => {
+}: SharePanelProps &
+  OpenProps & {
+    /** Told once it is gone and gave focus back, for what opens after it. */
+    onClosed: () => void;
+  }) => {
   const { t } = useLingui();
   const { name } = panel.shared;
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(opened) => {
+        if (!opened) {
+          onClosed();
+        }
+      }}
+      open={open}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t`Share ${name}`}</DialogTitle>

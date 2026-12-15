@@ -101,10 +101,10 @@ test("a builder publishes the draft a chat built from the App's workspace, which
       .getByRole("button", { name: "Publish", exact: true })
       .filter({ visible: true })
       .click({ timeout: 20_000 });
-    // Its dialog: Publish, once the changes are checked.
+    // Beside it: Publish changes, once they are checked.
     await page
       .getByRole("dialog", { name: `Publish ${name}` })
-      .getByRole("button", { name: "Publish", exact: true })
+      .getByRole("button", { name: "Publish changes", exact: true })
       .click({ timeout: 20_000 });
 
     // Live as the App's next version; the draft starts over from it. Core
