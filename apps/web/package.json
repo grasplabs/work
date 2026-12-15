@@ -16,6 +16,7 @@
     "@grasp-os/shared": "workspace:*",
     "@grasp-os/ui": "workspace:*",
     "@grasp-os/workflow-schema": "workspace:*",
+    "@hugeicons/core-free-icons": "catalog:",
     "@lingui/core": "catalog:",
     "@lingui/react": "catalog:",
     "@stylexjs/stylex": "catalog:",

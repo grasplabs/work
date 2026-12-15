@@ -1,7 +1,10 @@
 import { rgba } from "../brain/dot-ink.ts";
+import { figureSize, ringRoom, ringSide } from "./chat-chart-parts-shape.ts";
+import type { TrackBar } from "./chat-chart-parts-shape.ts";
 import type { ChatChartData } from "./chat-chart-schema.ts";
+import type { SeriesShape } from "./chat-chart-series-shape.ts";
 import { plotHeight } from "./chat-chart-shape.ts";
-import type { PlotShape } from "./chat-chart-shape.ts";
+import type { PlotShape, PlotTick } from "./chat-chart-shape.ts";
 
 // A chart of the chat as a picture to paste: the same drawing as on the
 // page, at twice its size, in the colours and the font the page shows it
@@ -14,6 +17,7 @@ const rows = {
   title: { line: 20, size: 14 },
   headline: { line: 32, size: 24 },
   tick: { line: 20, size: 13 },
+  part: { line: 20, size: 14 },
   caption: { line: 20, size: 14 },
 } as const;
 const gap = 16;
@@ -23,6 +27,9 @@ export const pictureParts = {
   title: "chat-chart-title",
   plot: "chat-chart-plot",
   base: "chat-chart-base",
+  /** One per part or series, in its colour. */
+  key: "chat-chart-key",
+  track: "chat-chart-track",
 } as const;
 
 /** The colours as the page shows them. */
@@ -36,9 +43,23 @@ const paletteOf = (figure: HTMLElement) => {
     muted: styleOf(pictureParts.title).color,
     accent: styleOf(pictureParts.plot).color,
     grid: styleOf(pictureParts.base).stroke,
+    track: styleOf(pictureParts.track).backgroundColor,
+    keys: Array.from(
+      figure.querySelectorAll(`[data-slot="${pictureParts.key}"]`),
+      (key) => getComputedStyle(key).color
+    ),
     family: own.fontFamily,
   };
 };
+
+type Palette = ReturnType<typeof paletteOf>;
+
+/** A chart's drawing in a picture: how tall it is, and how it is drawn from where the context stands. */
+export type PictureBody = (
+  context: CanvasRenderingContext2D,
+  palette: Palette,
+  width: number
+) => { height: number; draw: () => void };
 
 /** `text`, cut with an ellipsis where it is wider than `room`. */
 const fitted = (
@@ -89,11 +110,40 @@ const wrapped = (
   return [...lines, line];
 };
 
-/** Draws the plot, its top left corner where the context stands. */
+/** Fills an SVG path. */
+const fillPath = (context: CanvasRenderingContext2D, path: string): void => {
+  // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas, not an array
+  context.fill(new Path2D(path));
+};
+
+const fontOf = (palette: Palette, size: number, weight = 400): string =>
+  `${weight} ${size}px ${palette.family}`;
+
+/** Draws a line in the context's stroke, and the hollow dot that ends it. */
+const drawLine = (
+  context: CanvasRenderingContext2D,
+  path: string,
+  end: { x: number; y: number } | undefined,
+  ground: string
+): void => {
+  context.lineWidth = 2;
+  context.lineJoin = "round";
+  context.lineCap = "round";
+  context.stroke(new Path2D(path));
+  if (end !== undefined) {
+    context.beginPath();
+    context.arc(end.x, end.y, 3.5, 0, Math.PI * 2);
+    context.fillStyle = ground;
+    context.fill();
+    context.stroke();
+  }
+};
+
+/** Draws the plot of one series, its top left corner where the context stands. */
 const drawPlot = (
   context: CanvasRenderingContext2D,
   shape: PlotShape,
-  palette: ReturnType<typeof paletteOf>
+  palette: Palette
 ): void => {
   context.lineWidth = 1;
   context.strokeStyle = palette.grid;
@@ -110,8 +160,7 @@ const drawPlot = (
   context.fillStyle = palette.accent;
   for (const [index, bar] of shape.bars.entries()) {
     context.globalAlpha = index === shape.peak ? 1 : 0.72;
-    // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas, not an array
-    context.fill(new Path2D(bar));
+    fillPath(context, bar);
   }
   context.globalAlpha = 1;
 
@@ -122,21 +171,12 @@ const drawPlot = (
     wash.addColorStop(0, `rgba(${red}, ${green}, ${blue}, 0.22)`);
     wash.addColorStop(1, `rgba(${red}, ${green}, ${blue}, 0.02)`);
     context.fillStyle = wash;
-    // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas, not an array
-    context.fill(new Path2D(shape.area));
-    context.lineWidth = 2;
-    context.lineJoin = "round";
-    context.lineCap = "round";
+    fillPath(context, shape.area);
     context.strokeStyle = palette.accent;
-    context.stroke(new Path2D(shape.line));
-    context.beginPath();
-    context.arc(last.x, last.y, 3.5, 0, Math.PI * 2);
-    context.fillStyle = palette.ground;
-    context.fill();
-    context.stroke();
+    drawLine(context, shape.line, last, palette.ground);
   }
 
-  context.font = `500 12px ${palette.family}`;
+  context.font = fontOf(palette, 12, 500);
   context.lineWidth = 3;
   context.lineJoin = "round";
   for (const { anchor, text, x, y } of shape.labels) {
@@ -148,11 +188,292 @@ const drawPlot = (
   }
 };
 
-/** The chart `figure` shows, drawn as `shape`, as a PNG. Refused when the browser can't draw it. */
+/** How much room the points' names take under a plot. */
+const ticksHeight = 8 + rows.tick.line;
+
+/** Draws the points' names under a plot `width` wide, from where the context stands. */
+const drawTicks = (
+  context: CanvasRenderingContext2D,
+  palette: Palette,
+  {
+    labels,
+    ticks,
+    width,
+  }: {
+    labels: readonly string[];
+    ticks: readonly PlotTick[];
+    width: number;
+  }
+): void => {
+  const places = { start: 0, end: width };
+  context.font = fontOf(palette, rows.tick.size);
+  context.fillStyle = palette.muted;
+  for (const { at, index, room, x } of ticks) {
+    context.textAlign = at === "middle" ? "center" : at;
+    context.fillText(
+      fitted(context, labels[index] ?? "", room),
+      at === "middle" ? x : places[at],
+      plotHeight + 8 + 14
+    );
+  }
+  context.textAlign = "start";
+};
+
+/** One series of points, with their names under it. */
+export const pointsBody =
+  (shape: PlotShape, labels: readonly string[]): PictureBody =>
+  (context, palette) => ({
+    height: plotHeight + ticksHeight,
+    draw: () => {
+      drawPlot(context, shape, palette);
+      drawTicks(context, palette, {
+        labels,
+        ticks: shape.ticks,
+        width: shape.width,
+      });
+    },
+  });
+
+/** How wide a key's dot is, and the room after it. */
+const dotSize = 8;
+const dotRoom = dotSize + 8;
+
+const drawDot = (
+  context: CanvasRenderingContext2D,
+  colour: string | undefined,
+  x: number,
+  y: number
+): void => {
+  context.fillStyle = colour ?? "transparent";
+  context.beginPath();
+  context.arc(x + dotSize / 2, y, dotSize / 2, 0, Math.PI * 2);
+  context.fill();
+};
+
+/** The series `shown`, named over their plot. */
+export const seriesBody =
+  (
+    shape: SeriesShape,
+    labels: readonly string[],
+    shown: readonly { name: string; series: number }[]
+  ): PictureBody =>
+  (context, palette, width) => {
+    const lineHeight = rows.part.line + 8;
+    context.font = fontOf(palette, rows.part.size);
+    let x = 0;
+    let line = 0;
+    const names = shown.map(({ name, series }) => {
+      const text = fitted(context, name, width - dotRoom);
+      const room = dotRoom + context.measureText(text).width;
+      if (x > 0 && x + room > width) {
+        x = 0;
+        line += 1;
+      }
+      const at = { series, text, x, y: line * lineHeight };
+      x += room + 16;
+      return at;
+    });
+    const legend = line * lineHeight + rows.part.line + gap;
+    return {
+      height: legend + plotHeight + ticksHeight,
+      draw: () => {
+        context.font = fontOf(palette, rows.part.size);
+        for (const name of names) {
+          drawDot(context, palette.keys[name.series], name.x, name.y + 10);
+          context.fillStyle = palette.ink;
+          context.fillText(name.text, name.x + dotRoom, name.y + 15);
+        }
+        context.translate(0, legend);
+        context.font = fontOf(palette, 12);
+        context.lineWidth = 1;
+        context.strokeStyle = palette.grid;
+        context.fillStyle = palette.muted;
+        context.textAlign = "end";
+        for (const { text, y } of shape.grid) {
+          context.fillText(text, shape.left - 10, y + 4);
+          context.beginPath();
+          context.moveTo(shape.left, y);
+          context.lineTo(width, y);
+          context.stroke();
+        }
+        context.translate(shape.left, 0);
+        for (const { path, series } of shape.bars) {
+          context.fillStyle = palette.keys[series] ?? palette.accent;
+          fillPath(context, path);
+        }
+        if (shape.bars.length > 0 && shape.base !== undefined) {
+          context.globalAlpha = 0.6;
+          context.strokeStyle = palette.muted;
+          context.beginPath();
+          context.moveTo(0, shape.base);
+          context.lineTo(shape.width, shape.base);
+          context.stroke();
+          context.globalAlpha = 1;
+        }
+        for (const { path, points, series } of shape.lines) {
+          context.strokeStyle = palette.keys[series] ?? palette.accent;
+          drawLine(context, path, points.at(-1), palette.ground);
+        }
+        drawTicks(context, palette, {
+          labels,
+          ticks: shape.ticks,
+          width: shape.width,
+        });
+      },
+    };
+  };
+
+/** A part of a whole, or a thing ranked, as it is written: its share only where it has one. */
+export interface PartRow {
+  label: string;
+  value: string;
+  share: string | undefined;
+}
+
+/** Draws `rowsShown` in columns from `x` to `right`: the name, the value, and the share. */
+const drawRows = (
+  context: CanvasRenderingContext2D,
+  palette: Palette,
+  rowsShown: readonly PartRow[],
+  { pitch, right, x }: { pitch: number; right: number; x: number }
+): void => {
+  const widest = (texts: readonly (string | undefined)[]): number =>
+    Math.max(
+      0,
+      ...texts.map((text) =>
+        text === undefined ? 0 : context.measureText(text).width
+      )
+    );
+  const plain = fontOf(palette, rows.part.size);
+  const strong = fontOf(palette, rows.part.size, 500);
+  context.font = plain;
+  const shares = widest(rowsShown.map(({ share }) => share));
+  const values = right - (shares === 0 ? 0 : shares + 12);
+  context.font = strong;
+  const room = values - widest(rowsShown.map(({ value }) => value)) - 12 - x;
+  for (const [index, { label, share, value }] of rowsShown.entries()) {
+    const y = index * pitch + 15;
+    context.font = plain;
+    context.textAlign = "start";
+    context.fillStyle = palette.ink;
+    context.fillText(fitted(context, label, room), x, y);
+    context.textAlign = "end";
+    if (share !== undefined) {
+      context.fillStyle = palette.muted;
+      context.fillText(share, right, y);
+    }
+    context.font = strong;
+    context.fillStyle = palette.ink;
+    context.fillText(value, values, y);
+  }
+  context.textAlign = "start";
+};
+
+/** A ring of parts, each named beside it, or under it when `narrow`. */
+export const ringBody =
+  ({
+    middle,
+    narrow,
+    paths,
+    rows: parts,
+  }: {
+    middle: { figure: string; under: string };
+    narrow: boolean;
+    paths: readonly string[];
+    rows: readonly PartRow[];
+  }): PictureBody =>
+  (context, palette, width) => {
+    const pitch = rows.part.line + 8;
+    const list = parts.length * pitch - 8;
+    const height = narrow ? ringSide + 20 + list : Math.max(ringSide, list);
+    return {
+      height,
+      draw: () => {
+        context.save();
+        context.translate(
+          narrow ? (width - ringSide) / 2 : 0,
+          narrow ? 0 : (height - ringSide) / 2
+        );
+        for (const [index, path] of paths.entries()) {
+          context.fillStyle = palette.keys[index] ?? palette.accent;
+          fillPath(context, path);
+        }
+        const size = figureSize(middle.figure);
+        context.textAlign = "center";
+        context.fillStyle = palette.ink;
+        context.font = fontOf(palette, size, 600);
+        context.fillText(middle.figure, ringSide / 2, ringSide / 2 + 3);
+        context.fillStyle = palette.muted;
+        context.font = fontOf(palette, rows.tick.size);
+        context.fillText(
+          fitted(context, middle.under, ringRoom),
+          ringSide / 2,
+          ringSide / 2 + 21
+        );
+        context.restore();
+
+        const x = narrow ? 0 : ringSide + 32;
+        context.translate(0, narrow ? ringSide + 20 : (height - list) / 2);
+        for (const index of parts.keys()) {
+          drawDot(context, palette.keys[index], x, index * pitch + 10);
+        }
+        drawRows(context, palette, parts, {
+          pitch,
+          right: width,
+          x: x + dotRoom + 4,
+        });
+      },
+    };
+  };
+
+/** Things ranked, the largest first, each over its bar. */
+export const rankingBody =
+  (things: readonly PartRow[], bars: readonly TrackBar[]): PictureBody =>
+  (context, palette, width) => {
+    const thick = 3;
+    const own = rows.part.line + 8 + thick;
+    const pitch = own + 16;
+    return {
+      height: things.length * pitch - 16,
+      draw: () => {
+        const bar = (colour: string, x: number, y: number, length: number) => {
+          context.fillStyle = colour;
+          context.beginPath();
+          context.roundRect(x, y, length, thick, thick / 2);
+          context.fill();
+        };
+        context.font = fontOf(palette, rows.part.size);
+        const rank = context.measureText(`#${things.length}`).width;
+        for (const [index, { from, length }] of bars.entries()) {
+          const y = index * pitch;
+          context.fillStyle = palette.muted;
+          context.fillText(`#${index + 1}`, 0, y + 15);
+          bar(palette.track, 0, y + own - thick, width);
+          bar(
+            palette.keys[0] ?? palette.accent,
+            from * width,
+            y + own - thick,
+            length * width
+          );
+        }
+        drawRows(context, palette, things, {
+          pitch,
+          right: width,
+          x: rank + 12,
+        });
+      },
+    };
+  };
+
+/**
+ * The chart `figure` shows, its drawing `width` wide, as a PNG. Refused
+ * when the browser can't draw it.
+ */
 export const chartPicture = async (
   figure: HTMLElement,
-  chart: ChatChartData,
-  shape: PlotShape
+  { caption: sentence, headline, title }: ChatChartData,
+  width: number,
+  body: PictureBody
 ): Promise<Blob> => {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
@@ -160,66 +481,44 @@ export const chartPicture = async (
     throw new Error("The chart can't be drawn as a picture here");
   }
   const palette = paletteOf(figure);
-  const fontOf = (size: number, weight = 400) =>
-    `${weight} ${size}px ${palette.family}`;
-  context.font = fontOf(rows.caption.size);
+  context.font = fontOf(palette, rows.caption.size);
   const caption =
-    chart.caption === undefined
-      ? []
-      : wrapped(context, chart.caption, shape.width);
+    sentence === undefined ? [] : wrapped(context, sentence, width);
+  const { draw, height: drawing } = body(context, palette, width);
   const head =
-    rows.title.line + (chart.headline === undefined ? 0 : rows.headline.line);
+    rows.title.line + (headline === undefined ? 0 : rows.headline.line);
   const foot =
-    rows.tick.line +
-    8 +
-    (caption.length === 0 ? 0 : 12 + caption.length * rows.caption.line);
-  const width = shape.width + 2 * padding;
-  const height = 2 * padding + head + gap + plotHeight + foot;
+    caption.length === 0 ? 0 : 12 + caption.length * rows.caption.line;
+  const wide = width + 2 * padding;
+  const tall = 2 * padding + head + gap + drawing + foot;
   // Sizing it clears what was set on it, so it comes before all drawing.
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
+  canvas.width = Math.round(wide * scale);
+  canvas.height = Math.round(tall * scale);
   context.scale(scale, scale);
   context.fillStyle = palette.ground;
-  context.fillRect(0, 0, width, height);
+  context.fillRect(0, 0, wide, tall);
   context.translate(padding, padding);
   context.textBaseline = "alphabetic";
 
-  context.font = fontOf(rows.title.size);
+  context.font = fontOf(palette, rows.title.size);
   context.fillStyle = palette.muted;
-  context.fillText(fitted(context, chart.title, shape.width), 0, 15);
-  if (chart.headline !== undefined) {
-    context.font = fontOf(rows.headline.size, 600);
+  context.fillText(fitted(context, title, width), 0, 15);
+  if (headline !== undefined) {
+    context.font = fontOf(palette, rows.headline.size, 600);
     context.fillStyle = palette.ink;
-    context.fillText(
-      fitted(context, chart.headline, shape.width),
-      0,
-      rows.title.line + 25
-    );
+    context.fillText(fitted(context, headline, width), 0, rows.title.line + 25);
   }
 
+  context.save();
   context.translate(0, head + gap);
-  drawPlot(context, shape, palette);
+  draw();
+  context.restore();
 
-  context.translate(0, plotHeight + 8);
-  context.font = fontOf(rows.tick.size);
-  context.fillStyle = palette.muted;
-  for (const { at, index, room, x } of shape.ticks) {
-    context.textAlign = at === "middle" ? "center" : at;
-    context.fillText(
-      fitted(context, chart.data[index]?.label ?? "", room),
-      x,
-      14
-    );
-  }
-  context.textAlign = "start";
-  context.font = fontOf(rows.caption.size);
+  context.translate(0, head + gap + drawing);
+  context.font = fontOf(palette, rows.caption.size);
   context.fillStyle = palette.ink;
   for (const [index, line] of caption.entries()) {
-    context.fillText(
-      line,
-      0,
-      rows.tick.line + 12 + index * rows.caption.line + 15
-    );
+    context.fillText(line, 0, 12 + index * rows.caption.line + 15);
   }
 
   // oxlint-disable-next-line promise/avoid-new -- a canvas gives its blob by a callback

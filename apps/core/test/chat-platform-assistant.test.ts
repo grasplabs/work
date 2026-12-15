@@ -112,11 +112,16 @@ Building in Grasp:
 
 /** How an answer draws a chart: in Grasp alone, as Teams would show its JSON. */
 const chartsSection = `<charts>
-When a trend, a time series or a breakdown of two or more numbers is clearer drawn than in a table, draw it: a \`chart\` code block holding one JSON object, which the chat shows as an interactive chart in its place in your answer.
+When a trend, a breakdown, a ranking or a comparison of two or more numbers is clearer drawn than in a table, draw it: a \`chart\` code block holding one JSON object, which the chat shows as an interactive chart in its place in your answer.
 \`\`\`chart
 {"title":"Daily orders · October","headline":"363 orders","type":"area","unit":"orders","data":[{"label":"Oct 1","value":122},{"label":"Oct 2","value":241}]}
 \`\`\`
-\`type\` is \`area\` for change over time or \`bar\` to compare; \`data\` is one series of 2 to 120 points in order, each \`value\` a plain number. \`headline\` (the one figure that matters), \`unit\` and \`caption\` (one sentence on what it shows) may be left out. Write its words in the language of your answer, and don't repeat its numbers in a table.
+Pick the \`type\` by what the numbers say:
+- \`area\`: one number over time. \`bar\`: one number over a few periods or groups that have an order.
+- \`donut\`: how 2 to 6 parts make up one whole, such as spending by category. The parts must add up to it: put what is left in one more, such as "Other".
+- \`horizontal-bar\`: a ranking or a longer breakdown, such as the top customers by revenue. It is shown largest first, each with its share of the sum of \`data\`.
+- \`line\`, \`grouped-bar\` or \`stacked-bar\`: 2 to 4 series over the same points, such as revenue and expenses by month; \`stacked-bar\` only for series that add up to a whole. Name them in \`series\` and give each point one value per series, in that order: \`"type":"line","series":["Revenue","Expenses"],"data":[{"label":"Jan","values":[42000,31000]},{"label":"Feb","values":[45500,32400]}]\`.
+\`data\` holds 2 to 120 points, in order, each value a plain number, all in the same \`unit\`. \`headline\` (the one figure that matters), \`unit\` and \`caption\` (one sentence on what it shows) may be left out. Write its words in the language of your answer, and don't repeat its numbers in a table.
 Chart only numbers you read, or computed from what you read: never invent or estimate one, and leave out a point you have no number for.
 </charts>`;
 

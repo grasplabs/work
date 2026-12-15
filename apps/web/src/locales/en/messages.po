@@ -204,6 +204,10 @@ msgstr "{ai, select, tool {An AI tool, as the team said it} builtIn {AI built in
 msgid "{all, plural, one {The one link is out.} other {All # links are out.}}"
 msgstr "{all, plural, one {The one link is out.} other {All # links are out.}}"
 
+#: src/chat/chat-chart-series.tsx
+msgid "{all}, from {first} to {last}."
+msgstr "{all}, from {first} to {last}."
+
 #: src/onboarding/leads-step.tsx
 msgid "{allLeads, plural, one {# lead} other {# leads}}"
 msgstr "{allLeads, plural, one {# lead} other {# leads}}"
@@ -4060,7 +4064,7 @@ msgstr "Archived events"
 msgid "Archived: nobody opens its pages and nothing runs, until a builder restores it."
 msgstr "Archived: nobody opens its pages and nothing runs, until a builder restores it."
 
-#: src/chat/chat-chart.tsx
+#: src/chat/chat-chart-frame.tsx
 msgid "Area"
 msgstr "Area"
 
@@ -4574,7 +4578,7 @@ msgctxt "thinking effort"
 msgid "Balanced for most work"
 msgstr "Balanced for most work"
 
-#: src/chat/chat-chart.tsx
+#: src/chat/chat-chart-frame.tsx
 msgid "Bars"
 msgstr "Bars"
 
@@ -5462,7 +5466,7 @@ msgstr "Changing it here couldn't load. Reload the page to try again."
 msgid "Changing the App's definition"
 msgstr "Changing the App's definition"
 
-#: src/chat/chat-chart.tsx
+#: src/chat/chat-chart-frame.tsx
 msgid "Chart type"
 msgstr "Chart type"
 
@@ -6647,7 +6651,7 @@ msgstr "Conversations, documents, and connections"
 msgid "Copenhagen"
 msgstr "Copenhagen"
 
-#: src/chat/chat-chart.tsx
+#: src/chat/chat-chart-frame.tsx
 #: src/chat/chat-more.tsx
 #: src/drafts/share-dialog.tsx
 #: src/frame/ui-words.tsx
@@ -6691,11 +6695,11 @@ msgstr "Copy {label}"
 msgid "Copy as Markdown"
 msgstr "Copy as Markdown"
 
-#: src/chat/chat-chart.tsx
+#: src/chat/chat-chart-frame.tsx
 msgid "Copy chart"
 msgstr "Copy chart"
 
-#: src/chat/chat-chart.tsx
+#: src/chat/chat-chart-frame.tsx
 msgid "Copy data"
 msgstr "Copy data"
 
@@ -8052,6 +8056,10 @@ msgstr "Done right"
 #: src/onboarding/forget-kickoff.tsx
 msgid "Done. Nothing from our first conversation was kept."
 msgstr "Done. Nothing from our first conversation was kept."
+
+#: src/chat/chat-chart-frame.tsx
+msgid "Donut"
+msgstr "Donut"
 
 #: src/workflows/step-inspector.tsx
 msgid "Dotted words, like invoice.paid; more than one with a comma between."
@@ -9824,7 +9832,7 @@ msgctxt "where a decision comes from"
 msgid "From"
 msgstr "From"
 
-#: src/chat/chat-chart.tsx
+#: src/chat/chat-chart-points.tsx
 msgid "From {first} to {last}. Highest: {highest}. Lowest: {lowest}."
 msgstr "From {first} to {last}. Highest: {highest}. Lowest: {lowest}."
 
@@ -10825,6 +10833,10 @@ msgstr "Grid"
 msgctxt "apps laid out as tiles"
 msgid "Grid"
 msgstr "Grid"
+
+#: src/chat/chat-chart-frame.tsx
+msgid "Grouped bars"
+msgstr "Grouped bars"
 
 #: src/drafts/sharing.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -12356,7 +12368,9 @@ msgstr "Knowledge"
 msgid "Known"
 msgstr "Known"
 
-#: src/chat/chat-chart.tsx
+#: src/chat/chat-chart-parts.tsx
+#: src/chat/chat-chart-points.tsx
+#: src/chat/chat-chart-series.tsx
 msgid "Label"
 msgstr "Label"
 
@@ -12381,6 +12395,10 @@ msgstr "Language: {name}"
 #: src/brain/upload-files-dialog.tsx
 msgid "Larger than {limit}"
 msgstr "Larger than {limit}"
+
+#: src/chat/chat-chart-parts.tsx
+msgid "Largest: {largest}. Smallest: {smallest}."
+msgstr "Largest: {largest}. Smallest: {smallest}."
 
 #: src/activity/audit-log.tsx
 msgid "Last 24 hours"
@@ -12663,6 +12681,10 @@ msgstr "Line after"
 #: src/frame/ui-words.tsx
 msgid "Line before"
 msgstr "Line before"
+
+#: src/chat/chat-chart-frame.tsx
+msgid "Lines"
+msgstr "Lines"
 
 #: src/frame/ui-words.tsx
 msgctxt "a change's lines"
@@ -14808,7 +14830,7 @@ msgctxt "setup"
 msgid "Not connected"
 msgstr "Not connected"
 
-#: src/chat/chat-chart.tsx
+#: src/chat/chat-chart-frame.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/invitations.tsx
 msgid "Not copied"
@@ -17209,6 +17231,10 @@ msgstr "Ran a workflow"
 msgid "Ran on its schedule"
 msgstr "Ran on its schedule"
 
+#: src/chat/chat-chart-frame.tsx
+msgid "Ranking"
+msgstr "Ranking"
+
 #: src/activity/audit-words.ts
 msgid "Rated an answer"
 msgstr "Rated an answer"
@@ -19528,6 +19554,10 @@ msgstr "Sent by the app"
 msgid "Sent by you"
 msgstr "Sent by you"
 
+#: src/chat/chat-chart-series.tsx
+msgid "Series shown"
+msgstr "Series shown"
+
 #: src/brain/brain.ts
 msgid "Served by"
 msgstr "Served by"
@@ -19676,6 +19706,11 @@ msgstr "Share"
 
 #: src/settings/ai-spend.tsx
 msgctxt "a part of the month's spend"
+msgid "Share"
+msgstr "Share"
+
+#: src/chat/chat-chart-parts.tsx
+msgctxt "Part of a whole, in percent"
 msgid "Share"
 msgstr "Share"
 
@@ -20620,6 +20655,10 @@ msgstr "Spoken only, and recorded: taking part means Grasp records the conversat
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
 msgstr "Stack frames"
+
+#: src/chat/chat-chart-frame.tsx
+msgid "Stacked bars"
+msgstr "Stacked bars"
 
 #: src/brain/brain.ts
 msgid "Stakeholder changed to the {role}"
@@ -24613,9 +24652,22 @@ msgstr "Tools allowed: none recorded"
 msgid "Tools used here"
 msgstr "Tools used here"
 
+#: src/chat/chat-chart-parts.tsx
+#: src/chat/chat-chart-series.tsx
+msgid "Total"
+msgstr "Total"
+
+#: src/chat/chat-chart-series.tsx
+msgid "Total {sum}"
+msgstr "Total {sum}"
+
 #: src/frame/ui-words.tsx
 msgid "Total cost"
 msgstr "Total cost"
+
+#: src/chat/chat-chart-parts.tsx
+msgid "Total: {total}. Largest: {largest}. Smallest: {smallest}."
+msgstr "Total: {total}. Largest: {largest}. Smallest: {smallest}."
 
 #: src/connections/descriptions.ts
 msgid "Track applicants and hiring analytics"
@@ -25314,7 +25366,8 @@ msgstr "UTC"
 msgid "v{version}"
 msgstr "v{version}"
 
-#: src/chat/chat-chart.tsx
+#: src/chat/chat-chart-parts.tsx
+#: src/chat/chat-chart-points.tsx
 #: src/workflows/kept-state.tsx
 msgid "Value"
 msgstr "Value"
