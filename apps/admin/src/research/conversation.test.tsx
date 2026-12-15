@@ -22,6 +22,7 @@ import {
   ConversationComparison,
   ConversationDetails,
 } from "./conversation.tsx";
+import { Overview } from "./results.tsx";
 import { RoleReviewPart } from "./role-review.tsx";
 import { archivedOutcome } from "./summary.ts";
 
@@ -211,7 +212,7 @@ describe("comparing interviewer versions", () => {
       [{ value: "10 min", basis: "1 timed" }],
     ]);
     const reviewed = measuresOf(compare(rows, added), true).find(
-      (group) => group.title === "AI review"
+      (group) => group.title === "AI review of transcripts"
     );
     expect(
       reviewed?.measures.map(({ label, cells }) => [label, cells])
@@ -327,7 +328,7 @@ describe("role play in the comparison", () => {
     ).toStrictEqual([
       "Sample",
       "Outcomes",
-      "AI review",
+      "AI review of transcripts",
       "Conversation timing (browser estimate)",
     ]);
   });
@@ -851,5 +852,177 @@ describe("one interview's role play", () => {
       root.unmount();
       await Promise.resolve();
     });
+  });
+});
+
+/** Each entry of the list `label` names, as its term and its words. */
+const entries = (label: string) =>
+  [...document.querySelectorAll(`dl[aria-label="${label}"] > div`)].map(
+    (entry) => [...entry.children].map((part) => part.textContent)
+  );
+const overview = () =>
+  document.querySelector('[aria-label="Interview overview"]')?.textContent ??
+  "";
+const unmount = async (root: ReturnType<typeof createRoot>) => {
+  await act(async () => {
+    root.unmount();
+    await Promise.resolve();
+  });
+};
+
+describe("the overview", () => {
+  it("leads with how many invitations started and completed, then every stage adding up to all of them", async () => {
+    const root = await show(
+      <Overview
+        expired={0}
+        rows={[
+          row({ delivery: "sent", returning: true }),
+          row({
+            delivery: "unconfirmed",
+            status: "invited",
+            completedAt: null,
+          }),
+          row({ status: "started", completedAt: null, delivery: "pending" }),
+          row({ status: "opened", completedAt: null, delivery: "failed" }),
+          row({}),
+          // Completed, then its link revoked.
+          row({ status: "revoked" }),
+        ]}
+      />
+    );
+    expect(
+      [
+        "Invitations6",
+        "4 by email · 2 personal links",
+        "Started3",
+        "50% of 6 invitations",
+        "Completed2",
+        "33% of 6 invitations · 67% of started",
+      ].filter((words) => !overview().includes(words))
+    ).toStrictEqual([]);
+    expect(entries("Invitations by stage")).toStrictEqual([
+      ["Completed", "2 · 33%", "Finished the interview"],
+      ["In progress", "1 · 17%", "Still underway"],
+      ["Opened", "1 · 17%", "Waiting to start"],
+      ["Unopened", "1 · 17%", "Link not opened yet"],
+      ["Revoked", "1 · 17%", "Link no longer works · 1 completed first"],
+    ]);
+    // The track draws each stage that has an invitation, and says nothing
+    // the legend doesn't.
+    const track = figure("Where every invitation stands")?.querySelector(
+      ':scope > div[aria-hidden="true"]'
+    );
+    expect(track?.children).toHaveLength(5);
+    // Each delivery apart: an unconfirmed email is neither sent nor failed.
+    expect(entries("Email invitations")).toStrictEqual([
+      ["Sent", "1 of 4 (accepted by the email service)"],
+      ["Pending", "1 (Being handed to the email service)"],
+      ["Unconfirmed", "1 (May still arrive: check first)"],
+      ["Failed", "1 (Never sent)"],
+      ["Repeat invitations", "1 of 4 (address already had an invitation)"],
+    ]);
+    expect(document.body.textContent).toContain(
+      "Filter All interviews by Email unconfirmed to check unopened invitations"
+    );
+    await unmount(root);
+  });
+
+  it("keeps email outcomes to what needs a look, and draws no stages before any invitation", async () => {
+    const root = await show(
+      <Overview
+        expired={0}
+        rows={[
+          row({ delivery: "sent" }),
+          row({ status: "opened", completedAt: null }),
+        ]}
+      />
+    );
+    expect(entries("Email invitations")).toStrictEqual([
+      ["Sent", "1 of 1 (accepted by the email service)"],
+      ["Repeat invitations", "0 of 1 (address already had an invitation)"],
+    ]);
+    expect(document.body.textContent).not.toContain("Filter All interviews");
+    expect(overview()).toContain(
+      "Completed150% of 2 invitations · 100% of started"
+    );
+    await unmount(root);
+    const empty = await show(<Overview expired={0} rows={[]} />);
+    expect({
+      stages: figure("Where every invitation stands"),
+      emails: entries("Email invitations"),
+      says: overview().match(/No invitations yet/gu)?.length,
+    }).toStrictEqual({ stages: undefined, emails: [], says: 2 });
+    await unmount(empty);
+  });
+});
+
+/** Each group's title row: its title, and the column names shown beside it. */
+const groupRows = () =>
+  [...document.querySelectorAll("tbody")].map((group) => {
+    const title = group.querySelector('th[scope="rowgroup"]');
+    return [
+      title?.textContent,
+      [...(title?.parentElement?.querySelectorAll("td") ?? [])].map((cell) => [
+        cell.getAttribute("aria-hidden"),
+        cell.textContent,
+      ]),
+    ];
+  });
+
+describe("the key and group rows of a matrix", () => {
+  it("keeps each group's title beside its columns' names, and says why the counts differ", async () => {
+    const root = await show(
+      <ConversationComparison
+        added={added}
+        rows={[row({ score: 80 }), row({ version: "Stephen v2" })]}
+      />
+    );
+    const columns = [
+      ["true", "Stephen v11 interview"],
+      ["true", "Stephen v21 interview"],
+    ];
+    expect(groupRows()).toStrictEqual([
+      ["Sample", columns],
+      ["Outcomes", columns],
+      ["AI review of transcripts", columns],
+      ["Conversation timing (browser estimate)", columns],
+    ]);
+    // The heads proper are still there for a screen reader.
+    expect(headings()).toStrictEqual(["Measure", "Stephen v1", "Stephen v2"]);
+    expect(
+      entries("Why the counts differ").map(([term]) => term)
+    ).toStrictEqual([
+      "started",
+      "completed",
+      "timed",
+      "rated",
+      "scored",
+      "reviewed",
+      "measured",
+    ]);
+    await unmount(root);
+  });
+
+  it("leaves scores out of own work's key, and the names beside the title once each value names its column", async () => {
+    const many = ["v1", "v2", "v3", "v4"].map((name) => `Stephen ${name}`);
+    const root = await show(
+      <ConversationComparison
+        added={many}
+        rows={many.map((version) => row({ version, persona: undefined }))}
+      />
+    );
+    expect(
+      entries("Why the counts differ").map(([term]) => term)
+    ).not.toContain("scored");
+    expect(groupRows().map(([, names]) => names)).toStrictEqual([
+      [],
+      [],
+      [],
+      [],
+    ]);
+    expect(
+      document.querySelector('th[scope="rowgroup"]')?.getAttribute("colspan")
+    ).toBe("5");
+    await unmount(root);
   });
 });

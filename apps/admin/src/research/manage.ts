@@ -93,15 +93,6 @@ export const readInterviews = createServerFn({ method: "POST" }).handler(
 /** What the page says when Access no longer lets it through. */
 export const signInAgain = "Sign in again. Reload the page to continue.";
 
-/**
- * A command whose answer never came back: it may have reached Research and
- * been carried out, or not. A page that creates something says so, rather
- * than offer to send it again; a read only says Research couldn't be reached.
- */
-export interface Unconfirmed {
-  type: "unconfirmed";
-}
-
 const unreachable: LabResult = {
   type: "error",
   message: "Couldn’t reach Interviews. Check your connection and try again.",
@@ -116,7 +107,7 @@ const unreachable: LabResult = {
 // come after Research carried the command out: it is unconfirmed.
 const reach = async (
   call: (fetch: typeof globalThis.fetch) => Promise<LabResult>
-): Promise<LabResult | Unconfirmed> => {
+): Promise<LabResult> => {
   let signedOut = false;
   const watched: typeof globalThis.fetch = async (input, init) => {
     const response = await globalThis.fetch(input, {
@@ -144,9 +135,7 @@ const reach = async (
  * `unconfirmed` when none came back, so the page never reads a lost answer
  * as a refusal and offers to send it again.
  */
-export const sendLab = async (
-  data: LabCommand
-): Promise<LabResult | Unconfirmed> =>
+export const sendLab = async (data: LabCommand): Promise<LabResult> =>
   await reach(async (fetch) => await manageInterview({ data, fetch }));
 
 /** Sends Research one command, saying in words when it can't be reached. */

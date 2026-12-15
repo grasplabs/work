@@ -54,6 +54,7 @@ import {
   sendInvitation,
   verifyEnrollment,
 } from "./invitations.ts";
+import type { MailOutcome } from "./invitations.ts";
 import {
   approveProgress,
   emptyProgress,
@@ -603,6 +604,8 @@ export class InterviewLab extends DurableObject<Settings> {
     return reserved;
   }
 
+  // A link replaced for a resend goes back only when its email surely
+  // never left. One that may have arrived stays the only usable link.
   async #send(id: string, url: string, previous?: string) {
     const record = this.#read(id);
     if (
@@ -610,9 +613,9 @@ export class InterviewLab extends DurableObject<Settings> {
       record.revoked ||
       record.invitation === null
     ) {
-      return false;
+      return "failed";
     }
-    const sent = await sendInvitation(this.env, {
+    const outcome = await sendInvitation(this.env, {
       email: record.email,
       message: record.message ?? "",
       locale: record.invite.locale,
@@ -627,13 +630,17 @@ export class InterviewLab extends DurableObject<Settings> {
       current.email !== undefined &&
       (current.invitation === record.invitation || current.session !== null)
     ) {
-      current.delivery = sent ? "sent" : "failed";
-      if (!sent && previous !== undefined && current.session === null) {
+      current.delivery = outcome;
+      if (
+        outcome === "failed" &&
+        previous !== undefined &&
+        current.session === null
+      ) {
         current.invitation = previous;
       }
       this.#write(current);
     }
-    return sent;
+    return outcome;
   }
 
   async enroll(input: PublicEnrollment, ip: string): Promise<number> {
@@ -764,16 +771,22 @@ export class InterviewLab extends DurableObject<Settings> {
       return [{ email, ...this.#issue(prepared, link, { email, message }) }];
     });
     const deliveries = await Promise.all(
-      issued.map(async ({ id, url, email }) =>
-        (await this.#send(id, url)) ? null : email
-      )
+      issued.map(async ({ id, url, email }) => ({
+        email,
+        outcome: await this.#send(id, url),
+      }))
     );
-    const failedAddresses = deliveries.filter((email) => email !== null);
+    const addressesOf = (wanted: MailOutcome) =>
+      deliveries.flatMap(({ email, outcome }) =>
+        outcome === wanted ? [email] : []
+      );
+    const failedAddresses = addressesOf("failed");
     return {
       type: "delivery",
-      sent: issued.length - failedAddresses.length,
+      sent: addressesOf("sent").length,
       failed: failedAddresses.length,
       failedAddresses,
+      unconfirmedAddresses: addressesOf("unconfirmed"),
       ...skipped,
     };
   }
@@ -817,16 +830,18 @@ export class InterviewLab extends DurableObject<Settings> {
     record.invitation = link.invitation;
     record.delivery = "pending";
     this.#write(record);
-    return (await this.#send(
+    const outcome = await this.#send(
       id,
       invitationUrl(this.env, id, link.token),
       before.invitation
-    ))
-      ? { type: "done" }
-      : {
-          type: "error",
-          message: "The invitation could not be sent. Try again later.",
-        };
+    );
+    if (outcome === "failed") {
+      return {
+        type: "error",
+        message: "The invitation could not be sent. Try again later.",
+      };
+    }
+    return { type: outcome === "sent" ? "done" : "unconfirmed" };
   }
 
   async #research(staff: string): Promise<LabResult> {

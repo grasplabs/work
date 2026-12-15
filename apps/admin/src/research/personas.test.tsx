@@ -236,6 +236,65 @@ const pick = async (name: string, option: string) => {
   await press(item);
 };
 
+// Opens the menu of the control named `name` ("Options for Workflow fact 1",
+// which also says its depth) and presses each item along `path`, a submenu's
+// trigger first.
+const menu = async (name: string, ...path: string[]) => {
+  const control = [...scope().querySelectorAll("button")].find(
+    (each) => nameOf(each) === name || nameOf(each).startsWith(`${name}: `)
+  );
+  if (!(control instanceof HTMLButtonElement)) {
+    throw new TypeError(`Missing control: ${name}`);
+  }
+  await press(control);
+  for (const step of path) {
+    const item = [
+      ...document.querySelectorAll('[role="menu"] [role^="menuitem"]'),
+    ].find((each) => each.textContent.trim().startsWith(step));
+    if (!(item instanceof HTMLElement)) {
+      throw new TypeError(`Missing menu item: ${step}`);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- each step opens the next
+    await press(item);
+  }
+};
+
+// The fact fields shown in the editor, by name, with their words.
+const factFields = () =>
+  Object.fromEntries(
+    [...scope().querySelectorAll("textarea[aria-label]")].map((each) => [
+      nameOf(each),
+      each instanceof HTMLTextAreaElement ? each.value : "",
+    ])
+  );
+
+// Presses Enter in the field with focus.
+const enter = async () => {
+  await act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+  });
+  await settle();
+};
+
+const escape = async () => {
+  await act(() => {
+    (document.activeElement ?? document.body).dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+  });
+  await settle();
+};
+
 // What the page shows that `expected` lists, and what it shows that it shouldn't.
 const missing = (shown: string, expected: string[]) =>
   expected.filter((words) => !shown.includes(words));
@@ -523,7 +582,7 @@ describe("personas", () => {
     const typing = document.activeElement === field("Knowledge fact 2");
     await type(field("Knowledge fact 2"), "Knows each supplier’s cut-off");
     // A new fact starts at its topic's depth; a press sets another.
-    await pick("Depth for Knowledge fact 2", "Operational · 2×");
+    await pick("Options for Knowledge fact 2", "Operational · 2×");
     // A search that hides the fact to fix ends on Save, which opens and focuses it.
     await type(field("Search facts"), "ERP");
     await press("Save revision 3");
@@ -578,13 +637,13 @@ describe("personas", () => {
       ),
     ].map((each) => each.getAttribute("aria-label"));
     expect(new Set(labels).size).toBe(labels.length);
-    expect(labels).toContain("Remove fact 3 without a topic");
-    await pick("Show the topics for fact 1 without a topic", "Workflow");
+    expect(labels).toContain("Options for fact 3 without a topic");
+    await pick("Topic for fact 1 without a topic", "Workflow");
     // Every topic closed: the fact to fix is out of sight when Save is pressed.
     await press("Expand all");
     await press("Collapse all");
     await press("Save revision 2");
-    const fix = field("Topic for fact 1 without a topic");
+    const fix = button("Topic for fact 1 without a topic");
     expect({
       problem: scope().textContent.includes(
         "Choose a topic for every fact under “Needs a topic”."
@@ -669,6 +728,151 @@ describe("personas", () => {
       recent: ["Zoe", "Ines Vos", "Aart", "Bram"],
       byName: names,
     });
+  });
+
+  it("edits each fact on one line beside one menu, moving and removing it with a way back, and keeps every draft", async () => {
+    const saved: LabCommand[] = [];
+    await openPersonas(
+      `/research/personas?persona=${personaId}`,
+      () => [revisionTwo, revisionOne],
+      (command) => {
+        saved.push(command);
+      }
+    );
+    await press("Edit persona");
+    await press("Facts · 9");
+    await press("Responsibilities · 3");
+    // Each fact: its words, and one button that says its depth.
+    expect(
+      [
+        ...scope().querySelectorAll("[aria-label*='Responsibilities fact 1']"),
+      ].map((each) => nameOf(each))
+    ).toStrictEqual([
+      "Responsibilities fact 1",
+      "Options for Responsibilities fact 1: Surface · 1×",
+    ]);
+    // Moved, a fact keeps its depth and shows in its new topic, with focus in it.
+    await menu(
+      "Options for Responsibilities fact 3",
+      "Move to topic",
+      "Exceptions"
+    );
+    expect({
+      moved: field("Exceptions fact 1").value,
+      depth:
+        named("button", "Options for Exceptions fact 1: Operational · 2×") !==
+        undefined,
+      opened: button("Exceptions · 3").getAttribute("aria-expanded"),
+      focused: document.activeElement === field("Exceptions fact 1"),
+    }).toStrictEqual({
+      moved: "Answers to the CFO",
+      depth: true,
+      opened: "true",
+      focused: true,
+    });
+    // Removed, a fact leaves a way back in its place, with focus on it.
+    await menu("Options for Responsibilities fact 1", "Remove fact");
+    expect({
+      left: factFields()["Responsibilities fact 1"],
+      said: scope().textContent.includes("Removed “Owns the close calendar”"),
+      focused: document.activeElement === button("Undo"),
+      tab: shownTab(),
+    }).toStrictEqual({
+      left: "Signs off journal entries",
+      said: true,
+      focused: true,
+      tab: "Facts · 8",
+    });
+    await press("Undo");
+    expect({
+      back: field("Responsibilities fact 1").value,
+      focused: document.activeElement === field("Responsibilities fact 1"),
+      undo: named("button", "Undo"),
+    }).toStrictEqual({
+      back: "Owns the close calendar",
+      focused: true,
+      undo: undefined,
+    });
+    // Enter goes on to the next fact, and from a topic's last one opens a new fact.
+    await enter();
+    const onward = document.activeElement === field("Responsibilities fact 2");
+    await enter();
+    await type(field("Responsibilities fact 3"), "Chairs the close review");
+    // Changed, the dialog keeps what was typed through Escape.
+    await escape();
+    const kept = {
+      onward,
+      open: scope() !== document.body,
+      typed: field("Responsibilities fact 3").value,
+    };
+    await press("Save revision 3");
+    expect({ kept, saved }).toMatchObject({
+      kept: { onward: true, open: true, typed: "Chairs the close review" },
+      saved: [
+        {
+          persona: {
+            facts: [
+              "Owns the close calendar",
+              "Signs off journal entries",
+              "Answers to the CFO",
+              "Runs the close in five steps",
+              "Reconciles the bank on day two",
+              "Approves every refund",
+              "Reverses a late invoice by hand",
+              "Keeps a private list of vendor quirks",
+              "Uses the ERP and one shared sheet",
+              "Chairs the close review",
+            ],
+            factGuides: [
+              { topic: "responsibilities", depth: "surface" },
+              { topic: "responsibilities", depth: "surface" },
+              { topic: "exceptions", depth: "operational" },
+              ...(revisionTwo.factGuides ?? []).slice(3),
+              { topic: "responsibilities", depth: "surface" },
+            ],
+          },
+        },
+      ],
+    });
+  });
+
+  it("says when all 30 facts are used, and makes room again once one goes", async () => {
+    const topics = ["workflow", "tools", "friction"] as const;
+    const full: PersonaVersion = {
+      ...revisionTwo,
+      facts: Array.from(
+        { length: 30 },
+        (_, index) => `Fact number ${index + 1}`
+      ),
+      factGuides: Array.from({ length: 30 }, (_, index) => ({
+        topic: topics[index % 3] ?? "workflow",
+        depth: "surface" as const,
+      })),
+    };
+    await openPersonas(`/research/personas?persona=${personaId}`, () => [
+      full,
+      revisionOne,
+    ]);
+    await press("Edit persona");
+    await press("Facts · 30");
+    await press("Tools · 10");
+    const said = "All 30 facts used. Remove one to add another.";
+    expect({
+      said: scope().textContent.includes(said),
+      add: button("Add fact to Tools").disabled,
+    }).toStrictEqual({ said: true, add: true });
+    await menu("Options for Tools fact 1", "Remove fact");
+    expect({
+      said: scope().textContent.includes(said),
+      add: button("Add fact to Tools").disabled,
+      undo: button("Undo").disabled,
+    }).toStrictEqual({ said: false, add: false, undo: false });
+    // Filled again, the removed fact can't come back over the limit.
+    await press("Add fact to Tools");
+    expect({
+      said: scope().textContent.includes(said),
+      undo: button("Undo").disabled,
+    }).toStrictEqual({ said: true, undo: true });
   });
 
   it("clears the list's filters once a persona is created, so the new one shows", async () => {

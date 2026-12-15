@@ -32,6 +32,7 @@ import { EmptyPart, PagePart, PartNote } from "../admin/page-part.tsx";
 import { formatDate, formatPercent, plural } from "../admin/words.ts";
 import {
   activeTimeFigure,
+  aiReviewTitle,
   completedFigure,
   expiredFigure,
   flaggedFigure,
@@ -43,6 +44,7 @@ import {
   roleItems,
   roleNote,
   roleRows,
+  sampleKey,
   scoreFigure,
   weightedFigure,
   wellFigure,
@@ -56,8 +58,11 @@ import {
   ComboboxField,
   FigureGroup,
   FigureMatrix,
+  PartsChart,
   ScoreChart,
 } from "./result-parts.tsx";
+import type { PartTone, WholePart } from "./result-parts.tsx";
+import { failedEmail, statusWords, unconfirmedEmail } from "./status.tsx";
 import { outcomesOf, statusCounts, summarize } from "./summary.ts";
 import type { Outcome, Summary } from "./summary.ts";
 import {
@@ -83,6 +88,7 @@ const styles = stylex.create({
   groups: { display: "grid", gap: space["5"] },
   persona: { display: "grid", gap: space["2"] },
   notes: { display: "grid", gap: space["2"] },
+  emails: { display: "grid", gap: space["2"], maxWidth: "32rem" },
   // Each variant's name, then its cue: a column of names on a wide card,
   // the cue under its name on a phone.
   cues: {
@@ -112,13 +118,66 @@ const styles = stylex.create({
 
 // ---- Overview ------------------------------------------------------------
 
+const emailAbout =
+  "Sent means the email service accepted the message. We can’t tell whether it reached the inbox. An unconfirmed email may still arrive. Check with the recipient before resending. Repeat invitations count each invite to an address that already had an unexpired invitation on file.";
+
 /**
- * Every current invite by the stage it has reached, in the order an invite
- * moves, so the stages add up to all invites. Then the email invitations:
- * how many the mail service accepted, and how many went to an address that
- * already had an open invite.
+ * How the email invitations went, in one list: sent of all of them, then
+ * only the outcomes that need a look, and how many went to an address
+ * that already had an invitation.
  */
-const Overview = ({
+const EmailOutcomes = ({
+  counts,
+}: {
+  counts: ReturnType<typeof statusCounts>;
+}) => {
+  const { emailed } = counts;
+  const outcomes = [
+    ["Pending", counts.pending, "Being handed to the email service"],
+    ["Unconfirmed", counts.unconfirmed, "May still arrive: check first"],
+    ["Failed", counts.failed, "Never sent"],
+  ] as const;
+  return (
+    <div {...stylex.props(styles.emails)}>
+      <FigureGroup
+        title="Email invitations"
+        about={emailAbout}
+        label="Email invitations"
+        figures={[
+          [
+            "Sent",
+            {
+              value: `${counts.sent} of ${emailed}`,
+              basis: "accepted by the email service",
+            },
+          ],
+          ...outcomes
+            .filter(([, count]) => count > 0)
+            .map(
+              ([term, count, basis]) =>
+                [term, { value: String(count), basis }] as const
+            ),
+          [
+            "Repeat invitations",
+            {
+              value: `${counts.returning} of ${emailed}`,
+              basis: "address already had an invitation",
+            },
+          ],
+        ]}
+      />
+    </div>
+  );
+};
+
+/**
+ * Every current invitation: how many people started and finished, then
+ * each stage an invitation can be in, furthest along first, in the
+ * interview list's words, so the stages add up to all invitations. Then
+ * the email invitations, when there are any: how each went, and how many
+ * went to an address that already had one (repeat invitations).
+ */
+export const Overview = ({
   rows,
   expired,
 }: {
@@ -126,88 +185,94 @@ const Overview = ({
   expired: number;
 }) => {
   const counts = statusCounts(rows);
-  const linked = rows.length - counts.emailed;
-  const ofInvites = (count: number) =>
-    rows.length === 0
-      ? "No invites yet"
-      : `${formatPercent(count / rows.length)} of invites`;
+  const followUp = [
+    ...(rows.some(failedEmail) ? ["Email failed"] : []),
+    ...(rows.some(unconfirmedEmail) ? ["Email unconfirmed"] : []),
+  ];
+  const total = rows.length;
+  const linked = total - counts.emailed;
+  const started = counts.started + counts.completed;
+  const stage = (
+    status: LabRow["status"],
+    detail: string,
+    tone: PartTone
+  ): WholePart => ({
+    name: statusWords(status),
+    count: counts[status],
+    detail,
+    tone,
+  });
   return (
     <PagePart
       title="Overview"
-      description="How far people got with their invitations."
+      description="How many invitations led to a completed interview, and where the rest stand."
     >
       <StatGroup aria-label="Interview overview" columns={3}>
         <Stat
-          label="Invites"
-          value={String(rows.length)}
+          label="Invitations"
+          value={String(total)}
           change={`${counts.emailed} by email · ${linked} personal ${plural(linked, "link", "links")}`}
         />
         <Stat
-          label="Unopened"
-          value={String(counts.invited)}
-          change="Waiting for a first visit"
-        />
-        <Stat
-          label="Opened"
-          value={String(counts.opened)}
-          change="Not started yet"
-        />
-        <Stat
-          label="In progress"
-          value={String(counts.started)}
-          change="Started, not completed"
+          label="Started"
+          value={String(started)}
+          change={
+            total === 0
+              ? "No invitations yet"
+              : `${formatPercent(started / total)} of ${total} invitations`
+          }
         />
         <Stat
           label="Completed"
           value={String(counts.completed)}
-          change={ofInvites(counts.completed)}
-        />
-        <Stat
-          label="Revoked"
-          value={String(counts.revoked)}
-          change="Link no longer works"
+          change={
+            total === 0
+              ? "No invitations yet"
+              : `${formatPercent(counts.completed / total)} of ${total} invitations${started === 0 ? "" : ` · ${formatPercent(counts.completed / started)} of started`}`
+          }
+          variant={counts.completed > 0 ? "success" : "default"}
         />
       </StatGroup>
-      <StatGroup aria-label="Email invitations" columns={2}>
-        <Stat
-          label="Emails sent"
-          value={String(counts.sent)}
-          change={
-            counts.emailed === 0
-              ? "No email invites"
-              : `of ${counts.emailed} · ${counts.pending} pending · ${counts.failed} failed`
-          }
-          variant={counts.failed > 0 ? "warning" : "default"}
+      {total === 0 ? null : (
+        <PartsChart
+          title="Where every invitation stands"
+          scale="Each invitation appears in its current stage."
+          label="Invitations by stage"
+          total={total}
+          parts={[
+            stage("completed", "Finished the interview", "done"),
+            stage("started", "Still underway", "going"),
+            stage("opened", "Waiting to start", "begun"),
+            stage("invited", "Link not opened yet", "waiting"),
+            stage(
+              "revoked",
+              counts.revokedCompleted === 0
+                ? "Link no longer works"
+                : `Link no longer works · ${counts.revokedCompleted} completed first`,
+              "stopped"
+            ),
+          ]}
         />
-        <Stat
-          label="Returning participants"
-          value={String(counts.returning)}
-          change={
-            counts.emailed === 0
-              ? "No email invites"
-              : "Address already had an open invite"
-          }
-        />
-      </StatGroup>
-      <div {...stylex.props(styles.notes)}>
-        {counts.emailed > 0 ? (
-          <PartNote>
-            Sent means the email service accepted the message. Delivery is
-            unconfirmed.
-          </PartNote>
-        ) : null}
-        {rows.some((row) => row.awaitingChoice) ? (
-          <PartNote>
-            Invitations count here immediately. They enter comparisons once
-            participants confirm their language and role.
-          </PartNote>
-        ) : null}
-        {expired === 0 ? null : (
-          <PartNote>
-            {`Scores, reviews, and measurements below also include ${expired} expired completed ${plural(expired, "interview", "interviews")} kept only as anonymous statistics. Completion rates count only current interviews that started.`}
-          </PartNote>
-        )}
-      </div>
+      )}
+      {counts.emailed === 0 ? null : <EmailOutcomes counts={counts} />}
+      {followUp.length > 0 ? (
+        <PartNote>{`Filter All interviews by ${followUp.join(" or ")} to check unopened invitations.`}</PartNote>
+      ) : null}
+      {rows.some((row) => row.awaitingChoice) || expired > 0 ? (
+        <div {...stylex.props(styles.notes)}>
+          {rows.some((row) => row.awaitingChoice) ? (
+            <PartNote>
+              Invitations count here immediately. They enter comparisons once
+              participants confirm their language and role.
+            </PartNote>
+          ) : null}
+          {expired === 0 ? null : (
+            <PartNote>
+              {`Scores, reviews, and measurements below also include ${expired} expired completed ${plural(expired, "interview", "interviews")} kept only as anonymous statistics. Completion rates count only current interviews that started.`}
+            </PartNote>
+          )}
+        </div>
+      ) : null}
     </PagePart>
   );
 };
@@ -241,7 +306,7 @@ const sectionsOf = (
     ],
   },
   {
-    title: "AI review",
+    title: aiReviewTitle,
     about: groupAbout.review,
     figures: [wellFigure, ...gradeFigures, flaggedFigure],
   },
@@ -515,6 +580,7 @@ export const Results = ({
               />
               <FigureMatrix
                 caption={`Variants of ${revisionLabel(revision)} with ${version}.`}
+                sampleKey={sampleKey({ persona: true, timing: false })}
                 columns={byVariant.map(({ variant, rows }) => ({
                   name: variantWords[variant].label,
                   detail: interviewCount(rows.length),

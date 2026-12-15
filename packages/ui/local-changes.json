@@ -11,7 +11,7 @@
   },
   {
     "path": "src/blocks/app-shell-01/app-shell-01.tsx",
-    "reason": "The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown. The panel toggle uses the same 28px face as the sidebar trigger.",
+    "reason": "The page scroller reserves the sticky bar’s height so interview section links and keyboard focus land below it. The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown. The panel toggle uses the same 28px face as the sidebar trigger.",
     "since": "2026-12-12"
   },
   {

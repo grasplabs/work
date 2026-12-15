@@ -24,14 +24,21 @@ import {
 } from "@grasp-os/ui/components/progress";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, InfoIcon } from "@grasp-os/ui/lib/icons";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ComponentProps } from "react";
 
 import { PartNote } from "../admin/page-part.tsx";
-import { formatList, plural } from "../admin/words.ts";
+import { formatList, formatPercent, plural } from "../admin/words.ts";
 import { Choice } from "./choice.tsx";
-import type { Cell, MeasureGroup } from "./comparison.ts";
+import type { Cell, KeyEntry, MeasureGroup } from "./comparison.ts";
 
 /**
  * Under this width of the matrix a measure's name stands on its own line
@@ -45,6 +52,8 @@ const narrow = "@container (width < 36rem)";
  * narrow to read on a phone, and too many to keep apart on a wide screen.
  */
 const listFrom = 4;
+
+const forced = media.forcedColors;
 
 /** The line under the column heads, drawn on them so it moves with them. */
 const headLine = `inset 0 calc(-1 * ${size.hairline}) 0 ${colors.border}`;
@@ -129,14 +138,6 @@ const styles = stylex.create({
     fontVariantNumeric: "tabular-nums",
   },
   rowGroup: { display: { default: null, [narrow]: "block" } },
-  // The column heads stay under the page's bar while the rows scroll
-  // under them, so every value keeps its column's name in view.
-  head: {
-    position: "sticky",
-    insetBlockStart: size.appShellBar,
-    zIndex: 1,
-    backgroundColor: colors.sidebarCard,
-  },
   // Wide, a table row. Narrow, the name on a line of its own and the
   // values under it in equal columns, the same in every row.
   matrixRow: {
@@ -150,28 +151,30 @@ const styles = stylex.create({
     borderBlockStartColor: colors.border,
   },
   groupRow: { borderBlockStartWidth: 0 },
-  // Wide, the line is the cells' (a row draws none); narrow, the row's,
-  // which leaves no gaps between its heads.
-  headRow: {
-    borderBlockStartWidth: 0,
+  // A group's title row stays under the page's bar while its rows scroll
+  // under it, with the columns' names beside the title, so every value
+  // keeps its group (an AI estimate or the participant's own) and its
+  // column in view. Its ground is opaque and reaches the bar, so nothing
+  // shows through it. Wide, a table's cells stick, each later group's
+  // over the one before; narrow, the row sticks within its own group and
+  // the next one pushes it away.
+  stuckRow: {
+    position: { default: null, [narrow]: "sticky" },
+    insetBlockStart: size.appShellBar,
+    zIndex: 1,
+    backgroundColor: colors.sidebarCard,
     boxShadow: { default: null, [narrow]: headLine },
   },
-  // The measures' column: named on a wide matrix; on a phone the names
-  // stand over their values, so only a screen reader hears it.
-  cornerHead: {
-    position: { default: null, [narrow]: "absolute" },
-    width: { default: "clamp(9rem, 32%, 16rem)", [narrow]: 1 },
-    height: { default: null, [narrow]: 1 },
-    overflow: { default: null, [narrow]: "hidden" },
-    clipPath: { default: null, [narrow]: "inset(50%)" },
-    whiteSpace: { default: null, [narrow]: "nowrap" },
-    paddingBlock: { default: space["2"], [narrow]: 0 },
-    textAlign: "start",
-    verticalAlign: "bottom",
-    fontWeight: font.weightNormal,
-    color: colors.mutedForeground,
+  stuckCell: {
+    position: { default: "sticky", [narrow]: null },
+    insetBlockStart: size.appShellBar,
+    zIndex: 1,
+    backgroundColor: colors.sidebarCard,
     boxShadow: { default: headLine, [narrow]: "none" },
   },
+  // A list (`listFrom`) is blocks at every width: its row sticks.
+  listStuckRow: { position: "sticky", boxShadow: headLine },
+  listStuckCell: { position: "static", boxShadow: "none" },
   columnHead: {
     display: { default: null, [narrow]: "block" },
     flex: "1 1 0",
@@ -183,16 +186,24 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
     color: colors.foreground,
     overflowWrap: "anywhere",
-    boxShadow: { default: headLine, [narrow]: "none" },
   },
+  // The group's title, where a wide matrix's measures stand: the first
+  // row sets the columns' widths (`tableLayout: fixed`).
   groupHead: {
     display: { default: null, [narrow]: "block" },
     flexBasis: "100%",
+    width: { default: "clamp(9rem, 32%, 16rem)", [narrow]: null },
     paddingBlockStart: space["5"],
-    paddingBlockEnd: space["1"],
+    paddingBlockEnd: { default: space["2"], [narrow]: 0 },
     textAlign: "start",
+    verticalAlign: "bottom",
     fontWeight: font.weightMedium,
     color: colors.foreground,
+  },
+  // Beside the group's title: a column's name and size, as its head says.
+  groupColumn: {
+    paddingBlockStart: { default: space["5"], [narrow]: 0 },
+    paddingBlockEnd: { default: space["2"], [narrow]: 0 },
   },
   rowHead: {
     display: { default: null, [narrow]: "block" },
@@ -242,11 +253,13 @@ const styles = stylex.create({
     lineHeight: font.textXsLine,
     color: colors.mutedForeground,
   },
-  // A list (`listFrom`): the heads are only heard, each measure's name
-  // stands over its values, and each value names its column before it.
+  // A list (`listFrom`): each measure's name stands over its values, and
+  // each value names its column before it.
   listMatrix: { display: "block", maxWidth: "40rem" },
   listBlock: { display: "block" },
-  listHead: {
+  listGroupHead: { width: "auto", paddingBlockEnd: space["2"] },
+  // The heads are only heard: the group rows show the columns' names.
+  hiddenHead: {
     position: "absolute",
     width: 1,
     height: 1,
@@ -279,7 +292,113 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     overflowWrap: "anywhere",
   },
+  // The key over a matrix: what each word under a value counts, two to a
+  // row where they fit.
+  key: {
+    display: "grid",
+    gap: space["2"],
+    minWidth: 0,
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+  },
+  keyList: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))",
+    columnGap: space["6"],
+    rowGap: space["1"],
+    margin: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+  },
+  keyEntry: { minWidth: 0 },
+  keyTerm: {
+    display: "inline",
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
+  keyMeaning: { display: "inline", margin: 0, color: colors.mutedForeground },
+  // Parts of a whole: one track, each part as long as its share, in a
+  // fixed order, and a legend that says every count in words.
+  parts: { display: "grid", gap: space["3"], minWidth: 0, margin: 0 },
+  track: {
+    display: "flex",
+    gap: size.hairline,
+    height: space["3"],
+    overflow: "hidden",
+    borderRadius: radius.full,
+    backgroundColor: colors.muted,
+  },
+  segment: { flexBasis: 0, minWidth: 3 },
+  grow: (count: number) => ({ flexGrow: count }),
+  legend: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))",
+    gap: space["4"],
+    margin: 0,
+  },
+  legendItem: { display: "grid", alignContent: "start", gap: space["1"] },
+  legendName: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
+  },
+  swatch: {
+    flexShrink: 0,
+    width: space["2"],
+    height: space["2"],
+    borderRadius: radius.xs,
+  },
+  legendValue: {
+    margin: 0,
+    fontSize: font.textLg,
+    lineHeight: font.textLgLine,
+    fontWeight: font.weightMedium,
+    fontVariantNumeric: "tabular-nums",
+    color: colors.foreground,
+  },
+  legendShare: {
+    fontSize: font.textSm,
+    fontWeight: font.weightNormal,
+    color: colors.mutedForeground,
+  },
+  legendDetail: {
+    margin: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+  },
 });
+
+/**
+ * A part's tone, deepest for the furthest along: chart tones a ramp, then
+ * the quiet ground for what has not begun and the status colour for what
+ * stopped. The legend says each in words, so the tone only repeats them.
+ */
+const tones = stylex.create({
+  done: {
+    backgroundColor: { default: colors.chart1, [forced]: "CanvasText" },
+  },
+  going: {
+    backgroundColor: { default: colors.chart3, [forced]: "CanvasText" },
+  },
+  begun: {
+    backgroundColor: { default: colors.chart5, [forced]: "CanvasText" },
+  },
+  waiting: {
+    backgroundColor: { default: colors.chartMutedBg, [forced]: "GrayText" },
+  },
+  stopped: {
+    backgroundColor: { default: colors.warning, [forced]: "GrayText" },
+  },
+});
+export type PartTone = keyof typeof tones;
 
 /**
  * A value and, quieter beside it, what it rests on. Its words read as one
@@ -489,118 +608,239 @@ export interface MatrixColumn {
 }
 
 /**
+ * What the words under a matrix's values count, said once at it: each
+ * column counts every interview of its group, each figure only those it
+ * can be measured on, so the counts differ from row to row.
+ */
+export const SampleKey = ({ entries }: { entries: readonly KeyEntry[] }) => (
+  <div {...stylex.props(styles.key)}>
+    <Text size="xs" color="muted">
+      Each column counts all its interviews. Each figure counts only those it
+      can measure, named under its value:
+    </Text>
+    <dl aria-label="Why the counts differ" {...stylex.props(styles.keyList)}>
+      {entries.map(([term, meaning]) => (
+        <div key={term} {...stylex.props(styles.keyEntry)}>
+          <dt {...stylex.props(styles.keyTerm)}>{term}</dt>{" "}
+          <dd {...stylex.props(styles.keyMeaning)}>{meaning}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+);
+
+/**
  * Groups of figures as one table, a column per group of interviews (a
  * variant, a version), so the same measure always sits on the same line
- * whatever its basis. Each value keeps what it rests on under it, and the
- * column heads stay in view while the measures scroll. On a phone a
- * measure's name takes its own line and the values share the width under
- * it. From `listFrom` columns each measure lists its values one under the
- * other, each named, so any number of them stays readable. The table's
- * elements keep their table semantics under every layout (never `display:
- * contents`, which some browsers still read as no table).
+ * whatever its basis. Each value keeps what it rests on under it, and
+ * each group's title row, the columns' names beside it, stays in view
+ * while its measures scroll, so a value never loses its group or its
+ * column. The column heads proper are only heard: the title rows show
+ * them. On a phone a measure's name takes its own line and the values
+ * share the width under it. From `listFrom` columns each measure lists
+ * its values one under the other, each named, so any number of them
+ * stays readable. The table's elements keep their table semantics under
+ * every layout (never `display: contents`, which some browsers still read
+ * as no table). `sampleKey`, over the table, says what each value's basis
+ * counts.
  */
 export const FigureMatrix = ({
   caption,
   columns,
   groups,
+  sampleKey,
 }: {
   /** What the columns are, in what order. */
   caption: string;
   columns: readonly MatrixColumn[];
   groups: readonly MeasureGroup[];
+  sampleKey?: readonly KeyEntry[];
 }) => {
   const listed = columns.length >= listFrom;
   return (
-    <div {...stylex.props(styles.matrixBox)}>
-      <table {...stylex.props(styles.matrix, listed && styles.listMatrix)}>
-        <caption {...stylex.props(styles.matrixCaption)}>{caption}</caption>
-        <thead
-          {...stylex.props(
-            styles.rowGroup,
-            styles.head,
-            listed && styles.listHead
-          )}
-        >
-          <tr {...stylex.props(styles.matrixRow, styles.headRow)}>
-            <th scope="col" {...stylex.props(styles.cornerHead)}>
-              Measure
-            </th>
-            {columns.map(({ name, detail }) => (
-              <th key={name} scope="col" {...stylex.props(styles.columnHead)}>
-                {name}
-                {detail === undefined ? null : (
-                  <span {...stylex.props(styles.columnDetail)}>{detail}</span>
-                )}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        {groups.map(({ title, about, measures }) => (
-          <tbody
-            key={title}
-            {...stylex.props(styles.rowGroup, listed && styles.listBlock)}
-          >
-            <tr
-              {...stylex.props(
-                styles.matrixRow,
-                styles.groupRow,
-                listed && styles.listBlock
-              )}
-            >
-              <th
-                scope="rowgroup"
-                colSpan={columns.length + 1}
-                {...stylex.props(styles.groupHead, listed && styles.listBlock)}
-              >
-                <span {...stylex.props(styles.titled)}>
-                  {title}
-                  <AboutFigures title={title} about={about} />
-                </span>
-              </th>
+    <>
+      {sampleKey === undefined ? null : <SampleKey entries={sampleKey} />}
+      <div {...stylex.props(styles.matrixBox)}>
+        <table {...stylex.props(styles.matrix, listed && styles.listMatrix)}>
+          <caption {...stylex.props(styles.matrixCaption)}>{caption}</caption>
+          <thead {...stylex.props(styles.hiddenHead)}>
+            <tr>
+              <th scope="col">Measure</th>
+              {columns.map(({ name, detail }) => (
+                <th key={name} scope="col">
+                  {name}
+                  {detail === undefined ? null : ` ${detail}`}
+                </th>
+              ))}
             </tr>
-            {measures.map(({ label, cells }) => (
+          </thead>
+          {groups.map(({ title, about, measures }) => (
+            <tbody
+              key={title}
+              {...stylex.props(styles.rowGroup, listed && styles.listBlock)}
+            >
               <tr
-                key={label}
-                {...stylex.props(styles.matrixRow, listed && styles.listRow)}
+                {...stylex.props(
+                  styles.matrixRow,
+                  styles.groupRow,
+                  styles.stuckRow,
+                  listed && styles.listBlock,
+                  listed && styles.listStuckRow
+                )}
               >
                 <th
-                  scope="row"
+                  scope="rowgroup"
+                  colSpan={listed ? columns.length + 1 : undefined}
                   {...stylex.props(
-                    styles.rowHead,
-                    listed && styles.listRowHead
+                    styles.groupHead,
+                    styles.stuckCell,
+                    listed && styles.listBlock,
+                    listed && styles.listGroupHead,
+                    listed && styles.listStuckCell
                   )}
                 >
-                  {label}
+                  <span {...stylex.props(styles.titled)}>
+                    {title}
+                    <AboutFigures title={title} about={about} />
+                  </span>
                 </th>
-                {cells.map((cell, index) => (
-                  <td
-                    key={columns[index]?.name ?? index}
-                    {...stylex.props(styles.cell, listed && styles.listCell)}
-                  >
-                    {/* Its column's head says it to a screen reader already. */}
-                    {listed ? (
-                      <span aria-hidden {...stylex.props(styles.listName)}>
-                        {columns[index]?.name}
-                      </span>
-                    ) : null}
-                    <span {...stylex.props(styles.cellValue)}>
-                      {cell.value}
-                    </span>
-                    {cell.basis === undefined || cell.basis === "" ? null : (
-                      <span {...stylex.props(styles.cellBasis)}>
-                        {cell.basis}
-                      </span>
-                    )}
-                  </td>
-                ))}
+                {/* The heads say them to a screen reader already. */}
+                {listed
+                  ? null
+                  : columns.map(({ name, detail }) => (
+                      <td
+                        key={name}
+                        aria-hidden
+                        {...stylex.props(
+                          styles.columnHead,
+                          styles.groupColumn,
+                          styles.stuckCell
+                        )}
+                      >
+                        {name}
+                        {detail === undefined ? null : (
+                          <span {...stylex.props(styles.columnDetail)}>
+                            {detail}
+                          </span>
+                        )}
+                      </td>
+                    ))}
               </tr>
-            ))}
-          </tbody>
-        ))}
-      </table>
-    </div>
+              {measures.map(({ label, cells }) => (
+                <tr
+                  key={label}
+                  {...stylex.props(styles.matrixRow, listed && styles.listRow)}
+                >
+                  <th
+                    scope="row"
+                    {...stylex.props(
+                      styles.rowHead,
+                      listed && styles.listRowHead
+                    )}
+                  >
+                    {label}
+                  </th>
+                  {cells.map((cell, index) => (
+                    <td
+                      key={columns[index]?.name ?? index}
+                      {...stylex.props(styles.cell, listed && styles.listCell)}
+                    >
+                      {/* Its column's head says it to a screen reader already. */}
+                      {listed ? (
+                        <span aria-hidden {...stylex.props(styles.listName)}>
+                          {columns[index]?.name}
+                        </span>
+                      ) : null}
+                      <span {...stylex.props(styles.cellValue)}>
+                        {cell.value}
+                      </span>
+                      {cell.basis === undefined || cell.basis === "" ? null : (
+                        <span {...stylex.props(styles.cellBasis)}>
+                          {cell.basis}
+                        </span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
+    </>
   );
 };
+
+/** One part of a whole: its name, its count, what it means and its tone. */
+export interface WholePart {
+  name: string;
+  count: number;
+  /** What it means, quieter under its count ("Started, not completed"). */
+  detail: string;
+  tone: PartTone;
+}
+
+/**
+ * Parts that add up to a whole as one track, each as long as its share,
+ * in the order given, and under it a legend that names each part with
+ * its count, its share of `total` and what it means. The track repeats
+ * the legend, so only the legend is read out.
+ */
+export const PartsChart = ({
+  title,
+  scale,
+  label,
+  total,
+  parts,
+}: {
+  title: string;
+  /** What the track stands for ("Each invitation is in one stage."). */
+  scale: string;
+  /** What the legend holds, for a screen reader. */
+  label: string;
+  total: number;
+  parts: readonly WholePart[];
+}) => (
+  <figure {...stylex.props(styles.parts)}>
+    <figcaption {...stylex.props(styles.caption)}>
+      <Heading level={4} size="2xs">
+        {title}
+      </Heading>
+      <Text size="xs" color="muted">
+        {scale}
+      </Text>
+    </figcaption>
+    <div aria-hidden {...stylex.props(styles.track)}>
+      {parts
+        .filter(({ count }) => count > 0)
+        .map(({ name, count, tone }) => (
+          <span
+            key={name}
+            {...stylex.props(styles.segment, tones[tone], styles.grow(count))}
+          />
+        ))}
+    </div>
+    <dl aria-label={label} {...stylex.props(styles.legend)}>
+      {parts.map(({ name, count, detail, tone }) => (
+        <div key={name} {...stylex.props(styles.legendItem)}>
+          <dt {...stylex.props(styles.legendName)}>
+            <span aria-hidden {...stylex.props(styles.swatch, tones[tone])} />
+            {name}
+          </dt>
+          <dd {...stylex.props(styles.legendValue)}>
+            {String(count)}
+            {total === 0 ? null : (
+              <span {...stylex.props(styles.legendShare)}>
+                {` · ${formatPercent(count / total)}`}
+              </span>
+            )}
+          </dd>
+          <dd {...stylex.props(styles.legendDetail)}>{detail}</dd>
+        </div>
+      ))}
+    </dl>
+  </figure>
+);
 
 /** One thing a person can pick: what is kept, and what it says. */
 export interface Pick {

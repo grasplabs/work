@@ -266,6 +266,7 @@ describe("Inviting by email", () => {
           type: "delivery",
           sent: variant === "open" ? 1 : 0,
           failed: variant === "open" ? 1 : 0,
+          unconfirmedAddresses: variant === "open" ? ["g@acme.test"] : [],
           failedAddresses: variant === "open" ? ["d@acme.test"] : [],
           cooldown: variant === "distracted" ? ["c@acme.test"] : [],
           limited: variant === "distracted" ? ["f@acme.test"] : [],
@@ -273,18 +274,21 @@ describe("Inviting by email", () => {
       })
     );
     await press("Invite by email");
-    // Spread over the variants in turn: a and d open, b and e reserved,
+    // Spread over the variants in turn: a, d and g open, b and e reserved,
     // c and f distracted.
     await type(
       'textarea[name="emails"]',
-      "a@acme.test b@acme.test c@acme.test d@acme.test e@acme.test f@acme.test"
+      "a@acme.test b@acme.test c@acme.test d@acme.test e@acme.test f@acme.test g@acme.test"
     );
     await choose("Persona", "Ines (revision 1)");
     await press("Send invitations");
     const shown = dialogText();
     expect(
       [
-        "1 of 6 invitations sent",
+        "1 of 7 invitations sent",
+        "1 email unconfirmed",
+        "g@acme.test",
+        "Check with each recipient before resending",
         "1 email failed",
         "2 not invited",
         "Interviews are paused. No interview was created.",
@@ -327,6 +331,7 @@ describe("Inviting by email", () => {
           type: "delivery",
           sent: command.emails.length,
           failed: 0,
+          unconfirmedAddresses: [],
           failedAddresses: [],
           cooldown: [],
           limited: [],
@@ -490,6 +495,44 @@ describe("Creating a personal link", () => {
 });
 
 describe("The interview list", () => {
+  it("finds unconfirmed mail without including invitations already opened", async () => {
+    const pending: LabRow = {
+      ...row,
+      email: "maya@acme.test",
+      status: "invited",
+      completedAt: null,
+      delivery: "unconfirmed",
+    };
+    const page = await openInterviews(
+      research({
+        rows: [
+          pending,
+          {
+            ...pending,
+            id: "a1000000-0000-4000-8000-000000000003",
+            name: "Rosa",
+            email: "rosa@acme.test",
+            status: "opened",
+          },
+        ],
+      })
+    );
+    expect(page.main()).toContain("Rosa");
+    const filter = [...document.querySelectorAll("main button")].find(
+      (button) => button.textContent.startsWith("Email unconfirmed")
+    );
+    if (!(filter instanceof HTMLElement)) {
+      throw new TypeError("Missing the unconfirmed email filter");
+    }
+    await act(() => {
+      filter.click();
+    });
+    await settle();
+    expect(page.main()).toContain("Maya");
+    expect(page.main()).not.toContain("Rosa");
+    expect(emailsSent(page.calls)).toBe(0);
+  });
+
   it("tells interviews of one persona apart by address and gathers those played off script under a counted filter", async () => {
     const page = await openInterviews(
       research({

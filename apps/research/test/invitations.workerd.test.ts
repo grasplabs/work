@@ -216,11 +216,12 @@ describe("Research invitations", () => {
     );
   });
 
-  it("sends a localized plain text link from the stage sender and reports delivery failures", async () => {
+  it("sends a localized plain text link from the stage sender and tells failures from unconfirmed sends", async () => {
     const send = vi
       .fn<(message: EmailMessageBuilder) => Promise<EmailSendResult>>()
       .mockResolvedValueOnce({ messageId: "accepted" })
-      .mockRejectedValueOnce(new Error("unavailable"));
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce({ messageId: "" });
     const sender = { STAGE: "staging", RESEARCH_MAIL: { send } };
     const mail = {
       email,
@@ -228,7 +229,7 @@ describe("Research invitations", () => {
       url: "https://research.test/interviews/id#key",
       message: "Welkom <Alex>",
     } as const;
-    await expect(sendInvitation(sender, mail)).resolves.toBeTruthy();
+    const accepted = await sendInvitation(sender, mail);
     expect(send.mock.calls[0]?.[0]).toMatchObject({
       from: {
         name: "Grasp Research",
@@ -241,7 +242,16 @@ describe("Research invitations", () => {
     expect(send.mock.calls[0]?.[0].text).toContain(
       `moet je toestemming geven voor een geluidsopname en voor het gebruik van de audio door Grasp om Stephen, onze AI-interviewer, te trainen en te verbeteren.\n\n${mail.url}`
     );
-    await expect(sendInvitation(sender, mail)).resolves.toBeFalsy();
-    await expect(sendInvitation({}, mail)).resolves.toBeFalsy();
+    expect(send.mock.calls[0]?.[0].text).toMatch(
+      /^Open deze link steeds in dezelfde browser: .* mail dan naar info@joingrasp\.com\./mu
+    );
+    // A thrown send and an answer naming no message may both have gone out.
+    expect([
+      accepted,
+      await sendInvitation(sender, mail),
+      await sendInvitation(sender, mail),
+      await sendInvitation({}, mail),
+      send.mock.calls.length,
+    ]).toStrictEqual(["sent", "unconfirmed", "unconfirmed", "failed", 3]);
   });
 });

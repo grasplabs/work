@@ -52,6 +52,7 @@ import {
   orderWords,
   roleItems,
   roleNote,
+  sampleKey,
 } from "./comparison.ts";
 import type { Filters } from "./comparison.ts";
 import { readFromResearch, RecordingPlayer } from "./playback.tsx";
@@ -303,6 +304,7 @@ export const ConversationComparison = ({
           ) : null}
           <FigureMatrix
             caption={orderWords(versions, added)}
+            sampleKey={sampleKey({ persona: group.persona, timing: true })}
             columns={versions.map(({ version, interviews }) => ({
               name: version,
               detail: `${interviews} ${plural(interviews, "interview", "interviews")}`,

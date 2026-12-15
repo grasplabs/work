@@ -107,7 +107,8 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  search: { flexGrow: 1, flexBasis: "14rem", minWidth: 0 },
+  // Narrow enough to keep Expand all beside it in a phone's dialog.
+  search: { flexGrow: 1, flexBasis: "9rem", minWidth: 0 },
   // At the row's end, beside the search or alone.
   every: { marginInlineStart: "auto" },
   list: {

@@ -1,11 +1,11 @@
 /**
  * One interview for staff, laid out for review: on a narrow screen a row
  * of jumps first; where it stands, then what it found (the participant's
- * feedback, the persona's results and the reviews, the long fact lists
+ * feedback, the persona's results and the reviews, the persona fact lists
  * folded under their counts), staff notes, the recording with the
  * transcript under it (its player stays in view, each line with audio
  * plays from there and the line heard is marked), and reference folded at
- * the end: the facts noted, timing, the version, the persona, details and
+ * the end: read-back notes, timing, the version, the persona, details and
  * who read it. What can't be undone (revoking the link, deleting the
  * interview) waits in the Manage menu by the title. Beside it on a wide
  * screen, in view as the page scrolls: where to go on the page and the
@@ -183,14 +183,14 @@ const styles = stylex.create({
   transcript: { position: "relative", minWidth: 0 },
   // Where the contents list and the jumps lead for the transcript: this
   // far above its heading, so the heading lands, and counts as being read,
-  // below the page's bar and the recording's player docked under it (on a
-  // phone the player takes two rows, its timeline under its buttons), not
-  // under them.
+  // below the recording's sticky player (on a phone the player takes two
+  // rows, its timeline under its buttons); the page's scroll padding
+  // already accounts for the app-shell bar.
   transcriptTarget: {
     position: "absolute",
     insetBlockStart: {
-      default: `calc(-1 * (${size.appShellBar} + ${space["24"]}))`,
-      [media.maxSm]: `calc(-1 * (${size.appShellBar} + ${space["24"]} + ${space["8"]}))`,
+      default: `calc(-1 * ${space["24"]})`,
+      [media.maxSm]: `calc(-1 * (${space["24"]} + ${space["8"]}))`,
     },
     scrollMarginTop: space["6"],
   },
@@ -221,10 +221,9 @@ const styles = stylex.create({
 });
 
 const reviewStates = {
-  pending: "Review is in progress. Refresh in a moment.",
-  unavailable: "No automated review is available for this interview.",
-  failed:
-    "Automated review failed. Run it again to generate grades and suggestions.",
+  pending: "AI review is in progress. Refresh in a moment.",
+  unavailable: "No AI review is available for this interview.",
+  failed: "AI review failed. Run it again to generate grades and suggestions.",
   ready: "No grades available.",
 };
 const tones = {
@@ -245,7 +244,7 @@ const jumpTo = (index: number) => {
   line?.scrollIntoView({ block: "center" });
 };
 
-const QualityReview = ({ interview, refresh }: DetailProps) => {
+const AiReview = ({ interview, refresh }: DetailProps) => {
   const { review, reviewStatus, findings } = interview;
   const [error, setError] = useState<string | null>(null);
   const retry = async () => {
@@ -259,12 +258,12 @@ const QualityReview = ({ interview, refresh }: DetailProps) => {
   };
   return (
     <PagePart
-      id="quality-review"
-      title="Quality review"
+      id="ai-review"
+      title="AI review"
       description={
         interview.grader === null
-          ? "Automated review of how Stephen interviewed, for staff only."
-          : `Automated review of how Stephen interviewed, graded by ${interview.grader}.`
+          ? "AI review of how Stephen interviewed, for staff only."
+          : `AI review of how Stephen interviewed, graded by ${interview.grader}.`
       }
       action={
         reviewStatus === "failed" || reviewStatus === "unavailable" ? (
@@ -277,7 +276,7 @@ const QualityReview = ({ interview, refresh }: DetailProps) => {
       {review === null ? (
         <PartNote>
           {interview.completedAt === null
-            ? "Automated review runs once the interview is completed."
+            ? "AI review runs once the interview is completed."
             : reviewStates[reviewStatus]}
         </PartNote>
       ) : (
@@ -394,7 +393,7 @@ const Transcript = ({
         description={
           lines.length === 0
             ? undefined
-            : `${lines.length} ${plural(lines.length, "line", "lines")}. Play from a line’s time, or add a private note to it.`
+            : `${lines.length} ${plural(lines.length, "line", "lines")}. Play from a line’s time, or add a private staff note to it.`
         }
       >
         {lines.length === 0 ? (
@@ -467,7 +466,7 @@ const Transcript = ({
                     {...stylex.props(styles.note, styles.suggestion)}
                   >
                     <Text size="xs" color="muted">
-                      Review suggestion
+                      AI review suggestion
                     </Text>
                     <Text size="sm">{suggestion}</Text>
                   </div>
@@ -502,7 +501,7 @@ export const ListenAndRead = ({
   );
 };
 
-/** The facts Stephen wrote down in the interview, persona or not. */
+/** The summary notes Stephen read back in the interview, persona or not. */
 const factsTitle = "Read-back notes";
 
 const Facts = ({ interview }: { interview: LabDetail }) => {
@@ -511,14 +510,14 @@ const Facts = ({ interview }: { interview: LabDetail }) => {
     <PagePart
       id="facts"
       title={factsTitle}
-      description={`What Stephen read back, including corrections and additions by the participant. ${interview.facts} ${plural(interview.facts, "fact", "facts")}, ${interview.corrections} ${plural(interview.corrections, "correction", "corrections")}.${interview.persona === undefined ? "" : " Discovery results count only the persona’s own facts."}`}
+      description={`Summary notes Stephen read back for the participant to confirm or correct. ${interview.facts} ${plural(interview.facts, "note", "notes")}, ${interview.corrections} ${plural(interview.corrections, "correction", "corrections")}.${interview.persona === undefined ? "" : " Discovery results check unchanged notes against the persona’s facts."}`}
     >
       {facts.length === 0 ? (
-        <PartNote>No facts recorded yet.</PartNote>
+        <PartNote>No read-back notes recorded yet.</PartNote>
       ) : (
         <Accordion multiple>
           <AccordionItem value="facts">
-            <AccordionTrigger>{`Show ${facts.length} ${plural(facts.length, "fact", "facts")}`}</AccordionTrigger>
+            <AccordionTrigger>{`Show ${facts.length} ${plural(facts.length, "note", "notes")}`}</AccordionTrigger>
             <AccordionContent>
               <ItemGroup separated>
                 {facts.map((fact) => (
@@ -615,7 +614,7 @@ const Assignment = ({ interview }: { interview: LabDetail }) => {
                   </span>
                 </Text>
                 <Text size="sm" weight="medium">
-                  {`Facts · ${personaVersion.facts.length}`}
+                  {`Persona facts · ${personaVersion.facts.length}`}
                 </Text>
                 <PersonaFacts persona={personaVersion} />
               </div>
@@ -672,7 +671,7 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
     <PagePart
       id={part.id}
       title={part.title}
-      description="We compare the persona’s facts with the notes the participant approved unchanged. One note can cover several facts."
+      description="Checks how many persona facts Stephen uncovered in unchanged read-back notes. One note can cover several facts."
     >
       {assessment.pending ? (
         <PartNote>
@@ -701,15 +700,17 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
                 change="Deeper facts weighted higher"
               />
             ) : null}
-            <Stat label="Persona facts found" value={String(found)} />
-            <Stat label="Persona facts missed" value={String(missed)} />
+            <Stat label="Facts found" value={String(found)} />
+            <Stat label="Facts missed" value={String(missed)} />
           </StatGroup>
           {total === 0 ? null : (
             <>
               <Meter
                 value={found}
                 max={total}
-                getAriaValueText={() => `${found} of ${total} facts found`}
+                getAriaValueText={() =>
+                  `${found} of ${total} persona facts found`
+                }
               >
                 <MeterLabel>Share of persona facts found</MeterLabel>
                 <MeterValue>{() => `${found} of ${total}`}</MeterValue>
@@ -719,7 +720,7 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
               <Accordion>
                 <AccordionItem value="facts">
                   <AccordionTrigger>
-                    {`Show the ${found} found and ${missed} missed ${plural(total, "fact", "facts")}`}
+                    {`Show ${found} found and ${missed} missed persona ${plural(total, "fact", "facts")}`}
                   </AccordionTrigger>
                   <AccordionContent>
                     <div {...stylex.props(styles.lists)}>
@@ -743,7 +744,7 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
           )}
           <div {...stylex.props(styles.stack)}>
             <Text size="sm" weight="medium">
-              Suggestions
+              Suggestions in participant’s report
             </Text>
             {assessment.suggestions.length === 0 ? (
               <PartNote>No suggestions.</PartNote>
@@ -788,23 +789,34 @@ const standingOf = (interview: LabDetail): string => {
         completedAt === null
           ? "Link revoked before the interview was completed."
           : `Completed ${utc(completedAt)}, then the link was revoked.`;
-      return `${before} The participant can now only withdraw or delete it, and it’s left out of audio training and anonymous statistics. ${ends}`;
+      return `${before} From the browser they used, the participant can only withdraw or delete it, and it’s excluded from audio training and anonymous statistics. ${ends}`;
     }
     case "invited": {
-      if (email === undefined) {
-        return `Waiting for the participant to open their personal link. ${choosing}${ends}`;
+      switch (delivery) {
+        case undefined: {
+          return `Waiting for the participant to open their personal link. ${choosing}${ends}`;
+        }
+        case "failed": {
+          return `Invitation email couldn’t be sent. ${email === undefined ? "" : "Check the address before resending. "}${ends}`;
+        }
+        case "unconfirmed": {
+          return `The mail service didn’t confirm sending this invitation, so the email may still have arrived. ${email === undefined ? "" : "Check with the recipient before resending, because resending invalidates the earlier link. "}${choosing}${ends}`;
+        }
+        case "pending": {
+          return `Invitation email is being sent. Refresh to check its status. ${choosing}${ends}`;
+        }
+        case "sent": {
+          return `Email accepted for delivery (inbox arrival isn’t confirmed). Waiting for the participant to open it. ${choosing}${ends}`;
+        }
+        default: {
+          return delivery satisfies never;
+        }
       }
-      if (delivery === "failed") {
-        return `Invitation email couldn’t be delivered. Check the address and resend. ${ends}`;
-      }
-      return delivery === "pending"
-        ? `Invitation email is on its way. ${choosing}${ends}`
-        : `Invitation sent. Waiting for the participant to open it. ${choosing}${ends}`;
     }
     case "opened": {
       return interview.awaitingChoice === true
-        ? `The participant opened the link but hasn’t chosen ${pendingChoice(interview)} yet. ${ends}`
-        : `The participant opened the link but hasn’t started yet. ${ends}`;
+        ? `The participant opened the link and hasn’t chosen ${pendingChoice(interview)} yet. ${ends}`
+        : `The participant opened the link and hasn’t started yet. ${ends}`;
     }
     case "started": {
       return `Interview in progress. ${ends}`;
@@ -831,8 +843,12 @@ const Standing = ({
       <div {...stylex.props(styles.standing)}>
         <div {...stylex.props(styles.row)}>
           <Status status={interview.status} />
-          {/* Once the link is opened, the email evidently arrived. */}
-          {interview.status === "invited" || interview.delivery === "failed" ? (
+          {/* Once the link is opened, the email evidently arrived. Keep Email
+              failed visible only if a never-agreed invitation was revoked. */}
+          {interview.status === "invited" ||
+          (interview.status === "revoked" &&
+            interview.consentAt === null &&
+            interview.delivery === "failed") ? (
             <Delivery row={interview} />
           ) : null}
         </div>
@@ -1053,7 +1069,7 @@ const Summary = ({ interview }: { interview: LabDetail }) => (
     <Stat
       label={factsTitle}
       value={String(interview.facts)}
-      change={`${interview.corrections} corrected in read-back`}
+      change={`${interview.corrections} corrected`}
     />
     <Stat
       label="Active time"
@@ -1065,7 +1081,7 @@ const Summary = ({ interview }: { interview: LabDetail }) => (
     />
     <Stat label="Participant turns" value={String(interview.turns)} />
     <Stat
-      label="Rating"
+      label="Participant rating"
       value={interview.rating === null ? "Unrated" : `${interview.rating} / 5`}
     />
   </StatGroup>
@@ -1100,15 +1116,15 @@ const destinationsOf = (interview: LabDetail): Destination[] => {
     completed &&
       persona && { id: "role-play", label: "Role play", group: results },
     completed && {
-      id: "quality-review",
-      label: "Quality review",
+      id: "ai-review",
+      label: "AI review",
       group: results,
     },
     agreed && {
       id: "staff-notes",
       label: "Staff notes",
       group: review,
-      jump: "Notes",
+      jump: "Staff notes",
     },
     agreed && {
       id: "recording",
@@ -1127,7 +1143,7 @@ const destinationsOf = (interview: LabDetail): Destination[] => {
       id: "facts",
       label: factsTitle,
       group: reference,
-      jump: "Facts",
+      jump: factsTitle,
     },
     agreed && { id: "timing", label: "Conversation timing", group: reference },
     agreed && {
@@ -1224,7 +1240,7 @@ export const InterviewDetail = ({
                   </PagePart>
                   <AssessmentPart interview={interview} />
                   <RoleReviewPart interview={interview} />
-                  <QualityReview interview={interview} refresh={refresh} />
+                  <AiReview interview={interview} refresh={refresh} />
                 </>
               )}
               <PagePart

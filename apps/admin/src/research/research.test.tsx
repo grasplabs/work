@@ -419,7 +419,7 @@ const factRow = (words: string) => {
   let holder = fact?.parentElement ?? null;
   while (
     holder !== null &&
-    holder.querySelector('button[aria-label^="Depth for "]') === null
+    holder.querySelector('button[aria-label^="Options for "]') === null
   ) {
     holder = holder.parentElement;
   }
@@ -433,17 +433,19 @@ const factRow = (words: string) => {
     }
     return found;
   };
+  const options = part('button[aria-label^="Options for "]');
   return {
     fact,
-    topic: part('[aria-label^="Topic for "]'),
-    depth: part('button[aria-label^="Depth for "]'),
+    chooseTopic: async (name: string) => {
+      await choose(part('[aria-label^="Topic for "]'), name);
+    },
+    options,
     remove: async () => {
-      const button = part('button[aria-label^="Remove "]');
-      await act(() => {
-        if (button instanceof HTMLElement) {
-          button.click();
-        }
-      });
+      await openChoices(options);
+      await pick(
+        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')],
+        "Remove fact"
+      );
       await settle();
     },
   };
@@ -703,7 +705,7 @@ describe("Interviews", () => {
     ).toStrictEqual([]);
     expect(
       document.querySelector('[aria-label="Interview overview"]')?.textContent
-    ).toContain("Invites1");
+    ).toContain("Invitations1");
     await chooseFilter("Language: All languages", "German");
     await chooseFilter("Invited in: Any month", "Nov 2026");
     expect(
@@ -791,7 +793,7 @@ describe("Interviews", () => {
       score: matrix("Raw score").Open,
       stand: document
         .querySelector('[aria-label="Interview overview"]')
-        ?.textContent?.includes("No invites yet"),
+        ?.textContent?.includes("No invitations yet"),
       missing: missing(page.main(), [
         "also include 1 expired completed interview",
         "Compare interviewer versions",
@@ -894,13 +896,13 @@ describe("Interviews", () => {
     });
     await press("Edit persona");
     await editFacts();
-    await choose(factRow("Closes the books on day five").topic, "Workflow");
-    await choose(factRow("Approves every refund").topic, "Exceptions");
+    await factRow("Closes the books on day five").chooseTopic("Workflow");
+    await factRow("Approves every refund").chooseTopic("Exceptions");
     expect(page.text()).not.toContain("Needs a topic");
-    await choose(factRow("Approves every refund").depth, "Operational · 2×");
+    await choose(factRow("Approves every refund").options, "Operational · 2×");
     await press("Add fact to Responsibilities");
     await type(factRow("").fact, "Reports to the CFO");
-    await choose(factRow("Reports to the CFO").depth, "Hidden · 3×");
+    await choose(factRow("Reports to the CFO").options, "Hidden · 3×");
     await factRow("Closes the books on day five").remove();
     await press("Save revision 2");
     expect(saved).toMatchObject([
@@ -966,6 +968,7 @@ describe("Interviews", () => {
             type: "delivery",
             sent: command.emails.length,
             failed: 0,
+            unconfirmedAddresses: [],
             failedAddresses: [],
             limited: [],
             cooldown: [],
@@ -1018,6 +1021,7 @@ describe("Interviews", () => {
               type: "delivery",
               sent: command.emails.length,
               failed: 0,
+              unconfirmedAddresses: [],
               failedAddresses: [],
               limited: [],
               cooldown: [],
@@ -1052,7 +1056,7 @@ describe("Interviews", () => {
     });
     expect(
       document.querySelector('[aria-label="Interview overview"]')?.textContent
-    ).toContain("Invites1");
+    ).toContain("Invitations1");
     expect(page.main()).toContain("No interviews to compare yet.");
     expect(page.main()).toContain("confirm their language and role");
   });
@@ -1279,6 +1283,38 @@ describe("Interviews", () => {
     expect(page.main()).not.toContain("Discovery results");
   });
 
+  it("checks the interview after losing the reply to a staff note without posting twice", async () => {
+    const notes: LabDetail["notes"] = [];
+    const page = await openResearch(
+      `/research/interviews?interview=${row.id}`,
+      {
+        manageInterview: research({}, (command) => {
+          if (command.action === "note") {
+            notes.push({
+              line: command.line,
+              text: command.text,
+              author: "Sam",
+              at: 300,
+            });
+            throw new TypeError("Connection lost after saving");
+          }
+          return command.action === "read"
+            ? { type: "detail", interview: { ...interview, notes } }
+            : null;
+        }),
+      }
+    );
+    await press("Add note");
+    await type("textarea", "Compare the opening questions");
+    await press("Save note");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Save not confirmed"
+    );
+    await press("Check interview");
+    expect(page.main()).toContain("Compare the opening questions");
+    expect(notes).toHaveLength(1);
+  });
+
   it("shows feedback, persona results and connects suggestions to transcript lines, saving notes on the intended turn", async () => {
     const notes: LabDetail["notes"] = [];
     const detail: LabDetail = {
@@ -1373,6 +1409,49 @@ describe("Interviews", () => {
       expect(disabled("Resend invitation")).toBeTruthy();
     }
   );
+
+  it("confirms replacing an unconfirmed email link and checks for a claim before trying again", async () => {
+    let attempts = 0;
+    let opened = false;
+    const page = await openResearch(
+      `/research/interviews?interview=${row.id}`,
+      {
+        manageInterview: research({}, (command) => {
+          if (command.action === "resend") {
+            attempts += 1;
+            return { type: "unconfirmed" };
+          }
+          return command.action === "read"
+            ? {
+                type: "detail",
+                interview: {
+                  ...interview,
+                  email: "maya@acme.test",
+                  delivery: "unconfirmed",
+                  consentAt: null,
+                  completedAt: null,
+                  status: opened ? "opened" : "invited",
+                  expiresAt: Date.UTC(2100, 0, 1),
+                },
+              }
+            : null;
+        }),
+      }
+    );
+    expect(page.main()).toContain("Email unconfirmed");
+    await press("Resend invitation");
+    await press("Cancel");
+    expect(attempts).toBe(0);
+    await press("Resend invitation");
+    await press("Send new link");
+    expect(page.main()).toContain("Resend not confirmed");
+    opened = true;
+    await press("Refresh status");
+    expect(
+      missing(page.main(), ["Opened", "Resend invitation", "Email unconfirmed"])
+    ).toStrictEqual(["Resend invitation", "Email unconfirmed"]);
+    expect(attempts).toBe(1);
+  });
 
   it("stops a resend when the invitation expired while the page was open", async () => {
     const attempts: string[] = [];
@@ -1918,9 +1997,9 @@ describe("Interviews", () => {
     expect(
       missing(page.main(), [
         "2 by email · 2 personal links",
-        "Emails sent1",
-        "0 pending · 1 failed",
-        "Returning participants1",
+        "Sent1 of 2",
+        "Failed1",
+        "Repeat invitations1 of 2",
       ])
     ).toStrictEqual([]);
     await choose("Persona revision", "Own work (no persona)");
@@ -2009,6 +2088,7 @@ describe("Interviews", () => {
               type: "delivery",
               sent: 1,
               failed: 1,
+              unconfirmedAddresses: [],
               failedAddresses: ["failed@acme.test"],
               limited: ["later@acme.test"],
               cooldown: [],
@@ -2049,6 +2129,7 @@ describe("Interviews", () => {
               type: "delivery",
               sent: command.emails.length,
               failed: 0,
+              unconfirmedAddresses: [],
               failedAddresses: [],
               limited: [],
               cooldown: [],

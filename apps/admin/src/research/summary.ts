@@ -226,23 +226,34 @@ export const summarize = (rows: readonly Outcome[]): Summary => {
 
 /**
  * Where interviews stand, across every invite: the operational picture.
- * An invite was emailed when it has a delivery: the address itself is
- * erased after the contact retention period, its delivery never.
+ * The stages are the invites' statuses, as the interview list filters them,
+ * so they add up to all invites; `revokedCompleted` says how many revoked
+ * ones were completed first. An invite was emailed when it has a delivery:
+ * the address itself is erased after the contact retention period, its
+ * delivery never. `returning` counts emailed invites whose address already
+ * had an invite on record (not yet deleted) when this one was made: repeat
+ * invitations, each counted, not people.
  */
 export const statusCounts = (rows: readonly LabRow[]) => {
   const count = (status: LabRow["status"]) =>
     rows.filter((row) => row.status === status).length;
   const emailed = rows.filter((row) => row.delivery !== undefined);
+  const delivered = (delivery: NonNullable<LabRow["delivery"]>) =>
+    emailed.filter((row) => row.delivery === delivery).length;
   return {
     invited: count("invited"),
     opened: count("opened"),
     started: count("started"),
     completed: count("completed"),
     revoked: count("revoked"),
+    revokedCompleted: rows.filter(
+      (row) => row.status === "revoked" && row.completedAt !== null
+    ).length,
     emailed: emailed.length,
-    sent: emailed.filter((row) => row.delivery === "sent").length,
-    failed: emailed.filter((row) => row.delivery === "failed").length,
-    pending: emailed.filter((row) => row.delivery === "pending").length,
-    returning: rows.filter((row) => row.returning === true).length,
+    sent: delivered("sent"),
+    pending: delivered("pending"),
+    unconfirmed: delivered("unconfirmed"),
+    failed: delivered("failed"),
+    returning: emailed.filter((row) => row.returning === true).length,
   };
 };

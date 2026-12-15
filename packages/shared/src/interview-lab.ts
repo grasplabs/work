@@ -485,7 +485,12 @@ export interface LabRow extends LabInvite {
   recordingRequired?: boolean;
   metrics?: ResearchMetrics;
   email?: string;
-  delivery?: "pending" | "sent" | "failed";
+  /**
+   * Its invitation email: `sent` when the mail service acknowledged it,
+   * `failed` when it never left, `unconfirmed` when the service's answer
+   * was lost or named no message, so it may still arrive.
+   */
+  delivery?: "pending" | "sent" | "failed" | "unconfirmed";
   returning?: boolean;
   personaName?: string;
   score?: number;
@@ -586,6 +591,11 @@ export type LabResult =
       sent: number;
       failed: number;
       failedAddresses: string[];
+      /**
+       * Interviews created whose email the mail service may or may not
+       * have accepted: in neither `sent` nor `failed`.
+       */
+      unconfirmedAddresses: string[];
       cooldown: string[];
       limited: string[];
     }
@@ -597,6 +607,8 @@ export type LabResult =
   | { type: "created"; id: string; url: string }
   | { type: "detail"; interview: LabDetail }
   | { type: "done" }
+  /** Carried out, but whether its email went out is unknown. */
+  | { type: "unconfirmed" }
   | { type: "error"; message: string; code?: "label_taken" };
 
 /**

@@ -59,7 +59,13 @@ import { ResearchLoad, ResearchPage, researchCrumb } from "./page.tsx";
 import { clock } from "./recording.ts";
 import { emailNeeds, linkNeeds, needsWords } from "./sending.ts";
 import type { Sending } from "./sending.ts";
-import { Delivery, Status, statusWords } from "./status.tsx";
+import {
+  Delivery,
+  failedEmail,
+  Status,
+  statusWords,
+  unconfirmedEmail,
+} from "./status.tsx";
 import {
   anyValue,
   ownWork,
@@ -167,7 +173,7 @@ const styles = stylex.create({
   },
   figure: { fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
   quiet: { color: colors.mutedForeground },
-  score: { display: "inline-grid", rowGap: 0 },
+  score: { display: "inline-grid", minWidth: "max-content", rowGap: 0 },
   weighted: {
     fontVariantNumeric: "tabular-nums",
     whiteSpace: "nowrap",
@@ -236,9 +242,6 @@ const audioOf = (row: LabRow): string => {
   return row.status === "started" ? "None yet" : "None";
 };
 
-const failedEmail = (row: LabRow) =>
-  row.delivery === "failed" && row.status !== "revoked";
-
 const Quiet = ({ children }: { children: string }) => (
   <span {...stylex.props(styles.quiet)}>{children}</span>
 );
@@ -250,11 +253,11 @@ const offScript = (row: LabRow) =>
     </Badge>
   ) : null;
 
-/** Its stage, and only an email still on its way, or one that bounced. */
+/** Show the stage and any email that still needs attention. */
 const standing = (row: LabRow) => (
   <>
     <Status status={row.status} />
-    {row.delivery === "pending" || failedEmail(row) ? (
+    {row.delivery === "pending" || failedEmail(row) || unconfirmedEmail(row) ? (
       <Delivery row={row} />
     ) : null}
   </>
@@ -337,7 +340,7 @@ const columns: DataColumn<LabRow>[] = [
   { id: "recording", head: "Audio", cell: audioCell, fact: onCard },
   { id: "invited", head: "Invited", cell: invitedCell, fact: onCard },
   { id: "score", head: "Score", cell: scoreCell, fact: onCard },
-  { id: "rating", head: "Rating", cell: ratingCell, fact: onCard },
+  { id: "rating", head: "Participant rating", cell: ratingCell, fact: onCard },
 ];
 
 /** One fact on a card: its quiet label, then its value. */
@@ -400,7 +403,7 @@ const Summary = ({ row }: { row: LabRow }) => (
     <span {...stylex.props(styles.facts)}>
       {cardScore(row)}
       {row.rating === null ? null : (
-        <CardFact label="Rating">{`${row.rating} / 5`}</CardFact>
+        <CardFact label="Participant rating">{`${row.rating} / 5`}</CardFact>
       )}
       {cardAudio(row)}
       <CardFact label="Version">{row.version}</CardFact>
@@ -434,7 +437,7 @@ const interviewLink = (row: LabRow, look: RowLook, name: string) => (
   />
 );
 
-/** The stage filter of an email that bounced: the one stage that needs staff. */
+const unconfirmed = "unconfirmed";
 const undelivered = "undelivered";
 /** The stage filter of interviews whose role play went off script. */
 const offScriptStage = "off-script";
@@ -443,7 +446,7 @@ interface Filters {
   query: string;
   version: string;
   persona: string;
-  /** A status, `undelivered`, or every one. */
+  /** Stage, email outcome, off-script role play, or all interviews. */
   stage: string;
 }
 const all: Filters = {
@@ -467,6 +470,9 @@ const inStage = (row: LabRow, stage: string) => {
   }
   if (stage === offScriptStage) {
     return rolePlayOf(row) === "off";
+  }
+  if (stage === unconfirmed) {
+    return unconfirmedEmail(row);
   }
   return stage === undelivered ? failedEmail(row) : row.status === stage;
 };
@@ -520,6 +526,7 @@ const Stages = ({
   menu?: boolean;
 }) => {
   const failed = rows.filter(failedEmail).length;
+  const uncertain = rows.filter(unconfirmedEmail).length;
   const offScripts = rows.filter((row) => rolePlayOf(row) === "off").length;
   const options = [
     { value: anyValue, label: "All", count: rows.length },
@@ -531,6 +538,9 @@ const Stages = ({
     // Shown only while there is something to fix, or while it is chosen.
     ...(failed > 0 || stage === undelivered
       ? [{ value: undelivered, label: "Email failed", count: failed }]
+      : []),
+    ...(uncertain > 0 || stage === unconfirmed
+      ? [{ value: unconfirmed, label: "Email unconfirmed", count: uncertain }]
       : []),
     ...(offScripts > 0 || stage === offScriptStage
       ? [{ value: offScriptStage, label: "Off script", count: offScripts }]

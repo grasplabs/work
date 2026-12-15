@@ -132,14 +132,14 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   const stages = page.getByLabel("Filter by stage", { exact: true });
   await stages.getByText(/^Completed/u).click();
   await expect(participant).toHaveCount(0);
-  await stages.getByText(/^Invited/u).click();
+  await stages.getByText(/^Unopened/u).click();
   await participant.click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await page.goBack();
   await expect(
     page.getByRole("searchbox", { name: "Search interviews" })
   ).toHaveValue(name);
-  await expect(stages.getByText(/^Invited/u)).toHaveAttribute(
+  await expect(stages.getByText(/^Unopened/u)).toHaveAttribute(
     "aria-pressed",
     "true"
   );
@@ -147,6 +147,23 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await expect(
     page.getByText("Reserved variant", { exact: false })
   ).toBeVisible();
+  // The page bar sticks over the scroller. A heading can be in the viewport
+  // but completely behind the bar after following the contents link.
+  await page.setViewportSize({ width: 1380, height: 600 });
+  await page.getByRole("link", { name: "Assigned persona" }).click();
+  const heading = page.getByRole("heading", { name: "Assigned persona" });
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(
+      async () =>
+        await heading.evaluate((element) => {
+          const { left, top, height } = element.getBoundingClientRect();
+          return element.contains(
+            document.elementFromPoint(left + 4, top + height / 2)
+          );
+        })
+    )
+    .toBe(true);
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   await page.getByRole("menuitem", { name: "Revoke link" }).click();
   const confirmation = page.getByRole("alertdialog");

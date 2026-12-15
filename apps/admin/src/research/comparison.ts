@@ -285,16 +285,56 @@ const roleAbout =
 export const groupAbout = {
   participation:
     "Completed counts current interviews that started. Active time and the participant’s own rating, 1 to 5, count completed interviews only. Expired interviews remain only as anonymous statistics.",
-  discovery: `${scoresAbout} Read-back notes are what Stephen read back for the participant to approve, per completed interview.`,
+  discovery: `${scoresAbout} Read-back notes count everything Stephen read back for the participant to approve, persona facts or not, per completed interview: more notes is not more facts found.`,
   review:
-    "An AI review of each transcript against Stephen’s interview rubric, separate from the participant’s own rating. Counts are of reviewed interviews.",
+    "An AI review of each transcript against Stephen’s interview rubric: the AI’s grading, not the participant’s, and separate from the participant’s own rating. Counts are of reviewed interviews.",
   sample:
     "Completed counts current interviews that started; expired ones remain only as anonymous statistics. Audio leaves out pauses and muted time and is deleted with the interview; check its training permission before using it. Small groups vary a lot by chance.",
   outcomes: (persona: boolean) =>
-    `${persona ? `${scoresAbout} ` : ""}Rating is the participant’s own, 1 to 5, and like active time counts completed interviews only. Corrections are facts the participant edited, removed or added at read-back.`,
+    `${persona ? `${scoresAbout} ` : ""}The participant’s own rating, 1 to 5, and like active time counts completed interviews only. Corrections are facts the participant edited, removed or added at read-back.`,
   timing:
     "Estimated in the participant’s browser while they spoke, never from audio, so noise and delays shift it. Response gap is the pause before Stephen replies. Interviewer share counts only time one side spoke alone. Interruptions, the participant starting while Stephen spoke, are a rough signal. Screen size is the browser’s width, not the device.",
 } as const;
+
+/** The AI review's figures: the AI's grading, never the participant's. */
+export const aiReviewTitle = "AI review of transcripts";
+
+/** One line of a table's key: a word under the values, and what it counts. */
+export type KeyEntry = readonly [term: string, meaning: string];
+
+/**
+ * Why the counts under a table's values differ: each column counts every
+ * interview of its group, each figure only those it can be measured on,
+ * which the word under its value names. Said once, at the table.
+ * `persona` adds the scores, `timing` the browser's measurements.
+ */
+export const sampleKey = ({
+  persona,
+  timing,
+}: {
+  persona: boolean;
+  timing: boolean;
+}): KeyEntry[] => [
+  ["started", "the participant began the interview"],
+  ["completed", "finished: active time and read-back notes count only these"],
+  ["timed", "completed, with active time measured"],
+  ["rated", "completed and rated 1 to 5 by the participant: their own view"],
+  ...(persona
+    ? [["scored", "completed and scored on the persona facts found"] as const]
+    : []),
+  [
+    "reviewed",
+    "graded by the AI from the transcript: rows marked AI are its estimates, not the participant’s",
+  ],
+  ...(timing
+    ? [
+        [
+          "measured",
+          "voice interviews the participant’s browser timed",
+        ] as const,
+      ]
+    : []),
+];
 
 /** A cell's words on one line, its basis in brackets: for lists of figures. */
 export const cellText = ({ value, basis }: Cell): string =>
@@ -374,8 +414,12 @@ export const activeTimeFigure: Figure = [
       ? { value: "Not timed" }
       : { value: duration(durationMs), basis: `${timed} timed` },
 ];
+/**
+ * Everything Stephen read back, persona facts or not: never the facts
+ * found, which only the scores count.
+ */
 export const notesFigure: Figure = [
-  "Read-back notes per interview",
+  "Read-back notes per interview (any detail)",
   ({ facts, finished }) =>
     facts === null
       ? { value: "None completed" }
@@ -626,7 +670,7 @@ export const measuresOf = (
       ],
     },
     {
-      title: "AI review",
+      title: aiReviewTitle,
       about: groupAbout.review,
       measures: [of(wellFigure), of(flaggedFigure)],
     },

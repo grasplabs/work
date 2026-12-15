@@ -1064,7 +1064,7 @@ describe("Grasp Research sessions", () => {
     }
   });
 
-  it("keeps a failed delivery private and counts repeats toward the daily limit", async () => {
+  it("keeps an unconfirmed delivery private and counts repeats toward the daily limit", async () => {
     const messages = await mailbox("");
     const { settings } = await research();
     await manage({
@@ -1099,7 +1099,7 @@ describe("Grasp Research sessions", () => {
       ]);
       expect(messages).toHaveLength(1);
       await expect(manage({ action: "list" })).resolves.toMatchObject({
-        rows: [{ delivery: "failed" }],
+        rows: [{ delivery: "unconfirmed" }],
       });
     } finally {
       verify.mockRestore();
@@ -1156,6 +1156,92 @@ describe("Grasp Research sessions", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps only the new link usable when a resend's acknowledgement is lost", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const messages: string[] = [];
+      await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+        Reflect.set(instance, "env", {
+          ...env,
+          RESEARCH_MAIL: {
+            send: ({ text }: { text: string }) => {
+              messages.push(text);
+              if (messages.length > 1) {
+                throw new Error("connection reset");
+              }
+              return { messageId: "accepted" };
+            },
+          },
+        });
+      });
+      await manage({
+        action: "email",
+        invite,
+        emails: ["one@example.com"],
+        message: "",
+      });
+      const first = fromMessage(messages[0]);
+      vi.setSystemTime(Date.now() + 900_000);
+      await expect(
+        manage({ action: "resend", id: first.id })
+      ).resolves.toStrictEqual({ type: "unconfirmed" });
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ id: first.id, delivery: "unconfirmed", status: "invited" }],
+      });
+      await refused(await post(first, "session", { token: first.token }));
+      const second = fromMessage(messages[1]);
+      await success(await post(second, "session", { token: second.token }));
+      await refused(await post(first, "session", { token: first.token }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a staff revocation final when an unconfirmed delivery returns", async () => {
+    const messages: string[] = [];
+    await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+      Reflect.set(instance, "env", {
+        ...env,
+        RESEARCH_MAIL: {
+          send: async ({ text }: { text: string }) => {
+            messages.push(text);
+            const { id } = fromMessage(text);
+            await instance.manage("researcher@grasp.test", {
+              action: "revoke",
+              id,
+            });
+            throw new Error("connection reset");
+          },
+        },
+      });
+    });
+    await expect(
+      manage({
+        action: "email",
+        invite,
+        emails: ["one@example.com"],
+        message: "",
+      })
+    ).resolves.toStrictEqual({
+      type: "delivery",
+      sent: 0,
+      failed: 0,
+      failedAddresses: [],
+      unconfirmedAddresses: ["one@example.com"],
+      limited: [],
+      cooldown: [],
+    });
+    const browser = fromMessage(messages[0]);
+    await refused(await post(browser, "session", { token: browser.token }));
+    await expect(manage({ action: "list" })).resolves.toMatchObject({
+      rows: [{ id: browser.id, status: "revoked", delivery: "pending" }],
+    });
+    await expect(
+      manage({ action: "resend", id: browser.id })
+    ).resolves.toMatchObject({ type: "error" });
+    expect(messages).toHaveLength(1);
   });
 
   it("keeps a staff deletion final when delivery completes later", async () => {
@@ -1254,19 +1340,34 @@ describe("Grasp Research sessions", () => {
     expect(messages).toHaveLength(1);
   });
 
-  it("distinguishes mail failures from addresses skipped without an invitation", async () => {
-    await mailbox("");
+  it("distinguishes unconfirmed mail from addresses skipped without an invitation", async () => {
+    await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+      Reflect.set(instance, "env", {
+        ...env,
+        RESEARCH_MAIL: {
+          send: ({ to }: { to: string }) => {
+            if (to === "one@example.com") {
+              throw new Error("connection reset");
+            }
+            return to === "two@example.com"
+              ? { messageId: "" }
+              : { messageId: "accepted" };
+          },
+        },
+      });
+    });
     const attempt = {
       action: "email" as const,
       invite,
-      emails: ["one@example.com"],
+      emails: ["one@example.com", "two@example.com", "three@example.com"],
       message: "",
     };
     await expect(manage(attempt)).resolves.toStrictEqual({
       type: "delivery",
-      sent: 0,
-      failed: 1,
-      failedAddresses: attempt.emails,
+      sent: 1,
+      failed: 0,
+      failedAddresses: [],
+      unconfirmedAddresses: ["one@example.com", "two@example.com"],
       limited: [],
       cooldown: [],
     });
@@ -1275,11 +1376,21 @@ describe("Grasp Research sessions", () => {
       sent: 0,
       failed: 0,
       failedAddresses: [],
+      unconfirmedAddresses: [],
       limited: [],
       cooldown: attempt.emails,
     });
-    await expect(manage({ action: "list" })).resolves.toMatchObject({
-      rows: [{ delivery: "failed" }],
+    const { rows } = z
+      .object({
+        rows: z.array(z.object({ email: z.string(), delivery: z.string() })),
+      })
+      .parse(await manage({ action: "list" }));
+    expect(
+      Object.fromEntries(rows.map(({ email, delivery }) => [email, delivery]))
+    ).toStrictEqual({
+      "one@example.com": "unconfirmed",
+      "two@example.com": "unconfirmed",
+      "three@example.com": "sent",
     });
   });
 
@@ -1333,6 +1444,7 @@ describe("Grasp Research sessions", () => {
       sent: 1,
       failed: 0,
       failedAddresses: [],
+      unconfirmedAddresses: [],
       limited: ["three@example.com"],
       cooldown: [],
     });
@@ -1367,6 +1479,7 @@ describe("Grasp Research sessions", () => {
       sent: 1,
       failed: 0,
       failedAddresses: [],
+      unconfirmedAddresses: [],
       limited: ["two@example.com"],
       cooldown: [],
     });

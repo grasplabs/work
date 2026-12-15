@@ -60,7 +60,6 @@ import type { ReactNode } from "react";
 import { formatDate, formatList, plural, whole } from "../admin/words.ts";
 import { Choice } from "./choice.tsx";
 import { sendLab } from "./manage.ts";
-import type { Unconfirmed } from "./manage.ts";
 import { textOf, variantWords } from "./words.ts";
 
 const styles = stylex.create({
@@ -454,8 +453,10 @@ interface Delivery {
   limited: string[];
   /** Refused with the rest of their batch: no interview. */
   refused: Refusal[];
-  /** Their batch's answer was lost: they may have been invited, or not. */
+  /** The interview exists, but the mail service did not confirm acceptance. */
   unconfirmed: string[];
+  /** Their batch's answer was lost: they may have been invited, or not. */
+  missingReply: string[];
 }
 
 /** A personal link whose answer was lost: it may exist, its address unknown. */
@@ -474,6 +475,7 @@ const deliveryTitle = ({
   limited,
   refused,
   unconfirmed,
+  missingReply,
 }: Delivery) => {
   const total =
     sent.length +
@@ -481,9 +483,10 @@ const deliveryTitle = ({
     cooldown.length +
     limited.length +
     unconfirmed.length +
+    missingReply.length +
     refused.reduce((sum, { addresses }) => sum + addresses.length, 0);
   if (sent.length === 0) {
-    return unconfirmed.length > 0
+    return missingReply.length + unconfirmed.length > 0
       ? "Invitations not confirmed"
       : "No invitations sent";
   }
@@ -570,18 +573,27 @@ const Delivered = ({
   close: () => void;
   showFailed?: () => void;
 }) => {
-  const { sent, failed, cooldown, limited, refused, unconfirmed } = outcome;
+  const {
+    sent,
+    failed,
+    cooldown,
+    limited,
+    refused,
+    unconfirmed,
+    missingReply,
+  } = outcome;
   const mixed =
     failed.length > 0 ||
     cooldown.length > 0 ||
     limited.length > 0 ||
     refused.length > 0 ||
-    unconfirmed.length > 0;
+    unconfirmed.length > 0 ||
+    missingReply.length > 0;
   const description = () => {
     if (sent.length > 0) {
       return "Sent means accepted for delivery, not yet received. If someone can’t find theirs, ask them to check spam.";
     }
-    return unconfirmed.length > 0
+    return missingReply.length + unconfirmed.length > 0
       ? "No invitation was confirmed. Each address below says what to do next."
       : "No email went out. Each address below says why.";
   };
@@ -612,13 +624,21 @@ const Delivered = ({
             {unconfirmed.length > 0 ? (
               <Addresses
                 variant="warning"
-                title={`${unconfirmed.length} not confirmed`}
+                title={`${unconfirmed.length} ${plural(unconfirmed.length, "email", "emails")} unconfirmed`}
+                note="The interview links are ready, but the mail service didn’t confirm sending. Check with each recipient before resending. A resend replaces the previous link."
+                addresses={unconfirmed}
+              />
+            ) : null}
+            {missingReply.length > 0 ? (
+              <Addresses
+                variant="warning"
+                title={`${missingReply.length} not confirmed`}
                 note={
-                  unconfirmed.length === 1
+                  missingReply.length === 1
                     ? "The connection dropped before Research answered, so this address may have been invited. Check the list before inviting it again."
                     : "The connection dropped before Research answered, so these addresses may have been invited. Check the list before inviting them again."
                 }
-                addresses={unconfirmed}
+                addresses={missingReply}
               />
             ) : null}
             {refused.map(({ reason, addresses }) => (
@@ -660,9 +680,11 @@ const Delivered = ({
         </DialogBody>
       ) : null}
       <DialogFooter>
-        {/* Either way back to the list, read again: unconfirmed, to look there first. */}
+        {/* Either way back to the list, refresh the list before considering another send. */}
         <Button onClick={close}>
-          {unconfirmed.length > 0 ? "Check the list" : "Done"}
+          {missingReply.length + unconfirmed.length > 0
+            ? "Check the list"
+            : "Done"}
         </Button>
       </DialogFooter>
     </>
@@ -687,7 +709,7 @@ const assignments = (
 };
 
 type EmailCommand = Extract<LabCommand, { action: "email" }>;
-type Fate = "sent" | "failed" | "cooldown" | "limited";
+type Fate = "sent" | "failed" | "unconfirmed" | "cooldown" | "limited";
 
 /** What became of one address of a batch the service answered. */
 const fateOf = (
@@ -697,6 +719,9 @@ const fateOf = (
   const key = address.toLowerCase();
   const holds = (list: readonly string[]) =>
     list.some((each) => each.toLowerCase() === key);
+  if (holds(result.unconfirmedAddresses)) {
+    return "unconfirmed";
+  }
   if (holds(result.failedAddresses)) {
     return "failed";
   }
@@ -716,7 +741,7 @@ const refusalOf = (result: Exclude<LabResult, { type: "delivery" }>) =>
  * refused and nothing went out, the refusal, so the form stays.
  */
 const deliveryOf = (
-  answered: { emails: string[]; result: LabResult | Unconfirmed }[]
+  answered: { emails: string[]; result: LabResult }[]
 ): Delivery | string => {
   // Refused by Research or by Access: nothing of the batch went out. A
   // batch whose answer was lost is no refusal: it may have gone out.
@@ -741,9 +766,10 @@ const deliveryOf = (
     type: "delivery",
     sent: withFate("sent"),
     failed: withFate("failed"),
+    unconfirmed: withFate("unconfirmed"),
     cooldown: withFate("cooldown"),
     limited: withFate("limited"),
-    unconfirmed: answered.flatMap(({ emails, result }) =>
+    missingReply: answered.flatMap(({ emails, result }) =>
       result.type === "unconfirmed" ? emails : []
     ),
     refused: [...Map.groupBy(refusals, ({ reason }) => reason)].map(

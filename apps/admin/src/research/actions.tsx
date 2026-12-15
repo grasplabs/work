@@ -1,9 +1,19 @@
 import type { LabDetail } from "@grasp-os/shared/interview-lab";
 import {
   Alert,
+  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -40,7 +50,7 @@ import { useState } from "react";
 
 import { formatTime } from "../admin/format.ts";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
-import { requestLab, sendLab } from "./manage.ts";
+import { sendLab } from "./manage.ts";
 import { needsWords, resendNeeds } from "./sending.ts";
 import type { Sending } from "./sending.ts";
 
@@ -72,10 +82,10 @@ const revokeWords = ({
     return `The participant can no longer open the link. The invitation is deleted by ${until}.`;
   }
   const after =
-    "Audio training stops, and the interview no longer counts toward anonymous statistics.";
+    "Audio training stops and anonymous statistics exclude this interview.";
   return completedAt === null
-    ? `The participant can no longer continue; from the browser they used, they can only withdraw or delete the interview. ${after} Staff can read it until it’s deleted by ${until}.`
-    : `The results stay: staff can read them until they’re deleted by ${until}. The participant can then only withdraw or delete the interview, from the browser they used. ${after}`;
+    ? `The participant can’t continue, and can only withdraw or delete it from the browser they used. ${after} Staff can still read it until deletion by ${until}.`
+    : `The participant can only withdraw or delete it from the browser they used. ${after} Results stay readable by staff until deletion by ${until}.`;
 };
 
 /**
@@ -138,7 +148,7 @@ export const ManageInterview = ({ interview, refresh }: DetailProps) => {
         open={asking === "delete"}
         onOpenChange={answer("delete")}
         title={`Delete interview “${interview.name}”?`}
-        description="Permanently deletes the link, recording, transcript, facts, feedback, reviews and staff notes. No anonymous statistics are kept. This can’t be undone."
+        description="Permanently deletes the link, recording, transcript, read-back notes, feedback, reviews and staff notes. No anonymous statistics are kept. This can’t be undone."
         confirm="Delete interview"
         command={{ action: "delete", id: interview.id }}
         done={async () => {
@@ -183,52 +193,138 @@ const inactiveAssignment = (
   return null;
 };
 
+type ResendOutcome =
+  | { type: "unconfirmed" }
+  | { type: "error"; message: string };
+
 /**
  * Sends an email invitation again, while nobody has used it yet. The
  * service refuses once the link was opened, revoked or expired, and while
- * what sending needs is missing, which this says before staff try.
+ * what sending needs is missing, which this says before staff try. When
+ * an earlier send was unconfirmed or is still pending, asks staff to
+ * confirm before sending a new link that invalidates the earlier one.
  */
 export const Resend = ({
   interview,
   refresh,
   sending,
 }: DetailProps & { sending: Sending | null }) => {
-  const [error, setError] = useState<string | null>(null);
+  const [seen, setSeen] = useState(interview);
+  const [outcome, setOutcome] = useState<ResendOutcome | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (seen !== interview) {
+    setSeen(interview);
+    setOutcome(null);
+    setConfirming(false);
+  }
+  if (interview.status !== "invited" || interview.email === undefined) {
+    return null;
+  }
   const inactive = inactiveAssignment(sending, interview);
   const blocked = inactive ?? resendBlock(sending);
-  const resend = async () => {
-    setError(null);
+  const unconfirmed =
+    interview.delivery === "unconfirmed" || outcome?.type === "unconfirmed";
+  const needsConfirm = unconfirmed || interview.delivery === "pending";
+  const sendOnce = async (): Promise<"done" | "unconfirmed" | "error"> => {
+    setOutcome(null);
     if (Date.now() >= interview.expiresAt) {
-      const message =
-        "This invitation expired. Create a new invitation instead.";
-      setError(message);
-      throw new Error(message);
+      setOutcome({
+        type: "error",
+        message: "This invitation expired. Create a new invitation instead.",
+      });
+      return "error";
     }
+    setBusy(true);
     const result = await sendLab({ action: "resend", id: interview.id });
+    setBusy(false);
     if (result.type === "unconfirmed") {
-      const message =
-        "We couldn’t confirm the resend. Refresh this interview and check the email status before trying again.";
-      setError(message);
-      throw new Error(message);
+      setOutcome({ type: "unconfirmed" });
+      return "unconfirmed";
     }
     if (result.type === "error") {
-      setError(result.message);
-      throw new Error(result.message);
+      setOutcome({ type: "error", message: result.message });
+      return "error";
+    }
+    if (result.type !== "done") {
+      setOutcome({
+        type: "error",
+        message:
+          "Couldn’t resend the invitation. Refresh and check its status.",
+      });
+      return "error";
     }
     refresh();
+    return "done";
   };
+  const sendDirect = async () => {
+    const status = await sendOnce();
+    if (status !== "done") {
+      throw new Error("Check invitation status");
+    }
+  };
+  const openConfirm = () => {
+    if (Date.now() >= interview.expiresAt) {
+      setOutcome({
+        type: "error",
+        message: "This invitation expired. Create a new invitation instead.",
+      });
+      return;
+    }
+    setConfirming(true);
+  };
+  const confirmDescription = unconfirmed
+    ? `The mail service didn’t confirm sending the earlier email to ${interview.email}, so it may still have arrived. Resending sends a new link and invalidates the earlier one. Only continue after checking with the recipient.`
+    : `The earlier email to ${interview.email} may still be on its way. Resending sends a new link and invalidates the earlier one. Refresh first or check with the recipient before continuing.`;
   return (
     <>
       <Button
         size="sm"
         variant="outline"
         disabled={blocked !== null}
-        onClick={resend}
+        onClick={needsConfirm ? openConfirm : sendDirect}
         successText="Sent"
         errorText="Check status"
       >
         Resend invitation
       </Button>
+      <AlertDialog
+        open={confirming}
+        dismissible={!busy}
+        onOpenChange={(next) => {
+          if (!busy) {
+            setConfirming(next);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Resend invitation?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDescription}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              disabled={busy}
+              onClick={() => {
+                setConfirming(false);
+              }}
+            >
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              variant="destructive"
+              onClick={async () => {
+                await sendOnce();
+                setConfirming(false);
+              }}
+            >
+              Send new link
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {blocked === null ? null : (
         <Alert variant="warning">
           <AlertTitle>Can’t resend the invitation</AlertTitle>
@@ -243,11 +339,34 @@ export const Resend = ({
           </AlertDescription>
         </Alert>
       )}
-      {error === null ? null : (
-        <Alert variant="destructive">
-          <AlertTitle>{error}</AlertTitle>
+      {outcome?.type === "unconfirmed" ? (
+        <Alert variant="warning">
+          <AlertTitle>Resend not confirmed</AlertTitle>
+          <AlertDescription>
+            We couldn’t confirm whether the mail service accepted this email, so
+            it may still have arrived. Refresh to check the status and confirm
+            with the recipient before resending — resending invalidates the
+            earlier link.
+          </AlertDescription>
+          <AlertAction>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                setOutcome(null);
+                refresh();
+              }}
+            >
+              Refresh status
+            </Button>
+          </AlertAction>
         </Alert>
-      )}
+      ) : null}
+      {outcome?.type === "error" ? (
+        <Alert variant="destructive">
+          <AlertTitle>{outcome.message}</AlertTitle>
+        </Alert>
+      ) : null}
     </>
   );
 };
@@ -265,17 +384,30 @@ export const AddNote = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const close = () => {
+    setOpen(false);
+    setText("");
+    setError(null);
+    setUnconfirmed(false);
+    if (unconfirmed) {
+      refresh();
+    }
+  };
   const save = async () => {
     setBusy(true);
-    const result = await requestLab({ action: "note", id, line, text });
+    const result = await sendLab({ action: "note", id, line, text });
     setBusy(false);
+    if (result.type === "unconfirmed") {
+      setError(null);
+      setUnconfirmed(true);
+      return;
+    }
     if (result.type === "error") {
       setError(result.message);
       return;
     }
-    setOpen(false);
-    setText("");
-    setError(null);
+    close();
     refresh();
   };
   return (
@@ -284,9 +416,11 @@ export const AddNote = ({
       dismissible={!busy}
       onOpenChange={(next) => {
         if (!busy) {
-          setOpen(next);
-          setError(null);
-          setText("");
+          if (next) {
+            setOpen(true);
+          } else {
+            close();
+          }
         }
       }}
     >
@@ -325,6 +459,7 @@ export const AddNote = ({
               rows={4}
               maxLength={noteLength}
               value={text}
+              readOnly={unconfirmed}
               disabled={busy}
               onChange={(event) => {
                 setText(event.target.value);
@@ -336,6 +471,15 @@ export const AddNote = ({
               </span>
             </FieldDescription>
           </Field>
+          {unconfirmed ? (
+            <Alert variant="warning">
+              <AlertTitle>Save not confirmed</AlertTitle>
+              <AlertDescription>
+                Your note may already be there. Copy the text above, then check
+                the interview before adding it again.
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {error === null ? null : (
             <Alert variant="destructive">
               <AlertTitle>{error}</AlertTitle>
@@ -343,23 +487,18 @@ export const AddNote = ({
           )}
         </DialogBody>
         <DialogFooter>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              setOpen(false);
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            disabled={busy || !text.trim()}
-            onClick={() => {
-              void save();
-            }}
-          >
-            Save note
-          </Button>
+          {unconfirmed ? (
+            <Button onClick={close}>Check interview</Button>
+          ) : (
+            <>
+              <Button variant="outline" disabled={busy} onClick={close}>
+                Cancel
+              </Button>
+              <Button disabled={busy || !text.trim()} onClick={save}>
+                Save note
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

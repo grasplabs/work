@@ -7,18 +7,27 @@
  * are and their background) and Facts (what an interviewer should uncover,
  * filed by topic, each topic closed until opened, each fact with a depth).
  * Both stay in the form while the other shows, so nothing typed is lost
- * moving between them. A search finds a fact among many; it only narrows
- * what shows, so every fact is still saved, and a refused save shows the
- * tab, the topic and the field to fix, ending a search that hides it.
+ * moving between them, and once anything has changed Escape or a press
+ * outside no longer closes the dialog. A search finds a fact among many; it
+ * only narrows what shows, so every fact is still saved, and a refused save
+ * shows the tab, the topic and the field to fix, ending a search that hides
+ * it.
+ *
+ * A fact reads as one line: its words, edited where they stand, and one
+ * quiet button that says its depth and opens everything else (its depth,
+ * the topic to move it to, removing it). A fact removed can be put back
+ * from the line left in its topic.
  */
 import {
   factDepths,
+  factWeights,
   maxPersonaFacts,
   topicDepths,
   personaInputSchema,
   personaTopics,
 } from "@grasp-os/shared/interview-lab";
 import type {
+  FactDepth,
   FactGuide,
   PersonaTopic,
   PersonaVersion,
@@ -48,6 +57,19 @@ import {
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
+import {
   Field,
   FieldDescription,
   FieldGroup,
@@ -63,8 +85,23 @@ import {
 } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import { Icon, PencilIcon, PlusIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  ChevronDownIcon,
+  EllipsisIcon,
+  FolderIcon,
+  Icon,
+  PencilIcon,
+  PlusIcon,
+  TrashIcon,
+  UndoIcon,
+} from "@grasp-os/ui/lib/icons";
+import {
+  colors,
+  font,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import { flushSync } from "react-dom";
@@ -89,19 +126,54 @@ const styles = stylex.create({
     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
     gap: space["4"],
   },
-  panel: { display: "grid", gap: space["4"] },
-  facts: { display: "grid", gap: space["4"] },
-  // The fact's words on a line of their own; under them its topic, its depth
-  // and its removal on one line where they fit, the removal beside the last
-  // choice that fits when the dialog is narrow.
+  panel: { display: "grid", gap: space["3"] },
+  facts: { display: "grid", gap: space["2"] },
+  // The fact's words take the line; its one button at the end, level with
+  // their first line. A fact still without a topic says so under its words.
   fact: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto",
+    alignItems: "start",
+    columnGap: space["1"],
+    rowGap: space["1"],
+  },
+  // As high as the field's first line, so the button sits beside it.
+  end: {
     display: "flex",
-    flexWrap: "wrap",
+    alignItems: "center",
+    minHeight: {
+      default: size.controlDefault,
+      [media.pointerCoarse]: size.tapTarget,
+    },
+  },
+  // The depth in words where there is room, its weight alone on a phone.
+  wide: { display: { default: "inline", [media.maxSm]: "none" } },
+  narrow: { display: { default: "none", [media.maxSm]: "inline" } },
+  depth: {
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+  },
+  pickTopic: { gridColumn: "1 / -1", justifySelf: "start" },
+  // What was removed, cut to one line, and the way to put it back.
+  undo: {
+    display: "flex",
     alignItems: "center",
     gap: space["2"],
+    minWidth: 0,
   },
-  words: { flexBasis: "100%", minWidth: 0 },
-  choice: { flexGrow: 1, flexBasis: "10rem", minWidth: 0 },
+  gone: {
+    flexGrow: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    color: colors.mutedForeground,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+  },
   add: { justifySelf: "start" },
   depths: {
     display: "grid",
@@ -228,10 +300,6 @@ const topicItems = personaTopics.map((topic) => ({
   value: topic,
   label: topicWords[topic],
 }));
-const depthItems = factDepths.map((depth) => ({
-  value: depth,
-  label: depthWords(depth),
-}));
 const kindItems = (["own", "lead"] as const).map((kind) => ({
   value: kind,
   label: kindWords[kind],
@@ -249,6 +317,221 @@ const openedFor = (rows: readonly FactRow[]): string[] => {
   return rows.length === 0 ? [personaTopics[0]] : [];
 };
 
+/**
+ * Where focus goes as a fact's menu closes: it stays where the act chosen
+ * put it (the fact moved, the way to put it back), else it goes back to the
+ * menu's button, by its id.
+ */
+const focusAfter = (button: string) => () => {
+  const active = document.activeElement;
+  return active instanceof HTMLElement &&
+    active !== document.body &&
+    active.closest('[role="menu"]') === null
+    ? active
+    : document.querySelector<HTMLElement>(`#${CSS.escape(button)}`);
+};
+
+/** A fact taken out, with where it stood, to put back as it was. */
+interface Removed {
+  row: FactRow;
+  index: number;
+  section: Section;
+}
+
+/**
+ * One fact being edited: its words where they stand, and one button that
+ * says its depth and opens the rest. A fact without a topic asks for one
+ * under its words instead, as its depth waits on it.
+ */
+const FactLine = ({
+  row,
+  name,
+  idOf,
+  invalid,
+  problemId,
+  onText,
+  onEnter,
+  onDepth,
+  onMove,
+  onRemove,
+}: {
+  row: FactRow;
+  /** The fact's own name: "Workflow fact 2". */
+  name: string;
+  idOf: (part: string) => string;
+  /** Refused on the last save. */
+  invalid: boolean;
+  problemId: string;
+  onText: (text: string) => void;
+  onEnter: () => void;
+  onDepth: (depth: FactDepth) => void;
+  onMove: (topic: PersonaTopic) => void;
+  onRemove: () => void;
+}) => {
+  const optionsId = idOf(`options-${row.key}`);
+  const { guide } = row;
+  const wrong = invalid
+    ? { "aria-invalid": true as const, "aria-describedby": problemId }
+    : {};
+  return (
+    <div {...stylex.props(styles.fact)}>
+      <Textarea
+        id={idOf(`fact-${row.key}`)}
+        aria-label={capital(name)}
+        rows={1}
+        value={row.text}
+        maxLength={500}
+        {...(guide === null ? {} : wrong)}
+        onKeyDown={(event) => {
+          // One fact is one line: Enter goes on to the next fact, never breaking this one nor sending the form.
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            onEnter();
+          }
+        }}
+        onChange={(event) => {
+          onText(event.currentTarget.value);
+        }}
+      />
+      <div {...stylex.props(styles.end)}>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              id={optionsId}
+              variant="ghost"
+              size="sm"
+              aria-label={
+                guide === null
+                  ? `Options for ${name}`
+                  : `Options for ${name}: ${depthWords(guide.depth)}`
+              }
+            >
+              {guide === null ? null : (
+                <span aria-hidden="true" {...stylex.props(styles.depth)}>
+                  <span {...stylex.props(styles.wide)}>
+                    {depthWords(guide.depth)}
+                  </span>
+                  <span {...stylex.props(styles.narrow)}>
+                    {`${factWeights[guide.depth]}×`}
+                  </span>
+                </span>
+              )}
+              <Icon icon={EllipsisIcon} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" finalFocus={focusAfter(optionsId)}>
+            {guide === null ? null : (
+              <>
+                <DropdownMenuRadioGroup
+                  value={guide.depth}
+                  onValueChange={(value) => {
+                    const depth = factDepths.find((each) => each === value);
+                    if (depth !== undefined) {
+                      onDepth(depth);
+                    }
+                  }}
+                >
+                  <DropdownMenuLabel>Depth</DropdownMenuLabel>
+                  {factDepths.map((depth) => (
+                    <DropdownMenuRadioItem
+                      key={depth}
+                      value={depth}
+                      closeOnSelect
+                    >
+                      {depthWords(depth)}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger
+                    icon={FolderIcon}
+                    detail={topicWords[guide.topic]}
+                  >
+                    Move to topic
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={guide.topic}
+                      onValueChange={(value) => {
+                        const topic = personaTopics.find(
+                          (each) => each === value
+                        );
+                        if (topic !== undefined) {
+                          onMove(topic);
+                        }
+                      }}
+                    >
+                      {personaTopics.map((topic) => (
+                        <DropdownMenuRadioItem
+                          key={topic}
+                          value={topic}
+                          closeOnSelect
+                        >
+                          {topicWords[topic]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            <DropdownMenuItem
+              variant="destructive"
+              icon={TrashIcon}
+              agentConfirm={`Removes ${name}; it can be put back until the persona is saved`}
+              onSelect={onRemove}
+            >
+              Remove fact
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {guide === null ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              id={idOf(`topic-${row.key}`)}
+              variant="outline"
+              size="sm"
+              aria-label={`Topic for ${name}`}
+              style={styles.pickTopic}
+              {...wrong}
+            >
+              Choose topic
+              <Icon icon={ChevronDownIcon} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="start"
+            finalFocus={focusAfter(idOf(`topic-${row.key}`))}
+          >
+            <DropdownMenuRadioGroup
+              value={null}
+              onValueChange={(value) => {
+                const topic = personaTopics.find((each) => each === value);
+                if (topic !== undefined) {
+                  onMove(topic);
+                }
+              }}
+            >
+              <DropdownMenuLabel>Topic</DropdownMenuLabel>
+              {personaTopics.map((topic) => (
+                <DropdownMenuRadioItem key={topic} value={topic} closeOnSelect>
+                  {topicWords[topic]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </div>
+  );
+};
+
 export const PersonaEditor = ({
   persona,
   saved,
@@ -263,6 +546,10 @@ export const PersonaEditor = ({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [rows, setRows] = useState<FactRow[]>([]);
   const [part, setPart] = useState<Part>("profile");
+  // The last fact removed, until put back, another goes or the dialog closes.
+  const [removed, setRemoved] = useState<Removed | null>(null);
+  // Anything changed since the dialog opened: then only Cancel and the close button close it.
+  const [dirty, setDirty] = useState(false);
   const search = useFactSearch();
   const opened = search.open;
   const setOpened = search.setOpen;
@@ -273,12 +560,18 @@ export const PersonaEditor = ({
       target.focus();
     }
   };
+  const changeRows = (next: (current: FactRow[]) => FactRow[]) => {
+    setRows(next);
+    setDirty(true);
+  };
   const change = (next: boolean) => {
     if (!busy) {
       if (next) {
         const start = rowsOf(persona);
         setRows(start);
         setPart("profile");
+        setRemoved(null);
+        setDirty(false);
         search.reset(openedFor(start));
       }
       setOpen(next);
@@ -286,7 +579,7 @@ export const PersonaEditor = ({
     }
   };
   const edit = (key: string, patch: Partial<FactRow>) => {
-    setRows((current) =>
+    changeRows((current) =>
       current.map((row) => (row.key === key ? { ...row, ...patch } : row))
     );
   };
@@ -294,7 +587,7 @@ export const PersonaEditor = ({
   const add = (topic: PersonaTopic) => {
     const key = crypto.randomUUID();
     flushSync(() => {
-      setRows((current) => [
+      changeRows((current) => [
         ...current,
         { key, text: "", guide: { topic, depth: topicDepths[topic] } },
       ]);
@@ -313,18 +606,51 @@ export const PersonaEditor = ({
     });
     focusOn(`fact-${row.key}`);
   };
-  // The fact gone, and focus on its topic's Add fact, or the topic itself when it has none.
+  // The fact gone, with focus on the way to put it back. A blank one goes
+  // for good, with focus on its topic's Add fact, or the Facts tab when it had none.
   const remove = (row: FactRow) => {
     const section = sectionOf(row);
+    const index = rows.findIndex((each) => each.key === row.key);
+    const kept = row.text.trim() !== "";
     flushSync(() => {
-      setRows((current) => current.filter((each) => each.key !== row.key));
+      changeRows((current) => current.filter((each) => each.key !== row.key));
+      setRemoved(kept ? { row, index, section } : null);
     });
-    focusOn(section === "none" ? "facts-tab" : `add-${section}`);
+    const target = section === "none" ? "facts-tab" : `add-${section}`;
+    focusOn(kept ? "undo" : target);
+  };
+  // The fact removed last, back where it stood, its topic open and focus in it.
+  const restore = ({ row, index, section }: Removed) => {
+    flushSync(() => {
+      changeRows((current) => [
+        ...current.slice(0, index),
+        row,
+        ...current.slice(index),
+      ]);
+      setRemoved(null);
+      search.keep(row.key);
+      setOpened((current) => [...new Set([...current, section])]);
+    });
+    focusOn(`fact-${row.key}`);
+  };
+  // Enter in a fact: on to the next fact of its topic, or, from the last one
+  // with words, a new fact to type, while there is room.
+  const onward = (row: FactRow, shown: readonly FactRow[]) => {
+    const after = shown[shown.findIndex((each) => each.key === row.key) + 1];
+    if (after !== undefined) {
+      focusOn(`fact-${after.key}`);
+    } else if (
+      row.guide !== null &&
+      row.text.trim() !== "" &&
+      rows.length < maxPersonaFacts
+    ) {
+      add(row.guide.topic);
+    }
   };
   // Every fact still without a topic, filed under one.
   const fileAll = (topic: PersonaTopic) => {
     flushSync(() => {
-      setRows((current) =>
+      changeRows((current) =>
         current.map((row) =>
           row.guide === null
             ? { ...row, guide: { topic, depth: topicDepths[topic] } }
@@ -414,7 +740,8 @@ export const PersonaEditor = ({
       .map((row, index) => ({ row, place: index + 1 }));
     const shown =
       found === null ? all : all.filter(({ row }) => found.includes(row.key));
-    return found !== null && shown.length === 0
+    // A topic a search hides keeps showing while the way to put back its removed fact is in it.
+    return found !== null && shown.length === 0 && removed?.section !== section
       ? []
       : [{ section, all, shown }];
   });
@@ -429,15 +756,9 @@ export const PersonaEditor = ({
           "aria-describedby": problemId,
         }
       : {};
-  const wrongRow = (row: FactRow) =>
-    problem?.row === row.key
-      ? {
-          "aria-invalid": true as const,
-          "aria-describedby": problemId,
-        }
-      : {};
+  const full = rows.length >= maxPersonaFacts;
   return (
-    <Dialog open={open} dismissible={!busy} onOpenChange={change}>
+    <Dialog open={open} dismissible={!busy && !dirty} onOpenChange={change}>
       <DialogTrigger asChild>
         {persona === undefined ? (
           <Button>
@@ -471,6 +792,15 @@ export const PersonaEditor = ({
             autoComplete="off"
             // The persona's own check says what to fix, on whichever tab it is.
             noValidate
+            onInput={(event) => {
+              // Searching changes nothing of the persona.
+              if (!(
+                event.target instanceof HTMLInputElement &&
+                event.target.type === "search"
+              )) {
+                setDirty(true);
+              }
+            }}
             onSubmit={(event) => {
               event.preventDefault();
               if (!busy) {
@@ -538,6 +868,9 @@ export const PersonaEditor = ({
                         name="kind"
                         items={kindItems}
                         defaultValue={persona?.kind ?? "own"}
+                        onValueChange={() => {
+                          setDirty(true);
+                        }}
                       />
                       <FieldDescription>
                         Whether they talk about their own work or lead a team.
@@ -563,13 +896,13 @@ export const PersonaEditor = ({
               </TabsContent>
               <TabsContent value="facts">
                 <div {...stylex.props(styles.panel)}>
-                  <Text size="sm" color="muted">
-                    {`Up to ${maxPersonaFacts} clear, standalone facts, by topic. A fact’s depth sets its weight in the score.`}
-                  </Text>
                   <Collapsible variant="plain" fitContent>
                     <CollapsibleTrigger>How depth counts</CollapsibleTrigger>
                     <CollapsibleContent>
                       <ul {...stylex.props(styles.depths)}>
+                        <li>
+                          {`Up to ${maxPersonaFacts} clear, standalone facts, by topic. A fact’s depth sets its weight in the score.`}
+                        </li>
                         {factDepths.map((depth) => (
                           <li key={depth}>
                             {`${depthWords(depth)}: ${depthHints[depth]}`}
@@ -577,7 +910,8 @@ export const PersonaEditor = ({
                         ))}
                         <li>
                           Each topic starts its facts at its usual depth. Change
-                          it for any fact.
+                          it, or the fact’s topic, from the button beside the
+                          fact.
                         </li>
                       </ul>
                     </CollapsibleContent>
@@ -598,6 +932,11 @@ export const PersonaEditor = ({
                       total={rows.length}
                     />
                   )}
+                  {full ? (
+                    <Text size="sm" color="muted">
+                      {`All ${maxPersonaFacts} facts used. Remove one to add another.`}
+                    </Text>
+                  ) : null}
                   <Accordion multiple value={opened} onValueChange={setOpened}>
                     {listed.map(({ section, all, shown }) => {
                       const name = sectionWords(section);
@@ -607,16 +946,25 @@ export const PersonaEditor = ({
                       } else if (all.length > 0) {
                         count = ` · ${all.length}`;
                       }
+                      const gone =
+                        removed?.section === section ? removed : null;
                       return (
                         <AccordionItem key={section} value={section}>
                           <AccordionTrigger>{`${name}${count}`}</AccordionTrigger>
                           <AccordionContent>
                             <div {...stylex.props(styles.facts)}>
-                              <Text size="xs" color="muted">
-                                {section === "none"
-                                  ? "Facts from an earlier revision. Give each one a topic, or leave them all without one."
-                                  : topicHints[section]}
-                              </Text>
+                              {section === "none" ? (
+                                <Text size="xs" color="muted">
+                                  Facts from an earlier revision. Give each one
+                                  a topic, or leave them all without one.
+                                </Text>
+                              ) : null}
+                              {/* What a topic holds, while it holds nothing yet. */}
+                              {section !== "none" && all.length === 0 ? (
+                                <Text size="xs" color="muted">
+                                  {topicHints[section]}
+                                </Text>
+                              ) : null}
                               {section === "none" && unfiled > 1 ? (
                                 <Combobox
                                   aria-label={`Topic for all ${unfiled} facts without one`}
@@ -626,106 +974,79 @@ export const PersonaEditor = ({
                                   value={null}
                                   style={styles.add}
                                   onValueChange={(value) => {
-                                    const next = personaTopics.find(
+                                    const topic = personaTopics.find(
                                       (each) => each === value
                                     );
-                                    if (next !== undefined) {
-                                      fileAll(next);
+                                    if (topic !== undefined) {
+                                      fileAll(topic);
                                     }
                                   }}
                                 />
                               ) : null}
-                              {shown.map(({ row, place }) => {
-                                const fact = factName(section, place);
-                                return (
-                                  <div
-                                    key={row.key}
-                                    {...stylex.props(styles.fact)}
+                              {shown.map(({ row, place }) => (
+                                <FactLine
+                                  key={row.key}
+                                  row={row}
+                                  name={factName(section, place)}
+                                  idOf={idOf}
+                                  invalid={problem?.row === row.key}
+                                  problemId={problemId}
+                                  onText={(text) => {
+                                    edit(row.key, { text });
+                                  }}
+                                  onEnter={() => {
+                                    onward(
+                                      row,
+                                      shown.map((each) => each.row)
+                                    );
+                                  }}
+                                  onDepth={(depth) => {
+                                    if (row.guide !== null) {
+                                      edit(row.key, {
+                                        guide: { ...row.guide, depth },
+                                      });
+                                    }
+                                  }}
+                                  onMove={(topic) => {
+                                    move(row, topic);
+                                  }}
+                                  onRemove={() => {
+                                    remove(row);
+                                  }}
+                                />
+                              ))}
+                              {gone === null ? null : (
+                                <div {...stylex.props(styles.undo)}>
+                                  <span
+                                    id={idOf("removed")}
+                                    {...stylex.props(styles.gone)}
                                   >
-                                    <Textarea
-                                      id={idOf(`fact-${row.key}`)}
-                                      aria-label={capital(fact)}
-                                      rows={1}
-                                      value={row.text}
-                                      maxLength={500}
-                                      style={styles.words}
-                                      {...(row.guide === null
-                                        ? {}
-                                        : wrongRow(row))}
-                                      onKeyDown={(event) => {
-                                        // One fact is one line: Enter never breaks it, nor sends the form.
-                                        if (
-                                          event.key === "Enter" &&
-                                          !event.nativeEvent.isComposing
-                                        ) {
-                                          event.preventDefault();
-                                        }
-                                      }}
-                                      onChange={(event) => {
-                                        edit(row.key, {
-                                          text: event.currentTarget.value,
-                                        });
-                                      }}
-                                    />
-                                    <Combobox
-                                      id={idOf(`topic-${row.key}`)}
-                                      aria-label={`Topic for ${fact}`}
-                                      triggerLabel={`Show the topics for ${fact}`}
-                                      placeholder="Choose topic"
-                                      items={topicItems}
-                                      value={row.guide?.topic ?? null}
-                                      style={styles.choice}
-                                      aria-invalid={
-                                        row.guide === null &&
-                                        problem?.row === row.key
-                                      }
-                                      onValueChange={(value) => {
-                                        const next = personaTopics.find(
-                                          (each) => each === value
-                                        );
-                                        if (next !== undefined) {
-                                          move(row, next);
-                                        }
-                                      }}
-                                    />
-                                    <Choice
-                                      label={`Depth for ${fact}`}
-                                      items={depthItems}
-                                      disabled={row.guide === null}
-                                      value={row.guide?.depth ?? ""}
-                                      onValueChange={(value) => {
-                                        const depth = factDepths.find(
-                                          (each) => each === value
-                                        );
-                                        if (depth !== undefined && row.guide) {
-                                          edit(row.key, {
-                                            guide: { ...row.guide, depth },
-                                          });
-                                        }
-                                      }}
-                                    />
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      aria-label={`Remove ${fact}`}
-                                      onClick={() => {
-                                        remove(row);
-                                      }}
-                                    >
-                                      <Icon icon={TrashIcon} />
-                                    </Button>
-                                  </div>
-                                );
-                              })}
+                                    {`Removed “${gone.row.text.trim()}”`}
+                                  </span>
+                                  <Button
+                                    type="button"
+                                    id={idOf("undo")}
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-describedby={idOf("removed")}
+                                    disabled={full}
+                                    onClick={() => {
+                                      restore(gone);
+                                    }}
+                                  >
+                                    <Icon icon={UndoIcon} />
+                                    Undo
+                                  </Button>
+                                </div>
+                              )}
                               {section === "none" ? null : (
                                 <Button
                                   type="button"
                                   id={idOf(`add-${section}`)}
-                                  variant="outline"
+                                  variant="ghost"
                                   size="sm"
                                   aria-label={`Add fact to ${topicWords[section]}`}
-                                  disabled={rows.length >= maxPersonaFacts}
+                                  disabled={full}
                                   style={styles.add}
                                   onClick={() => {
                                     add(section);
