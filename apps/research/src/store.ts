@@ -663,10 +663,52 @@ export class InterviewLab extends DurableObject<Settings> {
     return 202;
   }
 
+  async #invitationSetup() {
+    return {
+      voice: await this.#voiceReady(),
+      audio: !!this.env.RESEARCH_AUDIO,
+      email: typeof this.env.RESEARCH_MAIL?.send === "function",
+    };
+  }
+
+  async #invitationError(
+    action: "create" | "email" | "resend"
+  ): Promise<LabResult | null> {
+    const setup = await this.#invitationSetup();
+    if (!setup.voice || !setup.audio) {
+      return {
+        type: "error",
+        message:
+          "Configure voice and recording storage before inviting participants.",
+      };
+    }
+    if (action !== "create" && !setup.email) {
+      return {
+        type: "error",
+        message: "Configure email before sending invitations.",
+      };
+    }
+    return null;
+  }
+
+  async #create(staff: string, invite: LabInvite): Promise<LabResult> {
+    const error = await this.#invitationError("create");
+    if (error) {
+      return error;
+    }
+    const link = await newLink();
+    const prepared = this.#prepareInvite(invite, staff);
+    return "type" in prepared ? prepared : this.#issue(prepared, link);
+  }
+
   async #email(
     staff: string,
     command: Extract<LabCommand, { action: "email" }>
   ): Promise<LabResult> {
+    const error = await this.#invitationError(command.action);
+    if (error) {
+      return error;
+    }
     const { invite, emails, message } = command;
     const batch = await Promise.all(
       emails.map(async (email) => ({
@@ -699,6 +741,10 @@ export class InterviewLab extends DurableObject<Settings> {
       before.revoked
     ) {
       return unavailable;
+    }
+    const error = await this.#invitationError("resend");
+    if (error) {
+      return error;
     }
     const [keys, link] = await Promise.all([
       emailLimitKeys(before.email, null),
@@ -735,9 +781,9 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   async #research(staff: string): Promise<LabResult> {
-    const [config, voiceReady] = await Promise.all([
+    const [config, invitationSetup] = await Promise.all([
       enrollmentConfig(this.env),
-      this.#voiceReady(),
+      this.#invitationSetup(),
     ]);
     this.#log(staff, "research", null);
     return {
@@ -758,13 +804,9 @@ export class InterviewLab extends DurableObject<Settings> {
             JSON.parse(data) as AnonymousBenchmark
         ),
       versions: this.#versions.list(),
-      invitationSetup: {
-        voice: voiceReady,
-        audio: !!this.env.RESEARCH_AUDIO,
-        email: typeof this.env.RESEARCH_MAIL?.send === "function",
-      },
+      invitationSetup,
       enrollmentConfigured:
-        config.enabled && voiceReady && !!this.env.RESEARCH_AUDIO,
+        config.enabled && invitationSetup.voice && invitationSetup.audio,
     };
   }
 
@@ -843,9 +885,7 @@ export class InterviewLab extends DurableObject<Settings> {
         return this.#list(staff, command.before);
       }
       case "create": {
-        const link = await newLink();
-        const prepared = this.#prepareInvite(command.invite, staff);
-        return "type" in prepared ? prepared : this.#issue(prepared, link);
+        return await this.#create(staff, command.invite);
       }
       case "research": {
         return await this.#research(staff);

@@ -74,20 +74,28 @@ const research = async () => {
   return result;
 };
 
-const mailbox = async (messageId = "test-message", audioAvailable = true) => {
+const mailbox = async (
+  messageId = "test-message",
+  missing?: "voice" | "audio" | "email"
+) => {
   const messages: string[] = [];
   await runInDurableObject(env.LAB.getByName("research"), (instance) => {
     Reflect.set(instance, "env", {
       ...env,
-      RESEARCH_AUDIO: audioAvailable ? env.RESEARCH_AUDIO : undefined,
+      RESEARCH_AUDIO: missing === "audio" ? undefined : env.RESEARCH_AUDIO,
+      LAB_ELEVENLABS_KEY:
+        missing === "voice" ? undefined : env.LAB_ELEVENLABS_KEY,
       LAB_TURNSTILE_SECRET: "test-secret",
       LAB_TURNSTILE_SITE_KEY: "test-site",
-      RESEARCH_MAIL: {
-        send: ({ text }: { text: string }) => {
-          messages.push(text);
-          return { messageId };
-        },
-      },
+      RESEARCH_MAIL:
+        missing === "email"
+          ? undefined
+          : {
+              send: ({ text }: { text: string }) => {
+                messages.push(text);
+                return { messageId };
+              },
+            },
     });
   });
   return messages;
@@ -614,7 +622,7 @@ describe("Grasp Research sessions", () => {
   });
 
   it("closes registration without recording storage even when verification and mail are configured", async () => {
-    await mailbox(undefined, false);
+    await mailbox(undefined, "audio");
     const { settings } = await research();
     await manage({
       action: "settings",
@@ -917,6 +925,51 @@ describe("Grasp Research sessions", () => {
       rows: [],
     });
   });
+
+  it.each(["voice", "audio", "email"] as const)(
+    "preserves links and the last send when %s is unavailable",
+    async (missing) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const messages = await mailbox();
+        const { settings } = await research();
+        await manage({
+          action: "settings",
+          expected: settings,
+          settings: { ...settings, dailyLimit: 2 },
+        });
+        const batch = {
+          action: "email" as const,
+          invite,
+          emails: ["one@example.com"],
+          message: "",
+        };
+        await manage(batch);
+        const first = fromMessage(messages[0]);
+        vi.setSystemTime(Date.now() + 900_000);
+        const blocked = await mailbox(undefined, missing);
+        const next = { ...batch, emails: ["two@example.com"] };
+        expect([
+          await manage({ action: "resend", id: first.id }),
+          await manage(next),
+        ]).toMatchObject([{ type: "error" }, { type: "error" }]);
+        await expect(manage({ action: "list" })).resolves.toMatchObject({
+          rows: [{ id: first.id, delivery: "sent" }],
+        });
+        await expect(
+          manage({ action: "create", invite })
+        ).resolves.toMatchObject({
+          type: missing === "email" ? "created" : "error",
+        });
+        expect(blocked).toHaveLength(0);
+        await mailbox();
+        await success(await post(first, "session", { token: first.token }));
+        await expect(manage(next)).resolves.toMatchObject({ sent: 1 });
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
 
   it("reports invalid staff choices before spending the last send on a batch or resend", async () => {
     const messages = await mailbox();

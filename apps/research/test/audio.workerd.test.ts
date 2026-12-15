@@ -159,8 +159,8 @@ describe("Research recordings", () => {
   });
 
   it("requires a bound bucket before accepting recording consent", async () => {
-    await bucket();
     const other = await claim();
+    await bucket();
     await expect(
       success(await post(other, "session", {}))
     ).resolves.toMatchObject({
