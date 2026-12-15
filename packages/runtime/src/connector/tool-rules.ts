@@ -698,9 +698,11 @@ const oneName = /^[!-.0-[\]-~]{1,256}$/u;
  * other property, nothing nested and no schema, so its cost is the
  * input's top-level properties and their lists' items, within the
  * size a call's input may have. A dispatch the server reads from
- * anywhere else is not caught here.
+ * anywhere else is not caught here. An input that isn't an object
+ * dispatches nothing.
  */
-export const isNeverDispatch = (input: Record<string, Json>): boolean =>
+export const isNeverDispatch = (input: Json): boolean =>
+  isRecord(input) &&
   Object.entries(input).some(
     ([name, value]) =>
       dispatchKeys.has(dispatchKey(name)) &&

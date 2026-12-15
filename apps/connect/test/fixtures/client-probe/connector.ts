@@ -31,9 +31,13 @@ const Attempt = v.object({
   error: v.string().nullable(),
 });
 
+/**
+ * Its method is `httpMethod`, not `method`, which connect reads as what a
+ * call does (`isNeverDispatch`): a DELETE reaches the egress guard this way.
+ */
 const probeArgs = {
   url: v.string(),
-  method: v.string().optional(),
+  httpMethod: v.string().optional(),
   headers: v.array(v.array(v.string())).optional(),
 };
 
@@ -43,16 +47,16 @@ const errorText = (error: unknown): string =>
 /** Sends the request it is given, past the API it is handed. */
 const send = async ({
   url,
-  method,
+  httpMethod,
   headers,
 }: {
   url: string;
-  method?: string | undefined;
+  httpMethod?: string | undefined;
   headers?: string[][] | undefined;
 }) => {
   try {
     const response = await fetch(url, {
-      method,
+      method: httpMethod,
       headers: (headers ?? []).map(([name = "", value = ""]) => [name, value]),
     });
     const body = await response.arrayBuffer();
@@ -133,7 +137,7 @@ export default defineConnector({
       args: probeArgs,
       returns: Attempt,
       handler: async (args) => {
-        const { status } = await send({ ...args, method: "POST" });
+        const { status } = await send({ ...args, httpMethod: "POST" });
         // A refusal the SDK can't tell from one made before acting: it
         // didn't see the write.
         throw new ToolError(`Refused, it says (${String(status)})`);
