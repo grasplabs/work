@@ -77,8 +77,9 @@ const styles = stylex.create({
     transitionProperty: "background-color, border-color, color",
     transitionDuration: "150ms",
   },
+  // Chosen, its edge takes the tone that reads on the page: the fill alone is faint on white.
   tileOn: {
-    borderColor: { default: colors.primary, ":hover": colors.primary },
+    borderColor: { default: colors.progressBg, ":hover": colors.progressBg },
     backgroundColor: colors.primary,
     color: colors.primaryForeground,
   },
@@ -153,7 +154,7 @@ const styles = stylex.create({
   },
   tickIcon: { width: "0.75rem", height: "0.75rem" },
   tickOn: {
-    borderColor: colors.primary,
+    borderColor: colors.progressBg,
     backgroundColor: colors.primary,
     color: colors.primaryForeground,
   },

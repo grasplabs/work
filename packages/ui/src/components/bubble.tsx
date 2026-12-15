@@ -196,6 +196,9 @@ const looks = stylex.create({
   default: {
     backgroundColor: colors.primary,
     color: colors.primaryForeground,
+    // A link's line in the words' own ink: the page's line can vanish on the action's fill.
+    "--damsko-link-underline":
+      "color-mix(in oklch, currentColor 45%, transparent)",
   },
   secondary: {
     backgroundColor: colors.control,

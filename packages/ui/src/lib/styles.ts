@@ -1671,11 +1671,12 @@ export const choiceBoxStyles = stylex.create({
     boxShadow: choiceEdge(colors.controlBorderInvalid),
   },
   // Checked or chosen: the action's fill, with the mark in its words' colour; a danger line round
-  // it when it is wrong. Never the success green: that is for approving.
+  // it when it is wrong. Never the success green: that is for approving. Its edge, drawn inside, takes
+  // the tone that reads on the page: a bright fill alone is faint on white.
   full: {
     backgroundColor: colors.primary,
     boxShadow: {
-      default: choiceRing("transparent"),
+      default: choiceEdge(colors.progressBg),
       [stylex.when.ancestor(":is([data-invalid])", fieldControlMarker)]:
         choiceRing(colors.controlBorderInvalid),
     },

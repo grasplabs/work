@@ -30,6 +30,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/bubble.tsx",
+    "reason": "A link in a filled Bubble is underlined in the Bubble's own ink (45%) rather than the page's link-underline, which nearly vanishes on the action's fill.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/components/button-group.tsx",
     "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind.",
     "since": "2026-12-01"
@@ -57,6 +62,11 @@
   {
     "path": "src/components/button.tsx",
     "reason": "The default Button draws its theme's own light over the fill (colors.primaryLight, primaryLightHover, primaryLightPress) and the theme's own sheen (colors.primarySheen), for the default theme's luminous glass emerald; pine and paper have no light and keep button-sheen, so they look as before.",
+    "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/calendar.tsx",
+    "reason": "A chosen day has a hairline edge in colors.progressBg, so it stands apart from a white calendar when a theme's action fill is bright (the default theme's emerald); pine and paper look as before.",
     "since": "2026-12-15"
   },
   {
@@ -235,6 +245,11 @@
     "since": "2026-12-14"
   },
   {
+    "path": "src/lib/styles.ts",
+    "reason": "A checked checkbox or radio has an inside hairline edge in colors.progressBg, so its outline reads on white when a theme's action fill is bright (the default theme's emerald); pine and paper look as before.",
+    "since": "2026-12-15"
+  },
+  {
     "path": "src/lib/tokens.stylex.ts",
     "reason": "duration.sidebarRowLeave, for the new sidebar-row-leave token (tokens.css); and drop unused colors.inputFocusHalo now that field focus has no mint halo.",
     "since": "2026-12-12"
@@ -257,7 +272,7 @@
   {
     "path": "src/styles/themes.css",
     "reason": "Switch the default evergreen theme's primary action to luminous glass emerald in both modes: a bright emerald fill with its own top-lit light at rest, hover and press (the new primary-light tokens), obsidian-emerald ink on it, a glass bevel with a soft emerald glow, an emerald focus ring, ink as ring-on-color, and a deeper (light) or luminous (dark) progress-bg for what is drawn in the action's colour on the page itself. primary-foreground-on-color stays near-white for danger and approve fills. Pine's and paper's blocks are untouched; a rule after them gives both no light and the sheen they had.",
-    "since": "2026-12-15"
+    "since": "2026-12-14"
   },
   {
     "path": "src/styles/tokens.css",
@@ -272,6 +287,6 @@
   {
     "path": "src/styles/tokens.css",
     "reason": "Keep :root in lockstep with the evergreen theme's luminous glass emerald primary action (fill, light, ink, disabled, bevel and glow, focus ring, ring-on-color, checkbox hover and progress-bg), and declare the new primary-light and primary-sheen tokens.",
-    "since": "2026-12-15"
+    "since": "2026-12-14"
   }
 ]

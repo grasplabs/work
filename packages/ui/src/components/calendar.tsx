@@ -178,6 +178,14 @@ const styles = stylex.create({
         [media.forcedColors]: "SelectedItem",
       },
     },
+    // A chosen day's edge, in the tone that reads on the page: a bright fill alone is faint on white.
+    boxShadow: {
+      default: null,
+      [chosen]: {
+        default: `inset 0 0 0 ${size.hairline} ${colors.progressBg}`,
+        [media.forcedColors]: "none",
+      },
+    },
     // A fill stands 2px in from its day's every side, so filled days beside or above each other
     // (today and a chosen day, chosen days in a column) are told apart, and the keyboard's ring,
     // standing off its day, ends clear of the fill above. A range's days join where they meet.
