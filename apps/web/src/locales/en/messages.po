@@ -2433,6 +2433,11 @@ msgstr "About two weeks later we wrap up, once I’ve heard from each of them."
 msgid "About: {target}"
 msgstr "About: {target}"
 
+#: src/settings/accent-settings.tsx
+msgctxt "the colour of buttons and selections"
+msgid "Accent"
+msgstr "Accent"
+
 #: src/frame/ui-words.tsx
 msgid "Accept"
 msgstr "Accept"
@@ -3301,6 +3306,11 @@ msgid "Always in your control"
 msgstr "Always in your control"
 
 #: src/agents/agent-look.tsx
+msgid "Amber"
+msgstr "Amber"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
 msgid "Amber"
 msgstr "Amber"
 
@@ -5958,6 +5968,11 @@ msgstr "Closes {close}"
 msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "Closing the books and producing the numbers leadership looks at."
 
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Cobalt"
+msgstr "Cobalt"
+
 #: src/apps/app-code.tsx
 #: src/guest-sign-in.tsx
 msgid "Code"
@@ -7222,6 +7237,11 @@ msgstr "Deep"
 msgid "Default"
 msgstr "Default"
 
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Default"
+msgstr "Default"
+
 #: src/settings/ai-providers.tsx
 msgid "Default model"
 msgstr "Default model"
@@ -8473,6 +8493,11 @@ msgstr "Emailed by Grasp, from {domain}"
 #: src/agents/agent-look.tsx
 msgid "Ember"
 msgstr "Ember"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Emerald"
+msgstr "Emerald"
 
 #: src/brain/brain.ts
 msgid "Employee interviews"
@@ -10153,6 +10178,11 @@ msgstr "Grant it"
 #: src/activity/audit-words.ts
 msgid "Granted a permission"
 msgstr "Granted a permission"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Graphite"
+msgstr "Graphite"
 
 #: src/apps/app-data.tsx
 msgid "Grasp"
@@ -18440,6 +18470,11 @@ msgstr "Roles"
 msgid "Rome"
 msgstr "Rome"
 
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Rose"
+msgstr "Rose"
+
 #: src/settings/event-sources.tsx
 msgid "Rotate"
 msgstr "Rotate"
@@ -22008,6 +22043,10 @@ msgstr "The code package library can't be reached right now. Try again in a minu
 msgid "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
 msgstr "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
 
+#: src/settings/accent-settings.tsx
+msgid "The colour of buttons, selections and your messages. Default keeps the theme’s own."
+msgstr "The colour of buttons, selections and your messages. Default keeps the theme’s own."
+
 #: src/brain/skills-page.tsx
 msgid "The company has no skills of its own yet."
 msgstr "The company has no skills of its own yet."
@@ -25374,6 +25413,11 @@ msgstr "Views"
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Views of this piece of work"
 msgstr "Views of this piece of work"
+
+#: src/settings/accent-settings.tsx
+msgctxt "an accent colour"
+msgid "Violet"
+msgstr "Violet"
 
 #: src/brain/brain.ts
 msgid "Vision"

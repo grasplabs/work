@@ -6,7 +6,8 @@
 // (the dot brain, the chat's backdrop, an agent's figure); and Damsko's
 // theme, its colours (Evergreen,
 // Pine, Paper), as the root's `data-theme`, which index.html starts at
-// Evergreen. Loaded as a classic
+// Evergreen, and the person's accent over it as `data-accent`, left out
+// while they keep the theme's own. Loaded as a classic
 // script in <head>, so it runs before first paint and nothing flashes. A
 // file, not inline: the CSP allows no inline script. The build copies it
 // into `/assets/` under its content's hash (vite.config.ts), as it names
@@ -87,12 +88,23 @@ if (!Object.hasOwn(document.documentElement.dataset, "standalone")) {
 {
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const ids = new Set(["evergreen", "pine", "paper"]);
+  const accents = new Set([
+    "emerald",
+    "cobalt",
+    "violet",
+    "amber",
+    "rose",
+    "graphite",
+  ]);
+  const keys = new Set(["grasp-theme", "grasp-theme-id", "grasp-accent"]);
   const apply = () => {
     let theme = null;
     let id = null;
+    let accent = null;
     try {
       theme = localStorage.getItem("grasp-theme");
       id = localStorage.getItem("grasp-theme-id");
+      accent = localStorage.getItem("grasp-accent");
     } catch {
       // Storage blocked: follow the system, in Evergreen.
     }
@@ -104,12 +116,17 @@ if (!Object.hasOwn(document.documentElement.dataset, "standalone")) {
     document.documentElement.dataset.mode =
       theme === "light" || theme === "dark" ? theme : "system";
     document.documentElement.dataset.theme = ids.has(id) ? id : "evergreen";
+    if (accents.has(accent)) {
+      document.documentElement.dataset.accent = accent;
+    } else {
+      delete document.documentElement.dataset.accent;
+    }
   };
   apply();
   dark.addEventListener("change", apply);
   document.addEventListener("grasp-theme", apply);
   addEventListener("storage", (event) => {
-    if (event.key === "grasp-theme" || event.key === "grasp-theme-id") {
+    if (keys.has(event.key)) {
       apply();
     }
   });

@@ -415,7 +415,7 @@ const styles = stylex.create({
   },
   // A choice is a card: its own surface with a low lift, the whole card the target, at least a
   // finger tall. Under a pointer its edge strengthens; pressed, the shared press scale; chosen, the
-  // quiet fill and its mark filled inside a firm edge, so it never rests on colour alone. Every
+  // action's quiet wash and its mark filled inside a firm edge, so it never rests on colour alone. Every
   // card is as tall as the tallest: a card of one line stands its words in the middle.
   choice: {
     position: "relative",
@@ -433,7 +433,7 @@ const styles = stylex.create({
     cornerShape: radius.shape,
     backgroundColor: {
       default: colors.card,
-      ":has([aria-checked=true])": colors.accent,
+      ":has([aria-checked=true])": colors.bubbleTinted,
     },
     boxShadow: {
       default: shadow.sm,
@@ -461,7 +461,7 @@ const styles = stylex.create({
   own: {
     backgroundColor: {
       default: colors.card,
-      ":has(input[type=text]:not(:placeholder-shown))": colors.accent,
+      ":has(input[type=text]:not(:placeholder-shown))": colors.bubbleTinted,
     },
     cursor: "text",
   },

@@ -885,3 +885,115 @@
   --damsko-primary-sheen: linear-gradient(var(--damsko-button-sheen), transparent);
   --damsko-bubble-tinted: var(--damsko-accent);
 }
+/* Accents: a person's own colour for the action, over any theme in either mode (after the themes, so it wins
+   on the element that carries both). Each gives its tones; the rule under them draws the glass from those:
+   the top-lit light, the bevel and the glow. The ink on every step of a fill keeps 7:1, progress-bg 5:1 on
+   every theme's grounds, and the page's ink on bubble-tinted 10:1 (apps/web/src/frame/accents.test.ts). */
+[data-accent="emerald"] {
+  --damsko-primary: oklch(0.83 0.185 160);
+  --damsko-primary-hover: oklch(0.87 0.165 161);
+  --damsko-primary-active: oklch(0.76 0.168 160);
+  --damsko-primary-lit: oklch(0.855 0.18 161);
+  --damsko-primary-deep: oklch(0.78 0.172 160);
+  --damsko-primary-foreground: oklch(0.22 0.045 162);
+  --damsko-primary-disabled: light-dark(oklch(0.83 0.185 160 / 0.4), oklch(0.83 0.185 160 / 0.2));
+  --damsko-primary-foreground-disabled: light-dark(oklch(0.22 0.045 162 / 0.72), oklch(0.96 0.03 160 / 0.7));
+  --damsko-primary-gloss: oklch(1 0 none / 0.6);
+  --damsko-primary-edge: oklch(0.6 0.14 160 / 0.5);
+  --damsko-primary-glow: oklch(0.82 0.18 160);
+  --damsko-ring: light-dark(oklch(0.55 0.125 160), oklch(0.78 0.17 160));
+  --damsko-progress-bg: light-dark(oklch(0.48 0.11 160), oklch(0.88 0.14 160));
+  --damsko-bubble-tinted: light-dark(oklch(0.955 0.032 160), oklch(0.31 0.065 160));
+}
+[data-accent="cobalt"] {
+  --damsko-primary: oklch(0.43 0.19 262);
+  --damsko-primary-hover: oklch(0.47 0.19 262);
+  --damsko-primary-active: oklch(0.38 0.17 262);
+  --damsko-primary-lit: oklch(0.455 0.19 262);
+  --damsko-primary-deep: oklch(0.4 0.18 262);
+  --damsko-primary-foreground: oklch(1 0 none);
+  --damsko-primary-disabled: oklch(0.43 0.19 262 / 0.5);
+  --damsko-primary-foreground-disabled: oklch(1 0 none / 0.72);
+  --damsko-primary-gloss: oklch(1 0 none / 0.3);
+  --damsko-primary-edge: oklch(0.34 0.14 262 / 0.7);
+  --damsko-primary-glow: oklch(0.55 0.19 262);
+  --damsko-ring: light-dark(oklch(0.55 0.19 262), oklch(0.74 0.13 262));
+  --damsko-progress-bg: light-dark(oklch(0.48 0.18 262), oklch(0.8 0.1 262));
+  --damsko-bubble-tinted: light-dark(oklch(0.955 0.02 262), oklch(0.27 0.06 262));
+}
+[data-accent="violet"] {
+  --damsko-primary: oklch(0.44 0.19 295);
+  --damsko-primary-hover: oklch(0.48 0.19 295);
+  --damsko-primary-active: oklch(0.38 0.17 295);
+  --damsko-primary-lit: oklch(0.465 0.19 295);
+  --damsko-primary-deep: oklch(0.41 0.18 295);
+  --damsko-primary-foreground: oklch(1 0 none);
+  --damsko-primary-disabled: oklch(0.44 0.19 295 / 0.5);
+  --damsko-primary-foreground-disabled: oklch(1 0 none / 0.72);
+  --damsko-primary-gloss: oklch(1 0 none / 0.3);
+  --damsko-primary-edge: oklch(0.34 0.14 295 / 0.7);
+  --damsko-primary-glow: oklch(0.55 0.19 295);
+  --damsko-ring: light-dark(oklch(0.55 0.19 295), oklch(0.75 0.14 295));
+  --damsko-progress-bg: light-dark(oklch(0.48 0.18 295), oklch(0.82 0.1 295));
+  --damsko-bubble-tinted: light-dark(oklch(0.955 0.021 295), oklch(0.27 0.06 295));
+}
+[data-accent="amber"] {
+  --damsko-primary: oklch(0.83 0.16 80);
+  --damsko-primary-hover: oklch(0.87 0.145 85);
+  --damsko-primary-active: oklch(0.77 0.158 75);
+  --damsko-primary-lit: oklch(0.855 0.152 83);
+  --damsko-primary-deep: oklch(0.79 0.16 76);
+  --damsko-primary-foreground: oklch(0.24 0.05 65);
+  --damsko-primary-disabled: light-dark(oklch(0.83 0.16 80 / 0.4), oklch(0.83 0.16 80 / 0.2));
+  --damsko-primary-foreground-disabled: light-dark(oklch(0.24 0.05 65 / 0.72), oklch(0.96 0.03 80 / 0.7));
+  --damsko-primary-gloss: oklch(1 0 none / 0.6);
+  --damsko-primary-edge: oklch(0.62 0.13 70 / 0.5);
+  --damsko-primary-glow: oklch(0.8 0.16 78);
+  --damsko-ring: light-dark(oklch(0.58 0.12 70), oklch(0.8 0.15 78));
+  --damsko-progress-bg: light-dark(oklch(0.49 0.1 70), oklch(0.87 0.13 82));
+  --damsko-bubble-tinted: light-dark(oklch(0.96 0.035 85), oklch(0.26 0.04 75));
+}
+[data-accent="rose"] {
+  --damsko-primary: oklch(0.45 0.17 10);
+  --damsko-primary-hover: oklch(0.48 0.175 10);
+  --damsko-primary-active: oklch(0.39 0.15 10);
+  --damsko-primary-lit: oklch(0.465 0.175 10);
+  --damsko-primary-deep: oklch(0.42 0.16 10);
+  --damsko-primary-foreground: oklch(1 0 none);
+  --damsko-primary-disabled: oklch(0.45 0.17 10 / 0.5);
+  --damsko-primary-foreground-disabled: oklch(1 0 none / 0.72);
+  --damsko-primary-gloss: oklch(1 0 none / 0.3);
+  --damsko-primary-edge: oklch(0.34 0.14 10 / 0.7);
+  --damsko-primary-glow: oklch(0.55 0.19 10);
+  --damsko-ring: light-dark(oklch(0.55 0.19 10), oklch(0.75 0.14 10));
+  --damsko-progress-bg: light-dark(oklch(0.49 0.17 10), oklch(0.83 0.09 10));
+  --damsko-bubble-tinted: light-dark(oklch(0.96 0.02 10), oklch(0.27 0.05 10));
+}
+[data-accent="graphite"] {
+  --damsko-primary: light-dark(oklch(0.31 0.008 260), oklch(0.92 0.004 260));
+  --damsko-primary-hover: light-dark(oklch(0.4 0.008 260), oklch(0.98 0.002 260));
+  --damsko-primary-active: light-dark(oklch(0.25 0.008 260), oklch(0.84 0.006 260));
+  --damsko-primary-lit: light-dark(oklch(0.36 0.008 260), oklch(0.95 0.003 260));
+  --damsko-primary-deep: light-dark(oklch(0.28 0.008 260), oklch(0.88 0.005 260));
+  --damsko-primary-foreground: light-dark(oklch(1 0 none), oklch(0.22 0.008 260));
+  --damsko-primary-disabled: light-dark(oklch(0.31 0.008 260 / 0.5), oklch(0.92 0.004 260 / 0.14));
+  --damsko-primary-foreground-disabled: light-dark(oklch(1 0 none / 0.72), oklch(0.96 0.003 260 / 0.6));
+  --damsko-primary-gloss: light-dark(oklch(1 0 none / 0.22), oklch(1 0 none / 0.8));
+  --damsko-primary-edge: light-dark(oklch(0.2 0.008 260 / 0.7), oklch(0 0 none / 0.4));
+  --damsko-primary-glow: light-dark(oklch(0.4 0.01 260), oklch(0.9 0.005 260 / 0.5));
+  --damsko-ring: light-dark(oklch(0.5 0.01 260), oklch(0.78 0.008 260));
+  --damsko-progress-bg: light-dark(oklch(0.38 0.01 260), oklch(0.88 0.006 260));
+  --damsko-bubble-tinted: light-dark(oklch(0.95 0.004 260), oklch(0.285 0.008 260));
+}
+[data-accent] {
+  --damsko-ring-on-color: var(--damsko-primary-foreground);
+  --damsko-checkbox-bg-hover: var(--damsko-primary-hover);
+  --damsko-primary-sheen: none;
+  --damsko-primary-light: linear-gradient(180deg, var(--damsko-primary-lit), var(--damsko-primary), var(--damsko-primary-deep));
+  --damsko-primary-light-hover: linear-gradient(180deg, var(--damsko-primary-hover), var(--damsko-primary));
+  --damsko-primary-light-press: linear-gradient(180deg, var(--damsko-primary-deep), var(--damsko-primary-active));
+  --damsko-bevel-ink-face: inset 0 1px 0.5px var(--damsko-primary-gloss), inset 0 -1px 1px oklch(0 0 none / 0.16), inset 0 0 0 1px var(--damsko-primary-edge);
+  --damsko-bevel-ink: var(--damsko-bevel-ink-face), 0 1px 2px light-dark(oklch(0 0 none / 0.09), transparent), 0 4px 12px color-mix(in oklab, var(--damsko-primary-glow) 20%, transparent);
+  --damsko-bevel-ink-hover: var(--damsko-bevel-ink-face), 0 1px 2px light-dark(oklch(0 0 none / 0.09), transparent), 0 6px 18px color-mix(in oklab, var(--damsko-primary-glow) 34%, transparent);
+  --damsko-bevel-ink-press: var(--damsko-bevel-ink-face), 0 1px 1px light-dark(oklch(0 0 none / 0.09), transparent), 0 1px 4px color-mix(in oklab, var(--damsko-primary-glow) 20%, transparent), inset 0 2px 4px oklch(0 0 none / 0.2);
+}

@@ -20,10 +20,12 @@ import { signOut } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { useOrganizationName } from "./organization-name.tsx";
 import {
+  applyAccent,
   applyTheme,
   applyThemeId,
   chooseTheme,
   onThemeChange,
+  readAccent,
   readTheme,
   readThemeId,
 } from "./theme.ts";
@@ -74,6 +76,7 @@ export const PersonMenu = ({
   useEffect(() => {
     applyTheme(readTheme(identity.userId));
     applyThemeId(readThemeId(identity.userId));
+    applyAccent(readAccent(identity.userId));
   }, [identity.userId]);
   // The menu is gone once pressed: a sign-out core didn't carry out is
   // said in a toast, and the page stays.
