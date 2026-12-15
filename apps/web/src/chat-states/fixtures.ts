@@ -102,6 +102,70 @@ const late = invoices.filter((invoice) => invoice.dueIn < 0);
 
 Start with the bank lines: it is the quickest win.`;
 
+export const tables = {
+  figures: `These are the clients who still owe us.
+
+| Client | Open invoices | Amount | Oldest |
+| :--- | ---: | ---: | ---: |
+| Northwind | 4 | € 12,400 | 31 days |
+| Acme | 2 | € 3,150 | 12 days |
+| Halden & Sons | 1 | € 980 | 8 days |
+| Fjord Logistics | 7 | € 28,720 | 64 days |
+
+Start with Fjord Logistics: it is the oldest and the largest.`,
+  short: `Two steps take most of the time.
+
+| Step | Today | Could be |
+| --- | --- | --- |
+| Collect invoices | 3 days | 1 day |
+| Match bank lines | 2 days | 2 hours |`,
+  wide: `Each month, side by side.
+
+| Client | July | August | September | October | November | December | Total |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Northwind | 1,200 | 980 | 1,430 | 2,010 | 1,870 | 1,120 | 8,610 |
+| Acme | 640 | 720 | 510 | 880 | 930 | 760 | 4,440 |
+| Fjord Logistics | 3,400 | 3,150 | 4,020 | 3,870 | 4,410 | 3,980 | 22,830 |`,
+  long: `What each option means.
+
+| Option | What it does | Watch out for |
+| --- | --- | --- |
+| **Remind** | Sends a short, friendly mail three days before the due date | Clients who pay by direct debit |
+| **Escalate** | Puts the account manager in the loop after two weeks | Only for amounts over € 1,000 |`,
+};
+
+/** A chat with many questions: the rail beside it goes between them. */
+export const longChat: ChatMessage[] = [
+  ["Why is our month-end close slow?", rich],
+  [
+    "Who is always late with invoices?",
+    "Contoso, three months in a row. Their invoices go to an address nobody reads. Northwind is late now and then, mostly around holidays.",
+  ],
+  ["Show me who still owes us", tables.figures],
+  [
+    "Can you remind them?",
+    "Yes. I'd send a short, friendly mail three days before the due date, and a firmer one a week after it.",
+  ],
+  ["How long do the bank lines take?", tables.short],
+  [
+    "What if we match them automatically?",
+    "Then two days become about two hours. Someone still looks at the ones that don't match: around one in twenty.",
+  ],
+  ["And per month?", tables.wide],
+  [
+    "Which client should I call first?",
+    "Fjord Logistics. It is the oldest and the largest, and Lena there answers quickly.",
+  ],
+  ["What are my options?", tables.long],
+  [
+    "Thanks, put this in a note for Ben",
+    "Done. Ben can read it in the finance notes: the three causes, who to call and what we could match automatically.",
+  ],
+].flatMap(([question = "", answer = ""], at) => [
+  ask(at * 2 + 1, question),
+  reply(at * 2 + 2, answer),
+]);
+
 export const oneQuestion = {
   callId: "ask-1",
   questions: [

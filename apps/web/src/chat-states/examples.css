@@ -1,0 +1,54 @@
+/* Two more looks for an answer's table, to choose from beside the card.
+   Local only: the one chosen is built into the table itself. */
+[data-look="lines"] [data-slot="table-frame"] > div {
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+[data-look="lines"] [data-slot="markdown-table"] th {
+  background: none !important;
+  color: var(--damsko-foreground) !important;
+  box-shadow: inset 0 -1px 0 var(--damsko-foreground);
+}
+[data-look="lines"] [data-slot="markdown-table"] :is(th, td) {
+  padding-inline: 0 1.5rem !important;
+}
+[data-look="lines"] [data-slot="markdown-table"] :is(th, td):last-child {
+  padding-inline-end: 0 !important;
+}
+[data-look="inset"] [data-slot="table-frame"] > div {
+  border: 0 !important;
+  border-radius: 1.25rem !important;
+  background: var(--damsko-muted) !important;
+  padding: 0.25rem !important;
+}
+[data-look="inset"] [data-slot="markdown-table"] table {
+  border-collapse: separate !important;
+  border-spacing: 0 !important;
+}
+[data-look="inset"] [data-slot="markdown-table"] th {
+  background: none !important;
+}
+[data-look="inset"] [data-slot="markdown-table"] tr {
+  background: none !important;
+}
+[data-look="inset"] [data-slot="markdown-table"] td {
+  background: var(--damsko-background) !important;
+}
+[data-look="inset"] tbody tr:not(:last-child) td {
+  border-block-end: 1px solid var(--damsko-border) !important;
+}
+[data-look="inset"] tbody tr:first-child td:first-child {
+  border-start-start-radius: 1rem;
+}
+[data-look="inset"] tbody tr:first-child td:last-child {
+  border-start-end-radius: 1rem;
+}
+[data-look="inset"] tbody tr:last-child td:first-child {
+  border-end-start-radius: 1rem;
+}
+[data-look="inset"] tbody tr:last-child td:last-child {
+  border-end-end-radius: 1rem;
+}
+[data-look="lines"] [data-slot="table-actions"] {
+  background: var(--damsko-background) !important;
+}

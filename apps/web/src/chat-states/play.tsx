@@ -30,7 +30,10 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     height: "40rem",
-    maxWidth: "52rem",
+    maxWidth: "66rem",
+    // As the chat's page, for its rail of questions.
+    containerName: "chat-page",
+    containerType: "inline-size",
     width: "100%",
     marginInline: "auto",
     overflow: "clip",
@@ -43,8 +46,18 @@ const styles = stylex.create({
     minHeight: 0,
     display: "flex",
     flexDirection: "column",
+    maxWidth: "48rem",
+    width: "100%",
+    marginInline: "auto",
   },
-  foot: { paddingInline: space["4"], paddingBlockEnd: space["4"] },
+  foot: {
+    boxSizing: "border-box",
+    maxWidth: "48rem",
+    width: "100%",
+    marginInline: "auto",
+    paddingInline: space["4"],
+    paddingBlockEnd: space["4"],
+  },
   box: { maxWidth: "none" },
   tries: {
     display: "flex",
@@ -467,6 +480,20 @@ export const PlayedChat = () => {
             {label}
           </Button>
         ))}
+        <Button
+          disabled={working}
+          onClick={() => {
+            setChat((was) => ({
+              ...fresh,
+              turn: was.turn + 1,
+              messages: data.longChat,
+            }));
+          }}
+          size="sm"
+          variant="outline"
+        >
+          A long chat
+        </Button>
         <Button
           onClick={() => {
             setChat((was) => ({ ...fresh, turn: was.turn + 1 }));

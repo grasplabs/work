@@ -19,6 +19,7 @@ import { withQuote } from "../chat/quote.ts";
 import { ChatSources } from "../chat/sources.tsx";
 import { ChatThread } from "../chat/thread.tsx";
 import { useWaitingForYou } from "../chat/waiting-for-you.tsx";
+import { SourceChips, SourceLine, TableLook } from "./examples.tsx";
 import * as data from "./fixtures.ts";
 import { ask, reply, result, tool, when, writing } from "./fixtures.ts";
 import { PlayedChat } from "./play.tsx";
@@ -195,6 +196,56 @@ const plan = {
 const working = (over: Partial<ThreadProps>) => (
   <Thread messages={[q]} running {...over} />
 );
+
+const read = ["gmail", "linear"];
+
+/** Looks to choose from: A is what the chat has now. */
+const choices: { name: string; states: State[] }[] = [
+  {
+    name: "Choose: sources",
+    states: [
+      s(
+        "A. In the row of icons, opens a list",
+        <Thread
+          messages={[q, done]}
+          sources={<ChatSources names={names} sources={read} />}
+        />
+      ),
+      s(
+        "B. Small names under the answer",
+        <Thread
+          forYou={<SourceChips names={names} sources={read} />}
+          messages={[q, done]}
+        />
+      ),
+      s(
+        "C. One quiet line",
+        <Thread
+          forYou={<SourceLine names={names} sources={read} />}
+          messages={[q, done]}
+        />
+      ),
+    ],
+  },
+  {
+    name: "Choose: tables",
+    states: [
+      s("A. Round card", <Thread messages={[reply(2, data.tables.figures)]} />),
+      s(
+        "B. Open, only lines",
+        <TableLook look="lines">
+          <Thread messages={[reply(2, data.tables.figures)]} />
+        </TableLook>
+      ),
+      s(
+        "C. White rows in a soft frame",
+        <TableLook look="inset">
+          <Thread messages={[reply(2, data.tables.figures)]} />
+        </TableLook>
+      ),
+    ],
+  },
+];
 
 const groups: { name: string; states: State[] }[] = [
   {
@@ -468,6 +519,19 @@ const groups: { name: string; states: State[] }[] = [
     ],
   },
   {
+    name: "Tables",
+    states: [
+      s(
+        "With figures",
+        <Thread messages={[q, reply(2, data.tables.figures)]} />,
+        true
+      ),
+      s("Short", <Thread messages={[q, reply(2, data.tables.short)]} />, true),
+      s("Many columns", <Thread messages={[q, reply(2, data.tables.wide)]} />),
+      s("Long words", <Thread messages={[q, reply(2, data.tables.long)]} />),
+    ],
+  },
+  {
     name: "When it ends another way",
     states: [
       s(
@@ -724,6 +788,21 @@ export const ChatStatesBoard = () => (
   <div data-board="" {...stylex.props(styles.page)}>
     <div {...stylex.props(styles.inner)}>
       <PlayedChat />
+      {choices.map(({ name, states }) => (
+        <section key={name} {...stylex.props(styles.group)}>
+          <h2 {...stylex.props(styles.heading)}>{name}</h2>
+          <div {...stylex.props(styles.grid)}>
+            {states.map((state) => (
+              <div key={state.name} {...stylex.props(styles.state)}>
+                <Text color="muted" size="sm">
+                  {state.name}
+                </Text>
+                <div {...stylex.props(styles.frame)}>{state.show}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
       {groups.map((group, at) => (
         <section
           data-group={at}
