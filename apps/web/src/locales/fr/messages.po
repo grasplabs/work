@@ -4008,7 +4008,6 @@ msgstr "L'approuver remplace le skill {name} de l'équipe {team} pour ses membre
 #: src/activity/audit-log.tsx
 #: src/agents/agent-apps-card.tsx
 #: src/agents/agent-page.tsx
-#: src/apps/app-section.tsx
 #: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 #: src/chat/mentions.tsx
@@ -6035,7 +6034,7 @@ msgstr "Cobalt"
 msgid "Code"
 msgstr "Code"
 
-#: src/apps/app-section.tsx
+#: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Code"
 msgstr "Code"
@@ -7123,7 +7122,7 @@ msgstr "Sombre"
 msgid "Data"
 msgstr "Données"
 
-#: src/apps/app-section.tsx
+#: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Data"
 msgstr "Données"
@@ -9993,6 +9992,11 @@ msgstr "A renoncé à transmettre un événement qu’une exécution a envoyé"
 
 #: src/apps/settings-sections.ts
 msgctxt "an app's settings section"
+msgid "General"
+msgstr "Général"
+
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace view"
 msgid "General"
 msgstr "Général"
 
@@ -17005,6 +17009,14 @@ msgstr "Aperçu"
 #: src/settings/chat-look-settings.tsx
 msgid "Preview of your chat"
 msgstr "Aperçu de votre chat"
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace view"
+msgid "Preview"
+msgstr "Aperçu"
+
+#: src/chat/backdrop/preview.tsx
+msgid "Preview of your chat background"
+msgstr "Aperçu de l’arrière-plan de votre chat"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -19769,11 +19781,6 @@ msgstr "Paramètres"
 msgctxt "a workflow's view"
 msgid "Settings"
 msgstr "Paramètres"
-
-#: src/apps/app-section.tsx
-msgctxt "an app's workspace view"
-msgid "Settings"
-msgstr "Réglages"
 
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Settings of {name}"
@@ -25683,6 +25690,11 @@ msgstr "Vues"
 
 #: src/frame/ui-words.tsx
 msgctxt "a side panel's views"
+msgid "Views"
+msgstr "Vues"
+
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace views"
 msgid "Views"
 msgstr "Vues"
 

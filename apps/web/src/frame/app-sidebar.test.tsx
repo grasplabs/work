@@ -159,9 +159,9 @@ const marked = () => ({
 const currentRows = (): string[] =>
   reachable('[aria-current="page"]').map(heard);
 
-/** Whether the level of the App the tests open shows, in place of the main list. */
-const inAppLevel = (): boolean =>
-  reachable('nav[aria-label="Invoices\'s workspace"]').length === 1;
+/** Whether the main list shows, Apps in it: no level of the App's own takes its place. */
+const onMainList = (): boolean =>
+  named('nav[aria-label="Main"] a').includes("Apps");
 
 /** A page that shows at once. */
 const page = (parent: AnyRoute, path: string, name: string) =>
@@ -484,7 +484,7 @@ describe("the sidebar's rows", () => {
     });
   });
 
-  it("say one page is the current one, never two: on Chat, a Settings section, the Brain, its part and page, a kind of Connectors, an App's code and an agent's tab", async () => {
+  it("say one page is the current one, never two: on Chat, a Settings section, the Brain, its part and page, a kind of Connectors, an App (its code, Apps), and an agent's tab", async () => {
     const { gates, go } = await sidebarOn("/");
     const chat = currentRows();
     await act(async () => {
@@ -542,7 +542,7 @@ describe("the sidebar's rows", () => {
       kind: ["Chat"],
       brain: ["Brain"],
       region: 1,
-      appCode: ["Code"],
+      appCode: ["Apps"],
       agent: ["Agents"],
     });
   });
@@ -609,7 +609,7 @@ describe("the sidebar's rows", () => {
       clickedFromAgent,
       leavingAgent: marked(),
     }).toStrictEqual({
-      inApp: { active: ["Code"], current: ["Code"] },
+      inApp: { active: ["Apps"], current: ["Apps"] },
       clickedFromApp: { active: ["Workflows"], current: ["Workflows"] },
       leavingApp: { active: ["Workflows"], current: ["Workflows"] },
       inAgent: { active: ["Agents"], current: ["Agents"] },
@@ -622,27 +622,33 @@ describe("the sidebar's rows", () => {
     });
   });
 
-  it("keep the App's level on the App's own routes, one named settings too, and give the main list back on its settings' own page", async () => {
-    const { go } = await sidebarOn("/apps/invoices/pages/settings");
+  it("keep the main list on an App its reader builds, on its own routes, one named settings too, and on its settings' own page, Apps the current row", async () => {
+    const { go } = await sidebarOn("/apps/invoices");
     await untilShown('[data-page="An App"]');
-    const onRoute = inAppLevel();
+    const onApp = { list: onMainList(), current: currentRows() };
+    await act(async () => {
+      await go("/apps/invoices/pages/settings");
+    });
+    const onRoute = { list: onMainList(), current: currentRows() };
     await act(async () => {
       await go("/apps/invoices/pages", { tab: "2" });
     });
-    const onSearch = inAppLevel();
+    const onSearch = { list: onMainList(), current: currentRows() };
     await act(async () => {
       await go("/apps/invoices/settings");
     });
     await untilShown('[data-page="An App\'s settings"]');
 
     expect({
+      onApp,
       onRoute,
       onSearch,
-      onSettings: { level: inAppLevel(), current: currentRows() },
+      onSettings: { list: onMainList(), current: currentRows() },
     }).toStrictEqual({
-      onRoute: true,
-      onSearch: true,
-      onSettings: { level: false, current: ["Apps"] },
+      onApp: { list: true, current: ["Apps"] },
+      onRoute: { list: true, current: ["Apps"] },
+      onSearch: { list: true, current: ["Apps"] },
+      onSettings: { list: true, current: ["Apps"] },
     });
   });
 

@@ -102,6 +102,7 @@ import type {
 } from "./preview-controls.tsx";
 import type { AppSettingsSection } from "./settings-sections.ts";
 import { StudioShell, useStudioMode } from "./studio-frame.tsx";
+import { StudioViews } from "./studio-views.tsx";
 import {
   TestDataEmptied,
   useAskForTestData,
@@ -121,12 +122,12 @@ const AppCode = lazy(async () => {
 
 // An App's workspace, where its builders change it, at the App's own
 // address (/apps/$app): its people get the App itself there. One bar, the
-// App's (frame/item-shell.tsx): back to the Apps and its name, the
-// preview's own controls in its middle (preview-controls.tsx), Share, and
-// Publish, the page's one main action (drafts/share-with-team.tsx), which
-// says where it stands. What the main area shows (the
-// App, Code, Data, Settings' sections) are rows of the sidebar's section,
-// the App's while its workspace is open (app-section.tsx). The main area
+// App's (frame/item-shell.tsx): its views at its start, Preview, Code,
+// Data and General (studio-views.tsx), the preview's own controls in its
+// middle (preview-controls.tsx), Share, and Publish, the page's one main
+// action (drafts/share-with-team.tsx), which says where it stands. The
+// sidebar stays the product's own. General is the App's settings, whose
+// own tabs open their sections (app-settings.tsx). The main area
 // always shows the App: an App with no page yet asks what it should do
 // (app-start.tsx), and one just made says what to do next, once
 // (made-tip.ts).
@@ -431,8 +432,9 @@ const WorkspaceBar = ({
         </>
       }
       back={back}
-      // Its builders have its level in the sidebar (app-section.tsx).
-      inSidebar
+      // Its views where the way back would stand (studio-views.tsx): the
+      // sidebar stays the product's own, Apps marked in it.
+      lead={<StudioViews view={view} />}
       // The preview's own controls in the bar's middle, never on a row of
       // their own: they give way first where the bar narrows.
       middle={previewing ? <PreviewControls {...preview} /> : undefined}

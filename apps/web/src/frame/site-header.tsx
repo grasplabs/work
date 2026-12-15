@@ -259,6 +259,7 @@ export const SiteHeader = ({
   back,
   inSidebar = false,
   title,
+  lead,
   actions,
   trailing,
   center,
@@ -270,6 +271,8 @@ export const SiteHeader = ({
   inSidebar?: boolean;
   /** The page's name, after the way back. */
   title?: string;
+  /** What stands at the bar's start in place of the way back and the name: an App's views. */
+  lead?: ReactNode;
   actions?: ReactNode;
   /**
    * Where its subject stands, an item of the row after the way back: one
@@ -309,7 +312,8 @@ export const SiteHeader = ({
           <SidebarTrigger />
         </span>
         <div {...stylex.props(styles.where)}>
-          {inSidebar && !away ? null : <WayBack back={back} title={title} />}
+          {lead ??
+            (inSidebar && !away ? null : <WayBack back={back} title={title} />)}
           {trailing}
           {startStatus}
         </div>

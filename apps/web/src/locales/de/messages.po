@@ -4008,7 +4008,6 @@ msgstr "Mit der Freigabe ersetzt er den eigenen Skill {name} des Teams {team} f√
 #: src/activity/audit-log.tsx
 #: src/agents/agent-apps-card.tsx
 #: src/agents/agent-page.tsx
-#: src/apps/app-section.tsx
 #: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 #: src/chat/mentions.tsx
@@ -6035,7 +6034,7 @@ msgstr "Kobalt"
 msgid "Code"
 msgstr "Code"
 
-#: src/apps/app-section.tsx
+#: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Code"
 msgstr "Code"
@@ -7123,7 +7122,7 @@ msgstr "Dunkel"
 msgid "Data"
 msgstr "Daten"
 
-#: src/apps/app-section.tsx
+#: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Data"
 msgstr "Daten"
@@ -9993,6 +9992,11 @@ msgstr "Das Zustellen eines Ereignisses, das eine Ausf√ºhrung gesendet hat, aufg
 
 #: src/apps/settings-sections.ts
 msgctxt "an app's settings section"
+msgid "General"
+msgstr "Allgemein"
+
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace view"
 msgid "General"
 msgstr "Allgemein"
 
@@ -17005,6 +17009,14 @@ msgstr "Vorschau"
 #: src/settings/chat-look-settings.tsx
 msgid "Preview of your chat"
 msgstr "Vorschau Ihres Chats"
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace view"
+msgid "Preview"
+msgstr "Vorschau"
+
+#: src/chat/backdrop/preview.tsx
+msgid "Preview of your chat background"
+msgstr "Vorschau Ihres Chat-Hintergrunds"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -19767,11 +19779,6 @@ msgstr "Einstellungen"
 #: src/workflows/workflow-menu.tsx
 #: src/workflows/workflow-section.tsx
 msgctxt "a workflow's view"
-msgid "Settings"
-msgstr "Einstellungen"
-
-#: src/apps/app-section.tsx
-msgctxt "an app's workspace view"
 msgid "Settings"
 msgstr "Einstellungen"
 
@@ -25683,6 +25690,11 @@ msgstr "Ansichten"
 
 #: src/frame/ui-words.tsx
 msgctxt "a side panel's views"
+msgid "Views"
+msgstr "Ansichten"
+
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace views"
 msgid "Views"
 msgstr "Ansichten"
 

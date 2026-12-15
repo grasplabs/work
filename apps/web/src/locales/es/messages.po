@@ -4008,7 +4008,6 @@ msgstr "Al aprobarla, sustituye la skill {name} del equipo {team} para sus miemb
 #: src/activity/audit-log.tsx
 #: src/agents/agent-apps-card.tsx
 #: src/agents/agent-page.tsx
-#: src/apps/app-section.tsx
 #: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 #: src/chat/mentions.tsx
@@ -6035,7 +6034,7 @@ msgstr "Cobalto"
 msgid "Code"
 msgstr "Código"
 
-#: src/apps/app-section.tsx
+#: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Code"
 msgstr "Código"
@@ -7123,7 +7122,7 @@ msgstr "Oscuro"
 msgid "Data"
 msgstr "Datos"
 
-#: src/apps/app-section.tsx
+#: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Data"
 msgstr "Datos"
@@ -9993,6 +9992,11 @@ msgstr "Dejó de intentar entregar un evento que envió una ejecución"
 
 #: src/apps/settings-sections.ts
 msgctxt "an app's settings section"
+msgid "General"
+msgstr "General"
+
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace view"
 msgid "General"
 msgstr "General"
 
@@ -17005,6 +17009,14 @@ msgstr "Vista previa"
 #: src/settings/chat-look-settings.tsx
 msgid "Preview of your chat"
 msgstr "Vista previa de tu chat"
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace view"
+msgid "Preview"
+msgstr "Vista previa"
+
+#: src/chat/backdrop/preview.tsx
+msgid "Preview of your chat background"
+msgstr "Vista previa del fondo de tu chat"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -19767,11 +19779,6 @@ msgstr "Ajustes"
 #: src/workflows/workflow-menu.tsx
 #: src/workflows/workflow-section.tsx
 msgctxt "a workflow's view"
-msgid "Settings"
-msgstr "Ajustes"
-
-#: src/apps/app-section.tsx
-msgctxt "an app's workspace view"
 msgid "Settings"
 msgstr "Ajustes"
 
@@ -25683,6 +25690,11 @@ msgstr "Vistas"
 
 #: src/frame/ui-words.tsx
 msgctxt "a side panel's views"
+msgid "Views"
+msgstr "Vistas"
+
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace views"
 msgid "Views"
 msgstr "Vistas"
 

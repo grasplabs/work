@@ -95,7 +95,6 @@ export const SettingUpBar = ({
   <ItemBar
     actions={<ShareOnceReady />}
     back={back}
-    inSidebar
     name={name}
     // On the App's studio surface (apps/studio-frame.tsx), as its bar is.
     seamless

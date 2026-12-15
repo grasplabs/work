@@ -1016,22 +1016,19 @@ export const AppSettings = ({
         within === "page" && styles.settingsPageTop
       )}
     >
-      {/* In the workspace the sections are the sidebar's rows (app-section.tsx). */}
-      {within === "page" ? (
-        <PillTabsNav label={t`Settings sections`}>
-          {sections.map((each) => (
-            <SectionLink
-              app={app.id}
-              current={each === section}
-              key={each}
-              section={each}
-              within={within}
-            >
-              {i18n._(sectionLabels[each])}
-            </SectionLink>
-          ))}
-        </PillTabsNav>
-      ) : null}
+      <PillTabsNav label={t`Settings sections`}>
+        {sections.map((each) => (
+          <SectionLink
+            app={app.id}
+            current={each === section}
+            key={each}
+            section={each}
+            within={within}
+          >
+            {i18n._(sectionLabels[each])}
+          </SectionLink>
+        ))}
+      </PillTabsNav>
       <div {...stylex.props(styles.scroll)}>
         <div {...stylex.props(styles.column)}>
           <SectionBody

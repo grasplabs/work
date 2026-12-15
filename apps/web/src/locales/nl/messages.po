@@ -4008,7 +4008,6 @@ msgstr "Met goedkeuring vervangt hij de eigen skill {name} van het team {team} v
 #: src/activity/audit-log.tsx
 #: src/agents/agent-apps-card.tsx
 #: src/agents/agent-page.tsx
-#: src/apps/app-section.tsx
 #: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 #: src/chat/mentions.tsx
@@ -6035,7 +6034,7 @@ msgstr "Kobalt"
 msgid "Code"
 msgstr "Code"
 
-#: src/apps/app-section.tsx
+#: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Code"
 msgstr "Code"
@@ -7123,7 +7122,7 @@ msgstr "Donker"
 msgid "Data"
 msgstr "Gegevens"
 
-#: src/apps/app-section.tsx
+#: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Data"
 msgstr "Gegevens"
@@ -9993,6 +9992,11 @@ msgstr "Het afleveren van een gebeurtenis die een run stuurde opgegeven"
 
 #: src/apps/settings-sections.ts
 msgctxt "an app's settings section"
+msgid "General"
+msgstr "Algemeen"
+
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace view"
 msgid "General"
 msgstr "Algemeen"
 
@@ -17005,6 +17009,14 @@ msgstr "Voorbeeld"
 #: src/settings/chat-look-settings.tsx
 msgid "Preview of your chat"
 msgstr "Voorbeeld van je chat"
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace view"
+msgid "Preview"
+msgstr "Voorbeeld"
+
+#: src/chat/backdrop/preview.tsx
+msgid "Preview of your chat background"
+msgstr "Voorbeeld van je chatachtergrond"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -19767,11 +19779,6 @@ msgstr "Instellingen"
 #: src/workflows/workflow-menu.tsx
 #: src/workflows/workflow-section.tsx
 msgctxt "a workflow's view"
-msgid "Settings"
-msgstr "Instellingen"
-
-#: src/apps/app-section.tsx
-msgctxt "an app's workspace view"
 msgid "Settings"
 msgstr "Instellingen"
 
@@ -25683,6 +25690,11 @@ msgstr "Weergaven"
 
 #: src/frame/ui-words.tsx
 msgctxt "a side panel's views"
+msgid "Views"
+msgstr "Weergaven"
+
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace views"
 msgid "Views"
 msgstr "Weergaven"
 

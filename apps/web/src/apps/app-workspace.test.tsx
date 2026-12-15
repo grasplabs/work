@@ -1169,6 +1169,14 @@ const barLayout = () => {
   const controls = bar.querySelector('fieldset[aria-label="Preview"]');
   const buttons = end === null ? [] : [...end.querySelectorAll("button")];
   return {
+    // The views at the bar's start, the one shown marked with "*".
+    views: [
+      ...(start?.querySelectorAll<HTMLElement>('[aria-label="Views"] button') ??
+        []),
+    ].map(
+      (each) =>
+        `${nameOf(each)}${each.getAttribute("aria-pressed") === "true" ? "*" : ""}`
+    ),
     slots: [...bar.children].map((child) =>
       child instanceof HTMLElement ? child.dataset.slot : undefined
     ),
@@ -1181,6 +1189,17 @@ const barLayout = () => {
     statusInEnd: end?.querySelector("output") !== null,
     publishInEnd: buttons.some((each) => nameOf(each) === "Publish"),
   };
+};
+
+/** One of the views at the bar's start, by its name. */
+const viewIn = (name: string): HTMLElement => {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>('[aria-label="Views"] button'),
+  ].find((each) => nameOf(each) === name);
+  if (found === undefined) {
+    throw new Error(`No view ${name}`);
+  }
+  return found;
 };
 
 /** Each "\u2026" there is, its items, as a press opens it. */
@@ -2734,6 +2753,65 @@ describe(AppWorkspace, () => {
       "?view=data": { barReachable: true, viewApp: false },
       "?view=settings": { barReachable: true, viewApp: false },
       readOnly: { barShown: true, viewApp: false },
+    });
+  });
+
+  it("goes between Preview, Code, Data and General from the bar's start, keeping the width asked, General with a tab for each of the App's settings' sections", async () => {
+    socketsTo(new PreviewingCore(undefined, deskOfVersion1));
+    const { router } = await opened(
+      fakeApps({ currentVersion: 1 }).apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "draft",
+      undefined,
+      "tablet"
+    );
+    await settled();
+    const at = () => ({
+      search: router.state.location.searchStr,
+      views: barLayout().views,
+    });
+    await press(viewIn("Code"));
+    const code = at();
+    await press(viewIn("General"));
+    const general = {
+      ...at(),
+      sections: [
+        ...document.querySelectorAll<HTMLAnchorElement>(
+          'nav[aria-label="Settings sections"] a'
+        ),
+      ].map(
+        (each) =>
+          `${each.textContent}${each.getAttribute("aria-current") === "page" ? "*" : ""} ${each.getAttribute("href") ?? ""}`
+      ),
+    };
+    await press(viewIn("Preview"));
+
+    expect({ code, general, preview: at() }).toStrictEqual({
+      code: {
+        search: "?width=tablet&view=code",
+        views: ["Preview", "Code*", "Data", "General"],
+      },
+      general: {
+        search: "?width=tablet&view=settings",
+        views: ["Preview", "Code", "Data", "General*"],
+        sections: [
+          "General* /apps/invoice-desk?view=settings&section=general",
+          "Sharing /apps/invoice-desk?view=settings&section=sharing",
+          "History /apps/invoice-desk?view=settings&section=history",
+          "Connections /apps/invoice-desk?view=settings&section=connections",
+          "Webhooks /apps/invoice-desk?view=settings&section=webhooks",
+        ],
+      },
+      preview: {
+        search: "?width=tablet",
+        views: ["Preview*", "Code", "Data", "General"],
+      },
     });
   });
 
@@ -4846,7 +4924,7 @@ describe(AppWorkspace, () => {
     }).toStrictEqual({ settingUp: false, frame: true });
   });
 
-  it("centers preview controls in the header's own middle track and keeps the bar stable across preview, live, code, data and settings views", async () => {
+  it("centers preview controls in the header's own middle track, the views at its start, and keeps the bar stable across preview, live, code, data and settings views", async () => {
     socketsTo(new PreviewingCore(undefined, deskOfVersion1));
     const { router } = await opened(
       fakeApps({ currentVersion: 1 }).apps,
@@ -4865,7 +4943,8 @@ describe(AppWorkspace, () => {
 
     const preview = barLayout();
     const publishBefore = publishButton();
-    // The sidebar, out of sight, shows no way back: the bar does.
+    // The sidebar, out of sight or not, keeps Apps: the bar's start has
+    // the views, never a way back.
     const foldSidebar = async () => {
       await act(async () => {
         document.dispatchEvent(
@@ -4882,8 +4961,7 @@ describe(AppWorkspace, () => {
     await foldSidebar();
     const folded = {
       back: barLayout().wayBack,
-      named: document.querySelector('a[aria-label^="Back to"] + [title]')
-        ?.textContent,
+      views: barLayout().views,
     };
     await foldSidebar();
 
@@ -4910,8 +4988,12 @@ describe(AppWorkspace, () => {
     }
 
     expect({ folded, preview, live, otherViews }).toStrictEqual({
-      folded: { back: "/apps", named: "Invoices" },
+      folded: {
+        back: null,
+        views: ["Preview*", "Code", "Data", "General"],
+      },
       preview: {
+        views: ["Preview*", "Code", "Data", "General"],
         slots: ["site-header-start", "site-header-center", "site-header-end"],
         wayBack: null,
         testDataInStart: true,
@@ -4921,6 +5003,7 @@ describe(AppWorkspace, () => {
         publishInEnd: true,
       },
       live: {
+        views: ["Preview*", "Code", "Data", "General"],
         slots: ["site-header-start", "site-header-center", "site-header-end"],
         wayBack: null,
         testDataInStart: false,
@@ -4931,6 +5014,7 @@ describe(AppWorkspace, () => {
       },
       otherViews: {
         code: {
+          views: ["Preview", "Code*", "Data", "General"],
           slots: ["site-header-start", "site-header-end"],
           wayBack: null,
           testDataInStart: false,
@@ -4941,6 +5025,7 @@ describe(AppWorkspace, () => {
           keptPublishNode: true,
         },
         data: {
+          views: ["Preview", "Code", "Data*", "General"],
           slots: ["site-header-start", "site-header-end"],
           wayBack: null,
           testDataInStart: false,
@@ -4951,6 +5036,7 @@ describe(AppWorkspace, () => {
           keptPublishNode: true,
         },
         settings: {
+          views: ["Preview", "Code", "Data", "General*"],
           slots: ["site-header-start", "site-header-end"],
           wayBack: null,
           testDataInStart: false,

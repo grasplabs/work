@@ -20,7 +20,6 @@ import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { orbIcon } from "../agents/orb/orb-icon.ts";
-import { useAppSection } from "../apps/app-section.tsx";
 import { useBrainSection } from "../brain/brain-section.tsx";
 import { useChatsSearch } from "../chat/chat-switcher.tsx";
 import { useRecentChats } from "../chat/sidebar-chats.tsx";
@@ -44,8 +43,9 @@ import type { Outside } from "./way-out.tsx";
 // grasp/frame/grasp-sidebar.tsx): Home and Chat first, then the
 // Workspace sections and the person's recent chats; while a page of an
 // area with a navigation of its own is open (Settings, the Brain,
-// Integrations, one App, one workflow), that area's level in
-// their place; the person at the foot.
+// Integrations, one workflow), that area's level in their place; the
+// person at the foot. An App keeps the main list: its workspace's views
+// stand in its own bar (apps/studio-views.tsx).
 
 /** What waits, in words, for a screen reader: the badge shows the number alone. */
 const thingsWaiting = (waiting: number): string =>
@@ -246,15 +246,10 @@ export const AppSidebar = ({
   // Each area says whether one of its pages is open; at most one is.
   const settingsSection = useSettingsSection(identity, outside);
   const brainSection = useBrainSection(identity, outside);
-  const appSection = useAppSection(identity);
   const integrationsSection = useIntegrationsSection(outside);
   const workflowSection = useWorkflowSection();
   const section =
-    settingsSection ??
-    brainSection ??
-    appSection ??
-    workflowSection ??
-    integrationsSection;
+    settingsSection ?? brainSection ?? workflowSection ?? integrationsSection;
   // On a phone the sidebar is a sheet over the page: going anywhere from it
   // closes it, so the page it went to is in view.
   useEffect(

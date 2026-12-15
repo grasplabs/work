@@ -77,6 +77,7 @@ export const ItemBar = ({
   name,
   inSidebar,
   title,
+  lead,
   state,
   status,
   middle,
@@ -90,6 +91,8 @@ export const ItemBar = ({
   inSidebar?: boolean;
   /** The item's name after the way back, where nothing else shows it. */
   title?: string;
+  /** What stands at the bar's start in place of the way back and the name: an App's views. */
+  lead?: ReactNode;
   /** Where it stands: Draft, Live and its label, or its version. */
   state?: ReactNode;
   /**
@@ -114,6 +117,7 @@ export const ItemBar = ({
       back={back}
       center={middle}
       inSidebar={inSidebar}
+      lead={lead}
       seamless={seamless}
       status={status}
       title={title}
