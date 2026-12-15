@@ -334,6 +334,8 @@ const queue = async (keys: readonly string[] = []) => {
     quickWork.kind,
     mediumWork.kind,
     pieceWork.kind,
+    pagedWork.kind,
+    pagedQuickWork.kind,
   ]);
   return {
     waiting: overview.waiting
@@ -677,11 +679,13 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
     behaviours.clear();
     await runInDurableObject(store(), (_store, state) => {
       state.storage.sql.exec(
-        "DELETE FROM work_items WHERE running = 0 AND kind IN (?, ?, ?, ?)",
+        "DELETE FROM work_items WHERE running = 0 AND kind IN (?, ?, ?, ?, ?, ?)",
         testWork.kind,
         quickWork.kind,
         mediumWork.kind,
-        longWork.kind
+        longWork.kind,
+        pagedWork.kind,
+        pagedQuickWork.kind
       );
       state.storage.sql.exec(
         "UPDATE work_model_bucket SET paused_until = 0, paused_since = NULL, pause_reason = NULL"
@@ -1942,9 +1946,9 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
   });
 
   it("takes a place for each page under way, however few items it holds, as items come in one at a time", async () => {
-    reset();
     // What earlier tests left due runs first.
     await tick(2 * 60 * 60_000);
+    reset();
     const trickled = keysOf("trickled", workAtOnce);
     const late = keyOf("late");
     const gate = flag();
@@ -1971,19 +1975,18 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
     gate.set();
     await Promise.all(ticks);
     await tick();
-    const ours = new Set([...trickled, late]);
     expect({
       whilePagesRun,
-      finished: seen.finished.filter((key) => ours.has(key)).toSorted(),
+      finished: seen.finished.toSorted(),
     }).toStrictEqual({
       whilePagesRun: { late: 0, mostAtOnce: workAtOnce },
-      finished: [...ours].toSorted(),
+      finished: [...trickled, late].toSorted(),
     });
   });
 
   it("restarts the store when handlers past their time hold every place, each a page of one", async () => {
-    reset();
     await tick(2 * 60 * 60_000);
+    reset();
     const hung = keysOf("hung-page", workAtOnce);
     const gate = flag();
     for (const key of hung) {
@@ -2018,8 +2021,8 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
   });
 
   it("counts the page an item put back is claimed again in apart from the page it first ran in, while that page's other item runs", async () => {
-    reset();
     await tick(2 * 60 * 60_000);
+    reset();
     const [first, sibling] = [keyOf("first"), keyOf("sibling")];
     const more = keysOf("more", workAtOnce - 2);
     const late = keyOf("late-again");
@@ -2059,19 +2062,18 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
     gate.set();
     await Promise.all(ticks);
     await tick();
-    const ours = new Set([first, sibling, ...more, late]);
     expect({
       whilePagesRun,
-      finished: seen.finished.filter((key) => ours.has(key)).toSorted(),
+      finished: seen.finished.toSorted(),
     }).toStrictEqual({
       whilePagesRun: { late: 0, mostAtOnce: workAtOnce },
-      finished: [...ours].toSorted(),
+      finished: [first, sibling, ...more, late].toSorted(),
     });
   });
 
   it("restarts the store when hung pages hold every place, one of them claimed again for an item put back from a page still hung", async () => {
-    reset();
     await tick(2 * 60 * 60_000);
+    reset();
     const [first, sibling] = [keyOf("first-hung"), keyOf("sibling-hung")];
     const more = keysOf("more-hung", workAtOnce - 2);
     const gate = flag();

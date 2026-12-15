@@ -1593,7 +1593,10 @@ export const workTick = async (
                   now
                 );
               } finally {
-                state.pages.delete(item.id);
+                // Unless its row, settled, was claimed again meanwhile.
+                if (state.pages.get(item.id) === page.id) {
+                  state.pages.delete(item.id);
+                }
                 underWay.delete(item.id);
               }
             })()
