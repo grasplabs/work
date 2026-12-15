@@ -367,7 +367,8 @@ const ownEvidenceChecked = async (
  * the run's. Each writer's own evidence alone (one hop: not the runs
  * whose keys it started from), read as copies are (`copiesEvidence`): as
  * the run's person reads the company, never the writer's grants. Its
- * writers are read in one statement, and checked together for each of
+ * writers are read in one statement, their evidence in one read for all
+ * (the same rows whoever reads them), and checked together for each of
  * the runs' persons. Given `read`, the writers and their evidence as it
  * holds them (`EvidenceRead`).
  */
@@ -385,13 +386,29 @@ const evidenceChecked = async (
       : readOf(read, ids).writers,
   ]);
   const byId = new Map(runs.map((run) => [run.runId, run]));
-  const byPerson = groupedBy(
-    writers.flatMap((pair) => {
-      const run = byId.get(pair.runId);
-      return run === undefined ? [] : [{ ...pair, run }];
-    }),
-    ({ run }) => run.principal
-  );
+  const pairsOfRuns = writers.flatMap((pair) => {
+    const run = byId.get(pair.runId);
+    return run === undefined ? [] : [{ ...pair, run }];
+  });
+  if (pairsOfRuns.length === 0) {
+    return checked;
+  }
+  let writersRead: EvidenceRead;
+  try {
+    writersRead =
+      read ??
+      (await evidenceReadOf(env, [
+        ...new Set(pairsOfRuns.map(({ writerRunId }) => writerRunId)),
+      ]));
+  } catch (error) {
+    settled(
+      checked,
+      pairsOfRuns.map(({ runId }) => runId),
+      error
+    );
+    return checked;
+  }
+  const byPerson = groupedBy(pairsOfRuns, ({ run }) => run.principal);
   await Promise.all(
     [...byPerson.values()].map(async (pairs) => {
       const [first] = pairs;
@@ -410,7 +427,7 @@ const evidenceChecked = async (
             })
           ),
           false,
-          read
+          writersRead
         );
       } catch (error) {
         settled(

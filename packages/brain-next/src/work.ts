@@ -509,12 +509,16 @@ export interface WorkState {
   >;
   /**
    * The page of each item this instance claimed, by the item's ID, until
-   * its attempt ends: the ID of the page's first item (an item claimed
-   * alone is a page of its own). The queue's places are its pages
-   * (`placesTaken`). Every running row is this instance's: an earlier
-   * one's are put back as the object starts (`releaseInterrupted`).
+   * its attempt ends: a number of this instance's own (`pagesClaimed`),
+   * never a row's ID, which an item put back keeps when it is claimed
+   * again (an item claimed alone is a page of its own). The queue's
+   * places are its pages (`placesTaken`). Every running row is this
+   * instance's: an earlier one's are put back as the object starts
+   * (`releaseInterrupted`).
    */
   pages: Map<number, number>;
+  /** How many pages this instance claimed: the last page's number. */
+  pagesClaimed: number;
   /** The signals of the attempts under way, by their items' keys. */
   underWay: Map<string, Set<AbortController>>;
   /**
@@ -537,6 +541,7 @@ export const newWorkState = (restart: () => void): WorkState => ({
   turns: Promise.resolve(),
   zombies: new Map(),
   pages: new Map(),
+  pagesClaimed: 0,
   underWay: new Map(),
   restart,
   restarting: false,
@@ -771,10 +776,18 @@ const placesTaken = (
   running: readonly RunningRow[]
 ): number => {
   const pages = zombiePages(state);
+  // A running row of no page known here (none: each is claimed with its
+  // page) takes a place of its own.
+  let alone = 0;
   for (const { id } of running) {
-    pages.add(state.pages.get(id) ?? id);
+    const page = state.pages.get(id);
+    if (page === undefined) {
+      alone += 1;
+    } else {
+      pages.add(page);
+    }
   }
-  return pages.size;
+  return pages.size + alone;
 };
 
 /** A parked item that comes back by itself (rule 5), `?2` the most parks. */
@@ -885,7 +898,7 @@ const pick = (
   return picked;
 };
 
-/** Items claimed together as one page, by its first item's ID. */
+/** Items claimed together as one page, by its number (`WorkState.pagesClaimed`). */
 interface Page {
   id: number;
   items: Claimed[];
@@ -913,7 +926,8 @@ const pagesOf = (
     const size = pageSizeOf(head.kind);
     const page = last.get(head.kind);
     if (size === 1 || head.connection !== null) {
-      pages.push({ id: head.id, items: [head] });
+      state.pagesClaimed += 1;
+      pages.push({ id: state.pagesClaimed, items: [head] });
     } else if (page !== undefined && page.items.length < size) {
       page.items.push(head);
     } else {
@@ -931,7 +945,8 @@ const pagesOf = (
       for (const row of rest) {
         taken.add(row.id);
       }
-      const started = { id: head.id, items: [head, ...rest] };
+      state.pagesClaimed += 1;
+      const started = { id: state.pagesClaimed, items: [head, ...rest] };
       pages.push(started);
       last.set(head.kind, started);
     }
@@ -983,7 +998,8 @@ const claim = (
     );
   } else if (running.length === 0 && state.zombies.size === 0) {
     // Alone: not even beside a handler left running past its time.
-    claimed = [{ id: alone.id, items: [alone] }];
+    state.pagesClaimed += 1;
+    claimed = [{ id: state.pagesClaimed, items: [alone] }];
   } else if (running.length === 0) {
     // Only handlers past their time stand in its way, and may never end:
     // the store restarts, which ends them, and claims nothing meanwhile.
@@ -1567,16 +1583,19 @@ export const workTick = async (
           underWay.set(
             item.id,
             (async () => {
-              await runItem(
-                storage,
-                state,
-                item,
-                { page: page.id, handOvers },
-                host,
-                now
-              );
-              state.pages.delete(item.id);
-              underWay.delete(item.id);
+              try {
+                await runItem(
+                  storage,
+                  state,
+                  item,
+                  { page: page.id, handOvers },
+                  host,
+                  now
+                );
+              } finally {
+                state.pages.delete(item.id);
+                underWay.delete(item.id);
+              }
             })()
           );
         }
