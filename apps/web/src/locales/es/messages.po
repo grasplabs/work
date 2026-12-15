@@ -1987,6 +1987,10 @@ msgstr "1 Visión"
 msgid "2 Inventory"
 msgstr "2 Inventario"
 
+#: src/home/first-account.tsx
+msgid "30-second briefs before every meeting"
+msgstr "Resúmenes de 30 segundos antes de cada reunión"
+
 #: src/brain/brain-overview.tsx
 #: src/routes/_shell.brain.index.tsx
 msgid "3D Map"
@@ -1995,6 +1999,10 @@ msgstr "Mapa 3D"
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
 msgstr "Quedan 5 minutos"
+
+#: src/home/first-account.tsx
+msgid "80% of your day, already done"
+msgstr "El 80 % de tu día, ya hecho"
 
 #: src/error-words.ts
 msgid "A change is waiting for your OK. Decide on it first, then send your message again."
@@ -2561,6 +2569,10 @@ msgstr "Acciones para {who}"
 #: src/drafts/draft-history.tsx
 msgid "Actions for the version not shared yet"
 msgstr "Acciones para la versión aún no compartida"
+
+#: src/home/first-account.tsx
+msgid "Actions held for your approval"
+msgstr "Acciones en espera de tu aprobación"
 
 #: src/agents/agent-activity-panel.tsx
 #: src/agents/agent-page.tsx
@@ -8107,10 +8119,6 @@ msgctxt "drafts a skill from an opportunity, named for it"
 msgid "Draft: “{title}”"
 msgstr "Redactar: «{title}»"
 
-#: src/home/first-account.tsx
-msgid "Drafted replies, ready to send"
-msgstr "Respuestas listas para enviar"
-
 #: src/agents/new-agent.tsx
 msgid "Drafts, events and files of their own, after confirmation."
 msgstr "Sus propios borradores, eventos y archivos, tras confirmación."
@@ -9011,10 +9019,6 @@ msgstr "Todo lo que Grasp aprendió sobre {company}, cada dato rastreable hasta 
 msgid "Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI."
 msgstr "Todo lo que hago —leer tus documentos, realizar las entrevistas y preparar el plan— funciona con IA."
 
-#: src/home/first-account.tsx
-msgid "Everything that needs you, in one place."
-msgstr "Todo lo que te necesita, en un sitio."
-
 #: src/connections/connection-audience.tsx
 msgid "Everything the Brain kept from it is erased for good, and nobody may use it from now on. This can't be undone. To open it again, choose who may use it once the erasure is done."
 msgstr "Todo lo que el Brain guardó de ella se borra para siempre, y desde ahora nadie puede usarla. No se puede deshacer. Para volver a abrirla, elige quién puede usarla cuando termine el borrado."
@@ -9022,6 +9026,10 @@ msgstr "Todo lo que el Brain guardó de ella se borra para siempre, y desde ahor
 #: src/connections/connection-list.tsx
 msgid "Everything the Brain kept from it is erased for good."
 msgstr "Todo lo que el Brain guardó de ella se borra para siempre."
+
+#: src/home/first-account.tsx
+msgid "Everything waiting on you, ready in one click."
+msgstr "Todo lo que te espera, listo con un clic."
 
 #: src/interview/guide.tsx
 msgid "Everything we say, right here to read back."
@@ -9310,10 +9318,6 @@ msgstr "Archivo"
 #: src/apps/app-data.tsx
 msgid "File {where}: {message}"
 msgstr "Archivo {where}: {message}"
-
-#: src/home/first-account.tsx
-msgid "File changes, held for your OK"
-msgstr "Cambios en archivos, con tu OK"
 
 #: src/apps/app-code.tsx
 #: src/chat/chat-files.tsx
@@ -13293,10 +13297,6 @@ msgstr "Medio"
 msgid "Meet your agent"
 msgstr "Conoce a tu agente"
 
-#: src/home/first-account.tsx
-msgid "Meeting invites, ready to send"
-msgstr "Invitaciones listas para enviar"
-
 #: src/agents/agent-templates.ts
 msgid "Meeting prep"
 msgstr "Preparación de reuniones"
@@ -17092,10 +17092,6 @@ msgstr "Se soltó {name} en la posición {position} de {total}."
 msgid "Put my changes aside"
 msgstr "Apartar mis cambios"
 
-#: src/home/first-account.tsx
-msgid "Put off now, back on time"
-msgstr "Lo que aplazas vuelve a tiempo"
-
 #: src/home/home-card.tsx
 msgid "Put off until later: {title}"
 msgstr "Pospuesto para más tarde: {title}"
@@ -18060,6 +18056,10 @@ msgstr "Reemplazó una solicitud de paquetes"
 #: src/activity/audit-words.ts
 msgid "Replaced an AI provider's key"
 msgstr "Sustituyó la clave de un proveedor de IA"
+
+#: src/home/first-account.tsx
+msgid "Replies drafted in your voice"
+msgstr "Respuestas redactadas con tu estilo"
 
 #: src/workflows/workflow-triggers.tsx
 msgctxt "ask an admin to let a trigger start"
@@ -20173,6 +20173,10 @@ msgstr "diapositiva"
 msgctxt "the chat box's edge"
 msgid "Smooth"
 msgstr "Suave"
+
+#: src/home/first-account.tsx
+msgid "Snooze anything until the moment it matters"
+msgstr "Pospón lo que sea hasta el momento en que importe"
 
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
@@ -27757,10 +27761,6 @@ msgstr "Tus conversaciones se están eliminando. Si queda alguna, vuelve a inten
 #: src/settings/chat-accounts.tsx
 msgid "Your conversations in chat apps"
 msgstr "Tus conversaciones en aplicaciones de chat"
-
-#: src/home/first-account.tsx
-msgid "Your day, sorted"
-msgstr "Tu día, ordenado"
 
 #: src/settings/directory-reads.tsx
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
