@@ -171,8 +171,6 @@ const resumed = (record: StudyInterview): LabSession => {
 };
 
 const noInterview = () => interviewErrors.create("interview.closed");
-const voiceEnded = (record: StudyInterview, now: number) =>
-  record.state.completedAt !== null || profileErased(record, now);
 
 const refuseWithdrawn = (record: StudyInterview) => {
   if (withdrawn(record)) {
@@ -1035,8 +1033,12 @@ export class InterviewLab extends DurableObject<Settings> {
       participating: participating(record),
       ...(needsVoiceConsent(record) &&
         !withdrawn(record) &&
-        !voiceEnded(record, Date.now()) && {
-          needsVoiceConsent: true as const,
+        !profileErased(record, Date.now()) && {
+          // Reading results requires no new agreement. Only a spoken addition does.
+          needsVoiceConsent:
+            record.state.progress?.person === "completed"
+              ? ("add" as const)
+              : ("resume" as const),
         }),
       recordingAvailable: this.env.RESEARCH_AUDIO !== undefined,
       recordingConsent:
@@ -1073,7 +1075,7 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #voiceSession(who: Participant) {
     const record = this.#authorized(who);
-    if (voiceEnded(record, Date.now())) {
+    if (profileErased(record, Date.now())) {
       throw interviewErrors.create("interview.ended");
     }
     if (this.#catalog.settings().paused || !this.#canUseVoice(record)) {
@@ -1317,6 +1319,15 @@ export class InterviewLab extends DurableObject<Settings> {
       };
     }
     refuseWithdrawn(record);
+    // A tab opened before the change must not discard an existing result
+    // by starting an addition before the participant agrees.
+    if (
+      previous?.person === "completed" &&
+      state.progress?.person !== "completed" &&
+      needsVoiceConsent(record)
+    ) {
+      throw interviewErrors.create("interview.notice_changed");
+    }
     // A close can precede the last upload. Leave the version untouched so
     // the same save can succeed once the first clip is durable.
     if (
@@ -1420,7 +1431,7 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #agreeVoiceProcessing(record: StudyInterview, now: number) {
     refuseWithdrawn(record);
-    if (voiceEnded(record, now)) {
+    if (profileErased(record, now)) {
       throw interviewErrors.create("interview.ended");
     }
     if (needsVoiceConsent(record)) {
@@ -1492,7 +1503,7 @@ export class InterviewLab extends DurableObject<Settings> {
           }
           case "renewVoice": {
             if (
-              voiceEnded(record, now) ||
+              profileErased(record, now) ||
               !this.#canUseVoice(record) ||
               !renewVoice(record, call.input, now)
             ) {

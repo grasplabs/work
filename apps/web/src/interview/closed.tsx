@@ -1,3 +1,4 @@
+import { interviewErrors } from "@grasp-os/shared/interview-links";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,6 +24,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
+import { failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { SaveTrouble } from "./composer.tsx";
 import { tool } from "./frame.tsx";
@@ -147,6 +149,54 @@ const moodOf = (
   return rating === 3 ? "okay" : "sad";
 };
 
+// Keep the results and rating available. A separate press after the agreement
+// is saved gives the browser a fresh gesture for the microphone.
+const AddToInterview = ({ onAdd }: { onAdd: () => void }) => {
+  const { t } = useLingui();
+  const agree = useResearch()?.agreeToAdd;
+  const [state, setState] = useState<"idle" | "saving" | { error: string }>(
+    "idle"
+  );
+  if (!agree) {
+    return (
+      <Button
+        onClick={onAdd}
+        variant="link"
+      >{t`Forgot something? Add it`}</Button>
+    );
+  }
+  const save = async () => {
+    setState("saving");
+    try {
+      await agree();
+    } catch (error) {
+      setState({
+        error: interviewErrors.codeOf(error)
+          ? failureText(error)
+          : t`We couldn’t save your agreement. Check your connection and try again.`,
+      });
+    }
+  };
+  return (
+    <div {...stylex.props(styles.words)}>
+      <Text>{t`To add something by voice, first agree to US processing.`}</Text>
+      <Text color="muted">{t`ElevenLabs will process your voice in the United States and may keep transcript data there for up to 30 days. Grasp’s recordings stay in the EU. Your earlier choices still apply.`}</Text>
+      {typeof state === "object" ? (
+        <Text aria-live="polite">{state.error}</Text>
+      ) : null}
+      <Button
+        variant="outline"
+        disabled={state === "saving"}
+        onClick={() => {
+          void save();
+        }}
+      >
+        {t`I agree and want to continue`}
+      </Button>
+    </div>
+  );
+};
+
 const useClosingNote = (readOnly: boolean): string => {
   const { t } = useLingui();
   const research = useResearch();
@@ -265,9 +315,7 @@ export const Closed = ({
           <SaveTrouble />
           {/* The way back in, one quiet link at the foot (Ruben: no clutter). */}
           <div {...stylex.props(styles.later)}>
-            <Button onClick={onAdd} variant="link">
-              {t`Forgot something? Add it`}
-            </Button>
+            <AddToInterview onAdd={onAdd} />
           </div>
         </>
       )}

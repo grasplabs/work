@@ -1855,7 +1855,7 @@ describe("Grasp Research sessions", () => {
         recordingRequired: notice >= 8,
         recordingConsent: true,
         recorded: true,
-        needsVoiceConsent: true,
+        needsVoiceConsent: "resume",
       });
       const participation = {
         action: "participate",
@@ -1879,6 +1879,10 @@ describe("Grasp Research sessions", () => {
       );
       await refused(
         await post(browser, "interview", openVoice),
+        "interview.voice_not_started"
+      );
+      await refused(
+        await post(browser, "speech", line),
         "interview.voice_not_started"
       );
       await success(await post(browser, "interview", voiceAgreement));
@@ -1916,20 +1920,61 @@ describe("Grasp Research sessions", () => {
     }
   );
 
-  it.each(["completed", "withdrawn", "revoked"])(
+  it("allows spoken additions and renewal after completion under the current notice", async () => {
+    const browser = await agreed();
+    await complete(browser);
+    await expect(
+      success(
+        await post(browser, "interview", {
+          action: "save",
+          input: { ...save, version: 1 },
+        })
+      )
+    ).resolves.toMatchObject({ saved: true });
+    const pass = await join(browser);
+    await success(
+      await post(browser, "interview", { action: "renewVoice", input: pass })
+    );
+    await success(
+      await post(browser, "interview", { action: "closeVoice", input: pass })
+    );
+  });
+
+  it("keeps earlier results available and asks for agreement only before adding by voice", async () => {
+    const browser = await agreed(10);
+    await complete(browser);
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({ needsVoiceConsent: "add" });
+    const reopen = { action: "save", input: { ...save, version: 1 } };
+    await refused(
+      await post(browser, "interview", reopen),
+      "interview.notice_changed"
+    );
+    await success(await post(browser, "results", {}));
+    await refused(
+      await post(browser, "interview", openVoice),
+      "interview.voice_not_started"
+    );
+    await success(await post(browser, "interview", voiceAgreement));
+    await expect(
+      success(await post(browser, "interview", reopen))
+    ).resolves.toMatchObject({ saved: true });
+    await closeCall(browser);
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.not.toHaveProperty("needsVoiceConsent");
+  });
+
+  it.each(["withdrawn", "revoked"])(
     "keeps a %s earlier interview closed to voice",
     async (status) => {
       const browser = await agreed(10);
-      if (status === "completed") {
-        await complete(browser);
-        await success(await post(browser, "results", {}));
-      } else if (status === "withdrawn") {
-        await success(
-          await post(browser, "interview", { action: "removeRecording" })
-        );
-      } else {
-        await manage({ action: "revoke", id: browser.id });
-      }
+      await (status === "withdrawn"
+        ? success(
+            await post(browser, "interview", { action: "removeRecording" })
+          )
+        : manage({ action: "revoke", id: browser.id }));
       await expect(
         success(await post(browser, "session", {}))
       ).resolves.not.toHaveProperty("needsVoiceConsent");

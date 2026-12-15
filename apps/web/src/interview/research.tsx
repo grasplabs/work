@@ -88,6 +88,8 @@ export interface ResearchRecording {
 
 /** A research interview: its invite, and what the host shows with the thanks once it is completed. */
 export interface Research extends ResearchInvite {
+  /** A completed interview can show its results before a fresh voice agreement. */
+  agreeToAdd?: (() => Promise<null>) | undefined;
   renderResults?: (() => ReactNode) | undefined;
   recording?: ResearchRecording | undefined;
 }

@@ -1,4 +1,5 @@
 import { labNoticeFor } from "@grasp-os/shared/interview-lab";
+import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type {
   InterviewApi,
   InterviewParticipation,
@@ -106,7 +107,7 @@ const LabPrivacyChoices = ({
       setDone(then);
     } catch (error) {
       setFailed(
-        then === "agreed"
+        then === "agreed" && !interviewErrors.codeOf(error)
           ? t`We couldn’t save your agreement. Check your connection and try again.`
           : failureText(error)
       );
@@ -437,6 +438,7 @@ export const LabInterview = ({
   expiresAt,
   persona,
   renderResults,
+  agreeToAdd,
   participating = false,
   recordingAvailable = false,
   recordingRequired = false,
@@ -446,10 +448,12 @@ export const LabInterview = ({
 }: ResearchInvite & {
   api: InterviewApi;
   renderResults?: (() => ReactNode) | undefined;
+  agreeToAdd?: (() => Promise<null>) | undefined;
   /** Without one, nothing is recorded or offered. */
   recordingHost?: LabRecordingHost | undefined;
 }) => {
   const [attempt, setAttempt] = useState(0);
+  const [agreedToAdd, setAgreedToAdd] = useState(false);
   // Only someone yet to agree reads a notice: the current one.
   const notice = labNoticeFor(
     persona,
@@ -473,6 +477,14 @@ export const LabInterview = ({
         expiresAt,
         persona,
         renderResults,
+        agreeToAdd:
+          agreeToAdd && !agreedToAdd
+            ? async () => {
+                await agreeToAdd();
+                setAgreedToAdd(true);
+                return null;
+              }
+            : undefined,
         participating,
         recordingAvailable,
         recordingRequired,

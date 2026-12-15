@@ -90,6 +90,7 @@ const render = async (
     persona?: PersonaBrief;
     results?: string;
     agree?: () => Promise<null>;
+    agreeToAdd?: () => Promise<null>;
     participating?: boolean;
     recording?: {
       host: LabRecordingHost;
@@ -112,6 +113,7 @@ const render = async (
           <LabVoiceConsent api={api} agree={extra.agree}>
             <LabInterview
               api={api}
+              agreeToAdd={extra.agreeToAdd}
               locale="en"
               expiresAt={expiresAt}
               persona={extra.persona}
@@ -483,6 +485,40 @@ describe("lab participation", () => {
     await press("Try again");
     expect(document.body.textContent).toContain("How was talking to Stephen?");
     expect(document.body.textContent).toContain("You uncovered 3 of 4 facts.");
+  });
+
+  it("keeps earlier results readable while agreement to add by voice is outstanding", async () => {
+    noNetwork();
+    const mic = browserMic({ given: true });
+    const { api } = fakeInterview({
+      open: async () =>
+        await Promise.resolve({
+          ...session,
+          progress: {
+            ...freshProgress,
+            person: "completed" as const,
+            told: true,
+          },
+        }),
+    });
+    const agreeToAdd = vi
+      .fn<() => Promise<null>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(null);
+    await render(api, {
+      participating: true,
+      results: "Earlier results",
+      agreeToAdd,
+    });
+    expect(document.body.textContent).toContain("Earlier results");
+    await press("I agree and want to continue");
+    expect(document.body.textContent).toContain(
+      "We couldn’t save your agreement"
+    );
+    expect(document.body.textContent).not.toContain("Forgot something? Add it");
+    await press("I agree and want to continue");
+    expect(document.body.textContent).toContain("Forgot something? Add it");
+    expect(mic).not.toHaveBeenCalled();
   });
 
   it("deletes a submitted interview and immediately ends access", async () => {

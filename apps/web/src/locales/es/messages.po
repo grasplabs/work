@@ -8533,6 +8533,7 @@ msgstr "Editando un flujo de trabajo"
 msgid "ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Grasp records the conversation and stores the recording in the EU with Cloudflare. Grasp researchers read and listen to your interview to improve the interviewer, never to train AI models, and nothing goes to your employer. If you play a fictional person, an AI review may also estimate how the role was played, for researchers only. You can withdraw at any time from your private link: that ends your interview and deletes its recordings. You can also delete your whole interview. Read the full <0>privacy page</0>."
 msgstr "ElevenLabs procesa tu voz en tiempo real en Estados Unidos. Mistral revisa la transcripción. Grasp graba la conversación y guarda la grabación en la UE con Cloudflare. Los investigadores de Grasp leen y escuchan tu entrevista para mejorar al entrevistador, nunca para entrenar modelos de IA, y nada llega a tu empresa. Si interpretas a una persona ficticia, una revisión con IA también puede estimar cómo se interpretó el rol, solo para los investigadores. Puedes retirarte en cualquier momento desde tu enlace privado: eso termina tu entrevista y elimina sus grabaciones. También puedes eliminar toda tu entrevista. Lee la <0>página de privacidad</0> completa."
 
+#: src/interview/closed.tsx
 #: src/interview/lab.tsx
 msgid "ElevenLabs will process your voice in the United States and may keep transcript data there for up to 30 days. Grasp’s recordings stay in the EU. Your earlier choices still apply."
 msgstr "ElevenLabs procesará tu voz en Estados Unidos y podrá conservar allí datos de la transcripción hasta 30 días. Las grabaciones de Grasp se quedan en la UE. Se mantienen tus decisiones anteriores."
@@ -11415,6 +11416,7 @@ msgctxt "kind of app"
 msgid "HR"
 msgstr "RR. HH."
 
+#: src/interview/closed.tsx
 #: src/interview/lab.tsx
 msgid "I agree and want to continue"
 msgstr "Acepto y quiero continuar"
@@ -24733,6 +24735,10 @@ msgstr "Para"
 msgid "To {toPeople}"
 msgstr "Para {toPeople}"
 
+#: src/interview/closed.tsx
+msgid "To add something by voice, first agree to US processing."
+msgstr "Para añadir algo de viva voz, primero acepta que tu voz se procese en Estados Unidos."
+
 #: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 msgctxt "what sources disagree on, waiting to be settled"
@@ -26221,6 +26227,7 @@ msgstr "Formas de empezar"
 msgid "We couldn’t find a close match. Check your notes below or say you don’t know."
 msgstr "No hemos encontrado nada parecido. Revisa tus notas más abajo o di que no lo sabes."
 
+#: src/interview/closed.tsx
 #: src/interview/lab.tsx
 msgid "We couldn’t save your agreement. Check your connection and try again."
 msgstr "No hemos podido guardar tu consentimiento. Revisa tu conexión e inténtalo de nuevo."

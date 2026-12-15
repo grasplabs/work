@@ -284,13 +284,18 @@ export const InterviewVisit = ({
         <LabVoiceConsent
           api={api}
           agree={
-            session.needsVoiceConsent
+            session.needsVoiceConsent === "resume"
               ? transport.agreeVoiceProcessing
               : undefined
           }
         >
           <LabInterview
             api={api}
+            agreeToAdd={
+              session.needsVoiceConsent === "add"
+                ? transport.agreeVoiceProcessing
+                : undefined
+            }
             recordingHost={recording}
             {...session}
             renderResults={() => (

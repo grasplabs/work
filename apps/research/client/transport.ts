@@ -30,7 +30,7 @@ export type Claimed =
   | (ResearchInvite & {
       persona?: PersonaBrief;
       recordingRequired: boolean;
-      needsVoiceConsent?: true;
+      needsVoiceConsent?: "resume" | "add";
       revoked?: undefined;
     })
   | { locale: ResearchInvite["locale"]; revoked: true };

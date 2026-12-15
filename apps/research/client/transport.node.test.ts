@@ -89,7 +89,7 @@ describe("Interview lab transport", () => {
 
   it("sends the voice processing agreement separately from claiming the link", async () => {
     const { claim, request, agreeVoiceProcessing } = setup();
-    const invitation = { locale: "en", needsVoiceConsent: true };
+    const invitation = { locale: "en", needsVoiceConsent: "resume" };
     request.mockResolvedValueOnce(Response.json(invitation));
     await expect(claim("")).resolves.toStrictEqual(invitation);
     expect(request).toHaveBeenCalledOnce();
