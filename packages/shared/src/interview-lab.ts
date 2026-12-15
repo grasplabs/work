@@ -535,6 +535,8 @@ export type LabResult =
       versions: InterviewerVersion[];
       /** Whether this environment has what public enrollment needs. */
       enrollmentConfigured: boolean;
+      /** Older Research deployments omit these staff invitation checks. */
+      invitationSetup?: { voice: boolean; audio: boolean; email: boolean };
     }
   | {
       type: "agents";

@@ -758,6 +758,11 @@ export class InterviewLab extends DurableObject<Settings> {
             JSON.parse(data) as AnonymousBenchmark
         ),
       versions: this.#versions.list(),
+      invitationSetup: {
+        voice: voiceReady,
+        audio: !!this.env.RESEARCH_AUDIO,
+        email: typeof this.env.RESEARCH_MAIL?.send === "function",
+      },
       enrollmentConfigured:
         config.enabled && voiceReady && !!this.env.RESEARCH_AUDIO,
     };

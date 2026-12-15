@@ -544,10 +544,23 @@ describe("Grasp Research sessions", () => {
   it("reports whether enrollment is configured without returning verification keys", async () => {
     await expect(research()).resolves.toMatchObject({
       enrollmentConfigured: false,
+      invitationSetup: { voice: true, audio: true, email: false },
+    });
+    await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+      Reflect.set(instance, "env", {
+        ...env,
+        LAB_ELEVENLABS_KEY: undefined,
+        RESEARCH_MAIL: { send: () => ({ messageId: "test-message" }) },
+      });
+    });
+    await expect(research()).resolves.toMatchObject({
+      enrollmentConfigured: false,
+      invitationSetup: { voice: false, audio: true, email: true },
     });
     await mailbox();
     await expect(research()).resolves.toMatchObject({
       enrollmentConfigured: true,
+      invitationSetup: { voice: true, audio: true, email: true },
     });
     expect(JSON.stringify(await research())).not.toContain("test-secret");
   });
@@ -620,6 +633,7 @@ describe("Grasp Research sessions", () => {
     };
     await expect(research()).resolves.toMatchObject({
       enrollmentConfigured: false,
+      invitationSetup: { voice: true, audio: false, email: true },
     });
     await expect(catalog()).resolves.toMatchObject({
       registrationOpen: false,
