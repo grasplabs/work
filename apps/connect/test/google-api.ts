@@ -168,6 +168,17 @@ export const fakeGoogle = (holderOf: (token: string) => string | undefined) => {
           : json(found);
       }
     ),
+    route(
+      gmailHost,
+      "GET",
+      `${users}/threads/(?<id>[^/]+)`,
+      ({ mailbox, id }) =>
+        json({
+          id,
+          historyId: "8812345",
+          messages: [2, 1].map((n) => messageMetadata(mailbox, n)),
+        })
+    ),
     route(gmailHost, "GET", `${users}/labels`, () => json(labels)),
     route(
       gmailHost,

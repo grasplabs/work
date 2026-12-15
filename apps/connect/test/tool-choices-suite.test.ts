@@ -150,6 +150,77 @@ describe("a suite connection's tool, called by the chat's agent", () => {
     });
   });
 
+  it("runs on its owner's own Home without a choice, unheld when they pressed it, but never once set to Never, through a shared connection, or with nobody there", async () => {
+    const connection = await connectionTo("sample");
+    const agent = agentFor(
+      connection.person.userId,
+      "agent-chat",
+      "interactive"
+    );
+    const home = {
+      origin: { permissionId: null, context: { type: "home" as const } },
+    };
+    const send = async (
+      authority: Parameters<typeof callAsIs>[0] = agent,
+      signed: Parameters<typeof callAsIs>[2] = home
+    ) => {
+      const asked = callAsIs(
+        authority,
+        {
+          connectionId: connection.id,
+          action: "items.send",
+          input: { ...mailbox, subject: "Hello" },
+          idempotencyKey: crypto.randomUUID(),
+        },
+        signed
+      );
+      const said = await outcome(asked);
+      if (said !== "ok") {
+        return said;
+      }
+      const { pending } = await asked;
+      return pending === undefined ? said : "held";
+    };
+    const before = api.sent.length;
+
+    const pressed = await send();
+    const sentOnPress = sentSince(before);
+    const lookup = await send(agent, { ...home, readOnly: true });
+    const unattended = await send(agentFor(connection.person.userId));
+    const other = await send(
+      agentFor(someone().userId, "agent-chat", "interactive")
+    );
+    await choose(connection.id, "items.send", "never");
+    const never = await send();
+    await choose(connection.id, "items.send", "write");
+    await env.DB.prepare(
+      "UPDATE connections SET scope = 'shared', owner_user_id = NULL WHERE id = ?"
+    )
+      .bind(connection.id)
+      .run();
+    const shared = await send();
+
+    expect({
+      pressed,
+      sentOnPress,
+      lookup,
+      unattended,
+      other,
+      never,
+      shared,
+      sent: sentSince(before),
+    }).toStrictEqual({
+      pressed: "ok",
+      sentOnPress: 1,
+      lookup: "connect.read_only",
+      unattended: "capability.invalid",
+      other: "connect.not_owner",
+      never: "connect.tool_off",
+      shared: "connect.connection_not_found",
+      sent: 1,
+    });
+  });
+
   it("goes by its choice for the chat's agent alone: an App's call goes by its grant", async () => {
     const connection = await connectionTo("sample");
 

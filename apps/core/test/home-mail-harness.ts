@@ -1,0 +1,341 @@
+import { mailAbout } from "@grasp-os/runtime/connector";
+import { fromBase64Url } from "@grasp-os/shared/encoding";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
+import type { BriefItem } from "@grasp-os/shared/waiting";
+import { env } from "cloudflare:workers";
+import { z } from "zod";
+
+import { addSource } from "../src/brain-next.ts";
+import { consentCode, stephenGoogleUrl } from "./connect-providers.ts";
+import { answeringProvider } from "./model-provider.ts";
+import type { ProviderReply, SentRequest } from "./model-provider.ts";
+import { signInConfig } from "./sign-in-config.ts";
+import { routed } from "./sign-in.ts";
+import type { signedInApi } from "./sign-in.ts";
+import { testBinding } from "./test-env.ts";
+
+// A person with a Gmail of their own on Home (home-mail.test.ts): the real
+// connect behind core, Google's APIs as stephen-google-fake.ts answers
+// them, and the same mail in the mailbox and in the person's Brain, where
+// their own sync keeps it.
+
+type Person = Awaited<ReturnType<typeof signedInApi>>;
+
+const isFetcher = (value: unknown): value is Fetcher =>
+  typeof value === "object" && value !== null && "fetch" in value;
+
+/** Sets or reads Google's side (`stephenGoogleFake`'s control). */
+const google = async (body?: unknown): Promise<Response> => {
+  const fetcher = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(fetcher)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  return await fetcher.fetch(
+    stephenGoogleUrl,
+    body === undefined
+      ? undefined
+      : { method: "POST", body: JSON.stringify(body) }
+  );
+};
+
+/** What a person lets Grasp do at Google, all of it their consent asks for. */
+const rights = [
+  "openid",
+  ...[
+    "userinfo.email",
+    "userinfo.profile",
+    "gmail.readonly",
+    "gmail.compose",
+    "gmail.send",
+    "gmail.modify",
+    "calendar.events.readonly",
+    "calendar.events",
+    "calendar.calendarlist.readonly",
+    "drive.readonly",
+    "drive.file",
+  ].map((right) => `https://www.googleapis.com/auth/${right}`),
+].join(" ");
+
+/** A mail in a person's mailbox. */
+export interface Mail {
+  thread: string;
+  from: string;
+  to?: string;
+  cc?: string;
+  replyTo?: string;
+  subject: string;
+  body: string;
+  /** How long ago it came, in minutes. */
+  ago: number;
+}
+
+const sentSchema = z.object({
+  writes: z.array(
+    z.object({ method: z.string(), path: z.string(), body: z.string() })
+  ),
+});
+
+/** The text `base64` holds, over however many lines. */
+const textOf = (base64: string): string =>
+  new TextDecoder().decode(
+    fromBase64Url(
+      base64.replaceAll(/[\s=]/gu, "").replaceAll("+", "-").replaceAll("/", "_")
+    )
+  );
+
+/** A header's value, its one encoded word (RFC 2047) read. */
+const plain = (value: string): string => {
+  const encoded = /^=\?UTF-8\?B\?(?<text>[^?]+)\?=$/u.exec(value)?.groups?.text;
+  return encoded === undefined ? value : textOf(encoded);
+};
+
+/** `raw`, a mail as Gmail takes it, read: its headers in lower case, and its text. */
+const readMail = (raw: string) => {
+  const [head = "", ...rest] = new TextDecoder()
+    .decode(fromBase64Url(raw))
+    .split("\r\n\r\n");
+  const headers = Object.fromEntries(
+    head
+      .replaceAll(/\r\n[ \t]/gu, " ")
+      .split("\r\n")
+      .map((line) => {
+        const at = line.indexOf(":");
+        return [line.slice(0, at).toLowerCase(), line.slice(at + 1).trim()];
+      })
+  );
+  const text = rest.join("\r\n\r\n").trim();
+  return {
+    to: headers.to,
+    cc: headers.cc,
+    bcc: headers.bcc,
+    subject: plain(headers.subject ?? ""),
+    inReplyTo: headers["in-reply-to"],
+    references: headers.references,
+    text:
+      headers["content-transfer-encoding"] === "base64"
+        ? textOf(text).replaceAll("\r\n", "\n")
+        : text,
+  };
+};
+
+/** `person`'s own Gmail, connected by their own consent, on their Home. */
+export const ownGmail = async (person: Person) => {
+  // Their own account: the address they sign in with.
+  const [subject = ""] = String(person.person.email).toLowerCase().split("@");
+  const mailbox = `${subject}@acme.test`;
+  const { url } = await person.api.connections.start({
+    provider: "google",
+    scope: "personal",
+  });
+  const asked = new URL(url);
+  const query = new URLSearchParams({
+    code: consentCode(asked, signInConfig.google.hostedDomain, subject, rights),
+    state: asked.searchParams.get("state") ?? "",
+  });
+  await routed(`/api/connections/callback?${query.toString()}`, {
+    headers: { cookie: person.session },
+  });
+  const listed = await person.api.connections.list();
+  const connection = listed.find(({ accountName }) => accountName === mailbox);
+  if (connection === undefined) {
+    throw new Error("Expected the person's Gmail");
+  }
+  const { id: connectionId } = connection;
+  const messages: Record<string, unknown>[] = [];
+  const world: { mailbox: string; events: unknown[]; messages: unknown[] } = {
+    mailbox,
+    events: [],
+    messages,
+  };
+  const set = async () => {
+    await google(world);
+  };
+  await set();
+
+  /** The Message-ID of each mail, by its conversation, the latest. */
+  const latest = new Map<string, string>();
+
+  return {
+    /** The Message-ID of the latest mail of `thread`. */
+    latestId: (thread: string) => latest.get(thread),
+    /** A mail arrives: in the mailbox, and, unless `unsynced`, in their Brain. */
+    receive: async (
+      {
+        thread,
+        from,
+        to = mailbox,
+        cc,
+        replyTo,
+        subject: about,
+        body,
+        ago,
+      }: Mail,
+      { unsynced = false } = {}
+    ): Promise<void> => {
+      const at = Date.now() - ago * 60_000;
+      const id = `m-${crypto.randomUUID()}`;
+      latest.set(thread, `<${id}@mail.test>`);
+      messages.push({
+        id,
+        threadId: thread,
+        labelIds: from === mailbox ? ["SENT"] : ["INBOX"],
+        internalDate: String(at),
+        payload: {
+          mimeType: "text/plain",
+          headers: [
+            ["From", from],
+            ["To", to],
+            ...(cc === undefined ? [] : [["Cc", cc]]),
+            ...(replyTo === undefined ? [] : [["Reply-To", replyTo]]),
+            ["Subject", about],
+            ["Message-ID", `<${id}@mail.test>`],
+          ].map(([name, value]) => ({ name, value })),
+        },
+      });
+      await set();
+      if (unsynced) {
+        return;
+      }
+      const facts = mailAbout(
+        {
+          at,
+          title: about,
+          thread,
+          sent: from === mailbox,
+          // Its address alone, as the mail syncs read it.
+          from: /<(?<address>[^>]+)>/u.exec(from)?.groups?.address ?? from,
+          to: [to],
+        },
+        []
+      );
+      if (facts === undefined) {
+        throw new Error("A mail with a time has facts");
+      }
+      await addSource(env, {
+        source: { producer: "sync", id: `${connectionId}/1/${id}` },
+        change: crypto.randomUUID(),
+        text: `${about.slice(0, syncItemLimits.titleLength)}\n\nFrom: ${from}\nTo: ${to}\nSubject: ${about}\n\n${body}`,
+        readers: { kind: "owner", personId: person.userId },
+        group: { producer: "sync", id: connectionId },
+        about: facts,
+      });
+    },
+    /** Their calendar holds these from now on. */
+    calendar: async (
+      events: readonly { start: string; end: string }[]
+    ): Promise<void> => {
+      world.events = events.map(({ start, end }, index) => ({
+        id: `event-${index}`,
+        status: "confirmed",
+        summary: "Taken",
+        start: { dateTime: start },
+        end: { dateTime: end },
+      }));
+      await set();
+    },
+    /** Google fails the next mail sent: after taking it (a lost answer), or refusing it. */
+    failSend: async (how: "lost" | "refused"): Promise<void> => {
+      await google({
+        failNext: "send",
+        failStatus: how === "lost" ? 503 : 400,
+      });
+    },
+    /** The mails Google was given to send from this mailbox, in order. */
+    sent: async () => {
+      const answer = await google();
+      const { writes } = sentSchema.parse(await answer.json());
+      return writes
+        .filter(({ path }) => decodeURIComponent(path).includes(mailbox))
+        .map(({ body }) => {
+          const { raw, threadId } = z
+            .object({ raw: z.string(), threadId: z.string().optional() })
+            .parse(JSON.parse(body));
+          return { thread: threadId, ...readMail(raw) };
+        });
+    },
+  };
+};
+
+/** The mail cards of `person`'s Home, as their feed lists them. */
+export const cardsOf = async (person: Person): Promise<BriefItem[]> => {
+  const { items } = await person.api.waiting.list();
+  return items.filter(
+    (item): item is BriefItem =>
+      item.kind === "brief" && item.entry.kind === "reply"
+  );
+};
+
+/** The text of a request to the model, unescaped once. */
+export const askedText = ({ body }: SentRequest): string =>
+  (JSON.stringify(body) ?? "")
+    .replaceAll(String.raw`\n`, "\n")
+    .replaceAll(String.raw`\"`, '"');
+
+const isDraft = (request: SentRequest): boolean =>
+  askedText(request).includes("# Home draft");
+
+const asReply = (value: unknown): ProviderReply => ({
+  text: JSON.stringify(value),
+  inputTokens: 1000,
+  outputTokens: 200,
+});
+
+/** A triage's card of thread `id`, with what else the model says of it. */
+export const triaged = (id: string, more: Record<string, unknown> = {}) => ({
+  type: "needs_reply",
+  source: { kind: "thread", id },
+  title: "Answer the open question",
+  summary: "They ask for an answer from you.",
+  priority: 3,
+  ...more,
+});
+
+/** A sure draft of a reply saying `body`, with what else the model says. */
+export const drafted = (body: string, more: Record<string, unknown> = {}) => ({
+  cardType: "needs_reply",
+  confidence: "high",
+  title: "Answer the open question",
+  summary: "They ask for an answer from you.",
+  primaryDraft: { mode: "reply", body },
+  ...more,
+});
+
+/**
+ * The organization's model, answering each triage with `triage` and each
+ * draft with `draft`, given the text of the request; what it was asked.
+ */
+export const homeModel = async ({
+  triage,
+  draft,
+}: {
+  triage: (asked: string) => {
+    cards: unknown[];
+    resolvesCardIds?: string[];
+  };
+  draft: (asked: string) => Record<string, Record<string, unknown>>;
+}) => {
+  const answerTo = (request: SentRequest): unknown => {
+    const asked = askedText(request);
+    if (isDraft(request)) {
+      return {
+        drafts: Object.entries(draft(asked)).map(([cardId, each]) => ({
+          cardId,
+          draft: each,
+        })),
+      };
+    }
+    return asked.includes("# Home triage") ? triage(asked) : null;
+  };
+  const provider = await answeringProvider((requests) => {
+    const last = requests.at(-1);
+    const answer = last === undefined ? null : answerTo(last);
+    return answer === null ? undefined : asReply(answer);
+  });
+  return {
+    triages: () =>
+      provider.requests
+        .map(askedText)
+        .filter((asked) => asked.includes("# Home triage")),
+    drafts: () => provider.requests.filter(isDraft).map(askedText),
+  };
+};

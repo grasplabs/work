@@ -1,0 +1,327 @@
+import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
+import type {
+  HomePrepared,
+  PreparedCards,
+  ReplyBriefEntry,
+} from "@grasp-os/shared/home-preferences";
+import type { BriefItem } from "@grasp-os/shared/waiting";
+import { useRouter } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+
+import { changeFailureText } from "../core-dropped-error.ts";
+import { useCore } from "../use-core.ts";
+import type { CardOutcome } from "./home-card.tsx";
+import type { HomeItem } from "./home-items.ts";
+
+// Home's mail, one card at a time: which mail is shown, the way to the
+// one before and after it, and what was prepared for each. Sending a
+// reply, marking a mail done or putting it off shows the next at once. The
+// mail shown stays the one shown while Home reads again, and what the
+// person wrote on a card stays with it while they look at another.
+//
+// The first few are prepared as Home opens; after that only the one shown
+// and the one after it, once the person moves on. Core stops preparing
+// ahead once Home spent its share of the day (`paused`), but always
+// prepares the mail a person came to.
+
+/** A mail that needs the person, as one of Home's items. */
+export interface MailItem extends HomeItem {
+  subject: BriefItem & { entry: ReplyBriefEntry };
+}
+
+/** Whether `item` is a mail. */
+export const isMail = (item: HomeItem): item is MailItem =>
+  item.subject.kind === "brief" && item.subject.entry.kind === "reply";
+
+/** What the person did to a card's reply before sending it. */
+export interface MailWork {
+  /** The answer picked, by its place among the card's answers. */
+  choice: number;
+  editing: boolean;
+  /** Their own words for an answer, by its place. */
+  texts: Readonly<Record<number, string>>;
+  /** The draft their words were written on; null when there was none. */
+  revision: string | null;
+}
+
+/** An answer a card offers: what it says, and whether it is a no. */
+export interface MailAnswer {
+  /** What a decision calls it; a reply and its polite no are named by the page. */
+  label: string | undefined;
+  body: string;
+  declines: boolean;
+}
+
+/** A card's answers: those of a decision, else its reply and a polite no beside it. */
+export const answersOf = (prepared: HomePrepared | null): MailAnswer[] => {
+  if (prepared === null) {
+    return [];
+  }
+  const { options, reply, decline } = prepared;
+  if (options.length > 0) {
+    return options.map((option) => ({ ...option, declines: false }));
+  }
+  return [
+    ...(reply === null
+      ? []
+      : [{ label: undefined, body: reply, declines: false }]),
+    ...(decline === null
+      ? []
+      : [{ label: undefined, body: decline, declines: true }]),
+  ];
+};
+
+/** The answer picked, its place, and what it says now: the person's words, else the draft's. */
+export const pickedOf = (
+  prepared: HomePrepared | null,
+  work: MailWork
+): { choice: number; text: string; declines: boolean } => {
+  const answers = answersOf(prepared);
+  const choice = Math.min(work.choice, Math.max(0, answers.length - 1));
+  const answer = answers[choice];
+  return {
+    choice,
+    text: work.texts[choice] ?? answer?.body ?? "",
+    declines: answer?.declines ?? false,
+  };
+};
+
+const untouched: MailWork = {
+  choice: 0,
+  editing: false,
+  texts: {},
+  revision: null,
+};
+
+/**
+ * Where preparing a card stands: on its way, not done ahead any more today,
+ * asked for and nothing came, or refused.
+ */
+export type Preparing =
+  | { state: "busy" }
+  | { state: "paused" }
+  | { state: "left" }
+  | { state: "failed"; reason: string };
+
+/** A mail at one state of its thread: what was prepared for another isn't its own. */
+const keyOf = ({ id, subject: { entry } }: MailItem): string =>
+  `${id}:${entry.latestAt}:${entry.version}`;
+
+/** Asks core to prepare `itemIds`; why not, when refused. */
+const prepare = async (
+  core: ReturnType<typeof useCore>,
+  itemIds: string[],
+  ahead: boolean
+): Promise<PreparedCards | { reason: string }> => {
+  try {
+    return await core.withSession(
+      async (session) => await session.home.prepareCards({ itemIds, ahead })
+    );
+  } catch (error) {
+    return { reason: changeFailureText(error) };
+  }
+};
+
+/** The mail to show in place of `shown` once it left: the next one open, else the first. */
+const following = (
+  mails: readonly MailItem[],
+  open: readonly MailItem[],
+  shown: string | undefined
+): MailItem | undefined => {
+  const at = mails.findIndex(({ id }) => id === shown);
+  const ids = new Set(open.map(({ id }) => id));
+  return mails.slice(at + 1).find(({ id }) => ids.has(id)) ?? open[0];
+};
+
+/** Home's mail among `cards`, one shown at a time. */
+export const useMailStack = ({
+  cards,
+  outcomes,
+  chosen,
+  canPrepare,
+}: {
+  /** Home's cards in their order, those that left this visit too. */
+  cards: readonly HomeItem[];
+  outcomes: ReadonlyMap<string, CardOutcome>;
+  /** The card the address picked. */
+  chosen: string | undefined;
+  /** Whether the company has an AI provider to prepare with. */
+  canPrepare: boolean;
+}) => {
+  const core = useCore();
+  const router = useRouter();
+  const [at, setAt] = useState(chosen);
+  // Whether the person moved on from what Home opened with.
+  const [moved, setMoved] = useState(false);
+  const [works, setWorks] = useState<Readonly<Record<string, MailWork>>>({});
+  const [made, setMade] = useState<Readonly<Record<string, HomePrepared>>>({});
+  const [dropped, setDropped] = useState<readonly string[]>([]);
+  const [asks, setAsks] = useState<
+    Readonly<Record<string, Preparing | undefined>>
+  >({});
+  const asking = useRef(new Set<string>());
+  const mails = cards.filter((item) => isMail(item));
+  const open = mails.filter(({ id }) => !outcomes.has(id));
+  const shown = open.find(({ id }) => id === at) ?? following(mails, open, at);
+  // Keeps to the mail shown, so a read that lists others moves nothing.
+  if (shown !== undefined && shown.id !== at) {
+    setAt(shown.id);
+    if (at !== undefined && outcomes.has(at)) {
+      setMoved(true);
+    }
+  }
+  const place = shown === undefined ? -1 : open.indexOf(shown);
+
+  const preparedOf = (item: MailItem): HomePrepared | null =>
+    [item.subject.prepared, made[keyOf(item)]].find(
+      (prepared) =>
+        prepared !== null &&
+        prepared !== undefined &&
+        !dropped.includes(prepared.revision)
+    ) ?? null;
+
+  /** Where preparing `item` stands; what was never asked for, or is asked again, is on its way. */
+  const preparingOf = (item: MailItem): Preparing => {
+    const state = asks[keyOf(item)];
+    return state === undefined || (state.state === "paused" && moved)
+      ? { state: "busy" }
+      : state;
+  };
+
+  const ask = async (wanted: readonly MailItem[], ahead: boolean) => {
+    // Not twice at once; what is asked for shows as on its way (`preparingOf`).
+    const items = wanted.filter((item) => !asking.current.has(keyOf(item)));
+    if (items.length === 0) {
+      return;
+    }
+    for (const item of items) {
+      asking.current.add(keyOf(item));
+    }
+    const answer = await prepare(
+      core,
+      items.map(({ id }) => id),
+      ahead
+    );
+    for (const item of items) {
+      asking.current.delete(keyOf(item));
+    }
+    const say = (what: Preparing) => {
+      setAsks((was) => ({
+        ...was,
+        ...Object.fromEntries(items.map((item) => [keyOf(item), what])),
+      }));
+    };
+    if ("reason" in answer) {
+      const { reason } = answer;
+      // What nobody asked for fails quietly: the card offers to try.
+      say(ahead ? { state: "left" } : { state: "failed", reason });
+      return;
+    }
+    setMade((was) => ({
+      ...was,
+      ...Object.fromEntries(
+        items.flatMap((item) => {
+          const prepared = answer.cards[item.id];
+          return prepared === undefined ? [] : [[keyOf(item), prepared]];
+        })
+      ),
+    }));
+    say({ state: ahead && answer.paused ? "paused" : "left" });
+  };
+
+  useEffect(() => {
+    if (!canPrepare || shown === undefined) {
+      return;
+    }
+    const isBare = (item: MailItem) =>
+      preparedOf(item) === null && asks[keyOf(item)] === undefined;
+    if (
+      moved &&
+      preparedOf(shown) === null &&
+      preparingOf(shown).state === "busy"
+    ) {
+      void ask([shown], false);
+    }
+    const ahead = (
+      moved
+        ? open.slice(place + 1, place + 2)
+        : [shown, ...open.filter((item) => item !== shown)].slice(
+            0,
+            homeBriefLimits.maxPrepared
+          )
+    ).filter((item) => isBare(item));
+    if (ahead.length > 0) {
+      void ask(ahead, true);
+    }
+  });
+
+  /** Shows the mail `id`, as the person asked. */
+  const show = (id: string) => {
+    if (id !== at) {
+      setAt(id);
+      setMoved(true);
+    }
+  };
+  // The mail, all of it together in Home's order, is one card: the mail
+  // shown, and under it those just dealt with, until they fade out.
+  const first = Math.max(
+    0,
+    cards.findIndex((item) => isMail(item))
+  );
+  const onPage: HomeItem[] = [
+    ...cards.slice(0, first),
+    ...(shown === undefined ? [] : [shown]),
+    ...mails.filter(({ id }) => outcomes.has(id)),
+    ...cards.slice(first).filter((item) => !isMail(item)),
+  ];
+  return {
+    /** The cards Home draws, in their order: one open mail among them at most. */
+    onPage,
+    /** The row lit for the card `id` looked at: for any mail, that of the mail shown. */
+    litFor: (id: string | undefined): string | undefined =>
+      mails.some((item) => item.id === id) ? (shown?.id ?? id) : id,
+    /** The mail shown; none once all were dealt with. */
+    shown,
+    /** Its place among the mail still open, from 1. */
+    place: place + 1,
+    total: open.length,
+    show,
+    /** A row was picked: shows its mail, if it is one still open. */
+    pick: (id: string) => {
+      if (open.some((item) => item.id === id)) {
+        show(id);
+      }
+    },
+    /** Shows the one `by` places on; nothing past the ends. */
+    step: (by: 1 | -1) => {
+      const next = open[place + by];
+      if (next !== undefined) {
+        show(next.id);
+      }
+    },
+    /** What the card of `item` draws and does with its reply. */
+    replyOf: (item: MailItem) => ({
+      prepared: preparedOf(item),
+      preparing: preparingOf(item),
+      canPrepare,
+      work: works[item.id] ?? untouched,
+      onWork: (work: MailWork) => {
+        setWorks((was) => ({ ...was, [item.id]: work }));
+      },
+      onPrepare: () => {
+        setAsks((was) => ({ ...was, [keyOf(item)]: undefined }));
+        setMoved(true);
+      },
+      /** Core said its draft answers a conversation that went on: it is made anew. */
+      onStale: (revision: string) => {
+        setDropped((was) => [...was, revision]);
+        setAsks((was) => ({ ...was, [keyOf(item)]: undefined }));
+        setMoved(true);
+        void router.invalidate();
+      },
+    }),
+  };
+};
+
+/** What a mail card draws and does with its reply. */
+export type MailReply = ReturnType<ReturnType<typeof useMailStack>["replyOf"]>;

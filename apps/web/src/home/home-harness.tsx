@@ -6,7 +6,11 @@ import {
   homePreferencesSchema,
   noHomePreferences,
 } from "@grasp-os/shared/home-preferences";
-import type { HomePreferences } from "@grasp-os/shared/home-preferences";
+import type {
+  HomeApi,
+  HomePrepared,
+  HomePreferences,
+} from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   HomeItemStateEntry,
@@ -119,12 +123,25 @@ export const openHome = async ({
   failReads = 0,
   brief,
   writtenOnRefresh,
+  drafts = {},
+  paused = false,
+  sendRefusals = [],
 }: {
   items: WaitingItem[];
   /** Optional Home brief metadata on the feed. */
   brief?: Partial<WaitingBriefMeta>;
   /** Items added when Look again (`home.makeBrief`) runs. */
   writtenOnRefresh?: WaitingItem[];
+  /** What core prepares for a mail, by its item, once asked. */
+  drafts?: Record<string, HomePrepared>;
+  /** Home spent its share of the day: nothing more is prepared ahead. */
+  paused?: boolean;
+  /** Why core refuses each send, the first ones; the ones after go out. */
+  sendRefusals?: (
+    | "home.slot_taken"
+    | "home.thread_moved"
+    | "home.send_unknown"
+  )[];
   /** Each Look again waits until the test lets it through (`letRefreshThrough`). */
   holdRefresh?: boolean;
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -207,6 +224,10 @@ export const openHome = async ({
   };
   const saves: { preferences: HomePreferences; version: number }[] = [];
   const muted: { itemId: string }[] = [];
+  const prepares: Parameters<HomeApi["prepareCards"]>[0][] = [];
+  const replies: Parameters<HomeApi["sendReply"]>[0][] = [];
+  const followUps: Parameters<HomeApi["followUp"]>[0][] = [];
+  const refusals = [...sendRefusals];
   let refreshes = 0;
   let unreadable = unreadableAt;
   // The saves held, each let through when the test says.
@@ -220,6 +241,9 @@ export const openHome = async ({
     starts,
     saves,
     muted,
+    prepares,
+    replies,
+    followUps,
     get refreshes() {
       return refreshes;
     },
@@ -483,6 +507,49 @@ export const openHome = async ({
           listed = [...writtenOnRefresh, ...listed];
         }
         return { brief: null, making: false, canMake: true };
+      },
+      prepareCards: async (input: (typeof prepares)[number]) => {
+        prepares.push(input);
+        await Promise.resolve();
+        return {
+          cards: Object.fromEntries(
+            input.ahead && paused
+              ? []
+              : input.itemIds.flatMap((id) =>
+                  drafts[id] === undefined ? [] : [[id, drafts[id]]]
+                )
+          ),
+          paused: input.ahead && paused,
+        };
+      },
+      sendReply: async (input: (typeof replies)[number]) => {
+        replies.push(input);
+        const refusal = refusals.shift();
+        if (refusal !== undefined) {
+          throw homePreferencesErrors.create(refusal);
+        }
+        await keep(input.itemId, { status: "dismissed", updatedAt: at });
+        return { updatedAt: at };
+      },
+      // As core: done, the card says so from then on.
+      followUp: async (input: (typeof followUps)[number]) => {
+        followUps.push(input);
+        await Promise.resolve();
+        listed = listed.map((each) =>
+          each.kind === "brief" &&
+          each.id === input.itemId &&
+          each.prepared !== null
+            ? {
+                ...each,
+                prepared: {
+                  ...each.prepared,
+                  followUps: each.prepared.followUps.map((action, index) =>
+                    index === input.index ? { ...action, done: true } : action
+                  ),
+                },
+              }
+            : each
+        );
       },
       muteSimilar: async (input: { itemId: string }) => {
         muted.push(input);

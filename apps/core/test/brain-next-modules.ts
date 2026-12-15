@@ -71,6 +71,10 @@ export const brainModules = {
   // returns, and hands it on only to the model call made for them and the
   // brief kept in their own Workspace object.
   "apps/core/src/home-brief.ts": "core",
+  // Prepares the mail cards of that brief: reads each card's own message
+  // again with core's ownSyncedReaderAs, as the brief does, for the same
+  // person's model call and Workspace object alone.
+  "apps/core/src/home-drafts.ts": "core",
   // Adds what a chat's agent read through a connection with core's
   // addSource, for the chat's person alone, and hands nothing on.
   "apps/core/src/connection-capture.ts": "core",

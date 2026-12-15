@@ -825,6 +825,17 @@ const graphRoutes: ProviderRoute<Part>[] = [
       return json(made, 201);
     }
   ),
+  route(
+    "POST",
+    `${users}/messages/[^/]+/reply`,
+    async ({ mailbox, request }) => {
+      const sent = z
+        .object({ message: z.unknown() })
+        .parse(await request.json());
+      keepTag(mailbox, `sent-${crypto.randomUUID()}`, sent.message);
+      return new Response(null, { status: 202 });
+    }
+  ),
   route("POST", `${users}/sendMail`, async ({ mailbox, request }) => {
     const sent = z.object({ message: z.unknown() }).parse(await request.json());
     keepTag(mailbox, `sent-${crypto.randomUUID()}`, sent.message);

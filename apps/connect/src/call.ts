@@ -449,24 +449,35 @@ const visitsOf = (
   return webAddressesIn(input).filter((address) => !typed.has(address));
 };
 
+/** Whether the call is made on its person's own Home (core's home-calls.ts). */
+const onHome = ({ origin }: CapabilityClaims): boolean =>
+  origin.context.type === "home";
+
 /**
  * Whether a side effect waits for its person. One a person is there for
  * (`interactive`) waits for them to confirm it on a view of the exact
  * input (R7), a read that visits a web address too (`visitsOf`). A
  * workflow run's side effects come from reviewed code or pass a decision,
- * and run. The held action a person just confirmed (`held`) runs.
+ * and run. The held action a person just confirmed (`held`) runs, and so
+ * does what they pressed on their own Home (`onHome`): core signs a side
+ * effect there only for that press, on exactly what they were shown.
  */
 const mustHold = (
-  { authority }: CapabilityClaims,
+  claims: CapabilityClaims,
   held: HeldAction | undefined
-): boolean => held === undefined && authority.mode === "interactive";
+): boolean =>
+  held === undefined &&
+  claims.authority.mode === "interactive" &&
+  !onHome(claims);
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
  * action, only while it reaches the account it reached when the action was
  * held (CN15). A call no grant allows may change something only through a
  * shared connection (core's ungranted-reads.ts): through a personal one,
- * it may only read.
+ * it may only read. A call of the person's own Home reaches their own
+ * personal connections alone, and may change something there
+ * (`mustHold`).
  */
 export const connectionFor = async (
   env: Env,
@@ -481,6 +492,12 @@ export const connectionFor = async (
   );
   if (held !== undefined && connection.accountId !== held.accountId) {
     throw connectErrors.create("connect.connection_changed");
+  }
+  if (onHome(claims)) {
+    if (connection.ownerUserId === null) {
+      throw connectErrors.create("connect.connection_not_found");
+    }
+    return connection;
   }
   if (
     claims.origin.permissionId === null &&

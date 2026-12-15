@@ -56,6 +56,32 @@ const slow = { timeout: 60_000 };
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
+/** What the triage says of a mail's card beside its words. */
+const triaged: Pick<
+  Extract<HomeBrief["entries"][number], { kind: "reply" }>,
+  | "card"
+  | "priority"
+  | "consultSkills"
+  | "needsCalendar"
+  | "declineSuitable"
+  | "thread"
+  | "latestAt"
+  | "version"
+  | "people"
+  | "related"
+> = {
+  card: "needs_reply",
+  priority: 3,
+  consultSkills: [],
+  needsCalendar: false,
+  declineSuitable: false,
+  thread: "t-1",
+  latestAt: "2027-03-27T07:30:00.000Z",
+  version: 1,
+  people: [],
+  related: [],
+};
+
 const invoiceMail = { to: "ben@acme.test", subject: "Invoice INV-7" };
 
 /** The feed's items of `kind`, for `person`. */
@@ -1011,6 +1037,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: mailKey,
           text: "Lena asks for the signed contract",
           at: "2027-03-27T07:30:00.000Z",
@@ -1143,6 +1170,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: mailKey,
           text: "Lena asks for the signed contract",
           at: "2027-03-27T07:30:00.000Z",
@@ -1308,6 +1336,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: `mail:${myId}/${await sha256Hex(heldThreadId)}`,
           text: "Held mail thread",
           at: "2027-03-27T07:00:00.000Z",
@@ -1320,6 +1349,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: `mail:${myId}/${await sha256Hex("thread-outlook-held")}`,
           text: "Held Outlook message",
           at: "2027-03-27T07:10:00.000Z",
@@ -1332,6 +1362,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: keptMailKey,
           text: "Kept mail thread",
           at: "2027-03-27T07:30:00.000Z",
@@ -1450,6 +1481,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: mailKey,
           // Cover every quote family: Pi/Pf («»‛”), low (‚„), fullwidth (＂＇),
           // CJK (〝〞〟), ornament (❝❞), angle brackets, and control chars.

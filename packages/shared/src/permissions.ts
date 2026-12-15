@@ -715,10 +715,11 @@ export const authoritySchema = z
 export type Authority = z.infer<typeof authoritySchema>;
 
 /**
- * Where an App, agent or independent workflow works: a chat, an App, or a
- * run of an independent workflow
- * (`workflowRun`, core's workflows/resource-calls.ts). The host sets it,
- * like the authority.
+ * Where an App, agent or independent workflow works: a chat, an App, a run
+ * of an independent workflow
+ * (`workflowRun`, core's workflows/resource-calls.ts), or the Home of the
+ * person it acts for (`home`, core's home-calls.ts). The host sets it, like
+ * the authority.
  */
 const chatContextSchema = chatRefSchema.extend({ type: z.literal("chat") });
 const appContextSchema = z.strictObject({
@@ -740,6 +741,13 @@ export const workContextSchema = z.discriminatedUnion("type", [
      */
     filesFrom: z.string().min(1).max(128).optional(),
   }),
+  /**
+   * The person's own Home: lookups that prepare a card, signed to only
+   * read, and what they themself pressed on one (Send, a follow-up), through
+   * their own personal connections alone. Their press on the exact content
+   * is their confirmation, so connect holds nothing of it.
+   */
+  z.strictObject({ type: z.literal("home") }),
 ]);
 export type WorkContext = z.infer<typeof workContextSchema>;
 

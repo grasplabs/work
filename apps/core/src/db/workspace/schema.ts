@@ -337,3 +337,45 @@ export const homeBriefThreads = sqliteTable(
     ),
   ]
 );
+
+/**
+ * What was prepared for the mail cards of this person's Home brief
+ * (home-drafts.ts), by the card's key. `state` says which state of the card
+ * it is for (`homeCardStateOf`): once the thread or what it needs changed,
+ * it no longer counts. `claim` is the run preparing it, which lapses
+ * (`homeCardClaimMs`), so no card is prepared twice at once. Kept while the
+ * card is in the brief, and erased with it.
+ */
+export const homeCards = sqliteTable(
+  "home_cards",
+  {
+    cardKey: text("card_key").primaryKey(),
+    state: text().notNull(),
+    claim: text(),
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
+    /** JSON: `HomePrepared` (@grasp-os/shared/home-preferences). */
+    prepared: text(),
+    /**
+     * Counts the sends that surely failed: a send's idempotency key names
+     * it, so one that may have gone out is never sent again.
+     */
+    attempt: integer().notNull().default(0),
+  },
+  (table) => [
+    check(
+      "home_cards_claim",
+      sql`(${table.claim} IS NULL) = (${table.claimedAt} IS NULL)`
+    ),
+  ]
+);
+
+/**
+ * What this person's Home spent on models on one of the company's days, in
+ * millionths of a US dollar at list prices (home-spend.ts): one row a day,
+ * the days before it deleted as the next is written.
+ */
+export const homeSpend = sqliteTable("home_spend", {
+  /** `YYYY-MM-DD`, in the company's time zone. */
+  day: text().primaryKey(),
+  microDollars: integer("micro_dollars").notNull(),
+});

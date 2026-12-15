@@ -3509,7 +3509,7 @@ export const homeItemState = sqliteTable(
 /**
  * People whose personal mail or calendar received new/changed items during
  * `brain.sync` and are queued for a debounced background Home brief refresh
- * by the dedicated `home.auto_refresh` clock task (`home-brief.ts`). Holds
+ * by the dedicated `home.auto_refresh` clock task (`home-auto-refresh.ts`). Holds
  * only the user's ID, when their next refresh may run (`due_at`, preserving
  * FIFO order unless rescheduled for cooldown/busy), and when their latest
  * sync mark landed (`marked_at`, so mail arriving mid-refresh is never

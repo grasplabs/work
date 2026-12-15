@@ -22,7 +22,12 @@ import {
 import { actingFor } from "./contexts.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
-import { holding, holdsNothing, storeSkill } from "./stored-skills.ts";
+import {
+  holding,
+  holdsNothing,
+  storeHomeSkills,
+  storeSkill,
+} from "./stored-skills.ts";
 import { newTeam } from "./teams.ts";
 
 // Home's suite in the Brain, from its threat model: a skill for Home alone
@@ -89,10 +94,7 @@ const shapeOf = async (by: Authority, held: HeldNow = holdsNothing) => {
 describe("Home's skills for a person", { timeout: 60_000 }, () => {
   // The release's Home skills as the company's, and two of its own.
   beforeAll(async () => {
-    for (const { name, text } of releaseSkills) {
-      // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
-      await storeSkill("company", name, text);
-    }
+    await storeHomeSkills();
     await storeSkill(
       "company",
       policy,

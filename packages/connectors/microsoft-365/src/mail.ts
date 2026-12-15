@@ -91,6 +91,8 @@ const Message = v.object(messageFields);
 const ConversationMessage = v.object({
   ...messageFields,
   uniqueBody: ItemBody.nullable().optional(),
+  /** Where replies to it go, if not to its sender. */
+  replyTo: v.array(Recipient).nullable().optional(),
 });
 
 const select = Object.keys(messageFields).join(",");
@@ -257,7 +259,7 @@ const listMessages = async (
     query: {
       // A message's `uniqueBody` is its own text without the earlier ones
       // quoted below it, so a conversation read whole doesn't repeat itself.
-      $select: conversation ? `${select},uniqueBody` : select,
+      $select: conversation ? `${select},uniqueBody,replyTo` : select,
       $top: filters.top ?? 25,
       // Search results come by relevance, and can't be sorted.
       $orderby: search === undefined ? "receivedDateTime desc" : undefined,

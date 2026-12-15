@@ -1,4 +1,5 @@
 import { tool, ToolError, v } from "@grasp-os/sdk/connector";
+import type { Api } from "@grasp-os/sdk/connector";
 
 import { effectTag, graphId, mailbox, mailboxNamed } from "./graph.ts";
 import {
@@ -10,20 +11,21 @@ import {
   stampOf,
 } from "./mail.ts";
 
-// Reply drafts: a reply to one message of a mailbox, made in its
-// conversation by Graph's `createReply` and left in the mailbox's Drafts
-// for the person to send. Nothing here sends: the person does, from
-// Outlook. Like users.messages.create, it stays in the mailbox, but the
-// tool rules find it reaching whom it is addressed to, and it is declared
-// as far as they find (users.messages.create says why).
+// Replies to one message of a mailbox, in its conversation: a draft, made
+// by Graph's `createReply` and left in the mailbox's Drafts for the person
+// to send from Outlook, or sent at once by its `reply`, as users.sendMail
+// sends a new message. Like users.messages.create, a draft stays in the
+// mailbox, but the tool rules find it reaching whom it is addressed to, and
+// it is declared as far as they find (users.messages.create says why).
 //
 // Whom it goes to is the call's args, so the person confirming the call
 // sees it, and it can only be someone on the message replied to: its
 // sender (or the address it asks replies to go to), and with `replyAll`
-// also its To and Cc. The recipients are set on the draft as given, never
-// left to Graph, so the draft goes to exactly whom the person was shown.
+// also its To and Cc. The recipients are set as given, never left to
+// Graph, so a reply goes to exactly whom the person was shown.
 
-const replyRoute = "/users/{mailbox}/messages/{message}/createReply";
+const draftRoute = "/users/{mailbox}/messages/{message}/createReply";
+const replyRoute = "/users/{mailbox}/messages/{message}/reply";
 
 const Recipient = v.object({
   emailAddress: v
@@ -51,7 +53,62 @@ const addressesOf = (values: readonly (Address | undefined)[]): Set<string> =>
     })
   );
 
-/** A mailbox's reply drafts, by name, named from their route. */
+interface ReplyTo {
+  mailbox: string;
+  message: string;
+  replyAll?: boolean | undefined;
+  toRecipients: { emailAddress: { address: string } }[];
+  ccRecipients?: { emailAddress: { address: string } }[] | undefined;
+  bccRecipients?: { emailAddress: { address: string } }[] | undefined;
+}
+
+/**
+ * Refuses a reply to anyone but the people on the message it answers,
+ * which is read first, in the same mailbox: with `replyAll` any of them,
+ * else its sender or the address it asks replies to go to.
+ */
+const checkRecipients = async (
+  api: Api,
+  {
+    mailbox: mailboxId,
+    message,
+    replyAll = false,
+    toRecipients,
+    ccRecipients = [],
+    bccRecipients = [],
+  }: ReplyTo
+): Promise<void> => {
+  const original = await api.get(messageRoute, {
+    path: { mailbox: mailboxId, message },
+    query: { $select: "from,replyTo,toRecipients,ccRecipients" },
+    returns: Original,
+  });
+  const sender = addressesOf([original.from, ...(original.replyTo ?? [])]);
+  const everyone = new Set([
+    ...sender,
+    ...addressesOf(original.toRecipients ?? []),
+    ...addressesOf(original.ccRecipients ?? []),
+  ]);
+  const allowed = replyAll ? everyone : sender;
+  const strangers = [...toRecipients, ...ccRecipients, ...bccRecipients].filter(
+    ({ emailAddress }) => !allowed.has(emailAddress.address.toLowerCase())
+  );
+  if (!replyAll && ccRecipients.length > 0) {
+    throw new ToolError("A reply has no Cc: reply to all for one", {
+      code: "invalid",
+    });
+  }
+  if (strangers.length > 0) {
+    throw new ToolError(
+      replyAll
+        ? "A reply goes only to people on the message it replies to"
+        : "A reply goes only to the message's sender: reply to all for its other recipients",
+      { code: "invalid" }
+    );
+  }
+};
+
+/** A mailbox's replies, by name, each named from its route. */
 export const mailReplyTools = {
   "users.messages.createReply": tool({
     description: `Creates a draft reply to one message of a mailbox, in its conversation, for a person to review and send from Outlook; it never sends. toRecipients is the message's sender (or its reply-to address); with replyAll, toRecipients and ccRecipients may also hold the message's other recipients. The comment goes above the quoted message. ${mailboxNamed}`,
@@ -60,11 +117,11 @@ export const mailReplyTools = {
     scopes: ["Mail.ReadWrite", "Mail.ReadWrite.Shared"],
     resource: "mailbox",
     mail: { recipients: ["toRecipients", "ccRecipients"] },
-    // One write, and no send: Graph's `send` routes are never declared, so
-    // the egress lets no call of this tool send anything. `createReply` with
+    // One write, and no send: the routes that send aren't this tool's, so
+    // the egress lets no call of it send anything. `createReply` with
     // the recipients set serves reply-all too, as one tool has one write.
     routes: [
-      `POST ${replyRoute}`,
+      `POST ${draftRoute}`,
       `GET ${messageRoute}`,
       `GET ${messagesRoute}`,
     ],
@@ -90,62 +147,20 @@ export const mailReplyTools = {
       comment: v.string().max(1024 * 1024),
     },
     returns: Draft,
-    handler: async (
-      {
-        mailbox: mailboxId,
-        message,
-        replyAll,
-        toRecipients,
-        ccRecipients,
-        subject,
-        comment,
-      },
-      api,
-      call
-    ) => {
-      const path = { mailbox: mailboxId, message };
-      // The message replied to is read first, in this mailbox, to hold the
-      // recipients to the people on it.
-      const original = await api.get(messageRoute, {
-        path,
-        query: { $select: "from,replyTo,toRecipients,ccRecipients" },
-        returns: Original,
-      });
-      const sender = addressesOf([original.from, ...(original.replyTo ?? [])]);
-      const everyone = new Set([
-        ...sender,
-        ...addressesOf(original.toRecipients ?? []),
-        ...addressesOf(original.ccRecipients ?? []),
-      ]);
-      const allowed = replyAll === true ? everyone : sender;
-      const strangers = [...toRecipients, ...(ccRecipients ?? [])].filter(
-        ({ emailAddress }) => !allowed.has(emailAddress.address.toLowerCase())
-      );
-      if (replyAll !== true && (ccRecipients ?? []).length > 0) {
-        throw new ToolError("A reply has no Cc: reply to all for one", {
-          code: "invalid",
-        });
-      }
-      if (strangers.length > 0) {
-        throw new ToolError(
-          replyAll === true
-            ? "A reply goes only to people on the message it replies to"
-            : "A reply goes only to the message's sender: reply to all for its other recipients",
-          { code: "invalid" }
-        );
-      }
+    handler: async (args, api, call) => {
+      await checkRecipients(api, args);
       // Graph puts the comment above the quoted message; the draft carries
       // the call's effect key, as users.messages.create's does, so `find`
       // can look it up, and the run's stamp, so a watched mailbox's copy
       // names the run.
-      return await api.post(replyRoute, {
-        path,
+      return await api.post(draftRoute, {
+        path: { mailbox: args.mailbox, message: args.message },
         body: {
-          comment,
+          comment: args.comment,
           message: {
-            subject,
-            toRecipients,
-            ccRecipients: ccRecipients ?? [],
+            subject: args.subject,
+            toRecipients: args.toRecipients,
+            ccRecipients: args.ccRecipients ?? [],
             ...stampOf(call.stamp),
             ...effectTag(call.key),
           },
@@ -157,5 +172,66 @@ export const mailReplyTools = {
     // message it became once the person sent it.
     find: async ({ mailbox: mailboxId }, api, call) =>
       await findByEffect(api, mailboxId, call.key),
+  }),
+  "users.messages.reply": tool({
+    description: `Sends a reply to one message of a mailbox, in its conversation, keeping a copy in its Sent Items. toRecipients is the message's sender (or its reply-to address); with replyAll, the recipients may also be the message's other recipients. The body is plain text, and all the reply holds. ${mailboxNamed}`,
+    readOnly: false,
+    reach: "others",
+    // To send, and to read the message answered.
+    scopes: [
+      "Mail.Send",
+      "Mail.Send.Shared",
+      "Mail.Read",
+      "Mail.ReadWrite.Shared",
+    ],
+    resource: "mailbox",
+    mail: { recipients: ["toRecipients", "ccRecipients", "bccRecipients"] },
+    // No recovery, for the reasons users.sendMail has none.
+    routes: [`POST ${replyRoute}`, `GET ${messageRoute}`],
+    describe: {
+      title: "Reply to an email",
+      fields: [
+        { label: "From", arg: "mailbox" },
+        { label: "In reply to", arg: "message" },
+        { label: "Reply all", arg: "replyAll" },
+        { label: "To", arg: "toRecipients" },
+        { label: "Cc", arg: "ccRecipients" },
+        { label: "Bcc", arg: "bccRecipients" },
+        { label: "Body", arg: "body" },
+      ],
+    },
+    args: {
+      mailbox,
+      message: graphId,
+      replyAll: v.boolean().optional(),
+      toRecipients: recipients.min(1),
+      ccRecipients: recipients.optional(),
+      bccRecipients: recipients.optional(),
+      body: v
+        .string()
+        .min(1)
+        .max(1024 * 1024),
+    },
+    // Graph answers 202, with nothing.
+    returns: v.object({}),
+    handler: async (args, api, call) => {
+      await checkRecipients(api, args);
+      await api.post(replyRoute, {
+        path: { mailbox: args.mailbox, message: args.message },
+        body: {
+          message: {
+            // The body rather than Graph's `comment`, which it puts in the
+            // message as HTML: what was shown is what goes out.
+            body: { contentType: "text", content: args.body },
+            toRecipients: args.toRecipients,
+            ccRecipients: args.ccRecipients ?? [],
+            bccRecipients: args.bccRecipients ?? [],
+            ...stampOf(call.stamp),
+            ...effectTag(call.key),
+          },
+        },
+      });
+      return {};
+    },
   }),
 };

@@ -136,6 +136,11 @@ export const mailboxInputs: Record<string, Input> = {
     comment: "Hi",
     toRecipients: recipientsOf("billing@northwind.example.org"),
   },
+  "users.messages.reply": {
+    message: messageId(ceo, 1),
+    body: "Hi",
+    toRecipients: recipientsOf("billing@northwind.example.org"),
+  },
   "users.messages.move": {
     message: messageId(ceo, 1),
     destinationId: "archive",

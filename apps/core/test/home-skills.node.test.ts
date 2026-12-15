@@ -278,12 +278,20 @@ describe("Home's prompts", () => {
       mandatoryPolicies: [],
       routedSkills: [attio].filter((skill) => routed.includes(skill)),
       clock,
-      isExternalRecipient: true,
-      card: { title: hostile },
       preferences: { tone: "warm", appendClientSignature: true },
-      calendarFreeSlots: [],
-      lookups: [],
-      data: {},
+      you: { name: "Lena" },
+      followUpTools: [{ tool: "ATTIO_CREATE_NOTE", input: {} }],
+      items: [
+        {
+          cardId: "c1",
+          isExternalRecipient: true,
+          routedSkills: ["home-attio"],
+          card: { title: hostile },
+          calendarFreeSlots: [],
+          lookups: [],
+          data: {},
+        },
+      ],
     });
 
     expect({

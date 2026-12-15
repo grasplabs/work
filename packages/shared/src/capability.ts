@@ -443,13 +443,16 @@ export const verifyCapability = async (
   // ungranted-reads.ts): every side effect of that agent waits for its
   // person to confirm it (`interactive`), and the confirmation is signed
   // again by core; through a personal connection, connect's call.ts
-  // `connectionFor` refuses it. Whatever else signed one, connect takes
-  // nothing but a read from it.
+  // `connectionFor` refuses it. On their own Home it is what they pressed
+  // there themself, through a connection of their own (core's
+  // home-calls.ts). Whatever else signed one, connect takes nothing but a
+  // read from it.
   const grantless = claims.origin.permissionId === null;
   const heldForPerson =
     claims.authority.subject.type === "agent" &&
     claims.authority.mode === "interactive" &&
-    claims.origin.context.type === "chat";
+    (claims.origin.context.type === "chat" ||
+      claims.origin.context.type === "home");
   if (!matches || (grantless && !claims.readOnly && !heldForPerson)) {
     throw invalid("scope");
   }

@@ -49,7 +49,7 @@ expectTypeOf<"google-workspace.drive.files@1">().toExtend<ConnectorContract>();
 expectTypeOf<"microsoft-365.users.messages@1">().toExtend<ConnectorContract>();
 expectTypeOf<"grasp.mail@1">().not.toExtend<ConnectorContract>();
 expectTypeOf<ConnectorAction<"microsoft-365.users.messages@1">>().toEqualTypeOf<
-  "create" | "createReply" | "get" | "list" | "move" | "update"
+  "create" | "createReply" | "get" | "list" | "move" | "reply" | "update"
 >();
 
 declare const ctx: ActionCtx<typeof mail | typeof gmail | typeof labels>;

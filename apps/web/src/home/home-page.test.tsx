@@ -1837,8 +1837,9 @@ describe("Home", () => {
         summary: true,
         mailButtons: [
           "Gmail (anna@acme.test)",
+          "Prepare reply",
           "Don't show similar",
-          "Ask in chat",
+          "Adjust in chat",
           "Remind me later",
           "Mark done",
         ],

@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import {
+  homeDraftConfidenceSchema,
+  homeFollowUpActionSchema,
+  homeSkillLimits,
+} from "./home-skills.ts";
 import { connectionIdSchema } from "./ids.ts";
 import type { ConnectionId } from "./ids.ts";
 import { oneLineText } from "./members.ts";
@@ -45,6 +50,27 @@ export const homePreferencesErrors = defineErrorFamily({
   "home.rules_limit_reached":
     "You already have 20 topics to leave out. Remove one in Home preferences first.",
   "home.mute_not_supported": "Only mail items can leave out similar ones.",
+  "home.prepare_failed":
+    "The reply couldn't be prepared this time. Try again, or answer it in your mailbox.",
+  "home.placeholder_left":
+    "Fill in the part in [brackets] first, then send your reply.",
+  "home.invalid_reply": "Write your reply first, then send it.",
+  // What the person saw on the card is no longer so: a newer message came,
+  // it was answered elsewhere, or a reply would go to other people.
+  "home.thread_moved":
+    "This conversation changed since the reply was written. Look again before you answer.",
+  "home.slot_taken":
+    "A time in your reply is no longer free in your calendar. Change it, or send it anyway.",
+  "home.calendar_unread":
+    "Your calendar couldn't be checked for the times in your reply. Try again, or send it anyway.",
+  "home.sending_off": "Your company hasn't turned on sending mail from Grasp.",
+  "home.send_failed": "Your reply wasn't sent. Try again in a minute.",
+  // Never sent again by itself: it may have gone out.
+  "home.send_unknown":
+    "Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there.",
+  // Its key is spent: a second press would give the same answer.
+  "home.follow_up_failed":
+    "That may not have worked. Check in the app itself, and do it there if it's missing.",
 });
 
 /**
@@ -152,13 +178,21 @@ export const homeBriefLimits = {
   maxSubjectLength: 160,
   /** Longest plain-text summary of what a mail asks, in characters. */
   maxSummaryLength: 240,
+  /** Most other threads one card answers too. */
+  maxRelated: 8,
+  /** Most people of a thread kept with its card. */
+  maxPeople: 6,
+  /** Longest reply, in characters. */
+  maxReplyLength: 20_000,
+  /** Most cards prepared at once. */
+  maxPrepared: 3,
 } as const;
 
 /**
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-export const homeBriefFormat = 6;
+export const homeBriefFormat = 7;
 
 /** An invitation answer on a meeting card (null on an attendee when unreported). */
 export const briefResponseSchema = z.enum([
@@ -231,10 +265,40 @@ const httpsUrlSchema = z
   .max(homeBriefLimits.maxUrlLength)
   .nullable();
 
-/** One mail reply entry on a brief: a thread that waits for the person's answer. */
+/** Another thread a card's one answer settles too. */
+const relatedThreadSchema = z.strictObject({
+  key: z.string().min(1).max(homeBriefLimits.maxKeyLength),
+  /** Which state of that thread was weighed (core's home-brief.ts). */
+  fingerprint: z.string().min(1).max(128),
+  from: z.string().min(1).max(homeBriefLimits.maxSenderLength).nullable(),
+  subject: z.string().min(1).max(homeBriefLimits.maxSubjectLength).nullable(),
+  mailUrl: httpsUrlSchema,
+});
+export type RelatedThread = z.output<typeof relatedThreadSchema>;
+
+/** One mail entry on a brief: a thread that needs the person. */
 export const replyBriefEntrySchema = z.strictObject({
   ...briefEntryBase,
   kind: z.literal("reply"),
+  /** What it needs of them. */
+  card: z.enum(["needs_reply", "needs_decision", "needs_action"]),
+  /** 1, an imminent blocker, to 5, an optional opportunity. */
+  priority: z.int().min(1).max(5),
+  /** The skills that help prepare it, by name. */
+  consultSkills: z.array(z.string().max(64)).max(homeSkillLimits.consultSkills),
+  /** Whether preparing it needs their free time. */
+  needsCalendar: z.boolean(),
+  /** Whether a polite no is a real option. */
+  declineSuitable: z.boolean(),
+  /** The thread's ID at the provider, which a reply goes in. */
+  thread: z.string().max(1024),
+  /** When its own latest message came: `at` may be a related thread's. */
+  latestAt: z.iso.datetime({ offset: true }),
+  /** The version of the latest message (`cites[0]`) that was weighed. */
+  version: z.int().min(1),
+  /** The addresses on the latest message that aren't the person's own. */
+  people: z.array(z.string().min(3).max(254)).max(homeBriefLimits.maxPeople),
+  related: z.array(relatedThreadSchema).max(homeBriefLimits.maxRelated),
   /** Short one-line title naming what to do or reply to. */
   text: z.string().min(1).max(homeBriefLimits.maxReplyTitleLength),
   /** Cleaned display name of who sent the latest message, or their email address, or null. */
@@ -328,10 +392,105 @@ export interface ChoosableConnection {
   account: string | null;
 }
 
+/** Who a reply goes to, each by address. */
+export const homeRecipientsSchema = z.strictObject({
+  to: z.array(z.string()).min(1).max(100),
+  cc: z.array(z.string()).max(100),
+  bcc: z.array(z.string()).max(100),
+});
+export type HomeRecipients = z.output<typeof homeRecipientsSchema>;
+
+/** A follow-up a card offers: exactly what it would do, for the person to press or not. */
+const homeOfferedActionSchema = homeFollowUpActionSchema.extend({
+  /** What the tool is given, as JSON. */
+  input: z.string().max(homeBriefLimits.maxReplyLength),
+  connectionId: connectionIdSchema,
+  done: z.boolean(),
+});
+export type HomeOfferedAction = z.output<typeof homeOfferedActionSchema>;
+
+/**
+ * What was prepared for a card (core's home-drafts.ts): what the person may
+ * send with one press, and to whom. A model's words, so nothing of it is
+ * sent or done before they press.
+ */
+export const homePreparedSchema = z.strictObject({
+  /**
+   * Names this very draft and its recipients: a press says which it saw,
+   * and one for another is refused.
+   */
+  revision: z.string().min(1).max(128),
+  confidence: homeDraftConfidenceSchema,
+  /** Why it matters, for the person's eyes only. */
+  whyContext: z.string().max(homeSkillLimits.whyContext).nullable(),
+  recommendation: z.string().max(homeSkillLimits.summary).nullable(),
+  reply: z.string().max(homeBriefLimits.maxReplyLength).nullable(),
+  decline: z.string().max(homeBriefLimits.maxReplyLength).nullable(),
+  options: z
+    .array(
+      z.strictObject({
+        label: z.string().min(1).max(homeSkillLimits.optionLabel),
+        body: z.string().min(1).max(homeBriefLimits.maxReplyLength),
+      })
+    )
+    .max(homeSkillLimits.optionsMax),
+  /** The one detail missing, or the question to answer first. */
+  ask: z.string().max(homeSkillLimits.summary).nullable(),
+  /** The times a draft offers, checked again before it is sent. */
+  slots: z.array(z.strictObject({ start: z.string(), end: z.string() })).max(3),
+  followUps: z
+    .array(homeOfferedActionSchema)
+    .max(homeSkillLimits.followUpActions),
+  /** Null when the thread couldn't be read: then it can't be sent here. */
+  recipients: homeRecipientsSchema.nullable(),
+});
+export type HomePrepared = z.output<typeof homePreparedSchema>;
+
+/** The ID of a brief item (waiting.ts `briefItemIdPattern`). */
+const briefItemId = z.string().regex(/^brief:[0-9a-f]{64}$/u);
+
+/**
+ * Prepares cards of the person's own brief, all in one model call.
+ * `ahead`: not asked for by the person, only so the next card is ready; it
+ * stops once Home spent its share of the day.
+ */
+export const prepareCardsSchema = z.strictObject({
+  itemIds: z.array(briefItemId).min(1).max(homeBriefLimits.maxPrepared),
+  ahead: z.boolean(),
+});
+
+/** What became of the cards asked for, each by its item ID. */
+export interface PreparedCards {
+  cards: Record<string, HomePrepared>;
+  /** None prepared ahead any more today: opening a card still prepares it. */
+  paused: boolean;
+}
+
+/** Sends the person's reply to a card's thread, from their own mailbox. */
+export const sendReplySchema = z.strictObject({
+  itemId: briefItemId,
+  revision: z.string().min(1).max(128),
+  body: z.string().trim().min(1).max(homeBriefLimits.maxReplyLength),
+  /** Whether the body turns the ask down, so no time in the draft counts. */
+  declines: z.boolean(),
+  /** They saw a time is taken, or that the calendar couldn't be read. */
+  anyway: z.boolean(),
+});
+
+/** Carries out one follow-up of a card, which the person pressed. */
+export const followUpSchema = z.strictObject({
+  itemId: briefItemId,
+  revision: z.string().min(1).max(128),
+  index: z
+    .int()
+    .min(0)
+    .max(homeSkillLimits.followUpActions - 1),
+});
+
 /** Adds a visible "Don't show me" rule built on core from a verified brief card and dismisses that card. */
 export const muteSimilarSchema = z.strictObject({
   /** The brief item's opaque ID (`brief:<64 hex>`), verified against the person's own brief. */
-  itemId: z.string().regex(/^brief:[0-9a-f]{64}$/u),
+  itemId: briefItemId,
 });
 
 /** What `muteSimilar` returns: the server-built rule, updated preferences, whether newly added, and dismissed state. */
@@ -391,4 +550,25 @@ export interface HomeApi {
   muteSimilar: (
     input: z.input<typeof muteSimilarSchema>
   ) => Promise<HomeMutedSimilar>;
+  /**
+   * Prepares mail cards of their brief: the reply, the options of a
+   * decision, why it matters and who it would go to. One already prepared
+   * is given as it is; one being prepared elsewhere is left out.
+   */
+  prepareCards: (
+    input: z.input<typeof prepareCardsSchema>
+  ) => Promise<PreparedCards>;
+  /**
+   * Sends their reply in the card's own thread, from their own mailbox, to
+   * the people the card showed, and marks the card done. Refused with
+   * nothing sent while a gap in brackets is left (`home.placeholder_left`),
+   * once the thread or its people changed (`home.thread_moved`), and, unless
+   * `anyway`, for a time no longer free (`home.slot_taken`) or that can't be
+   * checked (`home.calendar_unread`).
+   */
+  sendReply: (
+    input: z.input<typeof sendReplySchema>
+  ) => Promise<{ updatedAt: string }>;
+  /** Carries out a follow-up they pressed, once. */
+  followUp: (input: z.input<typeof followUpSchema>) => Promise<void>;
 }

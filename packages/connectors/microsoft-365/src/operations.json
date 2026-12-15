@@ -46,6 +46,7 @@
     "POST /users/{mailbox}/messages": "users.CreateMessages",
     "POST /users/{mailbox}/messages/{message}/createReply": "users.user.messages.message.createReply",
     "POST /users/{mailbox}/messages/{message}/move": "users.user.messages.message.move",
+    "POST /users/{mailbox}/messages/{message}/reply": "users.user.messages.message.reply",
     "POST /users/{mailbox}/sendMail": "users.user.sendMail",
     "PUT /me/drive/root:/{folder}/{name}:/content": null
   }

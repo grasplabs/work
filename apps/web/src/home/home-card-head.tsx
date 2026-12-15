@@ -58,6 +58,9 @@ const useResult = (outcome: CardOutcome): string => {
     if (outcome.result === "declined") {
       return t`Declined · ${time}`;
     }
+    if (outcome.result === "sent") {
+      return t`Sent · ${time}`;
+    }
     return t`Answered · ${time}`;
   }
   if (outcome.kind === "muted") {

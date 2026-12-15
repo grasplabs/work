@@ -28,6 +28,7 @@ import {
   homePreferencesLimits,
   homePreferencesSchema,
   homePreferencesVersionSchema,
+  homePreparedSchema,
   keptHomePreferencesVersionSchema,
   noHomePreferences,
 } from "@grasp-os/shared/home-preferences";
@@ -35,6 +36,7 @@ import type {
   HomeBrief,
   HomeBriefEntry,
   HomePreferences,
+  HomePrepared,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
 import {
@@ -55,9 +57,12 @@ import {
   eq,
   gt,
   inArray,
+  lt,
   lte,
   isNotNull,
   isNull,
+  ne,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -93,7 +98,9 @@ import {
   deletedChats,
   homeBriefs,
   homeBriefThreads,
+  homeCards,
   homePreferences,
+  homeSpend,
   keptEventPayloads,
   memoryUses,
 } from "./db/workspace/schema.ts";
@@ -103,10 +110,14 @@ import {
   homeBriefAutoMinIntervalMs,
   homeBriefMailWindowMs,
   homeBriefThreadDecisionSchema,
+  homeCardClaimMs,
+  homeCardStateOf,
 } from "./home-brief-cache.ts";
 import type {
   AutoBriefClaim,
   HomeBriefThreadDecision,
+  HomeCard,
+  HomeFollowUpDone,
 } from "./home-brief-cache.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
@@ -2565,7 +2576,11 @@ export class Workspace extends CoreObject {
   async homeBriefForFeed(personId: string): Promise<{
     brief: HomeBrief | null;
     making: boolean;
-    entries: { id: string; entry: HomeBriefEntry }[];
+    entries: {
+      id: string;
+      entry: HomeBriefEntry;
+      prepared: HomePrepared | null;
+    }[];
   }> {
     const kept = this.homeBrief(personId);
     if (kept.brief === null) {
@@ -2575,9 +2590,227 @@ export class Workspace extends CoreObject {
       kept.brief.entries.map(async (entry) => ({
         id: await this.#briefItemId(entry.key),
         entry,
+        prepared:
+          entry.kind === "reply"
+            ? this.#preparedFor(entry.key, await homeCardStateOf(entry))
+                .prepared
+            : null,
       }))
     );
     return { ...kept, entries };
+  }
+
+  /** What is prepared for the card `key` in `state`, and its failed sends. */
+  #preparedFor(
+    key: string,
+    state: string
+  ): { prepared: HomePrepared | null; attempt: number } {
+    const row = this.#db
+      .select()
+      .from(homeCards)
+      .where(and(eq(homeCards.cardKey, key), eq(homeCards.state, state)))
+      .get();
+    if (row === undefined) {
+      return { prepared: null, attempt: 0 };
+    }
+    let prepared: HomePrepared | null = null;
+    try {
+      prepared =
+        homePreparedSchema.safeParse(JSON.parse(row.prepared ?? "null")).data ??
+        null;
+    } catch {
+      // One that can't be read is none: the card is prepared again.
+    }
+    return { prepared, attempt: row.attempt };
+  }
+
+  /**
+   * The mail cards of `personId`'s brief that `itemIds` name, in its order,
+   * each with what is prepared for it now. Only their own brief's: an ID
+   * of none of its mail cards gives nothing.
+   */
+  async homeCards(
+    personId: string,
+    itemIds: readonly string[]
+  ): Promise<HomeCard[]> {
+    this.#ownPersonal(personId);
+    const wanted = new Set(itemIds);
+    const { brief } = this.homeBrief(personId);
+    const cards = await Promise.all(
+      (brief?.entries ?? []).map(async (entry): Promise<HomeCard[]> => {
+        const itemId = await this.#briefItemId(entry.key);
+        if (entry.kind !== "reply" || !wanted.has(itemId)) {
+          return [];
+        }
+        const state = await homeCardStateOf(entry);
+        return [
+          { itemId, entry, state, ...this.#preparedFor(entry.key, state) },
+        ];
+      })
+    );
+    return cards.flat();
+  }
+
+  /**
+   * Takes the claim to prepare `cards` as `claim`: those of them neither
+   * prepared for that state nor claimed by a run that still holds it, by
+   * key. None while there is no brief, so nothing is written to an object
+   * that was emptied.
+   */
+  claimHomeCards(
+    personId: string,
+    claim: string,
+    cards: readonly { key: string; state: string }[]
+  ): string[] {
+    this.#ownPersonal(personId);
+    const now = Date.now();
+    return this.ctx.storage.transactionSync(() => {
+      if (this.homeBrief(personId).brief === null) {
+        return [];
+      }
+      const taken = { claim, claimedAt: new Date(now), prepared: null };
+      return cards.flatMap(({ key, state }) =>
+        this.#db
+          .insert(homeCards)
+          .values({ cardKey: key, state, ...taken })
+          .onConflictDoUpdate({
+            target: homeCards.cardKey,
+            // A card in another state is another message: its sends start over.
+            set: {
+              state,
+              attempt: sql`iif(${homeCards.state} = ${state}, ${homeCards.attempt}, 0)`,
+              ...taken,
+            },
+            setWhere: and(
+              or(isNull(homeCards.prepared), ne(homeCards.state, state)),
+              or(
+                isNull(homeCards.claim),
+                lte(homeCards.claimedAt, new Date(now - homeCardClaimMs))
+              )
+            ),
+          })
+          .returning({ key: homeCards.cardKey })
+          .all()
+          .map((row) => row.key)
+      );
+    });
+  }
+
+  /**
+   * Keeps what the run that holds `claim` prepared, by card key, and lets
+   * go of the rest of its claim. Only rows still claimed by it change, so
+   * a run whose claim lapsed, or whose person was erased, keeps nothing.
+   */
+  keepHomeCards(
+    personId: string,
+    claim: string,
+    prepared: Readonly<Record<string, unknown>>
+  ): void {
+    this.#ownPersonal(personId);
+    const kept = Object.entries(prepared).map(
+      ([key, each]) => [key, homePreparedSchema.parse(each)] as const
+    );
+    this.ctx.storage.transactionSync(() => {
+      for (const [key, each] of kept) {
+        this.#db
+          .update(homeCards)
+          .set({
+            prepared: JSON.stringify(each),
+            claim: null,
+            claimedAt: null,
+          })
+          .where(and(eq(homeCards.cardKey, key), eq(homeCards.claim, claim)))
+          .run();
+      }
+      this.#db
+        .update(homeCards)
+        .set({ claim: null, claimedAt: null })
+        .where(eq(homeCards.claim, claim))
+        .run();
+    });
+  }
+
+  /** Drops what was prepared for a card, so it is prepared again: what it said is no longer so. */
+  dropHomeCard(personId: string, key: string): void {
+    this.#ownPersonal(personId);
+    this.#db
+      .update(homeCards)
+      .set({ prepared: null })
+      .where(eq(homeCards.cardKey, key))
+      .run();
+  }
+
+  /** Counts a send of a card that surely failed, so the next is a new one. */
+  failedHomeSend(personId: string, key: string, attempt: number): void {
+    this.#ownPersonal(personId);
+    this.#db
+      .update(homeCards)
+      .set({ attempt: attempt + 1 })
+      .where(and(eq(homeCards.cardKey, key), eq(homeCards.attempt, attempt)))
+      .run();
+  }
+
+  /** Marks follow-up `index` of the card `key` done, while it is still the one at `revision`. */
+  finishHomeFollowUp(
+    personId: string,
+    { key, state, revision, index }: HomeFollowUpDone
+  ): void {
+    this.#ownPersonal(personId);
+    this.ctx.storage.transactionSync(() => {
+      const { prepared } = this.#preparedFor(key, state);
+      const action = prepared?.followUps[index];
+      if (prepared?.revision !== revision || action === undefined) {
+        return;
+      }
+      const followUps = prepared.followUps.with(index, {
+        ...action,
+        done: true,
+      });
+      this.#db
+        .update(homeCards)
+        .set({ prepared: JSON.stringify({ ...prepared, followUps }) })
+        .where(eq(homeCards.cardKey, key))
+        .run();
+    });
+  }
+
+  /** What `personId`'s Home spent on models on `day`, in millionths of a US dollar. */
+  homeSpendOn(personId: string, day: string): number {
+    this.#ownPersonal(personId);
+    return (
+      this.#db
+        .select({ microDollars: homeSpend.microDollars })
+        .from(homeSpend)
+        .where(eq(homeSpend.day, day))
+        .get()?.microDollars ?? 0
+    );
+  }
+
+  /**
+   * Adds what a model call of `personId`'s Home cost to `day`, and forgets
+   * the days before it. Nothing while there is no row of their brief: a
+   * run holds one until it ends, and an object that was emptied has none.
+   */
+  addHomeSpend(personId: string, day: string, microDollars: number): void {
+    this.#ownPersonal(personId);
+    const spent = z.int().min(0).parse(microDollars);
+    this.ctx.storage.transactionSync(() => {
+      if (
+        this.#db.select({ id: homeBriefs.id }).from(homeBriefs).get() ===
+        undefined
+      ) {
+        return;
+      }
+      this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
+      this.#db
+        .insert(homeSpend)
+        .values({ day, microDollars: spent })
+        .onConflictDoUpdate({
+          target: homeSpend.day,
+          set: { microDollars: sql`${homeSpend.microDollars} + ${spent}` },
+        })
+        .run();
+    });
   }
 
   /**
@@ -2904,6 +3137,15 @@ export class Workspace extends CoreObject {
             )
           )
           .run();
+        this.#db
+          .delete(homeCards)
+          .where(
+            notInArray(
+              homeCards.cardKey,
+              parsed.entries.map(({ key }) => key)
+            )
+          )
+          .run();
         return "kept";
       }
     );
@@ -2972,6 +3214,7 @@ export class Workspace extends CoreObject {
         .all();
       if (forgotten.length > 0) {
         this.#db.delete(homeBriefThreads).run();
+        this.#db.delete(homeCards).run();
       }
       this.#db
         .delete(homeBriefs)
@@ -3005,6 +3248,8 @@ export class Workspace extends CoreObject {
       if (forget.has("brief")) {
         this.#db.delete(homeBriefs).run();
         this.#db.delete(homeBriefThreads).run();
+        this.#db.delete(homeCards).run();
+        this.#db.delete(homeSpend).run();
       }
     });
   }

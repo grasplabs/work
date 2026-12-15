@@ -1,6 +1,11 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefLimits,
   replyBriefEntrySchema,
+} from "@grasp-os/shared/home-preferences";
+import type {
+  HomePrepared,
+  ReplyBriefEntry,
 } from "@grasp-os/shared/home-preferences";
 import { z } from "zod";
 
@@ -34,6 +39,54 @@ export const homeBriefThreadDecisionSchema = z.discriminatedUnion("verdict", [
 export type HomeBriefThreadDecision = z.output<
   typeof homeBriefThreadDecisionSchema
 >;
+
+/** How long a run's claim to prepare cards holds: longer than one takes (home-drafts.ts). */
+export const homeCardClaimMs = 3 * 60 * 1000;
+
+/** Version of the prompt and shape of what is prepared: bump to prepare every card again. */
+const preparedVersion = 1;
+
+/** Which state of a card something was prepared for: its thread's, and what it needs. */
+export const homeCardStateOf = async ({
+  card,
+  latestAt,
+  version,
+  messages,
+  consultSkills,
+  needsCalendar,
+  declineSuitable,
+  related,
+}: ReplyBriefEntry): Promise<string> =>
+  await sha256Hex(
+    JSON.stringify([
+      preparedVersion,
+      card,
+      latestAt,
+      version,
+      messages,
+      consultSkills,
+      needsCalendar,
+      declineSuitable,
+      related.map(({ key, fingerprint }) => [key, fingerprint]),
+    ])
+  );
+
+/** A mail card of a person's brief, with what is prepared for its state now. */
+export interface HomeCard {
+  itemId: string;
+  entry: ReplyBriefEntry;
+  state: string;
+  prepared: HomePrepared | null;
+  attempt: number;
+}
+
+/** A follow-up of a card that was carried out. */
+export interface HomeFollowUpDone {
+  key: string;
+  state: string;
+  revision: string;
+  index: number;
+}
 
 /** Result of attempting to atomically claim a debounced background Home brief refresh. */
 export type AutoBriefClaim =

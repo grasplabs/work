@@ -28328,3 +28328,606 @@ msgstr "Zoom out"
 #: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zurich"
+
+#: src/drafts/share-with-team.tsx
+msgid "Checks"
+msgstr "Checks"
+
+#: src/drafts/share-with-team.tsx
+msgid "Checks pass"
+msgstr "Checks pass"
+
+#: src/drafts/share-with-team.tsx
+msgid "It changes the App's data: see What changes."
+msgstr "It changes the App's data: see What changes."
+
+#: src/drafts/share-with-team.tsx
+msgid "Live, {named}"
+msgstr "Live, {named}"
+
+#: src/drafts/share-with-team.tsx
+msgid "Live, {named}; can't open"
+msgstr "Live, {named}; can't open"
+
+#: src/drafts/share-with-team.tsx
+msgid "Live, {named}; changes not live yet"
+msgstr "Live, {named}; changes not live yet"
+
+#: src/drafts/share-with-team.tsx
+msgid "Not live"
+msgstr "Not live"
+
+#: src/drafts/share-with-team.tsx
+msgid "Nothing changed since the live version."
+msgstr "Nothing changed since the live version."
+
+#: src/drafts/share-with-team.tsx
+msgctxt "where an App stands"
+msgid "Status"
+msgstr "Status"
+
+#: src/settings/event-source-activity.tsx
+msgid "{count, plural, one {# delivery refused in the last seven days: it wasn't signed with this source's secret.} other {# deliveries refused in the last seven days: they weren't signed with this source's secret.}}"
+msgstr "{count, plural, one {# delivery refused in the last seven days: it wasn't signed with this source's secret.} other {# deliveries refused in the last seven days: they weren't signed with this source's secret.}}"
+
+#: src/settings/event-sources.tsx
+msgid "Add a source"
+msgstr "Add a source"
+
+#: src/settings/event-sources.tsx
+msgid "Add a source for each system that sends Grasp events."
+msgstr "Add a source for each system that sends Grasp events."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "An event from a webhook source"
+msgstr "An event from a webhook source"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Choose a source."
+msgstr "Choose a source."
+
+#: src/settings/event-sources.tsx
+msgid "Delete the source"
+msgstr "Delete the source"
+
+#: src/connections/request-app-dialog.tsx
+msgctxt "“Requested” is the name of a section on the Connectors page."
+msgid "Grasp checks what it takes to connect it. You find it under Requested."
+msgstr "Grasp checks what it takes to connect it. You find it under Requested."
+
+#: src/settings/sections.ts
+msgid "Incoming events"
+msgstr "Incoming events"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
+msgstr "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
+
+#: src/settings/event-sources.tsx
+msgid "No event from this source starts anything until you make it a new secret."
+msgstr "No event from this source starts anything until you make it a new secret."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "No webhook source yet: an admin adds one in Settings, with the URL and secret its sender uses."
+msgstr "No webhook source yet: an admin adds one in Settings, with the URL and secret its sender uses."
+
+#: src/workflows/trigger-description.ts
+msgid "On {type} events from a deleted webhook source"
+msgstr "On {type} events from a deleted webhook source"
+
+#: src/connections/requested-apps.tsx
+msgctxt "apps someone asked for"
+msgid "Requested"
+msgstr "Requested"
+
+#: src/settings/event-sources.tsx
+msgid "The secret is revoked: nothing this source sends starts a workflow until you make it a new one."
+msgstr "The secret is revoked: nothing this source sends starts a workflow until you make it a new one."
+
+#: src/error-words.ts
+msgid "This source can't be added. Check its name and try again."
+msgstr "This source can't be added. Check its name and try again."
+
+#: src/error-words.ts
+msgid "This source no longer exists."
+msgstr "This source no longer exists."
+
+#: src/settings/ai-providers.tsx
+msgid "Name a model it serves, under Models, to test it."
+msgstr "Name a model it serves, under Models, to test it."
+
+#: src/settings/ai-providers.tsx
+msgid "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
+msgstr "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
+
+#: src/settings/ai-providers.tsx
+msgid "This month: {spent} of {limit}."
+msgstr "This month: {spent} of {limit}."
+
+#: src/settings/ai-providers.tsx
+msgid "Used for chats, apps, and workflows. Small background tasks automatically use the fastest low-cost model."
+msgstr "Used for chats, apps, and workflows. Small background tasks automatically use the fastest low-cost model."
+
+#: src/connections/app/words.ts
+msgid "{count, plural, one {The # tool} other {All # tools}}"
+msgstr "{count, plural, one {The # tool} other {All # tools}}"
+
+#. How many of an app's tools change something.
+#: src/connections/app/words.ts
+msgid "{count} change"
+msgstr "{count} change"
+
+#. How many of an app's tools only read.
+#: src/connections/app/words.ts
+msgid "{count} read"
+msgstr "{count} read"
+
+#: src/connections/app/words.ts
+msgid "{toolCount, plural, one {# tool} other {# tools}}"
+msgstr "{toolCount, plural, one {# tool} other {# tools}}"
+
+#: src/settings/ai-spend.tsx
+msgid "{top} spent the most this month."
+msgstr "{top} spent the most this month."
+
+#: src/connections/add-connector.tsx
+msgid "A key in a header"
+msgstr "A key in a header"
+
+#: src/error-words.ts
+msgid "A time in your reply is no longer free in your calendar. Change it, or send it anyway."
+msgstr "A time in your reply is no longer free in your calendar. Change it, or send it anyway."
+
+#: src/connections/app/words.ts
+msgid "Account"
+msgstr "Account"
+
+#: src/connections/add-connector.tsx
+msgid "Add a connector by URL"
+msgstr "Add a connector by URL"
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "Add connector by URL"
+msgstr "Add connector by URL"
+
+#: src/connections/add-connector.tsx
+msgid "Add the connector"
+msgstr "Add the connector"
+
+#: src/home/home-mail-body.tsx
+msgid "Adjust in chat"
+msgstr "Adjust in chat"
+
+#: src/agents/own-agents-admin.tsx
+msgid "Agents people make for themselves. Only their owner sees and asks them, and they do at most what Grasp may do for that person. You see how many each person has and what they cost, never what they are told."
+msgstr "Agents people make for themselves. Only their owner sees and asks them, and they do at most what Grasp may do for that person. You see how many each person has and what they cost, never what they are told."
+
+#: src/home/home-mail-body.tsx
+msgid "Also covers {related}"
+msgstr "Also covers {related}"
+
+#: src/connections/add-connector.tsx
+msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
+msgstr "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
+
+#: src/agents/own-agents-admin.tsx
+msgid "Anyone in the company can make agents of their own."
+msgstr "Anyone in the company can make agents of their own."
+
+#: src/chat/backdrop/preview.tsx
+msgid "Ask anything"
+msgstr "Ask anything"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Aurora"
+msgstr "Aurora"
+
+#: src/settings/ai-providers.tsx
+msgid "Automatic: same as the default model"
+msgstr "Automatic: same as the default model"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Bayer"
+msgstr "Bayer"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Bayer grid"
+msgstr "Bayer grid"
+
+#: src/home/home-mail-body.tsx
+msgid "Bcc {bccPeople}"
+msgstr "Bcc {bccPeople}"
+
+#: src/home/home-mail-body.tsx
+msgid "Cc {ccPeople}"
+msgstr "Cc {ccPeople}"
+
+#: src/activity/audit-words.ts
+msgid "Changed the default and fallback models"
+msgstr "Changed the default and fallback models"
+
+#: src/activity/audit-words.ts
+msgid "Changed the model for small tasks"
+msgstr "Changed the model for small tasks"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Chat background"
+msgstr "Chat background"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Cliffs"
+msgstr "Cliffs"
+
+#: src/settings/composer-settings.tsx
+msgid "Colour"
+msgstr "Colour"
+
+#: src/settings/backdrop-settings.tsx
+msgctxt "a background's colour"
+msgid "Colour"
+msgstr "Colour"
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "Company instructions"
+msgstr "Company instructions"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Dark edge"
+msgstr "Dark edge"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Deep"
+msgstr "Deep"
+
+#: src/settings/ai-providers.tsx
+msgid "Default model"
+msgstr "Default model"
+
+#: src/settings/composer-settings.tsx
+msgctxt "the chat box's edge"
+msgid "Dither"
+msgstr "Dither"
+
+#: src/home/home-mail-body.tsx
+msgid "Done: {label}"
+msgstr "Done: {label}"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Door"
+msgstr "Door"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Dots"
+msgstr "Dots"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Dunes"
+msgstr "Dunes"
+
+#: src/connections/add-connector.tsx
+msgid "Each person who connects it types their own key, which goes in this header."
+msgstr "Each person who connects it types their own key, which goes in this header."
+
+#: src/settings/composer-settings.tsx
+msgid "Edge"
+msgstr "Edge"
+
+#: src/settings/ai-providers.tsx
+msgid "Fallbacks"
+msgstr "Fallbacks"
+
+#: src/error-words.ts
+msgid "Fill in the part in [brackets] first, then send your reply."
+msgstr "Fill in the part in [brackets] first, then send your reply."
+
+#: src/connections/add-connector.tsx
+msgid "For a server inside your company's own network, with no public address."
+msgstr "For a server inside your company's own network, with no public address."
+
+#: src/settings/ai-providers.tsx
+msgid "For when the default's provider is down"
+msgstr "For when the default's provider is down"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Fuji"
+msgstr "Fuji"
+
+#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/staff-access.tsx
+msgid "Grasp staff access"
+msgstr "Grasp staff access"
+
+#: src/settings/staff-access.tsx
+msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
+msgstr "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
+
+#: src/settings/backdrop-settings.tsx
+msgid "Grid"
+msgstr "Grid"
+
+#: src/home/home-mail-body.tsx
+msgid "Help me adjust my reply to {who} about “{about}”."
+msgstr "Help me adjust my reply to {who} about “{about}”."
+
+#: src/home/home-mail-body.tsx
+msgid "Help me answer {who} about “{about}”."
+msgstr "Help me answer {who} about “{about}”."
+
+#: src/connections/add-connector.tsx
+msgid "How it signs in"
+msgstr "How it signs in"
+
+#: src/settings/composer-settings.tsx
+msgid "How that light is drawn"
+msgstr "How that light is drawn"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Ink"
+msgstr "Ink"
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "Lasting facts"
+msgstr "Lasting facts"
+
+#: src/settings/composer-settings.tsx
+msgid "Lavender"
+msgstr "Lavender"
+
+#: src/settings/staff-access.tsx
+msgid "Let Grasp staff sign in"
+msgstr "Let Grasp staff sign in"
+
+#: src/agents/own-agents-admin.tsx
+msgid "Let people make agents of their own"
+msgstr "Let people make agents of their own"
+
+#: src/settings/backdrop-settings.tsx
+msgctxt "a background's colour"
+msgid "Light"
+msgstr "Light"
+
+#: src/settings/composer-settings.tsx
+msgctxt "Grasp's own working light"
+msgid "Light"
+msgstr "Light"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Light edge"
+msgstr "Light edge"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Lime"
+msgstr "Lime"
+
+#: src/home/home-mail-bar.tsx
+msgid "Mail · {place} of {total}"
+msgstr "Mail · {place} of {total}"
+
+#: src/settings/backdrop-settings.tsx
+#: src/settings/composer-settings.tsx
+msgid "Mint"
+msgstr "Mint"
+
+#: src/settings/ai-providers.tsx
+msgid "Model for small tasks"
+msgstr "Model for small tasks"
+
+#: src/home/home-mail-bar.tsx
+msgid "Next mail"
+msgstr "Next mail"
+
+#: src/agents/own-agents-admin.tsx
+msgid "Nobody can make one, and those people have don't answer until you turn this back on."
+msgstr "Nobody can make one, and those people have don't answer until you turn this back on."
+
+#: src/agents/own-agents-admin.tsx
+msgid "Nobody has an agent of their own yet."
+msgstr "Nobody has an agent of their own yet."
+
+#: src/connections/add-connector.tsx
+msgid "Only for a server that doesn't register Grasp itself: the client its vendor issued for Grasp."
+msgstr "Only for a server that doesn't register Grasp itself: the client its vendor issued for Grasp."
+
+#: src/settings/backdrop-settings.tsx
+msgid "Pattern"
+msgstr "Pattern"
+
+#: src/connections/add-connector.tsx
+msgid "People sign in at the server"
+msgstr "People sign in at the server"
+
+#: src/agents/own-agents-admin.tsx
+#: src/routes/_shell.settings.workspace.tsx
+msgid "People's own agents"
+msgstr "People's own agents"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Pixel sand"
+msgstr "Pixel sand"
+
+#: src/home/home-mail-body.tsx
+msgid "Prepare reply"
+msgstr "Prepare reply"
+
+#: src/home/home-mail-body.tsx
+msgid "Preparing your reply…"
+msgstr "Preparing your reply…"
+
+#: src/chat/backdrop/preview.tsx
+msgid "Preview of your chat background"
+msgstr "Preview of your chat background"
+
+#: src/home/home-mail-bar.tsx
+msgid "Previous mail"
+msgstr "Previous mail"
+
+#: src/connections/connector-row.tsx
+msgid "Quick view {app}"
+msgstr "Quick view {app}"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Randomize"
+msgstr "Randomize"
+
+#: src/connections/add-connector.tsx
+msgid "Reached through your company network"
+msgstr "Reached through your company network"
+
+#: src/home/home-mail-body.tsx
+msgid "Reply"
+msgstr "Reply"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Rings"
+msgstr "Rings"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Sand"
+msgstr "Sand"
+
+#: src/settings/staff-access.tsx
+msgid "See what Grasp staff did"
+msgstr "See what Grasp staff did"
+
+#: src/home/home-mail-body.tsx
+msgctxt "sends a mail reply"
+msgid "Send"
+msgstr "Send"
+
+#: src/home/home-mail-body.tsx
+msgid "Send anyway"
+msgstr "Send anyway"
+
+#: src/home/home-card-head.tsx
+msgid "Sent · {time}"
+msgstr "Sent · {time}"
+
+#: src/home/home-mail-body.tsx
+msgid "Sent your reply: {title}"
+msgstr "Sent your reply: {title}"
+
+#: src/connections/app/words.ts
+msgid "Signed in as"
+msgstr "Signed in as"
+
+#: src/settings/composer-settings.tsx
+msgctxt "the chat box's edge"
+msgid "Smooth"
+msgstr "Smooth"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Starry night"
+msgstr "Starry night"
+
+#: src/error-words.ts
+msgid "That may not have worked. Check in the app itself, and do it there if it's missing."
+msgstr "That may not have worked. Check in the app itself, and do it there if it's missing."
+
+#: src/connections/add-connector.tsx
+msgid "The address of its MCP server, as its vendor gives it."
+msgstr "The address of its MCP server, as its vendor gives it."
+
+#: src/connections/add-connector.tsx
+msgid "The admin who connects it types its key, which goes in this header."
+msgstr "The admin who connects it types its key, which goes in this header."
+
+#: src/connections/add-connector.tsx
+msgid "The client ID is at most 512 characters, and its secret at most 4,096."
+msgstr "The client ID is at most 512 characters, and its secret at most 4,096."
+
+#: src/settings/ai-providers.tsx
+msgid "The default model's provider was removed. Choose a new default."
+msgstr "The default model's provider was removed. Choose a new default."
+
+#: src/settings/composer-settings.tsx
+msgid "The light around the box while Grasp works"
+msgstr "The light around the box while Grasp works"
+
+#: src/error-words.ts
+msgid "The reply couldn't be prepared this time. Try again, or answer it in your mailbox."
+msgstr "The reply couldn't be prepared this time. Try again, or answer it in your mailbox."
+
+#: src/error-words.ts
+msgid "This conversation changed since the reply was written. Look again before you answer."
+msgstr "This conversation changed since the reply was written. Look again before you answer."
+
+#: src/home/home-mail-body.tsx
+msgid "This conversation changed since you wrote your reply. Check it before you send it."
+msgstr "This conversation changed since you wrote your reply. Check it before you send it."
+
+#: src/home/home-mail-body.tsx
+msgid "This is my reply so far:"
+msgstr "This is my reply so far:"
+
+#: src/home/home-mail-body.tsx
+msgid "This mail can't be answered from Home. Answer it in your mailbox."
+msgstr "This mail can't be answered from Home. Answer it in your mailbox."
+
+#: src/error-words.ts
+msgid "This server was already added."
+msgstr "This server was already added."
+
+#: src/home/home-mail-body.tsx
+msgid "To {toPeople}"
+msgstr "To {toPeople}"
+
+#: src/settings/ai-providers.tsx
+msgid "Used in this order when the default's provider is down"
+msgstr "Used in this order when the default's provider is down"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Wanderer"
+msgstr "Wanderer"
+
+#: src/settings/backdrop-settings.tsx
+msgid "Wave"
+msgstr "Wave"
+
+#: src/settings/ai-providers.tsx
+msgid "What chat, agents and workflows run on"
+msgstr "What chat, agents and workflows run on"
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "What every chat in the company starts with. Only admins change them."
+msgstr "What every chat in the company starts with. Only admins change them."
+
+#: src/chat/backdrop/preview.tsx
+msgid "What should we look at today?"
+msgstr "What should we look at today?"
+
+#: src/agents/own-agents-admin.tsx
+msgid "What they cost couldn't be loaded."
+msgstr "What they cost couldn't be loaded."
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "What your own chats with Grasp start with. Only you read them."
+msgstr "What your own chats with Grasp start with. Only you read them."
+
+#: src/error-words.ts
+#: src/home/home-mail-body.tsx
+msgid "Write your reply first, then send it."
+msgstr "Write your reply first, then send it."
+
+#: src/error-words.ts
+msgid "Your calendar couldn't be checked for the times in your reply. Try again, or send it anyway."
+msgstr "Your calendar couldn't be checked for the times in your reply. Try again, or send it anyway."
+
+#: src/error-words.ts
+msgid "Your company hasn't turned on sending mail from Grasp."
+msgstr "Your company hasn't turned on sending mail from Grasp."
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "Your instructions"
+msgstr "Your instructions"
+
+#: src/home/home-mail-body.tsx
+msgid "Your reply"
+msgstr "Your reply"
+
+#: src/error-words.ts
+msgid "Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there."
+msgstr "Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there."
+
+#: src/error-words.ts
+msgid "Your reply wasn't sent. Try again in a minute."
+msgstr "Your reply wasn't sent. Try again in a minute."

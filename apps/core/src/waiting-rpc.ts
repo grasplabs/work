@@ -11,6 +11,7 @@ import type {
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { noHomePreferences } from "@grasp-os/shared/home-preferences";
+import type { HomeBriefEntry } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
@@ -74,6 +75,7 @@ import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import type { SkillsRpc } from "./skills-rpc.ts";
+import { classesOn } from "./tool-classes.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
 
@@ -490,6 +492,23 @@ const syncIssuesOf = async (
   );
 };
 
+/** Whether a reply on `entry`, of `mailbox`, can go out from Home (home-send.ts), where the company lets Grasp write to others or not (`allowed`). */
+const sendingOf = (
+  entry: HomeBriefEntry,
+  mailbox: ListedConnection | undefined,
+  allowed: boolean
+): BriefItem["sending"] => {
+  const sends =
+    entry.kind === "reply" &&
+    entry.thread !== "" &&
+    mailbox?.source === "native" &&
+    (mailbox.provider === "google" || mailbox.provider === "microsoft");
+  if (!sends) {
+    return "none";
+  }
+  return allowed ? "on" : "off";
+};
+
 const parts: Parts = {
   held: async (sources, { env, person, forMe }) => {
     const held = await sources.held(person);
@@ -658,12 +677,16 @@ const parts: Parts = {
         throw error;
       }
     };
-    const [keptBrief, keptPrefs, settings, listed] = await Promise.all([
-      own.homeBriefForFeed(person.userId),
-      readPrefs(),
-      modelSettings(env),
-      connections.list(),
-    ]);
+    const [keptBrief, keptPrefs, settings, listed, classes] = await Promise.all(
+      [
+        own.homeBriefForFeed(person.userId),
+        readPrefs(),
+        modelSettings(env),
+        connections.list(),
+        classesOn(env),
+      ]
+    );
+
     // Personal active connections of unhidden entries only (`ownedBy` +
     // `offeredAmong`, the same rule Home preferences and the brief use):
     // shared connections, another person's connections, disconnected ones,
@@ -691,7 +714,7 @@ const parts: Parts = {
       const connectionId = entry.cites[0]?.connectionId;
       return connectionId !== undefined && enabledSet.has(connectionId);
     });
-    const items: BriefItem[] = entries.map(({ id, entry }) => ({
+    const items: BriefItem[] = entries.map(({ id, entry, prepared }) => ({
       kind: "brief",
       id,
       at: entry.at,
@@ -699,6 +722,12 @@ const parts: Parts = {
       waitsOn: forMe,
       verdicts: [],
       entry,
+      prepared,
+      sending: sendingOf(
+        entry,
+        ownActive.get(entry.cites[0]?.connectionId ?? ""),
+        classes.includes("reach-others")
+      ),
     }));
     const syncIssues = await syncIssuesOf(
       env,
@@ -1239,6 +1268,37 @@ const dedupBriefItems = async (
   });
 };
 
+/**
+ * `states` without a mail card marked done before its conversation went
+ * on: what they were done with was the message before. A mail dated later
+ * than `now` says nothing of when it came, and would never stay done.
+ */
+const withoutAnswered = (
+  states: WaitingFeed["itemStates"],
+  items: readonly WaitingItem[],
+  now: number
+): WaitingFeed["itemStates"] => {
+  const reopened = new Set(
+    items.flatMap((item) => {
+      const state = states[item.id];
+      if (
+        item.kind !== "brief" ||
+        item.entry.kind !== "reply" ||
+        state?.status !== "dismissed"
+      ) {
+        return [];
+      }
+      const latest = Date.parse(item.entry.latestAt);
+      return latest > Date.parse(state.updatedAt) && latest <= now
+        ? [item.id]
+        : [];
+    })
+  );
+  return Object.fromEntries(
+    Object.entries(states).filter(([id]) => !reopened.has(id))
+  );
+};
+
 /** The kind an item's ID names, for a log: never the rest of the ID. */
 const kindOf = (itemId: string): string => {
   const kind = itemId.slice(0, itemId.indexOf(":"));
@@ -1286,7 +1346,7 @@ const feedOf = async (
   return {
     readAt,
     items: ordered(await withSources(deduped, sources.connections), readAt),
-    itemStates,
+    itemStates: withoutAnswered(itemStates, deduped, now),
     unread,
     unreadNotifications: counts?.unreadNotifications ?? 0,
     ...(brief === undefined ? {} : { brief }),

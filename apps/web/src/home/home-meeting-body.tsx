@@ -6,34 +6,23 @@ import type {
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import { Card } from "@grasp-os/ui/components/card";
 import {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
 } from "@grasp-os/ui/components/hover-card";
-import {
-  Item,
-  ItemContent,
-  ItemDescription,
-  ItemMedia,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import {
-  ArrowUpRightIcon,
   CalendarIcon,
   ClockIcon,
-  EyeOffIcon,
   Icon,
-  MailIcon,
   MapPinIcon,
   UsersIcon,
   VideoIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -51,29 +40,19 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { cutOf } from "../chat/held-summary.ts";
-import { formatList, formatMeetingTime, formatSince } from "../format.ts";
+import { formatList, formatMeetingTime } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
-import { Why } from "../why-tooltip.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
-import type { HomeItem } from "./home-items.ts";
 
-// The body of an item from the person's Home brief (meeting today or
-// tomorrow, or a mail thread that waits for their reply), ported from the
-// demo cards and EventDraft onto Damsko:
-// - Meeting: structured icon-led rows (when + proximity chip when close,
-//   where as room and/or video call, who as an attendees pill with per-person
-//   invitation answers on hover/focus + organiser + the person's own answer),
-//   cleaned plain-text description separated by a hairline with Show more,
-//   quiet "Open in Google Calendar" / "Open in Outlook" link, and "Join" as
-//   the card's one primary action when a video call is today.
-// - Mail: a quiet inset row for the thread (sender avatar, subject, sender
-//   and time/message count) and a short plain excerpt, with no draft and
-//   no Send button yet.
-// Mail cards carry "Don't show similar" as a round icon button in the
-// card's foot alongside the card's own tools: one press adds a server-built
-// rule to "Don't show me" and puts the card aside; disabled with a one-line
-// tooltip once 20 rules are kept.
+// The body of a meeting from the person's Home brief, today or tomorrow,
+// ported from EventDraft onto Damsko: structured icon-led rows (when +
+// proximity chip when close, where as room and/or video call, who as an
+// attendees pill with per-person invitation answers on hover/focus +
+// organiser + the person's own answer), cleaned plain-text description
+// separated by a hairline with Show more, quiet "Open in Google Calendar" /
+// "Open in Outlook" link, and "Join" as the card's one primary action when a
+// video call is today.
 
 const styles = stylex.create({
   // Structured detail rows (when, where, who), ported from draft-card.tsx.
@@ -158,14 +137,6 @@ const styles = stylex.create({
     alignItems: "center",
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-  },
-  // Quiet inset frame for a mail thread row, matching the demo's Inset.
-  inset: { paddingInline: space["1"] },
-  mailOpenMark: {
-    display: "inline-flex",
-    flexShrink: 0,
-    alignSelf: "center",
-    color: colors.mutedForeground,
   },
   centred: { alignSelf: "center" },
   lineFlex: { flexBasis: 0, flexGrow: 1, minWidth: 0 },
@@ -593,183 +564,40 @@ const MeetingDetails = ({
   );
 };
 
-/** Mail card content: clickable quoted mail row (opening in Gmail/Outlook) and plain summary. */
-const MailDetails = ({
-  entry,
-  fallbackTitle,
-}: {
-  entry: Extract<HomeBriefEntry, { kind: "reply" }>;
-  fallbackTitle: string;
-}) => {
-  const { t } = useLingui();
-  const now = useMinute();
-  const parts: string[] = [];
-  if (entry.from !== null) {
-    parts.push(entry.from);
-  }
-  if (entry.at !== null) {
-    parts.push(formatSince(entry.at, now));
-  }
-  const messageCount = entry.messages;
-  if (messageCount > 1) {
-    parts.push(plural(messageCount, { one: "# message", other: "# messages" }));
-  }
-  const heading = entry.subject ?? entry.from ?? fallbackTitle;
-  const meta = parts.join(" · ");
-  const hasRow = entry.from !== null || entry.subject !== null || meta !== "";
-  const isAddressSender = entry.from !== null && entry.from.includes("@");
-  const rowContent = (
-    <>
-      {entry.from === null ? null : (
-        <ItemMedia style={styles.centred}>
-          <Avatar decorative name={entry.from} size="sm">
-            {isAddressSender ? (
-              <AvatarFallback>
-                <Icon icon={MailIcon} />
-              </AvatarFallback>
-            ) : (
-              <AvatarFallback />
-            )}
-          </Avatar>
-        </ItemMedia>
-      )}
-      <ItemContent style={styles.lineFlex}>
-        <ItemTitle>
-          <Text
-            as="span"
-            color="default"
-            size="sm"
-            style={styles.block}
-            truncate
-          >
-            {heading}
-          </Text>
-        </ItemTitle>
-        {meta === "" ? null : (
-          <ItemDescription>
-            <Text
-              as="span"
-              color="muted"
-              size="xs"
-              style={styles.block}
-              truncate
-            >
-              {meta}
-            </Text>
-          </ItemDescription>
-        )}
-      </ItemContent>
-      {entry.mailUrl === null ? null : (
-        <>
-          <span aria-hidden="true" {...stylex.props(styles.mailOpenMark)}>
-            <Icon icon={ArrowUpRightIcon} />
-          </span>
-          <span {...stylex.props(visuallyHidden)}>{t`opens in a new tab`}</span>
-        </>
-      )}
-    </>
-  );
-  return (
-    <>
-      {hasRow ? (
-        <Card padding="none" size="sm" variant="outline">
-          <div {...stylex.props(styles.inset)}>
-            {entry.mailUrl === null ? (
-              <Item size="sm">{rowContent}</Item>
-            ) : (
-              <Item asChild showChevron={false} size="sm">
-                <a
-                  href={entry.mailUrl}
-                  rel="noopener noreferrer"
-                  target="_blank"
-                >
-                  {rowContent}
-                </a>
-              </Item>
-            )}
-          </div>
-        </Card>
-      ) : null}
-      {entry.summary === null ? null : (
-        <Text color="muted" size="sm">
-          {entry.summary}
-        </Text>
-      )}
-    </>
-  );
-};
-
 /**
- * The body of a Home brief card (meeting or mail reply), with Join (for a
- * meeting today with a video call) or "Don't show similar" (for a mail reply)
- * alongside the card's own tools in its foot.
+ * The body of a meeting from the person's Home brief, with Join (today, with
+ * a video call) before the card's own tools in its foot.
  */
-export const HomeBriefBody = ({
+export const HomeMeetingBody = ({
   act,
-  item,
   entry,
-  muteFull,
-  onMute,
 }: {
   act: CardAct;
-  item: HomeItem;
-  entry: HomeBriefEntry;
-  /** True when the person already keeps 20 "Don't show me" topics. */
-  muteFull: boolean;
-  /** Asks core to add a rule for this entry to "Don't show me" and set the card aside. */
-  onMute: () => void;
+  entry: Extract<HomeBriefEntry, { kind: "meeting" }>;
 }) => {
   const { t } = useLingui();
   const now = useMinute();
-  const { title } = item;
-  const muteLabel = t`Don't show similar`;
-  const fullReason = muteFull
-    ? t`Your Don't show me list is full. Remove one in Home preferences.`
-    : undefined;
-  const disabled = act.busy || muteFull;
-  const meetingTiming =
-    entry.kind === "meeting"
-      ? formatMeetingTime(entry.at, entry.end, now)
-      : { when: null, length: null, proximity: null, canJoin: false };
-  const joinHref =
-    entry.kind === "meeting" && meetingTiming.canJoin && entry.joinUrl !== null
-      ? entry.joinUrl
-      : null;
+  const { when, length, proximity, canJoin } = formatMeetingTime(
+    entry.at,
+    entry.end,
+    now
+  );
   return (
     <div {...stylex.props(cardStyles.parts)}>
-      {entry.kind === "meeting" ? (
-        <MeetingDetails
-          entry={entry}
-          length={meetingTiming.length}
-          proximity={meetingTiming.proximity}
-          when={meetingTiming.when}
-        />
-      ) : (
-        <MailDetails entry={entry} fallbackTitle={title} />
-      )}
+      <MeetingDetails
+        entry={entry}
+        length={length}
+        proximity={proximity}
+        when={when}
+      />
       <div {...stylex.props(cardStyles.foot)}>
-        {joinHref === null ? null : (
+        {canJoin && entry.joinUrl !== null ? (
           <Button asChild>
-            <a href={joinHref} rel="noopener noreferrer" target="_blank">
+            <a href={entry.joinUrl} rel="noopener noreferrer" target="_blank">
               <Icon icon={VideoIcon} />
               {t({ message: "Join", context: "joins a video meeting" })}
             </a>
           </Button>
-        )}
-        {entry.kind === "reply" ? (
-          <Why why={fullReason ?? muteLabel}>
-            <Button
-              aria-label={muteLabel}
-              disabled={disabled}
-              focusableWhenDisabled
-              onClick={onMute}
-              size="icon"
-              tooltip={false}
-              variant="outline"
-            >
-              <Icon icon={EyeOffIcon} />
-            </Button>
-          </Why>
         ) : null}
         {act.tools}
         {act.problem === undefined ? null : (

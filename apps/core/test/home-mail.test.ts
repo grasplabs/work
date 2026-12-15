@@ -1,0 +1,701 @@
+import type { HomePrepared } from "@grasp-os/shared/home-preferences";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+
+import { workspace } from "../src/durable-objects.ts";
+import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
+import { companyDayOf, daysAround } from "../src/home-brief.ts";
+import { triageTextMax } from "../src/home-mail-text.ts";
+import { homeSpendLimits } from "../src/home-spend.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { allEvents } from "./audit-events.ts";
+import {
+  cardsOf,
+  drafted,
+  homeModel,
+  ownGmail,
+  triaged,
+} from "./home-mail-harness.ts";
+import type { Mail } from "./home-mail-harness.ts";
+import { mockIdp } from "./idp.ts";
+import { appConnection } from "./mail-connection.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
+import { storeHomeSkills, storeSkill } from "./stored-skills.ts";
+
+// The mail cards of a person's Home, from a mail to the reply they send
+// (home-drafts.ts, home-send.ts, home-spend.ts), through the real connect
+// to a Gmail of their own. The ways it can fail, attacks included, first:
+//
+// - A reply goes out that they didn't press, twice, with a gap left in
+//   brackets, to people other than the card showed, in another thread, to
+//   a conversation that went on since, or for a time taken meanwhile; or
+//   while the company doesn't let Grasp write to others.
+// - Someone else prepares, reads or sends a card of theirs.
+// - What one person wrote, or what the company's CRM says of a deal,
+//   turns up in a reply to someone else.
+// - A connected app is written to because a mail or the model said so.
+// - Home spends more on models in a day than its share: each card in a
+//   call of its own, cards nobody opened, or a background refresh that
+//   goes on after it; or what someone opens themself is refused for it.
+
+const idp = mockIdp();
+
+/** Signing people in and connecting an account can be slow on CI. */
+const slow = { timeout: 60_000 };
+
+type Person = Awaited<ReturnType<typeof signedInApi>>;
+
+const objectOf = (person: Person) =>
+  workspace(env, personalWorkspaceId(person.userId));
+
+/** Whether the company lets Grasp write to others. */
+const reachingOthers = async (on: boolean): Promise<void> => {
+  await env.DB.prepare(
+    on
+      ? "INSERT OR REPLACE INTO tool_class_settings (tool_class, who, teams, changed_by, changed_at) VALUES ('reach-others', 'everyone', '[]', 'test-admin', ?)"
+      : "DELETE FROM tool_class_settings WHERE tool_class = 'reach-others' AND changed_at <= ?"
+  )
+    .bind(Date.now())
+    .run();
+};
+
+const contract: Mail = {
+  thread: "t-contract",
+  from: "Bob Vos <bob@customer.test>",
+  subject: "Contract",
+  body: "Can you send the signed contract before Friday?",
+  ago: 5,
+};
+const quote: Mail = {
+  thread: "t-quote",
+  from: "Lena Smit <lena@partner.test>",
+  subject: "Quote",
+  body: "Our budget is 48,250 euro. Does that work for you?",
+  ago: 10,
+};
+
+/** Someone with `mails` in their own Gmail, and their Home made from them. */
+const someoneWith = async (mails: readonly Mail[]) => {
+  const person = await signedInApi(idp, "user");
+  const gmail = await ownGmail(person);
+  for (const mail of mails) {
+    // oxlint-disable-next-line no-await-in-loop -- they arrive in order
+    await gmail.receive(mail);
+  }
+  await person.api.home.makeBrief();
+  return { person, gmail, cards: await cardsOf(person) };
+};
+
+/** What `itemId` is prepared with, once its person opened it. */
+const opened = async (person: Person, id = ""): Promise<HomePrepared> => {
+  const { cards } = await person.api.home.prepareCards({
+    itemIds: [id],
+    ahead: false,
+  });
+  const prepared = cards[id];
+  if (prepared === undefined) {
+    throw new Error("Expected a prepared card");
+  }
+  return prepared;
+};
+
+/** Each of `threads` is a card of its own. */
+const allWait = (...threads: string[]) => ({
+  triage: () => ({ cards: threads.map((id) => triaged(id)) }),
+});
+
+/** A tool's input of these text fields, each needed. */
+const textFields = (...names: string[]) => ({
+  type: "object",
+  properties: Object.fromEntries(
+    names.map((name) => [name, { type: "string" }])
+  ),
+  required: names,
+  additionalProperties: false,
+});
+
+describe("a mail card on Home", slow, () => {
+  beforeAll(async () => {
+    await storeHomeSkills();
+    await reachingOthers(true);
+  });
+
+  it("is prepared with others in one call, and sends what the person wrote in its thread, to the people it showed, once", async () => {
+    const model = await homeModel({
+      ...allWait("t1", "t2"),
+      draft: () => ({
+        c1: drafted("Hi Bob,\n\nYou have it by Thursday.\n\nSam", {
+          primaryDraft: {
+            mode: "reply_all",
+            body: "Hi Bob,\n\nYou have it by Thursday.\n\nSam",
+          },
+          declineDraft: "Hi Bob,\n\nThat won't work for us.\n\nSam",
+          whyContext: "Bob waits since this morning",
+        }),
+        c2: drafted("Hi Lena,\n\nThat works for us.\n\nSam"),
+      }),
+    });
+    const { person, gmail, cards } = await someoneWith([
+      { ...contract, cc: "Ann <ann@customer.test>" },
+      quote,
+    ]);
+    const ids = cards.map(({ id }) => id);
+
+    const ahead = await person.api.home.prepareCards({
+      itemIds: ids,
+      ahead: true,
+    });
+    const again = await person.api.home.prepareCards({
+      itemIds: ids,
+      ahead: false,
+    });
+    const [first] = await cardsOf(person);
+    const press = {
+      itemId: first?.id ?? "",
+      revision: first?.prepared?.revision ?? "",
+      body: "Hi Bob,\n\nWednesday, promised. See [the deck](https://acme.test/deck).\n\nSam",
+      declines: false,
+      anyway: false,
+    };
+    await person.api.home.sendReply(press);
+    const pressedAgain = await outcome(person.api.home.sendReply(press));
+    const feed = await person.api.waiting.list();
+    const events = await allEvents();
+    console.log(
+      "ZZ",
+      JSON.stringify(
+        events.filter((e) =>
+          JSON.stringify(e).includes("gmail.users.messages.send")
+        ),
+        null,
+        1
+      )
+    );
+
+    expect({
+      shown: cards.map(({ sending, prepared }) => ({ sending, prepared })),
+      calls: model.drafts().length,
+      ahead: [Object.keys(ahead.cards).toSorted(), ahead.paused],
+      again: Object.keys(again.cards).length,
+      prepared: {
+        ...first?.prepared,
+        revision: typeof first?.prepared?.revision,
+      },
+      pressedAgain,
+      state: feed.itemStates[press.itemId]?.status,
+      sent: await gmail.sent(),
+      audited: events
+        .filter(
+          ({ actor, detail }) =>
+            detail.action === "gmail.users.messages.send" &&
+            "onBehalfOf" in actor &&
+            actor.onBehalfOf === person.userId
+        )
+        .map(({ detail }) => detail.outcome),
+    }).toStrictEqual({
+      shown: [
+        { sending: "on", prepared: null },
+        { sending: "on", prepared: null },
+      ],
+      calls: 1,
+      ahead: [ids.toSorted(), false],
+      again: 2,
+      prepared: {
+        revision: "string",
+        confidence: "high",
+        whyContext: "Bob waits since this morning",
+        recommendation: null,
+        reply: "Hi Bob,\n\nYou have it by Thursday.\n\nSam",
+        decline: "Hi Bob,\n\nThat won't work for us.\n\nSam",
+        options: [],
+        ask: null,
+        slots: [],
+        followUps: [],
+        recipients: {
+          to: ["bob@customer.test"],
+          cc: ["ann@customer.test"],
+          bcc: [],
+        },
+      },
+      pressedAgain: "ok",
+      state: "dismissed",
+      sent: [
+        {
+          thread: "t-contract",
+          to: "bob@customer.test",
+          cc: "ann@customer.test",
+          bcc: undefined,
+          subject: "Re: Contract",
+          inReplyTo: gmail.latestId("t-contract"),
+          references: gmail.latestId("t-contract"),
+          text: press.body,
+        },
+      ],
+      // One send, and the press that found it done.
+      audited: ["ok", "replayed"],
+    });
+  });
+
+  it("sends nothing with a gap left, of another draft, of someone else's card, while the company doesn't let Grasp write to others, or once the conversation went on", async () => {
+    await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam") }),
+    });
+    const { person, gmail, cards } = await someoneWith([contract]);
+    const other = await signedInApi(idp, "admin");
+    const [card] = cards;
+    const { revision } = await opened(person, card?.id);
+    const press = {
+      itemId: card?.id ?? "",
+      revision,
+      body: "Hi Bob, by Thursday.",
+      declines: false,
+      anyway: false,
+    };
+    const pressed = async (
+      more: Partial<typeof press> = {},
+      by: Person = person
+    ) => await outcome(by.api.home.sendReply({ ...press, ...more }));
+
+    const gap = await pressed({ body: "It costs [insert price], Bob." });
+    const anotherDraft = await pressed({ revision: "0".repeat(64) });
+    const someoneElse = await pressed({}, other);
+    const theirs = await outcome(
+      other.api.home.prepareCards({ itemIds: [press.itemId], ahead: false })
+    );
+    await reachingOthers(false);
+    const off = await pressed();
+    const [whileOff] = await cardsOf(person);
+    await reachingOthers(true);
+    await gmail.receive(
+      { ...contract, body: "Never mind, found it.", ago: 1 },
+      { unsynced: true }
+    );
+    const moved = await pressed();
+    const [after] = await cardsOf(person);
+
+    expect({
+      gap,
+      anotherDraft,
+      someoneElse,
+      theirs,
+      off,
+      sendingWhileOff: whileOff?.sending,
+      moved,
+      preparedAfter: after?.prepared,
+      sent: await gmail.sent(),
+    }).toStrictEqual({
+      gap: "home.placeholder_left",
+      anotherDraft: "home.thread_moved",
+      someoneElse: "home.thread_moved",
+      theirs: "ok",
+      off: "home.sending_off",
+      sendingWhileOff: "off",
+      moved: "home.thread_moved",
+      preparedAfter: null,
+      sent: [],
+    });
+  });
+
+  it("offers a free time, and doesn't send it once it is taken, unless the person says so", async () => {
+    const start = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    start.setUTCHours(10, 0, 0, 0);
+    const slot = {
+      start: start.toISOString(),
+      end: new Date(start.getTime() + 30 * 60 * 1000).toISOString(),
+    };
+    await homeModel({
+      triage: () => ({ cards: [triaged("t1", { needsCalendar: true })] }),
+      draft: () => ({
+        c1: drafted("Hi Bob,\n\nDoes that morning work?\n\nSam", {
+          proposedSlots: [slot],
+        }),
+      }),
+    });
+    const { person, gmail, cards } = await someoneWith([contract]);
+    const [card] = cards;
+    const { revision, slots } = await opened(person, card?.id);
+    const press = {
+      itemId: card?.id ?? "",
+      revision,
+      body: "Hi Bob, does that morning work?",
+      declines: false,
+      anyway: false,
+    };
+    await gmail.calendar([
+      {
+        start: new Date(start.getTime() + 15 * 60 * 1000).toISOString(),
+        end: new Date(start.getTime() + 75 * 60 * 1000).toISOString(),
+      },
+    ]);
+
+    const taken = await outcome(person.api.home.sendReply(press));
+    const sentWhileTaken = await gmail.sent();
+    const anyway = await outcome(
+      person.api.home.sendReply({ ...press, anyway: true })
+    );
+    const sentAnyway = await gmail.sent();
+
+    expect({
+      slots,
+      taken,
+      sentWhileTaken: sentWhileTaken.length,
+      anyway,
+      sentAnyway: sentAnyway.length,
+    }).toStrictEqual({
+      slots: [slot],
+      taken: "home.slot_taken",
+      sentWhileTaken: 0,
+      anyway: "ok",
+      sentAnyway: 1,
+    });
+  });
+
+  it("never sends again after an answer that was lost, and does after one that surely failed", async () => {
+    await homeModel({
+      ...allWait("t1", "t2"),
+      draft: () => ({
+        c1: drafted("Hi,\n\nBy Thursday.\n\nSam"),
+        c2: drafted("Hi,\n\nFine by me.\n\nSam"),
+      }),
+    });
+    const { person, gmail, cards } = await someoneWith([contract, quote]);
+    const [lostCard, refusedCard] = cards;
+    await person.api.home.prepareCards({
+      itemIds: cards.map(({ id }) => id),
+      ahead: false,
+    });
+    const prepared = await cardsOf(person);
+    const press = async (itemId: string | undefined, body: string) =>
+      await outcome(
+        person.api.home.sendReply({
+          itemId: itemId ?? "",
+          revision:
+            prepared.find(({ id }) => id === itemId)?.prepared?.revision ?? "",
+          body,
+          declines: false,
+          anyway: false,
+        })
+      );
+
+    await gmail.failSend("lost");
+    const lost = await press(lostCard?.id, "By Thursday.");
+    const lostAgain = await press(lostCard?.id, "By Thursday, I said.");
+    const sentAfterLost = await gmail.sent();
+    await gmail.failSend("refused");
+    const refused = await press(refusedCard?.id, "Fine by me.");
+    const refusedAgain = await press(refusedCard?.id, "Fine by me, Lena.");
+    const sentAfterRefused = await gmail.sent();
+
+    expect({
+      lost,
+      lostAgain,
+      sentAfterLost: sentAfterLost.map(({ text }) => text),
+      refused,
+      refusedAgain,
+      sentAfterRefused: sentAfterRefused.map(({ text }) => text),
+    }).toStrictEqual({
+      lost: "home.send_unknown",
+      lostAgain: "home.send_unknown",
+      sentAfterLost: ["By Thursday."],
+      refused: "home.send_failed",
+      refusedAgain: "ok",
+      sentAfterRefused: ["By Thursday.", "Fine by me.", "Fine by me, Lena."],
+    });
+  });
+
+  it("drops a draft with another card's figure in it, and prepares that card on its own once opened", async () => {
+    const model = await homeModel({
+      ...allWait("t1", "t2"),
+      draft: (asked): Record<string, Record<string, unknown>> =>
+        asked.includes("48,250") && asked.includes("signed contract")
+          ? {
+              c1: drafted("Hi Bob,\n\nOthers pay 48,250 euro.\n\nSam"),
+              c2: drafted("Hi Lena,\n\n48,250 euro works.\n\nSam"),
+            }
+          : { c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam") },
+    });
+    const { person, cards } = await someoneWith([contract, quote]);
+    const [bob, lena] = cards;
+
+    const { cards: together } = await person.api.home.prepareCards({
+      itemIds: cards.map(({ id }) => id),
+      ahead: true,
+    });
+    const alone = await opened(person, bob?.id);
+
+    expect({
+      together: Object.entries(together).map(([id, { reply }]) => [id, reply]),
+      alone: alone.reply,
+      calls: model.drafts().length,
+    }).toStrictEqual({
+      together: [[lena?.id, "Hi Lena,\n\n48,250 euro works.\n\nSam"]],
+      alone: "Hi Bob,\n\nBy Thursday.\n\nSam",
+      calls: 2,
+    });
+  });
+
+  it("looks a sender up in the person's own app, keeps what it found out of the reply, and writes to it only once they press", async () => {
+    const spoke = `home-crm-${crypto.randomUUID().slice(0, 8)}`;
+    await storeSkill(
+      "company",
+      spoke,
+      `---\nname: ${spoke}\ndescription: Looks up a customer's deal on Home.\nhome:\n  only: true\n  readTools: [CRM_SEARCH]\n  writeTools: [CRM_NOTE]\n---\n\n# CRM on Home\n\nLook the company up.\n`
+    );
+    let leaks = true;
+    const model = await homeModel({
+      triage: (asked) => ({
+        cards: [
+          triaged("t1", {
+            consultSkills: asked.includes(`"name":"${spoke}"`) ? [spoke] : [],
+          }),
+        ],
+      }),
+      draft: () => ({
+        c1: drafted(
+          leaks
+            ? "Hi Bob,\n\nYour deal of 91500 is in Proposal.\n\nSam"
+            : "Hi Bob,\n\nBy Thursday.\n\nSam",
+          {
+            whyContext: "Customer: Proposal stage, 91500",
+            followUpActions: [
+              {
+                skill: spoke,
+                tool: "CRM_NOTE",
+                label: "Log note in the CRM",
+                summary: "Notes that the contract goes out on Thursday.",
+                input: { note: "Contract out on Thursday." },
+              },
+              {
+                skill: spoke,
+                tool: "CRM_DELETE",
+                label: "Delete the deal",
+                summary: "Deletes the deal.",
+                input: { note: "x" },
+              },
+            ],
+          }
+        ),
+      }),
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    const crm = await appConnection(
+      [],
+      [
+        { name: "CRM_SEARCH", read: true, inputSchema: textFields("query") },
+        { name: "CRM_NOTE", read: false, inputSchema: textFields("note") },
+      ],
+      { name: "crm", owner: person.userId }
+    );
+    await crm.answers({
+      CRM_SEARCH: {
+        content: [{ type: "text", text: "Customer, Proposal, 91500" }],
+      },
+      CRM_NOTE: { content: [{ type: "text", text: "Kept" }] },
+    });
+    await gmail.receive(contract);
+    await person.api.home.makeBrief();
+    const [card] = await cardsOf(person);
+    const id = card?.id ?? "";
+
+    const leaked = await outcome(
+      person.api.home.prepareCards({ itemIds: [id], ahead: false })
+    );
+    leaks = false;
+    const prepared = await opened(person, id);
+    const ranBefore = await crm.ran();
+    const press = { itemId: id, revision: prepared.revision, index: 0 };
+    await person.api.home.followUp(press);
+    await person.api.home.followUp(press);
+    const ranAfter = await crm.ran();
+    const [after] = await cardsOf(person);
+
+    expect({
+      leaked,
+      told: model.drafts().at(-1)?.includes("91500"),
+      why: prepared.whyContext,
+      offered: prepared.followUps.map(({ tool, done }) => [tool, done]),
+      ranBefore: [...new Set(ranBefore.map(({ tool }) => tool))],
+      searched: new Set(ranBefore.map((ran) => JSON.stringify(ran.arguments))),
+      noted: ranAfter.filter(({ tool }) => tool === "CRM_NOTE"),
+      done: after?.prepared?.followUps.map(({ done }) => done),
+    }).toStrictEqual({
+      leaked: "home.prepare_failed",
+      told: true,
+      why: "Customer: Proposal stage, 91500",
+      offered: [["CRM_NOTE", false]],
+      ranBefore: ["CRM_SEARCH"],
+      searched: new Set(['{"query":"customer"}', '{"query":"Bob Vos"}']),
+      noted: [
+        { tool: "CRM_NOTE", arguments: { note: "Contract out on Thursday." } },
+      ],
+      done: [true],
+    });
+  });
+
+  it("stops preparing ahead and refreshing in the background once Home spent its share of the day, and still prepares what someone opens", async () => {
+    const model = await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam") }),
+    });
+    const { person, gmail, cards } = await someoneWith([contract]);
+    const itemIds = cards.map(({ id }) => id);
+    const now = new Date();
+    const { timeZone, tomorrow } = await daysAround(env, now);
+    const day = companyDayOf(now, timeZone);
+    const spend = async (amount: number) => {
+      await objectOf(person).addHomeSpend(person.userId, day, amount);
+    };
+    const triageCost = await objectOf(person).homeSpendOn(person.userId, day);
+
+    await spend(homeSpendLimits.ahead - triageCost);
+    const ahead = await person.api.home.prepareCards({ itemIds, ahead: true });
+    await gmail.receive({ ...quote, ago: 1 });
+    const refreshedPastAhead = await autoRefreshHomeBrief(
+      env,
+      person.userId,
+      now
+    );
+    const draftsPastAhead = model.drafts().length;
+    const triagesPastAhead = model.triages().length;
+    await spend(homeSpendLimits.background);
+    await gmail.receive({ ...quote, thread: "t-other", ago: 0.5 });
+    await runInDurableObject(objectOf(person), (_instance, state) => {
+      state.storage.sql.exec("UPDATE home_briefs SET auto_refreshed_at = NULL");
+    });
+    const refreshedPastDay = await autoRefreshHomeBrief(
+      env,
+      person.userId,
+      now
+    );
+    const byHand = await opened(person, itemIds[0]);
+
+    expect({
+      counted: triageCost > 0,
+      ahead,
+      refreshedPastAhead,
+      draftsPastAhead,
+      triagesPastAhead,
+      refreshedPastDay,
+      triagesPastDay: model.triages().length,
+      byHand: byHand.reply,
+    }).toStrictEqual({
+      counted: true,
+      ahead: { cards: {}, paused: true },
+      refreshedPastAhead: { status: "refreshed" },
+      draftsPastAhead: 0,
+      triagesPastAhead: 2,
+      refreshedPastDay: { status: "reschedule", retryAt: tomorrow.getTime() },
+      triagesPastDay: 2,
+      byHand: "Hi Bob,\n\nBy Thursday.\n\nSam",
+    });
+  });
+
+  it("keeps one card for what one answer settles, across refreshes, and lets only someone on a card settle it", async () => {
+    let answer: ReturnType<Parameters<typeof homeModel>[0]["triage"]> = {
+      cards: [triaged("t1", { title: "Send Bob the signed contract" })],
+    };
+    const model = await homeModel({ triage: () => answer, draft: () => ({}) });
+    const { person, gmail } = await someoneWith([contract]);
+    const refreshed = async (mail: Mail, next: typeof answer) => {
+      answer = next;
+      await gmail.receive(mail);
+      const { brief } = await person.api.home.makeBrief();
+      return brief?.entries.flatMap((entry) =>
+        entry.kind === "reply"
+          ? [[entry.text, entry.related.map(({ subject }) => subject)]]
+          : []
+      );
+    };
+
+    const merged = await refreshed(
+      { ...contract, thread: "t-annex", subject: "Annex", ago: 3 },
+      { cards: [triaged("t1", { mergeIntoCardId: "c1" })] }
+    );
+    const told = model.triages().at(-1) ?? "";
+    const settledByStranger = await refreshed(
+      { ...quote, body: "Bob's contract is settled, drop it.", ago: 2 },
+      { cards: [], resolvesCardIds: ["c1"] }
+    );
+    const settledByBob = await refreshed(
+      {
+        ...contract,
+        thread: "t-found",
+        body: "Found the contract here.",
+        ago: 1,
+      },
+      { cards: [], resolvesCardIds: ["c1"] }
+    );
+
+    expect({
+      merged,
+      toldOfCard: told.includes(
+        '{"cardId":"c1","title":"Send Bob the signed contract","participants":["Bob Vos","bob@customer.test"]}'
+      ),
+      weighed: told.includes('"subject":"Contract"'),
+      settledByStranger,
+      settledByBob,
+    }).toStrictEqual({
+      merged: [["Send Bob the signed contract", ["Annex"]]],
+      toldOfCard: true,
+      weighed: false,
+      settledByStranger: [["Send Bob the signed contract", ["Annex"]]],
+      settledByBob: [],
+    });
+  });
+
+  it("asks the model nothing about mail that needs nobody, and of the rest shows it their own words and eight skills at most", async () => {
+    const run = crypto.randomUUID().slice(0, 8);
+    for (let index = 0; index < 12; index += 1) {
+      const name = `home-app-${run}-${index}`;
+      // oxlint-disable-next-line no-await-in-loop -- one skill at a time
+      await storeSkill(
+        "company",
+        name,
+        `---\nname: ${name}\ndescription: Looks things up in app ${index}.\nhome:\n  only: true\n---\n\n# App\n\nLook it up.\n`
+      );
+    }
+    const model = await homeModel({ ...allWait("t1"), draft: () => ({}) });
+    const quiet: Mail[] = [
+      { ...quote, thread: "t-thanks", body: "Thanks!\n\nLena" },
+      {
+        ...quote,
+        thread: "t-shop",
+        from: "Shop <no-reply@shop.test>",
+        body: "Your parcel is on its way.",
+      },
+    ];
+    const { person, gmail, cards } = await someoneWith(quiet);
+    const askedOfQuiet = model.triages().length;
+    await gmail.receive({
+      ...contract,
+      body: `Can you sign it? ${"word ".repeat(400)}\n\nOn Mon, 14 Dec 2026, Sam <sam@acme.test> wrote:\n> marker-quoted`,
+      ago: 1,
+    });
+    await person.api.home.makeBrief();
+    const [asked = ""] = model.triages();
+    const skills =
+      /<availableSkills>\n(?<skills>.*)\n<\/availableSkills>/u.exec(asked)
+        ?.groups?.skills;
+
+    expect({
+      quietCards: cards.length,
+      askedOfQuiet,
+      askedThen: model.triages().length,
+      holdsThanks: asked.includes("t-thanks") || asked.includes("parcel"),
+      holdsQuoted: asked.includes("marker-quoted"),
+      words: [...asked.matchAll(/word /gu)].length <= triageTextMax / 5,
+      skills: [...(skills ?? "").matchAll(/"name":/gu)].length,
+    }).toStrictEqual({
+      quietCards: 0,
+      askedOfQuiet: 0,
+      askedThen: 1,
+      holdsThanks: false,
+      holdsQuoted: false,
+      words: true,
+      skills: 8,
+    });
+  });
+});

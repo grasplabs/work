@@ -10,7 +10,7 @@ import {
 import type { CodeSubject, WorkContext } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { signedCall, signedUngrantedCall } from "./bindings.ts";
+import { signedCall, signedHomeCall, signedUngrantedCall } from "./bindings.ts";
 import { requireHeldBinding } from "./resource-bindings.ts";
 
 // A person deciding a call that waits for them, from their own session:
@@ -102,18 +102,33 @@ export const reauthorizedCapability = async (
   // connection, or a read held because it would visit a web address,
   // decided only while the person still uses that connection so, by the
   // same rule as the call itself.
-  const { capability } =
-    call.permissionId === null
-      ? await signedUngrantedCall(env, allowed, scope, decision)
-      : await signedCall(
-          env,
-          {
-            ...allowed,
-            permissionId: permissionIdSchema.parse(call.permissionId),
-            ...(binding === undefined ? {} : { binding }),
-          },
-          scope,
-          decision
-        );
+  if (call.permissionId === null) {
+    // One the person pressed on their own Home (home-calls.ts), whose
+    // answer was lost, is theirs to settle through that connection alone.
+    const { capability } =
+      call.context.type === "home"
+        ? await signedHomeCall(
+            env,
+            {
+              authority,
+              connectionId: allowed.connection.connectionId,
+              press: true,
+            },
+            scope,
+            decision
+          )
+        : await signedUngrantedCall(env, allowed, scope, decision);
+    return capability;
+  }
+  const { capability } = await signedCall(
+    env,
+    {
+      ...allowed,
+      permissionId: permissionIdSchema.parse(call.permissionId),
+      ...(binding === undefined ? {} : { binding }),
+    },
+    scope,
+    decision
+  );
   return capability;
 };

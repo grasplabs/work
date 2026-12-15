@@ -289,11 +289,14 @@ const heldToChoices = (
  * The choice of `action` on `connection` a call by `claims` goes by, read
  * now, before anything is looked up or goes out: `connect.tool_off` for
  * one set to Never or that nobody chose. Undefined for a call that isn't
- * held to choices (`heldToChoices`).
+ * held to choices (`heldToChoices`), and for a suite's tool nobody chose,
+ * called on its owner's own Home: a choice says what the chat's agent may
+ * do, and there the owner presses themself (core's home-calls.ts). Never
+ * holds there too.
  */
 export const requireChosen = async (
   db: D1Database,
-  claims: Pick<CapabilityClaims, "authority">,
+  claims: Pick<CapabilityClaims, "authority" | "origin">,
   connection: Pick<Connection, "id" | "serverKind">,
   action: string
 ): Promise<Exclude<ToolChoice, "never"> | undefined> => {
@@ -301,6 +304,13 @@ export const requireChosen = async (
     return undefined;
   }
   const choice = await choiceOf(db, connection.id, action);
+  if (
+    choice === undefined &&
+    claims.origin.context.type === "home" &&
+    connection.serverKind === "native"
+  ) {
+    return undefined;
+  }
   if (choice === undefined || choice === "never") {
     throw connectErrors.create("connect.tool_off");
   }
