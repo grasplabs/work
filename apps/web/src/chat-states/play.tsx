@@ -6,7 +6,7 @@ import type {
 import { Button } from "@grasp-os/ui/components/button";
 import { colors, shadow, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ApprovalCard } from "../chat/approval-card.tsx";
@@ -15,6 +15,7 @@ import { AskOrCompose } from "../chat/asked-questions.tsx";
 import { FailureLine } from "../chat/failure-line.tsx";
 import type { PendingQuestion } from "../chat/pending-question.ts";
 import { PlanCard } from "../chat/plan-card.tsx";
+import { quoteOf, withQuote } from "../chat/quote.ts";
 import { ChatThread } from "../chat/thread.tsx";
 import * as data from "./fixtures.ts";
 import { ask, reply, tool, writing } from "./fixtures.ts";
@@ -24,6 +25,7 @@ import { ask, reply, tool, writing } from "./fixtures.ts";
 // only, never part of a pull request.
 
 const styles = stylex.create({
+  narrow: { width: "26rem", maxWidth: "100%" },
   chat: {
     display: "flex",
     flexDirection: "column",
@@ -403,6 +405,8 @@ const Waiting = ({
 export const PlayedChat = () => {
   const [chat, setChat] = useState<Chat>(fresh);
   const [text, setText] = useState("");
+  const room = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
   const { say } = chat;
   useEffect(() => {
     if (say === undefined) {
@@ -472,8 +476,21 @@ export const PlayedChat = () => {
         >
           Start over
         </Button>
+        <Button
+          onClick={() => {
+            setNarrow(!narrow);
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          {narrow ? "Wider" : "Narrower"}
+        </Button>
       </div>
-      <div data-play="" {...stylex.props(styles.chat)}>
+      <div
+        data-play=""
+        ref={room}
+        {...stylex.props(styles.chat, narrow && styles.narrow)}
+      >
         <div {...stylex.props(styles.thread)}>
           <ChatThread
             chatId="00000000-0000-4000-8000-000000000000"
@@ -482,6 +499,14 @@ export const PlayedChat = () => {
             held={nothingHeld}
             loaded
             messages={chat.messages}
+            onQuote={(quote) => {
+              setText((was) => withQuote(quoteOf(was).words, quote));
+              requestAnimationFrame(() => {
+                room.current
+                  ?.querySelector<HTMLElement>('[role="textbox"]')
+                  ?.focus();
+              });
+            }}
             onRetry={doNothing}
             partial={chat.partial}
             pending={chat.pending}

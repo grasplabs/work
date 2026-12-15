@@ -15,6 +15,7 @@ import { AskOrCompose } from "../chat/asked-questions.tsx";
 import { FailureLine } from "../chat/failure-line.tsx";
 import { ModelsUnavailableNotice } from "../chat/models-unavailable.tsx";
 import { PlanCard } from "../chat/plan-card.tsx";
+import { withQuote } from "../chat/quote.ts";
 import { ChatSources } from "../chat/sources.tsx";
 import { ChatThread } from "../chat/thread.tsx";
 import { useWaitingForYou } from "../chat/waiting-for-you.tsx";
@@ -289,6 +290,20 @@ const groups: { name: string; states: State[] }[] = [
               ],
             }),
             reply(2, "It lists nine open invoices."),
+          ]}
+        />
+      ),
+      s(
+        "About words of an answer",
+        <Thread
+          messages={[
+            q,
+            done,
+            ask(
+              3,
+              withQuote("Who are they?", "Two people then check each one")
+            ),
+            reply(4, "Ben and Lisa, both in Finance."),
           ]}
         />
       ),
@@ -645,6 +660,12 @@ const groups: { name: string; states: State[] }[] = [
           files={[{ id: "f1", name: "close-november.pdf", bytes: 182_000 }]}
           onRemoveFile={doNothing}
           start="What does this say?"
+        />
+      ),
+      s(
+        "About words of an answer, in the box",
+        <Box
+          start={withQuote("Who are they?", "Two people then check each one")}
         />
       ),
       s("Grasp works: Stop", <Box answer="working" />),
