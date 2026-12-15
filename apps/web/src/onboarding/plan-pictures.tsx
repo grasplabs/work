@@ -2,19 +2,18 @@ import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef } from "react";
 
+import { clipHeight, clipWidth, clips } from "./plan-scenes.ts";
+import type { Scene } from "./plan-scenes.ts";
 import {
   rgbaOf,
   sceneCell,
   sceneFrameMs,
   sceneProgram,
   stops,
-} from "../chat/backdrop/shader.ts";
-import { clipHeight, clipWidth, clips } from "./plan-scenes.ts";
-import type { Scene } from "./plan-scenes.ts";
+} from "./scene-shader.ts";
 
-// The plan's story told in footage: the whole window one of the Appearance
-// page's scenes, dithered from night to lime by the very shader that draws
-// them (chat/backdrop/shader.ts), and every part of the story told over a
+// The plan's story told in footage: the whole window one scene,
+// dithered from night to lime (scene-shader.ts), and every part of the story told over a
 // stock clip of its own (plan-scenes.ts), playing while it is told. Moving
 // on to the next, it becomes the next one, never by fading: each is carried
 // out of shape by the other's light and goes over place by place, while the

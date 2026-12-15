@@ -4149,10 +4149,6 @@ msgstr "KI fragen · Eine Antwort, in Feldern"
 msgid "Ask an admin"
 msgstr "Einen Admin fragen"
 
-#: src/chat/backdrop/preview.tsx
-msgid "Ask anything"
-msgstr "Etwas fragen"
-
 #: src/chat/chat-start.tsx
 msgid "Ask anything, or describe a process"
 msgstr "Etwas fragen oder einen Prozess beschreiben"
@@ -4182,7 +4178,7 @@ msgid "Ask for the app you need, and an admin can add it."
 msgstr "Fragen Sie nach der App, die Sie brauchen, und ein Admin kann sie hinzufügen."
 
 #: src/chat/global-chat.tsx
-#: src/settings/composer-settings.tsx
+#: src/settings/chat-look-settings.tsx
 msgid "Ask Grasp"
 msgstr "Grasp fragen"
 
@@ -4446,10 +4442,6 @@ msgstr "Teilnehmende: {summary}"
 msgid "Audit trail"
 msgstr "Audit-Trail"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Aurora"
-msgstr "Polarlicht"
-
 #: src/chat/home-starters.ts
 msgid "Automate a process"
 msgstr "Einen Prozess automatisieren"
@@ -4566,14 +4558,6 @@ msgstr "Ausgewogen für die meisten Aufgaben"
 #: src/chat/chat-chart.tsx
 msgid "Bars"
 msgstr "Balken"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Bayer"
-msgstr "Bayer"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Bayer grid"
-msgstr "Bayer-Punktraster"
 
 #: src/chat/draft-card.tsx
 #: src/home/home-held-write-body.tsx
@@ -5477,6 +5461,7 @@ msgstr "Mahnt offene Rechnungen an"
 #: src/chat/chat-panel.tsx
 #: src/frame/app-sidebar.tsx
 #: src/settings/ai-spend.tsx
+#: src/settings/chat-look-settings.tsx
 msgid "Chat"
 msgstr "Chat"
 
@@ -5503,11 +5488,7 @@ msgstr "Chat-App"
 msgid "Chat apps"
 msgstr "Chat-Apps"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Chat background"
-msgstr "Chat-Hintergrund"
-
-#: src/settings/composer-settings.tsx
+#: src/settings/chat-look-settings.tsx
 msgid "Chat box"
 msgstr "Chatfeld"
 
@@ -5907,10 +5888,6 @@ msgstr "Client-Secret"
 msgid "Client secret (optional)"
 msgstr "Client-Secret (optional)"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Cliffs"
-msgstr "Klippen"
-
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
@@ -6014,15 +5991,6 @@ msgstr "Kolleginnen und Kollegen haben gesprochen"
 #: src/connections/descriptions.ts
 msgid "Collect and analyze customer data"
 msgstr "Kundendaten erfassen und analysieren"
-
-#: src/settings/composer-settings.tsx
-msgid "Colour"
-msgstr "Farbe"
-
-#: src/settings/backdrop-settings.tsx
-msgctxt "a background's colour"
-msgid "Colour"
-msgstr "Farbe"
 
 #: src/agents/agent-look.tsx
 #: src/agents/agent-orb-picker.tsx
@@ -7065,12 +7033,9 @@ msgstr "Ausgeschnitten"
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
+#: src/settings/theme-settings.tsx
 msgid "Dark"
 msgstr "Dunkel"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Dark edge"
-msgstr "Dunkler Rand"
 
 #: src/drafts/share-with-team.tsx
 msgid "Data"
@@ -7262,10 +7227,6 @@ msgstr "Abgelehnt: {title}"
 #: src/frame/ui-words.tsx
 msgid "Decrease"
 msgstr "Verringern"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Deep"
-msgstr "Tief"
 
 #: src/workflows/resource-params.tsx
 msgid "Default"
@@ -7882,8 +7843,8 @@ msgstr "Eine Chance verworfen"
 msgid "Distracted"
 msgstr "Abgelenkt"
 
-#: src/settings/composer-settings.tsx
-msgctxt "the chat box's edge"
+#: src/settings/backdrop-settings.tsx
+msgctxt "a chat background"
 msgid "Dither"
 msgstr "Dither"
 
@@ -8049,14 +8010,6 @@ msgstr "Richtig erledigt"
 #: src/onboarding/forget-kickoff.tsx
 msgid "Done. Nothing from our first conversation was kept."
 msgstr "Gelöscht. Von unserem ersten Gespräch wurde nichts behalten."
-
-#: src/settings/backdrop-settings.tsx
-msgid "Door"
-msgstr "Tür"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Dots"
-msgstr "Punkte"
 
 #: src/workflows/step-inspector.tsx
 msgid "Dotted words, like invoice.paid; more than one with a comma between."
@@ -8283,10 +8236,6 @@ msgstr "Dublin"
 msgid "Due {due}"
 msgstr "Fällig am {due}"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Dunes"
-msgstr "Dünen"
-
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Duplicate"
@@ -8307,7 +8256,6 @@ msgid "During the interview"
 msgstr "Während des Interviews"
 
 #: src/agents/agent-look.tsx
-#: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Dämmerung"
 
@@ -8359,10 +8307,6 @@ msgstr "Frühere Nachrichten"
 #: src/chat/thread.tsx
 msgid "Earlier messages didn't load. Try again"
 msgstr "Frühere Nachrichten wurden nicht geladen. Erneut versuchen"
-
-#: src/settings/composer-settings.tsx
-msgid "Edge"
-msgstr "Rand"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-tiles.tsx
@@ -9910,10 +9854,6 @@ msgstr "Aus Ihren Dokumenten und dem, was Leute angefragt haben."
 msgid "From your interview, version {version}"
 msgstr "Aus Ihrem Interview, Version {version}"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Fuji"
-msgstr "Fuji"
-
 #: src/frame/panels/head.tsx
 msgid "Full screen"
 msgstr "Vollbild"
@@ -10818,6 +10758,10 @@ msgstr "Das Grasp-Team kann sich als Admin anmelden, um bei Einrichtung und Supp
 msgid "Grasp's team can't sign in."
 msgstr "Das Grasp-Team kann sich nicht anmelden."
 
+#: src/settings/chat-look-settings.tsx
+msgid "Grasp's working light"
+msgstr "Arbeitslicht von Grasp"
+
 #: src/interview/rating.tsx
 msgid "Great"
 msgstr "Sehr gut"
@@ -10836,8 +10780,9 @@ msgid "Great, we’re using our built-in system. The AI is ready."
 msgstr "Alles klar, wir nutzen unser System. Die KI ist startklar."
 
 #: src/settings/backdrop-settings.tsx
+msgctxt "a chat background"
 msgid "Grid"
-msgstr "Punktraster"
+msgstr "Raster"
 
 #: src/apps/apps-overview.tsx
 msgctxt "apps laid out as tiles"
@@ -11075,6 +11020,11 @@ msgstr "Home konnte deine Übersicht diesmal nicht erstellen. Versuch es in eine
 msgid "Home preferences"
 msgstr "Einstellungen für Home"
 
+#: src/settings/backdrop-settings.tsx
+msgctxt "a chat background"
+msgid "Horizon"
+msgstr "Horizont"
+
 #: src/workflows/step-inspector.tsx
 msgid "Hours"
 msgstr "Stunden"
@@ -11146,10 +11096,6 @@ msgstr "Wie oft"
 #: src/brain/work-knowledge.tsx
 msgid "How sure"
 msgstr "Wie sicher"
-
-#: src/settings/composer-settings.tsx
-msgid "How that light is drawn"
-msgstr "Wie dieses Licht gezeichnet wird"
 
 #: src/interview/start.tsx
 msgid "How the interview did:"
@@ -11535,10 +11481,6 @@ msgstr "Info"
 msgctxt "an advisory's severity"
 msgid "Info"
 msgstr "Info"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Ink"
-msgstr "Tinte"
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
@@ -12474,9 +12416,9 @@ msgstr "Spätere Schritte lesen jedes Feld über seinen Namen."
 msgid "Later today"
 msgstr "Später heute"
 
-#: src/settings/composer-settings.tsx
-msgid "Lavender"
-msgstr "Lavendel"
+#: src/settings/chat-look-settings.tsx
+msgid "Lavender working light"
+msgstr "Arbeitslicht in Lavendel"
 
 #: src/apps/app-building/app-building.tsx
 msgctxt "who builds an app's look"
@@ -12664,26 +12606,9 @@ msgstr "Rechtliche Aufbewahrung {hold} von Version {label} aufheben?"
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
+#: src/settings/theme-settings.tsx
 msgid "Light"
 msgstr "Hell"
-
-#: src/settings/backdrop-settings.tsx
-msgctxt "a background's colour"
-msgid "Light"
-msgstr "Hell"
-
-#: src/settings/composer-settings.tsx
-msgctxt "Grasp's own working light"
-msgid "Light"
-msgstr "Licht"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Light edge"
-msgstr "Heller Rand"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Lime"
-msgstr "Limette"
 
 #: src/frame/ui-words.tsx
 msgctxt "a change's lines"
@@ -13454,21 +13379,25 @@ msgctxt "skills"
 msgid "Mine"
 msgstr "Meine"
 
-#: src/settings/backdrop-settings.tsx
-#: src/settings/composer-settings.tsx
-msgid "Mint"
-msgstr "Minze"
+#: src/settings/chat-look-settings.tsx
+msgid "Mint working light"
+msgstr "Arbeitslicht in Minze"
 
 #: src/workflows/step-inspector.tsx
 msgid "Minutes"
 msgstr "Minuten"
+
+#: src/settings/backdrop-settings.tsx
+msgctxt "a chat background"
+msgid "Mist"
+msgstr "Nebel"
 
 #: src/connections/app/words.ts
 msgctxt "what a tool may do"
 msgid "Mixed"
 msgstr "Gemischt"
 
-#: src/routes/_shell.settings.appearance.tsx
+#: src/settings/theme-settings.tsx
 msgid "Mode"
 msgstr "Modus"
 
@@ -16426,10 +16355,6 @@ msgstr "Fügen Sie ihre geschäftlichen E-Mail-Adressen ein, so viele Sie möcht
 msgid "Pasted"
 msgstr "Eingefügt"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Pattern"
-msgstr "Muster"
-
 #: src/agents/agent-page.tsx
 #: src/frame/ui-words.tsx
 #: src/interview/conversation.tsx
@@ -16730,10 +16655,6 @@ msgstr "Am Anfang anheften"
 msgid "Pinned {title}"
 msgstr "{title} angeheftet"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Pixel sand"
-msgstr "Pixelsand"
-
 #: src/home/home-item-details.ts
 msgid "Place"
 msgstr "Ort"
@@ -16899,9 +16820,9 @@ msgstr "Drückt „{words}“"
 msgid "Preview"
 msgstr "Vorschau"
 
-#: src/chat/backdrop/preview.tsx
-msgid "Preview of your chat background"
-msgstr "Vorschau Ihres Chat-Hintergrunds"
+#: src/settings/chat-look-settings.tsx
+msgid "Preview of your chat"
+msgstr "Vorschau Ihres Chats"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -17217,10 +17138,6 @@ msgstr "Einen Workflow ausgeführt"
 #: src/agents/agent-status.tsx
 msgid "Ran on its schedule"
 msgstr "Nach Zeitplan ausgeführt"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Randomize"
-msgstr "Zufällig"
 
 #: src/activity/audit-words.ts
 msgid "Rated an answer"
@@ -18491,10 +18408,6 @@ msgstr "Die Datensätze einer App mit der Migration ihrer Version neu geschriebe
 msgid "Right arrow for more"
 msgstr "Pfeil nach rechts für mehr"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Rings"
-msgstr "Ringe"
-
 #: src/workflows/business-process.tsx
 msgctxt "business process"
 msgid "Risk-to-Compliance"
@@ -18829,10 +18742,6 @@ msgstr "Sam kann, wie alle, die die App nutzen, jeden Datensatz in {table} ände
 #: src/apps/access-view.tsx
 msgid "Sam, like everyone who uses the App, sees every record in {table}."
 msgstr "Sam sieht, wie alle, die die App nutzen, jeden Datensatz in {table}."
-
-#: src/settings/backdrop-settings.tsx
-msgid "Sand"
-msgstr "Sand"
 
 #: src/agents/agent-page.tsx
 #: src/apps/field-editor.tsx
@@ -20271,11 +20180,6 @@ msgstr "Modell für kleine Aufgaben"
 msgid "Small-task model unavailable"
 msgstr "Modell für kleine Aufgaben nicht verfügbar"
 
-#: src/settings/composer-settings.tsx
-msgctxt "the chat box's edge"
-msgid "Smooth"
-msgstr "Weich"
-
 #: src/home/first-account.tsx
 msgid "Snooze anything until the moment it matters"
 msgstr "Alles zurückstellen, bis es darauf ankommt"
@@ -20653,10 +20557,6 @@ msgstr "Stakeholder in Grasp eingeladen"
 #: src/brain/brain.ts
 msgid "Stakeholder named: the {role}"
 msgstr "Stakeholder benannt: {role}"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Starry night"
-msgstr "Sternennacht"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "starts building an opportunity in chat"
@@ -21234,6 +21134,11 @@ msgstr "Gerne – fügen Sie Ihren Schlüssel ein, ich prüfe, ob er funktionier
 msgid "Sure, let’s go on in English."
 msgstr "Gern, machen wir auf Deutsch weiter."
 
+#: src/settings/theme-settings.tsx
+msgctxt "the theme's colours"
+msgid "Surface"
+msgstr "Oberfläche"
+
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Gesperrt"
@@ -21276,6 +21181,7 @@ msgstr "Ein verbundenes System ins Brain synchronisiert"
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
+#: src/settings/theme-settings.tsx
 msgid "System"
 msgstr "System"
 
@@ -22116,10 +22022,6 @@ msgstr "Die Code-Paket-Bibliothek ist gerade nicht erreichbar. Versuchen Sie es 
 msgid "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
 msgstr "Die Code-Pakete konnten nicht eingerichtet werden. Bitten Sie Grasp im Chat, es anders zu versuchen."
 
-#: src/settings/accent-settings.tsx
-msgid "The colour of buttons, selections and your messages. Default keeps the theme’s own."
-msgstr "Die Farbe von Schaltflächen, Auswahlen und deinen Nachrichten. „Standard“ behält die des Designs bei."
-
 #: src/brain/skills-page.tsx
 msgid "The company has no skills of its own yet."
 msgstr "Das Unternehmen hat noch keine eigenen Skills."
@@ -22401,10 +22303,6 @@ msgstr "Der letzte Abgleich konnte die im Verzeichnis gelöschten Konten nicht a
 #: src/brain/interview-teams.tsx
 msgid "The lead has talked, and Grasp is preparing the team’s interviews. Their links go out on {date} at the latest."
 msgstr "Die Leitung hat gesprochen, und Grasp bereitet die Interviews des Teams vor. Die Links gehen spätestens am {date} raus."
-
-#: src/settings/composer-settings.tsx
-msgid "The light around the box while Grasp works"
-msgstr "Das Licht um das Feld, während Grasp arbeitet"
 
 #: src/pages/page-links.ts
 msgid "The link wasn't opened."
@@ -22796,9 +22694,12 @@ msgid "Their personal data goes for good. Their name stays on the company’s re
 msgstr "Ihre persönlichen Daten sind endgültig weg. Ihr Name bleibt in den Unterlagen des Unternehmens, damit nachvollziehbar bleibt, was sie getan haben."
 
 #: src/frame/ui-words.tsx
-#: src/routes/_shell.settings.appearance.tsx
 msgid "Theme"
 msgstr "Design"
+
+#: src/settings/theme-settings.tsx
+msgid "Theme & colour"
+msgstr "Design und Farbe"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Then {task}"
@@ -25750,10 +25651,6 @@ msgstr "Wartet bis"
 msgid "Waits until something happens, at most so long."
 msgstr "Wartet, bis etwas passiert, höchstens so lange."
 
-#: src/settings/backdrop-settings.tsx
-msgid "Wanderer"
-msgstr "Wanderer"
-
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
 msgid "Warning"
@@ -25836,10 +25733,6 @@ msgstr "Vorher: unbekannt"
 #: src/brain/brain.ts
 msgid "Was: {before}"
 msgstr "Vorher: {before}"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Wave"
-msgstr "Welle"
 
 #. A folder of sources: conversations, Pulse, documents or connections
 #: src/brain/brain.ts
@@ -26225,10 +26118,6 @@ msgstr "Was soll Grasp dort tun?"
 #: src/apps/app-start.tsx
 msgid "What should this App do?"
 msgstr "Was soll diese App tun?"
-
-#: src/chat/backdrop/preview.tsx
-msgid "What should we look at today?"
-msgstr "Was sollen wir uns heute ansehen?"
 
 #: src/brain/memories-page.tsx
 msgid "What sources disagree on"
@@ -27136,6 +27025,10 @@ msgstr "Funktioniert"
 msgctxt "a step's state"
 msgid "Working"
 msgstr "Läuft"
+
+#: src/settings/chat-look-settings.tsx
+msgid "Working light"
+msgstr "Arbeitslicht"
 
 #: src/apps/new-app-workspace.tsx
 #: src/chat/thread.tsx

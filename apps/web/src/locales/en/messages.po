@@ -4149,10 +4149,6 @@ msgstr "Ask AI · One answer, in fields"
 msgid "Ask an admin"
 msgstr "Ask an admin"
 
-#: src/chat/backdrop/preview.tsx
-msgid "Ask anything"
-msgstr "Ask anything"
-
 #: src/chat/chat-start.tsx
 msgid "Ask anything, or describe a process"
 msgstr "Ask anything, or describe a process"
@@ -4182,7 +4178,7 @@ msgid "Ask for the app you need, and an admin can add it."
 msgstr "Ask for the app you need, and an admin can add it."
 
 #: src/chat/global-chat.tsx
-#: src/settings/composer-settings.tsx
+#: src/settings/chat-look-settings.tsx
 msgid "Ask Grasp"
 msgstr "Ask Grasp"
 
@@ -4446,10 +4442,6 @@ msgstr "Attendees: {summary}"
 msgid "Audit trail"
 msgstr "Audit trail"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Aurora"
-msgstr "Aurora"
-
 #: src/chat/home-starters.ts
 msgid "Automate a process"
 msgstr "Automate a process"
@@ -4566,14 +4558,6 @@ msgstr "Balanced for most work"
 #: src/chat/chat-chart.tsx
 msgid "Bars"
 msgstr "Bars"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Bayer"
-msgstr "Bayer"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Bayer grid"
-msgstr "Bayer grid"
 
 #: src/chat/draft-card.tsx
 #: src/home/home-held-write-body.tsx
@@ -5477,6 +5461,7 @@ msgstr "Chases unpaid invoices"
 #: src/chat/chat-panel.tsx
 #: src/frame/app-sidebar.tsx
 #: src/settings/ai-spend.tsx
+#: src/settings/chat-look-settings.tsx
 msgid "Chat"
 msgstr "Chat"
 
@@ -5503,11 +5488,7 @@ msgstr "Chat app"
 msgid "Chat apps"
 msgstr "Chat apps"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Chat background"
-msgstr "Chat background"
-
-#: src/settings/composer-settings.tsx
+#: src/settings/chat-look-settings.tsx
 msgid "Chat box"
 msgstr "Chat box"
 
@@ -5907,10 +5888,6 @@ msgstr "Client secret"
 msgid "Client secret (optional)"
 msgstr "Client secret (optional)"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Cliffs"
-msgstr "Cliffs"
-
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
@@ -6014,15 +5991,6 @@ msgstr "Colleagues talked"
 #: src/connections/descriptions.ts
 msgid "Collect and analyze customer data"
 msgstr "Collect and analyze customer data"
-
-#: src/settings/composer-settings.tsx
-msgid "Colour"
-msgstr "Colour"
-
-#: src/settings/backdrop-settings.tsx
-msgctxt "a background's colour"
-msgid "Colour"
-msgstr "Colour"
 
 #: src/agents/agent-look.tsx
 #: src/agents/agent-orb-picker.tsx
@@ -7065,12 +7033,9 @@ msgstr "Cut"
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
+#: src/settings/theme-settings.tsx
 msgid "Dark"
 msgstr "Dark"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Dark edge"
-msgstr "Dark edge"
 
 #: src/drafts/share-with-team.tsx
 msgid "Data"
@@ -7262,10 +7227,6 @@ msgstr "Declined: {title}"
 #: src/frame/ui-words.tsx
 msgid "Decrease"
 msgstr "Decrease"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Deep"
-msgstr "Deep"
 
 #: src/workflows/resource-params.tsx
 msgid "Default"
@@ -7882,8 +7843,8 @@ msgstr "Dismissed an opportunity"
 msgid "Distracted"
 msgstr "Distracted"
 
-#: src/settings/composer-settings.tsx
-msgctxt "the chat box's edge"
+#: src/settings/backdrop-settings.tsx
+msgctxt "a chat background"
 msgid "Dither"
 msgstr "Dither"
 
@@ -8049,14 +8010,6 @@ msgstr "Done right"
 #: src/onboarding/forget-kickoff.tsx
 msgid "Done. Nothing from our first conversation was kept."
 msgstr "Done. Nothing from our first conversation was kept."
-
-#: src/settings/backdrop-settings.tsx
-msgid "Door"
-msgstr "Door"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Dots"
-msgstr "Dots"
 
 #: src/workflows/step-inspector.tsx
 msgid "Dotted words, like invoice.paid; more than one with a comma between."
@@ -8283,10 +8236,6 @@ msgstr "Dublin"
 msgid "Due {due}"
 msgstr "Due {due}"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Dunes"
-msgstr "Dunes"
-
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Duplicate"
@@ -8307,7 +8256,6 @@ msgid "During the interview"
 msgstr "During the interview"
 
 #: src/agents/agent-look.tsx
-#: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Dusk"
 
@@ -8359,10 +8307,6 @@ msgstr "Earlier messages"
 #: src/chat/thread.tsx
 msgid "Earlier messages didn't load. Try again"
 msgstr "Earlier messages didn't load. Try again"
-
-#: src/settings/composer-settings.tsx
-msgid "Edge"
-msgstr "Edge"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-tiles.tsx
@@ -9910,10 +9854,6 @@ msgstr "From your documents and what people asked for."
 msgid "From your interview, version {version}"
 msgstr "From your interview, version {version}"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Fuji"
-msgstr "Fuji"
-
 #: src/frame/panels/head.tsx
 msgid "Full screen"
 msgstr "Full screen"
@@ -10818,6 +10758,10 @@ msgstr "Grasp's team can sign in as an admin to help with your setup and support
 msgid "Grasp's team can't sign in."
 msgstr "Grasp's team can't sign in."
 
+#: src/settings/chat-look-settings.tsx
+msgid "Grasp's working light"
+msgstr "Grasp's working light"
+
 #: src/interview/rating.tsx
 msgid "Great"
 msgstr "Great"
@@ -10836,6 +10780,7 @@ msgid "Great, we’re using our built-in system. The AI is ready."
 msgstr "Great, we’re using our built-in system. The AI is ready."
 
 #: src/settings/backdrop-settings.tsx
+msgctxt "a chat background"
 msgid "Grid"
 msgstr "Grid"
 
@@ -11075,6 +11020,11 @@ msgstr "Home couldn't make your brief this time. Try again in a minute."
 msgid "Home preferences"
 msgstr "Home preferences"
 
+#: src/settings/backdrop-settings.tsx
+msgctxt "a chat background"
+msgid "Horizon"
+msgstr "Horizon"
+
 #: src/workflows/step-inspector.tsx
 msgid "Hours"
 msgstr "Hours"
@@ -11146,10 +11096,6 @@ msgstr "How often"
 #: src/brain/work-knowledge.tsx
 msgid "How sure"
 msgstr "How sure"
-
-#: src/settings/composer-settings.tsx
-msgid "How that light is drawn"
-msgstr "How that light is drawn"
 
 #: src/interview/start.tsx
 msgid "How the interview did:"
@@ -11535,10 +11481,6 @@ msgstr "Info"
 msgctxt "an advisory's severity"
 msgid "Info"
 msgstr "Info"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Ink"
-msgstr "Ink"
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
@@ -12474,9 +12416,9 @@ msgstr "Later steps read each field by its name."
 msgid "Later today"
 msgstr "Later today"
 
-#: src/settings/composer-settings.tsx
-msgid "Lavender"
-msgstr "Lavender"
+#: src/settings/chat-look-settings.tsx
+msgid "Lavender working light"
+msgstr "Lavender working light"
 
 #: src/apps/app-building/app-building.tsx
 msgctxt "who builds an app's look"
@@ -12664,26 +12606,9 @@ msgstr "Lift the legal hold {hold} from version {label}?"
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
+#: src/settings/theme-settings.tsx
 msgid "Light"
 msgstr "Light"
-
-#: src/settings/backdrop-settings.tsx
-msgctxt "a background's colour"
-msgid "Light"
-msgstr "Light"
-
-#: src/settings/composer-settings.tsx
-msgctxt "Grasp's own working light"
-msgid "Light"
-msgstr "Light"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Light edge"
-msgstr "Light edge"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Lime"
-msgstr "Lime"
 
 #: src/frame/ui-words.tsx
 msgctxt "a change's lines"
@@ -13454,21 +13379,25 @@ msgctxt "skills"
 msgid "Mine"
 msgstr "Mine"
 
-#: src/settings/backdrop-settings.tsx
-#: src/settings/composer-settings.tsx
-msgid "Mint"
-msgstr "Mint"
+#: src/settings/chat-look-settings.tsx
+msgid "Mint working light"
+msgstr "Mint working light"
 
 #: src/workflows/step-inspector.tsx
 msgid "Minutes"
 msgstr "Minutes"
+
+#: src/settings/backdrop-settings.tsx
+msgctxt "a chat background"
+msgid "Mist"
+msgstr "Mist"
 
 #: src/connections/app/words.ts
 msgctxt "what a tool may do"
 msgid "Mixed"
 msgstr "Mixed"
 
-#: src/routes/_shell.settings.appearance.tsx
+#: src/settings/theme-settings.tsx
 msgid "Mode"
 msgstr "Mode"
 
@@ -16426,10 +16355,6 @@ msgstr "Paste their work email addresses, as many as you like."
 msgid "Pasted"
 msgstr "Pasted"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Pattern"
-msgstr "Pattern"
-
 #: src/agents/agent-page.tsx
 #: src/frame/ui-words.tsx
 #: src/interview/conversation.tsx
@@ -16730,10 +16655,6 @@ msgstr "Pin to the start"
 msgid "Pinned {title}"
 msgstr "Pinned {title}"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Pixel sand"
-msgstr "Pixel sand"
-
 #: src/home/home-item-details.ts
 msgid "Place"
 msgstr "Place"
@@ -16899,9 +16820,9 @@ msgstr "Presses \"{words}\""
 msgid "Preview"
 msgstr "Preview"
 
-#: src/chat/backdrop/preview.tsx
-msgid "Preview of your chat background"
-msgstr "Preview of your chat background"
+#: src/settings/chat-look-settings.tsx
+msgid "Preview of your chat"
+msgstr "Preview of your chat"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -17217,10 +17138,6 @@ msgstr "Ran a workflow"
 #: src/agents/agent-status.tsx
 msgid "Ran on its schedule"
 msgstr "Ran on its schedule"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Randomize"
-msgstr "Randomize"
 
 #: src/activity/audit-words.ts
 msgid "Rated an answer"
@@ -18491,10 +18408,6 @@ msgstr "Rewrote an App's records with its version's migration"
 msgid "Right arrow for more"
 msgstr "Right arrow for more"
 
-#: src/settings/backdrop-settings.tsx
-msgid "Rings"
-msgstr "Rings"
-
 #: src/workflows/business-process.tsx
 msgctxt "business process"
 msgid "Risk-to-Compliance"
@@ -18829,10 +18742,6 @@ msgstr "Sam, like everyone who uses the App, can change any record in {table}."
 #: src/apps/access-view.tsx
 msgid "Sam, like everyone who uses the App, sees every record in {table}."
 msgstr "Sam, like everyone who uses the App, sees every record in {table}."
-
-#: src/settings/backdrop-settings.tsx
-msgid "Sand"
-msgstr "Sand"
 
 #: src/agents/agent-page.tsx
 #: src/apps/field-editor.tsx
@@ -20271,11 +20180,6 @@ msgstr "Small-task model"
 msgid "Small-task model unavailable"
 msgstr "Small-task model unavailable"
 
-#: src/settings/composer-settings.tsx
-msgctxt "the chat box's edge"
-msgid "Smooth"
-msgstr "Smooth"
-
 #: src/home/first-account.tsx
 msgid "Snooze anything until the moment it matters"
 msgstr "Snooze anything until the moment it matters"
@@ -20653,10 +20557,6 @@ msgstr "Stakeholder invited into Grasp"
 #: src/brain/brain.ts
 msgid "Stakeholder named: the {role}"
 msgstr "Stakeholder named: the {role}"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Starry night"
-msgstr "Starry night"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "starts building an opportunity in chat"
@@ -21234,6 +21134,11 @@ msgstr "Sure—paste your key and I’ll check that it works."
 msgid "Sure, let’s go on in English."
 msgstr "Sure, let’s go on in English."
 
+#: src/settings/theme-settings.tsx
+msgctxt "the theme's colours"
+msgid "Surface"
+msgstr "Surface"
+
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Suspended"
@@ -21276,6 +21181,7 @@ msgstr "Synced a connected system into the Brain"
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
+#: src/settings/theme-settings.tsx
 msgid "System"
 msgstr "System"
 
@@ -22116,10 +22022,6 @@ msgstr "The code package library can't be reached right now. Try again in a minu
 msgid "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
 msgstr "The code packages couldn't be set up. Ask Grasp in the chat to try another way."
 
-#: src/settings/accent-settings.tsx
-msgid "The colour of buttons, selections and your messages. Default keeps the theme’s own."
-msgstr "The colour of buttons, selections and your messages. Default keeps the theme’s own."
-
 #: src/brain/skills-page.tsx
 msgid "The company has no skills of its own yet."
 msgstr "The company has no skills of its own yet."
@@ -22401,10 +22303,6 @@ msgstr "The last read couldn’t list the accounts deleted in the directory."
 #: src/brain/interview-teams.tsx
 msgid "The lead has talked, and Grasp is preparing the team’s interviews. Their links go out on {date} at the latest."
 msgstr "The lead has talked, and Grasp is preparing the team’s interviews. Their links go out on {date} at the latest."
-
-#: src/settings/composer-settings.tsx
-msgid "The light around the box while Grasp works"
-msgstr "The light around the box while Grasp works"
 
 #: src/pages/page-links.ts
 msgid "The link wasn't opened."
@@ -22796,9 +22694,12 @@ msgid "Their personal data goes for good. Their name stays on the company’s re
 msgstr "Their personal data goes for good. Their name stays on the company’s records, so what they did stays traceable."
 
 #: src/frame/ui-words.tsx
-#: src/routes/_shell.settings.appearance.tsx
 msgid "Theme"
 msgstr "Theme"
+
+#: src/settings/theme-settings.tsx
+msgid "Theme & colour"
+msgstr "Theme & colour"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Then {task}"
@@ -25750,10 +25651,6 @@ msgstr "Waits until"
 msgid "Waits until something happens, at most so long."
 msgstr "Waits until something happens, at most so long."
 
-#: src/settings/backdrop-settings.tsx
-msgid "Wanderer"
-msgstr "Wanderer"
-
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
 msgid "Warning"
@@ -25836,10 +25733,6 @@ msgstr "Was unknown"
 #: src/brain/brain.ts
 msgid "Was: {before}"
 msgstr "Was: {before}"
-
-#: src/settings/backdrop-settings.tsx
-msgid "Wave"
-msgstr "Wave"
 
 #. A folder of sources: conversations, Pulse, documents or connections
 #: src/brain/brain.ts
@@ -26225,10 +26118,6 @@ msgstr "What should Grasp do there?"
 #: src/apps/app-start.tsx
 msgid "What should this App do?"
 msgstr "What should this App do?"
-
-#: src/chat/backdrop/preview.tsx
-msgid "What should we look at today?"
-msgstr "What should we look at today?"
 
 #: src/brain/memories-page.tsx
 msgid "What sources disagree on"
@@ -27136,6 +27025,10 @@ msgstr "Working"
 msgctxt "a step's state"
 msgid "Working"
 msgstr "Working"
+
+#: src/settings/chat-look-settings.tsx
+msgid "Working light"
+msgstr "Working light"
 
 #: src/apps/new-app-workspace.tsx
 #: src/chat/thread.tsx

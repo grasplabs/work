@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 // A person's own UI preference, kept in this browser's storage as one
 // word, one entry per person, as the theme is (frame/theme.ts), so someone
 // else signing in here keeps theirs. Shown wherever it is drawn as soon as
-// it is chosen, here or in another tab. The chat's box (composer-look.ts)
+// it is chosen, here or in another tab. The chat's box (composer-light.ts)
 // is kept this way.
 
 /** One kind of kept word: `name` keys it, `first` stands until a person chooses. */

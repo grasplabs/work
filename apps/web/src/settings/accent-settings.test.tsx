@@ -7,7 +7,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { chooseAccent } from "../frame/theme.ts";
-import { AccentSettings } from "./accent-settings.tsx";
+import { AccentRow } from "./accent-settings.tsx";
 
 // Settings › Appearance's Accent: one radio per accent, the theme's own
 // first, kept in this browser for that person alone and applied as it is
@@ -24,7 +24,7 @@ const shown = (userId: string): HTMLElement => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <AccentSettings userId={userId} />
+        <AccentRow userId={userId} />
       </I18nProvider>
     );
   });
@@ -45,9 +45,18 @@ const radios = (host: HTMLElement): HTMLInputElement[] => [
   ),
 ];
 
-/** What a radio is called: its label's words. */
 const nameOf = (radio: HTMLInputElement): string =>
-  radio.labels?.[0]?.textContent?.trim() ?? "";
+  radio.getAttribute("aria-label") ?? "";
+
+/** What the group of radios is called: the row's label. */
+const groupName = (host: HTMLElement): string | undefined => {
+  const id = host
+    .querySelector("[role=radiogroup]")
+    ?.getAttribute("aria-labelledby");
+  return typeof id === "string"
+    ? document.querySelector(`#${CSS.escape(id)}`)?.textContent
+    : undefined;
+};
 
 const chosen = (host: HTMLElement): string[] =>
   radios(host)
@@ -75,9 +84,7 @@ describe("the accent in Settings › Appearance", () => {
     const all = radios(host);
 
     expect({
-      group: host
-        .querySelector("[role=radiogroup]")
-        ?.getAttribute("aria-label"),
+      group: groupName(host),
       names: all.map(nameOf),
       // One name, so the browser gives them one tab stop and the arrow keys.
       groups: new Set(all.map((radio) => radio.name)).size,

@@ -3,7 +3,7 @@
 // scheme as it resolves: an App page's frame follows it
 // (src/pages/page-bridge.ts), and the drawings on a canvas repaint when
 // it changes, as it does when the system's scheme flips under "system"
-// (the dot brain, the chat's backdrop, an agent's figure); and Damsko's
+// (the dot brain, an agent's figure); and Damsko's
 // theme, its colours (Evergreen,
 // Pine, Paper), as the root's `data-theme`, which index.html starts at
 // Evergreen, and the person's accent over it as `data-accent`, left out

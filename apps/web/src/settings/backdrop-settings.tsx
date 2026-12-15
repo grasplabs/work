@@ -1,108 +1,113 @@
-import {
-  backdropKinds as backdrops,
-  ditherPatterns,
-  ditherTones,
-} from "@grasp-os/shared/backdrop";
-import type { BackdropLook as Look } from "@grasp-os/shared/backdrop";
-import { Button } from "@grasp-os/ui/components/button";
+import { backdropKinds } from "@grasp-os/shared/backdrop";
+import type { BackdropKind } from "@grasp-os/shared/backdrop";
 import { toast } from "@grasp-os/ui/components/toast";
+import { focusWithin } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  font,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { useId } from "react";
 
-import { showLook, useLook } from "../chat/backdrop-look.ts";
-import { BackdropPreview } from "../chat/backdrop/preview.tsx";
+import { BackdropWash } from "../chat/backdrop/backdrop.tsx";
+import { showBackdrop } from "../chat/own-backdrop.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
-import { LookTiles } from "./look-tiles.tsx";
-import type { LookTilesWords } from "./look-tiles.tsx";
-import { SettingsGroup, SettingsStack } from "./section.tsx";
 
-// Settings › Appearance: what stands behind Chat's start (the person's
-// look, kept on their account, chat/backdrop-look.ts), chosen by sight,
-// as the reference's Chat background (#2503's
-// settings/backdrop-settings.tsx). The look live and
-// large, then every background as a still picture to scroll through and
-// click, and for a dither its patterns and colours as pictures too
-// (look-tiles.tsx). Randomize picks any look. Each choice shows at once
-// and is kept as it is made (`session.setBackdrop`); one core didn't take
-// puts the look before it back, and says why.
+// Settings › Appearance: what stands behind Chat's start, chosen by sight:
+// every background as a small thumbnail, in one row of radios (one tab
+// stop, arrows to move). A choice shows at once and is kept on the person's
+// account as it is made (`session.setBackdrop`); one core didn't take puts
+// the one before it back, and says why.
 
-/** One of `items` by chance, else `fallback` (for no items). */
-const anyOf = <T,>(items: readonly T[], fallback: T): T =>
-  items[Math.floor(Math.random() * items.length)] ?? fallback;
-
-/** A look by chance, never the one shown now, nor nothing. */
-const randomLook = (now: Look): Look => {
-  const shown = backdrops.filter(
-    (each) => each !== "none" && each !== now.backdrop
-  );
-  return {
-    backdrop: anyOf(shown, now.backdrop),
-    pattern: anyOf(ditherPatterns, now.pattern),
-    tone: anyOf(ditherTones, now.tone),
-  };
-};
-
-/** What the tiles are called, in the page's language. */
-const useTileWords = (): LookTilesWords => {
-  const { t } = useLingui();
-  return {
-    backdropLabel: t`Background`,
-    patternLabel: t`Pattern`,
-    toneLabel: t({ message: "Colour", context: "a background's colour" }),
-    backdrops: {
-      cliffs: t`Cliffs`,
-      wave: t`Wave`,
-      aurora: t`Aurora`,
-      starry: t`Starry night`,
-      fuji: t`Fuji`,
-      wanderer: t`Wanderer`,
-      dusk: t`Dusk`,
-      dots: t`Dots`,
-      door: t`Door`,
-      sand: t`Sand`,
-      dunes: t`Dunes`,
-      rings: t`Rings`,
-      pixels: t`Pixel sand`,
-      none: t({ message: "None", context: "no background" }),
-    },
-    patterns: { bayer: t`Bayer`, grid: t`Grid`, mix: t`Bayer grid` },
-    tones: {
-      light: t({ message: "Light", context: "a background's colour" }),
-      deep: t`Deep`,
-      mint: t`Mint`,
-      lime: t`Lime`,
-      ink: t`Ink`,
-      rim: t`Dark edge`,
-      core: t`Light edge`,
-      aurora: t`Aurora`,
-    },
-  };
-};
+const styles = stylex.create({
+  // Equal parts of the row, so all five are in view at any width.
+  row: {
+    display: "grid",
+    gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+    gap: { default: space["2"], [media.maxSm]: space["1"] },
+    minWidth: 0,
+  },
+  choice: {
+    position: "relative",
+    display: "grid",
+    gap: space["1"],
+    minWidth: 0,
+    borderRadius: radius.md,
+    cornerShape: radius.shape,
+    cursor: "pointer",
+  },
+  // The radio itself, unseen over its thumbnail: it keeps the role, the keys and the press.
+  native: {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    margin: 0,
+    opacity: 0,
+    cursor: "pointer",
+  },
+  thumbnail: {
+    position: "relative",
+    isolation: "isolate",
+    overflow: "hidden",
+    height: space["10"],
+    borderRadius: radius.md,
+    cornerShape: radius.shape,
+    backgroundColor: colors.background,
+    boxShadow: size.borderStrong,
+  },
+  thumbnailOn: {
+    boxShadow: `0 0 0 ${size.ringWidth} ${colors.foreground}`,
+    // Forced colours drop the shadow.
+    outlineWidth: size.ringWidth,
+    outlineColor: "Highlight",
+    outlineStyle: { default: "none", [media.forcedColors]: "solid" },
+  },
+  name: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    textAlign: "center",
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+  },
+  nameOn: {
+    color: colors.foreground,
+    fontWeight: font.weightMedium,
+  },
+});
 
 // Save in click order, even across a return to Settings on the same
 // connection. Each save hands the next the last confirmed choice, so
 // consecutive failures never put a refused background back on the page.
-const saving = new WeakMap<CoreConnection, Promise<Look>>();
+const saving = new WeakMap<CoreConnection, Promise<BackdropKind>>();
 
-const chooseLook = async (
+const chooseBackdrop = async (
   core: CoreConnection,
-  look: Look,
-  before: Look
+  backdrop: BackdropKind,
+  before: BackdropKind
 ): Promise<void> => {
-  showLook(core, look);
+  showBackdrop(core, backdrop);
   const previous = saving.get(core);
-  const save = async (): Promise<Look> => {
+  const save = async (): Promise<BackdropKind> => {
     const confirmed = previous === undefined ? before : await previous;
     try {
       await core.withSession(
         async (session) => {
-          await session.setBackdrop(look);
+          await session.setBackdrop(backdrop);
         },
         undefined,
         { repeatable: true }
       );
-      return look;
+      return backdrop;
     } catch (error) {
       toast.error(changeFailureText(error));
       return confirmed;
@@ -113,43 +118,56 @@ const chooseLook = async (
   const kept = await sent;
   if (saving.get(core) === sent) {
     saving.delete(core);
-    if (kept !== look) {
-      showLook(core, kept);
+    if (kept !== backdrop) {
+      showBackdrop(core, kept);
     }
   }
 };
 
-/** The person's background for Chat's start, chosen by sight. */
-export const BackdropSettings = () => {
+/** The person's background for Chat's start, `chosen` now, one of a row of thumbnails. */
+export const BackdropChoices = ({ chosen }: { chosen: BackdropKind }) => {
   const { t } = useLingui();
-  const look = useLook();
   const core = useCore();
-  const words = useTileWords();
+  const group = useId();
+  const names: Record<BackdropKind, string> = {
+    none: t({ message: "None", context: "no background" }),
+    mist: t({ message: "Mist", context: "a chat background" }),
+    horizon: t({ message: "Horizon", context: "a chat background" }),
+    grid: t({ message: "Grid", context: "a chat background" }),
+    dither: t({ message: "Dither", context: "a chat background" }),
+  };
   return (
-    <SettingsGroup
-      actions={
-        <Button
-          onClick={() => {
-            void chooseLook(core, randomLook(look), look);
-          }}
-          size="sm"
-          variant="outline"
-        >
-          {t`Randomize`}
-        </Button>
-      }
-      title={t`Chat background`}
+    <div
+      aria-label={t`Background`}
+      role="radiogroup"
+      {...stylex.props(styles.row)}
     >
-      <SettingsStack>
-        <BackdropPreview look={look} />
-        <LookTiles
-          look={look}
-          onLook={(next) => {
-            void chooseLook(core, next, look);
-          }}
-          words={words}
-        />
-      </SettingsStack>
-    </SettingsGroup>
+      {backdropKinds.map((backdrop) => {
+        const on = backdrop === chosen;
+        return (
+          <label key={backdrop} {...stylex.props(styles.choice, focusWithin)}>
+            <input
+              checked={on}
+              name={group}
+              onChange={() => {
+                void chooseBackdrop(core, backdrop, chosen);
+              }}
+              type="radio"
+              value={backdrop}
+              {...stylex.props(styles.native)}
+            />
+            <span
+              aria-hidden="true"
+              {...stylex.props(styles.thumbnail, on && styles.thumbnailOn)}
+            >
+              <BackdropWash backdrop={backdrop} small />
+            </span>
+            <span {...stylex.props(styles.name, on && styles.nameOn)}>
+              {names[backdrop]}
+            </span>
+          </label>
+        );
+      })}
+    </div>
   );
 };

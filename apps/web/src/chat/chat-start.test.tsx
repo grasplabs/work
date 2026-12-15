@@ -2,8 +2,8 @@
 
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AppOverview } from "@grasp-os/shared/apps";
-import { defaultLook } from "@grasp-os/shared/backdrop";
-import type { BackdropLook } from "@grasp-os/shared/backdrop";
+import { defaultBackdrop } from "@grasp-os/shared/backdrop";
+import type { BackdropKind } from "@grasp-os/shared/backdrop";
 import type {
   ChatFile,
   ChatListUpdate,
@@ -90,7 +90,7 @@ const shown = async ({
   creates = [],
   taking = Promise.resolve(true),
   otherBuildLive = false,
-  look = defaultLook,
+  backdrop = defaultBackdrop,
 }: {
   initial?: string;
   personal?: boolean;
@@ -114,8 +114,8 @@ const shown = async ({
    * which the page's next navigation loads anew for (newer-build.ts).
    */
   otherBuildLive?: boolean;
-  /** The look the person's account holds. */
-  look?: BackdropLook;
+  /** The background the person's account holds. */
+  backdrop?: BackdropKind;
 } = {}) => {
   const asked: string[] = [];
   const questions: { id: string; question: ChatQuestion }[] = [];
@@ -201,7 +201,7 @@ const shown = async ({
     withSession: async <T,>(
       action: (session: {
         chats: typeof chats;
-        backdrop: () => Promise<BackdropLook>;
+        backdrop: () => Promise<BackdropKind>;
       }) => Promise<T>,
       signal?: AbortSignal,
       repeat?: Repeat
@@ -212,7 +212,7 @@ const shown = async ({
       }
       return await withSessionOn({
         chats,
-        backdrop: async () => await Promise.resolve(look),
+        backdrop: async () => await Promise.resolve(backdrop),
         brain: {
           thinking: async () =>
             await Promise.resolve({ statements: ["A note"], teams: [] }),
@@ -1646,14 +1646,14 @@ describe("Chat's start", () => {
     });
   });
 
-  it("shows the account's scene on Chat's start", async () => {
-    await shown({
-      look: { backdrop: "cliffs", pattern: "bayer", tone: "aurora" },
-    });
+  it("shows the account's background behind Chat's start", async () => {
+    await shown({ backdrop: "horizon" });
+
     expect(
-      document.querySelector<HTMLCanvasElement>('[data-slot="backdrop-canvas"]')
-        ?.dataset.backdrop
-    ).toBe("cliffs");
+      document
+        .querySelector('[data-slot="chat-start-ask"]')
+        ?.closest<HTMLElement>('[data-slot="backdrop"]')?.dataset.backdrop
+    ).toBe("horizon");
   });
 
   it("lets a question held for the models go unsent on Stop, its words kept", async () => {

@@ -1,20 +1,18 @@
-import { isScene, schemeOf } from "@grasp-os/shared/backdrop";
-import type { BackdropLook } from "@grasp-os/shared/backdrop";
-import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
+import type { BackdropKind } from "@grasp-os/shared/backdrop";
+import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 
-import { BackdropField } from "./field.tsx";
+import { washes } from "./washes.ts";
 
-// Chat's start and a page that failed share one canvas behind the
-// content, faded towards the foot of the box. A scene covers
-// its box whole, never faded, and what stands on it takes the dark scheme,
-// a scene being night. Damsko has no backdrop: it is the product's own
-// (the rename map's "backdrop → apps/web/src/chat/backdrop/").
+// What stands behind Chat's start and a page that failed: a quiet wash on
+// the page's own ground, in CSS alone, so it is there in the first paint,
+// never moves, and follows the theme, light or dark, and the accent. Damsko
+// has no backdrop: it is the product's own.
 
 const styles = stylex.create({
-  // The box, with what stands on it above the canvas: the page's whole
-  // area, a column what stands on it grows in.
+  // The box, with what stands on it above the wash: the page's whole area,
+  // a column what stands on it grows in.
   box: {
     position: "relative",
     isolation: "isolate",
@@ -23,33 +21,45 @@ const styles = stylex.create({
     flexGrow: 1,
     minWidth: 0,
     minHeight: "100%",
+    backgroundColor: colors.background,
   },
-  // The page's own ground under a dither or sand (a scene covers its box whole).
-  ground: { backgroundColor: colors.background },
-  // On a scene, which is night, what stands on it turns light. The text
-  // colour is set again here: inherited, it would stay the one worked out
-  // for the page's own scheme. The night's own ground stands under the
-  // drawing, so the light text reads before the drawing is there and
-  // where it can't be drawn at all.
-  onNight: {
-    backgroundColor: colors.brandNight,
-    color: colors.bodyForeground,
-  },
-  // The drawing, whole down to a band over the foot, faded out across it, then clear.
-  foot: {
+  // Behind what stands in the box that isolates it. Decoration only, so it
+  // goes in forced colours.
+  wash: {
     position: "absolute",
     inset: 0,
     zIndex: -1,
     pointerEvents: "none",
-    maskImage: `linear-gradient(to bottom, black calc(100% - ${space["20"]} - ${space["12"]}), transparent calc(100% - ${space["20"]}))`,
+    display: { default: "block", [media.forcedColors]: "none" },
   },
 });
+
+/** The wash alone, filling the box it stands in, which isolates it; nothing for `"none"`. */
+export const BackdropWash = ({
+  backdrop,
+  small = false,
+}: {
+  backdrop: BackdropKind;
+  /** In a thumbnail: the grid's dots closer together. */
+  small?: boolean;
+}) =>
+  backdrop === "none" ? null : (
+    <span
+      aria-hidden="true"
+      data-slot="backdrop-wash"
+      {...stylex.props(
+        styles.wash,
+        washes[backdrop],
+        small && backdrop === "grid" && washes.gridSmall
+      )}
+    />
+  );
 
 type Layout = string | number | null;
 
 /**
  * What a caller may style: where the box sits, how big it is and how what
- * stands in it is laid out (#2503's BackdropLayoutStyle). Never its look.
+ * stands in it is laid out. Never its look.
  */
 type BackdropLayout = stylex.StyleXStyles<{
   display?: Layout;
@@ -62,42 +72,23 @@ type BackdropLayout = stylex.StyleXStyles<{
   paddingBlock?: Layout;
 }>;
 
-/** The page's area, `variant` drawn behind what stands in it, clear of `clear`. */
+/** The page's area, `backdrop` drawn behind what stands in it. */
 export const Backdrop = ({
   children,
-  clear,
-  variant,
+  backdrop,
   style,
 }: {
   children: ReactNode;
-  /** The column of words on it: the drawing keeps clear round it, so the words read. */
-  clear?: RefObject<HTMLElement | null>;
-  /** What it draws: a backdrop and, for a dither, its pattern and colour. */
-  variant: BackdropLook;
+  backdrop: BackdropKind;
   /** Layout only: under a page's bar, the room left (`minHeight: 0`) rather than the page's whole height. */
   style?: BackdropLayout;
-}) => {
-  const scheme = schemeOf(variant);
-  const scene = isScene(variant.backdrop);
-  return (
-    <div
-      data-slot="backdrop"
-      data-backdrop={variant.backdrop}
-      data-mode={scheme}
-      {...stylex.props(
-        styles.box,
-        scene ? styles.onNight : styles.ground,
-        style
-      )}
-    >
-      {scene ? (
-        <BackdropField clear={clear} look={variant} />
-      ) : (
-        <div aria-hidden="true" {...stylex.props(styles.foot)}>
-          <BackdropField clear={clear} look={variant} />
-        </div>
-      )}
-      {children}
-    </div>
-  );
-};
+}) => (
+  <div
+    data-slot="backdrop"
+    data-backdrop={backdrop}
+    {...stylex.props(styles.box, style)}
+  >
+    <BackdropWash backdrop={backdrop} />
+    {children}
+  </div>
+);

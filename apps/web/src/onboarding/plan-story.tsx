@@ -54,10 +54,9 @@ import { useRememberLines } from "./step-voice.tsx";
 // weeks, a part at a time with the plan's own days in it, each part a line
 // of its own for the voice (one request may say only so much), and the
 // whole window tells it with him in footage: it turns to
-// night and becomes one of the Appearance page's scenes, dithered in the
-// brand's greens by the same shader, and every part of the story is a
-// stock clip of its own that turns into the next as he goes on
-// (plan-pictures.tsx, plan-scenes.ts). Under it, on the picture's dark
+// night and becomes one scene, dithered in the brand's greens, and every
+// part of the story is a stock clip of its own that turns into the next as
+// he goes on (plan-pictures.tsx, plan-scenes.ts). Under it, on the picture's dark
 // foot, each part streams in word by word as he says it. Once told, the
 // last clip stays, his last words under it, and only then Continue fades
 // in, where every step keeps it: at the foot, on the right.

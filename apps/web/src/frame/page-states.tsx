@@ -347,9 +347,7 @@ export const shownFailure = (
 };
 
 /**
- * A page that failed, as #2503's failed page draws it (frame/page-failed.tsx):
- * on its dither (dusk, Bayer's cells, the aurora's greens, faded out at
- * the foot), a real heading, the one plain sentence it was given (said as
+ * A page that failed: on a quiet wash of the accent, a real heading, the one plain sentence it was given (said as
  * it appears), the reference to copy, Try again and the quiet way on
  * (`wayOn`), and anything folded under it (`children`, a frame's technical
  * details), with whether Grasp can be reached first (`reach`), as the
@@ -401,8 +399,8 @@ export const PageFailed = ({
   const { sentence, reference } = shownFailure(reason);
   return (
     <Backdrop
+      backdrop="mist"
       style={[styles.failed, whole && styles.failedWhole]}
-      variant={{ backdrop: "dusk", pattern: "bayer", tone: "aurora" }}
     >
       <div data-slot="page-failed" {...stylex.props(styles.words)}>
         {/* Whether Grasp can be reached, first: it says at a glance whether
