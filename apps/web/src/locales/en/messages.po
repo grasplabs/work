@@ -8438,10 +8438,6 @@ msgstr "Edit {name}"
 msgid "Edit access"
 msgstr "Edit access"
 
-#: src/apps/studio-frame.tsx
-msgid "Edit app"
-msgstr "Edit app"
-
 #: src/brain/skill-doc-dialog.tsx
 msgid "Edit as SKILL.md"
 msgstr "Edit as SKILL.md"
