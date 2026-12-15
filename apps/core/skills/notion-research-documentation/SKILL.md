@@ -41,7 +41,7 @@ const { output } = await tools.connectionsCall({
 4. **Pick the format.** Comparing options: comparison. Simple or urgent: quick brief. Formal or for a strategic decision: comprehensive report. Otherwise: research summary.
 5. **Synthesise.** Outline before writing; group findings by theme or question; flag gaps and contradictions between sources; keep the decision in view.
 6. **Write it.** `notion-create-pages` under the parent your person names (ask if they haven't), with the format's sections below.
-7. **Finish.** Add risks and open questions; turn follow-ups into a checklist, or tasks in the team's task database. Read the change's warnings and tell your person where the page is. When new facts arrive later, fetch the page and `notion-update-page` it, with a dated line saying what changed.
+7. **Finish.** Add risks and open questions; turn follow-ups into a checklist on the page, and offer to create them as tasks in the team's task database; create them right away only if your person asked for it. Read the change's warnings and tell your person where the page is. When new facts arrive later, fetch the page and `notion-update-page` it, with a dated line saying what changed.
 
 ## Formats
 

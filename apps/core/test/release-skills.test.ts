@@ -77,6 +77,17 @@ describe("the skills this release ships", () => {
         })
       );
       const all = toolsOf.flatMap(({ tools }) => tools);
+      // With every connection it requires recorded, each tool it requires
+      // is one of theirs, however it is spelled. An unrecorded one's tools
+      // can't be told from a misspelling.
+      const listed = new Set(
+        required.flatMap((provider) => recordedTools[provider]?.tools ?? [])
+      );
+      const misspelled = required.every((provider) =>
+        Object.hasOwn(recordedTools, provider)
+      )
+        ? (needs?.tools ?? []).filter((tool) => !listed.has(tool))
+        : [];
       return {
         name,
         // A server's tools with no need of its connection.
@@ -90,6 +101,7 @@ describe("the skills this release ships", () => {
         unlisted: toolsOf.flatMap(({ recorded, tools }) =>
           tools.filter((tool) => !recorded.tools.includes(tool))
         ),
+        misspelled,
         // What it requires counts too, of whatever server.
         never: [...new Set([...all, ...(needs?.tools ?? [])])].filter((tool) =>
           isNeverTool(tool)
@@ -103,6 +115,7 @@ describe("the skills this release ships", () => {
         unrequired: [],
         namesNone: [],
         unlisted: [],
+        misspelled: [],
         never: [],
       }))
     );

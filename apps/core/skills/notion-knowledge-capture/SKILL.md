@@ -40,7 +40,7 @@ const { output } = await tools.connectionsCall({
 3. **Pick the destination.** Find the team's database for the type (wiki, documentation, decision log, FAQ, how-to, lessons) and fetch it for its data source, required properties and templates. When several fit, ask your person which; when none does, ask where the page goes rather than guess.
 4. **Extract and structure.** Pull out the facts, decisions, rationale, steps and open actions, and shape them with the type's sections below. Keep where each came from: link the source pages.
 5. **Write it.** `notion-create-pages` with the data source as `parent` and its properties set (title, type, tags, owner, status, dates, relations), applying a template the database offers when one fits; or fetch the existing page and `notion-update-page` it.
-6. **Link it.** Relate it to its hub page and related records (a relation property, or a mention in their content). Put a one-line summary at the top for later readers. If follow-up tasks came up, create them in the team's task database and link them.
+6. **Link it.** Set the new page's own relation properties to its hub and related records, and put a one-line summary at the top for later readers. Unless your person asked for it, offer before you change another page or add records: offer to add a mention on the hub or related pages, and, if follow-up tasks came up, to create them in the team's task database and link them.
 7. **Check it.** Read the change's warnings, fetch the page when anything was repaired, and tell your person what was created or changed, and where.
 
 ## Types and their sections
@@ -53,7 +53,7 @@ const { output } = await tools.connectionsCall({
 | Lesson learned | The event or project | What happened; What went well; What didn't; Root causes; Learnings; Action items | Date; Type (Incident, Project, Experiment, Retrospective); Severity; Team |
 | Wiki or documentation | A plain name | Summary; the content; Related pages | Type; Category; Tags; Owner; Status (Draft, In review, Final, Deprecated); Last reviewed |
 
-- **Decisions**: record the options that lost and why. When a decision replaces an earlier one, set the earlier one's status to Superseded and link both ways.
+- **Decisions**: record the options that lost and why. When a decision replaces an earlier one, link to the earlier one, and offer to set its status to Superseded and link it back.
 - **How-tos**: steps someone can follow without having read the conversation, each with what to check before going on.
 - **FAQs**: one question per entry, answer first. Several questions from one conversation are several entries, linked as related.
 - **Lessons**: blameless; about systems and processes, not people. Each learning ends in an action item with an owner.

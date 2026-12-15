@@ -40,7 +40,7 @@ const { output } = await tools.connectionsCall({
 3. **Pick the format** from the list below, by the meeting's main purpose.
 4. **Draft it.** `notion-create-pages` under the parent your person named, adapting the format: context and goals first, then each agenda item with its owner, timebox and expected outcome, linked pages, and what attendees should read or bring.
 5. **Add outside context only where it helps**: a benchmark, a fact or a risk, each with its source, kept apart from opinion.
-6. **Close the loop.** End with next steps and owners. If tasks came up, create them in the team's task database and link them. When plans change, fetch the page and `notion-update-page` it, with a one-line note of what changed. Tell your person where the page is, so they can send it to attendees.
+6. **Close the loop.** End with next steps and owners. If tasks came up, list them on the page and offer to create them in the team's task database and link them; create them right away only if your person asked for it. When plans change, fetch the page and `notion-update-page` it, with a one-line note of what changed. Tell your person where the page is, so they can send it to attendees.
 
 ## Formats
 
