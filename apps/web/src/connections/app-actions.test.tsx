@@ -21,18 +21,16 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { IntegrationPanel } from "./integration-panel.tsx";
+import { IntegrationAppPage } from "./app-page.tsx";
 import { integrationsOf } from "./integrations.ts";
 
-// One app's panel over the Integrations page, on the library's app panel,
-// against core's connections as the page reaches them over RPC, faked: an
-// admin connects a Composio toolkit in the library's consent dialog, for
-// everyone, consenting to its text word for word, and connecting sends the
-// tools chosen (reads on, changes off, to start) and that text; members
-// get nothing to connect it with; Microsoft 365 connects in the library's
-// connect dialog, for everyone where an admin chooses it and otherwise
-// for the person alone, saying where they'll sign in; and whoever may
-// sign in to a lapsed native connection again finds it under Manage.
+// Connecting an app from its page, against core's connections as the page
+// reaches them over RPC, faked: an admin connects a Composio toolkit in
+// the connect dialog, for everyone, consenting to its text word for word,
+// and connecting sends the tools chosen (reads on, changes off, to start)
+// and that text; members get nothing to connect it with; and Microsoft 365
+// connects in the connect dialog, for everyone where an admin chooses it
+// and otherwise for the person alone, saying where they'll sign in.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -111,7 +109,7 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** What connecting a toolkit sends to core, and each disconnect before it. */
+/** What connecting a toolkit sends to core. */
 interface Sent {
   toolkit: string;
   tools: (string | ComposioToolRule)[];
@@ -126,26 +124,22 @@ interface Started {
   returnTo: string;
 }
 
-/** The panel of `id`, as `identity` sees it, recording each toolkit connect sent to core. */
+/** The overview of `id`'s page, as `identity` sees it, recording each connect sent to core. */
 const opened = async (
   id: string,
   connections: ListedConnection[],
   identity: Identity = person(),
   given: {
-    core?: object;
     catalogTools?: () => Promise<CatalogTool[]>;
     /** How core answers a native sign-in's start; refused at once by default. */
     start?: (request: Started) => Promise<{ url: string }>;
     /** Which workflows use each connection. */
     uses?: ConnectionWorkflows[];
   } = {}
-): Promise<(Sent | Started | { disconnected: string })[]> => {
-  const sent: (Sent | Started | { disconnected: string })[] = [];
+): Promise<(Sent | Started)[]> => {
+  const sent: (Sent | Started)[] = [];
+  const loadedTools = await (given.catalogTools?.() ?? Promise.resolve(tools));
   const api = {
-    disconnect: async (connectionId: string): Promise<{ revoked: boolean }> => {
-      sent.push({ disconnected: connectionId });
-      return await Promise.resolve({ revoked: true });
-    },
     catalogTools:
       given.catalogTools ??
       (async (): Promise<CatalogTool[]> => await Promise.resolve(tools)),
@@ -160,7 +154,7 @@ const opened = async (
         Promise.reject(new Error("Not now")));
     },
   };
-  const core = given.core ?? {
+  const core = {
     withSession: async <T,>(
       action: (session: { connections: typeof api }) => Promise<T>
     ): Promise<T> => await action({ connections: api }),
@@ -204,14 +198,19 @@ const opened = async (
   }
   const rootRoute = createRootRoute({
     component: () => (
-      <IntegrationPanel
-        from={null}
+      <IntegrationAppPage
+        audiences={{
+          read: { state: "loading" },
+          onChanged: () => {
+            // The overview reads no audiences.
+          },
+        }}
+        blockable={undefined}
         identity={identity}
         integration={integration}
-        onClose={() => {
-          // The test reads the panel, not it closing.
-        }}
-        uses={Promise.resolve({ state: "ready", data: given.uses ?? [] })}
+        tools={{ state: "ready", data: loadedTools }}
+        uses={{ state: "ready", data: given.uses ?? [] }}
+        view="overview"
       />
     ),
   });
@@ -246,7 +245,7 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   await settled();
 };
 
-/** The buttons named `text`, by their label or their words, wherever they stand (the panel and its dialog are layers of their own). */
+/** The buttons named `text`, by their label or their words. */
 const buttons = (text: string): HTMLElement[] =>
   [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].filter(
     (each) =>
@@ -264,10 +263,7 @@ const scopeRadios = (title: string): HTMLInputElement[] =>
       )?.textContent === title
   );
 
-/**
- * A dialog's action, which carries its working and failed words too: the
- * last such button, as the dialog stands over the panel and its Connect.
- */
+/** A dialog's action, which carries its working and failed words too. */
 const dialogAction = (text: string): HTMLElement | undefined =>
   [
     ...document.querySelectorAll<HTMLElement>(
@@ -281,7 +277,7 @@ const dialogOf = (title: string): Element | undefined =>
     each.textContent.includes(title)
   );
 
-describe("an app's panel", () => {
+describe("connecting an app from its page", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -414,18 +410,11 @@ describe("an app's panel", () => {
       connectedByName: "Ada",
       accountName: null,
       createdAt: "2026-10-01T00:00:00.000Z",
-      // A tool the catalog no longer lists starts off, not as it was.
-      tools: [
-        "HUBSPOT_LIST_CONTACTS",
-        "HUBSPOT_CREATE_NOTE",
-        "HUBSPOT_DROPPED",
-      ],
-      readTools: ["HUBSPOT_LIST_CONTACTS"],
+      tools: ["HUBSPOT_CREATE_NOTE"],
+      readTools: [],
       toolResources: { HUBSPOT_CREATE_NOTE: "contactId" },
     };
-    const sent = await opened("hubspot", [
-      { ...stopped, tools: ["HUBSPOT_CREATE_NOTE"], readTools: [] },
-    ]);
+    const sent = await opened("hubspot", [stopped]);
     await press(buttons("Connect again")[0]);
     await press(dialogAction("Allow and sign in"));
 
@@ -435,28 +424,22 @@ describe("an app's panel", () => {
   });
 
   it("has an admin connect another account to a toolkit that works under Manage", async () => {
-    const stopped: ListedConnection = {
+    const active: ListedConnection = {
       id: "c-hubspot",
       source: "composio",
       provider: "hubspot",
       name: "hubspot",
       scope: "shared",
-      status: "needs_reauth",
+      status: "active",
       ownerUserId: null,
       connectedBy: "u1",
       connectedByName: "Ada",
       accountName: null,
       createdAt: "2026-10-01T00:00:00.000Z",
-      // A tool the catalog no longer lists starts off, not as it was.
-      tools: [
-        "HUBSPOT_LIST_CONTACTS",
-        "HUBSPOT_CREATE_NOTE",
-        "HUBSPOT_DROPPED",
-      ],
+      tools: ["HUBSPOT_LIST_CONTACTS", "HUBSPOT_CREATE_NOTE"],
       readTools: ["HUBSPOT_LIST_CONTACTS"],
-      toolResources: { HUBSPOT_CREATE_NOTE: "contactId" },
     };
-    await opened("hubspot", [{ ...stopped, status: "active" }]);
+    await opened("hubspot", [active]);
     await press(buttons("Manage")[0]);
     await press(buttons("Connect another account")[0]);
 
@@ -532,8 +515,7 @@ describe("an app's panel", () => {
       starts: sent.length,
       again: dialogAction("Sign in to Microsoft 365"),
     };
-    // Closed by its corner, the dialog's over the panel's, and opened again,
-    // for everyone this time.
+    // Closed by its corner, and opened again, for everyone this time.
     await press(buttons("Close").at(-1));
     await press(buttons("Connect")[0]);
     await press(scopeRadios("For the company")[0]);
@@ -608,81 +590,32 @@ describe("an app's panel", () => {
     expect(buttons("Connect")).toHaveLength(0);
   });
 
-  it("offers signing in again to a lapsed native connection under Manage", async () => {
-    await opened("microsoft", [
-      {
-        id: "c1",
-        source: "native",
-        provider: "microsoft",
-        suite: true,
-        name: "Microsoft 365",
-        scope: "personal",
-        status: "needs_reauth",
-        ownerUserId: "u1",
-        connectedBy: "u1",
-        connectedByName: "Ada",
-        accountName: "ada@example.com",
-        createdAt: "2026-10-01T00:00:00.000Z",
-      },
-    ]);
-    await press(buttons("Manage")[0]);
-    await press(buttons("Sign in again")[0]);
-
-    expect(document.body.textContent).toContain(
-      "Sign in to Microsoft 365 again"
-    );
-  });
-
-  it("disconnects its one account under Manage, as the panel has no rows", async () => {
-    const sent = await opened("microsoft", [
-      {
-        id: "c1",
-        source: "native",
-        provider: "microsoft",
-        suite: true,
-        name: "Microsoft 365",
-        scope: "personal",
-        status: "active",
-        ownerUserId: "u1",
-        connectedBy: "u1",
-        connectedByName: "Ada",
-        accountName: "ada@example.com",
-        createdAt: "2026-10-01T00:00:00.000Z",
-      },
-    ]);
-    await press(buttons("Manage")[0]);
-    await press(buttons("Disconnect")[0]);
-    await press(dialogAction("Disconnect"));
-
-    expect(sent).toStrictEqual([{ disconnected: "c1" }]);
-  });
-
   it.each([
     [
       "an admin, of the company's",
       "books",
       "shared",
       person(),
-      ["Connect another account", "Disconnect"],
+      ["Connect another account"],
     ],
     [
       "a member, of their own",
       "books",
       "personal",
       person({ role: "user" }),
-      ["Connect another account", "Disconnect"],
+      ["Connect another account"],
     ],
     [
       "a member, of their own at an app now the company's alone",
       "ledgers",
       "personal",
       person({ role: "user" }),
-      ["Disconnect"],
+      [],
     ],
   ] as const)(
-    "keeps Manage for %s lapsed connection that can't be signed in to again here: disconnect it, or connect another where they may",
+    "keeps Manage (or omits it when empty) for %s lapsed connection that can't be signed in to again here, without saying an admin connects it",
     async (_who, app, scope, identity, menu) => {
-      const sent = await opened(
+      await opened(
         app,
         [
           {
@@ -701,51 +634,21 @@ describe("an app's panel", () => {
         ],
         identity
       );
-      await press(buttons("Manage")[0]);
-      const offered = [
-        ...document.querySelectorAll<HTMLElement>("[role=menuitem]"),
-      ].map((each) => each.textContent.trim());
-      await press(buttons("Disconnect")[0]);
-      await press(dialogAction("Disconnect"));
+      let offered: string[] = [];
+      if (buttons("Manage").length > 0) {
+        await press(buttons("Manage")[0]);
+        offered = [
+          ...document.querySelectorAll<HTMLElement>("[role=menuitem]"),
+        ].map((each) => each.textContent.trim());
+      }
 
       expect({
         offered,
         waits: document.body.textContent.includes("An admin connects this"),
-        sent,
       }).toStrictEqual({
         offered: menu,
         waits: false,
-        sent: [{ disconnected: "b1" }],
       });
     }
   );
-
-  it("reads an app's tools again on the next open when a read failed, in the same tab", async () => {
-    let reads = 0;
-    const flaky = async (): Promise<CatalogTool[]> => {
-      reads += 1;
-      if (reads === 1) {
-        throw new Error("Core can't be reached");
-      }
-      return await Promise.resolve(tools);
-    };
-    const core = {
-      withSession: async <T,>(
-        action: (session: { connections: object }) => Promise<T>
-      ): Promise<T> => await action({ connections: { catalogTools: flaky } }),
-    };
-    await opened("hubspot", [], person(), { core, catalogTools: flaky });
-    const first = document.body.textContent.includes("All 2 tools");
-    act(() => {
-      root?.unmount();
-    });
-    document.body.innerHTML = "";
-    await opened("hubspot", [], person(), { core, catalogTools: flaky });
-
-    expect({
-      reads,
-      first,
-      again: document.body.textContent.includes("All 2 tools"),
-    }).toStrictEqual({ reads: 2, first: false, again: true });
-  });
 });

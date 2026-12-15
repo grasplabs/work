@@ -684,10 +684,6 @@ msgstr "{count, plural, one {Mostrar # línea sin cambios} other {Mostrar # lín
 msgid "{count, plural, one {Starts # workflow} other {Starts # workflows}}"
 msgstr "{count, plural, one {Inicia # flujo de trabajo} other {Inicia # flujos de trabajo}}"
 
-#: src/connections/app/words.ts
-msgid "{count, plural, one {The # tool} other {All # tools}}"
-msgstr "{count, plural, one {La # herramienta} other {Las # herramientas}}"
-
 #: src/settings/invitations.tsx
 msgid "{count, plural, one {This is not an email address:} other {These are not email addresses:}} {listed}"
 msgstr "{count, plural, one {Esto no es una dirección de correo:} other {Estas no son direcciones de correo:}} {listed}"
@@ -716,19 +712,9 @@ msgstr "{count, plural, one {Se escribió # archivo} other {Se escribieron # arc
 msgid "{count, plural, other {# not counted yet}}"
 msgstr "{count, plural, other {# aún sin contar}}"
 
-#. How many of an app's tools change something.
-#: src/connections/app/words.ts
-msgid "{count} change"
-msgstr "{count} cambian"
-
 #: src/frame/ui-words.tsx
 msgid "{count} of {total} chosen"
 msgstr "{count} de {total} elegidos"
-
-#. How many of an app's tools only read.
-#: src/connections/app/words.ts
-msgid "{count} read"
-msgstr "{count} leen"
 
 #: src/chat/approval-card.tsx
 msgid "{count} things wait for your OK"
@@ -1802,10 +1788,6 @@ msgstr "{title} en {connection}"
 msgid "{title}: Show the sections"
 msgstr "{title}: mostrar las secciones"
 
-#: src/connections/app/words.ts
-msgid "{toolCount, plural, one {# tool} other {# tools}}"
-msgstr "{toolCount, plural, one {# herramienta} other {# herramientas}}"
-
 #: src/settings/ai-spend.tsx
 msgid "{top} spent the most this month."
 msgstr "{top} es lo que más gastó este mes."
@@ -2513,10 +2495,6 @@ msgstr "Acceso que quitar a mano"
 #: src/apps/app-access-requests.tsx
 msgid "Access waiting for an admin"
 msgstr "Accesos a la espera de un administrador"
-
-#: src/connections/app/words.ts
-msgid "Account"
-msgstr "Cuenta"
 
 #: src/settings/sections.ts
 msgctxt "settings group"
@@ -9641,7 +9619,6 @@ msgstr "Hacer seguimiento de leads"
 msgid "Footnote {number}"
 msgstr "Nota al pie {number}"
 
-#: src/connections/app/words.ts
 #: src/home/home-outcome-body.tsx
 msgid "For"
 msgstr "Para"
@@ -17156,10 +17133,6 @@ msgstr "Preguntas"
 msgid "Queued"
 msgstr "En cola"
 
-#: src/connections/connector-row.tsx
-msgid "Quick view {app}"
-msgstr "Vista rápida de {app}"
-
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
 msgid "Quickest answer"
@@ -19870,7 +19843,6 @@ msgstr "Mostrar clave"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
-#: src/connections/app/words.ts
 #: src/frame/ui-words.tsx
 #: src/home/home-brief-body.tsx
 #: src/home/home-held-write-body.tsx
@@ -19887,7 +19859,6 @@ msgstr "Muéstrame"
 #: src/brain/memories-show-more.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/approval-parts.tsx
-#: src/connections/app/words.ts
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-brief-body.tsx
@@ -20100,10 +20071,6 @@ msgstr "Cerró la sesión de un miembro en todos sus dispositivos"
 #: src/routes/_shell.settings.security.tsx
 msgid "Signed in {time}"
 msgstr "Sesión iniciada el {time}"
-
-#: src/connections/app/words.ts
-msgid "Signed in as"
-msgstr "Sesión iniciada como"
 
 #: src/activity/audit-words.ts
 msgid "Signed in as a guest"

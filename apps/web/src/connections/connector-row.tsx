@@ -8,7 +8,6 @@ import {
 } from "@grasp-os/ui/components/tooltip";
 import {
   ChevronRightIcon,
-  EllipsisIcon,
   Icon,
   LockIcon,
   PlusIcon,
@@ -46,20 +45,17 @@ import { ProviderMark } from "./provider-mark.tsx";
 
 // A connector on the Connectors page as one calm row, the skills library's (brain/skill-row.tsx):
 // its mark, its name and one line of what it is for (or why it is recommended), and at its end one
-// quiet control. The row opens the connector's own page. At its end: for a connected one, ⋯, which
-// opens it in the panel over the list; for one this person can connect, +, which opens the connect
-// dialog; for one an admin connects, a lock that says so. A word beside the name asks for attention
-// only where something needs someone, in amber; one not offered is muted instead and says why on
-// hover or focus. Rows stand one or two to a line by the page's width, edgeless until the pointer
-// lights one, their words on the section title's start; a line's rows share its height, so the
-// grid stays even. A kind shows its first rows, then one line that names what follows and opens
+// quiet control where it isn't connected yet. Clicking anywhere on the row opens the connector's own
+// page. At its end: nothing for a connected one; for one this person can connect, +, which opens the
+// connect dialog; for one an admin connects, a lock that says so. A word beside the name asks for
+// attention only where something needs someone, in amber; one not offered is muted instead and says
+// why on hover or focus. Rows stand one or two to a line by the page's width, edgeless until the
+// pointer lights one, their words on the section title's start; a line's rows share its height, so
+// the grid stays even. A kind shows its first rows, then one line that names what follows and opens
 // the kind whole.
 
 /** How many rows a kind shows on the overview before its line that opens the rest. */
 export const rowsShown = 6;
-
-/** Opens a connector in the panel over the list, by its key, growing from its row. */
-export type OpenApp = (key: string, row: HTMLElement | null) => void;
 
 const ring = `${sizes.ringWidth} solid ${colors.ring}`;
 
@@ -101,8 +97,9 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
-  // One not offered has no trailing control, so its link covers the whole row for hover and focus.
-  rowMuted: { paddingInlineEnd: 0 },
+  // A row with no trailing control (connected, not offered, or unconnectable) lets its link cover
+  // the whole row for clicking, hover, and focus.
+  rowFull: { paddingInlineEnd: 0 },
   // The row's press: the mark and the words, the whole row but its end.
   open: {
     display: "flex",
@@ -118,7 +115,7 @@ const styles = stylex.create({
     outline: { default: "none", ":focus-visible": ring },
     outlineOffset: `calc(-1 * ${sizes.ringWidth})`,
   },
-  openMuted: { paddingInlineEnd: space["3"] },
+  openFull: { paddingInlineEnd: space["3"] },
   mark: { display: "inline-flex", flexShrink: 0 },
   // Muted inside the link, leaving the link's own focus ring at full strength.
   markMuted: { opacity: sizes.opacityDisabled, filter: "grayscale(1)" },
@@ -173,7 +170,7 @@ const styles = stylex.create({
     },
   },
   end: { display: "inline-flex", flexShrink: 0, alignItems: "center" },
-  // The row's trailing icon control (+, ⋯, or lock): no background box on hover — only the icon
+  // The row's trailing icon control (+ or lock): no background box on hover — only the icon
   // ink deepens quietly inside the row's own surface.
   endButton: {
     display: "inline-grid",
@@ -314,36 +311,19 @@ const useNoteOf = (identity: Pick<Identity, "role" | "userId">) => {
   };
 };
 
-/** What stands at a row's end: ⋯ for a connected one, + to connect, or a lock where an admin does. */
+/** What stands at an unconnected row's end: + to connect, or a lock where an admin does. */
 const RowEnd = ({
   integration,
   identity,
-  onOpen,
 }: {
   integration: Integration;
   identity: Identity;
-  onOpen: OpenApp;
 }) => {
   const { t } = useLingui();
-  // Held above the swap below, so the dialog stays as the row changes.
   const [connecting, setConnecting] = useState(false);
   const app = integration.name;
   if (integration.connections.length > 0) {
-    return (
-      <button
-        aria-label={t`Quick view ${app}`}
-        onClick={(event) => {
-          onOpen(
-            integration.key,
-            event.currentTarget.closest<HTMLElement>("[data-connector-row]")
-          );
-        }}
-        type="button"
-        {...stylex.props(styles.endButton)}
-      >
-        <Icon icon={EllipsisIcon} />
-      </button>
-    );
+    return null;
   }
   if (canConnect(integration, identity)) {
     return (
@@ -389,13 +369,12 @@ const RowEnd = ({
   return null;
 };
 
-/** One connector as a row: its mark, its name and one line, and its one control. */
+/** One connector as a row: its mark, its name and one line, and its connect control where unconnected. */
 export const ConnectorRow = ({
   integration,
   identity,
   uses,
   fact,
-  onOpen,
 }: {
   integration: Integration;
   identity: Identity;
@@ -403,7 +382,6 @@ export const ConnectorRow = ({
   uses?: readonly ConnectionWorkflows[] | undefined;
   /** The line under its name in place of what it is for: why it is recommended. */
   fact?: ReactNode;
-  onOpen: OpenApp;
 }) => {
   const appOf = useAppOf(identity);
   const noteOf = useNoteOf(identity);
@@ -411,6 +389,10 @@ export const ConnectorRow = ({
   const app = appOf(integration, { size: "default", uses });
   const note = noteOf(integration, app.connection?.state);
   const notOffered = isNotOffered(integration);
+  const hasEnd =
+    !notOffered &&
+    integration.connections.length === 0 &&
+    (canConnect(integration, identity) || waitsForAdmin(integration, identity));
   const line =
     fact ??
     aboutOf(integration) ??
@@ -421,7 +403,7 @@ export const ConnectorRow = ({
     <Link
       params={{ integration: integration.key }}
       to="/connectors/$integration"
-      {...stylex.props(styles.open, notOffered && styles.openMuted)}
+      {...stylex.props(styles.open, !hasEnd && styles.openFull)}
     >
       <span {...stylex.props(styles.mark, notOffered && styles.markMuted)}>
         <ProviderMark
@@ -451,7 +433,7 @@ export const ConnectorRow = ({
     <div
       data-connector-row=""
       data-not-offered={notOffered ? "" : undefined}
-      {...stylex.props(styles.row, notOffered && styles.rowMuted)}
+      {...stylex.props(styles.row, !hasEnd && styles.rowFull)}
     >
       {notOffered ? (
         <Tooltip>
@@ -461,13 +443,11 @@ export const ConnectorRow = ({
       ) : (
         <>
           {open}
-          <span {...stylex.props(styles.end)}>
-            <RowEnd
-              identity={identity}
-              integration={integration}
-              onOpen={onOpen}
-            />
-          </span>
+          {hasEnd ? (
+            <span {...stylex.props(styles.end)}>
+              <RowEnd identity={identity} integration={integration} />
+            </span>
+          ) : null}
         </>
       )}
     </div>

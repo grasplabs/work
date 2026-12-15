@@ -7,8 +7,7 @@ import { reportError } from "../error-reports.ts";
 // in turn, for the whole tab rather than one open page (GRA-2383): a page
 // left and opened again while a change is on its way reads the choices
 // only once that change is made, never what core had before it. Kept by
-// the tab's connection to core, as other reads the tab shares are
-// (integration-panel.tsx `toolsRead`).
+// the tab's connection to core.
 
 /** One tab's queues, and its changes on their way, by connection. */
 interface Turns {

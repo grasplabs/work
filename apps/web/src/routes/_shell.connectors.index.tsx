@@ -62,9 +62,7 @@ import {
   ConnectorRows,
   ConnectorSection,
 } from "../connections/connector-row.tsx";
-import type { OpenApp } from "../connections/connector-row.tsx";
 import { groupLabel } from "../connections/groups.ts";
-import { IntegrationPanel } from "../connections/integration-panel.tsx";
 import { knownOf, loadIntegrations } from "../connections/integrations-data.ts";
 import { IntegrationsSkeleton } from "../connections/integrations-skeleton.tsx";
 import {
@@ -100,8 +98,8 @@ import type { Loaded } from "../load-from-core.tsx";
 // direction B, 20 Nov 2026), and each kind of app, a few of each, its
 // title opening it whole (`?group=`, as the sidebar's kinds do,
 // integrations-sidebar.tsx). Every app is one row (connector-row.tsx, the
-// skills library's): the row opens its own page, its ⋯ its panel over the
-// list (`?app=`), its + the connect dialog. The search narrows every app.
+// skills library's): the row opens its own page, and an unconnected one's
+// + opens the connect dialog. The search narrows every app.
 // The apps people asked for and what an admin still has to revoke by hand
 // follow. Core's callback sends a flow that failed back here with
 // `connectionError=<code>`, and one that worked with `connection=<id>`.
@@ -116,8 +114,6 @@ interface IntegrationsSearch {
   group?: CatalogGroup;
   /** What the pills narrow the overview to; all where unset. */
   show?: Show;
-  /** The app open over the page, by its key. */
-  app?: string;
   connectionError?: string;
   /**
    * Why a Composio flow was refused, the release core runs and which
@@ -241,13 +237,11 @@ const Rows = ({
   label,
   group,
   uses,
-  onOpen,
 }: {
   integrations: readonly Integration[];
   label: string;
   group?: CatalogGroup;
   uses?: readonly ConnectionWorkflows[] | undefined;
-  onOpen: OpenApp;
 }) => {
   const { identity } = Route.useRouteContext();
   return (
@@ -260,7 +254,6 @@ const Rows = ({
           <ConnectorRow
             identity={identity}
             integration={integration}
-            onOpen={onOpen}
             uses={uses}
           />
         ),
@@ -274,11 +267,9 @@ const Rows = ({
 const Connected = ({
   sections,
   uses,
-  onOpen,
 }: {
   sections: IntegrationSections;
   uses: readonly ConnectionWorkflows[] | undefined;
-  onOpen: OpenApp;
 }) => {
   const { t } = useLingui();
   const shown = [...sections.lapsed, ...sections.connected, ...sections.unused];
@@ -291,7 +282,7 @@ const Connected = ({
   });
   return (
     <ConnectorSection count={shown.length} title={title}>
-      <Rows integrations={shown} label={title} onOpen={onOpen} uses={uses} />
+      <Rows integrations={shown} label={title} uses={uses} />
     </ConnectorSection>
   );
 };
@@ -300,11 +291,9 @@ const Connected = ({
 const Drawn = ({
   integrations,
   label,
-  onOpen,
 }: {
   integrations: readonly Integration[];
   label: string;
-  onOpen: OpenApp;
 }) => {
   const [drawn, setDrawn] = useState(step);
   // The end of what is drawn: once it is near the page, well before it
@@ -330,11 +319,7 @@ const Drawn = ({
   };
   return (
     <>
-      <Rows
-        integrations={integrations.slice(0, drawn)}
-        label={label}
-        onOpen={onOpen}
-      />
+      <Rows integrations={integrations.slice(0, drawn)} label={label} />
       {integrations.length > drawn ? (
         <span
           aria-hidden="true"
@@ -355,12 +340,10 @@ const Drawn = ({
 const Kinds = ({
   others,
   recommended,
-  onOpen,
 }: {
   others: readonly Integration[];
   /** The recommended apps' keys: they stand in their own run above. */
   recommended: ReadonlySet<string>;
-  onOpen: OpenApp;
 }) => {
   const { t, i18n } = useLingui();
   const kinds = catalogGroups.map((group) => ({
@@ -385,18 +368,13 @@ const Kinds = ({
         const label = i18n._(groupLabel[group]);
         return (
           <ConnectorSection group={group} key={group} title={label}>
-            <Rows
-              group={group}
-              integrations={apps}
-              label={label}
-              onOpen={onOpen}
-            />
+            <Rows group={group} integrations={apps} label={label} />
           </ConnectorSection>
         );
       })}
       {alone.length === 0 ? null : (
         <ConnectorSection title={rest}>
-          <Rows integrations={alone} label={rest} onOpen={onOpen} />
+          <Rows integrations={alone} label={rest} />
         </ConnectorSection>
       )}
     </>
@@ -412,20 +390,18 @@ const Others = ({
   recommended,
   group,
   q,
-  onOpen,
 }: {
   others: readonly Integration[];
   recommended: ReadonlySet<string>;
   group: CatalogGroup | undefined;
   q: string | undefined;
-  onOpen: OpenApp;
 }) => {
   const { t, i18n } = useLingui();
   if (others.length === 0) {
     return null;
   }
   if (q === undefined && group === undefined) {
-    return <Kinds onOpen={onOpen} others={others} recommended={recommended} />;
+    return <Kinds others={others} recommended={recommended} />;
   }
   const title =
     group === undefined
@@ -441,7 +417,6 @@ const Others = ({
         integrations={others}
         key={`${group ?? ""}·${q ?? ""}`}
         label={title}
-        onOpen={onOpen}
       />
     </ConnectorSection>
   );
@@ -649,7 +624,6 @@ const Lists = ({
   show,
   recommended,
   uses,
-  onOpen,
   nothing,
   requests,
 }: {
@@ -660,7 +634,6 @@ const Lists = ({
   show: Show | undefined;
   recommended: ReturnType<typeof recommendedOf>;
   uses: Promise<Loaded<ConnectionWorkflows[]>>;
-  onOpen: OpenApp;
   nothing: ReactNode;
   /** What people asked for: shown on the overview alone, all connectors, nothing searched. */
   requests: ReactNode;
@@ -677,16 +650,13 @@ const Lists = ({
     <div {...stylex.props(styles.lists)}>
       {group === undefined ? (
         <Await
-          fallback={
-            <Connected onOpen={onOpen} sections={first} uses={undefined} />
-          }
+          fallback={<Connected sections={first} uses={undefined} />}
           promise={uses}
         >
           {(read) => {
             const used = read.state === "ready" ? read.data : undefined;
             return (
               <Connected
-                onOpen={onOpen}
                 sections={sectionsOf(narrowed, { show: "all" }, q, used)}
                 uses={used}
               />
@@ -698,14 +668,12 @@ const Lists = ({
         <RecommendedApps
           divided={others.some(({ key }) => !recommendedKeys.has(key))}
           identity={identity}
-          onOpen={onOpen}
           recommended={recommended}
         />
       ) : null}
       {show === "connected" ? null : (
         <Others
           group={group}
-          onOpen={onOpen}
           others={others}
           q={q}
           recommended={recommendedKeys}
@@ -795,7 +763,6 @@ const Integrations = () => {
     q,
     group,
     show,
-    app,
     connectionError,
     connectionReason,
     connectionRelease,
@@ -817,18 +784,8 @@ const Integrations = () => {
     q
   );
   const { shown } = shownOf(first, group);
-  const opened = integrations.find((integration) => integration.key === app);
   const [requesting, setRequesting] = useState(false);
-  // The row an app was opened from, so its panel grows from it.
-  const [from, setFrom] = useState<HTMLElement | null>(null);
   const navigate = useNavigate({ from: "/connectors/" });
-  const onOpen: OpenApp = (key, row) => {
-    setFrom(row);
-    void navigate({
-      resetScroll: false,
-      search: (last) => ({ ...last, app: key }),
-    });
-  };
   // The overview itself: no kind chosen and nothing searched.
   const overview = group === undefined && q === undefined;
   const recommended = overview ? recommendedOf(integrations, known) : [];
@@ -855,7 +812,6 @@ const Integrations = () => {
           />
         ) : null
       }
-      onOpen={onOpen}
       q={q}
       recommended={recommended}
       requests={<RequestedApps requests={requests} />}
@@ -939,21 +895,6 @@ const Integrations = () => {
           )}
         </div>
       </CalmPage>
-      {opened === undefined ? null : (
-        <IntegrationPanel
-          from={from}
-          identity={identity}
-          integration={opened}
-          key={opened.key}
-          onClose={() => {
-            void navigate({
-              resetScroll: false,
-              search: (last) => ({ ...last, app: undefined }),
-            });
-          }}
-          uses={uses}
-        />
-      )}
     </>
   );
 };
@@ -974,7 +915,6 @@ export const Route = createFileRoute("/_shell/connectors/")({
       search.show === "personal"
         ? search.show
         : undefined,
-    app: textOf(search.app),
     connectionError: textOf(search.connectionError),
     connectionReason: composioReasonSchema.safeParse(search.connectionReason)
       .data,
@@ -988,7 +928,7 @@ export const Route = createFileRoute("/_shell/connectors/")({
   }),
   // No `shouldReload`: the router reads the page again as it is entered,
   // when another admin may have connected, and not when only the search
-  // changes (a kind, the open app), which narrows what was read. A change
+  // changes (a kind, a filter), which narrows what was read. A change
   // reads it again (use-change.ts invalidates it).
   loader: async ({ context: { core, identity } }) => {
     // Every read goes out at once.

@@ -13,7 +13,6 @@ import {
   ConnectorRows,
   ConnectorSection,
 } from "./connector-row.tsx";
-import type { OpenApp } from "./connector-row.tsx";
 import type { Reason, Recommendation } from "./recommended.ts";
 
 // Recommended, the overview's first run of rows (Ruben's direction B,
@@ -99,12 +98,10 @@ const useSources = (recommended: readonly Recommendation[]): string => {
 export const RecommendedApps = ({
   recommended,
   identity,
-  onOpen,
   divided = false,
 }: {
   recommended: readonly Recommendation[];
   identity: Identity;
-  onOpen: OpenApp;
   divided?: boolean;
 }) => {
   const { t } = useLingui();
@@ -125,7 +122,6 @@ export const RecommendedApps = ({
               fact={<Why name={integration.name} reason={reason} />}
               identity={identity}
               integration={integration}
-              onOpen={onOpen}
             />
           ),
         }))}

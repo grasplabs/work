@@ -1,5 +1,6 @@
-// #2503's library skeleton for Integrations (page-skeleton-integrations), on Damsko's parts: the Integrations page before its apps arrive (a route's first paint),
-// and an app's panel before its account and tools arrive, built from the parts they will show:
+// #2503's library skeleton for Integrations (page-skeleton-integrations), on Damsko's parts: the
+// Integrations page before its apps arrive (a route's first paint), and an app's own page before
+// its account and tools arrive, built from the parts they will show:
 //
 //   <PageSkeletonIntegrations band runs={[{ tiles: 4, note: true }, 2, 4]} />
 //                                                    with `band`, the slim hero's card at its size
@@ -9,34 +10,21 @@
 //                                                    Request app, then runs of tiles under their
 //                                                    headings, in the real ItemGrid with Items in an
 //                                                    app tile's shape (a mark, a name, one fact)
-//   <PageSkeletonAppPanel />                         SidePanelHeader's own `loading`: the head, then
-//                                                    Account, What Grasp may do and Used by, as the
-//                                                    app panel stands
 //   <PageSkeletonAppPage accounts={2} offer />       an app's own page (AppPage): its 46rem column,
 //                                                    the head card (with `offer`, the offered switch's
 //                                                    frame), a row for each account, then What Grasp
 //                                                    may do with its search and its groups
 //
-// So nothing moves when the data arrives: the grid's columns and rows, the panel's sections.
+// So nothing moves when the data arrives: the grid's columns and rows.
 import {
   Item,
   ItemContent,
   ItemDescription,
-  ItemDetail,
   ItemGrid,
-  ItemGroup,
   ItemMedia,
-  ItemSeparator,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
-import {
-  SidePanel,
-  SidePanelContent,
-  SidePanelHeader,
-  SidePanelSection,
-} from "@grasp-os/ui/components/side-panel";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import {
   colors,
@@ -47,7 +35,6 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { Fragment } from "react";
 
 import { calmPageStyles } from "../../frame/calm-page-styles.ts";
 import { SectionCard } from "../section-card.tsx";
@@ -122,24 +109,6 @@ const styles = stylex.create({
   // A tile's name and its one fact, as wide as a name and a short fact read.
   name: { width: "60%" },
   fact: { width: "40%" },
-  // The panel's mark, as the app's 40px mark.
-  panelMark: { width: space["10"], height: space["10"] },
-  // What Grasp may do: the counts' line and the two-tone bar, at the panel's inset.
-  // The facts at the inset of the rows' words, as the Inspector's.
-  facts: { paddingInline: space.sidePanelPadding },
-  balance: {
-    display: "grid",
-    gap: space["2"],
-    paddingInline: space.sidePanelPadding,
-    paddingBlock: space["2"],
-  },
-  counts: { width: "9rem" },
-  // The bar's two buttons (Connect, or the state that manages it, and Settings), at their xs height.
-  barActions: { display: "flex", alignItems: "center", gap: space["2"] },
-  manage: { width: "5.5rem", height: sizes.controlXs },
-  settings: { width: "4.5rem", height: sizes.controlXs },
-  allTools: { width: "5.5rem" },
-  bar: { height: space["2"] },
   // An app's own page, as AppPage lays it (page.tsx): one centred 46rem column.
   appPage: {
     display: "grid",
@@ -335,107 +304,6 @@ export const PageSkeletonIntegrations = ({
       );
     })}
   </output>
-);
-
-export interface PageSkeletonAppPanelProps {
-  /** The sections' names, as the app panel shows them. */
-  words?: {
-    account?: string;
-    mayDo?: string;
-    usedBy?: string;
-    signedInAs?: string;
-    forWhom?: string;
-  };
-  /** What the panel says while it waits, for a screen reader. @default "Loading the app" */
-  label?: string;
-  /** Closes the panel while it waits: its close stands where the loaded panel's does. */
-  onClose?: () => void;
-}
-
-/** A row of a section as it waits: its name and its word as quiet lines. */
-const waitingRows = (count: number, label: string) => (
-  <ItemGroup aria-label={label}>
-    {Array.from({ length: count }, (_, index) => (
-      <Fragment key={index}>
-        {index > 0 && <ItemSeparator />}
-        <Item size="xs">
-          <ItemContent>
-            <ItemTitle>
-              <ItemDetail>
-                <Skeleton size="sm" style={styles.counts} />
-              </ItemDetail>
-            </ItemTitle>
-          </ItemContent>
-        </Item>
-      </Fragment>
-    ))}
-  </ItemGroup>
-);
-
-/**
- * An app's panel before its account and tools arrive: InspectorPanel's own loading head, then its
- * three sections with their values waiting. Put it where the AppPanel's InspectorPanel stands.
- */
-/** No words given: the English ones. */
-const NO_WORDS: NonNullable<PageSkeletonAppPanelProps["words"]> = {};
-
-export const PageSkeletonAppPanel = ({
-  words = NO_WORDS,
-  label = "Loading the app",
-  onClose,
-}: PageSkeletonAppPanelProps) => (
-  <SidePanel aria-label={label} framed={false}>
-    <SidePanelHeader
-      actions={
-        <span {...stylex.props(styles.barActions)}>
-          <Skeleton style={styles.manage} variant="rectangular" />
-          <Skeleton style={styles.settings} variant="rectangular" />
-        </span>
-      }
-      description=""
-      icon={<Skeleton style={styles.panelMark} variant="rectangular" />}
-      loading
-      {...(onClose === undefined ? {} : { onClose })}
-      title=""
-    />
-    <SidePanelContent>
-      <SidePanelSection title={words.account ?? "Account"}>
-        <div {...stylex.props(styles.facts)}>
-          <KeyValueList
-            divided
-            items={[
-              {
-                id: "signed-in-as",
-                label: words.signedInAs ?? "Signed in as",
-                value: "",
-                loading: true,
-              },
-              {
-                id: "for-whom",
-                label: words.forWhom ?? "For",
-                value: "",
-                loading: true,
-              },
-            ]}
-            orientation="horizontal"
-          />
-        </div>
-      </SidePanelSection>
-      <SidePanelSection
-        action={<Skeleton size="sm" style={styles.allTools} />}
-        title={words.mayDo ?? "What Grasp may do"}
-      >
-        <div {...stylex.props(styles.balance)}>
-          <Skeleton size="sm" style={styles.counts} />
-          <Skeleton style={styles.bar} variant="rectangular" />
-        </div>
-        {waitingRows(3, words.mayDo ?? "What Grasp may do")}
-      </SidePanelSection>
-      <SidePanelSection title={words.usedBy ?? "Used by"}>
-        {waitingRows(2, words.usedBy ?? "Used by")}
-      </SidePanelSection>
-    </SidePanelContent>
-  </SidePanel>
 );
 
 export interface PageSkeletonAppPageProps {
