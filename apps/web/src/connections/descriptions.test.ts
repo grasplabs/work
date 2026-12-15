@@ -284,18 +284,29 @@ describe(shortTagline, () => {
   });
 
   it("keeps 'X, Y, and Z' lists intact instead of cutting mid-list", () => {
-    expect(
+    expect([
       shortTagline(
         "Asana helps teams organize, track, and manage their work.",
         "Asana"
-      )
-    ).toBe("Organize, track, and manage their work");
-    expect(
+      ),
       shortTagline(
         "Microsoft Teams integrates chat, video meetings, and file storage across your organization.",
         "Microsoft Teams"
-      )
-    ).toBe("Chat, video meetings, and file storage");
+      ),
+      shortTagline(
+        "Create, edit, and share documents securely in real time.",
+        "DocApp"
+      ),
+      shortTagline(
+        "Send, track, and optimize transactional email at scale.",
+        "MailApp"
+      ),
+    ]).toStrictEqual([
+      "Organize, track, and manage their work",
+      "Chat, video meetings, and file storage",
+      "Create, edit, and share documents securely",
+      "Send, track, and optimize transactional",
+    ]);
   });
 
   it("strips any leading third-person verb, 'Use {Name} to', and leftover leading articles", () => {

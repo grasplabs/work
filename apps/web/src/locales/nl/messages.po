@@ -6008,8 +6008,8 @@ msgid "Colleagues talked"
 msgstr "Collega’s gesproken"
 
 #: src/connections/descriptions.ts
-msgid "Collect and route customer data"
-msgstr "Klantgegevens verzamelen en doorsturen"
+msgid "Collect and analyze customer data"
+msgstr "Klantgegevens verzamelen en analyseren"
 
 #: src/settings/composer-settings.tsx
 msgid "Colour"

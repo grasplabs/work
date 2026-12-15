@@ -7,8 +7,8 @@ import { msg } from "@lingui/core/macro";
 // localized sentence while leaving every other connector's full catalog
 // description intact for detail pages, panels, and tooltips. For compact list
 // rows (`taglineOf`), curated well-known apps use short action-oriented
-// taglines (3-5 words, never repeating the app's name or ending in a period)
-// in all five page languages, and every remaining long-tail toolkit is
+// taglines (typically 3-6 words, never repeating the app's name or ending in a
+// period) in all five page languages, and every remaining long-tail toolkit is
 // shortened deterministically (up to 6 words / 44 chars) from its catalog
 // description.
 
@@ -178,8 +178,8 @@ const curatedDescriptions: Readonly<
       "Analyze product usage and retention"
     ),
     segment: tagline(
-      msg`Collect and route customer data`,
-      "Collect and route customer data"
+      msg`Collect and analyze customer data`,
+      "Collect and analyze customer data"
     ),
     sendgrid: tagline(
       msg`Send transactional emails`,
@@ -861,10 +861,16 @@ const cutAtClause = (text: string, name?: string): string => {
   return boundary === undefined ? cut : cut.slice(0, boundary);
 };
 
-/** When a phrase had to be truncated by the cap, backs up to the last safe phrase introducer rather than cutting mid-phrase. */
+/** When a phrase had to be truncated by the cap, backs up to the last safe phrase introducer rather than cutting mid-phrase or mid-list. */
 const backUpFromMidPhrase = (kept: readonly string[]): string[] => {
   for (let i = kept.length - 1; i >= 2; i -= 1) {
     const word = (kept[i] ?? "").replace(/[.,;:!?…]+$/u, "").toLowerCase();
+    if (
+      (word === "and" || word === "or") &&
+      (kept[i - 1] ?? "").endsWith(",")
+    ) {
+      continue;
+    }
     if (phraseIntroducers.has(word)) {
       return kept.slice(0, i);
     }

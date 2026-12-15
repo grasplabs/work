@@ -6008,8 +6008,8 @@ msgid "Colleagues talked"
 msgstr "Compañeros que hablaron"
 
 #: src/connections/descriptions.ts
-msgid "Collect and route customer data"
-msgstr "Recopila y dirige datos de clientes"
+msgid "Collect and analyze customer data"
+msgstr "Recopila y analiza datos de clientes"
 
 #: src/settings/composer-settings.tsx
 msgid "Colour"
@@ -13350,7 +13350,7 @@ msgstr "Gestiona personal y beneficios laborales"
 
 #: src/connections/descriptions.ts
 msgid "Manage employee records and leave"
-msgstr "Gestiona expedientes y permisos de personal"
+msgstr "Gestiona expedientes y ausencias de personal"
 
 #: src/connections/descriptions.ts
 msgid "Manage ERP, financials, and inventory"
