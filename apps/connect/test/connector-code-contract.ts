@@ -80,7 +80,9 @@ export const connectorCodeContract = (
       const connection = await connected();
       const attempts = [
         { url: `https://${sampleHost}/v1/probe/ok`, method: "PUT" },
-        { url: `https://${sampleHost}/v1/probe/ok`, method: "DELETE" },
+        // Not DELETE: a call naming it as its method is refused before
+        // the code runs (`isNeverDispatch`).
+        { url: `https://${sampleHost}/v1/probe/ok`, method: "PATCH" },
         // Another action's route.
         {
           url: `https://${sampleHost}/v1/mailboxes/ceo%40acme.test/items`,
@@ -386,7 +388,7 @@ export const connectorCodeContract = (
       );
       await probe(
         connection,
-        { url: `https://${sampleHost}/v1/probe/ok`, method: "INVOICE-4200" },
+        { url: `https://${sampleHost}/v1/probe/ok`, method: "LEDGER-4200" },
         {},
         code.call
       );
@@ -396,6 +398,7 @@ export const connectorCodeContract = (
       );
       expect(lines).not.toContain(secret);
       expect(lines).not.toContain("invoice");
+      expect(lines).not.toContain("LEDGER");
     });
   });
 };
