@@ -2774,7 +2774,7 @@ export class AgentConversation {
   async continueTurn(
     chat: TurnChat,
     listed: TurnListed,
-    model: Pick<Question, "model" | "effort">,
+    model: Pick<Question, "model" | "effort" | "planMode">,
     ended: TurnEnded
   ): Promise<void> {
     const text = await this.transcript.lastQuestion();
@@ -2912,7 +2912,14 @@ export class AgentConversation {
     if (!parsed.success) {
       throw agentErrors.create("agent.invalid_question");
     }
-    const { text, files = [], subject, mentions, built } = parsed.data;
+    const {
+      text,
+      files = [],
+      subject,
+      mentions,
+      built,
+      planMode,
+    } = parsed.data;
     if (!(await live.underWay)) {
       return false;
     }
@@ -2930,6 +2937,7 @@ export class AgentConversation {
       ...(subject === undefined ? {} : { subject }),
       ...(mentions === undefined ? {} : { mentions }),
       ...(built === undefined ? {} : { built }),
+      ...(planMode === true ? { plan: true as const } : {}),
     });
   }
 
@@ -3237,8 +3245,9 @@ export class AgentConversation {
       // carried, refuses it.
       const files = await this.#admitted(personId, parsed.data.files ?? []);
       // Its person's own skills steer only a turn in their own chat
-      // (`AgentScope.ownChat`): never a thread others share.
-      const scope = turnScopeOf(chat);
+      // (`AgentScope.ownChat`): never a thread others share. In Plan mode
+      // it only reads (`AgentScope.plan`).
+      const scope = turnScopeOf(chat, parsed.data.planMode === true);
       // The platform's assistant, acting for the chat's person, in this
       // chat: the audit log's actor, and the rules' context.
       const authority = chatAuthority(scope);

@@ -1,6 +1,7 @@
 import { compile } from "@earendil-works/pi-schema";
 import type { Schema, Static, Validator } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
+import { agentErrors } from "@grasp-os/shared/agent";
 
 import type { AgentScope } from "./agent-scope.ts";
 
@@ -74,6 +75,14 @@ export interface Capability<P extends Schema = Schema> {
    * (chat-agent.ts `roundTools`); left out, it is sequential.
    */
   executionMode?: "parallel";
+  /**
+   * That it only reads: it changes nothing in Grasp or outside it, holds
+   * nothing for a person to decide, and runs nothing that could (an App's
+   * function, a connection's tool). Only these are offered in Plan mode
+   * (`AgentScope.plan`); left out, a capability counts as one that
+   * changes something.
+   */
+  reads?: true;
   run: (
     call: CapabilityCall,
     input: Static<P>,
@@ -92,6 +101,12 @@ export const defineCapability = <P extends Schema>(
 /** Whether `caller` may call `of`. */
 export const callableBy = (of: Capability, caller: Caller): boolean =>
   of.callers.includes(caller);
+
+/** Whether a turn of `scope` may call `of`: in Plan mode, only one that reads. */
+export const allowedIn = (
+  of: Capability,
+  scope: { plan?: true | undefined }
+): boolean => scope.plan !== true || of.reads === true;
 
 /** Most problems a refused input's message names. */
 const maxProblemsNamed = 5;
@@ -149,10 +164,17 @@ export const checkedInput = (of: Capability, args: unknown): unknown => {
  * pi prepares a call's arguments, from the model or from a script alike).
  * What it answers, pi holds to its `returns` (agent-tools.ts
  * `structuredOutputSchema`): an answer that drifted fails the call.
+ * Refused in Plan mode unless it only reads (`allowedIn`), however it
+ * was reached: its turn was never offered it.
  */
 export const runCapability = async (
   of: Capability,
   call: CapabilityCall,
   input: unknown,
   turn: CapabilityTurn
-): Promise<unknown> => await of.run(call, input, turn);
+): Promise<unknown> => {
+  if (!allowedIn(of, call.scope)) {
+    throw agentErrors.create("agent.plan_mode_read_only");
+  }
+  return await of.run(call, input, turn);
+};

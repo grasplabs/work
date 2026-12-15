@@ -414,6 +414,7 @@ const budgetParameter = obj({ tokens: int() });
 /** The brain's search for a question, as the recall before each question does it. */
 const searchBrainCapability = defineCapability({
   name: "searchBrain",
+  reads: true,
   callers: ["model"],
   executionMode: "parallel",
   description:
@@ -440,6 +441,7 @@ export const brainAgentApi: AgentApi = {
   capabilities: [
     defineCapability({
       name: "brainRecall",
+      reads: true,
       callers: ["code"],
       description:
         'What your person may read that answers `question` (at most 2,000 characters), within `budget.tokens` (1 to 32,000), each with its source, version and place, best first. `asOf`, an ISO 8601 date-time with its offset, reads each source as it was then (for "on a day", that day\'s last millisecond).',
@@ -464,6 +466,7 @@ export const brainAgentApi: AgentApi = {
     }),
     defineCapability({
       name: "brainWhoKnows",
+      reads: true,
       callers: ["code"],
       description:
         "Who may know about `question`: the people whose uploads `tools.brainRecall` finds for it, as your person may read them, within `budget.tokens`, each with the one passage of theirs it found first; a person is named only while they are a member, and for a team's upload only while they are still in that team. Judge from the passage's text whether the person really knows about the topic before you name them: a passage that doesn't speak to the topic is no evidence, whatever its `found` says (`found` names only the first way recall found the passage, and a real match can say `\"stop words\"` while an unrelated one says `\"meaning\"`). Say only what the passage shows. People by name, never a ranking; someone whose passage didn't fit the budget isn't named.",
@@ -481,6 +484,7 @@ export const brainAgentApi: AgentApi = {
     }),
     defineCapability({
       name: "brainFindEntities",
+      reads: true,
       callers: ["code"],
       description:
         "The entities it remembers things about (people, customers, projects and other things) that match: of a `kind`, by a whole `name` (case and accents aside), or an exact `identifier` (an email, or a reference such as `crm:ACME-1`); at least one. `next`, while more follow, is the `after` of the next page. In your person's own chat (in Grasp, or their direct message on a chat app), what their teams and the whole company may read, never what only they may; in a turn nobody started, what the whole company may read alone.",
@@ -498,6 +502,7 @@ export const brainAgentApi: AgentApi = {
     }),
     defineCapability({
       name: "brainGetEntity",
+      reads: true,
       callers: ["code"],
       description:
         "A page of what it remembers about one entity (its card), as now or as of `asOf` (ISO 8601 with its offset), after a page's `next`, read as `tools.brainFindEntities` reads: null for an entity there isn't or you may not see, alike. Its current memories by attribute, its relations to other entities (`side`: whether the entity is the relation's subject, `about`, or its object), and its memories under no attribute (`notes`).",
@@ -529,6 +534,7 @@ export const brainAgentApi: AgentApi = {
     }),
     defineCapability({
       name: "brainGaps",
+      reads: true,
       callers: ["code"],
       description:
         "Its open questions: what the company's brain can't answer yet, the role that can (`owner`), where it was noticed (a source's id) and what it is about (the ids of brain records). Bring one up when the person could answer it, and say who can; you can't answer or close one yourself.",

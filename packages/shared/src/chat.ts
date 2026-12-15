@@ -959,6 +959,33 @@ export interface ChatPlanned extends ChatPlan {
 }
 
 /**
+ * How long a plan of a change to an App may be (`writeAppPlan`): a short
+ * title, and Markdown the person reads whole before they approve it.
+ */
+export const chatAppPlanLimits = {
+  titleLength: 120,
+  markdownLength: 12_000,
+} as const;
+
+/**
+ * A plan of a change to an App, as the agent writes it in Plan mode
+ * (`ChatQuestion.planMode`, `writeAppPlan`): a title, and the plan in
+ * Markdown. It changes nothing: the person reviews it, comments on it
+ * and approves it, and only a turn after that builds it.
+ */
+export const chatAppPlanSchema = z.strictObject({
+  title: z.string().trim().min(1).max(chatAppPlanLimits.titleLength),
+  markdown: z.string().trim().min(1).max(chatAppPlanLimits.markdownLength),
+});
+export type ChatAppPlan = z.infer<typeof chatAppPlanSchema>;
+
+/** A plan of a change to an App the agent wrote (`writeAppPlan`): data, never commands. */
+export interface ChatAppPlanned extends ChatAppPlan {
+  /** The call that wrote it: each revision is a call of its own. */
+  callId: string;
+}
+
+/**
  * The needs of `plan` none of `connections` meets, each once: a need is
  * met by an active connection of its provider the person can use, a
  * native one's by a native connection, any other's by a connection that
@@ -1062,6 +1089,11 @@ export type ChatMessage =
        */
       built?: ChatBuilt & { plan: string };
       /**
+       * Asked in Plan mode (`ChatQuestion.planMode`): its turn only read
+       * and planned.
+       */
+      planMode?: true;
+      /**
        * The key the page sent it with (`ChatQuestion.key`): the page drew
        * it under that key the moment it was sent, and knows it by it.
        */
@@ -1108,6 +1140,12 @@ export type ChatMessage =
        * (`proposePlan`): shown as a card with Build it.
        */
       planned?: ChatPlanned;
+      /**
+       * The plan of a change to the App it wrote, if it ended its response
+       * writing one in Plan mode (`writeAppPlan`): shown as a card with
+       * Review and Approve.
+       */
+      appPlan?: ChatAppPlanned;
       end: ChatReplyEnd;
       /**
        * Why it failed, as one of the model gateway's error codes: the page
@@ -1531,6 +1569,14 @@ export interface ChatQuestion {
    * question goes, in the same call, never one there already.
    */
   start?: ChatStart;
+  /**
+   * Plan mode, only about an App (`subject` of kind `app`): its turn only
+   * reads and plans. Core offers it no tool that changes anything, refuses
+   * every change it tries all the same, and has it write the plan
+   * (`writeAppPlan`) for the person to review and approve. Sent with each
+   * question until the person turns it off or approves the plan.
+   */
+  planMode?: boolean;
 }
 
 /** A page of a chat's history, before a message the page has (`ChatsApi.history`). */
@@ -1787,7 +1833,7 @@ export interface ChatsApi {
    */
   continueTurn: (
     chatId: string,
-    model: Pick<ChatQuestion, "model" | "effort">
+    model: Pick<ChatQuestion, "model" | "effort" | "planMode">
   ) => Promise<void>;
   /**
    * Stops the answer being written and has the agent take the questions

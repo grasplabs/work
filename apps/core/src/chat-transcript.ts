@@ -70,6 +70,8 @@ export interface ShownMessage {
   thinkingMs?: number;
   /** A question queued into its turn. */
   queued?: true;
+  /** A question asked in Plan mode. */
+  plan?: true;
 }
 
 /**
@@ -1040,7 +1042,8 @@ export class ChatTranscript {
         note?.thinkingMs ?? null,
         asking,
         each.built,
-        each.key
+        each.key,
+        each.plan
       );
       if (message === undefined) {
         return [];

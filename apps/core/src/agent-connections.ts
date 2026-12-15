@@ -1436,6 +1436,7 @@ A connection can have hundreds of tools, so find the ones a task needs with \`to
   capabilities: [
     defineCapability({
       name: "connectionsList",
+      reads: true,
       callers: ["code"],
       description:
         "The connections this chat may use, one line each: what `tools.connectionsCall` names it by, its account, the one resource it covers (`null` for all), and how many of its tools you may call, by class. Those used with no request are named by ID: the shared ones whose audience holds your person, with every tool their admin allowed, over everything their account reaches (each change waits for them to confirm), and, in their own chat, their own, with the reads they allowed alone. A tool nobody allowed is in no count: its admin (or, for their own, your person) allows it on the connection's page. After them, each of the company's shared connections that isn't open to your person, by what it reaches and its provider alone, with `closed` saying why: you can't use it, and you never ask for it. When your person wants one, tell them what `closed` says.",
@@ -1460,6 +1461,7 @@ A connection can have hundreds of tools, so find the ones a task needs with \`to
     }),
     defineCapability({
       name: "connectionsSearch",
+      reads: true,
       callers: ["code"],
       description:
         "Finds tools for each of `queries` (a few words each, such as `\"send mail\"`; up to 10 at once): the 5 that match best, each with its connection, action, one-line summary, class and input type, its top level alone, then a few more that matched (`related`). Only of the connection named `connection` (as `tools.connectionsList` names it, or one to ask for by its ID), and only tools that read or that change something (`kind`), when given. One marked `ask` is of a connection this chat can't call yet: `requestConnection` it first, by that ID, then call it by the binding you asked for. A shared connection a query names that isn't open to your person is under `closed`, with why: tell them.",
@@ -1495,6 +1497,7 @@ A connection can have hundreds of tools, so find the ones a task needs with \`to
     }),
     defineCapability({
       name: "connectionsDescribe",
+      reads: true,
       callers: ["code"],
       description:
         "The full declarations of up to 20 `actions` of one connection, as TypeScript: what each does, its class, and the exact `tools.connectionsCall` with its input's and output's types. Read it before you call a tool.",
@@ -1511,6 +1514,7 @@ A connection can have hundreds of tools, so find the ones a task needs with \`to
     }),
     defineCapability({
       name: "connectionsAvailable",
+      reads: true,
       callers: ["code"],
       description:
         "The connections you may name, and the actions each has: your person's own (`scope: \"personal\"`), which you may ask for; the company's shared ones (`scope: \"shared\"`), which an App, a workflow or an agent you build or set up names, but you never ask for: you use one when `tools.connectionsList` names it. A shared one that isn't open to your person has `closed`, saying why this chat can't use it, and no account.",

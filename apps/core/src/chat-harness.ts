@@ -312,6 +312,12 @@ export interface TurnRequest {
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
     /**
+     * Asked in Plan mode (`ChatQuestion.planMode`): it reads what Plan
+     * mode asks with it, and its entry keeps that it was. Its turn's
+     * `scope` says so too (`AgentScope.plan`), which its tools go by.
+     */
+    plan?: true;
+    /**
      * The key its page sent it with (`ChatQuestion.key`): kept in its
      * entry's data, never in what the model reads, and shown with it
      * (`ShownMessage.key`), so the page knows its question by it.
@@ -412,6 +418,8 @@ export interface QueuedQuestion {
   subject?: QuestionSubject;
   mentions?: QuestionMention[];
   built?: QuestionBuilt;
+  /** Asked in Plan mode: only into a turn in Plan mode (`queueQuestion`). */
+  plan?: true;
   /** The key its page sent it with, kept as its turn's own question's is. */
   key?: string;
 }
@@ -786,7 +794,14 @@ const contextOf = ({
 const questionInput = (
   question: Pick<
     TurnRequest["question"],
-    "text" | "files" | "subject" | "mentions" | "make" | "built" | "key"
+    | "text"
+    | "files"
+    | "subject"
+    | "mentions"
+    | "make"
+    | "built"
+    | "plan"
+    | "key"
   >,
   recall?: TurnRecall
 ) => ({
@@ -796,6 +811,7 @@ const questionInput = (
     mentions: question.mentions,
     make: question.make,
     built: question.built,
+    plan: question.plan,
   }),
   entry: {
     kind: questionKind,
@@ -803,6 +819,8 @@ const questionInput = (
       files: question.files.map(({ id }) => id),
       // Its page's key: with the question, never in its content.
       ...(question.key === undefined ? {} : { key: question.key }),
+      // Shown with the question, as asked in Plan mode.
+      ...(question.plan === undefined ? {} : { plan: true }),
       // Shown with the person's Build it, as what it built.
       ...(question.built === undefined
         ? {}
@@ -837,7 +855,8 @@ const questionKeySchema = z.string();
 /**
  * What a question's entry keeps besides its message: the files it carries,
  * what its Build it built, its recall's call, so the chat shows the recall
- * as a step of its own, and the key its page sent it with (`key`). Each read on its own: one that doesn't
+ * as a step of its own, the key its page sent it with (`key`), and
+ * whether it was asked in Plan mode (`plan`). Each read on its own: one that doesn't
  * parse is left out alone, never the others with it. Only the shape this
  * code writes: nothing is released, so no older one is read.
  */
@@ -849,6 +868,7 @@ export const questionDataOf = (
   recall?: QuestionRecall;
   queued?: true;
   key?: string;
+  plan?: true;
 } => {
   const field = (key: string): unknown =>
     typeof data === "object" && data !== null
@@ -864,6 +884,7 @@ export const questionDataOf = (
     ...(recall.success ? { recall: recall.data } : {}),
     ...(field("queued") === true ? { queued: true as const } : {}),
     ...(key.success ? { key: key.data } : {}),
+    ...(field("plan") === true ? { plan: true as const } : {}),
   };
 };
 
@@ -1226,7 +1247,9 @@ const shownOf = (entry: EntryRecord): ShownMessage[] => {
     return [];
   }
   if (entry.kind === questionKind && message.role === "user") {
-    const { files, built, recall, queued, key } = questionDataOf(entry.data);
+    const { files, built, recall, queued, key, plan } = questionDataOf(
+      entry.data
+    );
     const recalled = recall === undefined ? undefined : recallTextOf(message);
     return [
       {
@@ -1235,6 +1258,7 @@ const shownOf = (entry: EntryRecord): ShownMessage[] => {
         ...(built === undefined ? {} : { built }),
         ...(queued === undefined ? {} : { queued }),
         ...(key === undefined ? {} : { key }),
+        ...(plan === undefined ? {} : { plan }),
       },
       ...(recall === undefined || recalled === undefined
         ? []
@@ -3123,6 +3147,17 @@ export class ChatHarness {
     if (this.#open !== turnId) {
       return false;
     }
+    // Only into a turn of its own mode: a question asked in Plan mode is
+    // never answered by a turn that may change things, nor the other way
+    // round. Refused as the chat is busy, for its person to send it once
+    // the turn ended.
+    const open = await this.#requestNow();
+    if (
+      open?.turnId !== turnId ||
+      (open.scope.plan === true) !== (question.plan === true)
+    ) {
+      throw agentErrors.create("agent.busy");
+    }
     const input = questionInput(question);
     // Joined at once, as the turn's stop waits for what is on its way.
     // Its mode is decided in the commit that queues it, on the queue as
@@ -3898,6 +3933,7 @@ export class ChatHarness {
         builds: request.context.builds === true,
         setsUp: request.question.make?.kind === "agent",
         channel: isChannelWorkspace(scope.workspaceId),
+        plan: scope.plan === true,
       }),
       scope,
       runs: {

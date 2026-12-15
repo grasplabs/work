@@ -30,6 +30,13 @@ export const proposeAddMcpName = "proposeAddMcp";
 export const proposeConnectAppName = "proposeConnectApp";
 
 /**
+ * The tool by which a turn in Plan mode writes its plan of a change to an
+ * App (agent.ts `writeAppPlan`): the chat shows its call as a card with
+ * Review and Approve, never as a line.
+ */
+export const writeAppPlanName = "writeAppPlan";
+
+/**
  * The agent's tools for what it does most (agent-tools.ts) and its docs
  * tools (agent-docs.ts), as their stored calls name them: the chat shows
  * each call as one line.

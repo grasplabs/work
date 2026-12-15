@@ -106,9 +106,12 @@ const askedSchema = lazy(() =>
   })
 );
 
-/** The model a continue goes on with, as the page sends it (`ChatsApi.continueTurn`). */
+/**
+ * The model a continue goes on with, and whether in Plan mode, as the page
+ * sends it (`ChatsApi.continueTurn`).
+ */
 const continuedSchema = lazy(() =>
-  questionSchema.pick({ model: true, effort: true })
+  questionSchema.pick({ model: true, effort: true, planMode: true })
 );
 
 /** Build it as the page sends it (`ChatBuild`). */
@@ -749,6 +752,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           start,
           ...asked
         } = parsed.data;
+        // Plan mode only about an App, whose page shows the plan.
+        if (asked.planMode === true && named?.kind !== "app") {
+          throw agentErrors.create("agent.invalid_question");
+        }
         const id =
           start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
         const chats = this.#chatsOf(person.userId);
@@ -1011,11 +1018,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   async continueTurn(
     chatId: string,
-    model: Pick<ChatQuestion, "model" | "effort">
+    model: Pick<ChatQuestion, "model" | "effort" | "planMode">
   ): Promise<void> {
     await withPerson(this.#check, async (person) => {
-      // Its model and effort only: whatever else the page passed goes no
-      // further.
+      // Its model, effort and Plan mode only: whatever else the page
+      // passed goes no further.
       const parsed = continuedSchema().safeParse(model);
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");

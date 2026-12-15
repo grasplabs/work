@@ -600,6 +600,7 @@ export const workflowBuildApi: AgentApi = {
   capabilities: [
     defineCapability({
       name: "workflowBuildCatalog",
+      reads: true,
       callers: ["code"],
       description:
         "The host catalog's contracts: everything a definition's bindings can name, as a workflow binds no other workflow. Bind one as `{ kind, contract: key }`; each descriptor is an SDK value descriptor or a JSON Schema.",
@@ -638,6 +639,7 @@ export const workflowBuildApi: AgentApi = {
     }),
     defineCapability({
       name: "workflowBuildDraft",
+      reads: true,
       callers: ["code"],
       description:
         "The draft every builder shares; revision 0 is the live version's definition, or a starting one, nobody saved over yet. Its `source` is kept as canonical JSON (keys sorted, no whitespace) whenever it is JSON, so read it back as that, not as you wrote it; `outdated` says an older Grasp wrote it.",

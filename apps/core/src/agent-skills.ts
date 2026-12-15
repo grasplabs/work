@@ -195,6 +195,7 @@ const skillsCapabilities = (personal: boolean) => {
   return [
     defineCapability({
       name: "skillsSelect",
+      reads: true,
       callers: ["code"],
       description:
         "The skills that apply to a task, in your words, best first, a few at most; none when none shares the task's words: then go without, never with a skill that only seems close. A skill is how something is done here, at one version: keep it for the whole task, and read that version.",
@@ -215,6 +216,7 @@ const skillsCapabilities = (personal: boolean) => {
     }),
     defineCapability({
       name: "skillsRead",
+      reads: true,
       callers: ["code"],
       description:
         "A skill at exactly the version listed or selected: its whole SKILL.md.",

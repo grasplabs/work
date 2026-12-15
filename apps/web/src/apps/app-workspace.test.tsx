@@ -67,6 +67,7 @@ import {
   forgetActiveChats,
   setActiveChat,
 } from "../chat/active-chat.ts";
+import { forgetPlans } from "../chat/app-plan.ts";
 import { closeChat, openChat, resetChatLayout } from "../chat/chat-layout.ts";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { slotOf } from "../chat/chat-subject.ts";
@@ -846,6 +847,85 @@ const toasts = (): string[] =>
     (each) => each.textContent?.trim() ?? ""
   );
 
+/** The plan of a board of late tasks the agent wrote, in Plan mode, and `after` it. */
+const plannedUpdate = (after: ChatUpdate["messages"] = []): ChatUpdate => ({
+  messages: [
+    {
+      id: 1,
+      role: "user",
+      text: "Plan a board of late tasks.",
+      planMode: true,
+      at: "2026-11-11T09:00:00.000Z",
+    },
+    {
+      id: 2,
+      role: "assistant",
+      text: "",
+      code: [],
+      tools: [],
+      appPlan: {
+        callId: "call-app-plan",
+        title: "Late board",
+        markdown:
+          "## What you'll get\n\nA board of late tasks.\n\nOverdue invoices, oldest first.",
+      },
+      end: "done",
+      at: "2026-11-11T09:01:00.000Z",
+    },
+    ...after,
+  ],
+  partial: null,
+  running: false,
+  stopped: null,
+  cutOff: false,
+  worked: [],
+});
+
+/** The plan, full size over the preview, while open. */
+const planView = (): HTMLElement | null =>
+  document.querySelector('section[aria-label="Plan"]');
+
+/**
+ * Presses Review on the plan's card and waits for the plan over the
+ * preview, which loads on its own (lazy).
+ */
+const reviewed = async (): Promise<void> => {
+  await press(button("Review"));
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(planView()?.querySelector("h1")).toBeTruthy();
+  });
+};
+
+/** The plan's card in the chat, titled `title`. */
+const cardOf = (title: string): HTMLElement | null =>
+  document.querySelector(`section[aria-label="Plan: ${title}"]`);
+
+/** The App chat's Plan toggle. */
+const planToggle = (): HTMLButtonElement => button("Plan");
+
+/**
+ * Has core send the plan (`plannedUpdate`) to the chat it follows, and
+ * waits for its card in the thread, which loads on its own (lazy).
+ */
+const planShown = async (
+  send: ((update: ChatUpdate) => void) | undefined
+): Promise<void> => {
+  await act(async () => {
+    send?.(plannedUpdate());
+    await Promise.resolve();
+  });
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(cardOf("Late board")).not.toBeNull();
+  });
+  await settled();
+};
+
 /** Whether the App's chat takes a question: its box, in a chat not closed. */
 const askable = (): boolean =>
   document.querySelector(
@@ -1236,6 +1316,7 @@ describe(AppWorkspace, () => {
     root = undefined;
     document.body.replaceChildren();
     setActiveChat(undefined, deskSlot);
+    forgetPlans();
   });
 
   it("is for the App's builders alone: a user of it gets the App itself, with nothing that builds it", async () => {
@@ -2787,6 +2868,222 @@ describe(AppWorkspace, () => {
       before: "Say what should change",
       after: "Change something about the plan",
       plan: true,
+    });
+  });
+
+  it("asks in Plan mode while the person has Plan on in the App's chat, and as before once they turn it off", async () => {
+    const { sent } = await opened(
+      fakeApps().apps,
+      builder,
+      "chat-plan-mode",
+      async () => await Promise.resolve(watching())
+    );
+    await settled();
+    const before = planToggle().getAttribute("aria-pressed");
+    await press(planToggle());
+    const on = planToggle().getAttribute("aria-pressed");
+    await typeAndSend("Plan a board of late tasks.");
+    await press(planToggle());
+    await typeAndSend("Add a filter by customer.");
+
+    expect({
+      before,
+      on,
+      off: planToggle().getAttribute("aria-pressed"),
+      asked: sent.map(({ question }) => ({
+        text: question.text,
+        planMode: question.planMode,
+      })),
+    }).toStrictEqual({
+      before: "false",
+      on: "true",
+      off: "false",
+      asked: [
+        { text: "Plan a board of late tasks.", planMode: true },
+        { text: "Add a filter by customer.", planMode: undefined },
+      ],
+    });
+  });
+
+  it("shows the agent's plan as a card, full size over the preview on Review, and the preview again on Back", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    await opened(
+      fakeApps().apps,
+      builder,
+      "chat-plan-card",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      }
+    );
+    await settled();
+    await planShown(send);
+    const card = cardOf("Late board");
+    const shown = {
+      review: card?.querySelector("button")?.getAttribute("aria-label"),
+      says: card?.textContent.includes("Overdue invoices, oldest first."),
+      actions: [
+        ...(card?.querySelectorAll<HTMLElement>(
+          '[data-slot="card-footer"] button'
+        ) ?? []),
+      ].map((each) => nameOf(each)),
+      plan: planView() !== null,
+      toggle: button("Plan").getAttribute("aria-pressed"),
+    };
+    await reviewed();
+    const view = planView();
+    const reviewing = {
+      title: view?.querySelector("h1")?.textContent,
+      says: view?.textContent.includes("Overdue invoices, oldest first."),
+      approve: reachable("Approve") !== undefined,
+    };
+    await press(button("Back"));
+
+    expect({ shown, reviewing, back: planView() }).toStrictEqual({
+      shown: {
+        review: "Review the plan: Late board",
+        says: true,
+        actions: ["Review", "Approve"],
+        plan: false,
+        // The chat goes on in Plan mode as its last question went.
+        toggle: "true",
+      },
+      reviewing: { title: "Late board", says: true, approve: true },
+      back: null,
+    });
+  });
+
+  it("comments on words the person picks in the plan: in Plan mode, with the words quoted", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    const { sent } = await opened(
+      fakeApps().apps,
+      builder,
+      "chat-plan-comment",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      }
+    );
+    await settled();
+    await planShown(send);
+    await reviewed();
+    const words = [...(planView()?.querySelectorAll("p") ?? [])].find(
+      (each) => each.textContent === "Overdue invoices, oldest first."
+    );
+    if (words === undefined) {
+      throw new Error("No such words in the plan");
+    }
+    await act(async () => {
+      const range = document.createRange();
+      range.selectNodeContents(words);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+      words.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await settled();
+    const form = document.querySelector<HTMLFormElement>(
+      'form[aria-label="Comment on the plan"]'
+    );
+    const box = form?.querySelector("textarea");
+    if (form === null || box === null || box === undefined) {
+      throw new Error("No comment on the plan");
+    }
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set?.call(box, "Newest first instead.");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    const submit = form.querySelector<HTMLButtonElement>(
+      'button[type="submit"]'
+    );
+    if (submit === null) {
+      throw new Error("No Send");
+    }
+    await press(submit);
+
+    expect({
+      asked: sent.map(({ question }) => ({
+        text: question.text,
+        planMode: question.planMode,
+      })),
+      closed:
+        document.querySelector('form[aria-label="Comment on the plan"]') ===
+        null,
+      // The plan stays open for the revision to come.
+      reviewing: planView() !== null,
+    }).toStrictEqual({
+      asked: [
+        {
+          text: "> Overdue invoices, oldest first.\n\nNewest first instead.",
+          planMode: true,
+        },
+      ],
+      closed: true,
+      reviewing: true,
+    });
+  });
+
+  it("builds the plan once the person approves it over the preview: out of Plan mode, with the preview shown again, and the card says Approved", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    const { sent } = await opened(
+      fakeApps().apps,
+      builder,
+      "chat-plan-approve",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      }
+    );
+    await settled();
+    await planShown(send);
+    await reviewed();
+    const approve = planView()?.querySelector("header")?.lastElementChild;
+    if (!(approve instanceof HTMLButtonElement)) {
+      throw new TypeError("No Approve over the preview");
+    }
+    const named = nameOf(approve);
+    await press(approve);
+    const asked = sent.map(({ question }) => ({
+      text: question.text,
+      planMode: question.planMode,
+    }));
+    const after = {
+      plan: planView() !== null,
+      toggle: button("Plan").getAttribute("aria-pressed"),
+    };
+    // Core's transcript, with the approval after the plan.
+    await act(async () => {
+      send?.(
+        plannedUpdate([
+          {
+            id: 3,
+            role: "user",
+            text: "Approved. Build it as planned.",
+            at: "2026-11-11T09:02:00.000Z",
+          },
+        ])
+      );
+      await Promise.resolve();
+    });
+    await settled();
+    const card = cardOf("Late board");
+
+    expect({
+      named,
+      asked,
+      after,
+      approved: card === null ? undefined : off(button("Approved")),
+      approve: reachable("Approve"),
+    }).toStrictEqual({
+      named: "Approve",
+      asked: [{ text: "Approved. Build it as planned.", planMode: undefined }],
+      after: { plan: false, toggle: "false" },
+      approved: true,
+      approve: undefined,
     });
   });
 

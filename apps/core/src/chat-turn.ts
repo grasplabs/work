@@ -167,6 +167,11 @@ export const questionSchema = z.strictObject({
       workflow: z.strictObject({ id: z.string(), name: z.string() }).optional(),
     })
     .optional(),
+  /**
+   * Plan mode (`ChatQuestion.planMode`): its turn only reads and plans
+   * (`AgentScope.plan`).
+   */
+  planMode: z.boolean().optional(),
 });
 export type Question = z.input<typeof questionSchema>;
 
@@ -193,6 +198,7 @@ export const turnQuestion = (
     subject,
     mentions,
     built,
+    planMode,
   }: z.output<typeof questionSchema> & { model: string },
   files: { id: string; type: string }[],
   make: ChatMake | null,
@@ -207,6 +213,7 @@ export const turnQuestion = (
   ...(mentions === undefined ? {} : { mentions }),
   ...(make === null ? {} : { make }),
   ...(built === undefined ? {} : { built }),
+  ...(planMode === true ? { plan: true as const } : {}),
 });
 
 /** What a turn its guard stopped ends with, as its person reads it. */
@@ -355,10 +362,14 @@ export const mayTakeTurn = async (
 };
 
 /**
- * The agent's scope in `chat`: where it is, for whom. Always the platform's
- * assistant (`chatAgentId`), never one of the company's agents.
+ * The agent's scope in `chat`: where it is, for whom, and whether it only
+ * reads (`plan`, Plan mode). Always the platform's assistant
+ * (`chatAgentId`), never one of the company's agents.
  */
-export const turnScopeOf = (chat: TurnChat): Omit<AgentScope, "runId"> => {
+export const turnScopeOf = (
+  chat: TurnChat,
+  plan = false
+): Omit<AgentScope, "runId"> => {
   const { personId, via, ref } = chat;
   // A turn whose answer reaches its person alone (`answersAlone`), in
   // Grasp or their direct message on a chat app: the only scope their
@@ -372,6 +383,8 @@ export const turnScopeOf = (chat: TurnChat): Omit<AgentScope, "runId"> => {
     via,
     ...(ownChat ? { ownChat: true } : {}),
     ...(chat.thread === null ? {} : { shared: true }),
+    // Plan mode: the turn only reads (`AgentScope.plan`).
+    ...(plan ? { plan: true as const } : {}),
   };
 };
 

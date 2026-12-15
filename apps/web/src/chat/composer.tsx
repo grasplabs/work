@@ -18,6 +18,7 @@ import {
   PromptInputActionMenuTrigger,
   PromptInputBanner,
   PromptInputBody,
+  PromptInputButton,
   PromptInputFooter,
   PromptInputMention,
   PromptInputMenuChip,
@@ -30,7 +31,7 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/prompt-input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
-import { UsersIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, ListChecksIcon, UsersIcon, XIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
@@ -440,6 +441,42 @@ const AddMenu = ({
   );
 };
 
+/** Plan mode in the box (app-plan.ts): whether it is on, and turning it on or off. */
+export interface BoxPlan {
+  on: boolean;
+  onToggle: () => void;
+}
+
+/**
+ * Plan in the box's row, after the + menu, in an App's chat: a tool that
+ * stays on, pressed while on, with the × that turns it off. On, Grasp
+ * only reads the App and writes a plan, changing nothing until it is
+ * approved.
+ */
+const PlanToggle = ({ plan }: { plan: BoxPlan }) => {
+  const { t } = useLingui();
+  return (
+    <PromptInputButton
+      onClick={() => {
+        plan.onToggle();
+      }}
+      pressed={plan.on}
+      tooltip={
+        plan.on
+          ? t`Turn Plan mode off`
+          : t`Plan first: Grasp reads the app and writes a plan, and changes nothing until you approve it`
+      }
+    >
+      <Icon icon={ListChecksIcon} />
+      {t({
+        message: "Plan",
+        context: "what Grasp will build, before it builds it",
+      })}
+      {plan.on ? <Icon icon={XIcon} /> : null}
+    </PromptInputButton>
+  );
+};
+
 /**
  * The microphone, between what answers and Send: it dictates (`speech`),
  * or, where the box can't, is out of use and says why (`unavailable`).
@@ -469,6 +506,7 @@ const Microphone = ({
 const BoxTools = ({
   attaches,
   onMention,
+  plan,
   compact,
   typed,
   answerer,
@@ -481,6 +519,8 @@ const BoxTools = ({
   attaches: boolean;
   /** Starts a mention, where the box mentions. */
   onMention: (() => void) | undefined;
+  /** Plan mode, in an App's chat. */
+  plan: BoxPlan | undefined;
   compact: boolean;
   /** Something is typed: in one row on a phone, what answers shows only then. */
   typed: boolean;
@@ -507,6 +547,7 @@ const BoxTools = ({
         {attaches || onMention !== undefined ? (
           <AddMenu attaches={attaches} onMention={onMention} />
         ) : null}
+        {plan === undefined ? null : <PlanToggle plan={plan} />}
       </PromptInputTools>
       <PromptInputTools align="end">
         {folded ? null : answerer}
@@ -917,6 +958,7 @@ export const Composer = ({
   files = noFiles,
   onAttach,
   onRemoveFile,
+  plan,
   style,
 }: {
   text: string;
@@ -980,6 +1022,8 @@ export const Composer = ({
   /** Adds files to the question; without it, the box takes none. */
   onAttach?: (files: readonly File[]) => void;
   onRemoveFile?: (id: string) => void;
+  /** Plan mode: only in an App's chat, where the box turns it on and off. */
+  plan?: BoxPlan;
   /** Layout only: where the box sits and how wide it is (Damsko's PromptInput's own width at most, by default). */
   style?: LayoutStyle;
 }) => {
@@ -1079,6 +1123,7 @@ export const Composer = ({
           answerer={answerer}
           typed={typed}
           onMention={mentionFrom(mentioning, controller, text)}
+          plan={plan}
           attaches={onAttach !== undefined}
           compact={compact}
           speech={dictation.speech}

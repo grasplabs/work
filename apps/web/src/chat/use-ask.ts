@@ -182,6 +182,11 @@ export interface AskOptions {
   subject?: ChatSubject;
   /** What a new chat for this box is making. */
   make?: ChatMake;
+  /**
+   * Whether its questions go in Plan mode (`ChatQuestion.planMode`): an
+   * App's chat only (app-plan.ts).
+   */
+  planMode?: boolean;
 }
 
 // A starter sends its own words and waits for core before opening a chat.
@@ -238,6 +243,7 @@ export const askedWith = (asked: {
   mentions: readonly unknown[];
   subject: unknown;
   make?: ChatMake;
+  planMode?: true;
 }): string => JSON.stringify(asked);
 
 /**
@@ -313,7 +319,7 @@ export const useAsk = (
   efforts: Readonly<Record<string, ModelEfforts>> = noModelEfforts,
   /** Which of the tab's open chats a new chat becomes. */
   slot: ChatSlot = "chat",
-  { onChat, subject, make }: AskOptions = noOptions
+  { onChat, subject, make, planMode = false }: AskOptions = noOptions
 ) => {
   const { identity } = useRouteContext({ from: "/_shell" });
   const { busy, failure, run } = useCoreAction();
@@ -475,7 +481,8 @@ export const useAsk = (
     question: string,
     carried: readonly BoxFile[],
     mentioned: readonly BoxMention[],
-    source: Source
+    source: Source,
+    planned: boolean
   ): Promise<boolean> => {
     if (sending.current || otherOnItsWay) {
       return false;
@@ -496,6 +503,7 @@ export const useAsk = (
       mentions: named,
       subject,
       ...purpose,
+      ...(planned ? { planMode: true as const } : {}),
     });
     const key = questionKeyFor(unsent.current, question, askedAs);
     const { chatId: askedIn, start } = chatFor(chatId, unsent.current, key, {
@@ -563,6 +571,7 @@ export const useAsk = (
         ...(subject === undefined ? {} : { subject }),
         ...(named.length === 0 ? {} : { mentions: named }),
         ...(start === undefined ? {} : { start }),
+        ...(planned ? { planMode: true } : {}),
         key,
       });
       if (!starter) {
@@ -683,20 +692,27 @@ export const useAsk = (
    * Until then the question, its files and why it failed are in this page
    * alone: no navigation loads the page anew meanwhile (newer-build.ts),
    * that of its chat's page opening as it failed included, which goes
-   * client-side as it starts, so that page takes the question back.
+   * client-side as it starts, so that page takes the question back. In
+   * Plan mode as the box is (`planMode`), unless `planned` says otherwise:
+   * a plan's approval goes out of it, a comment on it in it.
    */
   const ask = async (
     question: string,
     carried: readonly BoxFile[] = [],
     mentioned: readonly BoxMention[] = [],
-    source: Source = "action"
+    source: Source = "action",
+    planned: boolean = planMode
   ): Promise<boolean> => {
     // Let go of however it ends, a throw included (React Compiler takes
     // no `try` with a `finally` alone).
     const arrived = onItsWay();
-    return await askOnItsWay(question, carried, mentioned, source).finally(
-      arrived
-    );
+    return await askOnItsWay(
+      question,
+      carried,
+      mentioned,
+      source,
+      planned
+    ).finally(arrived);
   };
   // What was queued behind the answer stays in the chat, not answered:
   // the box is left as it is.
@@ -713,8 +729,8 @@ export const useAsk = (
   };
   /**
    * Picks up chat `id`'s last turn where it was cut off, with the model and
-   * effort chosen now: one at a time, as a question goes, so a second press
-   * takes nothing twice.
+   * effort chosen now, in Plan mode as the box is: one at a time, as a
+   * question goes, so a second press takes nothing twice.
    */
   const continueTurn = async (id: string): Promise<void> => {
     if (sending.current) {
@@ -725,6 +741,7 @@ export const useAsk = (
       await session.chats.continueTurn(id, {
         model,
         ...(effort === undefined ? {} : { effort }),
+        ...(planMode ? { planMode: true } : {}),
       });
     });
     sending.current = false;
