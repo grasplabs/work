@@ -6,6 +6,7 @@
  * refused rather than overwritten.
  */
 import {
+  labContactRetentionDays,
   labRetentionDays,
   researchSettingsSchema,
 } from "@grasp-os/shared/interview-lab";
@@ -213,7 +214,7 @@ const SettingsForm = ({
                 }}
               />
               <FieldDescription>
-                {`The default for new invites and every public enrollment. At most ${labRetentionDays} days; then the interview is deleted.`}
+                {`The default for new invites and every public enrollment. At most ${labRetentionDays} days (five years); then the interview is deleted, and a completed one leaves only anonymous statistics. Contact details are deleted after ${labContactRetentionDays} days.`}
               </FieldDescription>
             </Field>
           </div>

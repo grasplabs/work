@@ -274,7 +274,11 @@ export const LabInterview = ({
   recordingHost?: LabRecordingHost | undefined;
 }) => {
   const [attempt, setAttempt] = useState(0);
-  const notice = labNoticeFor(persona, recordingRequired);
+  // Only someone yet to agree reads a notice: the current one.
+  const notice = labNoticeFor(
+    persona,
+    recordingRequired ? "benchmarked" : "optional"
+  );
   const recording = useRecording(
     recordingHost,
     {

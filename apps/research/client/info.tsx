@@ -58,7 +58,7 @@ const Privacy = () => {
       <Section title={t`Signing up`}>
         <Prose>
           <Text>
-            {t`The research is for people aged 18 or older. Grasp Research uses your email address to send your private link and keeps it no longer than your interview. Cloudflare Turnstile checks that a person is signing up.`}
+            {t`The research is for people aged 18 or older. Grasp Research uses your email address to send your private link and deletes it within 30 days. Cloudflare Turnstile checks that a person is signing up.`}
           </Text>
         </Prose>
       </Section>
@@ -84,7 +84,7 @@ const Privacy = () => {
             {t`Recordings are stored privately in the EU. Only Grasp researchers listen to them, to check the quality of the interview. They are never used to train AI models and never shared outside Grasp.`}
           </Text>
           <Text>
-            {t`You can stop recording at any time from your private link. That withdraws you from the interview: it ends, and Grasp deletes every recording of it. Your transcript is kept until you delete your interview, at most until the date you saw when you agreed. Deleting your interview deletes its recordings too.`}
+            {t`You can stop recording at any time from your private link. That withdraws you from the interview: it ends, Grasp deletes every recording of it, and no statistics are kept of it. Your transcript is kept until you delete your interview, at most until the date you saw when you agreed. Deleting your interview deletes its recordings too.`}
           </Text>
           <Text>
             {t`If you agreed to your interview before recording became part of taking part, your choice stands: Grasp records only if you turned recording on, and stopping it deletes the recordings while your interview goes on.`}
@@ -94,10 +94,16 @@ const Privacy = () => {
       <Section title={t`How long it’s kept`}>
         <Prose>
           <Text>
-            {t`Grasp keeps your interview, feedback, review notes, measurements and recordings, and your email address if you gave one, for a fixed period of up to one year, then deletes them. You see the exact date before you agree. An invite nobody agrees to is deleted within 30 days.`}
+            {t`Grasp keeps your interview, feedback, review notes, measurements and recordings for a fixed period of up to five years, then deletes them. You see the exact date before you agree. Your email address and name are deleted within 30 days. An invite nobody agrees to is deleted within 30 days.`}
           </Text>
           <Text>
-            {t`You can delete your interview at any time from your private link, recordings and all. That withdraws your consent. Backups may keep a copy for up to 30 days after deletion.`}
+            {t`Once that period ends, Grasp keeps only anonymous statistics of a completed interview, to compare interviewer versions over time: scores, duration and conversation measurements. They contain no audio, transcript or personal details and can’t be linked to you.`}
+          </Text>
+          <Text>
+            {t`You can delete your interview at any time from your private link, recordings and all. That withdraws your consent, and no statistics are kept. Backups may keep a copy for up to 30 days after deletion.`}
+          </Text>
+          <Text>
+            {t`If you agreed to your interview before these terms, it is kept as you were told then, and no statistics are kept of it.`}
           </Text>
         </Prose>
       </Section>

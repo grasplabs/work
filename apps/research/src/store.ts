@@ -8,6 +8,7 @@ import {
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
+  AnonymousBenchmark,
   LabCommand,
   LabInvite,
   PublicEnrollment,
@@ -54,11 +55,15 @@ import {
 } from "./providers.ts";
 import type { Interviewer } from "./providers.ts";
 import {
+  benchmarkOf,
+  contactExpiresAt,
   detailOf,
+  eraseContact,
   resultsOf,
   rowOf,
   noticeFor,
   requiresRecording,
+  withdrawn,
 } from "./record.ts";
 import type { StudyInterview } from "./record.ts";
 import { originOf, reviewConfig, voiceConfig } from "./settings.ts";
@@ -128,9 +133,8 @@ const retainUntil = (record: StudyInterview) =>
   record.createdAt + record.invite.retentionDays * day;
 
 const noInterview = () => interviewErrors.create("interview.closed");
-/** A required recording taken back ends the interview: nothing of it changes after. */
 const refuseWithdrawn = (record: StudyInterview) => {
-  if (requiresRecording(record) && record.recordingConsent === undefined) {
+  if (withdrawn(record)) {
     throw interviewErrors.create("interview.withdrawn");
   }
 };
@@ -195,13 +199,28 @@ export class InterviewLab extends DurableObject<Settings> {
     super(ctx, env);
     this.#audio = new ResearchAudio(ctx.storage.sql);
     this.#catalog = new ResearchCatalogStore(ctx.storage);
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS interviews(
-      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, review INTEGER
-    );
+    const { sql } = ctx.storage;
+    sql.exec(`CREATE TABLE IF NOT EXISTS interviews(
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, review INTEGER, contact_expires INTEGER
+    )`);
+    // Interviews from before contact erasure are checked at the next alarm.
+    if (
+      sql
+        .exec(
+          "SELECT 1 FROM pragma_table_info('interviews') WHERE name='contact_expires'"
+        )
+        .toArray().length === 0
+    ) {
+      sql.exec(`ALTER TABLE interviews ADD COLUMN contact_expires INTEGER;
+      UPDATE interviews SET contact_expires=0`);
+    }
+    // Nothing here links back to an interview or a participant.
+    sql.exec(`CREATE TABLE IF NOT EXISTS anonymous_benchmarks(seq INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS recipients(id TEXT PRIMARY KEY, email TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS recipient_email ON recipients(email);
     CREATE INDEX IF NOT EXISTS expiry ON interviews(expires);
     CREATE INDEX IF NOT EXISTS due ON interviews(review) WHERE review IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS contact_due ON interviews(contact_expires) WHERE contact_expires IS NOT NULL;
     CREATE TABLE IF NOT EXISTS access_log(at INTEGER NOT NULL, staff TEXT NOT NULL, action TEXT NOT NULL, interview TEXT);
     CREATE INDEX IF NOT EXISTS recent_access ON access_log(interview,at);
     CREATE INDEX IF NOT EXISTS log_age ON access_log(at);`);
@@ -210,7 +229,7 @@ export class InterviewLab extends DurableObject<Settings> {
   #arm() {
     const next = this.ctx.storage.sql
       .exec<{ at: number | null }>(
-        "SELECT min(at) AS at FROM (SELECT min(expires) AS at FROM interviews UNION ALL SELECT min(review) AS at FROM interviews UNION ALL SELECT min(at)+? AS at FROM access_log UNION ALL SELECT min(cleanup) AS at FROM audio)",
+        "SELECT min(at) AS at FROM (SELECT min(expires) AS at FROM interviews UNION ALL SELECT min(review) AS at FROM interviews UNION ALL SELECT min(contact_expires) AS at FROM interviews UNION ALL SELECT min(at)+? AS at FROM access_log UNION ALL SELECT min(cleanup) AS at FROM audio)",
         auditRetention
       )
       .one().at;
@@ -229,10 +248,11 @@ export class InterviewLab extends DurableObject<Settings> {
     storage.kv.put(record.id, record);
     storage.kv.put(`row:${record.id}`, rowOf(record));
     storage.sql.exec(
-      "INSERT INTO interviews(id,expires,review) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET expires=excluded.expires, review=excluded.review",
+      "INSERT INTO interviews(id,expires,review,contact_expires) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET expires=excluded.expires, review=excluded.review, contact_expires=excluded.contact_expires",
       record.id,
       record.expiresAt,
-      record.reviewAt
+      record.reviewAt,
+      contactExpiresAt(record)
     );
     this.#arm();
   }
@@ -694,7 +714,25 @@ export class InterviewLab extends DurableObject<Settings> {
       return await this.#invitations(staff, command);
     }
     switch (command.action) {
-      case "research":
+      case "research": {
+        this.#log(staff, command.action, null);
+        return {
+          ...this.#catalog.research(),
+          // Never in the order interviews expired: that could link one back.
+          benchmarks: this.ctx.storage.sql
+            .exec<{ data: string }>(
+              "SELECT data FROM anonymous_benchmarks ORDER BY data"
+            )
+            .toArray()
+            .map(
+              ({ data }) =>
+                // SAFETY: only #expire writes this table, each row an
+                // AnonymousBenchmark as JSON.
+                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+                JSON.parse(data) as AnonymousBenchmark
+            ),
+        };
+      }
       case "settings":
       case "savePersona":
       case "archivePersona": {
@@ -1294,18 +1332,55 @@ export class InterviewLab extends DurableObject<Settings> {
     return result;
   }
 
-  override async alarm() {
-    const { sql } = this.ctx.storage;
-    const now = Date.now();
-    sql.exec("DELETE FROM access_log WHERE at<=?", now - auditRetention);
+  // Only an interview that runs its course leaves its statistics. Deleting,
+  // withdrawing or revoking it earlier leaves nothing.
+  #expire(now: number) {
+    const { kv, sql } = this.ctx.storage;
     for (const { id } of sql
       .exec<{ id: string }>(
         "SELECT id FROM interviews WHERE expires<=? LIMIT 100",
         now
       )
       .toArray()) {
+      const expired = kv.get<StudyInterview>(id);
+      const benchmark = expired && benchmarkOf(expired);
+      if (benchmark) {
+        sql.exec(
+          "INSERT INTO anonymous_benchmarks(data) VALUES(?)",
+          JSON.stringify(benchmark)
+        );
+      }
       this.#erase(id, false);
     }
+  }
+
+  #eraseContacts(now: number) {
+    const { sql } = this.ctx.storage;
+    for (const { id } of sql
+      .exec<{ id: string }>(
+        "SELECT id FROM interviews WHERE contact_expires<=? AND expires>? LIMIT 100",
+        now,
+        now
+      )
+      .toArray()) {
+      const record = this.#read(id);
+      if (record) {
+        const due = contactExpiresAt(record);
+        if (due !== null && due <= now) {
+          eraseContact(record);
+          sql.exec("DELETE FROM recipients WHERE id=?", id);
+        }
+        this.#write(record);
+      }
+    }
+  }
+
+  override async alarm() {
+    const { sql } = this.ctx.storage;
+    const now = Date.now();
+    sql.exec("DELETE FROM access_log WHERE at<=?", now - auditRetention);
+    this.#expire(now);
+    this.#eraseContacts(now);
     await this.#audio.clean(() => {
       this.#arm();
     }, this.env.RESEARCH_AUDIO);

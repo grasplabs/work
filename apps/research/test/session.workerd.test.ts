@@ -26,7 +26,7 @@ import {
 } from "./interview.ts";
 import type { Browser } from "./interview.ts";
 
-const labNotice = labNoticeFor(undefined, true);
+const labNotice = labNoticeFor(undefined, "benchmarked");
 const closeCall = async (browser: Browser) => {
   const pass = await join(browser);
   await success(
@@ -105,7 +105,7 @@ const fromMessage = (message?: string) => {
   };
 };
 
-const startRole = async () => {
+const startRole = async (retentionDays = invite.retentionDays) => {
   const name = "Robin Day";
   await manage({
     action: "savePersona",
@@ -132,6 +132,7 @@ const startRole = async () => {
     action: "create",
     invite: {
       ...invite,
+      retentionDays,
       persona: { id: role.id, version: role.version, variant: "distracted" },
     },
   });
@@ -144,7 +145,7 @@ const startRole = async () => {
     await post(browser, "interview", {
       action: "participate",
       record: true,
-      input: labNoticeFor(role, true),
+      input: labNoticeFor(role, "benchmarked"),
     })
   );
   return { role, browser };
@@ -219,6 +220,52 @@ const scoredRole = async () => {
     return { browser, text, fact, progress, store };
   } finally {
     provider.mockRestore();
+    vi.useRealTimers();
+  }
+};
+
+const day = 86_400_000;
+const readInterview = async (id: string) => {
+  const result = await manage({ action: "read", id });
+  if (result.type !== "detail") {
+    throw new Error("Missing interview");
+  }
+  return result.interview;
+};
+/** An interview agreed to under `notice`, as if it was the current notice then, with a call recorded. */
+const agreed = async (notice = labNotice) => {
+  const browser = await claim();
+  await success(
+    await post(browser, "interview", {
+      action: "participate",
+      record: true,
+      input: labNotice,
+    })
+  );
+  await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
+    const record = ctx.storage.kv.get<StudyInterview>(browser.id);
+    if (!record) {
+      throw new Error("Missing interview");
+    }
+    ctx.storage.kv.put(browser.id, { ...record, notice });
+  });
+  await recordCall(browser);
+  return browser;
+};
+const complete = async (browser: Browser) =>
+  await success(
+    await post(browser, "interview", {
+      action: "save",
+      input: { ...save, progress: { ...save.progress, person: "completed" } },
+    })
+  );
+/** Lets every interview of the default invite run its course. */
+const expireAll = async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(Date.now() + invite.retentionDays * day);
+    await runDurableObjectAlarm(env.LAB.getByName("research"));
+  } finally {
     vi.useRealTimers();
   }
 };
@@ -336,7 +383,7 @@ describe("Grasp Research sessions", () => {
       await post(browser, "interview", {
         action: "participate",
         record: true,
-        input: labNoticeFor(role, true),
+        input: labNoticeFor(role, "benchmarked"),
       })
     );
     await expect(
@@ -1238,20 +1285,19 @@ describe("Grasp Research sessions", () => {
     });
   });
 
-  it("retains a consented interview for its stated year and drops unused invites after 30 days", async () => {
+  it("retains a consented interview for up to five years and drops unused invites after 30 days", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const now = Date.now();
-      const day = 86_400_000;
-      const unused = await create(365);
-      const opened = await create(365);
-      const browser = await create(365);
+      const unused = await create(1825);
+      const opened = await create(1825);
+      const browser = await create(1825);
       await success(await post(opened, "session", { token: opened.token }));
       vi.setSystemTime(now + 20 * day);
       const claimed = await post(browser, "session", { token: browser.token });
-      expect(claimed.headers.get("set-cookie")).toContain("Max-Age=31536000");
+      expect(claimed.headers.get("set-cookie")).toContain("Max-Age=34560000");
       await expect(success(claimed)).resolves.toMatchObject({
-        expiresAt: now + 365 * day,
+        expiresAt: now + 1825 * day,
       });
       await success(
         await post(browser, "interview", {
@@ -1273,11 +1319,11 @@ describe("Grasp Research sessions", () => {
         runDurableObjectAlarm(env.LAB.getByName("research"))
       ).resolves.toBeTruthy();
       await expect(manage({ action: "list" })).resolves.toMatchObject({
-        rows: [{ id: browser.id, expiresAt: now + 365 * day }],
+        rows: [{ id: browser.id, expiresAt: now + 1825 * day }],
       });
-      vi.setSystemTime(now + 365 * day - 1);
+      vi.setSystemTime(now + 1825 * day - 1);
       await success(await post(browser, "session", {}));
-      vi.setSystemTime(now + 365 * day);
+      vi.setSystemTime(now + 1825 * day);
       await refused(await post(browser, "session", {}));
       await expect(
         manage({ action: "read", id: browser.id })
@@ -1286,6 +1332,220 @@ describe("Grasp Research sessions", () => {
       vi.useRealTimers();
     }
   });
+
+  it("accepts a retention of at most five years", async () => {
+    await expect(
+      Promise.all(
+        [1825, 1826].map(
+          async (retentionDays) =>
+            await manage({
+              action: "create",
+              invite: { ...invite, retentionDays },
+            })
+        )
+      )
+    ).resolves.toMatchObject([
+      { type: "created" },
+      { type: "error", message: "Check the fields and try again." },
+    ]);
+  });
+
+  it("erases contact details after 30 days and keeps the interview, recordings and role until it expires", async () => {
+    const messages = await mailbox();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.now();
+      const store = env.LAB.getByName("research");
+      await manage({
+        action: "email",
+        invite: { ...invite, retentionDays: 365 },
+        emails: ["alex@example.com"],
+        message: "Thanks for helping",
+      });
+      const own = fromMessage(messages[0]);
+      await success(await post(own, "session", { token: own.token }));
+      await success(
+        await post(own, "interview", {
+          action: "participate",
+          record: true,
+          input: labNotice,
+        })
+      );
+      await recordCall(own);
+      await success(
+        await post(own, "interview", { action: "save", input: save })
+      );
+      const { browser: role } = await startRole(365);
+      vi.setSystemTime(start + 30 * day - 1);
+      await expect(readInterview(own.id)).resolves.toMatchObject({
+        name: invite.name,
+        email: "alex@example.com",
+      });
+      vi.setSystemTime(start + 30 * day);
+      await expect(runDurableObjectAlarm(store)).resolves.toBeTruthy();
+      const kept = await readInterview(own.id);
+      const stored = await runInDurableObject(store, (_, ctx) => ({
+        recipients: ctx.storage.sql.exec("SELECT * FROM recipients").toArray(),
+        due: ctx.storage.sql
+          .exec("SELECT contact_expires FROM interviews")
+          .toArray(),
+        // Anywhere the interviews are kept, their cached rows too.
+        leaks: [own.id, role.id, `row:${own.id}`, `row:${role.id}`].filter(
+          (key) =>
+            /Alex Smith|alex@example\.com|Thanks for helping/u.test(
+              JSON.stringify(ctx.storage.kv.get(key))
+            )
+        ),
+      }));
+      expect({
+        own: kept,
+        contact: ["email", "delivery", "returning"].filter((key) =>
+          Object.hasOwn(kept, key)
+        ),
+        role: await readInterview(role.id),
+        stored,
+        session: await success(await post(own, "session", {})),
+      }).toMatchObject({
+        own: {
+          name: "Participant",
+          company: "",
+          team: "",
+          title: "",
+          status: "started",
+          progress: { lines: save.progress.lines },
+          recording: { clips: [{}] },
+        },
+        contact: [],
+        role: {
+          name: "Robin Day",
+          company: "Example",
+          team: "Dispatch",
+          title: "Dispatcher",
+        },
+        stored: {
+          recipients: [],
+          due: [{ contact_expires: null }, { contact_expires: null }],
+          leaks: [],
+        },
+        session: { participating: true, recordingConsent: true },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps only anonymous statistics of a completed interview once it runs its course", async () => {
+    const { browser, text, store } = await scoredRole();
+    const interview = await readInterview(browser.id);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(interview.expiresAt);
+      await expect(runDurableObjectAlarm(store)).resolves.toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+    const { benchmarks } = await research();
+    expect(benchmarks).toStrictEqual([
+      {
+        version: invite.version,
+        locale: invite.locale,
+        kind: "own",
+        persona: interview.persona,
+        personaName: "Robin Day",
+        score: interview.score,
+        weightedScore: interview.weightedScore,
+        rating: null,
+        facts: 1,
+        corrections: 0,
+        durationMs: interview.durationMs,
+        review: interview.review,
+        roleReview: interview.roleReview,
+        month: new Date(interview.createdAt).toISOString().slice(0, 7),
+      },
+    ]);
+    const archived = JSON.stringify(benchmarks);
+    expect({
+      weighted: interview.weightedScore !== undefined,
+      linked: [browser.id, invite.name, text].filter((value) =>
+        archived.includes(value)
+      ),
+      list: await manage({ action: "list" }),
+      audio: await env.RESEARCH_AUDIO.list(),
+      columns: await runInDurableObject(
+        store,
+        (_, ctx) =>
+          ctx.storage.sql.exec("SELECT * FROM anonymous_benchmarks").columnNames
+      ),
+    }).toMatchObject({
+      weighted: true,
+      linked: [],
+      list: { rows: [] },
+      audio: { objects: [] },
+      columns: ["seq", "data"],
+    });
+  });
+
+  it.each([
+    [
+      "deleted by the participant",
+      async (browser: Browser) => {
+        await success(await post(browser, "interview", { action: "delete" }));
+      },
+    ],
+    [
+      "withdrawn from by stopping the recording",
+      async (browser: Browser) => {
+        await success(
+          await post(browser, "interview", { action: "removeRecording" })
+        );
+      },
+    ],
+    [
+      "revoked by staff",
+      async (browser: Browser) => {
+        await manage({ action: "revoke", id: browser.id });
+      },
+    ],
+  ])("leaves no statistics of a completed interview %s", async (_, end) => {
+    const browser = await agreed();
+    await complete(browser);
+    await end(browser);
+    await expireAll();
+    await expect(research()).resolves.toMatchObject({ benchmarks: [] });
+  });
+
+  it("leaves no statistics of an interview that was never completed", async () => {
+    await agreed();
+    await expireAll();
+    await expect(research()).resolves.toMatchObject({ benchmarks: [] });
+  });
+
+  it.each([
+    ["required recording", labNoticeFor(undefined, "recorded"), true],
+    ["optional recording", labNoticeFor(), false],
+  ])(
+    "keeps an interview agreed to under the earlier %s notice on its terms, without asking again",
+    async (_, notice, recordingRequired) => {
+      const browser = await agreed(notice);
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toMatchObject({
+        participating: true,
+        recordingRequired,
+        recordingConsent: true,
+      });
+      await complete(browser);
+      await expect(readInterview(browser.id)).resolves.toMatchObject({
+        status: "completed",
+        recordingRequired,
+      });
+      await expireAll();
+      await expect(research()).resolves.toMatchObject({ benchmarks: [] });
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [],
+      });
+    }
+  );
 
   it("queues a review on completion and expires access before the erasure alarm", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });

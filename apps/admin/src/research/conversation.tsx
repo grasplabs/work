@@ -64,6 +64,7 @@ import {
   recordingOf,
 } from "./recording.ts";
 import type { RecordingState } from "./recording.ts";
+import type { Outcome } from "./summary.ts";
 import {
   estimateNote,
   languages,
@@ -144,7 +145,7 @@ const howMeasured = [
 export const ConversationComparison = ({
   rows,
 }: {
-  rows: readonly LabRow[];
+  rows: readonly Outcome[];
 }) => {
   const groups = groupsOf(rows);
   const [filters, setFilters] = useState<Filters>({

@@ -289,7 +289,7 @@ describe("lab participation", () => {
     });
     // Adults only, by their own statement: the agreement says so and no birth date is asked.
     expect(document.body.textContent).toMatch(
-      /18 or older.*never to train AI models.*Grasp keeps no audio.*measurements contain no audio.*email address if you gave one.*30 days after deletion.*info@joingrasp\.com/su
+      /18 or older.*never to train AI models.*Grasp keeps no audio.*measurements contain no audio.*at most five years.*email address and name are deleted within 30 days.*only anonymous statistics that can’t be linked to you.*info@joingrasp\.com, and nothing is kept, not even these statistics.*30 days after deletion/su
     );
     expect(document.body.textContent).not.toContain(
       "Only Grasp researchers see these estimates"
@@ -717,7 +717,7 @@ describe("research that needs recording", () => {
       recorder: document.body.textContent.includes("recorder:ready"),
       soundCheck: document.body.textContent.includes("Check your sound"),
     }).toStrictEqual({
-      participate: [[labNoticeFor(undefined, true), true]],
+      participate: [[labNoticeFor(undefined, "benchmarked"), true]],
       asked: ["open"],
       recorder: true,
       soundCheck: true,

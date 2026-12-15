@@ -24,7 +24,7 @@ import type { StudyInterview } from "../src/record.ts";
 import { wave, join, upload } from "./audio.ts";
 import { claim, manage, openVoice, post, success } from "./interview.ts";
 
-const labNotice = labNoticeFor(undefined, true);
+const labNotice = labNoticeFor(undefined, "benchmarked");
 
 const store = () => env.LAB.getByName("research");
 const begin = async (record = true) => {

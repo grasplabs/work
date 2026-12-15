@@ -20,7 +20,7 @@ import {
   reviewProblemWords,
 } from "../admin/words.ts";
 import { summarize } from "./summary.ts";
-import type { Summary } from "./summary.ts";
+import type { Outcome, Summary } from "./summary.ts";
 import {
   adherenceWords,
   consistencyWords,
@@ -49,7 +49,7 @@ export const ownWork = "none";
 export const anyValue = "all";
 
 /** The group an interview belongs to: its persona revision, or own work. */
-export const groupOf = (row: LabRow): string =>
+export const groupOf = (row: Outcome): string =>
   row.persona === undefined
     ? ownWork
     : `${row.persona.id}:${row.persona.version}`;
@@ -61,7 +61,7 @@ export interface Group {
 }
 
 /** The groups the interviews fall in, the one with the latest interview first. */
-export const groupsOf = (rows: readonly LabRow[]): Group[] =>
+export const groupsOf = (rows: readonly Outcome[]): Group[] =>
   [...Map.groupBy(rows, groupOf).entries()]
     .map(([key, members]) => {
       const [latest] = members.toSorted((a, b) => b.createdAt - a.createdAt);
@@ -103,7 +103,7 @@ export interface Filters {
  * only reviewed persona interviews estimated as played as assigned. Own
  * work has no role to play, so it always passes.
  */
-export const playsRole = (row: LabRow, role: string) =>
+export const playsRole = (row: Outcome, role: string) =>
   role !== playedAsAssigned ||
   row.persona === undefined ||
   rolePlayOf(row) === "assigned";
@@ -113,7 +113,10 @@ export const playsRole = (row: LabRow, role: string) =>
  * only for measured interviews, so choosing one leaves the rest out; the
  * role play only for reviewed ones, so choosing as assigned does too.
  */
-export const matching = (rows: readonly LabRow[], filters: Filters): LabRow[] =>
+export const matching = (
+  rows: readonly Outcome[],
+  filters: Filters
+): Outcome[] =>
   rows.filter(
     (row) =>
       groupOf(row) === filters.group &&
@@ -164,7 +167,7 @@ const tenMinutes = 600_000;
 
 export const figuresOf = (
   version: string,
-  rows: readonly LabRow[]
+  rows: readonly Outcome[]
 ): VersionFigures => {
   const metrics = rows.flatMap((row) =>
     row.metrics === undefined ? [] : [row.metrics]
@@ -217,7 +220,7 @@ export const figuresOf = (
 };
 
 /** Each interviewer version's figures, the version first used on the left. */
-export const compare = (rows: readonly LabRow[]): VersionFigures[] =>
+export const compare = (rows: readonly Outcome[]): VersionFigures[] =>
   [
     ...Map.groupBy(
       rows.toSorted((a, b) => a.createdAt - b.createdAt),
@@ -360,7 +363,7 @@ export const roleRows: {
  * shown, from the interviews before the role filter.
  */
 export const roleNote = (
-  rows: readonly LabRow[],
+  rows: readonly Outcome[],
   role: string
 ): string | null => {
   const persona = rows.filter((row) => row.persona !== undefined);
@@ -594,7 +597,7 @@ export const limitsOf = (
 };
 
 /** The languages the interviews were held in, in the admin's order. */
-export const localesOf = (rows: readonly LabRow[]): Locale[] => {
+export const localesOf = (rows: readonly Outcome[]): Locale[] => {
   const order = Object.keys(languages);
   return [...new Set(rows.map((row) => row.locale))].toSorted(
     (a, b) => order.indexOf(a) - order.indexOf(b)
@@ -602,7 +605,7 @@ export const localesOf = (rows: readonly LabRow[]): Locale[] => {
 };
 
 /** The months interviews were invited in, newest first. */
-export const monthsOf = (rows: readonly LabRow[]): string[] =>
+export const monthsOf = (rows: readonly Outcome[]): string[] =>
   [...new Set(rows.map((row) => monthOf(row.createdAt)))]
     .toSorted()
     .toReversed();

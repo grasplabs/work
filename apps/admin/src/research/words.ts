@@ -124,10 +124,10 @@ export const revisionLabel = (
 ) => `${persona.name} · revision ${persona.version}`;
 
 /** Interviews that used exactly this persona revision. */
-export const usedRevision = (
-  rows: readonly LabRow[],
+export const usedRevision = <Row extends Pick<LabRow, "persona">>(
+  rows: readonly Row[],
   revision: Pick<PersonaVersion, "id" | "version">
-) =>
+): Row[] =>
   rows.filter(
     (row) =>
       row.persona?.id === revision.id &&

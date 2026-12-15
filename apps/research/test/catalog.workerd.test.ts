@@ -324,10 +324,7 @@ describe("Research catalog", () => {
       expect(
         reopened.catalog().personas.some((item) => item.id === ref.id)
       ).toBeFalsy();
-      const history = reopened.manage({ action: "research" });
-      if (history?.type !== "research") {
-        throw new Error("Missing staff history");
-      }
+      const history = reopened.research();
       expect(
         history.personas.filter((item) => item.id === ref.id)
       ).toMatchObject([

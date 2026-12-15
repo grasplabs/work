@@ -63,8 +63,10 @@ const cookieOf = (request: Request) =>
   /(?:^|;\s*)__Host-lab=(?<token>[\w-]{43})(?:;|$)/u.exec(
     request.headers.get("cookie") ?? ""
   )?.groups?.token;
+// Browsers cap a cookie's lifetime at 400 days (RFC 6265bis). Each claim,
+// on every visit, renews it.
 const sessionCookie = (value: string, days: number) =>
-  `__Host-lab=${value}; Path=/; Max-Age=${days * 86_400}; HttpOnly; Secure; SameSite=Lax`;
+  `__Host-lab=${value}; Path=/; Max-Age=${Math.min(days, 400) * 86_400}; HttpOnly; Secure; SameSite=Lax`;
 const sessionSchema = z.strictObject({
   token: z
     .string()

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type {
+  AnonymousBenchmark,
   LabCommand,
   LabDetail,
   LabResult,
@@ -127,10 +128,12 @@ const research =
       rows = [],
       personas = [revisionTwo, revisionOne],
       current = settings,
+      benchmarks = [],
     }: {
       rows?: LabRow[];
       personas?: PersonaVersion[];
       current?: ResearchSettings;
+      benchmarks?: AnonymousBenchmark[];
     },
     answer: (command: LabCommand) => LabResult | null = () => null
   ) =>
@@ -149,7 +152,7 @@ const research =
       };
     }
     if (command.action === "research") {
-      return { type: "research", personas, settings: current };
+      return { type: "research", personas, settings: current, benchmarks };
     }
     return { type: "done" };
   };
@@ -415,6 +418,80 @@ describe("Research", () => {
       Reserved: "No interviews yet",
       Distracted: "No interviews yet",
     });
+  });
+
+  it("counts what expired interviews left in every comparison, never as an interview", async () => {
+    const archived = (
+      variant: "open" | "reserved",
+      score: number
+    ): AnonymousBenchmark => ({
+      version: "Stephen v1",
+      locale: "de",
+      kind: "own",
+      persona: { id: personaId, version: 1, variant },
+      personaName: "Ines",
+      score,
+      rating: 2,
+      facts: 1,
+      corrections: 0,
+      durationMs: 60_000,
+      review: null,
+      month: "2026-11",
+    });
+    const benchmarks = [archived("open", 40), archived("reserved", 60)];
+    const manageInterview = research({
+      rows: [
+        played(
+          "a1000000-0000-4000-8000-000000000001",
+          1,
+          "open",
+          "Stephen v1",
+          80
+        ),
+      ],
+      benchmarks,
+    });
+    const page = await openAdmin("/research", { manageInterview });
+    await choose('select[name="results-persona"]', `${personaId}:1`);
+    await choose('select[name="results-version"]', "Stephen v1");
+    expect({
+      score: matrix("Average raw score"),
+      completed: matrix("Completed"),
+      rating: matrix("Average rating"),
+    }).toStrictEqual({
+      score: {
+        Open: "60 / 100 (2)",
+        Reserved: "60 / 100 (1)",
+        Distracted: "No scores yet",
+      },
+      completed: {
+        Open: "2 of 2",
+        Reserved: "1 of 1",
+        Distracted: "No interviews yet",
+      },
+      rating: {
+        Open: "3.0 / 5 (2)",
+        Reserved: "2.0 / 5 (1)",
+        Distracted: "Unrated",
+      },
+    });
+    expect(
+      missing(page.main(), [
+        "The results below also count 2 expired interviews, kept only as anonymous statistics.",
+        "German",
+      ])
+    ).toStrictEqual([]);
+    expect(
+      document.querySelector('[aria-label="Where interviews stand"]')
+        ?.textContent
+    ).toContain("Invites1");
+    expect(document.querySelector('option[value="2026-11"]')).not.toBeNull();
+    await openAdmin("/research/interviews", { manageInterview });
+    expect(
+      [...document.querySelectorAll("tbody tr")].map((each) =>
+        each.textContent.includes("Ines · Open")
+      )
+    ).toStrictEqual([true]);
   });
 
   it("saves an edit of a revision without topics as a new revision, still without topics, and keeps every earlier one readable", async () => {
@@ -999,6 +1076,7 @@ describe("Research", () => {
               type: "research",
               personas: [],
               settings,
+              benchmarks: [],
             };
       },
     });

@@ -44,8 +44,8 @@ import {
 import { ConversationComparison } from "./conversation.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
 import { ResearchLoad, ResearchPage } from "./page.tsx";
-import { statusCounts, summarize } from "./summary.ts";
-import type { Summary } from "./summary.ts";
+import { outcomesOf, statusCounts, summarize } from "./summary.ts";
+import type { Outcome, Summary } from "./summary.ts";
 import {
   estimateNote,
   kindWords,
@@ -189,7 +189,7 @@ const Figures = ({
   label,
   showRoleReview,
 }: {
-  rows: readonly LabRow[];
+  rows: readonly Outcome[];
   label: string;
   showRoleReview: boolean;
 }) => {
@@ -224,7 +224,7 @@ const VariantColumn = ({
   showRoleReview,
 }: {
   variant: PersonaVariant;
-  rows: readonly LabRow[];
+  rows: readonly Outcome[];
   revision: number;
   showRoleReview: boolean;
 }) => {
@@ -297,13 +297,13 @@ const noPersona = "none";
 
 // Start from the latest interview's persona revision and version, so the
 // page opens on the results people are most likely looking for.
-const firstChoice = (data: ResearchData) => {
-  const latest = data.rows
+const firstChoice = (data: ResearchData, outcomes: readonly Outcome[]) => {
+  const latest = outcomes
     .toSorted((a, b) => b.createdAt - a.createdAt)
     .find((row) => row.persona !== undefined);
   const [persona] = personasOf(data.personas);
   const versions = [
-    ...new Set([...data.versions, ...data.rows.map((row) => row.version)]),
+    ...new Set([...data.versions, ...outcomes.map((row) => row.version)]),
   ];
   if (latest?.persona !== undefined) {
     return {
@@ -322,15 +322,21 @@ const firstChoice = (data: ResearchData) => {
   };
 };
 
-export const Results = ({ data }: { data: ResearchData }) => {
-  const start = firstChoice(data);
+export const Results = ({
+  data,
+  outcomes,
+}: {
+  data: ResearchData;
+  outcomes: readonly Outcome[];
+}) => {
+  const start = firstChoice(data, outcomes);
   const [persona, setPersona] = useState(start.persona);
   const [version, setVersion] = useState(start.version);
   const [role, setRole] = useState(anyValue);
   const revision = data.personas.find(
     (option) => `${option.id}:${option.version}` === persona
   );
-  const forVersion = data.rows.filter((row) => row.version === version);
+  const forVersion = outcomes.filter((row) => row.version === version);
   const used = revision === undefined ? [] : usedRevision(forVersion, revision);
   const showRoleReview = used.some((row) => row.roleReview !== undefined);
   const played = showRoleReview
@@ -341,9 +347,14 @@ export const Results = ({ data }: { data: ResearchData }) => {
     <>
       <PagePart
         title="Where interviews stand"
-        description="Every invite, by email or personal link."
+        description="Every current invite, by email or personal link."
       >
         {statusOverview(data.rows)}
+        {data.benchmarks.length === 0 ? null : (
+          <PartNote>
+            {`The results below also count ${data.benchmarks.length} expired ${plural(data.benchmarks.length, "interview", "interviews")}, kept only as anonymous statistics.`}
+          </PartNote>
+        )}
       </PagePart>
       <PagePart
         title="Results by variant"
@@ -500,15 +511,18 @@ export const Results = ({ data }: { data: ResearchData }) => {
 
 export const ResultsPage = ({ loaded }: { loaded: Loaded }) => (
   <ResearchLoad loaded={loaded} title="Research">
-    {(data) => (
-      <ResearchPage
-        title="Research"
-        description="How each interviewer version handles the same persona when they are open, reserved or distracted."
-        paused={data.settings.paused}
-      >
-        <Results data={data} />
-        <ConversationComparison rows={data.rows} />
-      </ResearchPage>
-    )}
+    {(data) => {
+      const outcomes = outcomesOf(data);
+      return (
+        <ResearchPage
+          title="Research"
+          description="How each interviewer version handles the same persona when they are open, reserved or distracted."
+          paused={data.settings.paused}
+        >
+          <Results data={data} outcomes={outcomes} />
+          <ConversationComparison rows={outcomes} />
+        </ResearchPage>
+      );
+    }}
   </ResearchLoad>
 );

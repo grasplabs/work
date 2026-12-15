@@ -194,8 +194,9 @@ const RecordingUnavailable = () => {
 };
 
 /**
- * Keep the disclosure in step with labNotice, and the research site's
- * Privacy page in step with this. No voice requests until they agree.
+ * Keep the disclosure in step with the "benchmarked" notice (labNoticeFor),
+ * and the research site's Privacy page in step with this. No voice requests
+ * until they agree.
  * Taking part is limited to adults by choice of this research; the button
  * is their own statement of age, so ask for no birth date. Recording is a
  * second, separate yes: unticked, and offered only where it is kept. Someone
@@ -280,19 +281,27 @@ export const ResearchConsent = ({
       ) : null}
       <Text>
         <Trans>
-          Everything, including your email address if you gave one, is deleted
-          by {date}; if you don’t agree, within 30 days. Backups may keep a copy
-          for up to 30 days after deletion. Delete your interview at any time
-          from your private link in this browser, or write to
-          info@joingrasp.com.
+          Grasp keeps your interview, transcript and recordings until {date}, at
+          most five years. Your email address and name are deleted within 30
+          days. If you don’t agree, everything is deleted within 30 days.
+        </Trans>
+      </Text>
+      <Text>
+        <Trans>
+          After {date}, Grasp keeps only anonymous statistics that can’t be
+          linked to you: scores, duration and conversation measurements, with no
+          audio, transcript or personal details. Delete your interview before
+          then, from your private link in this browser or by writing to
+          info@joingrasp.com, and nothing is kept, not even these statistics.
+          Backups may keep a copy for up to 30 days after deletion.
         </Trans>
       </Text>
       {recordingRequired ? (
         <Text>
           <Trans>
             You can stop at any time. Stopping the recording ends your interview
-            and deletes every recording. Your transcript stays until you delete
-            your interview, or until {date}.
+            and deletes every recording, and no statistics are kept. Your
+            transcript stays until you delete your interview, or until {date}.
           </Trans>
         </Text>
       ) : null}
