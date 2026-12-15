@@ -86,12 +86,42 @@ describe("a mail that needs nobody", () => {
       noReplyWorded: nobody("Your code", { from: "noreply-eu@shop.test" }),
       person: nobody("Your code", { from: "norel@shop.test" }),
       accepted: nobody("", { subject: "Accepted: Weekly" }),
-      invitation: nobody("Open the calendar", {
+      invitation: nobody("Uitnodiging van Google Agenda", {
         subject: "Uitnodiging: Weekly",
+      }),
+      invitedByHand: nobody("Here's the agenda, please add items", {
+        subject: "Invitation: Q3 planning",
+      }),
+      invitedInItsSubject: nobody("", {
+        subject:
+          "Invitation: Q3 planning — here's the agenda, please add items",
+      }),
+      invitedInItsText: nobody(
+        "Invitation: Q3 planning — here's the agenda, please add items"
+      ),
+      sharedAgenda: nobody("Here's the agenda for Monday.", {
+        subject: "Invitation: Q3 planning",
       }),
       aboutOne: nobody("Can you move it?", { subject: "Invitation: Weekly" }),
       mailing: nobody("New this week\n\nUnsubscribe | Preferences"),
+      mailingLinked: nobody(
+        "New this week\n\nHad enough? [Unsubscribe here](https://shop.test/u?id=1)"
+      ),
+      mailingAddressed: nobody(
+        "New this week\n\nUnsubscribe: https://shop.test/u?id=1"
+      ),
       askedHow: nobody("How do I unsubscribe from your plan?"),
+      askedToRemove: nobody(
+        "Hi Ruben,\nPlease unsubscribe me from this list.\nJan"
+      ),
+      askedToRemoveInOneLine: nobody(
+        "Hi Ruben, Please unsubscribe me from this list. Jan"
+      ),
+      askedInAWord: nobody("Hi Ruben,\nUnsubscribe\nJan"),
+      optsOut: nobody("We'll opt out of the renewal next quarter."),
+      optsOutLinked: nobody(
+        "We'll opt out of the renewal next quarter, see https://customer.test/plan"
+      ),
       askingWithFooter: nobody(
         "Hi Sam,\n\nCould you sign the renewal before Friday?\n\nLena\n\nUnsubscribe"
       ),
@@ -101,9 +131,20 @@ describe("a mail that needs nobody", () => {
       person: false,
       accepted: true,
       invitation: true,
+      invitedByHand: false,
+      invitedInItsSubject: false,
+      invitedInItsText: false,
+      sharedAgenda: false,
       aboutOne: false,
       mailing: true,
+      mailingLinked: true,
+      mailingAddressed: true,
       askedHow: false,
+      askedToRemove: false,
+      askedToRemoveInOneLine: false,
+      askedInAWord: false,
+      optsOut: false,
+      optsOutLinked: false,
       askingWithFooter: false,
     });
   });

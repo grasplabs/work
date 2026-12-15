@@ -485,6 +485,42 @@ describe("Home's mail", () => {
     });
   });
 
+  it("asks again for a mail the person asked for as their own ask, and for nothing once they left Home", async () => {
+    const mail = briefReply("1", "First");
+    const { asked } = await openHome({
+      items: [mail],
+      brief: canMake,
+      paused: true,
+      unmade: { [mail.id]: ["preparing", "preparing", "preparing"] },
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await press(buttonIn(shown(), "Prepare reply"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    const here = [...asked.prepares];
+    // The third ask is under way as Home closes; its answer comes after.
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    closeHome();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect({
+      here,
+      after: asked.prepares.length,
+      timers: vi.getTimerCount(),
+    }).toStrictEqual({
+      here: [
+        { itemIds: [mail.id], ahead: true },
+        { itemIds: [mail.id], ahead: false },
+        { itemIds: [mail.id], ahead: false },
+      ],
+      after: 4,
+      timers: 0,
+    });
+  });
+
   it("prepares nothing ahead once the day's share is spent, but the mail a person asks for", async () => {
     const first = briefReply("1", "First", { priority: 1 });
     const second = briefReply("2", "Second");
@@ -522,6 +558,7 @@ describe("Home's mail", () => {
             summary: "Set the deal's stage to Won.",
             input: '{"record_id":"deal-7","stage":"Won"}',
             connectionId: connectionIdSchema.parse("connection-crm"),
+            app: "Attio",
             done: false,
           },
         ],
@@ -531,17 +568,22 @@ describe("Home's mail", () => {
     const before = [...asked.followUps];
     // All of it, IDs too, with nothing pressed first.
     const exact = shown().querySelector("pre")?.textContent;
+    const where = document.querySelector(
+      `[id="${buttonIn(shown(), "Move to Won")?.getAttribute("aria-describedby") ?? ""}"]`
+    )?.textContent;
     await press(buttonIn(shown(), "Move to Won"));
 
     expect({
       before,
       exact,
+      where,
       followUps: asked.followUps,
       done: isOff(buttonIn(shown(), "Done")),
       still: place(),
     }).toStrictEqual({
       before: [],
       exact: '{\n  "record_id": "deal-7",\n  "stage": "Won"\n}',
+      where: "On Attio (update-record)",
       followUps: [{ itemId: mail.id, revision: "draft-1", index: 0 }],
       done: true,
       still: "Mail",

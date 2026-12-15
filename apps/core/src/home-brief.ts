@@ -2389,9 +2389,17 @@ const settledBy = (
           ]
     ),
   ];
+  // What a card answers now: the own card of such a thread is no more, and
+  // is kept as one, or it would come back beside it.
+  const answered = new Set(
+    replies.flatMap(({ entry }) => entry.related.map(({ key }) => key))
+  );
   return {
     replies,
     ignored: [
+      ...[...cardOfThread].flatMap(([item, id]) =>
+        !cards.has(id) && answered.has(item.thread.key) ? [ignored(item)] : []
+      ),
       ...[...cards].flatMap(([id, { entry, fingerprint, item }]) =>
         gone.has(id)
           ? [ignoredAs(entry.key, item?.fingerprint ?? fingerprint)]

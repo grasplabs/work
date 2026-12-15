@@ -39,7 +39,11 @@ import {
   recipientsOf,
 } from "./home-calls.ts";
 import type { HomeReach, LatestMessage, TimeSpan } from "./home-calls.ts";
-import { homeConnectionsOf, shownPrepared } from "./home-choices.ts";
+import {
+  homeConnectionsOf,
+  shownEntry,
+  shownPrepared,
+} from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
 import { draftTextMax, ownWordsOf, relatedTextMax } from "./home-mail-text.ts";
 import {
@@ -366,6 +370,7 @@ interface FreeTime {
 interface Run {
   env: Env;
   person: Identity;
+  usable: HomeConnections["usable"];
   reach: HomeReach;
   reader: OwnSyncedReader;
   routed: readonly HomeSkill[];
@@ -393,12 +398,16 @@ const textOf = async (
   return ownWordsOf(body).slice(0, most).toWellFormed();
 };
 
-/** The latest of the other mails `entry` answers, the latest first, as its draft reads them. */
+/**
+ * The latest of the other mails `entry` answers, the latest first, as its
+ * draft reads them: none of a mailbox that is off for Home.
+ */
 const relatedOf = async (
   run: Run,
-  { related, people }: ReplyBriefEntry
-): Promise<Material["related"]> =>
-  await Promise.all(
+  entry: ReplyBriefEntry
+): Promise<Material["related"]> => {
+  const { related, people } = shownEntry(entry, run.reach.connections);
+  return await Promise.all(
     related
       .toSorted((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
       .slice(0, relatedMax)
@@ -419,6 +428,7 @@ const relatedOf = async (
         })
       )
   );
+};
 
 /**
  * The latest message of a card's thread as its mailbox has it: `moved` when
@@ -616,7 +626,7 @@ const followUpsOf = (
   others: readonly string[],
   run: Run
 ): HomeOfferedAction[] => {
-  const { inputs } = run;
+  const { inputs, usable } = run;
   return filterFollowUpActions(draft.followUpActions, {
     routedSkills: material.spokes,
     accepts: (tool, input) => {
@@ -627,7 +637,8 @@ const followUpsOf = (
     },
   }).flatMap((action) => {
     const connectionId = inputs.get(action.tool)?.connectionId;
-    if (connectionId === undefined) {
+    const app = usable.get(connectionId ?? "")?.name;
+    if (connectionId === undefined || app === undefined) {
       return [];
     }
     if (followUpLeaks(action, connectionId, { material, others, run })) {
@@ -639,6 +650,7 @@ const followUpsOf = (
         ...action,
         input: JSON.stringify(action.input),
         connectionId,
+        app,
         done: false,
       },
     ];
@@ -858,7 +870,8 @@ const draftCards = async (
     env,
     reach.tools.filter(({ action }) => named.has(action))
   );
-  const run: Run = { env, person, reach, reader, routed, inputs };
+  const { usable } = connections;
+  const run: Run = { env, person, usable, reach, reader, routed, inputs };
   const [free, all] = await Promise.all([
     freeTimeOf(
       run,
@@ -927,7 +940,9 @@ const draftCards = async (
       schema: answerSchema,
       provenance: materials.flatMap(({ card: { entry } }) => [
         ...entry.cites.slice(0, 1).map(({ key }) => key),
-        ...entry.related.map(({ cite }) => cite.key),
+        ...shownEntry(entry, reach.connections).related.map(
+          ({ cite }) => cite.key
+        ),
       ]),
       maxTokens: draftAnswer.base + draftAnswer.card * materials.length,
       timeoutMs: draftTimeoutMs,

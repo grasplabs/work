@@ -424,6 +424,8 @@ const homeOfferedActionSchema = homeFollowUpActionSchema.extend({
   /** What the tool is given, as JSON. */
   input: z.string().max(homeBriefLimits.maxReplyLength),
   connectionId: connectionIdSchema,
+  /** What the app it goes to is called: the connection's own name, never a model's word. */
+  app: z.string().min(1),
   done: z.boolean(),
 });
 export type HomeOfferedAction = z.output<typeof homeOfferedActionSchema>;

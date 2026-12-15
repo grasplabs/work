@@ -1855,7 +1855,20 @@ describe("the Brain's sources", () => {
       syncs: [notes],
     });
 
+    // Both need signing in again: the owner is told of theirs alone.
+    await env.DB.prepare(
+      "UPDATE connections SET status = 'needs_reauth' WHERE id IN (?, ?, ?)"
+    )
+      .bind(personal, otherPersonal, shared)
+      .run();
+    const signedOut = await exports.default.syncBrainDelta({
+      ownerUserId: owner.userId,
+      connections: [personal, otherPersonal, shared],
+      syncs: [notes],
+    });
+
     expect({
+      signedOut: { polled: signedOut.polled, behind: signedOut.behind },
       wokenPolled: woken.polled,
       wokenParts,
       wokenBehind: woken.behind,
@@ -1878,6 +1891,7 @@ describe("the Brain's sources", () => {
         behind: dueSoon.behind,
       },
     }).toStrictEqual({
+      signedOut: { polled: 0, behind: [personal] },
       wokenPolled: 1,
       wokenParts: [["changes", false, ["n4"], []]],
       // Never another person's connection, or a shared one.

@@ -63,6 +63,8 @@ export interface Mail {
   to?: string;
   cc?: string;
   replyTo?: string;
+  /** Its References header, as the sender's mail program wrote it. */
+  references?: string;
   subject: string;
   body: string;
   /** How long ago it came, in minutes. */
@@ -118,6 +120,42 @@ const readMail = (raw: string) => {
   };
 };
 
+/** `mail`, come at `at` to `mailbox`, in `person`'s Brain, as the sync of `connectionId` keeps it. */
+export const syncedMail = async (
+  person: Person,
+  connectionId: string,
+  mailbox: string,
+  {
+    id,
+    at,
+    mail: { thread, from, to = mailbox, subject: about, body },
+  }: { id: string; at: number; mail: Mail }
+): Promise<void> => {
+  const facts = mailAbout(
+    {
+      at,
+      title: about,
+      thread,
+      sent: from === mailbox,
+      // Its address alone, as the mail syncs read it.
+      from: /<(?<address>[^>]+)>/u.exec(from)?.groups?.address ?? from,
+      to: [to],
+    },
+    []
+  );
+  if (facts === undefined) {
+    throw new Error("A mail with a time has facts");
+  }
+  await addSource(env, {
+    source: { producer: "sync", id: `${connectionId}/1/${id}` },
+    change: crypto.randomUUID(),
+    text: `${about.slice(0, syncItemLimits.titleLength)}\n\nFrom: ${from}\nTo: ${to}\nSubject: ${about}\n\n${body}`,
+    readers: { kind: "owner", personId: person.userId },
+    group: { producer: "sync", id: connectionId },
+    about: facts,
+  });
+};
+
 /**
  * `person`'s own Gmail, connected by their own consent, on their Home. Its
  * mail comes so long before `clock`: the moment it is received, unless a
@@ -170,6 +208,7 @@ export const ownGmail = async (person: Person, clock?: Date) => {
         to = mailbox,
         cc,
         replyTo,
+        references,
         subject: about,
         body,
         ago,
@@ -191,6 +230,7 @@ export const ownGmail = async (person: Person, clock?: Date) => {
             ["To", to],
             ...(cc === undefined ? [] : [["Cc", cc]]),
             ...(replyTo === undefined ? [] : [["Reply-To", replyTo]]),
+            ...(references === undefined ? [] : [["References", references]]),
             ["Subject", about],
             ["Message-ID", `<${id}@mail.test>`],
           ].map(([name, value]) => ({ name, value })),
@@ -200,28 +240,10 @@ export const ownGmail = async (person: Person, clock?: Date) => {
       if (unsynced) {
         return;
       }
-      const facts = mailAbout(
-        {
-          at,
-          title: about,
-          thread,
-          sent: from === mailbox,
-          // Its address alone, as the mail syncs read it.
-          from: /<(?<address>[^>]+)>/u.exec(from)?.groups?.address ?? from,
-          to: [to],
-        },
-        []
-      );
-      if (facts === undefined) {
-        throw new Error("A mail with a time has facts");
-      }
-      await addSource(env, {
-        source: { producer: "sync", id: `${connectionId}/1/${id}` },
-        change: crypto.randomUUID(),
-        text: `${about.slice(0, syncItemLimits.titleLength)}\n\nFrom: ${from}\nTo: ${to}\nSubject: ${about}\n\n${body}`,
-        readers: { kind: "owner", personId: person.userId },
-        group: { producer: "sync", id: connectionId },
-        about: facts,
+      await syncedMail(person, connectionId, mailbox, {
+        id,
+        at,
+        mail: { thread, from, to, subject: about, body, ago },
       });
     },
     /** Their calendar holds these from now on. */

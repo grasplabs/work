@@ -84,13 +84,40 @@ const unreadSender =
 const invitationSubject =
   /^(?:Accepted|Declined|Tentative(?:ly Accepted)?|Cancell?ed(?: event)?|Invitation|Updated invitation|Geaccepteerd|Afgewezen|Voorlopig|Geannuleerd|Uitnodiging|Zugesagt|Abgelehnt|Abgesagt|Mit Vorbehalt|Einladung|Aceptad[oa]|Rechazad[oa]|Cancelad[oa]|Invitación|Accepté|Refusé|Annulé|Provisoire)\s?: /iu;
 
-/** What a calendar's own mail says in its text, or nothing at all. */
+/**
+ * What only a calendar's own mail says in its text: the product that sent
+ * it, or the link that opens the meeting in it. The word "agenda" or
+ * "invitation" is anyone's.
+ */
 const invitationText =
-  /\b(?:invitation|calendar|uitnodiging|agenda|einladung|kalender|invitación|calendario|calendrier)\b/iu;
+  /calendar\.google\.com|outlook\.(?:office|office365|live)\.com\/(?:calendar|owa)|teams\.microsoft\.com\/l\/meetup-join|\bGoogle (?:Calendar|Agenda|Kalender)\b/iu;
 
-/** The last lines of a mailing: how to get no more of them. */
-const unsubscribeWords =
-  /\b(?:unsubscribe|opt[- ]out|manage (?:your )?(?:email )?preferences|afmelden|uitschrijven|abmelden|abbestellen|darse de baja|cancelar (?:la )?suscripción|se désabonner|désinscrire)\b/iu;
+/**
+ * What a mailing calls the way to get no more of it, whole: a link's words
+ * or one item of its last line, never a sentence someone wrote with the
+ * same words in it ("please unsubscribe me", "we'll opt out of it").
+ */
+const unsubscribeLabel =
+  /^(?:click here to |to )?(?:unsubscribe|opt[- ]out|manage (?:your )?(?:email )?preferences|afmelden|uitschrijven|abmelden|abbestellen|darse de baja|cancelar (?:la )?suscripción|se désabonner|désinscrire)(?: here| hier| aquí| ici| from (?:this list|these emails|all emails))?[\s.:,!]*$/iu;
+
+/** A link as Markdown writes it: its words, then where it goes. */
+const markdownLink = /\[(?<words>[^\]]*)\]\([^)]*\)/gu;
+
+/** Whether `line` is a mailing's own way out: such a label as a link, beside one, or in a row of them. */
+const offersWayOut = (line: string): boolean => {
+  const links = [...line.matchAll(markdownLink)].map(
+    ({ groups }) => groups?.words ?? ""
+  );
+  const items = line
+    .replaceAll(markdownLink, "$<words>")
+    .replaceAll(/<?https?:\/\/\S+/gu, "")
+    .split(/[|·•]/u);
+  return [
+    ...links,
+    // Alone on a line, it may be all someone answered.
+    ...(items.length > 1 || line.includes("://") ? items : []),
+  ].some((label) => unsubscribeLabel.test(label.trim()));
+};
 
 const footerLines = 6;
 
@@ -100,18 +127,14 @@ const askingWords =
 
 /**
  * Whether `body` is a mailing: a footer that says how to get no more of it
- * ends it, in a short line or a link, and nothing above that asks anything.
+ * ends it (`offersWayOut`), and nothing above that asks anything.
  * Someone's own mail may carry such a footer too, so one that asks is left
  * to the model.
  */
 const hasUnsubscribe = (body: string): boolean => {
   const lines = body.split("\n").filter((line) => line.trim() !== "");
   const footer = lines.findIndex(
-    (line, at) =>
-      at >= lines.length - footerLines &&
-      unsubscribeWords.test(line) &&
-      !line.includes("?") &&
-      (line.includes("](") || line.includes("://") || line.length <= 80)
+    (line, at) => at >= lines.length - footerLines && offersWayOut(line)
   );
   return (
     footer !== -1 &&
@@ -192,6 +215,7 @@ export const needsNobody = ({
 }): boolean =>
   (from !== null && unreadSender.test(from)) ||
   (invitationSubject.test(subject) &&
-    (words === "" || invitationText.test(words))) ||
+    (words === "" || invitationText.test(words)) &&
+    !askingWords.test(`${subject}\n${words}`)) ||
   hasUnsubscribe(words) ||
   acknowledges(words, `${name ?? ""} ${from ?? ""}`);

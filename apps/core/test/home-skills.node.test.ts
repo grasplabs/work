@@ -257,10 +257,11 @@ describe("Home's prompts", () => {
       closes: 1,
       opens: false,
       escaped: true,
+      // What stays the same from call to call first, so a provider can reuse it.
       tags: [
-        "context",
         "availableSkills",
         "preferences",
+        "context",
         "openStackCards",
         "data",
       ],

@@ -65,7 +65,7 @@ import { insertWhere } from "./db/insert-where.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
-import { shownPrepared } from "./home-choices.ts";
+import { shownEntry, shownPrepared } from "./home-choices.ts";
 import { modelSettings } from "./models.ts";
 import { waitingNotifications } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
@@ -411,6 +411,32 @@ const recordSyncRow = (
   }
 };
 
+/** Whether `connection` is a mailbox and calendar Home reads: Google's or Microsoft's own suite. */
+const isMailSuite = ({
+  source,
+  provider,
+}: Pick<ListedConnection, "source" | "provider">): boolean =>
+  source === "native" && (provider === "google" || provider === "microsoft");
+
+/**
+ * Where a connection with no sync recorded stands: one just connected that
+ * Home reads can still have been missed; an app without mail has none.
+ */
+const unsyncedYet = (
+  connection: ListedConnection | undefined
+): ConnectionSyncState | undefined =>
+  connection !== undefined && isMailSuite(connection)
+    ? { failing: false, feeds: new Map(), latestSuccess: null }
+    : undefined;
+
+/** Whether a connection's syncs fail, or haven't succeeded since a brief missed what was new in it (`missed`). */
+const isFailing = (
+  { failing, latestSuccess }: ConnectionSyncState,
+  missed: number | undefined
+): boolean =>
+  failing ||
+  (missed !== undefined && (latestSuccess === null || latestSuccess < missed));
+
 /**
  * Stale or failing mail/calendar syncs among `personId`'s own enabled active
  * connections, read from `brain_sync_sources` (`person_id = personId` alone:
@@ -462,19 +488,15 @@ const syncIssuesOf = async (
   }
   const issues: BriefSyncIssue[] = [];
   for (const connectionId of enabledIds) {
-    const state = byConnection.get(connectionId);
     const connection = ownActive.get(connectionId);
+    const state = byConnection.get(connectionId) ?? unsyncedYet(connection);
     if (state === undefined || connection === undefined) {
       continue;
     }
     const stale = [...state.feeds.values()].some(
       (syncedAt) => syncedAt !== null && now - syncedAt > homeBriefSyncStaleMs
     );
-    const missed = unreadAt.get(connectionId);
-    const failing =
-      state.failing ||
-      (missed !== undefined &&
-        (state.latestSuccess === null || state.latestSuccess < missed));
+    const failing = isFailing(state, unreadAt.get(connectionId));
     if (failing || stale) {
       const label =
         (nameCounts.get(connection.name) ?? 0) > 1 &&
@@ -509,8 +531,8 @@ const sendingOf = (
   const sends =
     entry.kind === "reply" &&
     entry.thread !== "" &&
-    mailbox?.source === "native" &&
-    (mailbox.provider === "google" || mailbox.provider === "microsoft");
+    mailbox !== undefined &&
+    isMailSuite(mailbox);
   if (!sends) {
     return "none";
   }
@@ -730,7 +752,7 @@ const parts: Parts = {
         urgent: false,
         waitsOn: forMe,
         verdicts: [],
-        entry,
+        entry: entry.kind === "reply" ? shownEntry(entry, enabledSet) : entry,
         prepared:
           prepared === null ? null : shownPrepared(prepared, enabledSet),
         state,

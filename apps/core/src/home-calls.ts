@@ -336,6 +336,9 @@ const asGraph = (addresses: readonly string[]) =>
 /** Mailbox folders whose messages are no part of a conversation. */
 const notSent: ReadonlySet<string> = new Set(["DRAFT", "TRASH", "SPAM"]);
 
+/** The shape of a Message-ID a reply may name, as the Gmail connector takes it (its `messageIdArg`). */
+const messageIdShape = /^<[!-;=?A-~]+@[!-;=?A-~]+>$/u;
+
 const latestOnGmail = async (
   output: unknown
 ): Promise<Omit<LatestMessage, "own"> & { sent: boolean }> => {
@@ -368,7 +371,10 @@ const latestOnGmail = async (
     cc: people("cc"),
     subject: header("subject"),
     messageId: messageId === "" ? null : messageId,
-    references: header("references").match(/<[^<>\s]+>/gu) ?? [],
+    // One an old client garbled is left out: the rest still keep the thread.
+    references: (header("references").match(/<[^<>\s]+>/gu) ?? []).filter(
+      (id) => id.length >= 5 && id.length <= 512 && messageIdShape.test(id)
+    ),
   };
 };
 

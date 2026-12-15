@@ -27,6 +27,7 @@ import {
   drafted,
   homeModel,
   ownGmail,
+  syncedMail,
   triaged,
 } from "./home-mail-harness.ts";
 import type { Mail } from "./home-mail-harness.ts";
@@ -178,7 +179,12 @@ describe("a mail card on Home", slow, () => {
       }),
     });
     const { person, gmail, cards } = await someoneWith([
-      { ...contract, cc: "Ann <ann@customer.test>" },
+      {
+        ...contract,
+        cc: "Ann <ann@customer.test>",
+        // The last two are no Message-IDs, as an old mail program wrote them.
+        references: "<first@mail.test> <garbled> <a@b@mail.test>",
+      },
       quote,
     ]);
     const ids = cards.map(({ id }) => id);
@@ -259,7 +265,7 @@ describe("a mail card on Home", slow, () => {
           bcc: undefined,
           subject: "Re: Contract",
           inReplyTo: gmail.latestId("t-contract"),
-          references: gmail.latestId("t-contract"),
+          references: `<first@mail.test> ${gmail.latestId("t-contract")}`,
           text: press.body,
         },
       ],
@@ -573,7 +579,11 @@ describe("a mail card on Home", slow, () => {
       leaked,
       told: model.drafts().at(-1)?.includes("91500"),
       why: prepared.whyContext,
-      offered: prepared.followUps.map(({ tool, done }) => [tool, done]),
+      offered: prepared.followUps.map(({ app, tool, done }) => [
+        app,
+        tool,
+        done,
+      ]),
       ranBefore: [...new Set(ranBefore.map(({ tool }) => tool))],
       searched: new Set(ranBefore.map((ran) => JSON.stringify(ran.arguments))),
       noted: ranAfter.filter(({ tool }) => tool === "CRM_CREATE_NOTE"),
@@ -582,7 +592,7 @@ describe("a mail card on Home", slow, () => {
       leaked: "home.prepare_failed",
       told: true,
       why: "Customer: Proposal stage, 91500",
-      offered: [["CRM_CREATE_NOTE", false]],
+      offered: [["crm", "CRM_CREATE_NOTE", false]],
       ranBefore: ["CRM_SEARCH"],
       searched: new Set(['{"query":"customer"}', '{"query":"Bob Vos"}']),
       noted: [
@@ -1106,6 +1116,108 @@ describe("a mail card on Home", slow, () => {
       mergedSays: ["Bob also needs the annex signed.", 1],
       settledByStranger: [["Send Bob the signed contract", ["Annex"]]],
       settledByBob: [],
+    });
+  });
+
+  it("leaves one card when a mail with a card of its own turns out to belong on another, and keeps it so", async () => {
+    let answer: ReturnType<Parameters<typeof homeModel>[0]["triage"]> = {
+      cards: [
+        triaged("t1", { title: "Sign the annex" }),
+        triaged("t2", { title: "Send Bob the contract" }),
+      ],
+    };
+    await homeModel({ triage: () => answer, draft: () => ({}) });
+    const annex = { ...contract, thread: "t-annex", subject: "Annex", ago: 4 };
+    const { person, gmail, cards } = await someoneWith([contract, annex]);
+    const held = async () => {
+      const now = await cardsOf(person);
+      return now.map(({ entry }) =>
+        entry.kind === "reply"
+          ? [entry.subject, entry.related.map(({ subject }) => subject)]
+          : []
+      );
+    };
+    // The card weighed now is told of first, so the contract's is the second.
+    answer = { cards: [triaged("t1", { mergeIntoCardId: "c2" })] };
+    await gmail.receive({
+      ...annex,
+      body: "It goes with the contract.",
+      ago: 2,
+    });
+    await person.api.home.makeBrief();
+    const folded = await held();
+    answer = { cards: [] };
+    await gmail.receive({ ...quote, body: "For your information.", ago: 1 });
+    await person.api.home.makeBrief();
+
+    expect({
+      before: cards.length,
+      folded,
+      later: await held(),
+    }).toStrictEqual({
+      before: 2,
+      folded: [["Contract", ["Annex"]]],
+      later: [["Contract", ["Annex"]]],
+    });
+  });
+
+  it("neither shows nor reads a card's other mail once the mailbox it came to is switched off", async () => {
+    const model = await homeModel({
+      triage: () => ({ cards: [triaged("t1", { relatedThreads: ["t2"] })] }),
+      draft: () => ({ c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam") }),
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    const outlook = await connectorConnection([], person.userId);
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'microsoft', server_kind = 'native', server = 'microsoft-365', account_name = 'sam@other.test' WHERE id = ?"
+      )
+      .bind(outlook.id)
+      .run();
+    await gmail.receive(contract);
+    await syncedMail(person, outlook.id, "sam@other.test", {
+      id: "m-private",
+      at: Date.now() - 60 * 60_000,
+      mail: {
+        ...contract,
+        thread: "t-private",
+        subject: "Contract, private",
+        body: "Between us: the limit is 77,400 euro.",
+      },
+    });
+    await person.api.home.makeBrief();
+    const related = async () => {
+      const [card] = await cardsOf(person);
+      return {
+        id: card?.id ?? "",
+        mailbox: card?.entry.cites[0]?.connectionId ?? "",
+        subjects:
+          card?.entry.kind === "reply"
+            ? card.entry.related.map(({ subject }) => subject)
+            : [],
+      };
+    };
+    const { id, mailbox, subjects } = await related();
+    const { version } = await person.api.home.preferences();
+    await person.api.home.setPreferences(
+      { enabledConnectionIds: [mailbox], focusRules: [], muteRules: [] },
+      version
+    );
+    const off = await related();
+    await opened(person, id);
+    const told = model.drafts().at(-1) ?? "";
+
+    expect({
+      on: subjects,
+      off: off.subjects,
+      drafted: told.includes("signed contract before Friday"),
+      private: told.includes("77,400") || told.includes("Contract, private"),
+    }).toStrictEqual({
+      on: ["Contract, private"],
+      off: [],
+      drafted: true,
+      private: false,
     });
   });
 

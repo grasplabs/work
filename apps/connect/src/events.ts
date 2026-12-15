@@ -3444,8 +3444,9 @@ const deltaSourcesMax = 12;
  * per eligible source within tight request/time bounds and returns the waiting
  * Brain pages for those connections and syncs alone, and which connections
  * were not read to their end (`behind`): one held back, past the bounds, or
- * whose read failed or has more to come. One read to its end within the last
- * `pollIntervalMs` is not behind, whoever read it.
+ * whose read failed or has more to come; and each of the person's that
+ * needs them to sign in again, as nothing of it can be read. One read to its
+ * end within the last `pollIntervalMs` is not behind, whoever read it.
  */
 export const syncBrainDelta = async (
   env: Env,
@@ -3610,6 +3611,19 @@ export const syncBrainDelta = async (
         sql`coalesce(${eventSources.readAt}, 0) < ${now - pollIntervalMs}`
       )
     );
+  // Read last: a poll above may be what found the sign-in gone.
+  const signedOut = await db
+    .select({ id: connections.id })
+    .from(connections)
+    .where(
+      and(
+        among(connections.id, connIds),
+        eq(connections.status, "needs_reauth"),
+        eq(connections.scope, "personal"),
+        eq(connections.ownerUserId, named.ownerUserId),
+        not(connectionOwnerErased())
+      )
+    );
 
   return {
     polled,
@@ -3619,7 +3633,7 @@ export const syncBrainDelta = async (
       createdAt: createdAt.getTime(),
       triggered: false,
     })),
-    behind: behind.map(({ id }) => id),
+    behind: [...behind, ...signedOut].map(({ id }) => id),
   };
 };
 

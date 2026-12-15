@@ -12,7 +12,7 @@ import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Toggle } from "@grasp-os/ui/components/toggle";
 import { EyeOffIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
@@ -74,7 +74,10 @@ const styles = stylex.create({
     color: colors.foreground,
     fontWeight: font.weightMedium,
   },
-  edit: { padding: space["3"] },
+  edit: {
+    width: `calc(100% - 2 * ${space["3"]})`,
+    margin: space["3"],
+  },
   followUp: {
     display: "flex",
     flexWrap: "wrap",
@@ -175,9 +178,18 @@ const Recipients = ({
   );
 };
 
+/** The app a follow-up goes to and its tool, as an approval in the Inbox says them. */
+const Where = ({ app: connection, tool }: { app: string; tool: string }) => {
+  const { t } = useLingui();
+  const where = t`${connection} (${tool})`;
+  return <Trans>On {where}</Trans>;
+};
+
 /**
  * What Grasp could do in another app beside the reply, each done only once
- * pressed, under all of what it writes there: never behind a press.
+ * pressed, under the app and the tool it uses and all of what it writes
+ * there: never behind a press. The button's words are a model's, so they
+ * never stand alone.
  */
 const FollowUps = ({
   act,
@@ -189,14 +201,19 @@ const FollowUps = ({
   prepared: HomePrepared;
 }) => {
   const { t } = useLingui();
-  return followUps.map(({ label, summary, input, done }, index) => (
+  const id = useId();
+  return followUps.map(({ label, summary, input, app, tool, done }, index) => (
     <div key={`${revision}:${index}`} {...stylex.props(styles.followUp)}>
       <div {...stylex.props(styles.followUpWords)}>
+        <Text id={`${id}-${index}`} size="sm" weight="medium">
+          <Where app={app} tool={tool} />
+        </Text>
         <Text size="sm">{summary}</Text>
         <Text color="muted" size="xs">{t`Exactly what Grasp sends`}</Text>
         <ExactText input={input} name={t`Exactly what Grasp sends`} />
       </div>
       <Button
+        aria-describedby={`${id}-${index}`}
         disabled={act.busy || done}
         onClick={() => {
           void act.settle(
@@ -342,23 +359,22 @@ const AnswerPart = ({
             <Recipients recipients={prepared.recipients} />
           )}
           {work.editing ? (
-            <div {...stylex.props(styles.edit)}>
-              <Textarea
-                aria-label={t`Your reply`}
-                disabled={act.busy}
-                maxLength={homeBriefLimits.maxReplyLength}
-                onValueChange={(words) => {
-                  onWork({
-                    ...work,
-                    choice,
-                    texts: { ...work.texts, [choice]: words },
-                    revision: prepared.revision,
-                  });
-                }}
-                rows={6}
-                value={text}
-              />
-            </div>
+            <Textarea
+              aria-label={t`Your reply`}
+              disabled={act.busy}
+              maxLength={homeBriefLimits.maxReplyLength}
+              onValueChange={(words) => {
+                onWork({
+                  ...work,
+                  choice,
+                  texts: { ...work.texts, [choice]: words },
+                  revision: prepared.revision,
+                });
+              }}
+              rows={6}
+              style={styles.edit}
+              value={text}
+            />
           ) : (
             <Marked text={text} />
           )}

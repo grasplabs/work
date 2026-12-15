@@ -192,6 +192,7 @@ export const useMailStack = ({
   );
   const asking = useRef(new Set<string>());
   const rechecks = useRef(new Set<number>());
+  const mounted = useRef(false);
   const mails = cards.filter((item) => isMail(item));
   const open = mails.filter(({ id }) => !outcomes.has(id));
   const shown = open.find(({ id }) => id === at) ?? following(mails, open, at);
@@ -234,6 +235,10 @@ export const useMailStack = ({
       items.map(({ id }) => id),
       ahead
     );
+    // Home was left meanwhile: nobody is there to show it to, or to ask again for.
+    if (!mounted.current) {
+      return;
+    }
     for (const item of items) {
       asking.current.delete(keyOf(item));
     }
@@ -267,7 +272,7 @@ export const useMailStack = ({
     if (waiting.length > 0) {
       const timer = window.setTimeout(() => {
         rechecks.current.delete(timer);
-        void ask(waiting, true);
+        void ask(waiting, ahead);
       }, recheckMs);
       rechecks.current.add(timer);
     }
@@ -276,12 +281,15 @@ export const useMailStack = ({
   // Leaving Home ends them all.
   useEffect(() => {
     const timers = rechecks.current;
+    const there = mounted;
+    there.current = true;
     return () => {
+      there.current = false;
       for (const timer of timers) {
         window.clearTimeout(timer);
       }
     };
-  }, [rechecks]);
+  }, [rechecks, mounted]);
 
   useEffect(() => {
     if (!canPrepare || shown === undefined) {

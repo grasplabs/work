@@ -5,6 +5,7 @@ import type {
   HomePreferences,
   HomePreferencesView,
   HomePrepared,
+  ReplyBriefEntry,
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
@@ -111,6 +112,15 @@ export const homeConnectionsOf = async (
     ),
   };
 };
+
+/** `entry` while only `enabled` are on: without the other mails it answers that came to a mailbox that is off. */
+export const shownEntry = (
+  entry: ReplyBriefEntry,
+  enabled: ReadonlySet<string>
+): ReplyBriefEntry => ({
+  ...entry,
+  related: entry.related.filter(({ cite }) => enabled.has(cite.connectionId)),
+});
 
 /**
  * `prepared` as a card may show it while only `enabled` are on: without its
