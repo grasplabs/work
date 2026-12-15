@@ -1,4 +1,3 @@
-import { Button } from "@grasp-os/ui/components/button";
 import {
   CodeBlock,
   CodeBlockActions,
@@ -19,21 +18,24 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import { Icon, LogOutIcon, SparklesIcon } from "@grasp-os/ui/lib/icons";
+import { ScrollArea } from "@grasp-os/ui/components/scroll-area";
+import { LogOutIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { PageFailed } from "../frame/page-states.tsx";
+import { PageFailed, shownFailure } from "../frame/page-states.tsx";
 import type { FailureReason, PageState } from "./page-host.ts";
+import { PreviewFailed } from "./preview-failed.tsx";
 
 // What an App's frame shows in place of its page once the page failed
 // or its person signed out (page-frame.tsx): the frame's failed page where
 // the page would be (frame/page-states.tsx, as #2503's frame/page-failed.tsx),
-// what happened as its heading, one plain sentence why, Try again, and for
-// a preview its draft broke, Fix with Grasp, which asks the App's chat.
+// what happened as its heading, one plain sentence why and Try again. A
+// preview says the same on a card in its canvas (preview-failed.tsx), with
+// Fix with Grasp, which asks the App's chat, where its draft broke it.
 // A version published before a Grasp update is published again from the
 // workspace's own Publish (drafts/share-with-team.tsx).
 // What core or the browser said is there too, folded away, for whoever
@@ -45,6 +47,9 @@ const styles = stylex.create({
   // middle, as they are.
   fold: { width: "100%" },
   foldTrigger: { justifySelf: "center" },
+  // On a preview's card a long stack trace scrolls under its copy button,
+  // so the card stays a card.
+  trace: { maxHeight: "12rem" },
   // Signed out: the message in the canvas's middle.
   place: {
     display: "flex",
@@ -126,10 +131,43 @@ const previewStarts: ReadonlySet<FailureReason> = new Set([
 ]);
 
 /**
+ * What core or the browser said of a failure, to read and copy: whole in
+ * a page's room, or at most a few lines tall and scrolling (`scrolls`).
+ */
+const FailureDetails = ({
+  details,
+  scrolls = false,
+}: {
+  details: string;
+  scrolls?: boolean;
+}) => {
+  const { t } = useLingui();
+  return (
+    <CodeBlock>
+      <CodeBlockHeader>
+        <CodeBlockTitle />
+        <CodeBlockActions>
+          <CodeBlockCopyButton value={details} />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+      {scrolls ? (
+        <ScrollArea aria-label={t`Technical details`} style={styles.trace}>
+          <CodeBlockContent maxLines={false} wrap>
+            {details}
+          </CodeBlockContent>
+        </ScrollArea>
+      ) : (
+        <CodeBlockContent wrap>{details}</CodeBlockContent>
+      )}
+    </CodeBlock>
+  );
+};
+
+/**
  * The frame's failed or signed-out `state` (`preview` when it shows a
  * draft), with Try again (`onRetry`) unless trying again can't help
- * (`noRetry`), and Fix with Grasp (`onFix`) when given and the draft
- * caused it.
+ * (`noRetry`), and on a preview Fix with Grasp (`onFix`) when given and
+ * the draft caused it.
  */
 export const FrameFailure = ({
   state,
@@ -161,30 +199,34 @@ export const FrameFailure = ({
     );
   }
   const { reason, detail } = state;
-  const fixes = onFix !== undefined && fromTheDraft(reason);
+  const retry = noRetry.has(reason) ? undefined : onRetry;
   const details = detail === undefined ? reason : `${reason}\n${detail}`;
+  if (preview) {
+    return (
+      <PreviewFailed
+        onFix={fromTheDraft(reason) ? onFix : undefined}
+        onRetry={retry}
+        sentence={
+          reason === "broken"
+            ? t`The draft has errors. Ask Grasp in the chat to fix them.`
+            : shownFailure(i18n._(reasons[reason])).sentence
+        }
+        title={
+          previewStarts.has(reason)
+            ? t`The preview didn't start`
+            : i18n._(titles[reason])
+        }
+      >
+        <FailureDetails details={details} scrolls />
+      </PreviewFailed>
+    );
+  }
   return (
     <PageFailed
       heading="h2"
-      onRetry={noRetry.has(reason) ? undefined : onRetry}
-      reason={
-        preview && reason === "broken"
-          ? t`The draft has errors. Ask Grasp in the chat to fix them.`
-          : i18n._(reasons[reason])
-      }
-      title={
-        preview && previewStarts.has(reason)
-          ? t`The preview didn't start`
-          : i18n._(titles[reason])
-      }
-      wayOn={
-        fixes ? (
-          <Button onClick={onFix} variant="ghost">
-            <Icon icon={SparklesIcon} />
-            {t`Fix with Grasp`}
-          </Button>
-        ) : undefined
-      }
+      onRetry={retry}
+      reason={i18n._(reasons[reason])}
+      title={i18n._(titles[reason])}
     >
       <div {...stylex.props(styles.fold)}>
         <Collapsible fitContent>
@@ -192,15 +234,7 @@ export const FrameFailure = ({
             {t`Technical details`}
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <CodeBlock>
-              <CodeBlockHeader>
-                <CodeBlockTitle />
-                <CodeBlockActions>
-                  <CodeBlockCopyButton value={details} />
-                </CodeBlockActions>
-              </CodeBlockHeader>
-              <CodeBlockContent wrap>{details}</CodeBlockContent>
-            </CodeBlock>
+            <FailureDetails details={details} />
           </CollapsibleContent>
         </Collapsible>
       </div>

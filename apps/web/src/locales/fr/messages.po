@@ -9633,7 +9633,7 @@ msgid "Fix these problems the check found, so it can be published:"
 msgstr "Corrigez ces problèmes trouvés par la vérification pour pouvoir le publier :"
 
 #: src/drafts/share-with-team.tsx
-#: src/pages/frame-failure.tsx
+#: src/pages/preview-failed.tsx
 msgid "Fix with Grasp"
 msgstr "Corriger avec Grasp"
 
@@ -21515,6 +21515,7 @@ msgid "Teams in this space"
 msgstr "Équipes dans cet espace"
 
 #: src/pages/frame-failure.tsx
+#: src/pages/preview-failed.tsx
 msgid "Technical details"
 msgstr "Détails techniques"
 
@@ -24770,6 +24771,7 @@ msgstr "Try / En cas d’échec"
 #: src/onboarding/document-shelf.tsx
 #: src/onboarding/last-screen.tsx
 #: src/onboarding/sources-step.tsx
+#: src/pages/preview-failed.tsx
 #: src/settings/sign-in-settings.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/workflow-flow.tsx

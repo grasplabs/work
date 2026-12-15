@@ -51,6 +51,10 @@ const button = (host: HTMLElement, name: string) =>
     (element) => wordsOf(element) === name
   );
 
+/** Whether the technical details are open, as their trigger says. */
+const detailsOpen = (host: HTMLElement) =>
+  button(host, "Technical details")?.getAttribute("aria-expanded");
+
 describe("an App's frame whose page failed", () => {
   afterEach(() => {
     act(() => {
@@ -98,6 +102,53 @@ describe("an App's frame whose page failed", () => {
       button(host, "Fix with Grasp")?.click();
     });
     expect(fixes.count).toBe(1);
+  });
+
+  it("says of a preview what happened as it appears, tries it again, and opens and folds its details", async () => {
+    const { host, retries } = shown(
+      { status: "failed", reason: "timed-out", detail: "page.timed_out: slow" },
+      true
+    );
+    const said = host.querySelector('[role="alert"]')?.textContent;
+    const folded = detailsOpen(host);
+    await act(async () => {
+      button(host, "Technical details")?.click();
+      await Promise.resolve();
+    });
+    const opened = detailsOpen(host);
+    const details = host.querySelector(
+      '[role="region"][aria-label="Technical details"]'
+    )?.textContent;
+    await act(async () => {
+      button(host, "Technical details")?.click();
+      await Promise.resolve();
+    });
+    act(() => {
+      button(host, "Try again")?.click();
+    });
+
+    expect(said).toContain("The preview didn't start");
+    expect(said).toContain("It took too long to open");
+    expect(details).toContain("page.timed_out: slow");
+    expect({
+      folded,
+      opened,
+      foldedAgain: detailsOpen(host),
+      retries: retries.count,
+    }).toStrictEqual({
+      folded: "false",
+      opened: "true",
+      foldedAgain: "false",
+      retries: 1,
+    });
+  });
+
+  it("offers no Try again for a preview where trying again can't help", () => {
+    const { host } = shown({ status: "failed", reason: "no-address" }, true);
+    expect(host.querySelector("h2")?.textContent).toBe(
+      "Apps aren't set up yet"
+    );
+    expect(button(host, "Try again")).toBeUndefined();
   });
 
   it("offers no fix where the draft did not cause it", () => {
