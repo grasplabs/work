@@ -121,6 +121,7 @@ export const RemoveApp = ({
         onClick={() => {
           setAsking(true);
         }}
+        size="sm"
         variant="destructive"
       >
         <Icon icon={TrashIcon} />

@@ -67,7 +67,7 @@ export const ResetAppData = ({ app }: { app: App }) => {
       open={open}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">
+        <Button size="sm" variant="outline">
           <Icon icon={RefreshCwIcon} />
           {t`Reset data`}
         </Button>

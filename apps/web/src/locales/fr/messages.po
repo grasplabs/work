@@ -4702,6 +4702,11 @@ msgstr "Blocage"
 msgid "Blockers"
 msgstr "Blocages"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app's version that new apps start from"
+msgid "Blueprint"
+msgstr "Blueprint"
+
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
 msgstr "Objectifs du conseil"
@@ -7112,6 +7117,10 @@ msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Coupé"
 
+#: src/apps/app-settings.tsx
+msgid "Danger zone"
+msgstr "Zone de danger"
+
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/theme-settings.tsx
@@ -7318,6 +7327,11 @@ msgctxt "an accent colour"
 msgid "Default"
 msgstr "Par défaut"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app's definition, exported as a file"
+msgid "Definition"
+msgstr "Définition"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Definition"
@@ -7325,6 +7339,7 @@ msgstr "Définition"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
+#: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
@@ -11884,6 +11899,10 @@ msgstr "Il ne reçoit rien tant qu'un administrateur ne l'autorise pas à lire c
 msgid "It is gone for good and cannot be brought back. The audit trail keeps that it was removed and by whom, never what it was."
 msgstr "C'est définitif et ne peut pas être récupéré. Le journal d'audit garde qu'il a été retiré et par qui, jamais ce que c'était."
 
+#: src/apps/app-settings.tsx
+msgid "It is gone for good, with its pages, versions and members."
+msgstr "Elle disparaît définitivement, avec ses pages, versions et membres."
+
 #: src/apps/app-remove.tsx
 msgid "It is gone for good: its pages, versions and members, and what it was allowed. Its stores and their records stay, and so do what its code remembered in the Brain and the workflows it doesn’t own."
 msgstr "Elle disparaît définitivement : ses pages, versions et membres, et ce qui lui était permis. Ses magasins et leurs enregistrements restent, tout comme ce que son code a retenu dans le Cerveau et les workflows qui ne lui appartiennent pas."
@@ -12136,6 +12155,10 @@ msgstr "Son code ne peut pas être lu"
 msgctxt "why a connector is one of an App's"
 msgid "Its code uses it"
 msgstr "Son code l’utilise"
+
+#: src/apps/app-settings.tsx
+msgid "Its current version and the workflows it uses, in one file to keep or move."
+msgstr "Sa version actuelle et les workflows qu’elle utilise, dans un seul fichier à garder ou à déplacer."
 
 #: src/apps/app-settings.tsx
 msgid "Its data"
@@ -13628,20 +13651,8 @@ msgid "More about {header}"
 msgstr "En savoir plus sur {header}"
 
 #: src/apps/app-settings.tsx
-msgid "More about copies"
-msgstr "En savoir plus sur les copies"
-
-#: src/apps/app-settings.tsx
-msgid "More about its data"
-msgstr "En savoir plus sur ses données"
-
-#: src/apps/app-settings.tsx
 msgid "More about its instructions"
 msgstr "En savoir plus sur ses instructions"
-
-#: src/apps/app-settings.tsx
-msgid "More about putting it away"
-msgstr "En savoir plus sur le rangement"
 
 #: src/apps/app-settings.tsx
 msgid "More about the owner"
@@ -14037,6 +14048,10 @@ msgstr "Nouvel agent"
 #: src/chat/global-chat.tsx
 msgid "New app"
 msgstr "Nouvelle app"
+
+#: src/apps/app-settings.tsx
+msgid "New Apps can start from its current version, with none of its data."
+msgstr "De nouvelles applications peuvent partir de sa version actuelle, sans aucune de ses données."
 
 #: src/apps/blueprints.tsx
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
@@ -17267,10 +17282,6 @@ msgstr "Mettre mes modifications de côté"
 msgid "Put off until later: {title}"
 msgstr "Remis à plus tard : {title}"
 
-#: src/apps/app-settings.tsx
-msgid "Putting it away"
-msgstr "La ranger"
-
 #: src/activity/pending.tsx
 msgid "Queries of {app}"
 msgstr "Requêtes de {app}"
@@ -19786,7 +19797,7 @@ msgstr "Paramètres"
 msgid "Settings of {name}"
 msgstr "Réglages de {name}"
 
-#: src/apps/app-settings.tsx
+#: src/apps/settings-rail.tsx
 msgid "Settings sections"
 msgstr "Sections des réglages"
 

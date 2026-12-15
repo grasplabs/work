@@ -4,6 +4,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import { useAction } from "@grasp-os/ui/hooks/use-action";
 import { DownloadIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 
 import { failureText } from "../error-words.ts";
 import { downloadText } from "../export/export-file.tsx";
@@ -17,6 +18,11 @@ import { buildsApp } from "./app-role.ts";
 // it without secrets, audits each export and refuses it to anyone but the
 // App's builders; a page offers it to them alone, and only once a version
 // is current, as there is nothing to export before.
+
+const styles = stylex.create({
+  // Across the row it sits in, under its words and the button.
+  across: { gridColumn: "1 / -1", justifySelf: "stretch" },
+});
 
 const nonSlug = /[^a-z0-9]+/gu;
 const slugEnds = /^-|-$/gu;
@@ -61,8 +67,7 @@ export const ExportDefinition = ({ app }: { app: ViewedApp }) => {
   if (!exportsDefinition(app)) {
     return null;
   }
-  // The error goes under the buttons of the card it sits in: a whole line
-  // of their row.
+  // The error goes under the button, across the settings row it sits in.
   return (
     <>
       <Button
@@ -72,6 +77,7 @@ export const ExportDefinition = ({ app }: { app: ViewedApp }) => {
           void save.run();
         }}
         status={save.status}
+        size="sm"
         successText={save.labels.success}
         variant="outline"
       >
@@ -79,7 +85,7 @@ export const ExportDefinition = ({ app }: { app: ViewedApp }) => {
         {t`Export definition`}
       </Button>
       {save.error === undefined ? null : (
-        <Alert variant="destructive">
+        <Alert style={styles.across} variant="destructive">
           <AlertDescription>{failureText(save.error)}</AlertDescription>
         </Alert>
       )}

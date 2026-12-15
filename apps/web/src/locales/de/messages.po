@@ -4702,6 +4702,11 @@ msgstr "Hindernis"
 msgid "Blockers"
 msgstr "Hindernisse"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app's version that new apps start from"
+msgid "Blueprint"
+msgstr "Blueprint"
+
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
 msgstr "Ziele der Geschäftsführung"
@@ -7112,6 +7117,10 @@ msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Ausgeschnitten"
 
+#: src/apps/app-settings.tsx
+msgid "Danger zone"
+msgstr "Gefahrenzone"
+
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/theme-settings.tsx
@@ -7318,6 +7327,11 @@ msgctxt "an accent colour"
 msgid "Default"
 msgstr "Standard"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app's definition, exported as a file"
+msgid "Definition"
+msgstr "Definition"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Definition"
@@ -7325,6 +7339,7 @@ msgstr "Definition"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
+#: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
@@ -11884,6 +11899,10 @@ msgstr "Er hört nichts, bis ein Admin ihm erlaubt, diese Ereignisse an seiner V
 msgid "It is gone for good and cannot be brought back. The audit trail keeps that it was removed and by whom, never what it was."
 msgstr "Es ist endgültig weg und lässt sich nicht zurückholen. Das Audit-Protokoll hält fest, dass und von wem es entfernt wurde, nie, was es war."
 
+#: src/apps/app-settings.tsx
+msgid "It is gone for good, with its pages, versions and members."
+msgstr "Sie ist endgültig weg, mit ihren Seiten, Versionen und Mitgliedern."
+
 #: src/apps/app-remove.tsx
 msgid "It is gone for good: its pages, versions and members, and what it was allowed. Its stores and their records stay, and so do what its code remembered in the Brain and the workflows it doesn’t own."
 msgstr "Sie ist endgültig weg: ihre Seiten, Versionen und Mitglieder und was ihr erlaubt war. Ihre Speicher und deren Datensätze bleiben, ebenso das, was ihr Code im Gehirn gespeichert hat, und die Workflows, die ihr nicht gehören."
@@ -12136,6 +12155,10 @@ msgstr "Ihr Code kann nicht gelesen werden"
 msgctxt "why a connector is one of an App's"
 msgid "Its code uses it"
 msgstr "Ihr Code nutzt ihn"
+
+#: src/apps/app-settings.tsx
+msgid "Its current version and the workflows it uses, in one file to keep or move."
+msgstr "Ihre aktuelle Version und die Workflows, die sie nutzt, in einer Datei zum Aufbewahren oder Umziehen."
 
 #: src/apps/app-settings.tsx
 msgid "Its data"
@@ -13628,20 +13651,8 @@ msgid "More about {header}"
 msgstr "Mehr zu {header}"
 
 #: src/apps/app-settings.tsx
-msgid "More about copies"
-msgstr "Mehr zu Kopien"
-
-#: src/apps/app-settings.tsx
-msgid "More about its data"
-msgstr "Mehr zu den Daten"
-
-#: src/apps/app-settings.tsx
 msgid "More about its instructions"
 msgstr "Mehr über seine Anweisungen"
-
-#: src/apps/app-settings.tsx
-msgid "More about putting it away"
-msgstr "Mehr zum Weglegen"
 
 #: src/apps/app-settings.tsx
 msgid "More about the owner"
@@ -14037,6 +14048,10 @@ msgstr "Neuer Agent"
 #: src/chat/global-chat.tsx
 msgid "New app"
 msgstr "Neue App"
+
+#: src/apps/app-settings.tsx
+msgid "New Apps can start from its current version, with none of its data."
+msgstr "Neue Apps können mit ihrer aktuellen Version beginnen, ohne ihre Daten."
 
 #: src/apps/blueprints.tsx
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
@@ -17267,10 +17282,6 @@ msgstr "Meine Änderungen beiseitelegen"
 msgid "Put off until later: {title}"
 msgstr "Auf später verschoben: {title}"
 
-#: src/apps/app-settings.tsx
-msgid "Putting it away"
-msgstr "Ablegen"
-
 #: src/activity/pending.tsx
 msgid "Queries of {app}"
 msgstr "Abfragen von {app}"
@@ -19786,7 +19797,7 @@ msgstr "Einstellungen"
 msgid "Settings of {name}"
 msgstr "Einstellungen von {name}"
 
-#: src/apps/app-settings.tsx
+#: src/apps/settings-rail.tsx
 msgid "Settings sections"
 msgstr "Bereiche der Einstellungen"
 

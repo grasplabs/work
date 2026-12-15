@@ -4702,6 +4702,11 @@ msgstr "Blokkade"
 msgid "Blockers"
 msgstr "Blokkades"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app's version that new apps start from"
+msgid "Blueprint"
+msgstr "Blueprint"
+
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
 msgstr "Doelen van de directie"
@@ -7112,6 +7117,10 @@ msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Geknipt"
 
+#: src/apps/app-settings.tsx
+msgid "Danger zone"
+msgstr "Gevarenzone"
+
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/theme-settings.tsx
@@ -7318,6 +7327,11 @@ msgctxt "an accent colour"
 msgid "Default"
 msgstr "Standaard"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app's definition, exported as a file"
+msgid "Definition"
+msgstr "Definitie"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Definition"
@@ -7325,6 +7339,7 @@ msgstr "Definitie"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
+#: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
@@ -11884,6 +11899,10 @@ msgstr "Hij hoort niets tot een beheerder hem deze gebeurtenissen op zijn verbin
 msgid "It is gone for good and cannot be brought back. The audit trail keeps that it was removed and by whom, never what it was."
 msgstr "Het is voorgoed weg en kan niet worden teruggehaald. Het auditlogboek houdt bij dat het is verwijderd en door wie, nooit wat het was."
 
+#: src/apps/app-settings.tsx
+msgid "It is gone for good, with its pages, versions and members."
+msgstr "Hij is definitief weg, met zijn pagina’s, versies en leden."
+
 #: src/apps/app-remove.tsx
 msgid "It is gone for good: its pages, versions and members, and what it was allowed. Its stores and their records stay, and so do what its code remembered in the Brain and the workflows it doesn’t own."
 msgstr "Hij is definitief weg: zijn pagina’s, versies en leden, en wat hij mocht. De opslag en de records erin blijven, net als wat zijn code in het Brein onthield en de workflows die hij niet bezit."
@@ -12136,6 +12155,10 @@ msgstr "De code kan niet worden gelezen"
 msgctxt "why a connector is one of an App's"
 msgid "Its code uses it"
 msgstr "Zijn code gebruikt hem"
+
+#: src/apps/app-settings.tsx
+msgid "Its current version and the workflows it uses, in one file to keep or move."
+msgstr "Zijn huidige versie en de workflows die hij gebruikt, in één bestand om te bewaren of te verplaatsen."
 
 #: src/apps/app-settings.tsx
 msgid "Its data"
@@ -13628,20 +13651,8 @@ msgid "More about {header}"
 msgstr "Meer over {header}"
 
 #: src/apps/app-settings.tsx
-msgid "More about copies"
-msgstr "Meer over kopieën"
-
-#: src/apps/app-settings.tsx
-msgid "More about its data"
-msgstr "Meer over de gegevens"
-
-#: src/apps/app-settings.tsx
 msgid "More about its instructions"
 msgstr "Meer over de instructies"
-
-#: src/apps/app-settings.tsx
-msgid "More about putting it away"
-msgstr "Meer over wegzetten"
 
 #: src/apps/app-settings.tsx
 msgid "More about the owner"
@@ -14037,6 +14048,10 @@ msgstr "Nieuwe agent"
 #: src/chat/global-chat.tsx
 msgid "New app"
 msgstr "Nieuwe app"
+
+#: src/apps/app-settings.tsx
+msgid "New Apps can start from its current version, with none of its data."
+msgstr "Nieuwe apps kunnen beginnen vanuit zijn huidige versie, zonder de gegevens ervan."
 
 #: src/apps/blueprints.tsx
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
@@ -17267,10 +17282,6 @@ msgstr "Mijn wijzigingen opzijzetten"
 msgid "Put off until later: {title}"
 msgstr "Uitgesteld tot later: {title}"
 
-#: src/apps/app-settings.tsx
-msgid "Putting it away"
-msgstr "Opbergen"
-
 #: src/activity/pending.tsx
 msgid "Queries of {app}"
 msgstr "Queries van {app}"
@@ -19786,7 +19797,7 @@ msgstr "Instellingen"
 msgid "Settings of {name}"
 msgstr "Instellingen van {name}"
 
-#: src/apps/app-settings.tsx
+#: src/apps/settings-rail.tsx
 msgid "Settings sections"
 msgstr "Onderdelen van de instellingen"
 
