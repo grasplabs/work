@@ -1115,13 +1115,17 @@ const completeResultSchema = z.object({
 /** A modern MCP server: its tools, and calls of them. */
 export interface ModernMcpServer {
   /**
-   * Every tool the server lists, up to `maxTools` over `maxToolPages`
-   * pages, how long its first page says the list stays fresh, and the
+   * Every tool the server lists, up to `maxTools` over `maxPages` pages
+   * (`maxToolPages` unless fewer are asked for), how long its first page
+   * says the list stays fresh, and the
    * protocol version it was read in. Throws {@link McpError}, with its
    * `version`, when the server speaks no version connect does; without,
    * when it lists more, or anything else goes wrong reading.
    */
-  list: (maxTools: number) => Promise<{
+  list: (
+    maxTools: number,
+    maxPages?: number
+  ) => Promise<{
     tools: ListedServerTool[];
     ttlMs: number | undefined;
     speaks: string;
@@ -1157,7 +1161,7 @@ const completed = (method: string, result: unknown): unknown => {
 
 /**
  * A client for the server at `endpoint`, reached through `send`, with one
- * deadline for everything it sends. It speaks the protocol version
+ * deadline for everything it sends, `timeoutMs` from now. It speaks the protocol version
  * `speaks` alone, the one a connection's tool list was read in, and
  * throws {@link McpError} with `version` `changed` when it no longer
  * does: `unsent`, when the server refuses that version's handshake or
@@ -1170,13 +1174,14 @@ const completed = (method: string, result: unknown): unknown => {
 export const modernMcpServer = (
   endpoint: string,
   send: McpFetch,
-  speaks?: string
+  speaks?: string,
+  timeoutMs = callTimeoutMs
 ): ModernMcpServer => {
   let nextId = 1;
   // One limit for everything this client sends, each answer's last byte
   // included; a timer rather than `AbortSignal.timeout`, so it ends with
   // the request it belongs to.
-  const endsAt = Date.now() + callTimeoutMs;
+  const endsAt = Date.now() + timeoutMs;
   /** The version its requests speak, and its answers come in. */
   let speaking = speaks ?? modernProtocolVersion;
   /** The handshake client, once the server speaks only older revisions. */
@@ -1264,7 +1269,13 @@ export const modernMcpServer = (
         if (!response.bodyUsed) {
           await response.body?.cancel();
         }
-        throw new McpError(`The server answered ${response.status}`);
+        throw new McpError(
+          `The server answered ${response.status}`,
+          undefined,
+          {
+            status: response.status,
+          }
+        );
       }
       message = onlyOlder
         ? undefined
@@ -1293,12 +1304,12 @@ export const modernMcpServer = (
   };
 
   return {
-    list: async (maxTools) => {
+    list: async (maxTools, maxPages = maxToolPages) => {
       try {
         const tools: ListedServerTool[] = [];
         let ttlMs: number | undefined;
         let cursor: string | undefined;
-        for (let page = 0; page < maxToolPages; page += 1) {
+        for (let page = 0; page < maxPages; page += 1) {
           const read = modernPageSchema.safeParse(
             // oxlint-disable-next-line no-await-in-loop -- pages come one after another
             await request("tools/list", cursor === undefined ? {} : { cursor })

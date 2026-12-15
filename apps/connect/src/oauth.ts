@@ -798,7 +798,14 @@ const reconnect = async (
     }),
     { from: connections, where: stillWaiting },
     [
-      // Before the status changes: the same condition guards both.
+      // Before the status changes: the same condition guards each. A key
+      // its server refused stays sealed while the connection waits
+      // (tokens.ts `credentialRefused`): the new tokens take its place.
+      db
+        .delete(connectionTokens)
+        .where(
+          sql`${connectionTokens.connectionId} = ${held.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${stillWaiting})`
+        ),
       db.insert(connectionTokens).select(
         db
           .select({
@@ -842,9 +849,9 @@ const reconnect = async (
 /**
  * Gives `held`, an active connection `renewsInPlace` names, the tokens of
  * the sign-in just made, in one write with its event, only while it is
- * still active. The tokens' generation starts at the time, past any the
- * old ones reached, so a refresh of the old ones still under way can't
- * write over them (`firstTokens`). Its ID if this call did, `undefined`
+ * still active. The tokens' generation starts at the time, or one past
+ * the old ones' if they reached it, so a refresh of the old ones still
+ * under way can't write over them (`firstTokens`). Its ID if this call did, `undefined`
  * if it was disconnected or marked for reconnecting meanwhile.
  */
 const renewInPlace = async (
@@ -881,7 +888,10 @@ const renewInPlace = async (
         .set({
           sealed: row.sealed,
           accessExpiresAt: row.accessExpiresAt,
-          generation: row.generation,
+          // Past the one it renews, even in the same millisecond: a
+          // renewal of the old tokens under way (tokens.ts `unchanged`)
+          // then never takes these for its own.
+          generation: sql`max(${connectionTokens.generation} + 1, ${row.generation})`,
           refreshUntil: null,
           grantedScopes: row.grantedScopes,
           updatedAt: now,
@@ -1685,7 +1695,10 @@ const replaceKey = async (
         .set({
           sealed: row.sealed,
           accessExpiresAt: row.accessExpiresAt,
-          generation: row.generation,
+          // Past the one it replaces, even in the same millisecond: a
+          // check of the row as read before (tokens.ts `unchanged`) then
+          // never takes it for the old one.
+          generation: sql`max(${connectionTokens.generation} + 1, ${row.generation})`,
           refreshUntil: null,
           updatedAt: now,
           // A login's pause is connect's own backoff from logins that
@@ -2184,12 +2197,14 @@ export const disconnect = async (
       connectionId
     );
   };
+  // Someone else's personal connection is answered as one that doesn't
+  // exist, so nobody learns that it does; the audit log says why.
   if (
     connection.scope === "personal" &&
     connection.ownerUserId !== person.userId
   ) {
     await refused("connect.not_owner");
-    throw connectErrors.create("connect.not_owner");
+    throw connectErrors.create("connect.connection_not_found");
   }
   if (!mayManage(person, connection.scope)) {
     await refused("role.forbidden");

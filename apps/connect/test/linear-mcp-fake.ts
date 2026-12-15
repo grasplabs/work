@@ -237,6 +237,11 @@ export interface LinearMcpFake {
   ) => Consent;
   /** The server's answer to any request on its origin. */
   handle: (request: Request) => Promise<Response>;
+  /**
+   * Revokes every grant and the tokens issued under it, as a person who
+   * removes the app's access at Linear does.
+   */
+  revokeGrants: () => void;
 }
 
 type Args = Record<string, unknown>;
@@ -2179,7 +2184,7 @@ const malformed = (
 
 type FakeState = Omit<
   LinearMcpFake,
-  "origin" | "url" | "issuer" | "reset" | "consent" | "handle"
+  "origin" | "url" | "issuer" | "reset" | "consent" | "handle" | "revokeGrants"
 >;
 
 const freshState = (): FakeState => ({
@@ -2811,6 +2816,11 @@ export const linearMcpFake = (origin: string = linearOrigin): LinearMcpFake => {
       codes.clear();
       grants.clear();
       refreshTokens.clear();
+    },
+    revokeGrants: () => {
+      for (const id of grants.keys()) {
+        revokeGrant(id);
+      }
     },
     consent: (
       authorizationUrl: string,

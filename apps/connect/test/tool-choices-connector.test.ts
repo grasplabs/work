@@ -225,7 +225,7 @@ describe("a connector's tool choice", () => {
     }).toStrictEqual({
       list: { readOnly: true, blocked: false, choice: "read" },
       save: { readOnly: false, blocked: true, choice: null },
-      someoneElse: "role.forbidden",
+      someoneElse: "connect.connection_not_found",
     });
   });
 });
@@ -344,8 +344,8 @@ describe("a person's own connector connection's choices", () => {
       writeOfRead,
       disconnected,
     }).toStrictEqual({
-      byAdmin: "role.forbidden",
-      viewByAdmin: "role.forbidden",
+      byAdmin: "connect.connection_not_found",
+      viewByAdmin: "connect.connection_not_found",
       writeOfRead: "connection.tool_only_reads",
       disconnected: "connect.connection_not_found",
     });

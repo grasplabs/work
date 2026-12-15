@@ -924,6 +924,53 @@ describe("a directory read", () => {
     expect(renewed).toBe("ok");
   });
 
+  it("of a connection an admin signs in to again as its renewal is refused, in the same millisecond, keeps the new sign-in", async () => {
+    // Every write in the same millisecond, as a sign-in and a renewal may be.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const admin = someone("admin");
+    const connectionId = await connectDirectory(admin);
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ accessExpiresAt: new Date(0) })
+      .where(eq(connectionTokens.connectionId, connectionId));
+    // As connect renews its token, the admin signs in to it again, and
+    // the provider refuses the old grant's renewal.
+    let signedInAgain: string | undefined;
+    providers.state.refresh = async () => {
+      providers.state.refresh = undefined;
+      signedInAgain = await connectDirectory(admin);
+      return providers.oauthError("invalid_grant");
+    };
+
+    const people = await codeOf(read(connectionId));
+
+    const [row] = await drizzle(env.DB)
+      .select({ status: connections.status })
+      .from(connections)
+      .where(eq(connections.id, connectionId));
+    const tokens = await drizzle(env.DB)
+      .select({ connectionId: connectionTokens.connectionId })
+      .from(connectionTokens)
+      .where(eq(connectionTokens.connectionId, connectionId));
+    expect({
+      signedInAgain,
+      people,
+      status: row?.status,
+      tokens: tokens.length,
+      renewals: providers.tokenRequests("refresh_token").length,
+    }).toStrictEqual({
+      signedInAgain: connectionId,
+      // On the new sign-in's token: the refusal was the old grant's.
+      people: "ok",
+      status: "active",
+      tokens: 1,
+      renewals: 1,
+    });
+  });
+
   it("of a connection kept for a tenant the release has since refused reads nothing, fresh token or not, and renews nothing", async () => {
     const connectionId = await connectDirectory(someone("admin"));
     await drizzle(env.DB)

@@ -412,6 +412,23 @@ const choosesFor = (
     : connection.ownerUserId === person.userId;
 
 /**
+ * What `person`, who doesn't set the choices of `connection`'s tools
+ * (`choosesFor`), is told: someone else's personal connection is one that
+ * doesn't exist (`connect.connection_not_found`), so nobody learns that
+ * it does; a shared one is an admin's to set (`role.forbidden`). The
+ * reason a refusal is recorded with.
+ */
+const notChosenBy = (
+  connection: Pick<Connection, "scope">
+): { error: Error; reason: string } =>
+  connection.scope === "shared"
+    ? { error: roleErrors.create("role.forbidden"), reason: "role.forbidden" }
+    : {
+        error: connectErrors.create("connect.connection_not_found"),
+        reason: "connect.not_owner",
+      };
+
+/**
  * The connection to a connector or a native suite `connectionId` names,
  * not disconnected: `connect.connection_not_found` otherwise, saying
  * nothing of one of another kind.
@@ -437,7 +454,8 @@ const choosableConnection = async (
 
 /**
  * Each tool of a connection with its choice (`ConnectApi.connectionToolChoices`),
- * for whoever sets them (`choosesFor`): `role.forbidden` for anyone else.
+ * for whoever sets them (`choosesFor`): anyone else refused as
+ * `notChosenBy` says.
  */
 export const toolChoicesView = async (
   env: Env,
@@ -450,7 +468,7 @@ export const toolChoicesView = async (
   );
   const connection = await choosableConnection(env.DB, connectionId);
   if (!choosesFor(person, connection)) {
-    throw roleErrors.create("role.forbidden");
+    throw notChosenBy(connection).error;
   }
   const [tools, chosen] = await Promise.all([
     choosableTools(env, connection),
@@ -584,14 +602,15 @@ const connectionToChoose = async (
 ): Promise<Connection> => {
   const connection = await choosableConnection(env.DB, connectionId);
   if (!choosesFor(person, connection)) {
+    const { error, reason } = notChosenBy(connection);
     await auditRefusal(
       env,
       person,
       "connection.tool.chosen",
-      { ...detail, outcome: "refused", reason: "role.forbidden" },
+      { ...detail, outcome: "refused", reason },
       connection.id
     );
-    throw roleErrors.create("role.forbidden");
+    throw error;
   }
   return connection;
 };

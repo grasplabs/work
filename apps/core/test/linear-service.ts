@@ -54,7 +54,20 @@ export const linearToolErrorUrl = "https://linear-control.test/tool-error";
  */
 export const linearVersionsUrl = "https://linear-control.test/versions";
 
+/**
+ * Where tests make Linear's server ask every caller to wait: POST
+ * `{ url, method, retryAfter }`, the server at `url` then answering its
+ * next request of `method` with a 429 naming `retryAfter` seconds.
+ */
+export const linearRateLimitUrl = "https://linear-control.test/rate-limit";
+
 const consentRequestSchema = z.object({ url: z.string() });
+
+const rateLimitRequestSchema = z.object({
+  url: z.string(),
+  method: z.string(),
+  retryAfter: z.number().int().positive(),
+});
 
 const versionsRequestSchema = z.object({
   url: z.string(),
@@ -111,6 +124,24 @@ export const linearService = async (request: Request): Promise<Response> => {
         { status: 400 }
       );
     };
+    return new Response(null, { status: 204 });
+  }
+  if (request.url === linearRateLimitUrl) {
+    const { url, method, retryAfter } = rateLimitRequestSchema.parse(
+      await request.json()
+    );
+    const fake = fakeAt(url);
+    const limiting = (sent: Request): Response | undefined => {
+      if (sent.headers.get("mcp-method") !== method) {
+        fake.next = limiting;
+        return undefined;
+      }
+      return new Response("Too many requests", {
+        status: 429,
+        headers: { "retry-after": String(retryAfter) },
+      });
+    };
+    fake.next = limiting;
     return new Response(null, { status: 204 });
   }
   if (request.url === linearToolErrorUrl) {
