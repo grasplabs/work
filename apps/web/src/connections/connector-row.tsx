@@ -288,7 +288,7 @@ const styles = stylex.create({
 });
 
 /** The word beside a row's name, where something needs someone. */
-export const useNoteOf = (identity: Pick<Identity, "role" | "userId">) => {
+const useNoteOf = (identity: Pick<Identity, "role" | "userId">) => {
   const { t } = useLingui();
   const words = useAppIntegrationWords();
   return (

@@ -1,6 +1,7 @@
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
+import { Popover, PopoverTrigger } from "@grasp-os/ui/components/popover";
 import { useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
 
@@ -12,10 +13,10 @@ import { FirstHomeScene } from "./first-home-scene.tsx";
 import { HomeSetup } from "./home-setup.tsx";
 
 // Home before any work account is connected: what Home does for the
-// person, and the one way on, its setup (home-setup.tsx). An app chosen
-// there goes on to its own ConnectDialog. Both stay drawn once opened, so
-// each closes as a dialog does, and focus goes back to the button when
-// either closes; none while the setup hands on to the app's dialog.
+// person, and the one way on, its setup (home-setup.tsx), in a popover on
+// its button. An account chosen there goes on to its own ConnectDialog,
+// which stays drawn once opened, so it closes as a dialog does. Focus goes
+// back to the button when either closes; not while the setup hands on.
 
 export const FirstAccount = ({
   identity,
@@ -26,7 +27,6 @@ export const FirstAccount = ({
 }) => {
   const { t } = useLingui();
   const button = useRef<HTMLButtonElement>(null);
-  const back = () => button.current;
   const [setting, setSetting] = useState(false);
   const [handedOn, setHandedOn] = useState(false);
   // The app chosen last, and the account to sign in to again if that is
@@ -43,17 +43,32 @@ export const FirstAccount = ({
         description={t`Everything that needs you, in one place.`}
         hero={<FirstHomeScene />}
         primary={
-          <Button
-            ref={button}
-            shape="pill"
-            size="lg"
-            onClick={() => {
-              setHandedOn(false);
-              setSetting(true);
+          <Popover
+            open={setting}
+            onOpenChange={(open) => {
+              if (open) {
+                setHandedOn(false);
+              }
+              setSetting(open);
             }}
           >
-            {t`Set up Home`}
-          </Button>
+            <PopoverTrigger asChild>
+              <Button ref={button} shape="pill" size="lg">
+                {t`Set up Home`}
+              </Button>
+            </PopoverTrigger>
+            <HomeSetup
+              identity={identity}
+              suites={suites}
+              handedOn={handedOn}
+              onConnect={(integration, again) => {
+                setHandedOn(true);
+                setSetting(false);
+                setChosen({ integration, again });
+                setConnecting(true);
+              }}
+            />
+          </Popover>
         }
       >
         <FirstRunExample mark={<WorkMark kind="mail" />}>
@@ -69,29 +84,13 @@ export const FirstAccount = ({
           {t`Put off now, back on time`}
         </FirstRunExample>
       </FirstRun>
-      <HomeSetup
-        open={setting}
-        identity={identity}
-        suites={suites}
-        handedOn={handedOn}
-        back={back}
-        onConnect={(integration, again) => {
-          setHandedOn(true);
-          setSetting(false);
-          setChosen({ integration, again });
-          setConnecting(true);
-        }}
-        onClose={() => {
-          setSetting(false);
-        }}
-      />
       {chosen === null ? null : (
         <ConnectDialog
           open={connecting}
           identity={identity}
           integration={chosen.integration}
           {...(chosen.again === undefined ? {} : { again: chosen.again })}
-          finalFocus={back}
+          finalFocus={() => button.current}
           onOpenChange={setConnecting}
         />
       )}

@@ -43,20 +43,22 @@ export const HomePending = () => {
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>
             <div {...stylex.props(homeStyles.left)}>
-              <div aria-hidden="true" {...stylex.props(homeStyles.intro)}>
-                <Skeleton size="lg" style={styles.greeting} />
-                <Skeleton />
+              <div {...stylex.props(homeStyles.leading)}>
+                <div aria-hidden="true" {...stylex.props(homeStyles.intro)}>
+                  <Skeleton size="lg" style={styles.greeting} />
+                  <Skeleton />
+                </div>
+                <ItemGroup aria-label={t`What waits on you`}>
+                  {Array.from({ length: rows }, (_, index) => (
+                    <Item key={index} loading size="sm">
+                      <ItemMedia />
+                      <ItemContent>
+                        <ItemTitle />
+                      </ItemContent>
+                    </Item>
+                  ))}
+                </ItemGroup>
               </div>
-              <ItemGroup aria-label={t`What waits on you`}>
-                {Array.from({ length: rows }, (_, index) => (
-                  <Item key={index} loading size="sm">
-                    <ItemMedia />
-                    <ItemContent>
-                      <ItemTitle />
-                    </ItemContent>
-                  </Item>
-                ))}
-              </ItemGroup>
             </div>
             <div aria-hidden="true" {...stylex.props(homeStyles.cards)}>
               {cards.map((lines, index) => (

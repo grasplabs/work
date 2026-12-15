@@ -88,16 +88,29 @@ export const homeStyles = stylex.create({
     rowGap: space["12"],
     alignItems: "start",
   },
-  // The greeting and the list: they stay in view beside the cards.
+  // The greeting and the list, and the card of more apps under them: they
+  // stay in view beside the cards. In one column they are the page's own
+  // rows, so that card can stand after the cards that wait (`more`).
   left: {
-    containerType: "inline-size",
-    display: "flex",
+    display: { default: "contents", [beside]: "flex" },
     flexDirection: "column",
     gap: space["8"],
     position: { default: "static", [beside]: "sticky" },
     top: space["5"],
     minWidth: 0,
   },
+  // Focus comes here once the card under it is dismissed, unmarked: it is
+  // a place to go on from, not a control.
+  leading: {
+    containerType: "inline-size",
+    display: "flex",
+    flexDirection: "column",
+    gap: space["8"],
+    minWidth: 0,
+    outline: "none",
+  },
+  // An offer never stands between a person and what waits on them.
+  more: { order: { default: 1, [beside]: 0 } },
   intro: { display: "flex", flexDirection: "column", gap: space["4"] },
   name: { color: colors.mutedForeground },
   // Each sentence breaks into even lines, so no short tail hangs under a

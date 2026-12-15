@@ -371,40 +371,54 @@ const escape = async () => {
 
 const focused = () => document.activeElement?.textContent.trim();
 
-/** Opens Home's setup from the first run, once what it reads came. */
+/** Opens Home's setup from the first run, its popover read. */
 const openSetup = async () => {
   await press(buttonIn(document, "Set up Home"));
-  await untilShown('[role="dialog"] section');
-  await untilGone('[role="dialog"] [aria-busy="true"]');
+  await untilShown('[role="dialog"]');
 };
 
-/** The setup's parts by their titles, and each row's name and what ends it. */
-const setup = () =>
-  [...document.querySelectorAll('[role="dialog"] section')].map((part) => ({
-    title: part.querySelector("h3")?.textContent,
-    rows: [...part.querySelectorAll("[data-slot='item-content']")].map(
-      (content) => [
-        content.textContent,
-        ...[...(content.nextElementSibling?.children ?? [])].map(
-          (end) => end.textContent
-        ),
-      ]
+/** What the rows in `within` say: each one's name, and the line under it. */
+const rowsIn = (within: ParentNode | null) =>
+  [...(within?.querySelectorAll("[data-slot='item-content']") ?? [])].map(
+    (content) => [...content.children].map((part) => part.textContent.trim())
+  );
+
+/** The setup: its title, its rows, and every button and link in it. */
+const setup = () => {
+  const popover = document.querySelector('[role="dialog"]');
+  return {
+    title: popover?.querySelector("h2")?.textContent,
+    rows: rowsIn(popover),
+    controls: [...(popover?.querySelectorAll("button, a") ?? [])].map((each) =>
+      each.textContent.trim()
     ),
-  }));
+  };
+};
 
-/** The rows of the setup's part titled `title`. */
-const rowsOf = (title: string) =>
-  setup().find((part) => part.title === title)?.rows;
+/** The card that offers more apps, if Home shows it. */
+const moreApps = () =>
+  [...document.querySelectorAll("section")].find(
+    (each) => each.querySelector("h2")?.textContent === "Connect more apps"
+  ) ?? null;
 
-/** Toolkits only an admin connects, each asked for by someone. */
-const toolkits = [
-  "Asana",
-  "Basecamp",
-  "ClickUp",
-  "Dropbox",
-  "Figma",
-  "GitHub",
-].map((name) => ({
+/** Once Home shows the card that offers more apps. */
+const untilMoreApps = async () => {
+  await untilShown('section [aria-label="Connect more apps"]');
+};
+
+/** A person's own work account, connected. */
+const ownAccount = { scope: "personal", status: "active" } as const;
+
+/** Connectors anyone connects for themselves. */
+const connectors = ["Linear", "Notion"].map((name) => ({
+  id: name.toLowerCase(),
+  name,
+  source: "connector" as const,
+  auth: "managed" as const,
+}));
+
+/** Toolkits only an admin connects. */
+const toolkits = ["Asana", "Basecamp", "ClickUp", "Dropbox"].map((name) => ({
   id: name.toLowerCase(),
   name,
   source: "composio" as const,
@@ -423,27 +437,21 @@ describe("Home", () => {
     vi.unstubAllGlobals();
   });
 
-  it("sets Home up in one dialog, the work account to connect as the person beside a shared one, then other apps, and starts personal sign-in for the chosen one", async () => {
-    const { asked } = await openHome({
-      items: [],
-      who: admin,
-      accounts: [{ scope: "shared", status: "active" }],
-    });
+  it("sets Home up from a popover on its button: only the work accounts, one press from signing in as the person, beside a shared one", async () => {
+    const { asked } = await firstRun();
     await openSetup();
-    const parts = setup();
-    await press(buttonIn(document, "Connect Microsoft 365"));
+    const shown = setup();
+    await press(buttonIn(document, "Microsoft 365"));
     await press(buttonIn(document, "Sign in to Microsoft 365"));
-    expect({ parts, starts: asked.starts }).toStrictEqual({
-      parts: [
-        {
-          title: "Work account",
-          rows: [
-            ["Google Workspace", "Connect"],
-            ["Microsoft 365", "Connect"],
-          ],
-        },
-        { title: "Connectors", rows: [] },
-      ],
+    expect({ shown, starts: asked.starts }).toStrictEqual({
+      shown: {
+        title: "Choose your work account",
+        rows: [
+          ["Google Workspace", "Gmail & calendar"],
+          ["Microsoft 365", "Outlook & calendar"],
+        ],
+        controls: ["Google Workspace", "Microsoft 365"],
+      },
       starts: [
         {
           provider: "microsoft",
@@ -454,22 +462,22 @@ describe("Home", () => {
     });
   });
 
-  it("closes the setup on Escape with focus back on its button, and shows it afresh next time", async () => {
+  it("closes the setup on Escape with focus back on its button, and opens it again", async () => {
     const { asked } = await firstRun();
     await openSetup();
     await escape();
     const closed = {
       focus: focused(),
-      dialog: document.querySelector('[role="dialog"]'),
+      popover: document.querySelector('[role="dialog"]'),
     };
     await openSetup();
     expect({
       closed,
-      again: setup().map(({ title }) => title),
+      again: setup().title,
       starts: asked.starts,
     }).toStrictEqual({
-      closed: { focus: "Set up Home", dialog: null },
-      again: ["Work account", "Connectors"],
+      closed: { focus: "Set up Home", popover: null },
+      again: "Choose your work account",
       starts: [],
     });
   });
@@ -477,7 +485,7 @@ describe("Home", () => {
   it("puts focus back on Set up Home when the chosen account's sign-in is cancelled", async () => {
     const { asked } = await firstRun();
     await openSetup();
-    await press(buttonIn(document, "Connect Microsoft 365"));
+    await press(buttonIn(document, "Microsoft 365"));
     const signIn = buttonIn(document, "Sign in to Microsoft 365") !== undefined;
     await escape();
     expect({
@@ -587,264 +595,75 @@ describe("Home", () => {
     });
   });
 
-  it("opens the only offered suite's sign-in from the setup after disconnecting", async () => {
+  it("offers the one suite there is, to connect again after disconnecting", async () => {
     const { asked } = await openHome({
       items: [],
       providers: ["google"],
       accounts: [{ scope: "personal", status: "disconnected" }],
     });
     await openSetup();
-    await press(buttonIn(document, "Connect Google Workspace"));
+    const shown = setup();
+    await press(buttonIn(document, "Google Workspace"));
     await press(buttonIn(document, "Sign in to Google Workspace"));
-    expect(asked.starts).toStrictEqual([
-      {
-        provider: "google",
-        scope: "personal",
-        returnTo: "/connectors/native:google",
+    expect({ shown, starts: asked.starts }).toStrictEqual({
+      shown: {
+        title: "Connect your work account",
+        rows: [["Google Workspace", "Gmail & calendar"]],
+        controls: ["Google Workspace"],
       },
-    ]);
-  });
-
-  it("lists the person's other apps in the setup: their own account by its name, a shared one only as connected, and one whose access ran out as the Connectors page says it", async () => {
-    await openHome({
-      items: [],
-      accounts: [
-        { scope: "shared", status: "active" },
-        {
-          scope: "personal",
-          status: "active",
-          provider: "linear",
-          source: "connector",
-          accountName: "alex.smith@acme.test",
-        },
-        {
-          scope: "shared",
-          status: "active",
-          provider: "slack",
-          source: "composio",
-          accountName: "ops@acme.test",
-        },
-        {
-          scope: "personal",
-          status: "needs_reauth",
-          provider: "notion",
-          source: "connector",
-          accountName: "alex@acme.test",
-        },
-        {
-          scope: "shared",
-          status: "needs_reauth",
-          provider: "asana",
-          source: "composio",
-        },
-      ],
-      apps: [
-        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
-        { id: "slack", name: "Slack", source: "composio", auth: "managed" },
-        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
-        { id: "asana", name: "Asana", source: "composio", auth: "managed" },
-      ],
-    });
-    await openSetup();
-    expect(setup()).toStrictEqual([
-      {
-        title: "Work account",
-        rows: [
-          ["Google Workspace", "Connect"],
-          ["Microsoft 365", "Connect"],
-        ],
-      },
-      {
-        title: "Connectors",
-        rows: [
-          ["Linear", "alex.smith@acme.test"],
-          ["Slack", "Connected"],
-          ["Notion", "Sign in again"],
-          ["Asana", "Waiting for an admin"],
-        ],
-      },
-    ]);
-  });
-
-  it("signs in again from the setup to the very account whose access ran out", async () => {
-    const { asked } = await openHome({
-      items: [],
-      accounts: [
-        {
-          scope: "personal",
-          status: "needs_reauth",
-          provider: "notion",
-          source: "connector",
-          accountName: "alex@acme.test",
-        },
-      ],
-      apps: [
-        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
-      ],
-    });
-    await openSetup();
-    await press(buttonIn(document, "Sign in to Notion again"));
-    await untilGone('[role="dialog"] section');
-    const title = document.querySelector('[role="dialog"] h2')?.textContent;
-    await press(buttonIn(document, "Sign in to Notion"));
-    expect({ title, starts: asked.starts }).toStrictEqual({
-      title: "Sign in to Notion again",
       starts: [
         {
-          provider: "notion",
+          provider: "google",
           scope: "personal",
-          returnTo: "/connectors/connector:notion?again=1",
+          returnTo: "/connectors/native:google",
         },
       ],
     });
   });
 
-  it("says an app needs the person when one of its accounts ran out beside one that works, as the Connectors page does, offering sign-in again where it is theirs", async () => {
-    await openHome({
-      items: [],
-      accounts: [
-        {
-          scope: "shared",
-          status: "active",
-          provider: "linear",
-          source: "connector",
-        },
-        {
-          scope: "personal",
-          status: "needs_reauth",
-          provider: "linear",
-          source: "connector",
-          accountName: "alex@acme.test",
-        },
-        {
-          scope: "personal",
-          status: "active",
-          provider: "notion",
-          source: "connector",
-          accountName: "alex@acme.test",
-        },
-        {
-          scope: "shared",
-          status: "needs_reauth",
-          provider: "notion",
-          source: "connector",
-        },
-        {
-          scope: "personal",
-          status: "active",
-          provider: "miro",
-          source: "connector",
-          accountName: "alex@acme.test",
-        },
-        {
-          scope: "personal",
-          status: "needs_reauth",
-          provider: "miro",
-          source: "connector",
-          accountName: "alex.smith@acme.test",
-        },
-      ],
-      apps: [
-        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
-        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
-        { id: "miro", name: "Miro", source: "connector", auth: "managed" },
-      ],
-    });
-    await openSetup();
-    expect(rowsOf("Connectors")).toStrictEqual([
-      ["Linear", "Sign in again"],
-      ["Notion", "Waiting for an admin"],
-      ["Miro", "Sign in again"],
+  it("says where an account connected in another tab stands, and signs in again to the very one whose access ran out", async () => {
+    const home = await firstRun();
+    home.connectElsewhere([
+      ownAccount,
+      { scope: "personal", status: "needs_reauth", provider: "microsoft" },
     ]);
-  });
-
-  it("tells an admin to connect again a shared toolkit whose access ran out, and to sign in again to a shared connector", async () => {
-    await openHome({
-      items: [],
-      who: admin,
-      accounts: [
+    await openSetup();
+    const shown = setup();
+    await press(buttonIn(document, "Microsoft 365"));
+    await press(buttonIn(document, "Sign in to Microsoft 365"));
+    expect({ shown, starts: home.asked.starts }).toStrictEqual({
+      shown: {
+        title: "Choose your work account",
+        rows: [
+          ["Google Workspace", "Connected"],
+          ["Microsoft 365", "Sign in again"],
+        ],
+        controls: ["Microsoft 365"],
+      },
+      starts: [
         {
-          scope: "shared",
-          status: "needs_reauth",
-          provider: "asana",
-          source: "composio",
-        },
-        {
-          scope: "shared",
-          status: "needs_reauth",
-          provider: "notion",
-          source: "connector",
+          provider: "microsoft",
+          scope: "personal",
+          returnTo: "/connectors/native:microsoft?again=1",
         },
       ],
-      apps: [
-        { id: "asana", name: "Asana", source: "composio", auth: "managed" },
-        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
-      ],
-    });
-    await openSetup();
-    expect(rowsOf("Connectors")).toStrictEqual([
-      ["Asana", "Connect again"],
-      ["Notion", "Sign in again"],
-    ]);
-  });
-
-  it("recommends only what a member can connect, before the six places are filled", async () => {
-    await openHome({
-      items: [],
-      apps: [
-        ...toolkits,
-        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
-      ],
-      requests: [...toolkits.map(({ name }) => name), "Linear"],
-    });
-    await openSetup();
-    expect(rowsOf("Connectors")).toStrictEqual([["Linear", "Connect"]]);
-  });
-
-  it("recommends six apps at most, the rest on Connectors", async () => {
-    await openHome({
-      items: [],
-      who: admin,
-      apps: [
-        ...toolkits,
-        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
-      ],
-      requests: [...toolkits.map(({ name }) => name), "Linear"],
-    });
-    await openSetup();
-    expect({
-      rows: rowsOf("Connectors"),
-      more: document
-        .querySelector('[role="dialog"] a[href="/connectors"]')
-        ?.textContent.trim(),
-    }).toStrictEqual({
-      rows: toolkits.map(({ name }) => [name, "Connect"]),
-      more: "All connectors",
     });
   });
 
-  it("connects another app from the setup in its own dialog, the setup closed", async () => {
-    await openHome({
-      items: [],
-      apps: [
-        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
-      ],
-      requests: ["Linear"],
-    });
+  it("still offers the work accounts when the person's connections can't be read", async () => {
+    const home = await firstRun();
+    home.fail("list");
     await openSetup();
-    await press(buttonIn(document, "Connect Linear"));
-    await untilGone('[role="dialog"] section');
-    const dialogs = [...document.querySelectorAll('[role="dialog"]')];
-    expect({
-      dialogs: dialogs.length,
-      title: dialogs[0]?.querySelector("h2")?.textContent,
-    }).toStrictEqual({ dialogs: 1, title: "Connect Linear" });
+    await press(buttonIn(document, "Google Workspace"));
+    expect(buttonIn(document, "Sign in to Google Workspace")).toBeInstanceOf(
+      HTMLButtonElement
+    );
   });
 
   it("says plainly why a sign-in could not start, and lets the person try again", async () => {
     const { asked } = await firstRun();
     await openSetup();
-    await press(buttonIn(document, "Connect Microsoft 365"));
+    await press(buttonIn(document, "Microsoft 365"));
     await press(buttonIn(document, "Sign in to Microsoft 365"));
     const alert = await untilShown('[role="dialog"] [role="alert"]');
     const failure = alert.textContent;
@@ -855,166 +674,133 @@ describe("Home", () => {
     });
   });
 
-  it("says the person's apps didn't load when the first read of them fails, and reads them again when asked, keeping focus on Try again", async () => {
-    const home = await openHome({
+  it("offers more apps once the work account is connected, those people asked for first and four at most, the rest on Connectors", async () => {
+    await openHome({
       items: [],
-      accounts: [
+      who: admin,
+      accounts: [ownAccount],
+      apps: [
+        ...toolkits,
+        ...connectors,
+        { id: "outlook", name: "Outlook", source: "composio", auth: "managed" },
         {
-          scope: "personal",
-          status: "active",
-          provider: "linear",
-          source: "connector",
-          accountName: "alex.smith@acme.test",
+          id: "figma",
+          name: "Figma",
+          source: "composio",
+          auth: "managed",
+          offered: false,
         },
       ],
-      apps: [
-        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
-      ],
+      requests: ["Notion"],
     });
-    home.fail("list");
-    await openSetup();
-    const failed = {
-      rows: rowsOf("Connectors"),
-      more: document
-        .querySelector('[role="dialog"] a[href="/connectors"]')
+    await untilMoreApps();
+    expect({
+      rows: rowsIn(moreApps()),
+      more: moreApps()
+        ?.querySelector('a[href="/connectors"]')
         ?.textContent.trim(),
-    };
-    const retry = buttonIn(
-      document.querySelector('[role="dialog"]') ?? document,
-      "Try again"
-    );
-    retry?.focus();
-    await press(retry);
-    await untilGone('[role="dialog"] [aria-busy="true"]');
-    const stillFailing = {
-      rows: rowsOf("Connectors"),
-      focused: document.activeElement === retry,
-    };
-    home.mend("list");
-    await press(retry);
-    await untilGone('[role="dialog"] [aria-busy="true"]');
-    expect({ failed, stillFailing, again: rowsOf("Connectors") }).toStrictEqual(
-      {
-        failed: {
-          rows: [["This didn't load", "Try again"]],
-          more: "All connectors",
-        },
-        stillFailing: {
-          rows: [["This didn't load", "Try again"]],
-          focused: true,
-        },
-        again: [["Linear", "alex.smith@acme.test"]],
-      }
-    );
-  });
-
-  it("reads the setup again for the person's new role, the dialog staying open", async () => {
-    const home = await openHome({
-      items: [],
-      apps: [
-        ...toolkits.slice(0, 1),
-        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+    }).toStrictEqual({
+      rows: [
+        ["Notion", "Search and update pages, wikis, and databases"],
+        ["Linear", "Track issues, cycles, and team projects"],
+        ["ClickUp"],
+        ["Basecamp"],
       ],
-      requests: ["Asana", "Linear"],
-    });
-    await openSetup();
-    const asMember = rowsOf("Connectors");
-    await home.become(admin);
-    await untilGone('[role="dialog"] [aria-busy="true"]');
-    expect({ asMember, asAdmin: rowsOf("Connectors") }).toStrictEqual({
-      asMember: [["Linear", "Connect"]],
-      asAdmin: [
-        ["Asana", "Connect"],
-        ["Linear", "Connect"],
-      ],
+      more: "All connectors",
     });
   });
 
-  it("keeps the recommendations shown when a later read of what people asked for fails", async () => {
-    const home = await openHome({
-      items: [],
-      apps: [
-        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
-      ],
-      requests: ["Linear"],
-    });
-    await openSetup();
-    const first = rowsOf("Connectors");
-    await escape();
-    home.fail("appRequests");
-    await openSetup();
-    expect({ first, again: rowsOf("Connectors") }).toStrictEqual({
-      first: [["Linear", "Connect"]],
-      again: [["Linear", "Connect"]],
-    });
-  });
-
-  it("never shows one person's apps in another's setup, even when the other's first read fails", async () => {
-    const home = await openHome({
+  it("offers a member only apps they can connect, never one connected already, and connects the chosen one in its own dialog", async () => {
+    const { asked } = await openHome({
       items: [],
       accounts: [
+        ownAccount,
         {
-          scope: "personal",
+          scope: "shared",
           status: "active",
-          provider: "linear",
+          provider: "notion",
           source: "connector",
-          accountName: "alex.smith@acme.test",
         },
       ],
-      apps: [
-        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      apps: [...toolkits, ...connectors],
+    });
+    await untilMoreApps();
+    const offered = rowsIn(moreApps());
+    await press(buttonIn(document, "Connect Linear"));
+    const title = document.querySelector('[role="dialog"] h2')?.textContent;
+    await press(buttonIn(document, "Sign in to Linear"));
+    expect({ offered, title, starts: asked.starts }).toStrictEqual({
+      offered: [["Linear", "Track issues, cycles, and team projects"]],
+      title: "Connect Linear",
+      starts: [
+        {
+          provider: "linear",
+          scope: "personal",
+          returnTo: "/connectors/connector:linear",
+        },
       ],
-    });
-    await openSetup();
-    const theirs = rowsOf("Connectors");
-    await escape();
-    await home.become({
-      ...person,
-      userId: "user-2",
-      email: "user-2@acme.test",
-      name: "Ben de Vries",
-    });
-    home.fail("list");
-    await openSetup();
-    expect({ theirs, next: rowsOf("Connectors") }).toStrictEqual({
-      theirs: [["Linear", "alex.smith@acme.test"]],
-      next: [["This didn't load", "Try again"]],
     });
   });
 
-  it("keeps what the setup showed when a later read of the person's connections fails", async () => {
-    const home = await openHome({
+  it("keeps the dismissed card away on the next visit, and from that person alone", async () => {
+    const asPerson = {
       items: [],
-      accounts: [
-        {
-          scope: "personal",
-          status: "active",
-          provider: "linear",
-          source: "connector",
-          accountName: "alex.smith@acme.test",
-        },
-      ],
-      apps: [
-        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
-      ],
+      accounts: [ownAccount],
+      apps: connectors,
+    };
+    await openHome(asPerson);
+    await untilMoreApps();
+    await press(buttonIn(document, "Dismiss"));
+    const dismissed = {
+      card: moreApps(),
+      focusKept: document.activeElement?.contains(document.querySelector("h1")),
+    };
+    closeHome();
+    const home = await openHome(asPerson);
+    await home.readAgain();
+    const next = moreApps();
+    await home.become(
+      { ...person, userId: "user-2", email: "user-2@acme.test" },
+      [ownAccount]
+    );
+    await untilMoreApps();
+    expect({
+      dismissed,
+      next,
+      theirs: rowsIn(moreApps()).length,
+    }).toStrictEqual({
+      dismissed: { card: null, focusKept: true },
+      next: null,
+      theirs: 2,
     });
-    await openSetup();
-    const first = setup();
-    await escape();
-    home.fail("list");
-    await openSetup();
-    expect({ first, again: setup() }).toStrictEqual({
-      first: [
-        {
-          title: "Work account",
-          rows: [
-            ["Google Workspace", "Connect"],
-            ["Microsoft 365", "Connect"],
-          ],
-        },
-        { title: "Connectors", rows: [["Linear", "alex.smith@acme.test"]] },
-      ],
-      again: first,
+  });
+
+  it.each([
+    {
+      when: "the work account is only shared",
+      accounts: [{ scope: "shared", status: "active" }] as const,
+      apps: connectors,
+    },
+    {
+      when: "the person's access to it ran out",
+      accounts: [{ scope: "personal", status: "needs_reauth" }] as const,
+      apps: connectors,
+    },
+    {
+      when: "nothing is left to connect",
+      accounts: [ownAccount],
+      apps: toolkits,
+    },
+  ])("offers no more apps while $when", async ({ accounts, apps }) => {
+    const home = await openHome({
+      items: [question],
+      accounts: [...accounts],
+      apps,
+    });
+    await home.readAgain();
+    expect({ card: moreApps(), home: counts().home }).toStrictEqual({
+      card: null,
+      home: 1,
     });
   });
 
