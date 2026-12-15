@@ -28,6 +28,7 @@ import {
 } from "../../web/src/interview/lab.tsx";
 import type { LabRecordingHost } from "../../web/src/interview/lab.tsx";
 import { voiceLost } from "../../web/src/interview/live.ts";
+import { ChooseInterview } from "./choose.tsx";
 import { Enroll } from "./enroll.tsx";
 import { Report, ResultsSummary } from "./results.tsx";
 import { Hero, PageLink, PageTitle, Section, siteName } from "./site.tsx";
@@ -260,7 +261,10 @@ export const InterviewVisit = ({
     try {
       const answer = await transport.claim(token);
       history.replaceState(null, "", location.pathname + location.search);
-      await chooseLocale(answer.locale);
+      // Until they choose, the claim's language is a placeholder: the page keeps its own.
+      if (answer.revoked || answer.choice === undefined) {
+        await chooseLocale(answer.locale);
+      }
       setSession(answer);
     } catch (error) {
       // Only a refusal says the link is no good; anything else may pass on a retry.
@@ -286,6 +290,27 @@ export const InterviewVisit = ({
   if (session.revoked) {
     return <LabRevoked api={api} />;
   }
+  if (session.choice !== undefined) {
+    return (
+      <ChooseInterview
+        persona={session.persona}
+        personas={session.choice.personas}
+        submit={transport.chooseInterview}
+        reclaim={async () => await transport.claim("")}
+        api={api}
+        onSettled={(answer) => {
+          void (async () => {
+            await chooseLocale(answer.locale);
+            setSession(answer);
+          })();
+        }}
+        onClosed={() => {
+          setSession(null);
+          setFailed("refused");
+        }}
+      />
+    );
+  }
   // The interview stays as it is behind the report, so going back finds it unchanged.
   return (
     <>
@@ -307,6 +332,7 @@ export const InterviewVisit = ({
                 : undefined
             }
             recordingHost={recording}
+            languageChosen={session.languageChosen === true}
             {...session}
             renderResults={() => (
               <ResultsSummary

@@ -1,7 +1,10 @@
-import { publicEnrollmentSchema } from "@grasp-os/shared/interview-lab";
+import {
+  interviewChoiceSchema,
+  publicEnrollmentSchema,
+} from "@grasp-os/shared/interview-lab";
 import { describe, expect, it } from "vite-plus/test";
 
-import { enrollmentOf } from "./enrollment.ts";
+import { choiceOf, enrollmentOf } from "./enrollment.ts";
 
 const formOf = (fields: Record<string, string>) => {
   const form = new FormData();
@@ -54,5 +57,25 @@ describe("Research enrollment", () => {
     });
     expect(publicEnrollmentSchema.safeParse(random).success).toBeTruthy();
     expect(publicEnrollmentSchema.safeParse(chosen).success).toBeTruthy();
+  });
+
+  it("sends a staff invitation's choice in the shape the Worker takes, without the sign-up's fields", () => {
+    const own = choiceOf(formOf(typed), "self");
+    const chosen = choiceOf(formOf(typed), "persona");
+    const random = choiceOf(formOf({ ...typed, locale: "xx" }), "random");
+    expect([own, chosen, random]).toStrictEqual([
+      {
+        locale: "nl",
+        role: "self",
+        name: "Ada",
+        kind: "lead",
+        title: "Engineer",
+      },
+      { locale: "nl", role: "persona", personaId: typed.personaId },
+      { locale: "en", role: "random" },
+    ]);
+    for (const choice of [own, chosen, random]) {
+      expect(interviewChoiceSchema.safeParse(choice).success).toBeTruthy();
+    }
   });
 });

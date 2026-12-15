@@ -235,12 +235,14 @@ const Participant = ({
   api,
   inviteId,
   notice,
+  languageChosen,
   discardVoice,
   retry,
 }: {
   api: InterviewApi;
   inviteId: string;
   notice: number;
+  languageChosen: boolean;
   discardVoice: LabRecordingHost["discardVoice"] | undefined;
   retry: () => void;
 }) => {
@@ -248,7 +250,7 @@ const Participant = ({
   const [opened, setOpened] = useState<InterviewSession | Refused | null>(null);
   useEffect(() => {
     let current = true;
-    enterResearchVisit(api);
+    enterResearchVisit(api, languageChosen);
     reachLab(api, inviteId, notice, discardVoice);
     const load = async (): Promise<void> => {
       const session = await openInterview();
@@ -276,7 +278,7 @@ const Participant = ({
       releaseInterview();
       leaveInterview();
     };
-  }, [api, inviteId, notice, discardVoice]);
+  }, [api, inviteId, languageChosen, notice, discardVoice]);
   if (opened !== null && !isRefused(opened)) {
     return <InterviewPage session={opened} />;
   }
@@ -467,6 +469,7 @@ export const LabInterview = ({
   persona,
   renderResults,
   agreeToAdd,
+  languageChosen = false,
   participating = false,
   recordingAvailable = false,
   recordingRequired = false,
@@ -479,6 +482,8 @@ export const LabInterview = ({
   inviteId: string;
   renderResults?: (() => ReactNode) | undefined;
   agreeToAdd?: (() => Promise<null>) | undefined;
+  /** They just picked a language while setting up this invitation. */
+  languageChosen?: boolean;
   /** Without one, nothing is recorded or offered. */
   recordingHost?: LabRecordingHost | undefined;
 }) => {
@@ -528,6 +533,7 @@ export const LabInterview = ({
         api={api}
         inviteId={inviteId}
         notice={notice}
+        languageChosen={languageChosen}
         discardVoice={recordingHost?.discardVoice}
         retry={() => {
           setAttempt((previous) => previous + 1);

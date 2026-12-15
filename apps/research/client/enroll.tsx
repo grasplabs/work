@@ -1,11 +1,13 @@
 import type { PersonaOption } from "@grasp-os/shared/interview-lab";
 import { interviewLocales } from "@grasp-os/shared/onboarding";
+import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import {
   Alert,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import { Combobox } from "@grasp-os/ui/components/combobox";
 import {
   Field,
   FieldContent,
@@ -14,10 +16,6 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import { Link } from "@grasp-os/ui/components/link";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import {
   RadioGroup,
   RadioGroupItem,
@@ -31,7 +29,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import { ErrorText } from "../../web/src/error-text.tsx";
-import { isLocale, localeNames } from "../../web/src/i18n.ts";
+import { localeNames } from "../../web/src/i18n.ts";
+import { Choice } from "./choice.tsx";
 import { enrollmentOf } from "./enrollment.ts";
 import type { Role } from "./enrollment.ts";
 import { enroll } from "./transport.ts";
@@ -146,7 +145,8 @@ const useTurnstile = (
   };
 };
 
-const SelfFields = () => {
+/** Someone's own profile, as Stephen reads it: their name, and what they talk about. */
+export const SelfFields = () => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(styles.fields)}>
@@ -171,42 +171,92 @@ const SelfFields = () => {
         <FieldLabel>{t`Company (optional)`}</FieldLabel>
         <Input autoComplete="organization" maxLength={80} />
       </Field>
-      <Field>
+      <Field name="kind">
         <FieldLabel>{t`What to talk about`}</FieldLabel>
-        <NativeSelect name="kind" defaultValue="own">
-          <NativeSelectOption value="own">{t`My own work`}</NativeSelectOption>
-          <NativeSelectOption value="lead">
-            {t`The work of a team I lead`}
-          </NativeSelectOption>
-        </NativeSelect>
+        <Choice
+          label={t`What to talk about`}
+          items={[
+            { value: "own", label: t`My own work` },
+            { value: "lead", label: t`The work of a team I lead` },
+          ]}
+          defaultValue="own"
+        />
       </Field>
     </div>
   );
 };
 
-const PersonaField = ({ personas }: { personas: PersonaOption[] }) => {
+/** The fictional person to play, found by name; the first is chosen at first. */
+export const PersonaField = ({
+  personas,
+  description,
+}: {
+  personas: PersonaOption[];
+  /** When they get the person's background and facts. */
+  description: string;
+}) => {
   const { t } = useLingui();
   return (
     <Field>
       <FieldLabel>{t`Fictional person`}</FieldLabel>
-      <NativeSelect name="personaId" required>
-        {personas.map((persona) => (
-          <NativeSelectOption key={persona.id} value={persona.id}>
-            {[persona.name, persona.title, persona.company]
-              .filter((part) => part !== "")
-              .join(" · ")}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      <FieldDescription>
-        {t`You get their background and facts once you open your link.`}
-      </FieldDescription>
+      <Combobox
+        name="personaId"
+        required
+        placeholder={t`Search fictional people`}
+        triggerLabel={t`Show the fictional people`}
+        items={personas.map((persona) => ({
+          value: persona.id,
+          label: persona.name,
+          description: [persona.title, persona.company]
+            .filter((part) => part !== "")
+            .join(" · "),
+        }))}
+        defaultValue={personas[0]?.id ?? null}
+      />
+      <FieldDescription>{description}</FieldDescription>
     </Field>
   );
 };
 
+/**
+ * The language Stephen speaks: at first the page's. `onValueChange` hears
+ * each new one as it is picked.
+ */
+export const LanguageField = ({
+  defaultValue,
+  onValueChange,
+}: {
+  defaultValue: InterviewLocale;
+  onValueChange?: (locale: InterviewLocale) => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <Field name="locale">
+      <FieldLabel>{t`Interview language`}</FieldLabel>
+      <Choice
+        label={t`Interview language`}
+        items={interviewLocales.map((locale) => ({
+          value: locale,
+          label: localeNames[locale],
+        }))}
+        defaultValue={defaultValue}
+        onValueChange={(value) => {
+          const locale = interviewLocales.find((option) => option === value);
+          if (locale !== undefined) {
+            onValueChange?.(locale);
+          }
+        }}
+      />
+    </Field>
+  );
+};
+
+/** The page's language, as an interview language: English for any other. */
+export const pageInterviewLocale = (pageLocale: string): InterviewLocale =>
+  interviewLocales.find((locale) => locale === pageLocale) ?? "en";
+
 /** Whom the participant will be; asked only while there are fictional people to play. */
-const RoleChoice = ({
+export const RoleChoice = ({
   role,
   onRole,
 }: {
@@ -304,7 +354,6 @@ const SignUp = ({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const { box, failed, retry, reset } = useTurnstile(siteKey, setToken);
-  const pageLocale = isLocale(i18n.locale) ? i18n.locale : "en";
   const submit = async (form: HTMLFormElement) => {
     if (token === null) {
       setFailure(t`Wait for the check that you’re a person to finish.`);
@@ -333,22 +382,18 @@ const SignUp = ({
     >
       {personas.length > 0 ? <RoleChoice role={role} onRole={setRole} /> : null}
       {role === "self" ? <SelfFields /> : null}
-      {role === "persona" ? <PersonaField personas={personas} /> : null}
+      {role === "persona" ? (
+        <PersonaField
+          personas={personas}
+          description={t`You get their background and facts once you open your link.`}
+        />
+      ) : null}
       <div {...stylex.props(styles.pair)}>
         <Field name="email">
           <FieldLabel>{t`Your email address`}</FieldLabel>
           <Input autoComplete="email" maxLength={254} required type="email" />
         </Field>
-        <Field>
-          <FieldLabel>{t`Interview language`}</FieldLabel>
-          <NativeSelect name="locale" defaultValue={pageLocale}>
-            {interviewLocales.map((locale) => (
-              <NativeSelectOption key={locale} value={locale}>
-                {localeNames[locale]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
+        <LanguageField defaultValue={pageInterviewLocale(i18n.locale)} />
       </div>
       {/* Privacy opens in a tab of its own: reading it keeps what they typed here. */}
       <Text size="sm" color="muted">

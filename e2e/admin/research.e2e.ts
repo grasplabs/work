@@ -126,7 +126,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await page.getByRole("searchbox", { name: "Search interviews" }).fill(name);
   const participant = page.getByRole("link", { name: `Open ${name}` });
   await expect(participant).toBeVisible();
-  const stages = page.getByLabel("Filter by stage");
+  const stages = page.getByLabel("Filter by stage", { exact: true });
   await stages.getByText(/^Completed/u).click();
   await expect(participant).toHaveCount(0);
   await stages.getByText(/^Invited/u).click();

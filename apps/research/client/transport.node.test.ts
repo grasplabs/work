@@ -104,6 +104,32 @@ describe("Interview lab transport", () => {
     );
   });
 
+  it("sends a staff invitation's choice once and answers the claim as it stands, or the refusal", async () => {
+    const { chooseInterview, request } = setup();
+    const chosen = { locale: "nl", expiresAt: 1, recordingRequired: true };
+    request.mockResolvedValueOnce(Response.json(chosen));
+    request.mockResolvedValueOnce(
+      Response.json({ code: "interview.invalid" }, { status: 400 })
+    );
+    const choice = { locale: "nl", role: "random" } as const;
+    await expect(chooseInterview(choice)).resolves.toStrictEqual(chosen);
+    await expect(chooseInterview(choice)).rejects.toMatchObject({
+      code: "interview.invalid",
+    });
+    expect(
+      request.mock.calls.map(([path, options]) => [path, options?.body])
+    ).toStrictEqual([
+      [
+        "/api/interview",
+        JSON.stringify({ action: "chooseInterview", input: choice }),
+      ],
+      [
+        "/api/interview",
+        JSON.stringify({ action: "chooseInterview", input: choice }),
+      ],
+    ]);
+  });
+
   it("leaves a damaged fragment out of a session request so the cookie can resume it", async () => {
     const { claim, request } = setup();
     const token = "x".repeat(43);

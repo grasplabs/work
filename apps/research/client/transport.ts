@@ -1,6 +1,8 @@
 import type {
   Assessment,
+  InterviewChoice,
   PersonaBrief,
+  PersonaOption,
   PublicEnrollment,
   ResearchCatalog,
 } from "@grasp-os/shared/interview-lab";
@@ -25,9 +27,16 @@ import type { ResearchInvite } from "../../web/src/interview/research.tsx";
  * recorded (every interview agreed to under the recorded notice). Once
  * staff revoked the link, its language alone: the interview is closed,
  * and only theirs to withdraw or delete.
+ *
+ * A staff invitation asks first, before anything else, which language to
+ * speak and, unless staff gave a fictional person, whom the participant
+ * will be (`choice`, with the fictional people they may pick). Until the
+ * Worker holds that answer, its language is a placeholder.
  */
 export type Claimed =
   | (ResearchInvite & {
+      languageChosen?: true;
+      choice?: { personas: PersonaOption[] };
       persona?: PersonaBrief;
       recordingRequired: boolean;
       trainingAllowed: boolean;
@@ -202,6 +211,15 @@ export const labTransport = (
         "/api/session",
         /^[\w-]{43}$/u.test(token) ? { token } : {}
       ),
+    /**
+     * Answers a staff invitation's first question, once: the claim as it
+     * stands after it. A second answer is refused (`interview.invalid`).
+     */
+    chooseInterview: async (input: InterviewChoice) =>
+      await post<Claimed>("/api/interview", {
+        action: "chooseInterview",
+        input,
+      }),
     agreeVoiceProcessing: async () =>
       await post<null>("/api/interview", {
         action: "agreeVoiceProcessing",

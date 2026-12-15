@@ -3262,6 +3262,10 @@ msgstr "Allow {name}"
 msgid "Allow decimals"
 msgstr "Allow decimals"
 
+#: src/interview/research.tsx
+msgid "Allow Grasp to use my audio to train Stephen (optional)"
+msgstr "Allow Grasp to use my audio to train Stephen (optional)"
+
 #: src/settings/staff-access.tsx
 msgid "Allow Grasp's support team to sign in as an admin for setup or troubleshooting. Every action is recorded in your audit log."
 msgstr "Allow Grasp's support team to sign in as an admin for setup or troubleshooting. Every action is recorded in your audit log."
@@ -4632,6 +4636,10 @@ msgstr "Before you continue your interview"
 msgid "Before you make this change"
 msgstr "Before you make this change"
 
+#: ../research/client/choose.tsx
+msgid "Before you start"
+msgstr "Before you start"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Berlin"
@@ -5786,6 +5794,14 @@ msgstr "Choose someone in your company who can open this App."
 msgid "Choose the AI Grasp runs on"
 msgstr ""
 
+#: ../research/client/choose.tsx
+msgid "Choose the language Stephen speaks and who you’ll be in the interview. Your role can’t be changed later."
+msgstr "Choose the language Stephen speaks and who you’ll be in the interview. Your role can’t be changed later."
+
+#: ../research/client/choose.tsx
+msgid "Choose the language Stephen speaks."
+msgstr "Choose the language Stephen speaks."
+
 #: src/error-words.ts
 msgid "Choose today or a later start date."
 msgstr "Choose today or a later start date."
@@ -6543,6 +6559,7 @@ msgstr "Context"
 msgid "Context used"
 msgstr "Context used"
 
+#: ../research/client/choose.tsx
 #: src/agents/new-agent-steps.tsx
 #: src/interview/conversation.tsx
 #: src/interview/rating.tsx
@@ -7318,6 +7335,7 @@ msgstr "Delete conversation"
 msgid "Delete for good"
 msgstr "Delete for good"
 
+#: ../research/client/choose.tsx
 #: src/interview/closed.tsx
 #: src/interview/lab.tsx
 msgid "Delete it"
@@ -7327,6 +7345,7 @@ msgstr "Delete it"
 msgid "Delete key"
 msgstr "Delete key"
 
+#: ../research/client/choose.tsx
 #: src/interview/closed.tsx
 #: src/interview/lab.tsx
 msgid "Delete my interview"
@@ -7376,6 +7395,7 @@ msgstr "Delete this workflow"
 msgid "Delete your conversations in chat apps?"
 msgstr "Delete your conversations in chat apps?"
 
+#: ../research/client/choose.tsx
 #: src/interview/closed.tsx
 #: src/interview/lab.tsx
 msgid "Delete your interview?"
@@ -8312,10 +8332,6 @@ msgstr "Each step is a button: the arrow keys go to the nearest step that way, a
 msgctxt "older chats"
 msgid "Earlier"
 msgstr "Earlier"
-
-#: src/interview/research.tsx
-msgid "Earlier agreements keep their original retention and statistics terms and allow no training."
-msgstr "Earlier agreements keep their original retention and statistics terms and allow no training."
 
 #: src/chat/thread.tsx
 msgid "Earlier messages"
@@ -9744,10 +9760,6 @@ msgstr "For whom"
 msgid "For your latest visit, Grasp also keeps your screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
 msgstr "For your latest visit, Grasp also keeps your screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
 
-#: src/interview/research.tsx
-msgid "For your latest visit, Grasp measures screen size category, speaking time, pauses, overlap, response delays and microphone or connection problems. These measurements contain no audio."
-msgstr "For your latest visit, Grasp measures screen size category, speaking time, pauses, overlap, response delays and microphone or connection problems. These measurements contain no audio."
-
 #: src/brain/memory-document.tsx
 msgid "Forget"
 msgstr "Forget"
@@ -10438,10 +10450,6 @@ msgstr "Grasp deleted the recordings of your interview. Your transcript is kept 
 msgid "Grasp deleted the recordings of your interview. Your transcript is kept until {until}."
 msgstr "Grasp deleted the recordings of your interview. Your transcript is kept until {until}."
 
-#: src/interview/research.tsx
-msgid "Grasp deletes unaccepted invitations and contact details, including your email and invite details, within 30 days of invitation. If you agree, Grasp keeps your interview, transcript, recordings, feedback, review notes and measurements until {date}, up to five years from invitation. Names, job titles, teams and companies you or Stephen mention stay in the transcript and any audio until then unless deleted sooner."
-msgstr "Grasp deletes unaccepted invitations and contact details, including your email and invite details, within 30 days of invitation. If you agree, Grasp keeps your interview, transcript, recordings, feedback, review notes and measurements until {date}, up to five years from invitation. Names, job titles, teams and companies you or Stephen mention stay in the transcript and any audio until then unless deleted sooner."
-
 #: src/settings/chat-accounts.tsx
 msgid "Grasp deletes what it keeps of every conversation you had with Stephen in a chat app, and what your Brain kept from them. He starts afresh the next time you write. The messages stay in the chat app itself. This can't be undone."
 msgstr "Grasp deletes what it keeps of every conversation you had with Stephen in a chat app, and what your Brain kept from them. He starts afresh the next time you write. The messages stay in the chat app itself. This can't be undone."
@@ -10553,8 +10561,8 @@ msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp keeps it sealed and never shows it again."
 
 #: src/interview/research.tsx
-msgid "Grasp keeps no audio."
-msgstr "Grasp keeps no audio."
+msgid "Grasp keeps no audio and never trains AI on your interview. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward."
+msgstr "Grasp keeps no audio and never trains AI on your interview. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward."
 
 #: src/settings/erasures.tsx
 msgid "Grasp keeps no copy of it, so type it in full."
@@ -10638,12 +10646,12 @@ msgid "Grasp reads your files and makes them searchable for whoever you share th
 msgstr "Grasp reads your files and makes them searchable for whoever you share them with."
 
 #: src/interview/research.tsx
-msgid "Grasp records both voices during the interview. Muting stops recording your microphone, but Stephen’s voice is still recorded. The sound check, guide and pauses are excluded."
-msgstr "Grasp records both voices during the interview. Muting stops recording your microphone, but Stephen’s voice is still recorded. The sound check, guide and pauses are excluded."
+msgid "Grasp records both voices during the interview, excluding the sound check and pauses. Muting stops your microphone, not Stephen’s voice."
+msgstr "Grasp records both voices during the interview, excluding the sound check and pauses. Muting stops your microphone, not Stephen’s voice."
 
 #: src/interview/research.tsx
-msgid "Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. Recordings are stored privately in the EU, heard only by Grasp researchers to check interview quality, never used to train AI and deleted by {date}. You can stop recording and delete the recordings at any time and keep your interview."
-msgstr "Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. Recordings are stored privately in the EU, heard only by Grasp researchers to check interview quality, never used to train AI and deleted by {date}. You can stop recording and delete the recordings at any time and keep your interview."
+msgid "Grasp records both voices during the interview, excluding the sound check and pauses. Muting stops your microphone, not Stephen’s voice. Kept until {date}, never for AI training."
+msgstr "Grasp records both voices during the interview, excluding the sound check and pauses. Muting stops your microphone, not Stephen’s voice. Kept until {date}, never for AI training."
 
 #: src/inbox/decision-confirmation.tsx
 msgid "Grasp records this answer only once you confirm it here. Check what is asked and what you answer."
@@ -10668,10 +10676,6 @@ msgstr "Grasp researchers can read your transcript, facts and feedback as you go
 #: ../research/client/info.tsx
 msgid "Grasp researchers compare interviewer versions using results, feedback, transcripts and recordings. If the review can’t give a score, we leave it blank."
 msgstr "Grasp researchers compare interviewer versions using results, feedback, transcripts and recordings. If the review can’t give a score, we leave it blank."
-
-#: src/interview/research.tsx
-msgid "Grasp researchers read your transcript, facts and feedback. Nothing goes to your employer or any company’s Grasp. Please leave out confidential information and other people’s personal details."
-msgstr "Grasp researchers read your transcript, facts and feedback. Nothing goes to your employer or any company’s Grasp. Please leave out confidential information and other people’s personal details."
 
 #: src/brain/interview-links.tsx
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
@@ -10735,8 +10739,8 @@ msgid "Grasp stops using it and its key is removed. You can choose another way r
 msgstr "Grasp stops using it and its key is removed. You can choose another way right after."
 
 #: src/interview/research.tsx
-msgid "Grasp stores recordings in the EU with Cloudflare. Grasp researchers listen for research and quality review. Grasp can train Stephen with your audio only if you agree separately below."
-msgstr "Grasp stores recordings in the EU with Cloudflare. Grasp researchers listen for research and quality review. Grasp can train Stephen with your audio only if you agree separately below."
+msgid "Grasp stores recordings in the EU. We keep your interview and recording for up to 5 years, until {date}. After that, only anonymous statistics remain. Training Stephen with your audio is optional."
+msgstr "Grasp stores recordings in the EU. We keep your interview and recording for up to 5 years, until {date}. After that, only anonymous statistics remain. Training Stephen with your audio is optional."
 
 #: ../research/client/info.tsx
 msgid "Grasp stores recordings privately in the EU with Cloudflare. Grasp researchers listen to them for research and quality review."
@@ -10937,8 +10941,8 @@ msgid "Held a run's start for someone to confirm"
 msgstr "Held a run's start for someone to confirm"
 
 #: src/interview/research.tsx
-msgid "Help Grasp improve its AI interviewer"
-msgstr "Help Grasp improve its AI interviewer"
+msgid "Help Grasp improve Stephen"
+msgstr "Help Grasp improve Stephen"
 
 #: src/home/home-mail-body.tsx
 msgid "Help me adjust my reply to {who} about “{about}”."
@@ -11162,10 +11166,6 @@ msgctxt "a workflow"
 msgid "How it works"
 msgstr "How it works"
 
-#: src/interview/research.tsx
-msgid "How long Grasp keeps your data"
-msgstr "How long Grasp keeps your data"
-
 #: ../research/client/info.tsx
 msgid "How long it’s kept"
 msgstr "How long it’s kept"
@@ -11282,10 +11282,6 @@ msgstr "HR"
 #: src/interview/lab.tsx
 msgid "I agree and want to continue"
 msgstr "I agree and want to continue"
-
-#: src/interview/research.tsx
-msgid "I agree that Grasp may use my interview audio to train and improve Stephen, its AI interviewer (optional)"
-msgstr "I agree that Grasp may use my interview audio to train and improve Stephen, its AI interviewer (optional)"
 
 #: src/interview/research.tsx
 msgid "I agree to audio recording (required)"
@@ -11435,8 +11431,8 @@ msgid "If you agreed to your interview before recording became part of taking pa
 msgstr "If you agreed to your interview before recording became part of taking part, your choice stands: Grasp records only if you turned recording on, and stopping it deletes the recordings while your interview goes on."
 
 #: src/interview/research.tsx
-msgid "If you choose to be recorded below, Grasp stores the recordings in the EU with Cloudflare."
-msgstr "If you choose to be recorded below, Grasp stores the recordings in the EU with Cloudflare."
+msgid "If you allow recording below, Grasp stores it in the EU. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward, and never train AI on it."
+msgstr "If you allow recording below, Grasp stores it in the EU. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward, and never train AI on it."
 
 #: ../research/client/info.tsx
 msgid "If you lose access to your link, or want your interview deleted, write to info@joingrasp.com."
@@ -12289,6 +12285,7 @@ msgstr "Keep it"
 msgid "Keep it running"
 msgstr "Keep it running"
 
+#: ../research/client/choose.tsx
 #: src/interview/closed.tsx
 #: src/interview/lab.tsx
 msgid "Keep my interview"
@@ -12590,10 +12587,6 @@ msgstr "Leave out"
 #: src/pages/leave-confirm-dialog.tsx
 msgid "Leave this page?"
 msgstr "Leave this page?"
-
-#: src/interview/research.tsx
-msgid "Leave this unchecked to take part without training. This permission excludes transcripts and training by other companies. Choose “Stop audio training” on your private link at any time to prevent future use for training. Your interview, recording and quality review continue."
-msgstr "Leave this unchecked to take part without training. This permission excludes transcripts and training by other companies. Choose “Stop audio training” on your private link at any time to prevent future use for training. Your interview, recording and quality review continue."
 
 #: src/home/home-list.tsx
 msgid "Left out"
@@ -15568,6 +15561,10 @@ msgstr "Only an admin resets an App’s data: every record goes for good, and it
 #: src/connections/connector-form.tsx
 msgid "Only for internal servers behind your company VPN or firewall with no public URL."
 msgstr "Only for internal servers behind your company VPN or firewall with no public URL."
+
+#: src/interview/research.tsx
+msgid "Only Grasp can use the audio for this. You can stop future training through your private link and still take part."
+msgstr "Only Grasp can use the audio for this. You can stop future training through your private link and still take part."
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
@@ -18940,6 +18937,10 @@ msgstr "Saving"
 msgid "Saving to memory"
 msgstr "Saving to memory"
 
+#: ../research/client/choose.tsx
+msgid "Saving your choice…"
+msgstr "Saving your choice…"
+
 #: src/home/home-preferences-dialog.tsx
 msgid "Saving your preferences…"
 msgstr "Saving your preferences…"
@@ -19086,6 +19087,10 @@ msgstr "Search doesn't cover your most recent messages. Delete chats you no long
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
 msgstr "Search events by person or ID"
+
+#: ../research/client/enroll.tsx
+msgid "Search fictional people"
+msgstr "Search fictional people"
 
 #: src/apps/app-code.tsx
 msgid "Search files"
@@ -19910,6 +19915,10 @@ msgstr "Show the contents of {type}"
 #: src/activity/audit-log.tsx
 msgid "Show the events"
 msgstr "Show the events"
+
+#: ../research/client/enroll.tsx
+msgid "Show the fictional people"
+msgstr "Show the fictional people"
 
 #: src/settings/time-zone-field.tsx
 msgid "Show the time zones"
@@ -21022,10 +21031,6 @@ msgstr "Stopped working"
 msgid "Stopped."
 msgstr "Stopped."
 
-#: src/interview/research.tsx
-msgid "Stopping recording ends your participation, deletes all recordings and stops future training with your audio. No statistics are kept. Your transcript stays until {date} unless you delete your interview sooner."
-msgstr "Stopping recording ends your participation, deletes all recordings and stops future training with your audio. No statistics are kept. Your transcript stays until {date} unless you delete your interview sooner."
-
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/run-panel.tsx
 msgid "Stops the run"
@@ -21304,17 +21309,21 @@ msgstr "Taking long? Try again"
 msgid "Taking part is by invitation at the moment. If you were invited, open the private link from your email."
 msgstr "Taking part is by invitation at the moment. If you were invited, open the private link from your email."
 
-#: src/interview/research.tsx
-msgid "Taking part is optional and for people aged 18 or older. Grasp uses what you share only for this research, never to train AI models."
-msgstr "Taking part is optional and for people aged 18 or older. Grasp uses what you share only for this research, never to train AI models."
-
-#: src/interview/research.tsx
-msgid "Taking part is optional and for people aged 18 or older. Recording is required. Audio training is your choice."
-msgstr "Taking part is optional and for people aged 18 or older. Recording is required. Audio training is your choice."
-
 #: ../research/client/info.tsx
 msgid "Taking part is optional, and nothing starts before you agree. Grasp uses your interview for research and quality review. ElevenLabs processes your voice in the United States and may keep transcript data there for up to 30 days. Mistral reviews the transcript and may keep it for up to 30 days. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
 msgstr "Taking part is optional, and nothing starts before you agree. Grasp uses your interview for research and quality review. ElevenLabs processes your voice in the United States and may keep transcript data there for up to 30 days. Mistral reviews the transcript and may keep it for up to 30 days. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
+
+#: src/interview/research.tsx
+msgid "Taking part is voluntary (18+). Grasp staff review your interview to improve Stephen, never sharing it with your employer. ElevenLabs processes your live voice in the US with your first name, role, team and company. Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days."
+msgstr "Taking part is voluntary (18+). Grasp staff review your interview to improve Stephen, never sharing it with your employer. ElevenLabs processes your live voice in the US with your first name, role, team and company. Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days."
+
+#: src/interview/research.tsx
+msgid "Taking part is voluntary (18+). Grasp staff review your interview to improve Stephen, never sharing it with your employer. ElevenLabs processes your live voice in the US, Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days."
+msgstr "Taking part is voluntary (18+). Grasp staff review your interview to improve Stephen, never sharing it with your employer. ElevenLabs processes your live voice in the US, Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days."
+
+#: src/interview/research.tsx
+msgid "Taking part is voluntary (18+). Grasp staff review your interview to improve Stephen, never sharing it with your employer. ElevenLabs processes your live voice in the US, Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days. For this fictional role, only Grasp staff see AI estimates of how you played it, never to judge you."
+msgstr "Taking part is voluntary (18+). Grasp staff review your interview to improve Stephen, never sharing it with your employer. ElevenLabs processes your live voice in the US, Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days. For this fictional role, only Grasp staff see AI estimates of how you played it, never to judge you."
 
 #: ../research/client/info.tsx
 msgid "Taking part means being recorded: you confirm it with its own tick box before the interview starts. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
@@ -21645,6 +21654,10 @@ msgstr "That address wasn’t kept out."
 #: src/error-words.ts
 msgid "That AI provider isn't connected."
 msgstr "That AI provider isn't connected."
+
+#: ../research/client/choose.tsx
+msgid "That choice is no longer available. Choose again."
+msgstr "That choice is no longer available. Choose again."
 
 #: src/guest-sign-in.tsx
 msgid "That code didn't work. Check it, or ask for a new one."
@@ -22477,6 +22490,10 @@ msgstr "The request allows nothing until an admin grants it. They see what the a
 #: ../research/client/info.tsx
 msgid "The research is for people aged 18 or older. Grasp Research uses your email address to send your private link, which Cloudflare delivers, and deletes it within 30 days. Cloudflare hosts this site, and Cloudflare Turnstile checks that a person is signing up."
 msgstr "The research is for people aged 18 or older. Grasp Research uses your email address to send your private link, which Cloudflare delivers, and deletes it within 30 days. Cloudflare hosts this site, and Cloudflare Turnstile checks that a person is signing up."
+
+#: ../research/client/choose.tsx
+msgid "The research team chose your role: you’ll play {name}, a fictional person. You’ll read their background and facts after you agree to take part."
+msgstr "The research team chose your role: you’ll play {name}, a fictional person. You’ll read their background and facts after you agree to take part."
 
 #: src/brain/interview-teams.tsx
 msgid "The rest of the team gets their links once the lead has talked, on {date} at the latest."
@@ -25160,8 +25177,16 @@ msgid "Use your own API key"
 msgstr "Use your own API key"
 
 #: src/interview/research.tsx
-msgid "Use your private link in this browser or email info@joingrasp.com to change your choices. Deleting your interview withdraws consent and removes the interview and recordings. No statistics are kept. Backups may keep a copy for up to 30 days after deletion."
-msgstr "Use your private link in this browser or email info@joingrasp.com to change your choices. Deleting your interview withdraws consent and removes the interview and recordings. No statistics are kept. Backups may keep a copy for up to 30 days after deletion."
+msgid "Use your private link anytime to delete your interview. We keep no statistics if you do. Read our <0>privacy page</0>."
+msgstr "Use your private link anytime to delete your interview. We keep no statistics if you do. Read our <0>privacy page</0>."
+
+#: src/interview/research.tsx
+msgid "Use your private link anytime to stop recording and delete the audio while keeping your interview, or delete your whole interview with no statistics kept. Read our <0>privacy page</0>."
+msgstr "Use your private link anytime to stop recording and delete the audio while keeping your interview, or delete your whole interview with no statistics kept. Read our <0>privacy page</0>."
+
+#: src/interview/research.tsx
+msgid "Use your private link to stop recording or delete the interview. Stopping ends the interview and erases the audio. The transcript stays until {date} unless you delete the interview. Neither option leaves statistics. See our <0>privacy page</0>."
+msgstr "Use your private link to stop recording or delete the interview. Stopping ends the interview and erases the audio. The transcript stays until {date} unless you delete the interview. Neither option leaves statistics. See our <0>privacy page</0>."
 
 #. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
 #: src/chat/thread.tsx
@@ -26432,10 +26457,6 @@ msgstr "When"
 msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
 msgstr "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
 
-#: src/interview/research.tsx
-msgid "When a completed interview expires, Grasp keeps only anonymous statistics to compare interviewer versions. Grasp keeps none if you stop taking part or Grasp revokes your link. These include scores, ratings, review grades, counts of facts found and corrected, duration, conversation measurements, device type, language and invitation month. They contain no audio, transcript or personal details and can’t be linked to you."
-msgstr "When a completed interview expires, Grasp keeps only anonymous statistics to compare interviewer versions. Grasp keeps none if you stop taking part or Grasp revokes your link. These include scores, ratings, review grades, counts of facts found and corrected, duration, conversation measurements, device type, language and invitation month. They contain no audio, transcript or personal details and can’t be linked to you."
-
 #: src/brain/sources-page.tsx
 msgid "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
 msgstr "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
@@ -26817,10 +26838,6 @@ msgstr "Who to share with couldn't be read. Try again in a moment."
 #: src/connections/scope-cards.tsx
 msgid "Who uses it"
 msgstr "Who uses it"
-
-#: src/interview/research.tsx
-msgid "Who uses your interview"
-msgstr "Who uses your interview"
 
 #: ../research/client/enroll.tsx
 msgid "Who will you be in the interview?"
@@ -27513,10 +27530,6 @@ msgstr "You haven’t chosen a main model, so AI stops for every chat, app, and 
 msgid "You haven't run it yet. Only your own runs show here."
 msgstr "You haven't run it yet. Only your own runs show here."
 
-#: src/interview/research.tsx
-msgid "You need a microphone. ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. Cloudflare hosts this site and delivers your invitation email."
-msgstr "You need a microphone. ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. Cloudflare hosts this site and delivers your invitation email."
-
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."
 msgstr "You no longer have access to Grasp."
@@ -27559,13 +27572,9 @@ msgstr "You withdrew. What the Brain kept of it is being removed."
 msgid "You work in {name}"
 msgstr "You work in {name}"
 
-#: src/interview/research.tsx
-msgid "You’ll play a fictional person. Stephen is told only who they are and where they work, never their background or notes. After the interview, an AI review estimates whether your answers followed the role and its style, how each fact came up and whether Stephen’s notes match what you said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
-msgstr "You’ll play a fictional person. Stephen is told only who they are and where they work, never their background or notes. After the interview, an AI review estimates whether your answers followed the role and its style, how each fact came up and whether Stephen’s notes match what you said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
-
-#: src/interview/research.tsx
-msgid "You’ll talk about your own work, so ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
-msgstr "You’ll talk about your own work, so ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
+#: ../research/client/choose.tsx
+msgid "You’ll read their background and facts after you agree to take part."
+msgstr "You’ll read their background and facts after you agree to take part."
 
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
@@ -27718,9 +27727,9 @@ msgstr "Your changes go live for everyone it is shared with."
 msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Your changes were only partly published. Publish again to finish."
 
-#: src/interview/research.tsx
-msgid "Your choices"
-msgstr "Your choices"
+#: ../research/client/choose.tsx
+msgid "Your choice wasn’t saved. Check your connection and try again."
+msgstr "Your choice wasn’t saved. Check your connection and try again."
 
 #: src/error-words.ts
 msgid "Your choices weren't kept. Save them again."
@@ -27875,6 +27884,7 @@ msgstr "Your export's files"
 msgid "Your Home preferences are saved."
 msgstr "Your Home preferences are saved."
 
+#: ../research/client/choose.tsx
 #: src/interview/lab.tsx
 #: src/interview/page.tsx
 msgid "Your interview and any recordings have been deleted."
@@ -27964,6 +27974,10 @@ msgstr "Your own word"
 #: ../research/client/interview.tsx
 msgid "Your privacy"
 msgstr "Your privacy"
+
+#: ../research/client/choose.tsx
+msgid "Your private link stops working and your interview is deleted. Backups may keep a copy for up to 30 days."
+msgstr "Your private link stops working and your interview is deleted. Backups may keep a copy for up to 30 days."
 
 #: src/settings/ai-providers.tsx
 msgid "Your provider keys stay saved, so you can switch back at any time."
