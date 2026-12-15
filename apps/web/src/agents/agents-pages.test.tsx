@@ -8,6 +8,7 @@ import type {
 } from "@grasp-os/shared/agents";
 import { companyToolClasses } from "@grasp-os/shared/connect";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -18,6 +19,7 @@ import {
   useSearch,
   createRouter,
   lazyRouteComponent,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, useState } from "react";
@@ -33,6 +35,8 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { forgetActiveChats } from "../chat/active-chat.ts";
+import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { CoreTimeoutError } from "../core.ts";
 import { InFrame } from "../frame/in-frame.ts";
 import { Route as NewAgentRoute } from "../routes/_shell.agents.new.tsx";
@@ -241,6 +245,10 @@ const mounted = async (
       return settings;
     },
   };
+  const chats = {
+    offered: async () =>
+      await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
+  };
   const core = {
     // A connection is open: a read that only hung is read again at once.
     connected: true,
@@ -250,27 +258,37 @@ const mounted = async (
         connections: typeof connections;
         instructions: typeof instructions;
         orgSettings: typeof orgSettings;
+        chats: typeof chats;
       }) => Promise<T>
-    ): Promise<T> => await action({ connections, instructions, orgSettings }),
+    ): Promise<T> =>
+      await action({ connections, instructions, orgSettings, chats }),
   };
   const rootRoute = createRootRoute();
-  const overview = createRoute({
+  // Grasp's chat goes from page to page in the shell; the new agent's page is in it.
+  const shell = createRoute({
+    id: "_shell",
     getParentRoute: () => rootRoute,
+    beforeLoad: () => ({ identity: anna }),
+    component: () => (
+      <SidebarProvider>
+        <GlobalChatProvider>
+          <Outlet />
+        </GlobalChatProvider>
+      </SidebarProvider>
+    ),
+  });
+  const overview = createRoute({
+    getParentRoute: () => shell,
     path: "/agents",
     component: () => <main>{shown}</main>,
     validateSearch: (search: Record<string, unknown>) => ({
       tab: agentsTabOf(search.tab),
     }),
   });
-  // Place the file route under this test's root as the generated tree does.
-  const at = {
-    getParentRoute: () => rootRoute,
+  // Place the file route under the shell as the generated tree does.
+  const location = {
     path: "/agents/new",
-    id: "/agents/new",
-  };
-  const create = NewAgentRoute.update({
-    ...NewAgentRoute.options,
-    ...at,
+    getParentRoute: () => shell,
     component:
       code === undefined
         ? newAgentPage
@@ -278,11 +296,14 @@ const mounted = async (
             await code;
             return { default: newAgentPage };
           }),
-  });
+  };
+  // SAFETY: the path and parent the generated route tree gives this route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const create = NewAgentRoute.update(location as never);
   const router = createRouter({
-    routeTree: rootRoute.addChildren([overview, create]),
+    routeTree: rootRoute.addChildren([shell.addChildren([overview, create])]),
     history,
-    context: { core, identity: anna },
+    context: { core },
     // A page that would show something while it loads shows it at once.
     defaultPendingMs: 0,
     defaultPendingMinMs: 0,
@@ -425,18 +446,10 @@ const buttonStarting = (words: string) =>
     each.textContent?.trim().startsWith(words)
   );
 
-/** What the new agent's guided stage shows right now: its heading and Name field value. */
+/** What the new agent's stage shows right now: its heading, and what its chat's box holds. */
 const stageSnapshot = () => ({
   heading: document.querySelector("h1")?.textContent,
-  name: [...document.querySelectorAll<HTMLInputElement>("input")].find(
-    (input) => {
-      const id = input.getAttribute("aria-labelledby") ?? input.id;
-      return (
-        document.querySelector(`label[for='${id}'], #${CSS.escape(id)}`)
-          ?.textContent === "Name"
-      );
-    }
-  )?.value,
+  box: document.querySelector('[role="textbox"]')?.textContent,
 });
 
 /** Whether the page says it didn't load. */
@@ -586,6 +599,9 @@ describe("the company's agents, on pages of their own", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    forgetActiveChats();
+    localStorage.clear();
+    sessionStorage.clear();
   });
 
   describe("the Agents page", () => {
@@ -679,27 +695,25 @@ describe("the company's agents, on pages of their own", () => {
     });
 
     it.each([
-      ["inbox", "Sort the inbox", "Inbox sorter"],
-      ["meetings", "Prepare meetings", "Meeting prep"],
-      ["report", "Write the weekly report", "Weekly reporter"],
+      ["inbox", "Sort my new mail, and draft replies to what is urgent."],
+      [
+        "meetings",
+        "Before each meeting, tell me who is coming and what is still open.",
+      ],
+      [
+        "report",
+        "Write a short report each week on what got done, what is late and what needs a decision.",
+      ],
     ])(
-      "skips straight to Shape with %s prefilled when arriving from a starting point",
-      async (key, label, name) => {
+      "goes straight to the chat with %s in its box when arriving from a starting point",
+      async (key, ask) => {
         await mounted(<Overview makes={false} makesOwn managed={undefined} />);
         await press(
           document.querySelector(`a[href='/agents/new?template=${key}']`)
         );
-        const pill = [...document.querySelectorAll("button")].find(
-          (each) => each.textContent?.trim() === label
-        );
-        expect({
-          heading: document.querySelector("h1")?.textContent,
-          selected: pill?.getAttribute("aria-pressed"),
-          name: stageSnapshot().name,
-        }).toStrictEqual({
-          heading: "Shape your agent",
-          selected: "true",
-          name,
+        expect(stageSnapshot()).toStrictEqual({
+          heading: "New agent",
+          box: ask,
         });
       }
     );
@@ -735,7 +749,7 @@ describe("the company's agents, on pages of their own", () => {
           "Always in your control",
         ].map((title) => document.body.textContent.includes(title)),
       }).toStrictEqual({
-        asked: [["own"], ["setting"]],
+        asked: [["setting"]],
         // The Agents pages say it; the onboarding stage doesn't stand under it.
         notice: undefined,
         heading: "Meet your agent",
@@ -825,7 +839,10 @@ describe("the company's agents, on pages of their own", () => {
         after: stageSnapshot(),
       }).toStrictEqual({
         reads: 2,
-        before: { heading: "Shape your agent", name: "Inbox sorter" },
+        before: {
+          heading: "New agent",
+          box: "Sort my new mail, and draft replies to what is urgent.",
+        },
         whileRead: before,
         after: before,
       });
@@ -898,7 +915,7 @@ describe("the company's agents, on pages of their own", () => {
         history
       );
       await press(document.querySelector("a[href='/agents/new']"));
-      expect(asked).toStrictEqual([["own"], ["setting"]]);
+      expect(asked).toStrictEqual([["setting"]]);
       expect(history.location.pathname).toBe("/agents");
     });
 

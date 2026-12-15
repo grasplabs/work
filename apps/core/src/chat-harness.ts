@@ -307,7 +307,7 @@ export interface TurnRequest {
     subject?: QuestionSubject;
     /** What the person picked with `@` in it, each by name. */
     mentions?: QuestionMention[];
-    /** What "Make something" started the chat to make, if it did. */
+    /** What the chat was started to make, if it was. */
     make?: ChatMake;
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
@@ -762,6 +762,20 @@ const shownBuilt = ({ plan, app, workflow }: QuestionBuilt): ShownBuilt => ({
   plan,
   ...(app === undefined ? {} : { app }),
   ...(workflow === undefined ? {} : { workflow }),
+});
+
+/**
+ * What the turn's prompt and tools go by: its context, with what the chat
+ * was started to make. One that makes an agent builds nothing else, so it
+ * is told nothing of building or plans.
+ */
+const contextOf = ({
+  context: turn,
+  question: { make },
+}: TurnRequest): TurnContext => ({
+  ...turn,
+  ...(make === undefined ? {} : { make }),
+  ...(make?.kind === "agent" ? { builds: false } : {}),
 });
 
 /**
@@ -3879,11 +3893,12 @@ export class ChatHarness {
     const { own } = this.#host;
     return {
       env,
-      apis: apisFor(
-        request.shared,
-        request.context.builds === true,
-        isChannelWorkspace(scope.workspaceId)
-      ),
+      apis: apisFor({
+        shared: request.shared,
+        builds: request.context.builds === true,
+        setsUp: request.question.make?.kind === "agent",
+        channel: isChannelWorkspace(scope.workspaceId),
+      }),
       scope,
       runs: {
         open: async (opening) =>
@@ -4031,10 +4046,7 @@ export class ChatHarness {
           this.#asked.since = true;
         },
         ...turn,
-        context:
-          request.question.make === undefined
-            ? request.context
-            : { ...request.context, make: request.question.make },
+        context: contextOf(request),
         assets: env.ASSETS,
         history,
         // Only where the answer reaches the person alone, in a turn they

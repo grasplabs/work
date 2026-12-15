@@ -271,6 +271,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.unknown": msg`This agent no longer exists.`,
   "agent.name_taken": msg`Another agent already has that name.`,
   "agent.too_many_own": msg`You've reached the limit of ${agentsMax} agents. Delete one to create another.`,
+  "agent.already_made": msg`This chat already made its agent. Change that one, or start a new agent.`,
   "agent.not_offered": msg`This agent isn't shared with your company.`,
   "agent.own_off": msg`Your company has turned off personal agents. An admin can turn them back on.`,
   "agent.app_unknown": msg`Your company doesn't offer this app.`,

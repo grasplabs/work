@@ -7,7 +7,7 @@ import { isBrand } from "../connections/brands.ts";
 import { find, integrationsOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 
-/** One workspace connector surfaced in the New agent stage (halo and tools list). */
+/** One workspace connector surfaced in the New agent stage (round the Orb, and listed). */
 export interface SetupConnector {
   /** `<source>:<id>`, unique across catalog sources. */
   key: string;
@@ -21,7 +21,7 @@ export interface SetupConnector {
   connected: boolean;
 }
 
-/** Recognisable workspace connectors preferred for the Step 3 halo, in priority order. */
+/** Recognisable workspace connectors that go round the Orb first, in priority order. */
 const recognizableOrder: readonly string[] = [
   "gmail",
   "google-calendar",
@@ -62,7 +62,7 @@ const byHaloRank = (one: Integration, other: Integration): number =>
 const isHealthyConnected = (integration: Integration): boolean =>
   integration.connections.some(({ status }) => status === "active");
 
-/** Maximum connector marks orbiting the Orb on Step 3. */
+/** Maximum connector marks orbiting the Orb. */
 export const haloConnectorLimit = 5;
 
 /**

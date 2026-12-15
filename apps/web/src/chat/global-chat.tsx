@@ -1,4 +1,4 @@
-import type { ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatMake, ChatWaits } from "@grasp-os/shared/chat";
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
@@ -21,6 +21,7 @@ import {
   setActiveChat,
   showSlot,
   useActiveChat,
+  useShownMake,
   useShownName,
   useShownSlot,
 } from "./active-chat.ts";
@@ -41,6 +42,7 @@ import {
 import type { ChatPresence } from "./chat-presence.ts";
 import { stageOf } from "./chat-stage.ts";
 import {
+  newAgentSlot,
   newAppSlot,
   slotOf,
   subjectOf,
@@ -153,6 +155,9 @@ const useChatWords = (): ChatWords => {
   if (slot === newAppSlot) {
     return { title: t`New app`, placeholder: t`Describe your app` };
   }
+  if (slot === newAgentSlot) {
+    return { title: t`New agent`, placeholder: t`Tell your agent what to do` };
+  }
   const subject = subjectOf(slot);
   if (subject !== undefined) {
     const { title, placeholder } = subjectWords;
@@ -181,11 +186,11 @@ const useQuestionSubject = (
 };
 
 const askOptions = (
-  slot: ChatSlot,
+  make: ChatMake | undefined,
   subject: ChatSubject | undefined
 ): AskOptions | undefined => {
-  if (slot === newAppSlot) {
-    return { make: { kind: "app" } };
+  if (make !== undefined) {
+    return { make };
   }
   return subject === undefined ? undefined : { subject };
 };
@@ -218,13 +223,14 @@ const useGlobalChatValue = () => {
   const finding = useSubjectChat(slot, chatId);
   // What each question is about: the page's subject, on the box's bar.
   const subject = useQuestionSubject(slot);
+  const make = useShownMake();
   const { view, failure, gone } = useFollowedChat(chatId);
   const { composer, ask, box, sendNow, continueTurn } = useAsk(
     chatId,
     offered?.models,
     offered?.efforts,
     slot,
-    askOptions(slot, subject.about)
+    askOptions(make, subject.about)
   );
   // Read once the chat's follow said what it worked on, never before.
   const builds = useChatBuilds(

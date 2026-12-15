@@ -140,7 +140,12 @@ describe("a chat's script", () => {
 
     expect(readResult(result?.text).returned).toStrictEqual(
       // A person's own chat in Grasp, in a turn that builds nothing.
-      apisFor(false, false, false)
+      apisFor({
+        shared: false,
+        builds: false,
+        setsUp: false,
+        channel: false,
+      })
         .flatMap(({ capabilities }) =>
           capabilities
             .filter((each) => callableBy(each, "code"))
@@ -154,9 +159,12 @@ describe("a chat's script", () => {
     const result = await runStep(
       'return { namespace: await describeNamespace("connections") };'
     );
-    const connections = apisFor(false, false, false).find(
-      ({ name }) => name === "connections"
-    );
+    const connections = apisFor({
+      shared: false,
+      builds: false,
+      setsUp: false,
+      channel: false,
+    }).find(({ name }) => name === "connections");
 
     expect(JSON.stringify(readResult(result?.text).returned)).toContain(
       JSON.stringify(connections?.instructions ?? connections?.summary).slice(

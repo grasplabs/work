@@ -61,7 +61,12 @@ import type { InstructionFile, InstructionFileVersion } from "./brain-next.ts";
 // admins one of the company's, its owner a person's own); one of an
 // App's builders its App's (as its code). Never code (an agent, App or workflow), whoever it
 // acts for: a file an agent could write is an instruction a document it
-// read could plant.
+// read could plant. The one exception is the chat a person starts from New
+// agent, which writes the file of the one agent it makes for them and of
+// no other (`saveAgentInstructions`, agent-setup.ts). No chat reads that
+// file, and the one that writes it reaches no connection, App or workflow,
+// so it reads no mail, file or page of anyone's accounts (`setupApis`,
+// agent-apis.ts): only what the person says and attaches, and the Brain.
 
 /**
  * Where an agent works in a chat, beyond who it is and whom it acts for
@@ -311,41 +316,13 @@ const instructionFileId = (file: InstructionFile): string => {
   }
 };
 
-/**
- * Saves `text` as the next version of the instruction file `file`, by the
- * signed-in person `by`, once the rule above lets them, with their role
- * read from core's records now. Refused with `permission.denied` for any
- * code's `Authority` (an agent's, an App's, a workflow's), whoever it
- * acts for; `permission.person_inactive` for someone no longer a member;
- * `role.forbidden` (or the App's own refusals) for a file not theirs to
- * write; `agent.unknown` for an agent the company doesn't have;
- * `instructions.too_large` over `instructionsMaxLength` UTF-16 units;
- * `instructions.changed` once `after`, the version it was edited from
- * (0 for none), is no longer the current one; `permission.invalid` for an
- * `Identity` or file that isn't one, or a save that isn't one (one that
- * names no `after` among them); `brain.restoring` while the Brain restores
- * an export, to be saved again later. Empty text empties the file, which
- * then loads nowhere. `change` names this save, minted before its first
- * try, so a retry saves it once.
- *
- * A person's route passes the session's `Identity` as the RPC layer built
- * it, never one assembled by code acting for someone: code passes its own
- * `Authority`, and is refused.
- */
-export const saveInstructionFile = async (
+/** Saves the next version of `file`, which `member` was found to may write, and records it. */
+const keptVersion = async (
   env: Env,
-  by: Identity | Authority,
-  saved: { file: InstructionFile; change: string; text: string; after: number }
+  member: Member,
+  file: InstructionFile,
+  { change, text, after }: { change: string; text: string; after: number }
 ): Promise<{ file: InstructionFile; version: number }> => {
-  // A save without `after` would overwrite whatever is current.
-  const { change, text, after, ...named } = permissionErrors.parse(
-    "permission.invalid",
-    savedSchema,
-    saved
-  );
-  const asked = instructionFileOf(named.file);
-  const member = await signedInMember(env, by, "write");
-  const file = await writable(env, member, asked);
   const { addedAt, ...added } = await addInstructionFile(env, {
     file,
     change,
@@ -385,6 +362,44 @@ export const saveInstructionFile = async (
 };
 
 /**
+ * Saves `text` as the next version of the instruction file `file`, by the
+ * signed-in person `by`, once the rule above lets them, with their role
+ * read from core's records now. Refused with `permission.denied` for any
+ * code's `Authority` (an agent's, an App's, a workflow's), whoever it
+ * acts for; `permission.person_inactive` for someone no longer a member;
+ * `role.forbidden` (or the App's own refusals) for a file not theirs to
+ * write; `agent.unknown` for an agent the company doesn't have;
+ * `instructions.too_large` over `instructionsMaxLength` UTF-16 units;
+ * `instructions.changed` once `after`, the version it was edited from
+ * (0 for none), is no longer the current one; `permission.invalid` for an
+ * `Identity` or file that isn't one, or a save that isn't one (one that
+ * names no `after` among them); `brain.restoring` while the Brain restores
+ * an export, to be saved again later. Empty text empties the file, which
+ * then loads nowhere. `change` names this save, minted before its first
+ * try, so a retry saves it once.
+ *
+ * A person's route passes the session's `Identity` as the RPC layer built
+ * it, never one assembled by code acting for someone: code passes its own
+ * `Authority`, and is refused.
+ */
+export const saveInstructionFile = async (
+  env: Env,
+  by: Identity | Authority,
+  saved: { file: InstructionFile; change: string; text: string; after: number }
+): Promise<{ file: InstructionFile; version: number }> => {
+  // A save without `after` would overwrite whatever is current.
+  const { change, text, after, ...named } = permissionErrors.parse(
+    "permission.invalid",
+    savedSchema,
+    saved
+  );
+  const asked = instructionFileOf(named.file);
+  const member = await signedInMember(env, by, "write");
+  const file = await writable(env, member, asked);
+  return await keptVersion(env, member, file, { change, text, after });
+};
+
+/**
  * The instruction file `file` as it is now, for the signed-in person `by`
  * to edit: only one they may write (the rule above), so this reads no
  * file its saving wouldn't let them change. `null` while it was never
@@ -409,4 +424,38 @@ export const instructionFileToEdit = async (
   return found === undefined
     ? null
     : { version: found.version, text: found.text };
+};
+
+/**
+ * What the agent `agentId` is told, for the chat that makes it
+ * (agent-setup.ts), acting for `member`: as `instructionFileToEdit` reads
+ * it for them.
+ */
+export const readAgentInstructions = async (
+  env: Env,
+  member: Member,
+  agentId: string
+): Promise<{ version: number; text: string } | null> => {
+  const file = await writable(env, member, { scope: "agent", agentId });
+  const [found] = await readInstructionFilesAs(env, member.userId, [file]);
+  return found === undefined
+    ? null
+    : { version: found.version, text: found.text };
+};
+
+/**
+ * Saves what the agent `agentId` is told, for the chat that makes it
+ * (agent-setup.ts), acting for `member`, as `saveInstructionFile` saves
+ * and records it for them. An agent's file alone, and only of an agent
+ * they may change: no chat starts with one, and a person's, the company's
+ * and an App's, which chats do, are never written here.
+ */
+export const saveAgentInstructions = async (
+  env: Env,
+  member: Member,
+  agentId: string,
+  saved: { change: string; text: string; after: number }
+): Promise<void> => {
+  const file = await writable(env, member, { scope: "agent", agentId });
+  await keptVersion(env, member, file, saved);
 };

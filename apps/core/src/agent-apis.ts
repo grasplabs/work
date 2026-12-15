@@ -10,6 +10,7 @@ import { connectionsApi } from "./agent-connections.ts";
 import { connectorBuildApi } from "./agent-connector-build.ts";
 import { auditToolCall, requireOpenRun, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
+import { agentSetupApi } from "./agent-setup.ts";
 import { sharedSkillsApi, skillsApi } from "./agent-skills.ts";
 import { workflowBuildApi } from "./agent-workflow-build.ts";
 import { workflowsApi } from "./agent-workflows.ts";
@@ -169,6 +170,7 @@ export const agentApis: readonly AgentApi[] = [
   connectorBuildApi,
   skillsApi,
   brainAgentApi,
+  agentSetupApi,
 ];
 // Each name checked as the module loads, and each capability's name one
 // of its kind: `tools` and the model's own tools name each by it alone.
@@ -206,9 +208,22 @@ const buildingApiNames: ReadonlySet<string> = new Set([
   "workflowBuild",
   "connectorBuild",
 ]);
-const nonBuildingApis = agentApis.filter(
+/** Every API of a turn that builds: all but the one that makes an agent. */
+const allButSetupApis = agentApis.filter((api) => api !== agentSetupApi);
+const nonBuildingApis = allButSetupApis.filter(
   ({ name }) => !buildingApiNames.has(name)
 );
+/**
+ * What a chat started to make an agent gets. No connections, Apps or
+ * workflows: what it writes is an agent's instructions and schedule, and
+ * a mail, file or page it read there could plant them (agent-setup.ts).
+ */
+const setupApis: readonly AgentApi[] = [
+  chatApi,
+  skillsApi,
+  brainAgentApi,
+  agentSetupApi,
+];
 
 /**
  * The APIs a chat's turn gets: a shared chat's (`sharedApis`), or the
@@ -216,15 +231,26 @@ const nonBuildingApis = agentApis.filter(
  * included: every agent reads the Brain, as far as where the turn reads
  * as lets it (brain-recall.ts). Building's only where the turn builds:
  * anyone else's builds are refused, so the APIs, and the tools they
- * bring, would only cost every request. In a chat app (`channel`), the
- * chat API without files, which its questions never carry.
+ * bring, would only cost every request. A chat started to make an agent
+ * (`setsUp`) gets its own (`setupApis`), and no other chat the API that
+ * makes one. In a chat app (`channel`), the chat API without files, which
+ * its questions never carry.
  */
-export const apisFor = (
-  shared: boolean,
-  builds: boolean,
-  channel: boolean
-): readonly AgentApi[] => {
-  let apis: readonly AgentApi[] = builds ? agentApis : nonBuildingApis;
+export const apisFor = ({
+  shared,
+  builds,
+  setsUp,
+  channel,
+}: {
+  shared: boolean;
+  builds: boolean;
+  setsUp: boolean;
+  channel: boolean;
+}): readonly AgentApi[] => {
+  let apis: readonly AgentApi[] = builds ? allButSetupApis : nonBuildingApis;
+  if (setsUp) {
+    apis = setupApis;
+  }
   if (shared) {
     apis = sharedApis;
   }

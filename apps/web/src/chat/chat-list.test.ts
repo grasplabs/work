@@ -28,6 +28,7 @@ const chat = (id: string, lastAt: string): ChatSummary => ({
   waiting: false,
   unread: false,
   make: null,
+  madeAgentId: null,
   archived: false,
 });
 

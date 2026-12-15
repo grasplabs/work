@@ -38,7 +38,7 @@ import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { OfferedModels } from "@grasp-os/shared/models";
-import { requireBuilder } from "@grasp-os/shared/roles";
+import { isAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
 import type { ChatSubject, ChatSubjectKind } from "@grasp-os/shared/subject";
@@ -58,6 +58,7 @@ import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
 import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
+import { ownAgentsOn } from "./own-agents-switch.ts";
 import { stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
 import { PageFollows } from "./page-follows.ts";
@@ -341,10 +342,20 @@ const keptInChat = async (
 
 /**
  * The chat `start` names, as its object makes it (`startChat`): from
- * "Make something", what it came to make, for a builder.
+ * "Make something", what it came to make, for a builder; from New agent,
+ * for whoever may make an agent: an admin, or anyone where people may have
+ * their own.
  */
-const startOf = (person: Identity, { key, title, make }: ChatStart) => {
-  if (make !== undefined) {
+const startOf = async (
+  env: Env,
+  person: Identity,
+  { key, title, make }: ChatStart
+) => {
+  if (make?.kind === "agent") {
+    if (!(isAdmin(person.role) || (await ownAgentsOn(env)))) {
+      throw agentErrors.create("agent.own_off");
+    }
+  } else if (make !== undefined) {
     requireBuilder(person);
   }
   return { key, title, make, by: actorOf(person) };
@@ -433,7 +444,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   ): Promise<void> {
     const chats = this.#chatsOf(person.userId);
     if (!(await chats.chatStartedWith(chatId, person.userId, start.key))) {
-      await chats.startChat(chatId, person.userId, startOf(person, start));
+      await chats.startChat(
+        chatId,
+        person.userId,
+        await startOf(this.#env, person, start)
+      );
     }
   }
 

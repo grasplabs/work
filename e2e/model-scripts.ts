@@ -253,7 +253,46 @@ const request = await tools.buildResolveDependencies({ app: ${JSON.stringify(rea
   ],
 });
 
+/** The agent made by talking (`makesAgent`): its name, and what it is renamed to. */
+export const agentMade = { name: "Scout", renamed: "Inbox Scout" } as const;
+
+/** What the agent is told, by whoever makes it (`makesAgent`). */
+export const agentTold = "Draft replies to urgent customer mail.";
+
+/** What it says once it is made, and once it is renamed (`makesAgent`). */
+export const agentReady =
+  "I'm Scout. Every weekday at 9:00 I'll check your inbox and draft replies to what is urgent.";
+export const agentRenamed = "Inbox Scout it is.";
+
 export const modelScripts = {
+  /**
+   * A new agent, made by talking: the agent reads what it can be, makes it
+   * with a schedule, and renames it as its person asks next.
+   */
+  makesAgent: {
+    opener:
+      "Call yourself Scout, check my inbox every weekday at 9am for urgent customer emails and draft replies.",
+    replies: [
+      calls("agentoptions", "listAgentSetupOptions", {}),
+      calls("makeagent", "createAgent", {
+        kind: "company",
+        name: agentMade.name,
+        job: "Checks the inbox and drafts replies to urgent customer mail.",
+        palette: "ocean",
+        instructions: agentTold,
+        schedule: {
+          cron: "0 9 * * 1-5",
+          opening: "Check the inbox for urgent customer mail.",
+        },
+      }),
+      says(agentReady),
+      calls("renameagent", "updateAgentSetup", {
+        name: agentMade.renamed,
+        palette: "ember",
+      }),
+      says(agentRenamed),
+    ],
+  },
   /**
    * A long answer, given while the person was away: taller than the
    * window, so the chat opens at its New line, never at its end.

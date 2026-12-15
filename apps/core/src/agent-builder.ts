@@ -13,7 +13,6 @@ import {
   companyToolClassSchema,
 } from "@grasp-os/shared/connect";
 import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { appClassAudienceSchema } from "@grasp-os/shared/stephen-reach";
 import {
   and,
@@ -39,6 +38,7 @@ import {
   readAgent,
 } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import type { Member } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import {
   agentApps,
@@ -221,19 +221,23 @@ export const listAgents = async (env: Env): Promise<Agent[]> => {
   ];
 };
 
+/** A new agent's ID, for a caller that keeps it before the agent is made. */
+export const newAgentId = (): string => `agent-${crypto.randomUUID()}`;
+
 /**
- * Makes an agent, on, reaching nobody and with every class for nobody.
+ * Makes an agent, on, reaching nobody and with every class for nobody,
+ * with the ID `id` (`newAgentId`).
  * Throws `agent.record_invalid` for what isn't an agent's name, job,
  * picture or model, and `agent.name_taken` for a name another agent has.
  */
 export const makeAgent = async (
   env: Env,
-  identity: Identity,
-  input: unknown
+  identity: Member,
+  input: unknown,
+  id = newAgentId()
 ): Promise<Agent> => {
   requireAdmin(identity);
   const made = inputOf(input);
-  const id = `agent-${crypto.randomUUID()}`;
   await Promise.all([
     requireNameFree(env, made.name, id),
     requireModelChosen(env, made.model, null),
@@ -333,14 +337,14 @@ const requireOwnNameFree = async (
  */
 export const makeOwnAgent = async (
   env: Env,
-  identity: Identity,
-  input: unknown
+  identity: Member,
+  input: unknown,
+  id = newAgentId()
 ): Promise<Agent> => {
   const made = inputOf(input);
   if (!(await ownAgentsOn(env))) {
     throw agentErrors.create("agent.own_off");
   }
-  const id = `agent-${crypto.randomUUID()}`;
   const ownerId = identity.userId;
   const [own] = await Promise.all([
     listOwnAgents(env, ownerId),
@@ -411,7 +415,7 @@ export const makeOwnAgent = async (
  */
 export const changeAgent = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown,
   input: unknown
 ): Promise<void> => {
@@ -496,7 +500,7 @@ export const changeAgent = async (
  */
 export const setAgentPaused = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown,
   paused: unknown
 ): Promise<void> => {
@@ -567,7 +571,7 @@ export const setAgentPaused = async (
  */
 export const deleteAgent = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown
 ): Promise<void> => {
   const agent = await changeableAgent(env, identity, agentId);
@@ -690,7 +694,7 @@ const oldestFirst = [asc(agentWakes.madeAt), asc(agentWakes.id)];
  */
 export const listAgentDetails = async (
   env: Env,
-  identity: Identity
+  identity: Member
 ): Promise<AgentDetails[]> => {
   requireAdmin(identity);
   const db = drizzle(env.DB);
@@ -730,7 +734,7 @@ export const listAgentDetails = async (
  */
 export const readAgentDetails = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown
 ): Promise<AgentDetails> => {
   const agent = await changeableAgent(env, identity, agentId);
@@ -772,7 +776,7 @@ export const readAgentDetails = async (
  */
 export const setAgentReach = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown,
   on: unknown,
   audience: unknown
@@ -833,7 +837,7 @@ export const setAgentReach = async (
  */
 export const setAgentToolClass = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown,
   toolClass: unknown,
   audience: unknown
@@ -917,7 +921,7 @@ export const dropOwnAgentsOf = async (
  */
 export const offerOwnAgent = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown,
   offered: unknown
 ): Promise<void> => {
@@ -957,7 +961,7 @@ export const offerOwnAgent = async (
  */
 export const listOfferedAgents = async (
   env: Env,
-  identity: Identity
+  identity: Member
 ): Promise<Agent[]> => {
   requireAdmin(identity);
   const rows = await drizzle(env.DB)
@@ -999,7 +1003,7 @@ const requireOffered = async (env: Env, agentId: unknown): Promise<Agent> => {
  */
 export const adoptAgent = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown
 ): Promise<void> => {
   requireAdmin(identity);
@@ -1083,7 +1087,7 @@ export const adoptAgent = async (
  */
 export const declineAgent = async (
   env: Env,
-  identity: Identity,
+  identity: Member,
   agentId: unknown
 ): Promise<void> => {
   requireAdmin(identity);

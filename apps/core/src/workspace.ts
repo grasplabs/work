@@ -15,7 +15,10 @@ import type {
   ChatSummary,
 } from "@grasp-os/shared/chat";
 import { foldOf, hasEvery, searchWordsOf } from "@grasp-os/shared/chat-search";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type {
+  CompanyToolClass,
+  ConnectionPerson,
+} from "@grasp-os/shared/connect";
 import { toHex } from "@grasp-os/shared/encoding";
 import { authErrors, internalErrors } from "@grasp-os/shared/errors";
 import {
@@ -141,14 +144,28 @@ const newChatIdSchema = z
   .pipe(chatIdSchema);
 
 /**
- * What "Make something" started `chat` to make, as kept with it; null for
+ * What `chat` was started to make, as kept with it; null for
  * any other chat, and for a kind that isn't made from a chat: that one
  * goes on as any other chat, never told it makes something else.
  */
-const makeOf = ({ makeKind }: Pick<Chat, "makeKind">): ChatMake | null => {
+const makeOf = ({
+  makeKind,
+  makeToolClasses,
+}: Pick<Chat, "makeKind" | "makeToolClasses">): ChatMake | null => {
+  if (makeKind === "agent") {
+    return { kind: "agent", toolClasses: makeToolClasses ?? [] };
+  }
   const kind = chatPlanKinds.find((each) => each === makeKind);
   return kind === undefined ? null : { kind };
 };
+
+/** The agents a chat from New agent has to do with, each by its ID. */
+export interface SetupAgents {
+  /** The one it made, whole; null until it has. */
+  made: string | null;
+  /** The one it is making, or was when that was cut off; null for none. */
+  making: string | null;
+}
 
 /** What a chat's row in its person's list is read from (`#summaryOf`). */
 const summaryColumns = {
@@ -157,6 +174,8 @@ const summaryColumns = {
   createdAt: chats.createdAt,
   lastAt: chats.lastAt,
   makeKind: chats.makeKind,
+  makeToolClasses: chats.makeToolClasses,
+  madeAgentId: chats.madeAgentId,
   archivedAt: chats.archivedAt,
   readUpTo: chats.readUpTo,
   lastAnswerId: chats.lastAnswerId,
@@ -586,6 +605,7 @@ export class Workspace extends CoreObject {
           lastAt: now,
           personId,
           makeKind: make?.kind ?? null,
+          makeToolClasses: make?.kind === "agent" ? make.toolClasses : null,
           // Nothing seen yet: every answer is news until its person looks.
           readUpTo: 0,
         })
@@ -1743,6 +1763,7 @@ export class Workspace extends CoreObject {
       // instead: unread once done.
       unread: !running && !waiting && answerUnseen(chat),
       make: makeOf(chat),
+      madeAgentId: chat.madeAgentId,
       archived: chat.archivedAt !== null,
     };
   }
@@ -1819,6 +1840,59 @@ export class Workspace extends CoreObject {
   /** `personId`'s chat `chatId`, as their list shows it, listed or not. */
   chatSummary(chatId: unknown, personId: string): ChatSummary {
     return this.#summaryOf(this.#graspChat(chatId, personId));
+  }
+
+  /**
+   * What `personId`'s chat `chatId` sets up, for a chat started to make an
+   * agent (agent-setup.ts): the classes of tools its person switched on for
+   * it, and the agents it made and is making. Null for any other chat.
+   */
+  agentSetupOf(
+    chatId: unknown,
+    personId: string
+  ): (SetupAgents & { toolClasses: CompanyToolClass[] }) | null {
+    const chat = this.#graspChat(chatId, personId);
+    return chat.makeKind === "agent"
+      ? {
+          toolClasses: chat.makeToolClasses ?? [],
+          made: chat.madeAgentId,
+          making: chat.makingAgentId,
+        }
+      : null;
+  }
+
+  /**
+   * Keeps `next` as the agents `personId`'s chat `chatId` made and is
+   * making, in place of `before`, what the caller found kept: false,
+   * keeping nothing, when that changed meanwhile, so one chat never makes
+   * two.
+   */
+  keepSetupAgents(
+    chatId: unknown,
+    personId: string,
+    next: SetupAgents,
+    before: SetupAgents
+  ): boolean {
+    const { id } = this.#graspChat(chatId, personId);
+    const kept =
+      this.#db
+        .update(chats)
+        .set({ madeAgentId: next.made, makingAgentId: next.making })
+        .where(
+          and(
+            eq(chats.id, id),
+            eq(chats.makeKind, "agent"),
+            sql`${chats.madeAgentId} IS ${before.made}`,
+            sql`${chats.makingAgentId} IS ${before.making}`
+          )
+        )
+        .returning({ id: chats.id })
+        .all().length === 1;
+    if (kept && next.made !== before.made) {
+      // Its row says which agent it made.
+      this.#listChanged(id);
+    }
+    return kept;
   }
 
   /** Renames `personId`'s own chat, audited as `by`'s. */

@@ -89,6 +89,7 @@ import * as agentAppAccess from "../src/agent-app-access.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import type { Member } from "../src/auth/identity.ts";
 import * as appWrites from "../src/brain-app-writes.ts";
 import { BrainMemoriesRpc } from "../src/brain-memories-rpc.ts";
 import * as brainMemories from "../src/brain-memories.ts";
@@ -5005,6 +5006,45 @@ const fileToEditAs = async (
     async () => await instructionFiles.instructionFileToEdit(env, by, file)
   );
 
+/** `call` as the reader about each agent's file they may not read, and about one nobody made. */
+const agentFileSides = async (
+  probing: Probing,
+  call: (member: Member, agentId: string) => Promise<unknown>
+): Promise<Answer[]> => {
+  const member = sessionOf(probing.personId);
+  const asked: Answer[] = [];
+  for (const id of hiddenIdsOf(probing, "agent")) {
+    const like = `an agent's file ${id}`;
+    const side = async (about: "hidden" | "nothing", agentId: string) =>
+      await answer(
+        `${like}: ${about}`,
+        async () => await refusalOf(async () => await call(member, agentId)),
+        about,
+        like
+      );
+    asked.push(
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      await side("nothing", `agent-${crypto.randomUUID()}`),
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      await side("hidden", id)
+    );
+  }
+  asked.push(
+    await answer(
+      "an agent no one made",
+      async () =>
+        await refusalOf(
+          async () => await call(member, `agent-${crypto.randomUUID()}`)
+        )
+    ),
+    await answer(
+      "an agent named by the markers",
+      async () => await call(member, probing.markers.join(""))
+    )
+  );
+  return asked;
+};
+
 /** One probe per export of core's instruction-files.ts. */
 export const instructionProbes = {
   // Every comparison holds what a context gives (or its refusal) when it
@@ -5435,6 +5475,22 @@ export const instructionProbes = {
     );
     return asked;
   },
+  // The chat that makes an agent reads and writes that agent's file as its
+  // person: an agent they may not change answers as one nobody made.
+  readAgentInstructions: async (probing) =>
+    await agentFileSides(
+      probing,
+      async (member, agentId) =>
+        await instructionFiles.readAgentInstructions(env, member, agentId)
+    ),
+  saveAgentInstructions: async (probing) =>
+    await agentFileSides(probing, async (member, agentId) => {
+      await instructionFiles.saveAgentInstructions(env, member, agentId, {
+        change: crypto.randomUUID(),
+        text: markedText(probing.markers),
+        after: 0,
+      });
+    }),
 } satisfies Record<InstructionMember, Probe>;
 
 /** Each export of core's brain-skills.ts. */

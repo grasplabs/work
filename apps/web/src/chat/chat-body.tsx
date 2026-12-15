@@ -70,6 +70,8 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
+  // As far in as the thread's rows put their words (MessageScrollerItem).
+  greeting: { paddingInline: space["4"] },
   centre: {
     display: "flex",
     flexDirection: "column",
@@ -353,6 +355,7 @@ export const ChatConversation = ({
   compact,
   focusBox,
   seen,
+  greeting,
 }: {
   chat: GlobalChat;
   /** Narrow, beside the page: the thread's own reading column is left out. */
@@ -364,6 +367,8 @@ export const ChatConversation = ({
    * (unread.ts).
    */
   seen: boolean;
+  /** What the page says before the person's first question, and over it after. */
+  greeting?: ReactNode;
 }) => {
   const { i18n } = useLingui();
   const {
@@ -408,8 +413,11 @@ export const ChatConversation = ({
     );
   }
   if (chatId === undefined || (empty && pending === undefined)) {
-    // Before anything is asked the chat is empty: the box at its foot is enough.
-    return <div {...stylex.props(styles.grow)} />;
+    // Before anything is asked the chat is empty: the box at its foot is
+    // enough, under the page's greeting, if it has one.
+    return (
+      <div {...stylex.props(styles.grow, styles.greeting)}>{greeting}</div>
+    );
   }
   const lastQuestion = view.messages.findLast(({ role }) => role === "user");
   // A turn cut off says why in the thread, with Continue, where core said
@@ -471,6 +479,7 @@ export const ChatConversation = ({
         sourceNames={sourceNames}
         held={heldStepsOf(view.waits)}
         changeWaits={changeWaitsIn(view.waits)}
+        greeting={greeting}
         tools={view.tools}
         build={{
           model: composer.model,

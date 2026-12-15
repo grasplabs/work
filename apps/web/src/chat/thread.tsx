@@ -253,6 +253,15 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "remember": {
         return done ? t`Saved to memory` : t`Saving to memory`;
       }
+      case "listAgentSetupOptions": {
+        return done ? t`Checked teams and apps` : t`Checking teams and apps`;
+      }
+      case "createAgent": {
+        return done ? t`Created the agent` : t`Creating the agent`;
+      }
+      case "updateAgentSetup": {
+        return done ? t`Updated the agent` : t`Updating the agent`;
+      }
       // A tool's own name is code: a person reads that a step was taken.
       default: {
         return done ? t`Took a step` : t`Taking a step`;
@@ -348,6 +357,9 @@ interface StepContext {
 /** What kind of step each of Grasp's tools is, for its mark; any other is a tool. */
 const toolKinds: Readonly<Record<string, StepKind>> = {
   readFile: "read",
+  listAgentSetupOptions: "read",
+  createAgent: "write",
+  updateAgentSetup: "write",
   readDocs: "read",
   writeFile: "write",
   editFile: "write",
@@ -1952,6 +1964,22 @@ const OlderRow = ({
     </MessageScrollerItem>
   );
 
+/** What the page said before the first question, over it: only where the thread starts. */
+const GreetingRow = ({
+  greeting,
+  older,
+  style,
+}: {
+  greeting: ReactNode;
+  older: ThreadOlder | undefined;
+  style?: LayoutStyle | undefined;
+}) =>
+  greeting === undefined || older !== undefined ? null : (
+    <MessageScrollerItem aside style={style}>
+      {greeting}
+    </MessageScrollerItem>
+  );
+
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
   chatId,
@@ -1977,6 +2005,7 @@ export const ChatThread = ({
   held,
   changeWaits,
   older,
+  greeting,
   forYou,
   children,
 }: {
@@ -2055,6 +2084,8 @@ export const ChatThread = ({
   changeWaits?: boolean;
   /** The chat's earlier messages, while it has some the thread hasn't. */
   older?: ThreadOlder | undefined;
+  /** What the page said before the first question, over it: only where the thread starts. */
+  greeting?: ReactNode;
   /** What waits for the person: in the last answer, else after the messages. */
   forYou?: ReactNode;
   /** Shown after the messages, in the thread: why it stopped. */
@@ -2210,6 +2241,12 @@ export const ChatThread = ({
                   key="older"
                   older={loaded ? older : undefined}
                   rows={items}
+                  {...column}
+                />
+                <GreetingRow
+                  greeting={greeting}
+                  key="greeting"
+                  older={older}
                   {...column}
                 />
                 {loaded

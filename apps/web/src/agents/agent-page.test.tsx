@@ -41,19 +41,14 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { Loaded } from "../load-from-core.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
 import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
-import { NewAgent } from "./new-agent.tsx";
-import type { NewAgentData } from "./new-agent.tsx";
-import { faceOf, paletteFrom, stephensPalette } from "./orb/palette.ts";
+import { faceOf } from "./orb/palette.ts";
 import { agentTabOf } from "./tabs.tsx";
 import type { AgentTab } from "./tabs.tsx";
-import { agentInstructionsFor } from "./unsaved-instructions.ts";
-import type { UnsavedInstructions } from "./unsaved-instructions.ts";
 
-// One agent's page and the new agent's page against core's connections
+// One agent's page against core's connections
 // API as they reach it over RPC (the boundary from the web app), faked:
 // it keeps what an admin makes and changes and answers the page's next
 // read with it, so what a page shows after a change is what core holds.
@@ -119,10 +114,6 @@ const firstAccess: FirstAgentAccess = {
 
 /** The models the organization chose. */
 const models = ["anthropic/claude-sonnet-4-5"];
-
-/** Whether the page says the Brain couldn't be reached, as the fake refuses. */
-const saysOutOfReach = (): boolean =>
-  document.body.textContent.includes("The Brain can't be reached. Try again.");
 
 /** The agent whose instruction file `file` is. */
 const agentOf = (file: InstructionFileRef): string =>
@@ -416,42 +407,20 @@ let root: Root | undefined;
 interface Shown {
   agents: AgentDetails[];
   instructions: Record<string, InstructionFileText | null | undefined>;
-  unsaved: Record<string, UnsavedInstructions | undefined>;
   apps: Record<string, AgentApp[]>;
   documents: Record<string, AgentDocument[]>;
   people: Member[];
-  /** The new agent's page's read, as its route hands it on. */
-  newAgent: Promise<Loaded<NewAgentData>>;
 }
 
-/**
- * What is shown: one agent's page, by its name, or the new agent's, with
- * the company's agents of people's own on or off.
- */
-type Open = { agent: string; tab?: AgentTab } | "new" | "new-own-off";
+/** What is shown: one agent's page, by its name, on one of its tabs. */
+interface Open {
+  agent: string;
+  tab?: AgentTab;
+}
 
 /** The page for `open` on the agents its route read, its tab kept as its route would. */
-const Page = ({
-  data,
-  admin,
-  open,
-}: {
-  data: Shown;
-  admin: boolean;
-  open: Open;
-}) => {
-  const tab: AgentTab =
-    typeof open === "string" ? "overview" : (open.tab ?? "overview");
-  if (typeof open === "string") {
-    return (
-      <NewAgent
-        celebrateMs={0}
-        company={admin}
-        page={data.newAgent}
-        personId={anna.userId}
-      />
-    );
-  }
+const Page = ({ data, open }: { data: Shown; open: Open }) => {
+  const tab: AgentTab = open.tab ?? "overview";
   const agent = data.agents.find(({ name }) => name === open.agent);
   if (agent === undefined) {
     return <p>No such agent</p>;
@@ -484,7 +453,6 @@ const Page = ({
       }}
       documents={data.documents[agent.id]}
       instructions={data.instructions[agent.id]}
-      unsaved={data.unsaved[agent.id]}
       first={agent.id === data.agents.at(0)?.id}
       firstAccess={agent.id === data.agents.at(0)?.id ? firstAccess : undefined}
       models={models}
@@ -501,11 +469,10 @@ const Page = ({
 /** The router of the page shown, to open another of its parts. */
 let shownRouter: AnyRouter | undefined;
 
-/** `open` on what `fake` holds, for the company's admin when `admin`. */
+/** `open` on what `fake` holds. */
 const shown = async (
   { connections, instructions, people: members }: Fake,
-  open: Open,
-  admin = true
+  open: Open
 ) => {
   const core = {
     withSession: async <T,>(
@@ -523,12 +490,13 @@ const shown = async (
         await connections.agentDocuments(id),
       ])
     );
-    // Each agent's file and what its New agent page couldn't save, read
-    // as the route reads them.
     const told = await Promise.all(
       agents.map(
         async ({ id }) =>
-          [id, await agentInstructionsFor({ instructions }, id)] as const
+          [
+            id,
+            await instructions.read({ scope: "agent", agentId: id }),
+          ] as const
       )
     );
     const given = await Promise.all(
@@ -539,37 +507,21 @@ const shown = async (
     );
     return {
       agents,
-      instructions: Object.fromEntries(
-        told.map(([id, { instructions: file }]) => [id, file])
-      ),
-      unsaved: Object.fromEntries(
-        told.map(([id, { unsaved }]) => [id, unsaved])
-      ),
+      instructions: Object.fromEntries(told),
       apps: Object.fromEntries(given),
       people: members,
       documents: Object.fromEntries(kept),
-      newAgent: Promise.resolve({
-        state: "ready",
-        data: {
-          taken: agents.map(({ name }) => name),
-          ownOn: open === "new",
-        },
-      }),
     };
   };
   const rootRoute = createRootRoute({
     component: Outlet,
-    // Where the new agent's page leads, when this router has no page for it.
-    notFoundComponent: () => <p>Elsewhere</p>,
   });
-  // The new agent's page, at the start.
+  // The page as it is first opened, at the start.
   const start = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
     loader: load,
-    component: () => (
-      <Page data={start.useLoaderData()} admin={admin} open={open} />
-    ),
+    component: () => <Page data={start.useLoaderData()} open={open} />,
   });
   // An agent's own address, its tab in the search, as its tab links lead.
   const agentRoute = createRoute({
@@ -583,22 +535,13 @@ const shown = async (
       const { agent } = agentRoute.useParams();
       const { tab } = agentRoute.useSearch();
       const name = data.agents.find(({ id }) => id === agent)?.name ?? "";
-      return (
-        <Page
-          data={data}
-          admin={admin}
-          open={{ agent: name, tab: agentTabOf(tab) }}
-        />
-      );
+      return <Page data={data} open={{ agent: name, tab: agentTabOf(tab) }} />;
     },
   });
   const agents = await connections.agents();
-  const agentId =
-    typeof open === "string"
-      ? undefined
-      : agents.find(({ name }) => name === open.agent)?.id;
+  const agentId = agents.find(({ name }) => name === open.agent)?.id;
   const address =
-    typeof open === "string" || agentId === undefined
+    agentId === undefined
       ? "/"
       : `/agents/${agentId}${open.tab === undefined ? "" : `?tab=${open.tab}`}`;
   const router = createRouter({
@@ -769,17 +712,6 @@ const set = async (
   await settled();
 };
 
-/** The palette swatch button labelled `name`. */
-const swatchButton = (name: string): HTMLButtonElement => {
-  const found = document.querySelector<HTMLButtonElement>(
-    `fieldset[aria-label='Colours'] button[aria-label='${name}']`
-  );
-  if (found === null) {
-    throw new TypeError(`No palette swatch ${name}`);
-  }
-  return found;
-};
-
 /** The choice labelled `label` (a library Select's trigger), or none. */
 const choice = (label: string): HTMLElement | null =>
   [...document.querySelectorAll<HTMLElement>('[role="combobox"]')].find(
@@ -921,50 +853,6 @@ const withClaire = async () => {
   return fake;
 };
 
-/**
- * Walks through the 4-step guided stage: Meet -> Shape (fills Name & Job) ->
- * Tools (Continue) -> Work (picks audience if asked, enters Instructions, and
- * presses Create unless `make` is false).
- */
-const completeSetup = async ({
-  name,
-  job = "Chases unpaid invoices.",
-  instructions,
-  whose,
-  palette,
-  make = true,
-}: {
-  name: string;
-  job?: string;
-  instructions: string;
-  /** Presses Create at the end; false leaves Step 4 open. */
-  make?: boolean;
-  /** Optional Orb palette label to pick on Step 2. */
-  palette?: string;
-  /** `offered` Everyone in the company, `nobody` Admins only, `mine` Just for me, `unasked` for a non-admin. */
-  whose: "offered" | "nobody" | "mine" | "unasked";
-}) => {
-  await press(exactButton("Continue"));
-  await set(field("Name"), name, "input");
-  await set(field("What it does"), job, "input");
-  if (palette !== undefined) {
-    await press(swatchButton(palette));
-  }
-  await press(exactButton("Continue"));
-  await press(exactButton("Continue"));
-  if (whose === "mine") {
-    await press(exactButton("Just for me"));
-  } else if (whose === "nobody") {
-    await press(exactButton("Nobody yet"));
-  } else if (whose === "offered") {
-    await press(exactButton("Everyone in the company"));
-  }
-  await set(field("Instructions"), instructions, "input");
-  if (make) {
-    await press(button(`Create ${name.trim()}`));
-  }
-};
-
 describe("an agent's page", () => {
   afterEach(() => {
     act(() => {
@@ -983,78 +871,6 @@ describe("an agent's page", () => {
     expect(choice("Who may use Stephen")).toBeNull();
     expect(document.body.textContent).toContain("Where people reach him");
     expect(document.body.textContent).toContain("Grasp's chat");
-  });
-
-  it("makes an agent from the guided setup, in the colours chosen, and leads to its access", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    const router = await shown(fake, "new");
-    await completeSetup({
-      name: " Claire ",
-      instructions: claireTold,
-      palette: "Ember",
-      whose: "nobody",
-    });
-    expect(asked).toStrictEqual([
-      ["make", { ...claire, face: "orb-ember" }],
-      // What it is told: its instruction file's first version.
-      ["told", "agent-1", claireTold],
-    ]);
-    expect(router.state.location.href).toBe("/agents/agent-1?tab=access");
-  });
-
-  it("opens on Meet your agent with the living Orb, then advances into Shape and Tools", async () => {
-    const fake = fakeConnections();
-    await shown(fake, "new");
-    const step1 = document.querySelector("h1")?.textContent;
-    await press(exactButton("Continue"));
-    const step2 = document.querySelector("h1")?.textContent;
-    await set(field("Name"), "Claire", "input");
-    await press(exactButton("Continue"));
-    const step3 = document.querySelector("h1")?.textContent;
-    expect({ step1, step2, step3 }).toStrictEqual({
-      step1: "Meet your agent",
-      step2: "Shape your agent",
-      step3: "Let Claire stay ahead",
-    });
-  });
-
-  it("makes a starting point's agent for everyone, working on its own for the one who made it", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    const router = await shown(fake, "new");
-    await press(exactButton("Continue"));
-    await press(exactButton("Chase unpaid invoices"));
-    await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
-    await press(exactButton("Everyone in the company"));
-    await press(exactButton("Weekdays · 09:00"));
-    await press(button("Create Invoice chaser"));
-    const [made] = asked;
-    expect(made?.[1]).toMatchObject({ name: "Invoice chaser" });
-    expect({
-      rest: asked.slice(1),
-    }).toStrictEqual({
-      rest: [
-        // Its starting point's instructions, as its file's first version.
-        ["told", "agent-1", expect.any(String)],
-        ["reach", "agent-1", true, { who: "everyone" }],
-        [
-          "wake",
-          "agent-1",
-          {
-            cron: "0 9 * * 1-5",
-            personId: anna.userId,
-            opening: "Chases unpaid invoices and drafts the reminders.",
-          },
-        ],
-      ],
-    });
-    // Its page opens where it was made, not on its access: that is chosen already.
-    expect({
-      page: router.state.location.pathname,
-      access: router.state.location.href.includes("tab=access"),
-    }).toStrictEqual({ page: "/agents/agent-1", access: false });
   });
 
   it("opens a new agent reaching nobody, and saves whom it answers and what it may do as an admin chooses them", async () => {
@@ -1436,87 +1252,6 @@ describe("an agent's page", () => {
     expect(document.body.textContent).toContain("No runs yet.");
   });
 
-  it("takes no name another agent has: shows a plain inline error and blocks Continue", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    await shown(fake, "new");
-    await press(exactButton("Continue"));
-    await set(field("Name"), "stephen", "input");
-    const reason = await disabledReason(exactButton("Continue"));
-    expect({
-      reason,
-      errorShown: document.body.textContent.includes(
-        "Another agent is called stephen. Choose a different name."
-      ),
-      asked,
-    }).toStrictEqual({
-      reason: "Another agent is called stephen. Choose a different name.",
-      errorShown: true,
-      asked: [],
-    });
-  });
-
-  it("says why going back is disabled while the agent is being created", async () => {
-    const fake = fakeConnections();
-    const make = fake.connections.makeAgent;
-    const held = Promise.withResolvers<boolean>();
-    fake.connections.makeAgent = async (input) => {
-      await held.promise;
-      return await make(input);
-    };
-    await shown(fake, "new");
-    await completeSetup({
-      name: "Claire",
-      instructions: claireTold,
-      whose: "offered",
-      make: false,
-    });
-    await press(button("Create Claire"));
-    const why = await disabledReason(exactButton("Back"));
-    held.resolve(true);
-    await settled();
-    expect(why).toBe("The agent is being created.");
-  });
-
-  it("keeps the person's own name when picking a starting point, and fills empty name from a starting point", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    await shown(fake, "new");
-    await press(exactButton("Continue"));
-    await set(field("Name"), "Claire", "input");
-    await press(exactButton("Chase unpaid invoices"));
-    const keptName = field("Name").value;
-    await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
-    await set(field("Instructions"), claireTold, "input");
-    await press(button("Create Claire"));
-    expect({ keptName, made: asked.slice(0, 2) }).toStrictEqual({
-      keptName: "Claire",
-      made: [
-        ["make", expect.objectContaining({ name: "Claire" })],
-        ["told", "agent-1", claireTold],
-      ],
-    });
-  });
-
-  it("leaves the name empty when every suggested name for a starting point is taken", async () => {
-    const fake = fakeConnections();
-    await fake.connections.makeAgent({ ...claire, name: "Inbox sorter" });
-    await fake.connections.makeAgent({ ...claire, name: "Mail desk" });
-    await shown(fake, "new");
-    await press(exactButton("Continue"));
-    await press(exactButton("Chase unpaid invoices"));
-    const suggested = field("Name").value;
-    await press(exactButton("Sort the inbox"));
-    expect({
-      suggested,
-      afterAllTaken: field("Name").value,
-    }).toStrictEqual({
-      suggested: "Invoice chaser",
-      afterAllTaken: "",
-    });
-  });
-
   it("keeps what is typed and not yet saved while the agent is paused, and while access is open", async () => {
     const fake = await withClaire();
     const { asked } = fake;
@@ -1725,264 +1460,6 @@ describe("an agent's page", () => {
     }).toStrictEqual({ asked: [], tooLarge: true, unsupported: true });
   });
 
-  it("refuses instructions their save would refuse, counted as it counts them, before anything is made", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    const router = await shown(fake, "new");
-    // Under the limit as typed, over it once each & is escaped.
-    const typed = `${"&".repeat(10)}${"x".repeat(7980)}`;
-    await completeSetup({
-      name: "Claire",
-      instructions: typed,
-      whose: "offered",
-    });
-    expect({
-      length: typed.length,
-      asked,
-      at: router.state.location.pathname,
-      said: document.body.textContent.includes(
-        "These instructions are too long. Shorten them."
-      ),
-    }).toStrictEqual({ length: 7990, asked: [], at: "/", said: true });
-  });
-
-  it("keeps instructions it couldn't save while their file can't be read either, shows them once it can, and drops them once saved", async () => {
-    const fake = fakeConnections();
-    fake.outOfReach.saves = 1;
-    await shown(fake, "new");
-    // The Brain still out of reach as its page opens: no file read, for
-    // either agent.
-    fake.outOfReach.reads = 2;
-    await completeSetup({
-      name: "Claire",
-      instructions: claireTold,
-      whose: "offered",
-    });
-    const unreadable = document.body.textContent.includes("Not shown");
-    /** The agent's page, opened again, as the address it was sent to. */
-    const reopened = async (): Promise<void> => {
-      act(() => {
-        root?.unmount();
-        toast.dismiss();
-      });
-      document.body.replaceChildren();
-      await shown(fake, { agent: "Claire" });
-    };
-    await reopened();
-    const readable = {
-      text: field("Instructions").value,
-      said: saysOutOfReach(),
-    };
-    await press(exactButton("Save"));
-    await reopened();
-    expect({
-      unreadable,
-      readable,
-      afterSave: { text: field("Instructions").value, said: saysOutOfReach() },
-      saved: await fake.instructions.read({
-        scope: "agent",
-        agentId: "agent-1",
-      }),
-    }).toStrictEqual({
-      unreadable: true,
-      readable: { text: claireTold, said: true },
-      // Saved, nothing is handed over again: the editor shows the file.
-      afterSave: { text: claireTold, said: false },
-      saved: { version: 1, text: claireTold },
-    });
-  });
-
-  it("keeps instructions it couldn't save through reads of the agent's page that aren't opened, as a link pointed at reads it, and offers them on opening", async () => {
-    const fake = fakeConnections();
-    fake.outOfReach.saves = 1;
-    await shown(fake, "new");
-    // The file out of reach as its page opens: the editor isn't shown.
-    fake.outOfReach.reads = 2;
-    await completeSetup({
-      name: "Claire",
-      instructions: claireTold,
-      whose: "offered",
-    });
-    act(() => {
-      root?.unmount();
-      toast.dismiss();
-    });
-    document.body.replaceChildren();
-    // Elsewhere, its link pointed at and left: its page read, not opened.
-    const router = await shown(fake, "new");
-    await act(async () => {
-      await router.preloadRoute({
-        to: "/agents/$agent",
-        params: { agent: "agent-1" },
-        search: { tab: "overview" },
-      });
-    });
-    act(() => {
-      root?.unmount();
-      toast.dismiss();
-    });
-    document.body.replaceChildren();
-    await shown(fake, { agent: "Claire" });
-    expect({
-      text: field("Instructions").value,
-      said: saysOutOfReach(),
-    }).toStrictEqual({ text: claireTold, said: true });
-  });
-
-  it("removes the unfinished company agent before making it personal on retry", async () => {
-    const fake = fakeConnections();
-    fake.outOfReach.reach = 1;
-    await shown(fake, "new");
-    await completeSetup({
-      name: "Claire",
-      instructions: claireTold,
-      whose: "offered",
-    });
-    await press(exactButton("Just for me"));
-    await press(button("Create Claire"));
-    expect(fake.asked).toStrictEqual([
-      ["make", expect.objectContaining({ name: "Claire" })],
-      ["told", "agent-1", claireTold],
-      ["reach", "agent-1", true, { who: "everyone" }],
-      ["deleted", "agent-1"],
-      ["make own", expect.objectContaining({ name: "Claire" })],
-      ["told", "agent-1", claireTold],
-    ]);
-  });
-
-  it("makes the agent all the same when its instructions can't be saved, opens them on its page unsaved with why, and saves them once on a press", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    fake.outOfReach.saves = 1;
-    const router = await shown(fake, "new");
-    await completeSetup({
-      name: "Claire",
-      instructions: claireTold,
-      whose: "offered",
-    });
-    // Its page, as the address it was sent to opens it.
-    const at = router.state.location.href;
-    const shownThen = {
-      text: field("Instructions").value,
-      said: saysOutOfReach(),
-    };
-    await press(exactButton("Save"));
-    expect({
-      at,
-      shownThen,
-      asked,
-      saved: await fake.instructions.read({
-        scope: "agent",
-        agentId: "agent-1",
-      }),
-      saidAfter: saysOutOfReach(),
-    }).toStrictEqual({
-      at: "/agents/agent-1",
-      shownThen: { text: claireTold, said: true },
-      asked: [
-        ["make", expect.objectContaining({ name: "Claire" })],
-        ["told", "agent-1", claireTold],
-        // For everyone, as offered.
-        ["reach", "agent-1", true, { who: "everyone" }],
-        ["told", "agent-1", claireTold],
-      ],
-      saved: { version: 1, text: claireTold },
-      saidAfter: false,
-    });
-  });
-
-  it("makes an agent of the person's own for someone who isn't an admin, in colours of its own, never asking whom it is for, and opens its page", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    const router = await shown(fake, "new", false);
-    await completeSetup({
-      name: "Claire",
-      instructions: claireTold,
-      whose: "unasked",
-    });
-    // Described in the person's own words, its colours offered as they
-    // were: its own from its name, never Stephen's.
-    const own = faceOf(paletteFrom("Claire"));
-    expect({
-      stephens: own === faceOf(stephensPalette),
-      asked,
-      page: router.state.location.href,
-    }).toStrictEqual({
-      stephens: false,
-      asked: [
-        ["make own", expect.objectContaining({ name: "Claire", face: own })],
-        ["told", "agent-1", claireTold],
-      ],
-      page: "/agents/agent-1",
-    });
-  });
-
-  it("offers an admin no agent of their own while the company has them off", async () => {
-    const fake = fakeConnections();
-    await shown(fake, "new-own-off");
-    await completeSetup({
-      name: "Claire",
-      instructions: claireTold,
-      whose: "offered",
-      make: false,
-    });
-    // Whom it is for: the company's people, never just the admin.
-    expect(exactButton("Everyone in the company")).toBeInstanceOf(HTMLElement);
-    expect(exactButton("Nobody yet")).toBeInstanceOf(HTMLElement);
-    expect(() => exactButton("Just for me")).toThrow("No button Just for me");
-  });
-
-  it("hides schedule choices for Just for me and shows them again for Everyone in the company", async () => {
-    const fake = fakeConnections();
-    await shown(fake, "new");
-    await completeSetup({
-      name: "Claire",
-      instructions: claireTold,
-      whose: "mine",
-      make: false,
-    });
-    const hiddenForMine = document.querySelector(
-      "fieldset[aria-label='When it runs']"
-    );
-    await press(exactButton("Everyone in the company"));
-    const shownForEveryone =
-      document.querySelector("fieldset[aria-label='When it runs']") !== null;
-    expect({ hiddenForMine, shownForEveryone }).toStrictEqual({
-      hiddenForMine: null,
-      shownForEveryone: true,
-    });
-  });
-
-  it("leaves a starting point's agent with no instruction file when instructions are cleared", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    await shown(fake, "new");
-    await press(exactButton("Continue"));
-    await press(exactButton("Chase unpaid invoices"));
-    await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
-    await set(field("Instructions"), "", "input");
-    await press(button("Create Invoice chaser"));
-    // Made and reaching everyone, and given no instruction file.
-    expect(asked.map(([call]) => call)).toStrictEqual(["make", "reach"]);
-  });
-
-  it("lets an admin make an agent just for themselves instead of one for the company", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    await shown(fake, "new");
-    // Just for me: never asked when it works on its own.
-    await completeSetup({
-      name: "Claire",
-      instructions: claireTold,
-      whose: "mine",
-    });
-    expect(asked).toStrictEqual([
-      ["make own", expect.objectContaining({ name: "Claire" })],
-      ["told", "agent-1", claireTold],
-    ]);
-  });
-
   it("shows a person's own agent as theirs alone, with no audience, classes or schedule to set, and saves what they change", async () => {
     const fake = fakeConnections();
     const { connections, asked } = fake;
@@ -2089,7 +1566,7 @@ describe("an agent's page", () => {
     const { asked } = fake;
     await shown(fake, { agent: "Claire" });
 
-    await press(button("Change colours"));
+    await press(button("Change name and look"));
     const group = document.querySelector('fieldset[aria-label="Colours"]');
     const choices = [...(group?.querySelectorAll("button") ?? [])].map(
       (each) => each.getAttribute("aria-label") ?? ""
@@ -2136,6 +1613,33 @@ describe("an agent's page", () => {
       asked: [["change", "agent-1", { ...claire, face: faceOf("ocean") }]],
       firstTrigger: null,
       firstPalette: "evergreen",
+    });
+  });
+
+  it("renames the agent from its Orb's card on Enter, leaving the rest as it was", async () => {
+    const fake = await withClaire();
+    await shown(fake, { agent: "Claire" });
+    await press(button("Change name and look"));
+    const name = document.querySelector(
+      '[data-slot="popover-content"] input[aria-label="Name"]'
+    );
+    if (!(name instanceof HTMLInputElement)) {
+      throw new TypeError("No name in the Orb's card");
+    }
+    await set(name, " Scout ", "input");
+    await act(async () => {
+      name.form?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+    expect({
+      asked: fake.asked,
+      open: document.querySelector('[data-slot="popover-content"]'),
+      page: document.body.textContent.includes("Scout"),
+    }).toStrictEqual({
+      asked: [["change", "agent-1", { ...claire, name: "Scout" }]],
+      open: null,
+      page: true,
     });
   });
 
@@ -2211,9 +1715,9 @@ describe("an agent's page", () => {
     };
     await shown(fake, { agent: "Claire" });
 
-    await press(button("Change colours"));
+    await press(button("Change name and look"));
     const group = document.querySelector('fieldset[aria-label="Colours"]');
-    // PopoverContent focuses the first swatch on open; at most one swatch is live at a time.
+    // The card opens on the name, so every swatch is still until pointed at.
     const swatchesOnOpen = [
       ...(group?.querySelectorAll<HTMLElement>('[data-slot="agent-orb"]') ??
         []),
@@ -2269,7 +1773,7 @@ describe("an agent's page", () => {
 
     // A subsequent succeeding save updates the palette and nods once.
     failNext = false;
-    await press(button("Change colours"));
+    await press(button("Change name and look"));
     await press(button("Ocean"));
 
     expect({
@@ -2281,8 +1785,8 @@ describe("an agent's page", () => {
         '[data-slot="agent-orb-trigger"]'
       )?.dataset.nods,
     }).toStrictEqual({
-      liveOnOpen: 1,
-      stillOnOpen: 7,
+      liveOnOpen: 0,
+      stillOnOpen: 8,
       emberLiveOnHover: true,
       disabledWhileSaving: true,
       popoverWhileDisabled: null,
