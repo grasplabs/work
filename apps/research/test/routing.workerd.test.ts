@@ -1,5 +1,6 @@
+import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
 
@@ -68,4 +69,74 @@ describe("Interview navigation", () => {
       expect(post.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     }
   );
+
+  it("answers a path with no page with the page, a 404 and the page's headers", async () => {
+    const response = await visit(`${origin}/papers/first-look`);
+    const old = await visit(`${legacy}/papers/first-look`);
+    expect({
+      status: response.status,
+      body: await response.text(),
+      csp: response.headers
+        .get("content-security-policy")
+        ?.startsWith("default-src 'self'"),
+      cache: response.headers.get("cache-control"),
+      robots: response.headers.get("x-robots-tag"),
+      old: old.status,
+    }).toStrictEqual({
+      status: 404,
+      body: "Interview",
+      csp: true,
+      cache: "private, no-store",
+      robots: "noindex, nofollow",
+      old: 404,
+    });
+  });
+
+  it("lets browsers keep a built asset for good, and nothing else", async () => {
+    const asset = await visit(`${origin}/assets/app-1a2b3c.js`);
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get("cache-control")).toBe(
+      "public, max-age=31536000, immutable"
+    );
+    const page = await visit(`${origin}/interviews`);
+    expect(page.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("answers an unexpected failure with a 500 and logs where, never what", async () => {
+    const failures = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // A study missing its settings row, which only a broken database is.
+      await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
+        ctx.storage.sql.exec("DELETE FROM settings");
+      });
+      const response = await worker.fetch(
+        new Request(`${origin}/api/catalog`),
+        {
+          LAB: env.LAB,
+          ASSETS: env.ASSETS,
+          STAGE: "production",
+          DURABLE_OBJECT_JURISDICTION: "none",
+        }
+      );
+      expect(response.status).toBe(500);
+      await expect(response.json()).resolves.toStrictEqual({
+        code: "internal.unexpected",
+      });
+      const logged = JSON.stringify(failures.mock.calls);
+      expect({
+        event: failures.mock.calls.map((call): unknown => call[0]),
+        name: logged.includes('"name":"Error"'),
+        stack: logged.includes('"stack":"'),
+        message: logged.includes("Missing research settings"),
+      }).toStrictEqual({
+        event: ["research.unexpected"],
+        name: true,
+        stack: true,
+        message: false,
+      });
+    } finally {
+      failures.mockRestore();
+      await reset();
+    }
+  });
 });

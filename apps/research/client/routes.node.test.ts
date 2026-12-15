@@ -4,6 +4,7 @@ import {
   anotherInterview,
   interviewPath,
   inviteOf,
+  isLegacyOrigin,
   routeOf,
 } from "./routes.ts";
 
@@ -42,21 +43,42 @@ describe("Research site routes", () => {
     }
   });
 
-  it("opens an invitation from its own path or an issued link, and nothing else", () => {
-    expect(inviteOf(`/interviews/${id}`, "")).toBe(id);
-    expect(inviteOf(`/interviews/${id}`, "?i=other")).toBe(id);
-    expect(inviteOf("/", `?i=${id}`)).toBe(id);
-    expect(inviteOf("/experiments/interview", `?i=${id}`)).toBe(id);
+  it("opens an invitation from its own path on the site, and nothing else", () => {
+    expect(inviteOf(`/interviews/${id}`, "", false)).toBe(id);
+    expect(inviteOf(`/interviews/${id}`, "?i=other", false)).toBe(id);
+    for (const [path, search] of [
+      ["/", `?i=${id}`],
+      ["/experiments/interview", `?i=${id}`],
+      ["/", ""],
+      [interviewPath, `?i=${id}`],
+      ["/interviews/not-an-id", ""],
+    ] as const) {
+      expect(inviteOf(path, search, false)).toBeNull();
+    }
+  });
+
+  it("opens only an issued link on the old host", () => {
+    expect(inviteOf("/", `?i=${id}`, true)).toBe(id);
+    expect(inviteOf("/experiments/interview", `?i=${id}`, true)).toBe(id);
     for (const [path, search] of [
       ["/", "?i="],
       ["/", "?i=private"],
       ["/", ""],
       [interviewPath, `?i=${id}`],
       ["/privacy", `?i=${id}`],
-      ["/interviews/not-an-id", ""],
+      [`/interviews/${id}`, ""],
     ] as const) {
-      expect(inviteOf(path, search)).toBeNull();
+      expect(inviteOf(path, search, true)).toBeNull();
     }
+  });
+
+  it("knows the old host of every stage and nothing else", () => {
+    expect(isLegacyOrigin("https://interviews.joingrasp.app")).toBeTruthy();
+    expect(
+      isLegacyOrigin("https://interviews.staging.joingrasp.app")
+    ).toBeTruthy();
+    expect(isLegacyOrigin("https://research.joingrasp.app")).toBeFalsy();
+    expect(isLegacyOrigin("http://interviews.joingrasp.app")).toBeFalsy();
   });
 
   it("leads an issued link to its stage’s own sign-up for another interview", () => {

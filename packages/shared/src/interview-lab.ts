@@ -1,6 +1,8 @@
 import { z } from "zod";
 
-import type { InterviewProgress } from "./interview-links.ts";
+import { agentTokenQuery } from "./ai-providers.ts";
+import { productionInterviewAgent } from "./interview-context.ts";
+import type { InterviewProgress, InterviewSession } from "./interview-links.ts";
 import type { InterviewReview } from "./interview-review.ts";
 import { interviewKindSchema, interviewLocaleSchema } from "./onboarding.ts";
 import type { ResearchMetrics } from "./research-metrics.ts";
@@ -111,8 +113,8 @@ export const personaInputSchema = z
 export type PersonaInput = z.infer<typeof personaInputSchema>;
 // Only guided roles add the private review of how the role was played.
 export const labNoticeFor = (
-  persona?: Pick<PersonaBrief, "factGuides">,
-  terms: LabTerms = "optional"
+  persona: Pick<PersonaBrief, "factGuides"> | undefined,
+  terms: LabTerms
 ): number => labNotices[terms][persona?.factGuides ? 1 : 0];
 
 export interface PersonaVersion extends PersonaInput {
@@ -182,6 +184,73 @@ export interface Assessment {
   pending: boolean;
 }
 
+// Only public identifiers and revision labels: never a provider's raw
+// settings, prompt or credentials. "unspecified" names what interviews
+// issued before versions carried these labels didn't record.
+const identifier = z
+  .string()
+  .max(128)
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/ -]*$/u)
+  .refine((value) => value === value.trim() && value !== "unspecified");
+
+/**
+ * An interviewer version as staff add it: its label, never reused, the
+ * ElevenLabs agent it runs (never the one client interviews use) and the
+ * public labels of its configuration. Staff attest that the provider
+ * records nothing and keeps a conversation at most
+ * `providerRetentionDays`, as the participant notice says: confirm both
+ * with the provider before adding one.
+ */
+export const interviewerVersionInputSchema = z.strictObject({
+  label,
+  agentId: z
+    .string()
+    .refine(
+      (agent) =>
+        agent !== productionInterviewAgent &&
+        agentTokenQuery.test(`?agent_id=${agent}`)
+    ),
+  promptVersion: identifier,
+  model: identifier,
+  voice: identifier,
+  conversationSettings: identifier,
+  providerRecordingOff: z.literal(true),
+  providerRetentionDays: z.int().min(0).max(30),
+});
+export type InterviewerVersionInput = z.infer<
+  typeof interviewerVersionInputSchema
+>;
+/** An interviewer version as stored: immutable but for its archiving. */
+export interface InterviewerVersion extends InterviewerVersionInput {
+  createdAt: number;
+  createdBy: string;
+  archivedAt: number | null;
+  archivedBy: string | null;
+}
+
+/**
+ * The recorder's one format (apps/web's research-wav.ts writes it, the
+ * lab's audio.ts accepts nothing else): 16-bit PCM WAV at 16 kHz, in two
+ * channels (the participant left, the interviewer right), in clips of at
+ * most ten seconds behind the canonical 44-byte header.
+ */
+export const labRecording = {
+  sampleRate: 16_000,
+  channels: 2,
+  bitsPerSample: 16,
+  clipMs: 10_000,
+  headerBytes: 44,
+} as const;
+/** Bytes of one sample of every channel. */
+export const labRecordingFrameBytes =
+  (labRecording.channels * labRecording.bitsPerSample) / 8;
+/** The most frames one clip holds. */
+export const labRecordingClipFrames =
+  (labRecording.sampleRate * labRecording.clipMs) / 1000;
+/** The most bytes one clip's file takes. */
+export const labRecordingMaxBytes =
+  labRecording.headerBytes + labRecordingClipFrames * labRecordingFrameBytes;
+
 export const labInviteSchema = z.strictObject({
   ...profile,
   persona: personaRefSchema.optional(),
@@ -208,8 +277,13 @@ export const labCommandSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("settings"),
     settings: researchSettingsSchema,
-    expected: researchSettingsSchema.optional(),
+    expected: researchSettingsSchema,
   }),
+  z.strictObject({
+    action: z.literal("addVersion"),
+    version: interviewerVersionInputSchema,
+  }),
+  z.strictObject({ action: z.literal("archiveVersion"), label }),
   z.strictObject({
     action: z.literal("email"),
     invite: labInviteSchema,
@@ -217,7 +291,7 @@ export const labCommandSchema = z.discriminatedUnion("action", [
     message: z.string().trim().max(2000),
   }),
   z.strictObject({ action: z.literal("resend"), id }),
-  z.strictObject({ action: z.literal("list"), before: z.number().optional() }),
+  z.strictObject({ action: z.literal("list"), before: z.int().optional() }),
   z.strictObject({ action: z.literal("create"), invite: labInviteSchema }),
   z.strictObject({ action: z.literal("read"), id }),
   z.strictObject({ action: z.literal("audio"), id, clip: z.uuid() }),
@@ -237,6 +311,7 @@ export interface LabRecordingClip {
   at: number;
   durationMs: number;
   bytes: number;
+  // Clips recorded before stereo was required may have one channel.
   channels: 1 | 2;
 }
 export interface LabRecording {
@@ -348,19 +423,29 @@ export type LabResult =
       personas: PersonaVersion[];
       settings: ResearchSettings;
       benchmarks: AnonymousBenchmark[];
+      /** Every interviewer version, archived ones included, oldest first. */
+      versions: InterviewerVersion[];
+      /** Whether this environment has what public enrollment needs. */
+      enrollmentConfigured: boolean;
     }
   | { type: "delivery"; sent: number; failed: number }
   | {
       type: "list";
       rows: LabRow[];
-      versions: string[];
-      enrollmentConfigured: boolean;
       before: number | null;
     }
   | { type: "created"; id: string; url: string }
   | { type: "detail"; interview: LabDetail }
   | { type: "done" }
   | { type: "error"; message: string };
+
+/**
+ * A participant's interview as their link opens it: the session, and the
+ * call measurements their browser saved last, which it goes on from.
+ */
+export interface LabSession extends InterviewSession {
+  metrics?: ResearchMetrics;
+}
 
 export interface LabService {
   manage: (accessToken: string, command: LabCommand) => Promise<LabResult>;

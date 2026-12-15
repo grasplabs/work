@@ -1,10 +1,17 @@
-import { resampler, transcriptionRate } from "./pcm.ts";
+import {
+  labRecording,
+  labRecordingClipFrames,
+  labRecordingFrameBytes,
+} from "@grasp-os/shared/interview-lab";
 
-const frameBytes = 4;
-const clipFrames = 10 * transcriptionRate;
+import { resampler } from "./pcm.ts";
+
+// The lab's one format (labRecording), which its upload accepts alone.
+const { sampleRate, channels, bitsPerSample, headerBytes } = labRecording;
+const frameBytes = labRecordingFrameBytes;
 
 const wav = (data: Uint8Array<ArrayBuffer>): Blob => {
-  const header = new DataView(new ArrayBuffer(44));
+  const header = new DataView(new ArrayBuffer(headerBytes));
   // RIFF
   header.setUint32(0, 0x52_49_46_46);
   header.setUint32(4, data.length + 36, true);
@@ -14,11 +21,11 @@ const wav = (data: Uint8Array<ArrayBuffer>): Blob => {
   header.setUint32(12, 0x66_6d_74_20);
   header.setUint32(16, 16, true);
   header.setUint16(20, 1, true);
-  header.setUint16(22, 2, true);
-  header.setUint32(24, transcriptionRate, true);
-  header.setUint32(28, transcriptionRate * frameBytes, true);
+  header.setUint16(22, channels, true);
+  header.setUint32(24, sampleRate, true);
+  header.setUint32(28, sampleRate * frameBytes, true);
   header.setUint16(32, frameBytes, true);
-  header.setUint16(34, 16, true);
+  header.setUint16(34, bitsPerSample, true);
   // data
   header.setUint32(36, 0x64_61_74_61);
   header.setUint32(40, data.length, true);
@@ -30,9 +37,9 @@ export const stereoClips = (
   at: number,
   save: (time: number, audio: Blob) => void
 ) => {
-  const left = resampler(rate);
-  const right = resampler(rate);
-  const data = new Uint8Array(clipFrames * frameBytes);
+  const left = resampler(rate, sampleRate);
+  const right = resampler(rate, sampleRate);
+  const data = new Uint8Array(labRecordingClipFrames * frameBytes);
   const view = new DataView(data.buffer);
   let offset = 0;
   let time = at;
@@ -42,7 +49,7 @@ export const stereoClips = (
       const atMs = Math.round(time);
       const audio = wav(data.subarray(0, offset));
       // As long as the clip is: one flushed early is shorter than ten seconds.
-      time += (offset / frameBytes / transcriptionRate) * 1000;
+      time += (offset / frameBytes / sampleRate) * 1000;
       offset = 0;
       save(atMs, audio);
     }

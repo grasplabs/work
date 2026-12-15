@@ -1,4 +1,9 @@
-import type { LabInvite } from "@grasp-os/shared/interview-lab";
+import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
+import type {
+  InterviewerVersionInput,
+  LabInvite,
+} from "@grasp-os/shared/interview-lab";
+import { labCommandSchema } from "@grasp-os/shared/interview-lab";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -10,122 +15,158 @@ const invite: LabInvite = {
   title: "Specialist",
   locale: "en",
   kind: "own",
-  version: "pilot",
+  version: "Pilot",
   retentionDays: 7,
 };
 
-const metadata = {
+const pilot: InterviewerVersionInput = {
+  label: "Pilot",
+  agentId: "agent_saved",
   promptVersion: "prompt-3",
   model: "model-1",
   voice: "voice-2",
   conversationSettings: "settings-4",
+  providerRecordingOff: true,
+  providerRetentionDays: 0,
 };
 
-const configure = async (voice?: string) => {
-  await runInDurableObject(env.LAB.getByName("research"), (instance) => {
-    Reflect.set(instance, "env", {
-      ...env,
-      LAB_AGENTS: JSON.stringify({
-        recordingEnabled: false,
-        providerRetentionDays: 30,
-        agents: { pilot: "agent_saved" },
-        metadata:
-          voice === undefined ? undefined : { pilot: { ...metadata, voice } },
-      }),
-    });
-  });
+const store = () => env.LAB.getByName("research");
+const add = async (version: InterviewerVersionInput, staff = "a@grasp.test") =>
+  await store().manage(staff, { action: "addVersion", version });
+const archive = async (label: string) =>
+  await store().manage("b@grasp.test", { action: "archiveVersion", label });
+const research = async () => {
+  const result = await store().manage("staff", { action: "research" });
+  if (result.type !== "research") {
+    throw new Error(JSON.stringify(result));
+  }
+  return result;
 };
+
+const parse = (version: unknown) =>
+  labCommandSchema.safeParse({ action: "addVersion", version }).success;
 
 describe("interviewer versions", () => {
   beforeEach(reset);
 
-  it("preserves the issued configuration and refuses to reuse a label with a different voice", async () => {
-    const store = env.LAB.getByName("research");
-    await configure(metadata.voice);
-    const created = await store.manage("staff", { action: "create", invite });
+  it("accepts only a complete, provider-safe configuration", () => {
+    expect(parse(pilot)).toBeTruthy();
+    for (const change of [
+      { agentId: productionInterviewAgent },
+      { agentId: "agent saved" },
+      { providerRecordingOff: false },
+      { providerRetentionDays: 31 },
+      { providerRetentionDays: 1.5 },
+      { voice: "" },
+      { label: "" },
+      { extra: "field" },
+    ]) {
+      expect(parse({ ...pilot, ...change })).toBeFalsy();
+    }
+  });
+
+  it("refuses to create an interview before its version is added", async () => {
+    await expect(
+      store().manage("staff", { action: "create", invite })
+    ).resolves.toStrictEqual({
+      type: "error",
+      message: "Add an interviewer version before creating an interview.",
+    });
+  });
+
+  it("pins the issued configuration and refuses to reuse a label", async () => {
+    await expect(add(pilot)).resolves.toStrictEqual({ type: "done" });
+    await expect(add({ ...pilot, voice: "voice-3" })).resolves.toMatchObject({
+      type: "error",
+    });
+    const created = await store().manage("staff", { action: "create", invite });
     if (created.type !== "created") {
       throw new Error(JSON.stringify(created));
     }
-    await configure("voice-3");
+    const { agentId: _, label: __, ...metadata } = pilot;
     await expect(
-      store.manage("staff", { action: "create", invite })
-    ).resolves.toMatchObject({ type: "error" });
-    await expect(
-      store.manage("staff", { action: "list" })
-    ).resolves.toMatchObject({ versions: [] });
-    await expect(
-      store.manage("staff", { action: "read", id: created.id })
+      store().manage("staff", { action: "read", id: created.id })
     ).resolves.toMatchObject({
       interview: {
         agent: "agent_saved",
         configuration: {
-          ...metadata,
+          promptVersion: metadata.promptVersion,
+          model: metadata.model,
+          voice: metadata.voice,
+          conversationSettings: metadata.conversationSettings,
           assignmentMode: "manual",
-          activeVersions: ["pilot"],
-          rubricRevision: "research-2",
+          activeVersions: ["Pilot"],
           recordingEnabled: false,
           trainingAllowed: false,
         },
       },
     });
-    await configure(metadata.voice);
-    await expect(
-      store.manage("staff", { action: "create", invite })
-    ).resolves.toMatchObject({ type: "created" });
-  });
-
-  it("keeps the existing rubric for own work and verifies the pinned interviewer", async () => {
-    const store = env.LAB.getByName("research");
-    await runInDurableObject(store, (_, state) => {
-      state.storage.kv.put("version:pilot", {
-        ...metadata,
-        agent: "agent_saved",
-        rubricRevision: "research-2",
-      });
-    });
-    await configure("different-voice");
-    await expect(
-      store.manage("staff", { action: "create", invite })
-    ).resolves.toMatchObject({ type: "error" });
-    await configure(metadata.voice);
-    const created = await store.manage("staff", { action: "create", invite });
-    if (created.type !== "created") {
-      throw new Error("Missing invitation");
-    }
-    await expect(
-      store.manage("staff", { action: "read", id: created.id })
-    ).resolves.toMatchObject({
-      interview: {
-        configuration: { ...metadata, rubricRevision: "research-2" },
-      },
-    });
-  });
-
-  it("keeps agent-only pins usable without attributing new metadata to them", async () => {
-    const store = env.LAB.getByName("research");
-    await configure(metadata.voice);
-    await runInDurableObject(store, (_, state) => {
-      state.storage.kv.put("version:pilot", "agent_saved");
-    });
-    await expect(
-      store.manage("staff", { action: "create", invite })
-    ).resolves.toMatchObject({ type: "error" });
-    await configure();
-    const result = await store.manage("staff", { action: "create", invite });
-    if (result.type !== "created") {
-      throw new Error(JSON.stringify(result));
-    }
-    await expect(
-      store.manage("staff", { action: "read", id: result.id })
-    ).resolves.toMatchObject({
-      interview: {
-        configuration: {
-          promptVersion: "unspecified",
-          voice: "unspecified",
-          model: "unspecified",
-          conversationSettings: "unspecified",
+    await expect(research()).resolves.toMatchObject({
+      versions: [
+        {
+          ...pilot,
+          createdBy: "a@grasp.test",
+          archivedAt: null,
+          archivedBy: null,
         },
-      },
+      ],
+    });
+  });
+
+  it("archives a version once, keeps it listed, and audits both changes", async () => {
+    await add(pilot);
+    const results = [
+      await archive("Pilot"),
+      await archive("Pilot"),
+      await archive("Missing"),
+      await add(pilot),
+      await store().manage("staff", { action: "create", invite }),
+    ];
+    expect(results.map(({ type }) => type)).toStrictEqual([
+      "done",
+      "error",
+      "error",
+      "error",
+      "error",
+    ]);
+    await expect(research()).resolves.toMatchObject({
+      versions: [{ label: "Pilot", archivedBy: "b@grasp.test" }],
+    });
+    await expect(
+      runInDurableObject(store(), (_, state) =>
+        state.storage.sql
+          .exec<{ action: string; staff: string; interview: string | null }>(
+            "SELECT action, staff_email AS staff, interview_id AS interview FROM access_log WHERE action LIKE '%Version' ORDER BY id"
+          )
+          .toArray()
+      )
+    ).resolves.toStrictEqual([
+      { action: "addVersion", staff: "a@grasp.test", interview: null },
+      { action: "archiveVersion", staff: "b@grasp.test", interview: null },
+    ]);
+  });
+
+  it("refuses to activate a version that is missing or archived", async () => {
+    const { settings } = await research();
+    const activate = async (versions: string[]) => {
+      const { settings: expected } = await research();
+      return await store().manage("staff", {
+        action: "settings",
+        expected,
+        settings: { ...settings, publicRegistration: true, versions },
+      });
+    };
+    await expect(activate(["Pilot"])).resolves.toMatchObject({
+      type: "error",
+    });
+    await add(pilot);
+    await expect(activate(["Pilot"])).resolves.toStrictEqual({ type: "done" });
+    await archive("Pilot");
+    await expect(research()).resolves.toMatchObject({
+      settings: { publicRegistration: false, versions: [] },
+    });
+    await expect(activate(["Pilot"])).resolves.toMatchObject({
+      type: "error",
     });
   });
 });

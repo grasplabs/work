@@ -12,8 +12,9 @@ import { requestLab } from "./manage.ts";
 /** Everything the Research pages show, read in one go. */
 export interface ResearchData {
   rows: LabRow[];
-  /** The interviewer versions the service has configured. */
+  /** The labels of the interviewer versions new interviews may use. */
   versions: string[];
+  /** Whether public sign-ups could open: verification, mail, voice and storage. */
   enrollmentConfigured: boolean;
   /** Every persona revision, archived ones included, newest first per persona. */
   personas: PersonaVersion[];
@@ -39,7 +40,7 @@ const readRows = async (signal: AbortSignal): Promise<LabResult> => {
   const rows = [...first.rows];
   const append = async (before: number | null): Promise<LabResult> => {
     if (before === null || signal.aborted) {
-      return { ...first, rows, before };
+      return { type: "list", rows, before };
     }
     const page = await requestLab({ action: "list", before });
     if (page.type !== "list") {
@@ -67,8 +68,10 @@ export const loadResearch = async (signal: AbortSignal): Promise<Loaded> => {
     type: "ready",
     data: {
       rows: list.rows,
-      versions: list.versions,
-      enrollmentConfigured: list.enrollmentConfigured,
+      versions: research.versions
+        .filter(({ archivedAt }) => archivedAt === null)
+        .map(({ label }) => label),
+      enrollmentConfigured: research.enrollmentConfigured,
       personas: research.personas,
       settings: research.settings,
       benchmarks: research.benchmarks,

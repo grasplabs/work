@@ -58,7 +58,25 @@ describe("Research origin routing", () => {
     expect(invite).toMatchObject({ page: true, privateLink: true });
     expect(invite?.csp).toContain(`${origin}/assets/`);
     expect(invite?.csp).not.toContain("challenges.cloudflare.com");
-    expect(visit("/interviews/invalid")).toBeNull();
+    expect(visit(`/?i=${id}`)).toMatchObject({ privateLink: false });
+  });
+
+  it("answers any other path on the site with its page and a 404, but not on the old host", () => {
+    for (const path of [
+      "/interviews/invalid",
+      "/about",
+      "/papers/first-look",
+    ]) {
+      expect(visit(path)).toMatchObject({
+        page: true,
+        missing: true,
+        privateLink: false,
+      });
+      expect(visit(path, legacy)).toBeNull();
+    }
+    for (const path of ["/interviews", `/interviews/${id}`, "/robots.txt"]) {
+      expect(visit(path)).toMatchObject({ missing: false });
+    }
   });
 
   it("keeps issued personal links and their sessions on the original host", () => {

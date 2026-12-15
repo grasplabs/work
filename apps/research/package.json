@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "vp build",
+    "db:generate": "drizzle-kit generate",
     "typegen": "wrangler types --include-runtime=false --strict-vars=false"
   },
   "dependencies": {
@@ -14,6 +15,7 @@
     "@lingui/core": "catalog:",
     "@lingui/react": "catalog:",
     "@stylexjs/stylex": "catalog:",
+    "drizzle-orm": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "zod": "catalog:"
@@ -28,6 +30,7 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "cf": "catalog:cf",
+    "drizzle-kit": "catalog:",
     "lightningcss": "catalog:",
     "oxc-transform-react": "catalog:",
     "vite-plus": "catalog:",

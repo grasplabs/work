@@ -1,5 +1,7 @@
 // Public interviews on their own host. Only the admin binds LabAdmin,
-// which verifies the same staff Access token as the admin.
+// which verifies the same staff Access token as the admin. Staff add the
+// interviewer versions in the admin; the Worker's secrets are the
+// providers' keys and Turnstile's secret alone.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "main": "src/index.ts",
@@ -33,6 +35,8 @@
     "STAGE": "production",
     "CF_ACCESS_AUD": "f705b1fe8dc1f56f61dac257540c7f07cf0ae16dce5e7cd16ddc661f64cbaa0b",
     "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",
+    // Turnstile's site key is public: the sign-up page shows it.
+    "LAB_TURNSTILE_SITE_KEY": "0x4AAAAAAGvviztnG_qsoIo-",
   },
   "observability": {
     "enabled": true,
@@ -76,11 +80,6 @@
       "secret_name": "LAB_TURNSTILE_SECRET",
     },
     {
-      "binding": "LAB_TURNSTILE_SITE_KEY",
-      "store_id": "account-secrets-store",
-      "secret_name": "LAB_TURNSTILE_SITE_KEY",
-    },
-    {
       "binding": "LAB_ELEVENLABS_KEY",
       "store_id": "account-secrets-store",
       "secret_name": "LAB_ELEVENLABS_KEY",
@@ -89,11 +88,6 @@
       "binding": "LAB_MISTRAL_KEY",
       "store_id": "account-secrets-store",
       "secret_name": "LAB_MISTRAL_KEY",
-    },
-    {
-      "binding": "LAB_AGENTS",
-      "store_id": "account-secrets-store",
-      "secret_name": "LAB_AGENTS",
     },
   ],
   "env": {
@@ -113,6 +107,7 @@
         "STAGE": "staging",
         "CF_ACCESS_AUD": "f870c08651e77786cbaba19b27325e449ecda68cbe5c86b7e696f5b1d1a16337",
         "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",
+        "LAB_TURNSTILE_SITE_KEY": "0x4AAAAAAGvviW9EA0HY7qNg",
       },
       "observability": {
         "enabled": true,
@@ -156,11 +151,6 @@
           "secret_name": "LAB_TURNSTILE_SECRET_STAGING",
         },
         {
-          "binding": "LAB_TURNSTILE_SITE_KEY",
-          "store_id": "account-secrets-store",
-          "secret_name": "LAB_TURNSTILE_SITE_KEY_STAGING",
-        },
-        {
           "binding": "LAB_ELEVENLABS_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "LAB_ELEVENLABS_KEY_STAGING",
@@ -169,11 +159,6 @@
           "binding": "LAB_MISTRAL_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "LAB_MISTRAL_KEY_STAGING",
-        },
-        {
-          "binding": "LAB_AGENTS",
-          "store_id": "account-secrets-store",
-          "secret_name": "LAB_AGENTS_STAGING",
         },
       ],
     },

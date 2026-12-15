@@ -1,4 +1,3 @@
-import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
 import {
   factDepths,
   personaTopics,
@@ -15,19 +14,15 @@ import { z } from "zod";
 import { assessmentOf } from "../src/assessment.ts";
 import { seedPersonas } from "../src/personas.ts";
 import {
-  agentsOf,
+  ProviderError,
   evaluateInterview,
   joinInterview,
-  versionsOf,
+  matchesVersion,
+  supportsRubric,
   unknownConfiguration,
 } from "../src/providers.ts";
 
 const env = {
-  LAB_AGENTS: JSON.stringify({
-    recordingEnabled: false,
-    providerRetentionDays: 30,
-    agents: { pilot: "agent_saved" },
-  }),
   LAB_ELEVENLABS_KEY: "voice-key",
   LAB_MISTRAL_KEY: "review-key",
 };
@@ -180,16 +175,6 @@ describe("research assessments", () => {
   );
 });
 
-const configured = (labels: unknown) => ({
-  ...env,
-  LAB_AGENTS: JSON.stringify({
-    recordingEnabled: false,
-    providerRetentionDays: 30,
-    agents: { pilot: "agent_saved" },
-    metadata: labels,
-  }),
-});
-
 describe("lab providers", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -202,94 +187,44 @@ describe("lab providers", () => {
     conversationSettings: "settings-2",
   };
 
-  it.each([
-    { other: metadata },
-    { pilot: { ...metadata, token: "secret" } },
-    { pilot: { ...metadata, promptVersion: "" } },
-    {
-      pilot: { ...metadata, conversationSettings: { recordingEnabled: true } },
-    },
-  ])("rejects malformed or unassigned metadata (%j)", (labels) => {
-    expect(versionsOf(configured(labels)).size).toBe(0);
-  });
-
-  it.each([
-    undefined,
-    { ...unknownConfiguration, ...metadata, model: "other" },
-    { ...unknownConfiguration, ...metadata, rubricRevision: "other" },
-  ])(
-    "refuses mismatched version metadata before issuing credentials (%j)",
-    async (configuration) => {
-      const request = respond({});
-      const current = configured({ pilot: metadata });
-      await expect(
-        joinInterview(
-          current,
-          invite,
-          "agent_saved",
-          open,
-          "pass",
-          configuration
-        )
-      ).rejects.toThrow("Could not start");
-      expect(request).not.toHaveBeenCalled();
+  it("matches a version only to the agent and labels an interview pinned", () => {
+    const version = { agentId: "agent_saved", ...metadata };
+    const issued = { ...unknownConfiguration, ...metadata };
+    expect(matchesVersion(version, "agent_saved", issued)).toBeTruthy();
+    // The rubric is the grader's, never the interviewer's: bumping it
+    // leaves every issued interview's voice working.
+    const bumped = { ...issued, rubricRevision: "research-9" };
+    expect(matchesVersion(version, "agent_saved", bumped)).toBeTruthy();
+    for (const changed of [
+      { ...issued, model: "other" },
+      { ...issued, voice: "other" },
+      undefined,
+    ]) {
+      expect(matchesVersion(version, "agent_saved", changed)).toBeFalsy();
     }
-  );
-
-  it.each([
-    {},
-    { recordingEnabled: true, providerRetentionDays: 0 },
-    { recordingEnabled: false, providerRetentionDays: 31 },
-  ])("requires confirmation of research processing limits (%j)", (settings) => {
+    expect(matchesVersion(version, "agent_other", issued)).toBeFalsy();
     expect(
-      agentsOf({
-        LAB_AGENTS: JSON.stringify({
-          ...settings,
-          agents: { pilot: "agent_saved" },
-        }),
-      }).size
-    ).toBe(0);
+      matchesVersion(
+        { agentId: "agent_saved", ...unknownConfiguration },
+        "agent_saved"
+      )
+    ).toBeTruthy();
   });
 
-  it.each([productionInterviewAgent, "agent_bad&query=1"])(
-    "refuses invalid agent %s before asking for credentials",
-    async (agent) => {
-      const request = respond({});
-      expect(agentsOf(env).get("pilot")).toBe("agent_saved");
+  it.each([
+    ["unspecified", true],
+    ["research-2", true],
+    ["research-3", true],
+    ["research-9", false],
+  ])("reviews rubric %s: %s", (revision, supported) => {
+    expect(supportsRubric(revision)).toBe(supported);
+  });
 
-      expect(
-        agentsOf({
-          LAB_AGENTS: JSON.stringify({
-            recordingEnabled: false,
-            providerRetentionDays: 30,
-            agents: { pilot: agent },
-          }),
-        }).size
-      ).toBe(0);
-      await expect(
-        joinInterview(env, invite, agent, open, "pass")
-      ).rejects.toThrow("Could not start");
-      expect(request).not.toHaveBeenCalled();
-    }
-  );
-
-  it("stops issuing credentials when the research version is disabled or replaced", async () => {
+  it("refuses to issue credentials without a voice key", async () => {
     const request = respond({ token: "joined", conversation_id: "conv_trial" });
     await expect(
       joinInterview({}, invite, "agent_saved", open, "pass")
-    ).rejects.toThrow("Could not start");
-    await expect(
-      joinInterview(
-        { ...env, LAB_AGENTS: "{}" },
-        invite,
-        "agent_saved",
-        open,
-        "pass"
-      )
-    ).rejects.toThrow("Could not start");
-    await expect(
-      joinInterview(env, invite, "agent_removed", open, "pass")
-    ).rejects.toThrow("Could not start");
+    ).rejects.toThrow(ProviderError);
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -357,7 +292,7 @@ describe("lab providers", () => {
         { ...open, textOnly: true },
         "pass"
       )
-    ).rejects.toThrow("Could not start");
+    ).rejects.toThrow(ProviderError);
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -413,7 +348,7 @@ describe("lab providers", () => {
     completion([], matches);
     await expect(
       evaluateInterview(env, "own", readBack, [corrected.id], persona)
-    ).rejects.toThrow("Could not review");
+    ).rejects.toThrow(ProviderError);
   });
 
   const guided: PersonaVersion = {
@@ -575,7 +510,7 @@ describe("lab providers", () => {
   it("reports evidence failures with a fixed reason and no interview data", async () => {
     const warning = vi.spyOn(log, "warn").mockImplementation(() => {});
     gradeRole({ matches: [{ ...match, evidence: 2 }] });
-    await expect(evaluateRole()).rejects.toThrow("Could not review");
+    await expect(evaluateRole()).rejects.toThrow("mistral failed: evidence");
     expect(warning.mock.calls).toStrictEqual([
       ["research.invalid_evidence", { reason: "unsubstantiated_discovery" }],
     ]);
@@ -611,7 +546,7 @@ describe("lab providers", () => {
     { accuracy: [{ ...statement, quote: "injected" }, ...accuracy.slice(1)] },
   ])("rejects ungrounded or duplicate role evidence %j", async (fields) => {
     gradeRole(fields);
-    await expect(evaluateRole()).rejects.toThrow("Could not review");
+    await expect(evaluateRole()).rejects.toThrow(ProviderError);
   });
 
   it("sends only retained speech and counts to the EU reviewer, preserving original line numbers", async () => {
@@ -662,22 +597,34 @@ describe("lab providers", () => {
   ])("rejects $reason evidence", async ({ findings }) => {
     completion(findings);
     await expect(evaluateInterview(env, "own", progress, [])).rejects.toThrow(
-      "Could not review the interview."
+      ProviderError
     );
   });
 
-  it("keeps upstream errors private", async () => {
+  it("keeps upstream errors private and logs only a fixed reason", async () => {
+    const failures = vi.spyOn(console, "error").mockImplementation(() => {});
     const request = vi
       .fn<typeof fetch>()
       .mockRejectedValue(new Error("sensitive provider details"));
     vi.stubGlobal("fetch", request);
     await expect(
       joinInterview(env, invite, "agent_saved", open, "pass")
-    ).rejects.toThrow(/^Could not start the interview\.$/u);
+    ).rejects.toThrow(/^elevenlabs failed: network$/u);
     await expect(evaluateInterview(env, "own", progress, [])).rejects.toThrow(
-      /^Could not review the interview\.$/u
+      /^mistral failed: network$/u
     );
     expect(request).toHaveBeenCalledTimes(2);
+    expect(failures.mock.calls).toStrictEqual([
+      [
+        "research.provider_failed",
+        { provider: "elevenlabs", reason: "network", status: undefined },
+      ],
+      [
+        "research.provider_failed",
+        { provider: "mistral", reason: "network", status: undefined },
+      ],
+    ]);
+    failures.mockRestore();
   });
 
   it("never substitutes another provider key", async () => {
@@ -690,7 +637,7 @@ describe("lab providers", () => {
         open,
         "pass"
       )
-    ).rejects.toThrow("Could not start");
+    ).rejects.toThrow(ProviderError);
     await expect(
       evaluateInterview(
         { LAB_ELEVENLABS_KEY: env.LAB_ELEVENLABS_KEY },
@@ -698,7 +645,7 @@ describe("lab providers", () => {
         progress,
         []
       )
-    ).rejects.toThrow("Could not review");
+    ).rejects.toThrow(ProviderError);
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -710,7 +657,25 @@ describe("lab providers", () => {
     }));
     await expect(
       evaluateInterview(env, "own", { ...progress, lines }, [])
-    ).rejects.toThrow("Could not review");
+    ).rejects.toMatchObject({ reason: "oversized", unavailable: true });
+    await expect(
+      evaluateInterview(env, "own", { ...progress, lines: [] }, [])
+    ).rejects.toMatchObject({ reason: "empty", unavailable: true });
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [429, true],
+    [503, true],
+    [400, false],
+    [401, false],
+  ])("treats a %i answer as transient: %s", async (status, transient) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status }))
+    );
+    await expect(
+      evaluateInterview(env, "own", progress, [])
+    ).rejects.toMatchObject({ reason: "http", status, transient });
   });
 });

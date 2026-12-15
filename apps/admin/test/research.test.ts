@@ -40,6 +40,24 @@ describe("Research", () => {
   });
 
   it("issues a personal link once and keeps the interview behind staff Access", async () => {
+    // The interviewer version staff add before issuing any link.
+    const version = `Stephen ${crypto.randomUUID()}`;
+    const added = await callServerFn(manageInterview, {
+      action: "addVersion",
+      version: {
+        label: version,
+        agentId: "agent_test",
+        promptVersion: "prompt-1",
+        model: "model-1",
+        voice: "voice-1",
+        conversationSettings: "settings-1",
+        providerRecordingOff: true,
+        providerRetentionDays: 0,
+      },
+    });
+    if (added.type !== "done") {
+      throw new Error("Could not add an interviewer version");
+    }
     const created = await callServerFn(manageInterview, {
       action: "create",
       invite: {
@@ -49,7 +67,7 @@ describe("Research", () => {
         title: "",
         kind: "own",
         locale: "en",
-        version: "Stephen v1",
+        version,
         retentionDays: 30,
       },
     });

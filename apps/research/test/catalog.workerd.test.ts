@@ -3,59 +3,28 @@ import {
   personaInputSchema,
   publicEnrollmentSchema,
 } from "@grasp-os/shared/interview-lab";
-import type { PersonaVersion } from "@grasp-os/shared/interview-lab";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/durable-sqlite";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ResearchCatalogStore } from "../src/catalog.ts";
 import { seedPersonas } from "../src/personas.ts";
 
+const staff = "researcher@grasp.test";
+
+/** Runs `check` on the catalog of a fresh, migrated and seeded object. */
 const runDurableCatalog = async (
   name: string,
   check: (catalog: ResearchCatalogStore, storage: DurableObjectStorage) => void
 ) => {
   await runInDurableObject(env.LAB.getByName(name), (_, state) => {
-    check(new ResearchCatalogStore(state.storage), state.storage);
+    check(new ResearchCatalogStore(drizzle(state.storage)), state.storage);
   });
 };
 
-const originalPersona = (): PersonaVersion => ({
-  id: crypto.randomUUID(),
-  version: 1,
-  archived: false,
-  createdAt: 123,
-  name: "Mara Smit",
-  title: "Dispatch coordinator",
-  company: "Canal Parcel",
-  team: "City routes",
-  kind: "own",
-  background:
-    "You plan the first deliveries from a Utrecht depot. Yesterday a late trailer left three drivers waiting in the yard.",
-  facts: [
-    "I group overnight orders by postcode in the route planner.",
-    "The dock lead confirms the pallet count before I release a van.",
-    "I move freight arriving after 06:30 to the afternoon run.",
-    "I reserve one cargo bike for addresses inside the pedestrian zone.",
-    "Drivers send photos of failed deliveries to a shared phone.",
-    "I copy failed stops into tomorrow’s manifest by hand.",
-  ],
-});
-
-const openOriginalCatalog = (
-  storage: DurableObjectStorage,
-  ...personas: PersonaVersion[]
-) => {
-  const { kv } = storage;
-  kv.delete("catalogVersion");
-  for (const [key] of kv.list({ prefix: "persona:" })) {
-    kv.delete(key);
-  }
-  for (const persona of personas) {
-    kv.put(`persona:${persona.id}`, persona);
-  }
-  return new ResearchCatalogStore(storage);
-};
+const reopen = (storage: DurableObjectStorage) =>
+  new ResearchCatalogStore(drizzle(storage));
 
 const assignment = (catalog: ResearchCatalogStore) => {
   const ref = catalog.choose();
@@ -81,6 +50,9 @@ const assignment = (catalog: ResearchCatalogStore) => {
       facts: ["Updated fact"],
     },
   });
+  if (edit.action !== "savePersona") {
+    throw new Error("Expected a persona edit");
+  }
   return { ref, pinned, edit };
 };
 
@@ -183,12 +155,13 @@ describe("Research catalog", () => {
     });
   });
 
-  it("seeds fresh catalogs once without creating history", async () => {
+  it("seeds a fresh study once, each persona a single revision", async () => {
     await runDurableCatalog("fresh", (catalog, storage) => {
       const current = catalog.catalog().personas;
       expect(current).toHaveLength(seedPersonas.length);
       expect(current.every(({ version }) => version === 1)).toBeTruthy();
-      const reopened = new ResearchCatalogStore(storage);
+      const reopened = reopen(storage);
+      reopened.seed(Date.now());
       expect(reopened.catalog().personas).toStrictEqual(current);
       for (const option of current) {
         const seed = seedPersonas.find(({ name }) => name === option.name);
@@ -196,73 +169,13 @@ describe("Research catalog", () => {
           personaInputSchema.parse(seed)
         );
       }
-      expect([...storage.kv.list({ prefix: "revision:" })]).toHaveLength(0);
-    });
-  });
-
-  it("revises only the original seed and keeps assigned snapshots intact", async () => {
-    await runDurableCatalog("upgrade", (_, storage) => {
-      const original = originalPersona();
-      const custom = { ...originalPersona(), facts: ["A staff-written fact"] };
-      const snapshot = { personaVersion: original, state: { version: 3 } };
-      const interviewId = crypto.randomUUID();
-      storage.kv.put(interviewId, snapshot);
-      const catalog = openOriginalCatalog(storage, original, custom);
-      const ref = { id: original.id, version: 1, variant: "open" } as const;
-      expect(catalog.resolve(ref)).toBeNull();
-      const reopened = new ResearchCatalogStore(storage);
-      expect(reopened.resolve({ ...ref, version: 2 })).toMatchObject({
-        ...personaInputSchema.parse(
-          seedPersonas.find(({ name }) => name === original.name)
-        ),
-        id: original.id,
-        version: 2,
-      });
-      expect(reopened.resolve({ ...ref, id: custom.id })).toStrictEqual(custom);
-      expect(storage.kv.get(interviewId)).toStrictEqual(snapshot);
-      expect([...storage.kv.list({ prefix: "revision:" })]).toStrictEqual([
-        [`revision:${original.id}:1`, original],
-      ]);
-    });
-  });
-
-  it("never revisits a staff copy created after the upgrade", async () => {
-    await runDurableCatalog("later-copy", (_, storage) => {
-      const catalog = openOriginalCatalog(storage);
-      const { name, title, company, team, kind, background, facts } =
-        originalPersona();
-      catalog.manage({
-        action: "savePersona",
-        persona: { name, title, company, team, kind, background, facts },
-      });
-      const reopened = new ResearchCatalogStore(storage);
-      expect(reopened.catalog().personas).toMatchObject([{ name, version: 1 }]);
-    });
-  });
-
-  it("preserves an archived seed and its indistinguishable copy", async () => {
-    await runDurableCatalog("archived-copy", (_, storage) => {
-      const archived = { ...originalPersona(), archived: true };
-      const copy = originalPersona();
-      openOriginalCatalog(storage, archived, copy);
-      expect(storage.kv.get(`persona:${archived.id}`)).toStrictEqual(archived);
-      expect(storage.kv.get(`persona:${copy.id}`)).toStrictEqual(copy);
-    });
-  });
-
-  it("recognizes an edited seed by its history and leaves an exact copy alone", async () => {
-    await runDurableCatalog("ambiguous", (_, storage) => {
-      const original = originalPersona();
-      const edited = { ...original, version: 2, name: "Renamed" };
-      const copy = originalPersona();
-      const historyKey = `revision:${original.id}:1`;
-      storage.kv.put(historyKey, original);
-      const catalog = openOriginalCatalog(storage, edited, copy);
       expect(
-        catalog.resolve({ id: copy.id, version: 1, variant: "open" })
-      ).toStrictEqual(copy);
-      expect(storage.kv.get(`persona:${edited.id}`)).toStrictEqual(edited);
-      expect(storage.kv.get(historyKey)).toStrictEqual(original);
+        storage.sql
+          .exec<{ revisions: number }>(
+            "SELECT count(*) AS revisions FROM persona_revisions"
+          )
+          .one().revisions
+      ).toBe(seedPersonas.length);
     });
   });
 
@@ -270,10 +183,10 @@ describe("Research catalog", () => {
     await runDurableCatalog("creation", (catalog, storage) => {
       const persona = personaInputSchema.parse(seedPersonas[0]);
       const before = catalog.catalog().personas;
-      expect(catalog.manage({ action: "savePersona", persona })).toStrictEqual({
-        type: "done",
-      });
-      const reopened = new ResearchCatalogStore(storage);
+      expect(
+        catalog.manage({ action: "savePersona", persona }, Date.now())
+      ).toStrictEqual({ type: "done" });
+      const reopened = reopen(storage);
       const added = reopened
         .catalog()
         .personas.filter(
@@ -293,16 +206,17 @@ describe("Research catalog", () => {
   it("rejects stale assignments, edits and archives after a revision", async () => {
     await runDurableCatalog("revisions", (catalog, storage) => {
       const { ref, edit } = assignment(catalog);
-      expect(catalog.manage(edit)).toStrictEqual({ type: "done" });
-      const reopened = new ResearchCatalogStore(storage);
+      expect(catalog.manage(edit, Date.now())).toStrictEqual({ type: "done" });
+      const reopened = reopen(storage);
       expect(reopened.resolve(ref)).toBeNull();
-      expect(reopened.manage(edit)).toMatchObject({ type: "error" });
+      expect(reopened.manage(edit, Date.now())).toMatchObject({
+        type: "error",
+      });
       expect(
-        reopened.manage({
-          action: "archivePersona",
-          id: ref.id,
-          version: ref.version,
-        })
+        reopened.manage(
+          { action: "archivePersona", id: ref.id, version: ref.version },
+          Date.now()
+        )
       ).toMatchObject({ type: "error" });
       expect(reopened.choose(ref.id)).toMatchObject({
         version: ref.version + 1,
@@ -313,20 +227,22 @@ describe("Research catalog", () => {
   it("archives every revision while retaining the original facts for staff", async () => {
     await runDurableCatalog("archives", (catalog, storage) => {
       const { ref, edit, pinned } = assignment(catalog);
-      catalog.manage(edit);
+      catalog.manage(edit, Date.now());
       const version = ref.version + 1;
       expect(
-        catalog.manage({ action: "archivePersona", id: ref.id, version })
+        catalog.manage(
+          { action: "archivePersona", id: ref.id, version },
+          Date.now()
+        )
       ).toStrictEqual({ type: "done" });
-      const reopened = new ResearchCatalogStore(storage);
+      const reopened = reopen(storage);
       expect(reopened.choose(ref.id)).toBeNull();
       expect(reopened.resolve({ ...ref, version })).toBeNull();
       expect(
         reopened.catalog().personas.some((item) => item.id === ref.id)
       ).toBeFalsy();
-      const history = reopened.research();
       expect(
-        history.personas.filter((item) => item.id === ref.id)
+        reopened.personas().filter((item) => item.id === ref.id)
       ).toMatchObject([
         { version, facts: ["Updated fact"], archived: true },
         { ...pinned, archived: true },
@@ -334,55 +250,49 @@ describe("Research catalog", () => {
     });
   });
 
-  it.each([true, false, undefined])(
-    "preserves enrollment when publication was %s",
-    async (published) => {
-      await runDurableCatalog(
-        `publication-${published}`,
-        (catalog, storage) => {
-          const settings = {
-            ...catalog.settings(),
-            publicRegistration: true,
-            versions: ["Test"],
-            dailyLimit: 12,
-          };
-          storage.kv.delete("catalogVersion");
-          storage.kv.put("personaSeedVersion", 2);
-          storage.kv.put("settings", settings);
-          if (published !== undefined) {
-            storage.kv.put("content:interview", { published });
-            storage.kv.put("content:guide", { published });
-          }
-          const reopened = new ResearchCatalogStore(storage);
-          const expected = {
-            ...settings,
-            publicRegistration: published === true,
-          };
-          expect(reopened.settings()).toStrictEqual(expected);
-          expect([...storage.kv.list({ prefix: "content:" })]).toHaveLength(0);
-          expect(
-            reopened.manage({ action: "settings", expected, settings })
-          ).toStrictEqual({ type: "done" });
-          expect(new ResearchCatalogStore(storage).settings()).toStrictEqual(
-            settings
-          );
-        }
-      );
-    }
-  );
-
   it("persists a pause and rejects stale settings", async () => {
     await runDurableCatalog("settings", (catalog, storage) => {
       const settings = catalog.settings();
-      const update = labCommandSchema.parse({
-        action: "settings",
-        settings: { ...settings, paused: true },
-        expected: settings,
-      });
-      expect(catalog.manage(update)).toStrictEqual({ type: "done" });
-      const reopened = new ResearchCatalogStore(storage);
-      expect(reopened.manage(update)).toMatchObject({ type: "error" });
+      const next = { ...settings, paused: true };
+      const save = (store: ResearchCatalogStore) =>
+        store.saveSettings(next, settings, new Set(), staff, Date.now());
+      expect(save(catalog)).toStrictEqual({ type: "done" });
+      const reopened = reopen(storage);
+      expect(save(reopened)).toMatchObject({ type: "error" });
       expect(reopened.settings().paused).toBeTruthy();
+    });
+  });
+
+  it("activates only current versions and closes sign-ups once the last is retired", async () => {
+    await runDurableCatalog("versions", (catalog) => {
+      const settings = catalog.settings();
+      const next = {
+        ...settings,
+        publicRegistration: true,
+        versions: ["Pilot", "Second"],
+      };
+      expect(
+        catalog.saveSettings(next, settings, new Set(["Pilot"]), staff, 1)
+      ).toMatchObject({ type: "error" });
+      expect(
+        catalog.saveSettings(
+          next,
+          settings,
+          new Set(["Pilot", "Second"]),
+          staff,
+          1
+        )
+      ).toStrictEqual({ type: "done" });
+      catalog.retireVersion("Pilot", staff, 2);
+      expect(catalog.settings()).toMatchObject({
+        publicRegistration: true,
+        versions: ["Second"],
+      });
+      catalog.retireVersion("Second", staff, 3);
+      expect(catalog.settings()).toMatchObject({
+        publicRegistration: false,
+        versions: [],
+      });
     });
   });
 });

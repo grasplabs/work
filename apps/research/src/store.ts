@@ -9,12 +9,13 @@ import {
 } from "@grasp-os/shared/interview-lab";
 import type {
   AnonymousBenchmark,
+  InterviewerVersion,
   LabCommand,
   LabInvite,
+  LabSession,
   PublicEnrollment,
   ResearchCatalog,
   LabResult,
-  LabRow,
 } from "@grasp-os/shared/interview-lab";
 import {
   approvedFactsSchema,
@@ -24,18 +25,27 @@ import {
 } from "@grasp-os/shared/interview-links";
 import { voiceOpenSchema } from "@grasp-os/shared/interview-voice";
 import { DurableObject } from "cloudflare:workers";
+import { and, asc, desc, eq, gt, lte, min } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/durable-sqlite";
+import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { migrate } from "drizzle-orm/durable-sqlite/migrator";
 import { z } from "zod";
 
 import { ResearchAudio } from "./audio.ts";
 import type { Upload } from "./audio.ts";
 import { ResearchCatalogStore } from "./catalog.ts";
+import { importLegacy, setAside } from "./db/legacy.ts";
+import migrations from "./db/migrations/migrations.js";
+import { accessLog, benchmarks } from "./db/schema.ts";
+import { InterviewStore } from "./interviews.ts";
 import {
   emailLimitKeys,
   enrollmentConfig,
-  verifyEnrollment,
+  nextRateLimitExpiry,
+  pruneRateLimits,
   reserveEmail,
   sendInvitation,
-  pruneEmailLimits,
+  verifyEnrollment,
 } from "./invitations.ts";
 import {
   approveProgress,
@@ -45,37 +55,37 @@ import {
   sessionOf,
 } from "./progress.ts";
 import {
-  unknownConfiguration,
-  matchesVersion,
-  rubricFor,
-  versionsOf,
+  ProviderError,
   evaluateInterview,
   grader,
   joinInterview,
+  matchesVersion,
+  rubricFor,
+  supportsRubric,
+  unknownConfiguration,
 } from "./providers.ts";
-import type { Interviewer } from "./providers.ts";
 import {
   benchmarkOf,
   contactExpiresAt,
   detailOf,
   eraseContact,
-  resultsOf,
-  rowOf,
   noticeFor,
   profileErased,
   requiresRecording,
+  resultsOf,
   withdrawn,
 } from "./record.ts";
 import type { StudyInterview } from "./record.ts";
 import { originOf, reviewConfig, voiceConfig } from "./settings.ts";
 import type { Settings } from "./settings.ts";
-import { labSpeech } from "./speech.ts";
+import { InterviewerVersions } from "./versions.ts";
 
 // Anyone can request a link. Only a verified request may spend the mail
 // budget. Public responses never identify prior participants or return
 // credentials. A delivery completion cannot revive erased or rotated links.
-// The study belongs to Grasp alone. One small SQLite object owns its invite
-// index, responses and staff access log. No customer store or service binding.
+// The study belongs to Grasp alone. One small SQLite object owns its
+// interviews, interviewer versions, personas and staff access log
+// (src/db/schema.ts). No customer store or service binding.
 // - A forwarded URL is a credential until first use. Claim only on a POST
 //   after a person presses Open. Keep only the hashes and replace the invite
 //   with that browser's session in the same synchronous write.
@@ -88,14 +98,26 @@ import { labSpeech } from "./speech.ts";
 //   Budget issued credentials and spoken text, not its reports. No audio,
 //   tokens, interview content or provider errors go into logs.
 const day = 86_400_000;
+const minute = 60_000;
+const hour = 60 * minute;
 // Keep evidence of staff access and deletion independently of the content.
 // A random study ID is the only link. Never copy participant data here.
 const auditRetention = 30 * day;
+// One entry for listening to an interview's recording, not one per clip:
+// another play by the same staff member within this long adds none.
+const listeningSession = 15 * minute;
 const pageSize = 100;
+// Each alarm deletes and erases at most this many interviews of each kind,
+// then runs again for the rest.
+const batchSize = 100;
 // Allow missed 30s heartbeats and a recording retry after two minutes.
 // Neither activity nor closing a call can extend its one-hour deadline.
 const voiceLease = 150_000;
 const voiceLimit = 3_600_000;
+// A review runs at most three times on the same transcript: once, then
+// again a minute and five minutes after a provider that was throttled,
+// down or too slow. Staff can ask again after that.
+const reviewRetries = [minute, 5 * minute] as const;
 const activeVoice = ({ voice }: StudyInterview, now: number) =>
   voice && voice.until > now && voice.deadline > now ? voice : null;
 const renewVoice = (record: StudyInterview, pass: string, now: number) => {
@@ -106,10 +128,6 @@ const renewVoice = (record: StudyInterview, pass: string, now: number) => {
   voice.until = Math.min(now + voiceLease, voice.deadline);
   return true;
 };
-const voiceAgents = (config: Awaited<ReturnType<typeof voiceConfig>>) =>
-  config.LAB_ELEVENLABS_KEY === undefined
-    ? new Map<string, Interviewer>()
-    : versionsOf(config);
 const clearReview = (record: StudyInterview) => {
   record.review = null;
   record.grader = null;
@@ -118,20 +136,33 @@ const clearReview = (record: StudyInterview) => {
   record.roleReview = undefined;
 };
 
+// A review needs the grader's key, a current notice for a guided role,
+// and a rubric the grader still has. Never the interviewer version: an
+// archived one is still reviewed.
 const reviewEnabled = (
   record: StudyInterview,
   config: Awaited<ReturnType<typeof reviewConfig>>
 ) =>
   config.LAB_MISTRAL_KEY !== undefined &&
   (!record.personaVersion?.factGuides || record.notice === noticeFor(record)) &&
-  matchesVersion(
-    versionsOf(config).get(record.invite.version),
-    record.agent,
-    record.configuration
+  supportsRubric(
+    record.configuration?.rubricRevision ?? unknownConfiguration.rubricRevision
   );
 
 const retainUntil = (record: StudyInterview) =>
   record.createdAt + record.invite.retentionDays * day;
+
+/** The interview as the page resumes it, with its last call's metrics. */
+const resumed = (record: StudyInterview): LabSession => {
+  const { state } = record;
+  if (state.progress && record.notice !== noticeFor(record)) {
+    state.progress.told = false;
+  }
+  return {
+    ...sessionOf(state, record.invite, retainUntil(record)),
+    ...(record.metrics && { metrics: record.metrics }),
+  };
+};
 
 const noInterview = () => interviewErrors.create("interview.closed");
 const refuseWithdrawn = (record: StudyInterview) => {
@@ -185,82 +216,80 @@ const instruction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("withdraw") }),
   z.strictObject({ action: z.literal("delete") }),
 ]);
+type Instruction = z.output<typeof instruction>;
+// What a participant may still do once staff revoked their link: take
+// their interview back, all of it.
+const afterRevocation: ReadonlySet<Instruction["action"]> = new Set([
+  "withdraw",
+  "delete",
+]);
 
 export interface Participant {
   id: string;
   session: string;
 }
 
+interface Prepared {
+  invite: LabInvite;
+  version: InterviewerVersion;
+  activeVersions: string[];
+  personaVersion?: StudyInterview["personaVersion"];
+  participantName?: string;
+  staff: string | null;
+}
+
 export class InterviewLab extends DurableObject<Settings> {
+  readonly #db: DrizzleSqliteDODatabase;
   readonly #audio: ResearchAudio;
   readonly #catalog: ResearchCatalogStore;
+  readonly #versions: InterviewerVersions;
+  readonly #interviews: InterviewStore;
   #reviewing: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Settings) {
     super(ctx, env);
-    this.#audio = new ResearchAudio(ctx.storage.sql);
-    this.#catalog = new ResearchCatalogStore(ctx.storage);
-    const { sql } = ctx.storage;
-    sql.exec(`CREATE TABLE IF NOT EXISTS interviews(
-      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, review INTEGER, contact_expires INTEGER
-    )`);
-    // Interviews from before contact erasure are due at once: the alarm then
-    // erases what is past its 30 days and schedules the rest. 1 is the
-    // earliest time an alarm takes.
-    const migrating =
-      sql
-        .exec(
-          "SELECT 1 FROM pragma_table_info('interviews') WHERE name='contact_expires'"
-        )
-        .toArray().length === 0;
-    if (migrating) {
-      sql.exec(`ALTER TABLE interviews ADD COLUMN contact_expires INTEGER;
-      UPDATE interviews SET contact_expires=1`);
-    }
-    // Nothing here links back to an interview or a participant: a random
-    // key, so not even the storage order follows when interviews expired.
-    sql.exec(`CREATE TABLE IF NOT EXISTS anonymous_benchmarks(id TEXT PRIMARY KEY, data TEXT NOT NULL) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS recipients(id TEXT PRIMARY KEY, email TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS recipient_email ON recipients(email);
-    CREATE INDEX IF NOT EXISTS expiry ON interviews(expires);
-    CREATE INDEX IF NOT EXISTS due ON interviews(review) WHERE review IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS contact_due ON interviews(contact_expires) WHERE contact_expires IS NOT NULL;
-    CREATE TABLE IF NOT EXISTS access_log(at INTEGER NOT NULL, staff TEXT NOT NULL, action TEXT NOT NULL, interview TEXT);
-    CREATE INDEX IF NOT EXISTS recent_access ON access_log(interview,at);
-    CREATE INDEX IF NOT EXISTS log_age ON access_log(at);`);
-    if (migrating) {
-      this.#arm();
-    }
+    this.#db = drizzle(ctx.storage);
+    this.#audio = new ResearchAudio(this.#db);
+    this.#catalog = new ResearchCatalogStore(this.#db);
+    this.#versions = new InterviewerVersions(this.#db);
+    this.#interviews = new InterviewStore(this.#db);
+    // Nothing reaches the object before its schema is current. An object
+    // from before this schema moves its data over first (src/db/legacy.ts)
+    // and its alarm then picks up whatever came due meanwhile.
+    void ctx.blockConcurrencyWhile(async () => {
+      setAside(ctx.storage);
+      await migrate(this.#db, migrations);
+      const now = Date.now();
+      const imported = importLegacy(ctx.storage, this.#db, now);
+      this.#catalog.seed(now);
+      if (imported) {
+        this.#arm();
+      }
+    });
   }
 
+  /** Sets the alarm for whatever comes due first. Writes nothing else. */
   #arm() {
-    const next = this.ctx.storage.sql
-      .exec<{ at: number | null }>(
-        "SELECT min(at) AS at FROM (SELECT min(expires) AS at FROM interviews UNION ALL SELECT min(review) AS at FROM interviews UNION ALL SELECT min(contact_expires) AS at FROM interviews UNION ALL SELECT min(at)+? AS at FROM access_log UNION ALL SELECT min(cleanup) AS at FROM audio)",
-        auditRetention
-      )
-      .one().at;
-    const cleanup = pruneEmailLimits(this.ctx.storage);
-    if (next !== null || cleanup !== null) {
-      this.ctx.waitUntil(
-        this.ctx.storage.setAlarm(
-          Math.max(1, Math.min(next ?? Infinity, cleanup ?? Infinity))
-        )
-      );
+    const oldestAccess = this.#db
+      .select({ at: min(accessLog.accessedAt) })
+      .from(accessLog)
+      .get()?.at;
+    const times = [
+      this.#interviews.nextDue(),
+      this.#audio.nextCleanup(),
+      nextRateLimitExpiry(this.#db),
+      oldestAccess === null || oldestAccess === undefined
+        ? null
+        : oldestAccess + auditRetention,
+    ].filter((at) => at !== null);
+    if (times.length) {
+      // 1 is the earliest time an alarm takes.
+      void this.ctx.storage.setAlarm(Math.max(1, Math.min(...times)));
     }
   }
 
   #write(record: StudyInterview, schedule = true) {
-    const { storage } = this.ctx;
-    storage.kv.put(record.id, record);
-    storage.kv.put(`row:${record.id}`, rowOf(record));
-    storage.sql.exec(
-      "INSERT INTO interviews(id,expires,review,contact_expires) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET expires=excluded.expires, review=excluded.review, contact_expires=excluded.contact_expires",
-      record.id,
-      record.expiresAt,
-      record.reviewAt,
-      contactExpiresAt(record)
-    );
+    this.#interviews.write(record);
     if (schedule) {
       this.#arm();
     }
@@ -268,23 +297,24 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #erase(id: string, schedule = true) {
     this.#audio.remove(id);
-    this.ctx.storage.kv.delete(id);
-    this.ctx.storage.kv.delete(`row:${id}`);
-    this.ctx.storage.sql.exec("DELETE FROM recipients WHERE id=?", id);
-    this.ctx.storage.sql.exec("DELETE FROM interviews WHERE id=?", id);
+    this.#interviews.erase(id);
     if (schedule) {
       this.#arm();
     }
   }
 
   #read(id: string) {
-    const record = this.ctx.storage.kv.get<StudyInterview>(id);
+    const record = this.#interviews.read(id);
     return record && record.expiresAt > Date.now() ? record : undefined;
   }
 
-  #authorized(who: Participant, consent = true) {
+  #authorized(who: Participant, consent = true, revoked = false) {
     const record = this.#read(who.id);
-    if (!record || record.revoked || record.session !== who.session) {
+    if (
+      !record ||
+      (record.revoked && !revoked) ||
+      record.session !== who.session
+    ) {
       throw noInterview();
     }
     if (
@@ -296,81 +326,61 @@ export class InterviewLab extends DurableObject<Settings> {
     return record;
   }
 
-  #log(staff: string, action: string, id: string | null) {
-    this.ctx.storage.sql.exec(
-      "INSERT INTO access_log VALUES(?,?,?,?)",
-      Date.now(),
-      staff,
-      action,
-      id
-    );
+  #log(staff: string, action: string, interview: string | null) {
+    const now = Date.now();
+    if (action === "audio" && interview !== null) {
+      const last = this.#db
+        .select({ action: accessLog.action, at: accessLog.accessedAt })
+        .from(accessLog)
+        .where(
+          and(
+            eq(accessLog.interviewId, interview),
+            eq(accessLog.staffEmail, staff)
+          )
+        )
+        .orderBy(desc(accessLog.accessedAt), desc(accessLog.id))
+        .limit(1)
+        .get();
+      if (last?.action === "audio" && last.at > now - listeningSession) {
+        return;
+      }
+    }
+    this.#db
+      .insert(accessLog)
+      .values({
+        interviewId: interview,
+        staffEmail: staff,
+        action,
+        accessedAt: now,
+      })
+      .run();
     this.#arm();
   }
 
-  async #invitations(
-    staff: string,
-    command: Extract<LabCommand, { action: "list" | "create" }>
-  ): Promise<LabResult> {
-    const [config, enrollment] = await Promise.all([
-      voiceConfig(this.env),
-      command.action === "list" ? enrollmentConfig(this.env) : null,
-    ]);
-    const agents = voiceAgents(config);
-    if (command.action === "list") {
-      if (command.before === undefined) {
-        this.#log(staff, "list", null);
-      }
-      const page = this.ctx.storage.sql
-        .exec<{ id: string; seq: number }>(
-          "SELECT id,seq FROM interviews WHERE seq<? AND expires>? ORDER BY seq DESC LIMIT ?",
-          command.before ?? Number.MAX_SAFE_INTEGER,
-          Date.now(),
-          pageSize + 1
-        )
-        .toArray();
-      const rows = page
-        .slice(0, pageSize)
-        .flatMap(
-          ({ id }) => this.ctx.storage.kv.get<LabRow>(`row:${id}`) ?? []
-        );
-      return {
-        type: "list",
-        rows,
-        versions: this.#availableVersions(agents),
-        enrollmentConfigured:
-          enrollment?.enabled === true && !!this.env.RESEARCH_AUDIO,
-        before:
-          page.length > pageSize ? (page[pageSize - 1]?.seq ?? null) : null,
-      };
-    }
-    const link = await newLink();
-    const prepared = this.#prepareInvite(command.invite, agents, staff);
-    return prepared.type === "error" ? prepared : this.#issue(prepared, link);
+  /** The version an interview was issued with, while it still matches its pin. */
+  #pinned(record: StudyInterview) {
+    const version = this.#versions.get(record.invite.version);
+    return version &&
+      matchesVersion(version, record.agent, record.configuration)
+      ? version
+      : undefined;
   }
 
-  #availableVersions(
-    agents: Map<string, Interviewer>,
-    labels = [...agents.keys()]
-  ) {
-    return labels.filter((label) => {
-      const current = agents.get(label);
-      const pinned = this.ctx.storage.kv.get<string | Interviewer>(
-        `version:${label}`
-      );
-      if (pinned === undefined) {
-        return current !== undefined;
-      }
-      return typeof pinned === "string"
-        ? matchesVersion(current, pinned)
-        : matchesVersion(current, pinned.agent, pinned);
-    });
+  #list(staff: string, before: number | undefined): LabResult {
+    if (before === undefined) {
+      this.#log(staff, "list", null);
+    }
+    return {
+      type: "list",
+      ...this.#interviews.page(before, Date.now(), pageSize),
+    };
   }
 
   #prepareInvite(
     input: LabInvite,
-    agents: Map<string, Interviewer>,
-    staff: string | null
-  ) {
+    staff: string | null,
+    publicVersions: readonly string[] = []
+  ): Prepared | Extract<LabResult, { type: "error" }> {
     if (this.#catalog.settings().paused) {
       return paused;
     }
@@ -379,7 +389,7 @@ export class InterviewLab extends DurableObject<Settings> {
       : undefined;
     if (personaVersion === null) {
       return {
-        type: "error" as const,
+        type: "error",
         message: "Choose a current persona and try again.",
       };
     }
@@ -395,29 +405,24 @@ export class InterviewLab extends DurableObject<Settings> {
           kind: personaVersion.kind,
         }
       : input;
-    const interviewer = agents.get(invite.version);
-    if (interviewer === undefined) {
+    const version = this.#versions.get(invite.version);
+    if (version === undefined) {
       return {
-        type: "error" as const,
-        message: "Set up a research agent before creating an interview.",
+        type: "error",
+        message: "Add an interviewer version before creating an interview.",
       };
     }
-    // Keep comparisons meaningful even if a later deployment reuses a label.
     const activeVersions =
-      staff === null
-        ? this.#publicVersions(agents)
-        : this.#availableVersions(agents);
+      staff === null ? [...publicVersions] : [...this.#versions.current()];
     if (!activeVersions.includes(invite.version)) {
       return {
-        type: "error" as const,
-        message:
-          "This version has changed. Give the new configuration its own version.",
+        type: "error",
+        message: "This version is archived. Choose a current one.",
       };
     }
     return {
-      type: "ready" as const,
       invite,
-      interviewer,
+      version,
       activeVersions,
       personaVersion,
       participantName:
@@ -427,54 +432,36 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   #issue(
-    prepared: {
-      invite: LabInvite;
-      interviewer: Interviewer;
-      activeVersions: string[];
-      personaVersion?: StudyInterview["personaVersion"];
-      participantName?: string;
-      staff: string | null;
-    },
+    prepared: Prepared,
     { token, invitation }: Awaited<ReturnType<typeof newLink>>,
     mail?: { email: string; message: string }
   ) {
     const {
       invite,
-      interviewer,
+      version,
       activeVersions,
       personaVersion,
       participantName,
       staff,
     } = prepared;
-    const { agent, ...metadata } = interviewer;
-    this.ctx.storage.kv.put(`version:${invite.version}`, interviewer);
     const id = crypto.randomUUID();
     const createdAt = Date.now();
-    let returning;
-    if (mail) {
-      const { sql } = this.ctx.storage;
-      const email = mail.email.toLowerCase();
-      returning =
-        sql
-          .exec(
-            "SELECT 1 FROM recipients JOIN interviews USING(id) WHERE email=? AND expires>? LIMIT 1",
-            email,
-            createdAt
-          )
-          .toArray().length > 0;
-      sql.exec("INSERT INTO recipients VALUES(?,?)", id, email);
-    }
     this.#write({
       ...mail,
       participantName,
-      returning,
+      returning: mail
+        ? this.#interviews.hasOpen(mail.email, createdAt)
+        : undefined,
       delivery: mail ? "pending" : undefined,
       personaVersion,
       id,
       invite,
-      agent,
+      agent: version.agentId,
       configuration: {
-        ...metadata,
+        promptVersion: version.promptVersion,
+        model: version.model,
+        voice: version.voice,
+        conversationSettings: version.conversationSettings,
         rubricRevision: rubricFor(personaVersion),
         activeVersions,
         assignmentMode: staff === null ? "random" : "manual",
@@ -511,25 +498,37 @@ export class InterviewLab extends DurableObject<Settings> {
     };
   }
 
-  #publicVersions(agents: Map<string, Interviewer>) {
+  /**
+   * The versions a public sign-up may get: the current ones of those
+   * staff chose, while the study is running, open to sign-ups, records
+   * audio and has a voice provider.
+   */
+  #publicVersions(voiceReady: boolean) {
     const settings = this.#catalog.settings();
     if (
       settings.paused ||
       !settings.publicRegistration ||
-      !this.env.RESEARCH_AUDIO
+      !this.env.RESEARCH_AUDIO ||
+      !voiceReady
     ) {
       return [];
     }
-    return this.#availableVersions(agents, settings.versions);
+    const current = this.#versions.current();
+    return settings.versions.filter((label) => current.has(label));
+  }
+
+  async #voiceReady() {
+    const config = await voiceConfig(this.env);
+    return config.LAB_ELEVENLABS_KEY !== undefined;
   }
 
   async catalog(): Promise<ResearchCatalog> {
-    const [config, voice] = await Promise.all([
+    const [config, voiceReady] = await Promise.all([
       enrollmentConfig(this.env),
-      voiceConfig(this.env),
+      this.#voiceReady(),
     ]);
     const registrationOpen =
-      config.enabled && this.#publicVersions(voiceAgents(voice)).length > 0;
+      config.enabled && this.#publicVersions(voiceReady).length > 0;
     return {
       // Personas show only while anyone can sign up for one.
       ...(registrationOpen ? this.#catalog.catalog() : { personas: [] }),
@@ -544,9 +543,10 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #reserve(keys: Awaited<ReturnType<typeof emailLimitKeys>>) {
     const reserved = reserveEmail(
-      this.ctx.storage,
+      this.#db,
       keys,
-      this.#catalog.settings().dailyLimit
+      this.#catalog.settings().dailyLimit,
+      Date.now()
     );
     this.#arm();
     return reserved;
@@ -567,10 +567,13 @@ export class InterviewLab extends DurableObject<Settings> {
       locale: record.invite.locale,
       url,
     });
+    // Neither a revocation nor the erasure of its contact details while
+    // the mail was under way may be undone by its outcome.
     const current = this.#read(id);
     if (
       current &&
       !current.revoked &&
+      current.email !== undefined &&
       (current.invitation === record.invitation || current.session !== null)
     ) {
       current.delivery = sent ? "sent" : "failed";
@@ -583,12 +586,11 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   async enroll(input: PublicEnrollment, ip: string): Promise<number> {
-    const [config, voice] = await Promise.all([
+    const [config, voiceReady] = await Promise.all([
       enrollmentConfig(this.env),
-      voiceConfig(this.env),
+      this.#voiceReady(),
     ]);
-    const agents = voiceAgents(voice);
-    if (!config.enabled || !this.#publicVersions(agents).length) {
+    if (!config.enabled || !this.#publicVersions(voiceReady).length) {
       return 503;
     }
     if (!(await verifyEnrollment(this.env, input.turnstileToken, ip))) {
@@ -599,7 +601,7 @@ export class InterviewLab extends DurableObject<Settings> {
       emailLimitKeys(input.email, ip),
     ]);
     // Re-check the active experiment and pin both choices after all awaits.
-    const versions = this.#publicVersions(agents);
+    const versions = this.#publicVersions(voiceReady);
     const version = versions[Math.floor(Math.random() * versions.length)];
     if (version === undefined) {
       return 503;
@@ -620,8 +622,8 @@ export class InterviewLab extends DurableObject<Settings> {
       company: input.company ?? "",
       kind: input.kind ?? "own",
     };
-    const prepared = this.#prepareInvite(invite, agents, null);
-    if (prepared.type === "error") {
+    const prepared = this.#prepareInvite(invite, null, versions);
+    if ("type" in prepared) {
       return 503;
     }
     const reservation = this.#reserve(keys);
@@ -644,18 +646,15 @@ export class InterviewLab extends DurableObject<Settings> {
     command: Extract<LabCommand, { action: "email" }>
   ): Promise<LabResult> {
     const { invite, emails, message } = command;
-    const [config, batch] = await Promise.all([
-      voiceConfig(this.env),
-      Promise.all(
-        emails.map(async (email) => ({
-          email,
-          keys: await emailLimitKeys(email, null),
-          link: await newLink(),
-        }))
-      ),
-    ]);
-    const prepared = this.#prepareInvite(invite, voiceAgents(config), staff);
-    if (prepared.type === "error") {
+    const batch = await Promise.all(
+      emails.map(async (email) => ({
+        email,
+        keys: await emailLimitKeys(email, null),
+        link: await newLink(),
+      }))
+    );
+    const prepared = this.#prepareInvite(invite, staff);
+    if ("type" in prepared) {
       return prepared;
     }
     const issued = batch.flatMap(({ email, keys, link }) =>
@@ -679,21 +678,16 @@ export class InterviewLab extends DurableObject<Settings> {
     ) {
       return unavailable;
     }
-    const [keys, link, config] = await Promise.all([
+    const [keys, link] = await Promise.all([
       emailLimitKeys(before.email, null),
       newLink(),
-      voiceConfig(this.env),
     ]);
     const record = this.#read(id);
     if (!record || record.revoked || record.invitation !== before.invitation) {
       return unavailable;
     }
-    const prepared = this.#prepareInvite(
-      record.invite,
-      voiceAgents(config),
-      staff
-    );
-    if (prepared.type === "error") {
+    const prepared = this.#prepareInvite(record.invite, staff);
+    if ("type" in prepared) {
       return prepared;
     }
     if (this.#reserve(keys) !== "reserved") {
@@ -718,36 +712,96 @@ export class InterviewLab extends DurableObject<Settings> {
         };
   }
 
-  async manage(staff: string, command: LabCommand): Promise<LabResult> {
-    if (command.action === "list" || command.action === "create") {
-      return await this.#invitations(staff, command);
-    }
-    switch (command.action) {
-      case "research": {
-        this.#log(staff, command.action, null);
-        return {
-          ...this.#catalog.research(),
-          // Never in the order interviews expired: that could link one back.
-          benchmarks: this.ctx.storage.sql
-            .exec<{ data: string }>(
-              "SELECT data FROM anonymous_benchmarks ORDER BY data"
-            )
-            .toArray()
-            .map(
-              ({ data }) =>
-                // SAFETY: only #expire writes this table, each row an
-                // AnonymousBenchmark as JSON.
-                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-                JSON.parse(data) as AnonymousBenchmark
-            ),
-        };
+  async #research(staff: string): Promise<LabResult> {
+    const [config, voiceReady] = await Promise.all([
+      enrollmentConfig(this.env),
+      this.#voiceReady(),
+    ]);
+    this.#log(staff, "research", null);
+    return {
+      type: "research",
+      personas: this.#catalog.personas(),
+      settings: this.#catalog.settings(),
+      // Never in the order interviews expired: that could link one back.
+      benchmarks: this.#db
+        .select({ data: benchmarks.dataJson })
+        .from(benchmarks)
+        .orderBy(asc(benchmarks.dataJson))
+        .all()
+        .map(
+          ({ data }) =>
+            // SAFETY: only #expire writes this table, each row an
+            // AnonymousBenchmark as JSON.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+            JSON.parse(data) as AnonymousBenchmark
+        ),
+      versions: this.#versions.list(),
+      enrollmentConfigured:
+        config.enabled && voiceReady && !!this.env.RESEARCH_AUDIO,
+    };
+  }
+
+  #manageVersion(
+    staff: string,
+    command: Extract<LabCommand, { action: "addVersion" | "archiveVersion" }>
+  ): LabResult {
+    const now = Date.now();
+    return this.#db.transaction((): LabResult => {
+      if (command.action === "addVersion") {
+        if (!this.#versions.add(command.version, staff, now)) {
+          return {
+            type: "error",
+            message:
+              "A version already has this label. Give the new configuration a label of its own.",
+          };
+        }
+      } else {
+        if (!this.#versions.archive(command.label, staff, now)) {
+          return {
+            type: "error",
+            message: "This version is archived already or doesn't exist.",
+          };
+        }
+        this.#catalog.retireVersion(command.label, staff, now);
       }
-      case "settings":
+      this.#log(staff, command.action, null);
+      return { type: "done" };
+    });
+  }
+
+  async manage(staff: string, command: LabCommand): Promise<LabResult> {
+    switch (command.action) {
+      case "list": {
+        return this.#list(staff, command.before);
+      }
+      case "create": {
+        const link = await newLink();
+        const prepared = this.#prepareInvite(command.invite, staff);
+        return "type" in prepared ? prepared : this.#issue(prepared, link);
+      }
+      case "research": {
+        return await this.#research(staff);
+      }
+      case "settings": {
+        const result = this.#catalog.saveSettings(
+          command.settings,
+          command.expected,
+          this.#versions.current(),
+          staff,
+          Date.now()
+        );
+        this.#log(staff, command.action, null);
+        return result;
+      }
       case "savePersona":
       case "archivePersona": {
-        const result = this.#catalog.manage(command);
+        const result = this.#catalog.manage(command, Date.now());
         this.#log(staff, command.action, null);
-        return result ?? unavailable;
+        return result;
+      }
+      case "addVersion":
+      case "archiveVersion": {
+        return this.#manageVersion(staff, command);
       }
       case "email": {
         return await this.#email(staff, command);
@@ -798,13 +852,22 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#log(staff, action, id);
     switch (command.action) {
       case "read": {
-        const access = this.ctx.storage.sql
-          .exec<{ at: number; staff: string; action: string }>(
-            "SELECT at,staff,action FROM access_log WHERE interview=? AND at>? ORDER BY at DESC, rowid DESC LIMIT 10",
-            id,
-            Date.now() - auditRetention
+        const access = this.#db
+          .select({
+            at: accessLog.accessedAt,
+            staff: accessLog.staffEmail,
+            action: accessLog.action,
+          })
+          .from(accessLog)
+          .where(
+            and(
+              eq(accessLog.interviewId, id),
+              gt(accessLog.accessedAt, Date.now() - auditRetention)
+            )
           )
-          .toArray();
+          .orderBy(desc(accessLog.accessedAt), desc(accessLog.id))
+          .limit(10)
+          .all();
         const interview = detailOf(record, access, this.#reviewing === id);
         if (record.recordingConsent !== undefined) {
           interview.recording = {
@@ -815,10 +878,11 @@ export class InterviewLab extends DurableObject<Settings> {
         return { type: "detail", interview };
       }
       case "revoke": {
+        // The link and any call end. The participant's own browser keeps
+        // its session, which can still withdraw or delete the interview.
         record.revoked = true;
         record.finalUpload = undefined;
         record.reviewAt = null;
-        record.session = null;
         record.invitation = null;
         record.voice = null;
         break;
@@ -858,9 +922,11 @@ export class InterviewLab extends DurableObject<Settings> {
             message: "Wait for the interview and its review to finish.",
           };
         }
+        // Asked again by staff: a fresh run of retries.
         clearReview(record);
         record.reviewAt = Date.now();
         record.reviewStatus = "pending";
+        record.reviewAttempts = 0;
         break;
       }
       default: {
@@ -871,6 +937,12 @@ export class InterviewLab extends DurableObject<Settings> {
     return { type: "done" };
   }
 
+  /**
+   * Claims the interview for `who`'s browser. Its cookie lasts as long as
+   * the interview may be kept (`cookieUntil`), so agreeing late in the
+   * invitation's 30 days never locks the participant out; the session
+   * says when the interview itself ends now.
+   */
   claim(who: Participant, invitation: string | null) {
     const record = this.#read(who.id);
     if (!record || record.revoked) {
@@ -884,7 +956,7 @@ export class InterviewLab extends DurableObject<Settings> {
       record.invitation = null;
       this.#write(record);
     }
-    return {
+    const session = {
       locale: record.invite.locale,
       recordingRequired: requiresRecording(record),
       participating: record.notice === noticeFor(record),
@@ -893,7 +965,9 @@ export class InterviewLab extends DurableObject<Settings> {
         record.notice === noticeFor(record) &&
         record.recordingConsent !== undefined,
       recorded: (record.recordedMs ?? 0) > 0,
-      expiresAt: retainUntil(record),
+      // Until the participant agrees, the invitation lapses after its
+      // 30 days; agreeing keeps it as long as the study does.
+      expiresAt: record.expiresAt,
       ...(record.personaVersion &&
         record.invite.persona && {
           persona: {
@@ -905,6 +979,7 @@ export class InterviewLab extends DurableObject<Settings> {
           },
         }),
     };
+    return { session, cookieUntil: retainUntil(record) };
   }
 
   results(who: Participant) {
@@ -936,14 +1011,9 @@ export class InterviewLab extends DurableObject<Settings> {
     if (activeVoice(record, now)) {
       throw interviewErrors.create("interview.voice_elsewhere");
     }
-    // A disabled version or a missing secret spends no provider quota.
-    if (
-      !matchesVersion(
-        voiceAgents(config).get(record.invite.version),
-        record.agent,
-        record.configuration
-      )
-    ) {
+    // A missing version or one that no longer matches the pin spends no
+    // provider quota. An archived one still serves interviews issued with it.
+    if (!this.#pinned(record)) {
       throw interviewErrors.create("interview.voice_not_started");
     }
     // Up to eight starts for a participant, including resumes and language
@@ -966,8 +1036,7 @@ export class InterviewLab extends DurableObject<Settings> {
         record.invite,
         record.agent,
         input,
-        pass,
-        record.configuration
+        pass
       );
       if (activeVoice(this.#voiceSession(who), Date.now())?.pass !== pass) {
         throw noInterview();
@@ -993,7 +1062,7 @@ export class InterviewLab extends DurableObject<Settings> {
         };
       }
       record.voice = null;
-      this.#write(record);
+      this.#interviews.touch(record);
     }
   }
 
@@ -1018,7 +1087,8 @@ export class InterviewLab extends DurableObject<Settings> {
         this.#audio.remove(record.id, record.voiceStarts);
         record.recordedMs = this.#audio.recordedMs(record.id);
       }
-      this.#write(record);
+      this.#interviews.touch(record);
+      this.#arm();
     }
   }
 
@@ -1051,9 +1121,6 @@ export class InterviewLab extends DurableObject<Settings> {
     if (!record) {
       return 403;
     }
-    if (requiresRecording(record) && clip.channels !== 2) {
-      return 400;
-    }
     const key = this.#audio.reserve(who.id, record.voiceStarts, clip, digest);
     if (typeof key === "number") {
       return key;
@@ -1080,53 +1147,45 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     renewVoice(current, pass, Date.now());
     current.recordedMs = (current.recordedMs ?? 0) + clip.durationMs;
-    this.#write(current);
+    this.#interviews.touch(current);
+    this.#arm();
     return 204;
   }
 
-  async speech(who: Participant, body: string) {
-    this.#voiceSession(who);
-    const config = await voiceConfig(this.env);
+  /**
+   * Charges the guide's speech budget for a line of `characters`, before
+   * the Worker asks the voice provider to say it (src/index.ts). 204 when
+   * it may, 429 once the budget is spent, 503 when the interview's
+   * interviewer version can't be used.
+   */
+  chargeSpeech(who: Participant, characters: number): 204 | 429 | 503 {
     const record = this.#voiceSession(who);
-    if (
-      !matchesVersion(
-        voiceAgents(config).get(record.invite.version),
-        record.agent,
-        record.configuration
-      )
-    ) {
-      return new Response(null, { status: 503 });
+    if (!this.#pinned(record)) {
+      return 503;
     }
     // The guide runs before a call. Allow up to 60 short clips including
     // replays and language changes. The live conversation has its own audio.
-    record.speechCharacters += Math.max(200, body.length);
+    record.speechCharacters += Math.max(200, characters);
     if (record.speechCharacters > 12_000) {
-      return new Response(null, { status: 429 });
+      return 429;
     }
-    this.#write(record);
-    const response = await labSpeech(
-      new Request(`${originOf(this.env)}/api/speech`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body,
-      }),
-      config
-    );
-    this.#voiceSession(who);
-    return response;
+    this.#interviews.touch(record);
+    return 204;
   }
 
   #writeProgress(record: StudyInterview, changed: boolean, now: number) {
     if (changed) {
+      // A changed transcript is a new review, with its own retries.
       clearReview(record);
-      record.reviewStatus = record.reviewAttempts >= 3 ? "failed" : "pending";
+      record.reviewStatus = "pending";
       record.reviewAt = null;
+      record.reviewAttempts = 0;
     }
     if (
       record.state.progress?.person === "completed" &&
       record.reviewStatus === "pending" &&
       record.reviewAt === null &&
-      record.reviewAttempts < 3
+      record.reviewAttempts === 0
     ) {
       record.reviewAt = now + 2000;
     }
@@ -1136,10 +1195,7 @@ export class InterviewLab extends DurableObject<Settings> {
   async #save(
     who: Participant,
     state: StudyInterview["state"],
-    {
-      input,
-      metrics,
-    }: Extract<z.output<typeof instruction>, { action: "save" }>,
+    { input, metrics }: Extract<Instruction, { action: "save" }>,
     now: number
   ) {
     const { progress: previous, version } = state;
@@ -1272,16 +1328,14 @@ export class InterviewLab extends DurableObject<Settings> {
       try {
         const record = this.#authorized(
           who,
-          !["open", "participate", "withdraw", "delete"].includes(call.action)
+          !["open", "participate", "withdraw", "delete"].includes(call.action),
+          afterRevocation.has(call.action)
         );
         const { state } = record;
         const now = Date.now();
         switch (call.action) {
           case "open": {
-            if (state.progress && record.notice !== noticeFor(record)) {
-              state.progress.told = false;
-            }
-            return sessionOf(state, record.invite, retainUntil(record));
+            return resumed(record);
           }
           case "participate": {
             return this.#participate(record, call.input, now, call.record);
@@ -1317,7 +1371,7 @@ export class InterviewLab extends DurableObject<Settings> {
             ) {
               throw interviewErrors.create("interview.voice_not_started");
             }
-            this.#write(record);
+            this.#interviews.touch(record);
             return null;
           }
           case "discardVoice": {
@@ -1345,130 +1399,152 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   // Only an interview that runs its course leaves its statistics. Deleting,
-  // withdrawing or revoking it earlier leaves nothing.
+  // withdrawing or revoking it earlier leaves nothing. One that can't be
+  // summed up, or even read, is still deleted on time, and one that fails
+  // leaves the others to go ahead.
   #expire(now: number) {
-    const { kv, sql } = this.ctx.storage;
-    for (const { id } of sql
-      .exec<{ id: string }>(
-        "SELECT id FROM interviews WHERE expires<=? LIMIT 100",
-        now
-      )
-      .toArray()) {
-      const expired = kv.get<StudyInterview>(id);
-      const benchmark = expired && benchmarkOf(expired);
-      this.ctx.storage.transactionSync(() => {
-        if (benchmark) {
-          sql.exec(
-            "INSERT INTO anonymous_benchmarks(id,data) VALUES(?,?)",
-            crypto.randomUUID(),
-            JSON.stringify(benchmark)
-          );
-        }
-        this.#erase(id, false);
-      });
+    for (const id of this.#interviews.expired(now, batchSize)) {
+      let benchmark: AnonymousBenchmark | null = null;
+      try {
+        const expired = this.#interviews.read(id);
+        benchmark = expired ? benchmarkOf(expired) : null;
+      } catch {
+        console.error("research.benchmark_failed");
+      }
+      try {
+        this.#db.transaction(() => {
+          if (benchmark) {
+            this.#db
+              .insert(benchmarks)
+              .values({
+                id: crypto.randomUUID(),
+                dataJson: JSON.stringify(benchmark),
+              })
+              .run();
+          }
+          this.#erase(id, false);
+        });
+      } catch {
+        console.error("research.expiry_failed");
+      }
     }
   }
 
   #eraseContacts(now: number) {
-    const { sql } = this.ctx.storage;
-    for (const { id } of sql
-      .exec<{ id: string }>(
-        "SELECT id FROM interviews WHERE contact_expires<=? AND expires>? LIMIT 100",
-        now,
-        now
-      )
-      .toArray()) {
-      const record = this.#read(id);
-      if (!record) {
-        // An index row without its interview must never stay due.
-        sql.exec("UPDATE interviews SET contact_expires=NULL WHERE id=?", id);
-        continue;
+    for (const id of this.#interviews.contactsDue(now, batchSize)) {
+      try {
+        const record = this.#read(id);
+        if (!record) {
+          // An index row without its interview must never stay due.
+          this.#interviews.setContactDue(id, null);
+          continue;
+        }
+        const due = contactExpiresAt(record);
+        if (due !== null && due <= now) {
+          eraseContact(record);
+        }
+        // The alarm schedules the next run once it is done.
+        this.#write(record, false);
+      } catch {
+        // Tried again in an hour, not at once: the alarm would otherwise
+        // run again and again on the one that fails.
+        console.error("research.contact_erasure_failed");
+        this.#interviews.setContactDue(id, now + hour);
       }
-      const due = contactExpiresAt(record);
-      if (due !== null && due <= now) {
-        eraseContact(record);
-        sql.exec("DELETE FROM recipients WHERE id=?", id);
-      }
-      // The alarm schedules the next run once it is done.
-      this.#write(record, false);
     }
   }
 
   override async alarm() {
-    const { sql } = this.ctx.storage;
     const now = Date.now();
-    sql.exec("DELETE FROM access_log WHERE at<=?", now - auditRetention);
+    // Erasure first: nothing after it may keep what is due to go.
+    this.#db
+      .delete(accessLog)
+      .where(lte(accessLog.accessedAt, now - auditRetention))
+      .run();
+    pruneRateLimits(this.#db, now);
     this.#expire(now);
     this.#eraseContacts(now);
-    await this.#audio.clean(() => {
+    await this.#audio.clean(this.env.RESEARCH_AUDIO);
+    try {
+      await this.#review(now);
+    } finally {
       this.#arm();
-    }, this.env.RESEARCH_AUDIO);
-    const [next] = sql
-      .exec<{ id: string }>(
-        "SELECT id FROM interviews WHERE review<=? AND expires>? ORDER BY review LIMIT 1",
-        now,
-        now
-      )
-      .toArray();
-    const record = next && this.#read(next.id);
-    if (!record?.state.progress) {
-      if (record) {
-        record.reviewAt = null;
-        this.#write(record);
-      }
-      this.#arm();
+    }
+  }
+
+  async #review(now: number) {
+    const id = this.#interviews.reviewDue(now);
+    const record = id === undefined ? undefined : this.#read(id);
+    if (!record) {
       return;
     }
-    // An interrupted review becomes retryable by staff, never an unbounded
-    // stream of paid calls. A newer revision or deletion wins the race.
-    record.reviewAt = null;
-    record.reviewStatus = "failed";
+    if (!record.state.progress) {
+      record.reviewAt = null;
+      this.#write(record, false);
+      return;
+    }
+    // Before the paid call, count the run and schedule its retry, so an
+    // eviction mid-call retries, at most the runs a transcript gets,
+    // rather than calling again at once or never. A newer revision or
+    // deletion wins the race.
     record.reviewAttempts += 1;
-    this.#write(record);
+    const retry = reviewRetries[record.reviewAttempts - 1];
+    record.reviewAt = retry === undefined ? null : now + retry;
+    record.reviewStatus = retry === undefined ? "failed" : "pending";
+    this.#write(record, false);
     // Alarms are serialized. While this object is live, show the in-flight
     // review and refuse manual retries. After eviction staff can retry.
     this.#reviewing = record.id;
     try {
       const config = await reviewConfig(this.env);
-      const live = this.#read(record.id);
-      if (
-        !live ||
-        live.revoked ||
-        live.reviewAttempts !== record.reviewAttempts ||
-        reviewInput(live.state) !== reviewInput(record.state)
-      ) {
+      const unchanged = (live: StudyInterview | undefined) =>
+        live !== undefined &&
+        !live.revoked &&
+        live.reviewAttempts === record.reviewAttempts &&
+        reviewInput(live.state) === reviewInput(record.state);
+      if (!unchanged(this.#read(record.id))) {
         return;
       }
-      const enabled = reviewEnabled(live, config);
-      const result = enabled
-        ? await evaluateInterview(
-            config,
-            record.invite.kind,
-            record.state.progress,
-            record.state.corrected,
-            record.personaVersion,
-            record.invite.persona?.variant
-          ).catch(() => null)
-        : null;
+      let outcome:
+        | Awaited<ReturnType<typeof evaluateInterview>>
+        | ProviderError
+        | null = null;
+      if (reviewEnabled(record, config)) {
+        outcome = await evaluateInterview(
+          config,
+          record.invite.kind,
+          record.state.progress,
+          record.state.corrected,
+          record.personaVersion,
+          record.invite.persona?.variant
+        ).catch((error: unknown) =>
+          error instanceof ProviderError
+            ? error
+            : new ProviderError("mistral", "schema")
+        );
+      }
       const current = this.#read(record.id);
-      if (
-        !current ||
-        current.revoked ||
-        current.reviewAttempts !== record.reviewAttempts ||
-        reviewInput(current.state) !== reviewInput(record.state)
-      ) {
+      if (!current || !unchanged(current)) {
         return;
       }
-      current.reviewStatus = enabled ? "failed" : "unavailable";
-      if (result) {
-        current.discovered = result.discovered;
-        current.roleReview = result.roleReview;
-        current.review = result.review;
+      if (outcome === null || outcome instanceof ProviderError) {
+        const retrying =
+          outcome?.transient === true && current.reviewAt !== null;
+        if (!retrying) {
+          current.reviewAt = null;
+          current.reviewStatus =
+            outcome === null || outcome.unavailable ? "unavailable" : "failed";
+        }
+      } else {
+        current.discovered = outcome.discovered;
+        current.roleReview = outcome.roleReview;
+        current.review = outcome.review;
         current.grader = grader;
-        current.findings = result.findings;
+        current.findings = outcome.findings;
         current.reviewStatus = "ready";
+        current.reviewAt = null;
       }
-      this.#write(current);
+      this.#write(current, false);
     } finally {
       this.#reviewing = null;
     }

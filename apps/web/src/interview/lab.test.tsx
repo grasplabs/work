@@ -23,7 +23,7 @@ import { recordVoice, useRecordingStatus } from "./research-audio.ts";
 import { fakeInterview, refusedWith } from "./test-interview.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-const labNotice = labNoticeFor();
+const labNotice = labNoticeFor(undefined, "optional");
 const expiresAt = Date.parse("2030-10-12T10:15:00Z");
 const session: InterviewSession = {
   state: "open",

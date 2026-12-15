@@ -1,16 +1,14 @@
+import { once } from "node:events";
+
 import { maxSpeechChars, speechStreamMime } from "@grasp-os/shared/voice";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { labSpeech } from "../src/speech.ts";
+import { labSpeech, speechLineOf } from "../src/speech.ts";
 
-const keys = { LAB_ELEVENLABS_KEY: "test" };
+const key = "test";
 const line = { interview: {}, language: "nl", text: "Hoi daar!", stream: true };
-const requestFor = (body: unknown) =>
-  new Request("https://lab.test/api/speech", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+const say = async (body: unknown, signal = new AbortController().signal) =>
+  await labSpeech(JSON.stringify(body), key, signal);
 
 describe("lab speech", () => {
   afterEach(() => {
@@ -28,12 +26,21 @@ describe("lab speech", () => {
         { ...line, voice: "another" },
         { ...line, language: "invalid" },
         { ...line, speaker: "mark" },
-      ].map(async (body) => await labSpeech(requestFor(body), keys))
+      ].map(async (body) => {
+        expect(speechLineOf(JSON.stringify(body))).toBeUndefined();
+        return await say(body);
+      })
     );
     for (const response of responses) {
       expect(response.status).toBe(400);
     }
-    const unavailable = await labSpeech(requestFor(line), {});
+    expect(speechLineOf("{")).toBeUndefined();
+    expect(speechLineOf(JSON.stringify(line))).toMatchObject(line);
+    const unavailable = await labSpeech(
+      JSON.stringify(line),
+      undefined,
+      new AbortController().signal
+    );
     expect(unavailable.status).toBe(503);
     expect(network).not.toHaveBeenCalled();
   });
@@ -56,13 +63,13 @@ describe("lab speech", () => {
       })
     );
     vi.stubGlobal("fetch", network);
-    const response = await labSpeech(requestFor(line), keys);
+    const response = await say(line);
     const [url, options] = network.mock.calls[0] ?? [];
     expect({ url, ...options }).toMatchObject({
       url: "https://api.eu.residency.elevenlabs.io/v1/text-to-speech/3svOJAOhuPHXwQC2H5eq/with-timestamps?enable_logging=false&output_format=mp3_44100_128",
       method: "POST",
       redirect: "manual",
-      headers: { "xi-api-key": keys.LAB_ELEVENLABS_KEY },
+      headers: { "xi-api-key": key },
     });
     expect(options?.signal).toBeInstanceOf(AbortSignal);
     const body = options?.body;
@@ -113,7 +120,7 @@ describe("lab speech", () => {
       );
     }
     for (const response of await Promise.all(
-      replies.map(async () => await labSpeech(requestFor(line), keys))
+      replies.map(async () => await say(line))
     )) {
       expect(response.status).toBe(502);
       expect(response.body).toBeNull();
@@ -128,13 +135,50 @@ describe("lab speech", () => {
       .mockRejectedValueOnce(new Error("private"));
     vi.stubGlobal("fetch", network);
     for (const response of await Promise.all(
-      Array.from(
-        { length: 3 },
-        async () => await labSpeech(requestFor(line), keys)
-      )
+      Array.from({ length: 3 }, async () => await say(line))
     )) {
       expect(response.status).toBe(502);
       expect(response.body).toBeNull();
     }
+  });
+
+  it("cancels the provider request with the participant's", async () => {
+    const network = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (_, init) => {
+        const signal = init?.signal;
+        if (!signal) {
+          throw new Error("No signal");
+        }
+        await once(signal, "abort");
+        throw signal.reason;
+      });
+    vi.stubGlobal("fetch", network);
+    const participant = new AbortController();
+    const reply = say(line, participant.signal);
+    participant.abort();
+    await expect(reply).resolves.toMatchObject({ status: 502 });
+  });
+
+  it("keeps an emoji of several code points as one aligned character", async () => {
+    const text = "Hoi 👋🏽!";
+    const characters = ["H", "o", "i", " ", "👋🏽", "!"];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          audio_base64: "SUQz",
+          alignment: {
+            characters,
+            character_start_times_seconds: characters.map((_, i) => i / 100),
+            character_end_times_seconds: characters.map(
+              (_, i) => (i + 1) / 100
+            ),
+          },
+        })
+      )
+    );
+    const response = await say({ ...line, text });
+    expect(response.status).toBe(200);
   });
 });

@@ -15,8 +15,7 @@ const accents: Readonly<Record<string, string>> = {
 /**
  * What the voice is sent: the line, led by its language's accent tag
  * (`accents`), whatever tone it was asked in. An emotion tag per line
- * (https://docs.mistral.ai/studio/audio/text-to-speech/emotion-tags) gave
- * each line of Stephen's a delivery of its own, so his lines jumped from
+ * (ElevenLabs' audio tags, such as `[warmly]`) gave each line of Stephen's a delivery of its own, so his lines jumped from
  * one tone to the next, and in Dutch pulled them toward English. Untagged
  * otherwise, the voice takes the emotion from the words.
  */

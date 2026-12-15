@@ -1,6 +1,7 @@
 import { platformMailSender } from "@grasp-os/shared/names";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/durable-sqlite";
 import {
   afterEach,
   beforeEach,
@@ -13,7 +14,8 @@ import {
 import {
   emailLimitKeys,
   enrollmentConfig,
-  pruneEmailLimits,
+  nextRateLimitExpiry,
+  pruneRateLimits,
   reserveEmail,
   sendInvitation,
   verifyEnrollment,
@@ -25,7 +27,19 @@ const reserveSend = async (
   address: string | null,
   dailyLimit: number
 ) =>
-  reserveEmail(storage, await emailLimitKeys(recipient, address), dailyLimit);
+  reserveEmail(
+    drizzle(storage),
+    await emailLimitKeys(recipient, address),
+    dailyLimit,
+    Date.now()
+  );
+
+/** Forgets the limits that ran out, then says when the next one does. */
+const pruneEmailLimits = (storage: DurableObjectStorage) => {
+  const db = drizzle(storage);
+  pruneRateLimits(db, Date.now());
+  return nextRateLimitExpiry(db);
+};
 
 const ip = "192.0.2.1";
 const email = "person@example.com";

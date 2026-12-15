@@ -53,8 +53,10 @@ export type RouterHost = z.infer<typeof routerHostSchema>;
 /**
  * Hostnames no client gets: the platform's own, under `<domain>`. `admin`
  * is the admin's own host (`ADMIN_HOST`), `research` hosts interviews,
- * `interviews` serves existing invitations until the first release of 2028,
- * `auth` the auth relay's, `mail`
+ * `interviews` serves the private links mailed before them until their
+ * interviews' retention ends and stays reserved for good once it's
+ * retired (@grasp-os/shared/names' `legacyInterviewHost`), `auth` the
+ * auth relay's, `mail`
  * the platform's mail sender's domain, and `staging` staging's domain
  * below production's (@grasp-os/shared/names); `console` stays reserved
  * from when the admin was called that. A client id is also its inbox's
