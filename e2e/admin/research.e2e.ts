@@ -33,9 +33,13 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   const version = `Stephen ${crypto.randomUUID().slice(0, 8)}`;
   await page.goto("/research/settings", { waitUntil: "networkidle" });
   // The number and its unit must fit together, including the thousands separator.
-  const retention = page.getByLabel("Keep interviews and audio for", {
-    exact: true,
-  });
+  await page
+    .getByRole("button", { name: /^Keep interviews and audio for/u })
+    .click();
+  await page
+    .getByRole("menuitemradio", { name: "Custom number of days" })
+    .click();
+  const retention = page.getByLabel("Days to keep", { exact: true });
   await expect(retention).toBeVisible();
   await expect
     .poll(
@@ -90,7 +94,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await expect(email).toBeHidden();
   await page.getByRole("button", { name: "Personal link" }).click();
   const dialog = page.getByRole("dialog");
-  await expectUsableField(page, dialog.getByLabel("Participant name"));
+  await expectUsableField(page, dialog.getByLabel("Link name"));
   const role = dialog.getByRole("combobox", { name: "Persona", exact: true });
   await role.fill(persona);
   await page.getByRole("option", { name: `${persona} (revision 1)` }).click();
@@ -107,7 +111,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   ).toBeVisible();
   await interviewer.press("Enter");
   await expect(interviewer).toHaveValue(version);
-  await dialog.getByLabel("Participant name").fill(name);
+  await dialog.getByLabel("Link name").fill(name);
   await expect(
     dialog.getByRole("button", { name: "Create link" })
   ).toHaveAccessibleDescription(/Recording required.*deleted by/u);

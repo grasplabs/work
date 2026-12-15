@@ -284,7 +284,7 @@ const look = (lab: { asked: string[] }) => ({
   time: /\d+:\d\d \/ \d+:\d\d/u.exec(text())?.[0] ?? "",
   /** The transcript line marked as heard, and the player's words for it. */
   heard: document.querySelector('[aria-current="true"]')?.id ?? "",
-  says: /Line \d+ · (?:Maya|Stephen)/u.exec(text())?.[0] ?? "",
+  says: /Line \d+ · (?:Participant|Stephen)/u.exec(text())?.[0] ?? "",
 });
 
 describe("playing an interview's recording", () => {
@@ -420,7 +420,7 @@ describe("playing an interview's recording", () => {
         control: "Pause recording",
         time: "0:23 / 0:36",
         heard: "line-1",
-        says: "Line 2 · Maya",
+        says: "Line 2 · Participant",
         at: 3,
       },
       // Clips 2 and 3 are let go: only the one playing and the next are held.

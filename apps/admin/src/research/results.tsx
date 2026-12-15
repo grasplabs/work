@@ -133,7 +133,7 @@ const Overview = ({
   return (
     <PagePart
       title="Overview"
-      description="Every current invitation, by email or personal link, at the stage it has reached. Each counts once."
+      description="How far people got with their invitations."
     >
       <StatGroup aria-label="Interview overview" columns={3}>
         <Stat
@@ -142,9 +142,9 @@ const Overview = ({
           change={`${counts.emailed} by email · ${linked} personal ${plural(linked, "link", "links")}`}
         />
         <Stat
-          label="Invited"
+          label="Unopened"
           value={String(counts.invited)}
-          change="Link not opened yet"
+          change="Waiting for a first visit"
         />
         <Stat
           label="Opened"
@@ -189,10 +189,18 @@ const Overview = ({
         />
       </StatGroup>
       <div {...stylex.props(styles.notes)}>
-        <PartNote>
-          Sent means the mail service accepted the email. Whether it reached the
-          inbox is not known.
-        </PartNote>
+        {counts.emailed > 0 ? (
+          <PartNote>
+            Sent means the email service accepted the message. Delivery is
+            unconfirmed.
+          </PartNote>
+        ) : null}
+        {rows.some((row) => row.awaitingChoice) ? (
+          <PartNote>
+            Invitations count here immediately. They enter comparisons once
+            participants confirm their language and role.
+          </PartNote>
+        ) : null}
         {expired === 0 ? null : (
           <PartNote>
             {`Scores, reviews, and measurements below also include ${expired} expired completed ${plural(expired, "interview", "interviews")} kept only as anonymous statistics. Completion rates count only current interviews that started.`}
@@ -314,9 +322,16 @@ const firstChoice = (data: ResearchData, outcomes: readonly Outcome[]) => {
     .toSorted((a, b) => b.createdAt - a.createdAt)
     .find((row) => row.persona !== undefined);
   const [newest] = personasOf(data.personas);
-  const versions = [
-    ...new Set([...data.versions, ...outcomes.map((row) => row.version)]),
-  ];
+  const used = new Set(outcomes.map((row) => row.version));
+  const versions = data.interviewers
+    .filter(({ label, archivedAt }) => used.has(label) || archivedAt === null)
+    .map(({ label }) => label);
+  const known = new Set(versions);
+  versions.push(
+    ...[...used]
+      .filter((label) => !known.has(label))
+      .toSorted((a, b) => a.localeCompare(b, "en", { numeric: true }))
+  );
   if (latest?.persona !== undefined) {
     return {
       persona: `${latest.persona.id}:${latest.persona.version}`,
@@ -329,7 +344,7 @@ const firstChoice = (data: ResearchData, outcomes: readonly Outcome[]) => {
       newest === undefined
         ? ownWork
         : `${newest.current.id}:${newest.current.version}`,
-    version: versions[0] ?? "",
+    version: data.versions[0] ?? versions[0] ?? "",
     versions,
   };
 };
@@ -532,7 +547,7 @@ export const ResultsPage = ({ loaded }: { loaded: Loaded }) => (
       return (
         <ResearchPage
           title="Interviews"
-          description="Compare how interviewer versions perform across personas, behavior variants, and live conversations."
+          description="See how interviews are going and compare versions of Stephen."
           paused={data.settings.paused}
         >
           <Overview rows={data.rows} expired={data.benchmarks.length} />

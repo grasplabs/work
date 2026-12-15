@@ -1,5 +1,9 @@
 import type { LabDetail } from "@grasp-os/shared/interview-lab";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -31,12 +35,14 @@ import {
   MessageSquareIcon,
 } from "@grasp-os/ui/lib/icons";
 import * as stylex from "@stylexjs/stylex";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { formatTime } from "../admin/format.ts";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
 import { requestLab } from "./manage.ts";
+import { needsWords, resendNeeds } from "./sending.ts";
+import type { Sending } from "./sending.ts";
 
 const styles = stylex.create({
   figure: { fontVariantNumeric: "tabular-nums" },
@@ -53,22 +59,23 @@ export interface DetailProps {
 /** A time as the page shows it, in UTC. */
 export const utc = (at: number) => `${formatTime(new Date(at))} UTC`;
 
+// The participant, never by the interview's name: a personal link's name
+// is staff's own label, not who opens it.
 /** What revoking the link does, said where staff confirm it. */
 const revokeWords = ({
-  name,
   consentAt,
   completedAt,
   expiresAt,
 }: LabDetail): string => {
   const until = utc(expiresAt);
   if (consentAt === null) {
-    return `${name} can no longer open the link. The invitation is deleted by ${until}.`;
+    return `The participant can no longer open the link. The invitation is deleted by ${until}.`;
   }
   const after =
     "Audio training stops, and the interview no longer counts toward anonymous statistics.";
   return completedAt === null
-    ? `${name} can no longer continue; from the browser they used, they can only withdraw or delete the interview. ${after} Staff can read it until it’s deleted by ${until}.`
-    : `The results stay: staff can read them until they’re deleted by ${until}. ${name} can then only withdraw or delete the interview, from the browser they used. ${after}`;
+    ? `The participant can no longer continue; from the browser they used, they can only withdraw or delete the interview. ${after} Staff can read it until it’s deleted by ${until}.`
+    : `The results stay: staff can read them until they’re deleted by ${until}. The participant can then only withdraw or delete the interview, from the browser they used. ${after}`;
 };
 
 /**
@@ -130,7 +137,7 @@ export const ManageInterview = ({ interview, refresh }: DetailProps) => {
       <ConfirmDialog
         open={asking === "delete"}
         onOpenChange={answer("delete")}
-        title={`Delete interview with ${interview.name}?`}
+        title={`Delete interview “${interview.name}”?`}
         description="Permanently deletes the link, recording, transcript, facts, feedback, reviews and staff notes. No anonymous statistics are kept. This can’t be undone."
         confirm="Delete interview"
         command={{ action: "delete", id: interview.id }}
@@ -143,11 +150,36 @@ export const ManageInterview = ({ interview, refresh }: DetailProps) => {
 };
 
 /**
- * Sends an email invitation again, while nobody has used it yet. The
- * service refuses once the link was opened, revoked or expired.
+ * Why the invitation can't be sent again now, or null when it can: as
+ * Research checks before it sends, interviews running and email sending,
+ * the ElevenLabs key and audio storage set up. The link keeps the version
+ * it was created with, so an archived version doesn't stop it.
  */
-export const Resend = ({ interview, refresh }: DetailProps) => {
+const resendBlock = (sending: Sending | null): string | null => {
+  if (sending === null) {
+    return "Couldn’t check whether invitations can be sent. Refresh to check again.";
+  }
+  if (sending.paused) {
+    return "Interviews are paused. Resume them in Settings to send this again.";
+  }
+  const needs = resendNeeds(sending.invitationSetup);
+  return needs.length === 0
+    ? null
+    : `Sending it again needs ${needsWords(needs)}.`;
+};
+
+/**
+ * Sends an email invitation again, while nobody has used it yet. The
+ * service refuses once the link was opened, revoked or expired, and while
+ * what sending needs is missing, which this says before staff try.
+ */
+export const Resend = ({
+  interview,
+  refresh,
+  sending,
+}: DetailProps & { sending: Sending | null }) => {
   const [error, setError] = useState<string | null>(null);
+  const blocked = resendBlock(sending);
   const resend = async () => {
     setError(null);
     const result = await requestLab({ action: "resend", id: interview.id });
@@ -162,12 +194,24 @@ export const Resend = ({ interview, refresh }: DetailProps) => {
       <Button
         size="sm"
         variant="outline"
+        disabled={blocked !== null}
         onClick={resend}
         successText="Sent"
         errorText="Not sent"
       >
         Resend invitation
       </Button>
+      {blocked === null ? null : (
+        <Alert variant="warning">
+          <AlertTitle>Can’t resend the invitation</AlertTitle>
+          <AlertDescription>
+            {`${blocked} `}
+            {sending === null ? null : (
+              <Link to="/research/settings">Open Settings</Link>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
       {error === null ? null : (
         <Alert variant="destructive">
           <AlertTitle>{error}</AlertTitle>

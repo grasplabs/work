@@ -73,6 +73,7 @@ import type { AskResearch, RecordingPlayback } from "./playback.tsx";
 import { clock, marksOf, recordingOf } from "./recording.ts";
 import type { LineMark } from "./recording.ts";
 import { RoleReviewPart } from "./role-review.tsx";
+import type { Sending } from "./sending.ts";
 import { Delivery, Status } from "./status.tsx";
 import { kindWords, languages, revisionLabel, variantWords } from "./words.ts";
 
@@ -115,6 +116,15 @@ const styles = stylex.create({
     display: { default: "flex", [media.xl]: "none" },
     flexWrap: "wrap",
     gap: space["2"],
+  },
+  // Sending again, and why it can't be now: at the band's end, wrapping
+  // under where the interview stands when the row is short.
+  resend: {
+    display: "grid",
+    justifyItems: "start",
+    gap: space["3"],
+    minWidth: 0,
+    maxWidth: "28rem",
   },
   band: {
     display: "flex",
@@ -173,10 +183,15 @@ const styles = stylex.create({
   transcript: { position: "relative", minWidth: 0 },
   // Where the contents list and the jumps lead for the transcript: this
   // far above its heading, so the heading lands, and counts as being read,
-  // below the recording's player docked over the transcript, not under it.
+  // below the page's bar and the recording's player docked under it (on a
+  // phone the player takes two rows, its timeline under its buttons), not
+  // under them.
   transcriptTarget: {
     position: "absolute",
-    insetBlockStart: `calc(-1 * (${size.appShellBar} + ${space["24"]}))`,
+    insetBlockStart: {
+      default: `calc(-1 * (${size.appShellBar} + ${space["24"]}))`,
+      [media.maxSm]: `calc(-1 * (${size.appShellBar} + ${space["24"]} + ${space["8"]}))`,
+    },
     scrollMarginTop: space["6"],
   },
   speaker: {
@@ -401,7 +416,7 @@ const Transcript = ({
                 <div {...stylex.props(styles.speaker)}>
                   <div {...stylex.props(styles.row)}>
                     <Text size="sm" weight="medium" color="default">
-                      {line.from === "person" ? interview.name : "Stephen"}
+                      {line.from === "person" ? "Participant" : "Stephen"}
                     </Text>
                     <Text size="xs" color="muted">
                       <span {...stylex.props(styles.figure)}>
@@ -487,13 +502,16 @@ export const ListenAndRead = ({
   );
 };
 
+/** The facts Stephen wrote down in the interview, persona or not. */
+const factsTitle = "Facts Stephen noted";
+
 const Facts = ({ interview }: { interview: LabDetail }) => {
   const facts = interview.progress?.facts ?? [];
   return (
     <PagePart
       id="facts"
-      title="Facts and corrections"
-      description={`${interview.facts} ${plural(interview.facts, "fact", "facts")} noted · ${interview.corrections} ${plural(interview.corrections, "correction", "corrections")} during read-back.`}
+      title={factsTitle}
+      description={`Every fact Stephen wrote down, as the participant confirmed or corrected it in read-back: ${interview.facts} ${plural(interview.facts, "fact", "facts")}, ${interview.corrections} ${plural(interview.corrections, "correction", "corrections")}.${interview.persona === undefined ? "" : " Discovery results count only the persona’s own facts."}`}
     >
       {facts.length === 0 ? (
         <PartNote>No facts recorded yet.</PartNote>
@@ -654,7 +672,7 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
     <PagePart
       id={part.id}
       title={part.title}
-      description="Persona facts uncovered by Stephen and approved unchanged by the participant."
+      description="The persona’s own facts: found when Stephen noted one and the participant approved it unchanged in read-back."
     >
       {assessment.pending ? (
         <PartNote>
@@ -683,8 +701,8 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
                 change="Deeper facts weighted higher"
               />
             ) : null}
-            <Stat label="Found" value={String(found)} />
-            <Stat label="Missed" value={String(missed)} />
+            <Stat label="Persona facts found" value={String(found)} />
+            <Stat label="Persona facts missed" value={String(missed)} />
           </StatGroup>
           {total === 0 ? null : (
             <>
@@ -693,7 +711,7 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
                 max={total}
                 getAriaValueText={() => `${found} of ${total} facts found`}
               >
-                <MeterLabel>Persona facts found</MeterLabel>
+                <MeterLabel>Share of persona facts found</MeterLabel>
                 <MeterValue>{() => `${found} of ${total}`}</MeterValue>
               </Meter>
               {/* The facts themselves, folded under their counts: one
@@ -739,37 +757,54 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
   );
 };
 
+/**
+ * What a participant who hasn't chosen yet still chooses, once they open
+ * their link: always the language, and the role unless staff required one.
+ */
+const pendingChoice = (interview: LabDetail) =>
+  interview.persona === undefined
+    ? "their language and role"
+    : "their language";
+
+// The participant, never by the interview's name: a personal link's name
+// is staff's own label, not who opens it.
 /** Where the interview stands, in one sentence, and when it goes. */
 const standingOf = (interview: LabDetail): string => {
-  const { name, status, delivery, email, consentAt, completedAt } = interview;
+  const { status, delivery, email, consentAt, completedAt } = interview;
   const ends =
     consentAt === null
       ? `Link expires ${utc(interview.expiresAt)} if not accepted.`
       : `Interview and any audio deleted by ${utc(interview.expiresAt)}.`;
+  const choosing =
+    interview.awaitingChoice === true
+      ? `They choose ${pendingChoice(interview)} when they open it. `
+      : "";
   switch (status) {
     case "revoked": {
       if (consentAt === null) {
-        return `Link revoked before ${name} agreed. Invitation deleted by ${utc(interview.expiresAt)}.`;
+        return `Link revoked before the participant agreed. Invitation deleted by ${utc(interview.expiresAt)}.`;
       }
       const before =
         completedAt === null
           ? "Link revoked before the interview was completed."
           : `Completed ${utc(completedAt)}, then the link was revoked.`;
-      return `${before} ${name} can now only withdraw or delete it, and it’s left out of audio training and anonymous statistics. ${ends}`;
+      return `${before} The participant can now only withdraw or delete it, and it’s left out of audio training and anonymous statistics. ${ends}`;
     }
     case "invited": {
       if (email === undefined) {
-        return `Waiting for ${name} to open their personal link. ${ends}`;
+        return `Waiting for the participant to open their personal link. ${choosing}${ends}`;
       }
       if (delivery === "failed") {
         return `Invitation email couldn’t be delivered. Check the address and resend. ${ends}`;
       }
       return delivery === "pending"
-        ? `Invitation email is on its way. ${ends}`
-        : `Invitation sent. Waiting for ${name} to open it. ${ends}`;
+        ? `Invitation email is on its way. ${choosing}${ends}`
+        : `Invitation sent. Waiting for the participant to open it. ${choosing}${ends}`;
     }
     case "opened": {
-      return `${name} opened the link but hasn’t started yet. ${ends}`;
+      return interview.awaitingChoice === true
+        ? `The participant opened the link but hasn’t chosen ${pendingChoice(interview)} yet. ${ends}`
+        : `The participant opened the link but hasn’t started yet. ${ends}`;
     }
     case "started": {
       return `Interview in progress. ${ends}`;
@@ -786,7 +821,11 @@ const standingOf = (interview: LabDetail): string => {
 };
 
 /** Where the interview stands, and an invitation to send again while unused. */
-const Standing = ({ interview, refresh }: DetailProps) => (
+const Standing = ({
+  interview,
+  refresh,
+  sending,
+}: DetailProps & { sending: Sending | null }) => (
   <Card variant="outline">
     <div {...stylex.props(styles.band)}>
       <div {...stylex.props(styles.standing)}>
@@ -802,8 +841,8 @@ const Standing = ({ interview, refresh }: DetailProps) => (
         </Text>
       </div>
       {interview.email !== undefined && interview.status === "invited" ? (
-        <div {...stylex.props(styles.row)}>
-          <Resend interview={interview} refresh={refresh} />
+        <div {...stylex.props(styles.resend)}>
+          <Resend interview={interview} refresh={refresh} sending={sending} />
         </div>
       ) : null}
     </div>
@@ -822,7 +861,10 @@ const timelineOf = (
   if (consentAt !== null) {
     agreed = utc(consentAt);
   } else if (status === "opened") {
-    agreed = "Opened the link, not agreed yet";
+    agreed =
+      interview.awaitingChoice === true
+        ? `Opened the link, hasn’t chosen ${pendingChoice(interview)} yet`
+        : "Opened the link, not agreed yet";
   }
   let completed = "Not yet";
   if (completedAt !== null) {
@@ -866,8 +908,33 @@ const Timeline = ({ interview }: { interview: LabDetail }) => {
   );
 };
 
-const detailItems = (interview: LabDetail): KeyValueItem[] =>
-  [
+/**
+ * Who took part, as they chose it: until a participant has chosen, their
+ * language (and their role, when staff left it open) is said to be still
+ * theirs to choose, never shown as a default.
+ */
+const whoItems = (interview: LabDetail): KeyValueItem[] => {
+  if (interview.awaitingChoice === true) {
+    return [
+      ...(interview.persona === undefined
+        ? [
+            {
+              id: "role",
+              label: "Role",
+              value: "Not chosen yet: their own work or a persona",
+              group: "who",
+            },
+          ]
+        : []),
+      {
+        id: "language",
+        label: "Language",
+        value: "Not chosen yet",
+        group: "how",
+      },
+    ];
+  }
+  return [
     {
       id: "focus",
       label: "Interview focus",
@@ -883,6 +950,12 @@ const detailItems = (interview: LabDetail): KeyValueItem[] =>
       value: languages[interview.locale],
       group: "how",
     },
+  ];
+};
+
+const detailItems = (interview: LabDetail): KeyValueItem[] =>
+  [
+    ...whoItems(interview),
     {
       id: "version",
       label: "Interviewer version",
@@ -912,13 +985,17 @@ const detailItems = (interview: LabDetail): KeyValueItem[] =>
     },
   ].filter((item) => item.value !== "");
 
+/** The details' line: the focus and language chosen, or what is still to choose. */
+const detailsLine = (interview: LabDetail) =>
+  interview.awaitingChoice === true
+    ? `The participant hasn’t chosen ${pendingChoice(interview)} yet.`
+    : `${kindWords[interview.kind]} · ${languages[interview.locale]}`;
+
 const Details = ({ interview }: { interview: LabDetail }) => (
   <PagePart
     id="details"
     title="Interview details"
-    description={[kindWords[interview.kind], languages[interview.locale]]
-      .filter(Boolean)
-      .join(" · ")}
+    description={detailsLine(interview)}
   >
     <Accordion>
       <AccordionItem value="details">
@@ -974,9 +1051,9 @@ const Access = ({ interview }: { interview: LabDetail }) => (
 const Summary = ({ interview }: { interview: LabDetail }) => (
   <StatGroup aria-label="Interview summary" columns={4}>
     <Stat
-      label="Facts noted"
+      label={factsTitle}
       value={String(interview.facts)}
-      change={`${interview.corrections} ${plural(interview.corrections, "correction", "corrections")}`}
+      change={`${interview.corrections} corrected in read-back`}
     />
     <Stat
       label="Active time"
@@ -1048,7 +1125,7 @@ const destinationsOf = (interview: LabDetail): Destination[] => {
     },
     agreed && {
       id: "facts",
-      label: "Facts and corrections",
+      label: factsTitle,
       group: reference,
       jump: "Facts",
     },
@@ -1070,7 +1147,14 @@ const destinationsOf = (interview: LabDetail): Destination[] => {
   return parts.filter((part) => part !== false);
 };
 
-export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
+export const InterviewDetail = ({
+  interview,
+  refresh,
+  sending,
+}: DetailProps & {
+  /** What sending the invitation again needs; null when it couldn't be read. */
+  sending: Sending | null;
+}) => {
   const notes = interview.notes.filter((note) => note.line === null);
   const agreed = interview.consentAt !== null;
   const destinations = destinationsOf(interview);
@@ -1087,7 +1171,7 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
       ]}
       description={[
         interview.email,
-        interview.company,
+        interview.awaitingChoice === true ? "" : interview.company,
         interview.version,
         "Private to Grasp staff",
       ]
@@ -1121,7 +1205,7 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
               ))}
             </nav>
           ) : null}
-          <Standing interview={interview} refresh={refresh} />
+          <Standing interview={interview} refresh={refresh} sending={sending} />
           {agreed ? (
             <>
               <Summary interview={interview} />

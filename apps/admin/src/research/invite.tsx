@@ -1,21 +1,22 @@
 /**
  * Inviting participants: a personal link staff copy and share themselves,
- * or email invitations the service sends, for one address or up to 20 at
- * once. Either can assign a persona revision and its variant; the service
- * pins that revision when it creates the invite.
+ * or email invitations the service sends, up to 20 at once. Either can
+ * require a persona revision and its variant, which the service pins when
+ * it creates the invite; left open, each participant chooses their own
+ * role or a persona. Staff never choose the language: each participant
+ * chooses it privately once they open their link.
  */
 import {
   labInviteDays,
-  labInviteSchema,
   labRetentionDays,
   personaVariants,
+  staffInviteSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
-  LabInvite,
   PersonaVariant,
   PersonaVersion,
+  StaffInvite,
 } from "@grasp-os/shared/interview-lab";
-import { interviewLocales } from "@grasp-os/shared/onboarding";
 import {
   Alert,
   AlertDescription,
@@ -52,14 +53,7 @@ import { useId, useState } from "react";
 import { formatDate, formatList, plural, whole } from "../admin/words.ts";
 import { Choice } from "./choice.tsx";
 import { requestLab } from "./manage.ts";
-import {
-  kindWords,
-  languages,
-  ownWork,
-  ownWorkLabel,
-  textOf,
-  variantWords,
-} from "./words.ts";
+import { textOf, variantWords } from "./words.ts";
 
 const styles = stylex.create({
   // The form holds the dialog's body and footer: it shrinks with the
@@ -86,6 +80,8 @@ const styles = stylex.create({
 /** Most invitations one email command sends. */
 export const emailBatch = 20;
 const spread = "spread";
+/** The persona choice that leaves the role to the participant. */
+const theirChoice = "none";
 
 export interface InviteSetup {
   /** Interviewer versions the service has configured. */
@@ -93,7 +89,6 @@ export interface InviteSetup {
   /** Current revisions of personas that aren't archived. */
   personas: PersonaVersion[];
   retentionDays: number;
-  paused: boolean;
 }
 
 /** Addresses as typed: one per line, or separated by commas or spaces. */
@@ -109,37 +104,22 @@ export const addressesOf = (text: string): string[] => {
   });
 };
 
-// The invite the form describes. With a persona, the profile is the
-// persona's own; the name stays the participant's, for staff to find them.
+// The invite the form describes: a personal link's name for staff, the
+// version, the retention, and the persona revision when one is required.
+// Nothing of the participant's own: they choose it once they open it.
 const inviteOf = (
   form: FormData,
   persona: PersonaVersion | undefined,
-  variant: PersonaVariant
-): Record<string, unknown> => {
-  const fields = Object.fromEntries(form);
-  const shared = {
-    name: fields.name ?? persona?.name,
-    locale: fields.locale,
-    version: fields.version,
-    retentionDays: Number(fields.retentionDays),
-  };
-  return persona === undefined
-    ? {
-        ...shared,
-        company: fields.company,
-        team: fields.team,
-        title: fields.title,
-        kind: fields.kind,
-      }
-    : {
-        ...shared,
-        company: persona.company,
-        team: persona.team,
-        title: persona.title,
-        kind: persona.kind,
-        persona: { id: persona.id, version: persona.version, variant },
-      };
-};
+  variant: PersonaVariant,
+  named: boolean
+): Record<string, unknown> => ({
+  ...(named ? { name: form.get("name") } : {}),
+  version: form.get("version"),
+  retentionDays: Number(form.get("retentionDays")),
+  ...(persona === undefined
+    ? {}
+    : { persona: { id: persona.id, version: persona.version, variant } }),
+});
 
 const day = 86_400_000;
 
@@ -164,6 +144,17 @@ const spreadWords = (count: number) =>
 const keptOf = (days: number | null) =>
   days !== null && days >= 1 && days <= labRetentionDays ? days : null;
 
+/** Under the persona: what the participant does with it, or chooses. */
+const roleNote = (chosen: PersonaVersion | undefined, variantCue: string) => {
+  if (chosen === undefined) {
+    return "Once they’ve chosen their language, the participant describes their own work, picks a persona, or gets one at random.";
+  }
+  const profile = [chosen.title, chosen.company, chosen.team]
+    .filter(Boolean)
+    .join(" · ");
+  return `${profile === "" ? "" : `${profile}. `}The participant plays this role in the language they choose; Stephen sees only the profile, never the background or facts. ${variantCue}`;
+};
+
 const InviteFields = ({
   setup,
   email,
@@ -179,12 +170,12 @@ const InviteFields = ({
   now: number;
   onDays: (days: number | null) => void;
 }) => {
-  const [persona, setPersona] = useState(ownWork);
+  const [persona, setPersona] = useState(theirChoice);
   const [variant, setVariant] = useState(email ? spread : "open");
   const [emails, setEmails] = useState("");
   const chosen = setup.personas.find((option) => option.id === persona);
   const count = addressesOf(emails).length;
-  const variantNote = () => {
+  const variantCue = () => {
     if (variant !== spread) {
       return variantWords[
         personaVariants.find((option) => option === variant) ?? "open"
@@ -195,24 +186,18 @@ const InviteFields = ({
       : "Assigned evenly across Open, Reserved, and Distracted.";
   };
   const addressNote = () => {
-    // The limit, before anything is typed: own work carries one name.
     if (count === 0) {
-      return chosen === undefined
-        ? `One address for own work, or up to ${emailBatch} with a persona. Each person receives a unique private link.`
-        : `Up to ${emailBatch}, one per line or comma-separated. Each person receives a unique private link.`;
+      return `Up to ${emailBatch}, one per line or comma-separated. Each person receives a unique private link.`;
     }
     if (count > emailBatch) {
       return `${count} addresses — send at most ${emailBatch} at once.`;
-    }
-    if (chosen === undefined && count > 1) {
-      return `${count} addresses. Own-work invites carry one name — invite one address at a time, or select a persona.`;
     }
     return `${count} ${plural(count, "address", "addresses")}, each with a unique private link.`;
   };
   return (
     <>
       <FieldSet>
-        <FieldLegend>{email ? "Who to invite" : "Who it’s for"}</FieldLegend>
+        <FieldLegend>{email ? "Who to invite" : "Link"}</FieldLegend>
         <FieldGroup>
           {email ? (
             <Field>
@@ -230,22 +215,20 @@ const InviteFields = ({
                 <span {...stylex.props(styles.figure)}>{addressNote()}</span>
               </FieldDescription>
             </Field>
-          ) : null}
-          {email && chosen !== undefined ? null : (
+          ) : (
             <Field>
-              <FieldLabel>Participant name</FieldLabel>
+              <FieldLabel>Link name</FieldLabel>
               <Input name="name" required maxLength={80} />
               <FieldDescription>
-                {chosen === undefined
-                  ? "Stephen uses this to greet them, and staff use it to find the interview."
-                  : "Only staff see this, to identify the interview."}
+                Only staff see this, to find the interview. Stephen and the
+                participant never do.
               </FieldDescription>
             </Field>
           )}
         </FieldGroup>
       </FieldSet>
       <FieldSet>
-        <FieldLegend>What they talk about</FieldLegend>
+        <FieldLegend>Role</FieldLegend>
         <FieldGroup>
           <div {...stylex.props(styles.pair)}>
             <Field>
@@ -255,7 +238,7 @@ const InviteFields = ({
                 placeholder="Search personas"
                 triggerLabel="Show the personas"
                 items={[
-                  { value: ownWork, label: ownWorkLabel },
+                  { value: theirChoice, label: "Participant chooses" },
                   ...setup.personas.map((option) => ({
                     value: option.id,
                     label: `${option.name} (revision ${option.version})`,
@@ -263,8 +246,8 @@ const InviteFields = ({
                 ]}
                 value={persona}
                 onValueChange={(next) => {
-                  // Cleared, it falls back to the participant's own work.
-                  setPersona(next ?? ownWork);
+                  // Cleared, the role is the participant's to choose.
+                  setPersona(next ?? theirChoice);
                 }}
               />
             </Field>
@@ -294,79 +277,28 @@ const InviteFields = ({
               </Field>
             )}
           </div>
-          {chosen === undefined ? (
-            <FieldDescription>
-              Without a persona, the participant talks about their own work.
-            </FieldDescription>
-          ) : (
-            <FieldDescription>
-              {`${[chosen.title, chosen.company, chosen.team].filter(Boolean).join(" · ")}${[chosen.title, chosen.company, chosen.team].some(Boolean) ? ". " : ""}The participant plays this role; Stephen sees only the profile, never the background or facts. `}
-              {variantNote()}
-            </FieldDescription>
-          )}
-          {chosen === undefined ? (
-            <div {...stylex.props(styles.pair)}>
-              <Field>
-                <FieldLabel>Company</FieldLabel>
-                <Input name="company" maxLength={80} />
-              </Field>
-              <Field>
-                <FieldLabel>Team</FieldLabel>
-                <Input name="team" maxLength={80} />
-              </Field>
-              <Field>
-                <FieldLabel>Job title</FieldLabel>
-                <Input name="title" maxLength={80} />
-              </Field>
-              <Field>
-                <FieldLabel>Interview focus</FieldLabel>
-                <Choice
-                  label="Interview focus"
-                  name="kind"
-                  items={[
-                    { value: "own", label: kindWords.own },
-                    { value: "lead", label: kindWords.lead },
-                  ]}
-                  defaultValue="own"
-                />
-              </Field>
-            </div>
-          ) : null}
+          <FieldDescription>{roleNote(chosen, variantCue())}</FieldDescription>
         </FieldGroup>
       </FieldSet>
       <FieldSet>
         <FieldLegend>Interview</FieldLegend>
         <FieldGroup>
-          <div {...stylex.props(styles.pair)}>
-            <Field>
-              <FieldLabel>Language</FieldLabel>
-              <Choice
-                label="Language"
-                name="locale"
-                items={interviewLocales.map((locale) => ({
-                  value: locale,
-                  label: languages[locale],
-                }))}
-                defaultValue="en"
-              />
-            </Field>
-            <Field>
-              <FieldLabel>Interviewer version</FieldLabel>
-              <Combobox
-                name="version"
-                placeholder="Search versions"
-                triggerLabel="Show the versions"
-                items={setup.versions}
-                defaultValue={setup.versions[0] ?? null}
-              />
-            </Field>
-          </div>
+          <Field>
+            <FieldLabel>Interviewer version</FieldLabel>
+            <Combobox
+              name="version"
+              placeholder="Search versions"
+              triggerLabel="Show the versions"
+              items={setup.versions}
+              defaultValue={setup.versions[0] ?? null}
+            />
+          </Field>
           {email ? (
             <Field>
               <FieldLabel>Personal message (optional)</FieldLabel>
               <Textarea name="message" rows={3} maxLength={2000} />
               <FieldDescription>
-                Appears as plain text above the invitation.
+                Appears as plain text above the invitation, which is in English.
               </FieldDescription>
             </Field>
           ) : null}
@@ -526,10 +458,10 @@ type Outcome =
 const assignments = (
   addresses: string[],
   variant: string
-): [PersonaVariant | null, string[]][] => {
+): [PersonaVariant, string[]][] => {
   if (variant !== spread) {
     const chosen = personaVariants.find((option) => option === variant);
-    return [[chosen ?? null, addresses]];
+    return [[chosen ?? "open", addresses]];
   }
   return personaVariants
     .map((option, place): [PersonaVariant, string[]] => [
@@ -547,13 +479,21 @@ const send = async (
   const persona = setup.personas.find(
     (option) => option.id === form.get("persona")
   );
-  const variant = textOf(form.get("variant"));
-  const single = personaVariants.find((option) => option === variant) ?? "open";
-  const retention = `Enter a name, choose a version, and set retention between 1 and ${whole(labRetentionDays)} days.`;
+  // Without a persona there is no variant: one batch, whatever was chosen.
+  const variant =
+    persona === undefined ? "open" : textOf(form.get("variant")) || "open";
+  const settings = `Choose a version and set retention between 1 and ${whole(labRetentionDays)} days.`;
   if (!email) {
-    const invite = labInviteSchema.safeParse(inviteOf(form, persona, single));
+    const invite = staffInviteSchema.safeParse(
+      inviteOf(
+        form,
+        persona,
+        personaVariants.find((option) => option === variant) ?? "open",
+        true
+      )
+    );
     if (!invite.success) {
-      return retention;
+      return `Enter a link name. ${settings}`;
     }
     const result = await requestLab({ action: "create", invite: invite.data });
     if (result.type === "created") {
@@ -567,17 +507,14 @@ const send = async (
   if (addresses.length === 0 || addresses.length > emailBatch) {
     return `Enter 1 to ${emailBatch} email addresses.`;
   }
-  if (persona === undefined && addresses.length > 1) {
-    return "Own-work invitations carry one person’s name. Invite one address at a time, or select a persona.";
-  }
   const message = textOf(form.get("message"));
-  const batches: { invite: LabInvite; emails: string[] }[] = [];
+  const batches: { invite: StaffInvite; emails: string[] }[] = [];
   for (const [chosen, emails] of assignments(addresses, variant)) {
-    const invite = labInviteSchema.safeParse(
-      inviteOf(form, persona, chosen ?? "open")
+    const invite = staffInviteSchema.safeParse(
+      inviteOf(form, persona, chosen, false)
     );
     if (!invite.success) {
-      return retention;
+      return settings;
     }
     batches.push({ invite: invite.data, emails });
   }
@@ -768,8 +705,8 @@ export const Invite = ({
               <DialogTitle>{title}</DialogTitle>
               <DialogDescription>
                 {email
-                  ? "Send each person a private voice interview link with Stephen."
-                  : "Create a private voice interview link to share yourself. Only a name is required."}
+                  ? "Send each person a private voice interview link with Stephen. The email is in English; each person chooses the interview’s language once they open it."
+                  : "Create a private voice interview link to share yourself. The participant chooses the interview’s language once they open it."}
               </DialogDescription>
             </DialogHeader>
             <InviteForm

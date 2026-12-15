@@ -54,14 +54,18 @@ export const archivedOutcome = ({
   };
 };
 
-/** Every interview the results count: the current ones, then what expired ones left. */
+// Invitations awaiting a choice count in Overview. Their placeholder
+// profile and mail language are not the participant’s role or language.
 export const outcomesOf = ({
   rows,
   benchmarks,
 }: {
   rows: readonly LabRow[];
   benchmarks: readonly AnonymousBenchmark[];
-}): Outcome[] => [...rows, ...benchmarks.map(archivedOutcome)];
+}): Outcome[] => [
+  ...rows.filter((row) => !row.awaitingChoice),
+  ...benchmarks.map(archivedOutcome),
+];
 
 /**
  * What the role-play reviews of a group of interviews estimate, summed.

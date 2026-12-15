@@ -78,13 +78,19 @@ import { anyValue, languages, variantWords } from "./words.ts";
 const styles = stylex.create({
   filters: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))",
+    gridTemplateColumns: {
+      default: "repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr))",
+      "@media (width < 44rem)": "repeat(2, minmax(0, 1fr))",
+    },
     gap: space["4"],
   },
   // The group decides what can be compared at all, so it leads, wider:
   // on a phone a row of its own, so a revision's name isn't cut off.
   group: {
-    gridColumn: { default: "span 2", "@media (width < 40rem)": "1 / -1" },
+    gridColumn: { default: "span 2", "@media (width < 44rem)": "1 / -1" },
+  },
+  fullRow: {
+    gridColumn: { default: null, "@media (width < 44rem)": "1 / -1" },
   },
   sample: {
     display: "flex",
@@ -265,6 +271,7 @@ export const ConversationComparison = ({
         <ChoiceField
           label="Invited in"
           name="compare-month"
+          style={group.persona === showRoleReview ? styles.fullRow : undefined}
           value={filters.month}
           onChange={(value) => {
             set({ month: value });
@@ -676,7 +683,7 @@ export const InterviewRecording = ({
   const lines = interview.progress?.lines ?? [];
   const marks = marksOf(session, interview.lineTimes, lines).map((mark) => ({
     ...mark,
-    speaker: lines[mark.line]?.from === "person" ? interview.name : "Stephen",
+    speaker: lines[mark.line]?.from === "person" ? "Participant" : "Stephen",
   }));
   const last = session.clips.at(-1)?.clip.id ?? "";
   const { clips, total } = session;

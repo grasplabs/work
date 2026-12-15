@@ -17,6 +17,8 @@ import type { LabProgress } from "./progress.ts";
 import { unknownConfiguration } from "./providers.ts";
 
 export interface StudyInterview {
+  // Staff invites move from pending to chosen. Other invitations skip this step.
+  awaitingChoice?: boolean;
   // Staff can find a participant by name while the live interviewer sees only the role.
   participantName?: string;
   recordingConsent?: number;
@@ -190,6 +192,7 @@ export const rowOf = (
   assessment = resultsOf(record)
 ): LabRow => ({
   ...record.invite,
+  ...(record.awaitingChoice === true && { awaitingChoice: true }),
   name: record.participantName ?? record.invite.name,
   metrics: record.metrics,
   recordingRequired: requiresRecording(record),

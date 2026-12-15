@@ -7,7 +7,7 @@ import type {
 } from "@grasp-os/shared/interview-lab";
 import { describe, expect, it } from "vite-plus/test";
 
-import { act, openAdmin, settle } from "../../test/app.tsx";
+import { act, openAdmin, settle, until } from "../../test/app.tsx";
 
 const saved: ResearchSettings = {
   paused: false,
@@ -32,22 +32,24 @@ const interviewer = (label: string): InterviewerVersion => ({
   archivedBy: null,
 });
 
-// Settings with what Research answers; every save is kept and answered done.
+// Settings with what Research answers; every save is kept and, like
+// Research, refused unless it expects what is saved now.
 const openSettings = async ({
   settings = saved,
   enrollmentConfigured = true,
   versions = ["Stephen v1"],
-  setup,
+  setup = { voice: true, audio: true, email: true },
   extra,
 }: {
   settings?: ResearchSettings;
   enrollmentConfigured?: boolean;
   versions?: string[];
-  /** What this environment has for personal links, when Research says. */
+  /** What this environment has for personal links. */
   setup?: { voice: boolean; audio: boolean; email: boolean };
   extra?: (command: LabCommand) => LabResult | null;
 } = {}) => {
   const saves: LabCommand[] = [];
+  const server = { settings };
   const answer = (command: LabCommand): LabResult => {
     const handled = extra?.(command);
     if (handled !== null && handled !== undefined) {
@@ -55,26 +57,35 @@ const openSettings = async ({
     }
     if (command.action === "settings") {
       saves.push(command);
+      if (
+        JSON.stringify(command.expected) !== JSON.stringify(server.settings)
+      ) {
+        return {
+          type: "error",
+          message: "This item has changed. Refresh and try again.",
+        };
+      }
+      server.settings = command.settings;
       return { type: "done" };
     }
     return {
       type: "research",
       personas: [],
-      settings,
+      settings: server.settings,
       benchmarks: [],
       versions: versions.map(interviewer),
       enrollmentConfigured,
-      ...(setup === undefined ? {} : { invitationSetup: setup }),
+      invitationSetup: setup,
     };
   };
   const page = await openAdmin("/research/settings", {
     manageInterview: answer,
     readInterviews: () => answer({ action: "list" }),
   });
-  return { page, saves };
+  return { page, saves, server };
 };
 
-// The Live now card for a goal, as text.
+// The Status card for a goal, as text.
 const goal = (title: string) =>
   [...document.querySelectorAll('[data-slot="card"]')].find((card) =>
     card.textContent.startsWith(title)
@@ -120,45 +131,80 @@ const press = async (name: string) => {
   await click(buttonNamed(name));
 };
 
-describe("Research settings", () => {
-  it("never calls personal links ready while this environment's setup is unread", async () => {
-    const { page } = await openSettings();
-    expect(goal("Personal links")).toContain("Can’t confirm");
-    expect(goal("Personal links")).not.toContain("Ready");
-    expect(page.main()).toContain("not live provider health");
-  });
+// Save settings, while its words may still say "Not saved" for a moment.
+const saveButton = () => {
+  const button = [...document.querySelectorAll("button")].find((each) =>
+    each.textContent.includes("Save settings")
+  );
+  if (button === undefined) {
+    throw new Error("Missing button: Save settings");
+  }
+  return button;
+};
 
-  it("names what personal links and email invites miss in this environment", async () => {
+// The public sign-ups row's state, beside its switch.
+const signUpRow = () =>
+  signUps().closest('[data-slot="field"]')?.textContent ?? "";
+
+// The retention period's dropdown, named with the period chosen.
+const retention = () =>
+  control('button[aria-label^="Keep interviews and audio for"]');
+
+// A control by the words of the label that names it.
+const labelled = (name: string) => {
+  const label = [...document.querySelectorAll("label")].find(
+    (each) => each.textContent.trim() === name
+  );
+  return label === undefined
+    ? null
+    : document.querySelector(`[id="${label.htmlFor}"]`);
+};
+
+const choose = async (trigger: HTMLElement, label: string) => {
+  await click(trigger);
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+  ].find((item) => item.textContent.trim() === label);
+  if (option === undefined) {
+    throw new Error(`Missing option: ${label}`);
+  }
+  await click(option);
+};
+
+describe("Research settings", () => {
+  it("lists only what personal links still need in this environment", async () => {
     await openSettings({ setup: { voice: false, audio: true, email: false } });
-    expect(goal("Personal links")).toContain(
-      "Configure the ElevenLabs key in this environment to start interviews."
-    );
-    expect(goal("Personal links")).toContain("Not ready");
+    expect({
+      state: goal("Personal links").includes("Not ready"),
+      voice: goal("Personal links").includes("ElevenLabs key missing"),
+      audio: goal("Personal links").includes("Audio storage"),
+      email: goal("Personal links").includes("Email sending missing"),
+    }).toStrictEqual({ state: true, voice: true, audio: false, email: true });
   });
 
   it("calls personal links ready without email sending, and says email invites need it", async () => {
     await openSettings({ setup: { voice: true, audio: true, email: false } });
-    expect(goal("Personal links")).toContain("Ready");
-    expect(goal("Personal links")).toContain(
-      "Configure email sending for email invites."
-    );
+    expect({
+      ready: goal("Personal links").includes("Ready"),
+      line: goal("Personal links").includes("Create links in All interviews."),
+      email: goal("Personal links").includes("For email invites"),
+    }).toStrictEqual({ ready: true, line: true, email: true });
   });
 
   it("turns public sign-ups on only once a version is checked, then saves against what was read", async () => {
-    const { page, saves } = await openSettings();
+    const { saves } = await openSettings();
     await click(signUps());
     expect(signUps().getAttribute("aria-checked")).toBe("false");
-    expect(page.main()).toContain(
-      "Check at least one active version below to turn on."
-    );
+    expect(signUpRow()).toContain("Check a version below to turn this on.");
     await click(control('[role="checkbox"]'));
     await click(signUps());
-    // What's live stays as saved until the change is.
+    // The status stays as saved until the change is.
     expect({
-      live: goal("Public sign-ups").includes("Public sign-ups are turned off."),
-      pending: page.main().includes("Sign-ups open after saving"),
-      liveNote: page.main().includes("Closed live until saved."),
-    }).toStrictEqual({ live: true, pending: true, liveNote: true });
+      status: goal("Public sign-ups").includes(
+        "Public sign-ups are turned off."
+      ),
+      row: signUpRow().includes("Sign-ups open when you save"),
+    }).toStrictEqual({ status: true, row: true });
     await press("Save settings");
     expect(saves).toStrictEqual([
       {
@@ -195,6 +241,24 @@ describe("Research settings", () => {
     ]);
   });
 
+  it("marks public sign-ups as changing only when pausing closes them", async () => {
+    await openSettings();
+    await click(control('[role="switch"]'));
+    const closedAlready = signUpRow();
+    await openSettings({
+      settings: {
+        ...saved,
+        publicRegistration: true,
+        versions: ["Stephen v1"],
+      },
+    });
+    await click(control('[role="switch"]'));
+    expect({
+      closedAlready: closedAlready.includes("when you save"),
+      open: signUpRow().includes("Sign-ups close when you save"),
+    }).toStrictEqual({ closedAlready: false, open: true });
+  });
+
   it("says when the form holds unsaved changes and discards them", async () => {
     const { page } = await openSettings();
     const before = {
@@ -204,7 +268,7 @@ describe("Research settings", () => {
     await click(control('[role="switch"]'));
     const edited = {
       unsaved: page.main().includes("Unsaved changes"),
-      pending: page.main().includes("Will pause after saving"),
+      pending: page.main().includes("Pauses when you save"),
       disabled: buttonNamed("Save settings").disabled,
     };
     await press("Discard changes");
@@ -229,11 +293,11 @@ describe("Research settings", () => {
       settings: initial,
       versions: ["Stephen v1", "Stephen v2"],
     });
-    const saveButton = buttonNamed("Save settings");
-    const initialDisabled = saveButton.disabled;
+    const button = buttonNamed("Save settings");
+    const initialDisabled = button.disabled;
     // Even if invoked programmatically while unchanged, no write is sent.
-    saveButton.disabled = false;
-    await click(saveButton);
+    button.disabled = false;
+    await click(button);
     const afterInitial = saves.length;
 
     // Unchecking and re-checking a version leaves the selected set unchanged.
@@ -258,15 +322,87 @@ describe("Research settings", () => {
     });
   });
 
-  it("states the 1,825-day default from invite without confusing shorter-period wording", async () => {
-    const { page } = await openSettings();
-    expect(page.main()).toContain(
-      "Deleted 1,825 days from invite, about 5 years."
-    );
-    expect(page.main()).toContain(
-      "personal invites can set any limit from 1 to 1,825 days."
-    );
-    expect(page.main()).not.toContain("shorter period");
+  it("keeps the edits when settings were saved meanwhile, and saves them on top once staff keep them", async () => {
+    const { page, saves, server } = await openSettings();
+    await click(control('[role="switch"]'));
+    // Another staff member lowers the daily limit meanwhile.
+    const theirs = { ...saved, dailyLimit: 40 };
+    server.settings = theirs;
+    await press("Save settings");
+    const conflict = {
+      named: page.main().includes("Changed: Sign-ups per day."),
+      paused: control('[role="switch"]').getAttribute("aria-checked"),
+      blocked: saveButton().disabled,
+      // The limit's field says what is saved now.
+      limit: page.main().includes("Now: 40 a day."),
+    };
+    await press("Keep my edits");
+    // The button shows "Not saved" for a moment, and takes a press once it rests.
+    await until(() => saveButton().dataset.status === undefined);
+    await click(saveButton());
+    expect({ conflict, saves: saves.slice(1) }).toStrictEqual({
+      conflict: { named: true, paused: "true", blocked: true, limit: true },
+      saves: [
+        {
+          action: "settings",
+          settings: { ...theirs, paused: true },
+          expected: theirs,
+        },
+      ],
+    });
+  });
+
+  it("says which edit replaces a setting saved meanwhile, and takes the saved settings when staff choose them", async () => {
+    const { page, saves, server } = await openSettings();
+    await choose(retention(), "1 year (365 days)");
+    server.settings = { ...saved, retentionDays: 90 };
+    await press("Save settings");
+    const named = page
+      .main()
+      .includes("Changed: Retention. Keeping your edits replaces Retention.");
+    await press("Use saved settings");
+    expect({
+      named,
+      chosen: retention().getAttribute("aria-label"),
+      saved: page.main().includes("All changes saved"),
+      saves: saves.length,
+    }).toStrictEqual({
+      named: true,
+      chosen: "Keep interviews and audio for: 90 days",
+      saved: true,
+      saves: 1,
+    });
+  });
+
+  it("offers usual retention periods and a custom number of days, 1,825 by default", async () => {
+    const { page, saves } = await openSettings();
+    const initial = retention().getAttribute("aria-label");
+    await choose(retention(), "Custom number of days");
+    const days = labelled("Days to keep");
+    expect({
+      initial,
+      deadline: page
+        .main()
+        .includes("Deleted 1,825 days from invite, about 5 years."),
+      range: page
+        .main()
+        .includes("personal invites can set any limit from 1 to 1,825 days."),
+      days: days instanceof HTMLInputElement ? days.value : null,
+    }).toStrictEqual({
+      initial: "Keep interviews and audio for: 5 years (1,825 days, default)",
+      deadline: true,
+      range: true,
+      days: "1,825",
+    });
+    await choose(retention(), "1 year (365 days)");
+    await press("Save settings");
+    expect(saves).toStrictEqual([
+      {
+        action: "settings",
+        settings: { ...saved, retentionDays: 365 },
+        expected: saved,
+      },
+    ]);
   });
 
   it("picks an ElevenLabs agent with Combobox across paginated duplicates without a stepper", async () => {

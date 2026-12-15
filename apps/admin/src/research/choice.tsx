@@ -1,13 +1,14 @@
 /**
- * One value from a short list: an outline Button that says the choice made
- * and opens a menu of the others, each a radio item. For a long list, or
- * one worth searching, use Damsko's Combobox instead.
+ * One value from a short list: a field's box that says the choice made and
+ * opens a menu of the others, each a radio item. Closed, it is drawn as
+ * Damsko draws a field (Input's and Combobox's box, the chevron at its
+ * end), so beside a Combobox it reads as one of a row of fields. For a
+ * long list, or one worth searching, use Damsko's Combobox instead.
  *
  * Inside a Field, its FieldLabel points at the button, and the Field's
  * description and state reach it. With a `name`, a hidden input sends the
  * value with the form.
  */
-import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,15 +18,32 @@ import {
 } from "@grasp-os/ui/components/dropdown-menu";
 import { useFieldControl } from "@grasp-os/ui/components/field";
 import { ChevronDownIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { inputStyles, tapTarget } from "@grasp-os/ui/lib/styles";
+import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 const styles = stylex.create({
-  // As wide as its column, as the fields beside it are.
-  trigger: { width: "100%" },
-  // The choice's words take the row, at its start, the chevron at its end.
-  // A long one wraps rather than being cut.
+  // Over the field's box (inputStyles): the words at its start, the
+  // chevron at its end, a pointer over it, as Damsko's Select draws its
+  // closed control.
+  trigger: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    paddingInlineStart: space["3"],
+    paddingInlineEnd: space["2"],
+    cursor: "pointer",
+    userSelect: "none",
+    touchAction: "manipulation",
+  },
+  // The choice's words take the row. A long one wraps rather than being cut.
   words: { flexGrow: 1, minWidth: 0, textAlign: "start" },
+  chevron: {
+    display: "inline-flex",
+    flexShrink: 0,
+    color: colors.mutedForeground,
+  },
   // The menu at least as wide as the button that opened it.
   panel: { minWidth: "var(--anchor-width)" },
 });
@@ -56,6 +74,7 @@ export interface ChoiceProps {
   size?: "sm" | "default";
   /** The button's id, for a label outside a Field (`htmlFor`). */
   id?: string;
+  /** Drawn as a wrong field; the Field's error says why. */
   "aria-invalid"?: boolean;
 }
 
@@ -80,6 +99,7 @@ export const Choice = ({
   const chosen = items.find((item) => item.value === current);
   const off = disabled || field?.disabled === true;
   const sentAs = name ?? field?.name;
+  const wrong = invalid ?? field?.["aria-invalid"];
   const choose = (next: unknown) => {
     const item = items.find(
       (option) => option.value === next && option.disabled !== true
@@ -102,19 +122,25 @@ export const Choice = ({
             chosen === undefined ? label : `${label}: ${chosen.label}`
           }
         >
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size={size}
             id={id ?? field?.id}
             aria-describedby={field?.["aria-describedby"]}
-            aria-invalid={invalid ?? field?.["aria-invalid"]}
             disabled={off}
-            style={styles.trigger}
+            {...stylex.props(
+              inputStyles.control,
+              inputStyles[size],
+              styles.trigger,
+              off ? inputStyles.disabled : inputStyles.enabled,
+              wrong === true && inputStyles.invalid
+            )}
           >
+            <span aria-hidden="true" {...stylex.props(tapTarget)} />
             <span {...stylex.props(styles.words)}>{chosen?.label}</span>
-            <Icon icon={ChevronDownIcon} />
-          </Button>
+            <span aria-hidden="true" {...stylex.props(styles.chevron)}>
+              <Icon icon={ChevronDownIcon} />
+            </span>
+          </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" style={styles.panel}>
           <DropdownMenuRadioGroup value={current} onValueChange={choose}>

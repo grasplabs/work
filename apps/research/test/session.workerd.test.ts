@@ -19,6 +19,7 @@ import {
   post,
   success,
   claim,
+  selfChoice,
   providerResponse,
   resetLab,
   storedInterview,
@@ -26,6 +27,10 @@ import {
 } from "./interview.ts";
 import type { Browser } from "./interview.ts";
 
+const assignedChoice = {
+  action: "chooseInterview",
+  input: { role: "assigned", locale: "nl" },
+};
 const voiceAgreement = { action: "agreeVoiceProcessing", input: 1 };
 const labNotice = labNoticeFor(undefined, "benchmarked");
 const closeCall = async (browser: Browser) => {
@@ -153,6 +158,7 @@ const startRole = async (
   }
   const browser = fromMessage(result.url);
   await success(await post(browser, "session", { token: browser.token }));
+  await success(await post(browser, "interview", assignedChoice));
   await success(
     await post(browser, "interview", {
       action: "participate",
@@ -299,6 +305,7 @@ const emailed = async (retentionDays: number) => {
   });
   const own = fromMessage(messages.at(-1));
   const claimed = await post(own, "session", { token: own.token });
+  await success(await post(own, "interview", selfChoice));
   await success(
     await post(own, "interview", {
       action: "participate",
@@ -337,6 +344,217 @@ const enroll = async (input: unknown) =>
 
 describe("Grasp Research sessions", () => {
   beforeEach(resetLab);
+
+  it("keeps an existing unclaimed link's language and profile through consent", async () => {
+    const browser = await create();
+    await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
+      const record = storedInterview(state, browser.id);
+      if (!record) {
+        throw new Error("Missing invitation");
+      }
+      record.awaitingChoice = undefined;
+      record.participantName = undefined;
+      record.invite = {
+        ...record.invite,
+        name: "Chris Lee",
+        locale: "es",
+        kind: "lead",
+      };
+      storeInterview(state, record);
+    });
+    const session = await success(
+      await post(browser, "session", { token: browser.token })
+    );
+    expect(session).toMatchObject({ locale: "es", participating: false });
+    expect(session).not.toHaveProperty("choice");
+    await refused(await post(browser, "interview", selfChoice));
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+        record: true,
+      })
+    );
+    await expect(
+      success(await post(browser, "interview", { action: "open" }))
+    ).resolves.toMatchObject({ name: "Chris", kind: "lead" });
+  });
+
+  it("requires a claimed link and a valid choice before opening or agreeing", async () => {
+    const browser = await create();
+    await refused(await post(browser, "interview", selfChoice));
+    const session = await success(
+      await post(browser, "session", { token: browser.token })
+    );
+    expect(JSON.stringify(session)).not.toContain(invite.name);
+    await expect(manage({ action: "list" })).resolves.toMatchObject({
+      rows: [{ awaitingChoice: true, name: invite.name }],
+    });
+    await Promise.all(
+      [
+        { action: "open" },
+        { action: "participate", input: labNotice, record: true },
+        assignedChoice,
+        {
+          action: "chooseInterview",
+          input: { role: "self", locale: "fr", name: "Sam" },
+        },
+        {
+          action: "chooseInterview",
+          input: { role: "random", locale: "nl", name: "Injected" },
+        },
+      ].map(async (command) => {
+        await refused(await post(browser, "interview", command));
+      })
+    );
+    await success(await post(browser, "interview", { action: "delete" }));
+    await refused(await post(browser, "session", {}));
+  });
+
+  it("remembers a participant’s language choice when the private link reopens", async () => {
+    const browser = await create();
+    await success(await post(browser, "session", { token: browser.token }));
+    await success(await post(browser, "interview", selfChoice));
+    const reopened = await success(await post(browser, "session", {}));
+    expect(reopened).toMatchObject({
+      locale: selfChoice.input.locale,
+      languageChosen: true,
+    });
+    expect(reopened).not.toHaveProperty("choice");
+  });
+
+  it("uses the participant's own name and kind while keeping the staff label private", async () => {
+    const browser = await create();
+    await success(await post(browser, "session", { token: browser.token }));
+    const choose = {
+      action: "chooseInterview",
+      input: {
+        role: "self",
+        name: "Sam Lee",
+        kind: "lead",
+        team: "Service",
+        locale: "fr",
+      },
+    };
+    const chosen = await success(await post(browser, "interview", choose));
+    expect(chosen).toMatchObject({
+      locale: "fr",
+      participating: false,
+      recordingRequired: true,
+    });
+    expect(chosen).not.toHaveProperty("choice");
+    await expect(
+      success(await post(browser, "interview", { action: "open" }))
+    ).resolves.toMatchObject({
+      name: "Sam",
+      kind: "lead",
+      team: "Service",
+      company: "",
+    });
+    const detail = await readInterview(browser.id);
+    expect(detail).toMatchObject({
+      name: invite.name,
+      locale: "fr",
+      kind: "lead",
+      consentAt: null,
+    });
+    expect(detail).not.toHaveProperty("awaitingChoice");
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+        record: true,
+      })
+    );
+    await refused(await post(browser, "interview", selfChoice));
+  });
+
+  it("offers current roles on private links while registration is closed and pins the selection", async () => {
+    const {
+      personas: [first, second],
+    } = await research();
+    if (!first || !second) {
+      throw new Error("Missing roles");
+    }
+    await expect(catalog()).resolves.toMatchObject({
+      registrationOpen: false,
+      personas: [],
+    });
+    const browser = await create();
+    const pending = await success(
+      await post(browser, "session", { token: browser.token })
+    );
+    const options = z
+      .object({
+        choice: z.object({ personas: z.array(z.object({ id: z.string() })) }),
+      })
+      .parse(pending);
+    expect(options.choice.personas).toContainEqual({ id: first.id });
+    const select = async (personaId: string) =>
+      await post(browser, "interview", {
+        action: "chooseInterview",
+        input: { role: "persona", locale: "de", personaId },
+      });
+    await manage({
+      action: "archivePersona",
+      id: first.id,
+      version: first.version,
+    });
+    await refused(await select(first.id));
+    const chosen = await success(await select(second.id));
+    expect(chosen).toMatchObject({
+      locale: "de",
+      persona: { id: second.id, version: second.version },
+    });
+    await manage({
+      action: "archivePersona",
+      id: second.id,
+      version: second.version,
+    });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toStrictEqual(chosen);
+    await expect(readInterview(browser.id)).resolves.toMatchObject({
+      personaVersion: second,
+      configuration: { rubricRevision: "research-3", assignmentMode: "manual" },
+    });
+    await refused(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+        record: true,
+      }),
+      "interview.notice_changed"
+    );
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNoticeFor(second, "benchmarked"),
+        record: true,
+      })
+    );
+  });
+
+  it("commits exactly one random role and language across simultaneous tabs", async () => {
+    const browser = await create();
+    await success(await post(browser, "session", { token: browser.token }));
+    const random = async (locale: string) =>
+      await post(browser, "interview", {
+        action: "chooseInterview",
+        input: { role: "random", locale },
+      });
+    const [left, right] = await Promise.all([random("fr"), random("nl")]);
+    const chosen = await success(left.ok ? left : right);
+    expect(chosen).toHaveProperty("persona.variant");
+    await refused(left.ok ? right : left);
+    expect(chosen).toMatchObject({
+      locale: left.ok ? "fr" : "nl",
+    });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toStrictEqual(chosen);
+    await refused(await post(browser, "interview", selfChoice));
+  });
 
   it("pins a private role across revisions and only discloses it to the claiming browser", async () => {
     const { personas } = await research();
@@ -378,15 +596,21 @@ describe("Grasp Research sessions", () => {
     await expect(
       success(await post(browser, "session", { token: browser.token }))
     ).resolves.toMatchObject({
+      choice: { personas: [] },
       persona: {
         ...original,
         factGuides: original.factGuides?.map(({ topic }) => ({ topic })),
         variant: "reserved",
       },
     });
-    await expect(post(browser, "results", {})).resolves.toMatchObject({
-      status: 409,
+    await refused(await post(browser, "interview", selfChoice));
+    await expect(
+      success(await post(browser, "interview", assignedChoice))
+    ).resolves.toMatchObject({
+      locale: "nl",
+      persona: { id, version, variant: "reserved", name: original.name },
     });
+    await refused(await post(browser, "results", {}));
   });
 
   it("requires the role review disclosure on new guided invitations", async () => {
@@ -411,6 +635,7 @@ describe("Grasp Research sessions", () => {
       await post(browser, "session", { token: browser.token })
     );
     expect(claimed).not.toHaveProperty("persona.factGuides.0.depth");
+    await success(await post(browser, "interview", assignedChoice));
     await expect(
       manage({ action: "read", id: issued.id })
     ).resolves.toMatchObject({
@@ -758,6 +983,7 @@ describe("Grasp Research sessions", () => {
       ).resolves.toMatchObject({
         interview: { delivery: "sent", returning: false, email: request.email },
       });
+      await refused(await post(browser, "interview", assignedChoice));
     } finally {
       verify.mockRestore();
     }
@@ -854,6 +1080,18 @@ describe("Grasp Research sessions", () => {
     }
   });
 
+  it("sends staff invitations in English without the private label", async () => {
+    const messages = await mailbox();
+    await manage({
+      action: "email",
+      invite,
+      emails: ["test@example.com"],
+      message: "",
+    });
+    expect(messages[0]).toContain("Use your personal link");
+    expect(messages[0]).not.toContain(invite.name);
+  });
+
   it("rotates mailed links before claim and counts returning addresses only while retained", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -866,6 +1104,7 @@ describe("Grasp Research sessions", () => {
         message: "Welcome",
       };
       await manage(command);
+
       const first = fromMessage(messages[0]);
       const resend = { action: "resend" as const, id: first.id };
       await expect(manage(resend)).resolves.toMatchObject({ type: "error" });
@@ -1398,6 +1637,19 @@ describe("Grasp Research sessions", () => {
     const metadata = z
       .strictObject({
         locale: z.string(),
+        choice: z.strictObject({
+          personas: z
+            .array(
+              z.strictObject({
+                id: z.uuid(),
+                version: z.number(),
+                title: z.string(),
+                name: z.string(),
+                company: z.string(),
+              })
+            )
+            .min(1),
+        }),
         expiresAt: z.number(),
         participating: z.literal(false),
         recordingAvailable: z.literal(true),
@@ -1407,7 +1659,7 @@ describe("Grasp Research sessions", () => {
         recorded: z.literal(false),
       })
       .parse(session);
-    expect(metadata.locale).toBe(invite.locale);
+    expect(metadata.locale).toBe("en");
     await refused(left.ok ? right : left);
     await expect(
       success(await post(winner, "session", {}))
@@ -1449,6 +1701,7 @@ describe("Grasp Research sessions", () => {
         manage({ action: "read", id: browser.id })
       ).resolves.toMatchObject({ interview: { status: "invited" } });
       await success(await post(browser, "session", credentials));
+      await success(await post(browser, "interview", selfChoice));
       await refused(
         await post(browser, "interview", { action: "withdraw" }, source)
       );
@@ -1734,6 +1987,7 @@ describe("Grasp Research sessions", () => {
       const claimed = await post(browser, "session", { token: browser.token });
       expect(claimed.headers.get("set-cookie")).toContain("Max-Age=34560000");
       const unconsented: unknown = await success(claimed);
+      await success(await post(browser, "interview", selfChoice));
       await success(
         await post(browser, "interview", {
           action: "participate",
@@ -1807,6 +2061,7 @@ describe("Grasp Research sessions", () => {
       });
       const own = fromMessage(messages[0]);
       await success(await post(own, "session", { token: own.token }));
+      await success(await post(own, "interview", selfChoice));
       await success(
         await post(own, "interview", {
           action: "participate",
@@ -2022,7 +2277,7 @@ describe("Grasp Research sessions", () => {
     expect(benchmarks).toStrictEqual([
       {
         version: invite.version,
-        locale: invite.locale,
+        locale: selfChoice.input.locale,
         kind: "own",
         persona: interview.persona,
         personaName: "Robin Day",
@@ -2586,7 +2841,7 @@ describe("Grasp Research sessions", () => {
     const browser = await claim();
     const { id, token } = browser;
     await manage({ action: "revoke", id });
-    const closed = { locale: invite.locale, revoked: true };
+    const closed = { locale: selfChoice.input.locale, revoked: true };
     await expect(
       success(await post(browser, "session", { token }))
     ).resolves.toStrictEqual(closed);
@@ -2694,7 +2949,10 @@ describe("Grasp Research sessions", () => {
       // nothing more; another browser, even with the token, gets nothing.
       await expect(
         success(await post(browser, "session", {}))
-      ).resolves.toStrictEqual({ locale: invite.locale, revoked: true });
+      ).resolves.toStrictEqual({
+        locale: selfChoice.input.locale,
+        revoked: true,
+      });
       await refused(
         await post(
           { ...browser, cookie: `__Host-lab=${randomToken()}` },

@@ -18,7 +18,8 @@ export interface ResearchSetup {
   interviewers: InterviewerVersion[];
   /** Whether public sign-ups could open: verification, mail, voice and storage. */
   enrollmentConfigured: boolean;
-  invitationSetup?: Extract<LabResult, { type: "research" }>["invitationSetup"];
+  /** Which services this environment has for staff invitations: voice, audio storage and mail. */
+  invitationSetup: Extract<LabResult, { type: "research" }>["invitationSetup"];
   /** Every persona revision, archived ones included, newest first per persona. */
   personas: PersonaVersion[];
   settings: ResearchSettings;

@@ -116,6 +116,7 @@ const openPersonas = async (
         benchmarks: [],
         versions: [],
         enrollmentConfigured: true,
+        invitationSetup: { audio: true, voice: true, email: true },
       };
     }
     saved?.(command);

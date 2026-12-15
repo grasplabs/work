@@ -958,12 +958,6 @@ describe("Interviews", () => {
     await type('textarea[name="message"]', "Thanks for helping.");
     await press("Send invitations");
     const invite = {
-      name: "Ines",
-      company: "Northwind",
-      team: "Finance",
-      title: "Controller",
-      kind: "own",
-      locale: "en",
       version: "Stephen v1",
       retentionDays: 90,
     };
@@ -991,6 +985,46 @@ describe("Interviews", () => {
     expect(page.text()).toContain("4 invitations sent");
   });
 
+  it("lets a whole email batch choose their own languages and roles", async () => {
+    const page = await openResearch("/research/interviews", {
+      manageInterview: research({}, (command) =>
+        command.action === "email"
+          ? { type: "delivery", sent: command.emails.length, failed: 0 }
+          : null
+      ),
+    });
+    await press("Invite by email");
+    await type('textarea[name="emails"]', "a@acme.test, b@acme.test");
+    await press("Send invitations");
+    expect(page.calls.map(({ data }) => data)).toContainEqual({
+      action: "email",
+      invite: { version: "Stephen v1", retentionDays: 90 },
+      emails: ["a@acme.test", "b@acme.test"],
+      message: "",
+    });
+    expect(page.text()).toContain("2 invitations sent");
+  });
+
+  it("counts a new invitation without guessing the participant's language or role", async () => {
+    const page = await openResearch("/research", {
+      manageInterview: research({
+        rows: [
+          {
+            ...row,
+            awaitingChoice: true,
+            status: "invited",
+            completedAt: null,
+          },
+        ],
+      }),
+    });
+    expect(
+      document.querySelector('[aria-label="Interview overview"]')?.textContent
+    ).toContain("Invites1");
+    expect(page.main()).toContain("No interviews to compare yet.");
+    expect(page.main()).toContain("confirm their language and role");
+  });
+
   it("creates a personal link from a name and the configured defaults, then discards it", async () => {
     const link = `https://research.test/interviews/${row.id}#example`;
     const page = await openResearch("/research/interviews", {
@@ -1011,12 +1045,7 @@ describe("Interviews", () => {
       action: "create",
       invite: {
         name: "Maya",
-        team: "",
-        title: "",
-        company: "",
-        kind: "own",
         version: "Stephen v1",
-        locale: "en",
         retentionDays: 90,
       },
     });
@@ -1030,7 +1059,6 @@ describe("Interviews", () => {
   it.each([
     { voice: false, audio: true, email: true },
     { voice: true, audio: false, email: true },
-    undefined,
   ])(
     "holds both invitation methods until voice and recording are available (%j)",
     async (invitationSetup) => {
@@ -1262,6 +1290,35 @@ describe("Interviews", () => {
     expect(page.main()).toContain("Explore approval delays");
   });
 
+  it.each([
+    { paused: true, email: true },
+    { paused: false, email: false },
+  ])("prevents resending when unavailable (%j)", async ({ paused, email }) => {
+    await openResearch(`/research/interviews?interview=${row.id}`, {
+      manageInterview: research(
+        {
+          current: { ...settings, paused },
+          invitationSetup: { voice: true, audio: true, email },
+        },
+        (command) =>
+          command.action === "read"
+            ? {
+                type: "detail",
+                interview: {
+                  ...interview,
+                  email: "maya@acme.test",
+                  delivery: "failed",
+                  consentAt: null,
+                  completedAt: null,
+                  status: "invited",
+                },
+              }
+            : null
+      ),
+    });
+    expect(disabled("Resend invitation")).toBeTruthy();
+  });
+
   it("resends an unused email invitation, waits for confirmation to revoke and returns to the list after deletion", async () => {
     const actions: string[] = [];
     let status: LabRow["status"] = "invited";
@@ -1412,6 +1469,7 @@ describe("Interviews", () => {
               benchmarks: [],
               versions: [],
               enrollmentConfigured: false,
+              invitationSetup: { voice: true, audio: true, email: true },
             };
       },
     });

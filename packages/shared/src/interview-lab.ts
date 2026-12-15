@@ -347,6 +347,35 @@ export const labRecordingClipFrames =
 export const labRecordingMaxBytes =
   labRecording.headerBytes + labRecordingClipFrames * labRecordingFrameBytes;
 
+export const interviewChoiceSchema = z.discriminatedUnion("role", [
+  z.strictObject({
+    locale: interviewLocaleSchema,
+    role: z.literal("assigned"),
+  }),
+  z.strictObject({
+    locale: interviewLocaleSchema,
+    role: z.literal("self"),
+    ...z
+      .strictObject(profile)
+      .partial({ company: true, team: true, title: true }).shape,
+  }),
+  z.strictObject({
+    locale: interviewLocaleSchema,
+    role: z.literal("persona"),
+    personaId: id,
+  }),
+  z.strictObject({ locale: interviewLocaleSchema, role: z.literal("random") }),
+]);
+export type InterviewChoice = z.infer<typeof interviewChoiceSchema>;
+
+export const staffInviteSchema = z.strictObject({
+  name: profile.name.optional(),
+  persona: personaRefSchema.optional(),
+  version: label,
+  retentionDays,
+});
+export type StaffInvite = z.infer<typeof staffInviteSchema>;
+
 export const labInviteSchema = z.strictObject({
   ...profile,
   persona: personaRefSchema.optional(),
@@ -393,13 +422,13 @@ export const labCommandSchema = z.discriminatedUnion("action", [
   }),
   z.strictObject({
     action: z.literal("email"),
-    invite: labInviteSchema,
+    invite: staffInviteSchema,
     emails: z.array(email).min(1).max(20),
     message: z.string().trim().max(2000),
   }),
   z.strictObject({ action: z.literal("resend"), id }),
   z.strictObject({ action: z.literal("list"), before: z.int().optional() }),
-  z.strictObject({ action: z.literal("create"), invite: labInviteSchema }),
+  z.strictObject({ action: z.literal("create"), invite: staffInviteSchema }),
   z.strictObject({ action: z.literal("read"), id }),
   z.strictObject({ action: z.literal("audio"), id, clip: z.uuid() }),
   z.strictObject({ action: z.literal("revoke"), id }),
@@ -447,6 +476,8 @@ export interface RoleReview {
   uncertain: number;
 }
 export interface LabRow extends LabInvite {
+  /** Until chosen, locale is the mail language and an unassigned kind is a placeholder. */
+  awaitingChoice?: true;
   weightedScore?: number;
   roleReview?: RoleReview;
   recordedMs?: number;
@@ -535,8 +566,8 @@ export type LabResult =
       versions: InterviewerVersion[];
       /** Whether this environment has what public enrollment needs. */
       enrollmentConfigured: boolean;
-      /** Older Research deployments omit these staff invitation checks. */
-      invitationSetup?: { voice: boolean; audio: boolean; email: boolean };
+      /** Which services are ready for staff invitations. */
+      invitationSetup: { voice: boolean; audio: boolean; email: boolean };
     }
   | {
       type: "agents";

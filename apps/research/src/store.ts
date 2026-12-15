@@ -7,13 +7,17 @@ import {
   agentPrivacyProblem,
   agentRetentionDays,
   agentVersionInput,
+  interviewChoiceSchema,
   labInviteDays,
   labNoticeFor,
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
   AnonymousBenchmark,
+  InterviewChoice,
   InterviewerVersion,
+  StaffInvite,
+  PersonaVersion,
   LabCommand,
   LabInvite,
   LabSession,
@@ -176,6 +180,9 @@ const resumed = (record: StudyInterview): LabSession => {
   };
 };
 
+const interviewFailure = (error: unknown) =>
+  error instanceof Error ? error : new Error("Interview unavailable");
+
 const noInterview = () => interviewErrors.create("interview.closed");
 
 const refuseWithdrawn = (record: StudyInterview) => {
@@ -200,6 +207,10 @@ const paused = {
 } satisfies LabResult;
 const instruction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("open") }),
+  z.strictObject({
+    action: z.literal("chooseInterview"),
+    input: interviewChoiceSchema,
+  }),
   z.strictObject({
     action: z.literal("participate"),
     input: z.int(),
@@ -247,6 +258,32 @@ export interface Participant {
   id: string;
   session: string;
 }
+
+// Never copy a staff label or the private fact sheet into Stephen's profile.
+const personaProfile = ({
+  name,
+  company,
+  team,
+  title,
+  kind,
+}: PersonaVersion) => ({ name, company, team, title, kind });
+
+const pendingInvite = ({
+  persona,
+  version,
+  retentionDays,
+}: StaffInvite): LabInvite => ({
+  persona,
+  version,
+  retentionDays,
+  // Mail and the initial language picker use English until the participant chooses.
+  locale: "en",
+  name: "Participant",
+  team: "",
+  title: "",
+  company: "",
+  kind: "own",
+});
 
 interface Prepared {
   invite: LabInvite;
@@ -399,7 +436,7 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   #prepareInvite(
-    input: LabInvite,
+    input: StaffInvite | LabInvite,
     staff: string | null,
     publicVersions: readonly string[] = []
   ): Prepared | Extract<LabResult, { type: "error" }> {
@@ -415,18 +452,11 @@ export class InterviewLab extends DurableObject<Settings> {
         message: "Choose a current persona and try again.",
       };
     }
-    // Only the role's public profile goes to the interviewer. The immutable
-    // fact sheet belongs to the participant and the separate grader.
+    const base =
+      staff === null && "locale" in input ? input : pendingInvite(input);
     const invite = personaVersion
-      ? {
-          ...input,
-          name: personaVersion.name,
-          company: personaVersion.company,
-          team: personaVersion.team,
-          title: personaVersion.title,
-          kind: personaVersion.kind,
-        }
-      : input;
+      ? { ...base, ...personaProfile(personaVersion) }
+      : base;
     const version = this.#versions.get(invite.version);
     if (version === undefined) {
       return {
@@ -447,8 +477,7 @@ export class InterviewLab extends DurableObject<Settings> {
       version,
       activeVersions,
       personaVersion,
-      participantName:
-        staff !== null && personaVersion ? input.name : undefined,
+      participantName: staff === null ? undefined : input.name,
       staff,
     };
   }
@@ -470,6 +499,7 @@ export class InterviewLab extends DurableObject<Settings> {
     const createdAt = Date.now();
     this.#write({
       ...mail,
+      awaitingChoice: staff === null ? undefined : true,
       participantName,
       returning: mail
         ? this.#interviews.hasOpen(mail.email, createdAt)
@@ -691,7 +721,7 @@ export class InterviewLab extends DurableObject<Settings> {
     return null;
   }
 
-  async #create(staff: string, invite: LabInvite): Promise<LabResult> {
+  async #create(staff: string, invite: StaffInvite): Promise<LabResult> {
     const error = await this.#invitationError("create");
     if (error) {
       return error;
@@ -1081,7 +1111,17 @@ export class InterviewLab extends DurableObject<Settings> {
       record.invitation = null;
       this.#write(record);
     }
-    const session = {
+    return { session: this.#session(record), cookieUntil: retainUntil(record) };
+  }
+
+  #session(record: StudyInterview) {
+    return {
+      ...(record.awaitingChoice === false && { languageChosen: true }),
+      ...(record.awaitingChoice === true && {
+        choice: record.personaVersion
+          ? { personas: [] }
+          : this.#catalog.catalog(),
+      }),
       locale: record.invite.locale,
       recordingRequired: requiresRecording(record),
       participating: participating(record),
@@ -1114,7 +1154,39 @@ export class InterviewLab extends DurableObject<Settings> {
           },
         }),
     };
-    return { session, cookieUntil: retainUntil(record) };
+  }
+
+  #chooseInterview(record: StudyInterview, input: InterviewChoice) {
+    if (
+      record.awaitingChoice !== true ||
+      record.state.consentAt !== null ||
+      (input.role === "assigned") !== (record.personaVersion !== undefined)
+    ) {
+      throw interviewErrors.create("interview.invalid");
+    }
+    const { invite } = record;
+    invite.locale = input.locale;
+    if (input.role === "self") {
+      invite.name = input.name;
+      invite.kind = input.kind;
+      invite.team = input.team ?? "";
+      invite.title = input.title ?? "";
+      invite.company = input.company ?? "";
+    } else if (input.role !== "assigned") {
+      const persona = this.#catalog.choose(
+        input.role === "persona" ? input.personaId : undefined
+      );
+      const revision = persona && this.#catalog.resolve(persona);
+      if (!persona || !revision || !record.configuration) {
+        throw interviewErrors.create("interview.invalid");
+      }
+      record.invite = { ...invite, persona, ...personaProfile(revision) };
+      record.personaVersion = revision;
+      record.configuration.rubricRevision = rubricFor(revision);
+    }
+    record.awaitingChoice = false;
+    this.#write(record);
+    return this.#session(record);
   }
 
   results(who: Participant) {
@@ -1514,6 +1586,27 @@ export class InterviewLab extends DurableObject<Settings> {
     }
   }
 
+  #forAction(who: Participant, action: Instruction["action"]) {
+    const record = this.#authorized(
+      who,
+      ![
+        "chooseInterview",
+        "open",
+        "participate",
+        "withdraw",
+        "delete",
+      ].includes(action),
+      afterRevocation.has(action)
+    );
+    if (
+      record.awaitingChoice === true &&
+      (action === "open" || action === "participate")
+    ) {
+      throw interviewErrors.create("interview.invalid");
+    }
+    return record;
+  }
+
   async act(who: Participant, data: unknown) {
     const call = interviewErrors.parse("interview.invalid", instruction, data);
     if (call.action === "openVoice") {
@@ -1533,14 +1626,13 @@ export class InterviewLab extends DurableObject<Settings> {
     // of the gate and throw them only after it has opened again.
     const result = await this.ctx.blockConcurrencyWhile(async () => {
       try {
-        const record = this.#authorized(
-          who,
-          !["open", "participate", "withdraw", "delete"].includes(call.action),
-          afterRevocation.has(call.action)
-        );
+        const record = this.#forAction(who, call.action);
         const { state } = record;
         const now = Date.now();
         switch (call.action) {
+          case "chooseInterview": {
+            return this.#chooseInterview(record, call.input);
+          }
           case "open": {
             return resumed(record);
           }
@@ -1599,9 +1691,7 @@ export class InterviewLab extends DurableObject<Settings> {
           }
         }
       } catch (error) {
-        return error instanceof Error
-          ? error
-          : new Error("Interview unavailable");
+        return interviewFailure(error);
       }
     });
     if (result instanceof Error) {

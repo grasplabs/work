@@ -1,15 +1,19 @@
 /**
- * Research's settings, set out as the tasks staff do. First what is live:
- * saved settings and environment configuration for personal links and public
- * sign-ups, each missing step with the way to it. Then the interviewer
- * versions staff add and archive (applied immediately). Then one form, each
- * topic on its card: the pause for everything; public sign-ups (whose switch
- * won't turn on until prerequisites are met, and always turns off), the
- * versions they are given and a daily limit; and how long interviews are kept.
- * A bar that stays in view while the form does says whether there are unsaved
- * changes, and saves them (disabled when nothing changed). Saving sends what
- * was read, so a change someone else made meanwhile is refused rather than
- * overwritten.
+ * Research's settings, set out as the tasks staff do. First the status of
+ * personal links and public sign-ups from the saved settings and this
+ * environment's setup, listing only what is left to do, each with the way
+ * to it. Then the interviewer versions staff add and archive (applied
+ * immediately). Then one form, each topic on its card: the pause for
+ * everything; public sign-ups (whose switch won't turn on until what they
+ * need is there, and always turns off), the versions they are given and a
+ * daily limit; and how long interviews are kept. A bar that stays in view
+ * while the form does says whether there are unsaved changes, and saves
+ * them (disabled when nothing changed).
+ *
+ * Saving sends the saved settings the edits started from, so a change saved
+ * meanwhile is refused rather than overwritten. Edits survive the page
+ * reading newer saved settings: the bar names what changed and lets staff
+ * keep their edits on top of it or take the saved settings.
  */
 import {
   labContactRetentionDays,
@@ -18,7 +22,12 @@ import {
   researchSettingsSchema,
 } from "@grasp-os/shared/interview-lab";
 import type { ResearchSettings } from "@grasp-os/shared/interview-lab";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -55,12 +64,20 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { PagePart } from "../admin/page-part.tsx";
-import { plural, whole } from "../admin/words.ts";
-import { Checklist, doneWords } from "./checklist.tsx";
-import type { Check } from "./checklist.tsx";
+import { formatList, plural, whole } from "../admin/words.ts";
+import { Checklist } from "./checklist.tsx";
+import type { Step } from "./checklist.tsx";
+import { Choice } from "./choice.tsx";
 import type { Loaded, ResearchSetup } from "./load.ts";
 import { requestLab } from "./manage.ts";
 import { ResearchLoad, ResearchPage } from "./page.tsx";
+import {
+  changedKeys,
+  differs,
+  settingNames,
+  useSettingsDraft,
+} from "./settings-draft.ts";
+import type { SettingKey } from "./settings-draft.ts";
 import { InterviewerVersions, versionsPart } from "./versions.tsx";
 
 const styles = stylex.create({
@@ -71,8 +88,8 @@ const styles = stylex.create({
     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))",
     gap: space["4"],
   },
-  // A block of a card's rows that isn't one setting: the prerequisites, the
-  // versions. A hairline over it, its words where the rows' start.
+  // A block of a card's rows that isn't one setting: the versions. A
+  // hairline over it, its words where the rows' start.
   block: {
     display: "grid",
     gap: space["3"],
@@ -130,8 +147,11 @@ const styles = stylex.create({
   },
 });
 
-/** Why public enrollment is closed, or null when it's open. */
-export const closedBecause = (
+const setupWords =
+  "Configure email, Turnstile, ElevenLabs, and audio storage in this environment.";
+
+/** Why public sign-ups are closed, or null when they're open. */
+const closedBecause = (
   settings: ResearchSettings,
   {
     versions,
@@ -148,10 +168,10 @@ export const closedBecause = (
     return "Add an interviewer version first.";
   }
   if (!settings.versions.some((version) => versions.includes(version))) {
-    return "Select at least one active version for public sign-ups.";
+    return "Check at least one active version.";
   }
   if (!enrollmentConfigured) {
-    return "Configure email, Turnstile, ElevenLabs, and audio storage for this environment first.";
+    return setupWords;
   }
   return null;
 };
@@ -165,105 +185,56 @@ const jump = (part: string, words: string) => (
   <Link href={`#${part}`}>{words}</Link>
 );
 
-const configured = "Configure in environment.";
+type GoalState = "ready" | "waiting" | "off";
 
-/** One goal and how ready it is: its state, the next step, then every step. */
+const badgeOf: Record<GoalState, "success" | "warning" | "default"> = {
+  ready: "success",
+  waiting: "warning",
+  off: "default",
+};
+
+/** One goal: its state, a line when one helps, and what is left to do. */
 const Goal = ({
   title,
-  ready,
   state,
-  next,
-  checks,
+  words,
+  line,
+  steps,
 }: {
   title: string;
-  ready: boolean;
-  state: string;
-  /** What the goal does when ready, or the one thing to do next. */
-  next: string;
-  checks: readonly Check[];
+  state: GoalState;
+  /** The state in a word or two: "Ready", "Not ready". */
+  words: string;
+  line?: ReactNode;
+  steps: readonly Step[];
 }) => (
   <Card variant="outline" size="sm">
     <CardHeader>
       <CardTitle>{title}</CardTitle>
-      <CardDescription>{next}</CardDescription>
+      {line === undefined ? null : <CardDescription>{line}</CardDescription>}
       <CardAction>
-        <Badge dot variant={ready ? "success" : "warning"}>
-          {state}
+        <Badge dot variant={badgeOf[state]}>
+          {words}
         </Badge>
       </CardAction>
     </CardHeader>
-    <CardContent>
-      <Checklist label={`${title}: ${doneWords(checks)}`} checks={checks} />
-    </CardContent>
+    {steps.length === 0 ? null : (
+      <CardContent>
+        <Checklist label={`${title}: to do`} steps={steps} />
+      </CardContent>
+    )}
   </Card>
 );
 
-/** One step a goal needs, and what to do while it's missing. */
-interface Need {
-  check: Check;
-  /** The next step, as the goal's one line, while this one is missing. */
-  todo: string;
-}
+const inEnvironment = "Set it in this environment’s configuration.";
 
-/** A step this environment's configuration does, which Research only reads. */
-const present = (
-  id: string,
-  label: string,
-  have: boolean | undefined,
-  todo: string
-): Need => ({
-  check: {
-    id,
-    label,
-    done: have === true,
-    unconfirmed: have === undefined,
-    detail: have === false ? configured : undefined,
-  },
-  todo,
-});
+const allInterviews = (
+  <Link asChild>
+    <RouterLink to="/research/interviews">All interviews</RouterLink>
+  </Link>
+);
 
-/** What personal links need, with the saved settings. */
-const linkNeeds = (saved: ResearchSettings, data: ResearchSetup): Need[] => {
-  const setup = data.invitationSetup;
-  return [
-    {
-      check: {
-        id: "version",
-        label: "Active interviewer version",
-        done: data.versions.length > 0,
-        detail:
-          data.versions.length > 0
-            ? `${whole(data.versions.length)} active`
-            : undefined,
-        action: jump(versionsPart, "Add a version"),
-      },
-      todo: "Add an interviewer version to create links.",
-    },
-    {
-      check: {
-        id: "running",
-        label: "Interviews running",
-        done: !saved.paused,
-        action: jump(availabilityPart, "Resume interviews"),
-      },
-      todo: "Resume interviews to create links.",
-    },
-    present(
-      "voice",
-      "ElevenLabs key configured",
-      setup?.voice,
-      "Configure the ElevenLabs key in this environment to start interviews."
-    ),
-    present(
-      "audio",
-      "Audio storage configured",
-      setup?.audio,
-      "Configure audio storage in this environment to record interviews."
-    ),
-  ];
-};
-
-/** Personal links and email invites: ready, not ready, or unknown with the setup unread. */
+/** Personal links and email invites, from the saved settings and this environment's setup. */
 const LinksGoal = ({
   saved,
   data,
@@ -271,101 +242,169 @@ const LinksGoal = ({
   saved: ResearchSettings;
   data: ResearchSetup;
 }) => {
-  const needs = linkNeeds(saved, data);
-  const missing = needs.find(({ check }) => !check.done);
-  const email = data.invitationSetup?.email;
+  const setup = data.invitationSetup;
+  const needed: Step[] = [];
+  if (data.versions.length === 0) {
+    needed.push({
+      id: "version",
+      label: "No active interviewer version",
+      action: jump(versionsPart, "Add a version"),
+    });
+  }
+  if (!setup.voice) {
+    needed.push({
+      id: "voice",
+      label: "ElevenLabs key missing",
+      detail: inEnvironment,
+    });
+  }
+  if (!setup.audio) {
+    needed.push({
+      id: "audio",
+      label: "Audio storage missing",
+      detail: inEnvironment,
+    });
+  }
+  const optional: Step[] = [];
+  if (!setup.email) {
+    optional.push({
+      id: "email",
+      label: "Email sending missing",
+      optional: "For email invites",
+      detail: inEnvironment,
+    });
+  }
   const personas = new Set(
     data.personas.filter(({ archived }) => !archived).map(({ id }) => id)
   ).size;
-  const checks: Check[] = [
-    ...needs.map(({ check }) => check),
-    {
-      id: "email",
-      label: "Email sending configured",
-      optional: "For email invites",
-      done: email === true,
-      unconfirmed: email === undefined,
-      detail: email === false ? configured : undefined,
-    },
-    {
+  if (personas === 0) {
+    optional.push({
       id: "persona",
-      label: "Persona to play",
+      label: "No personas yet",
       optional: "Optional",
-      done: personas > 0,
-      detail:
-        personas > 0
-          ? `${whole(personas)} active ${plural(personas, "persona", "personas")}`
-          : "Without one, participants talk about their own work.",
+      detail: "Participants talk about their own work.",
       action: (
         <Link asChild>
           <RouterLink to="/research/personas">Create a persona</RouterLink>
         </Link>
       ),
-    },
-  ];
-  // The setup says only that the key, the storage and the mail binding are
-  // there, not that the provider answers; never ready when it couldn't be read.
-  let state = { words: "Ready", ready: true };
-  let next =
-    email === true
-      ? "Create links or send email invites from All interviews."
-      : "Create links in All interviews. Configure email sending for email invites.";
-  if (data.invitationSetup === undefined) {
-    state = { words: "Can’t confirm", ready: false };
-    next =
-      "Couldn’t check environment config for voice, audio, and email. Reload to try again.";
-  } else if (missing !== undefined) {
-    state = { words: "Not ready", ready: false };
-    next = missing.todo;
+    });
+  }
+  if (needed.length > 0) {
+    return (
+      <Goal
+        title="Personal links"
+        state="waiting"
+        words="Not ready"
+        steps={[...needed, ...optional]}
+      />
+    );
+  }
+  if (saved.paused) {
+    return (
+      <Goal
+        title="Personal links"
+        state="waiting"
+        words="Paused"
+        line="Ready again once interviews resume."
+        steps={optional}
+      />
+    );
   }
   return (
     <Goal
       title="Personal links"
-      ready={state.ready}
-      state={state.words}
-      next={next}
-      checks={checks}
+      state="ready"
+      words="Ready"
+      line={
+        setup.email ? (
+          <>Create links or send email invites in {allInterviews}.</>
+        ) : (
+          <>Create links in {allInterviews}.</>
+        )
+      }
+      steps={optional}
     />
   );
 };
 
-/** What public sign-ups need, with the saved settings. */
-const signUpChecks = (
-  saved: ResearchSettings,
-  data: ResearchSetup
-): Check[] => [
-  {
-    id: "on",
-    label: "Turned on",
-    done: saved.publicRegistration,
-    action: jump(signUpsPart, "Turn on"),
-  },
-  {
-    id: "chosen",
-    label: "Active version selected",
-    done: saved.versions.some((version) => data.versions.includes(version)),
-    action:
+/** Public sign-ups, from the saved settings and this environment's setup. */
+const SignUpsGoal = ({
+  saved,
+  data,
+}: {
+  saved: ResearchSettings;
+  data: ResearchSetup;
+}) => {
+  const steps: Step[] = [];
+  if (!saved.versions.some((version) => data.versions.includes(version))) {
+    steps.push(
       data.versions.length === 0
-        ? jump(versionsPart, "Add a version")
-        : jump(signUpVersionsPart, "Select versions"),
-  },
-  {
-    id: "configured",
-    label: "Environment config",
-    done: data.enrollmentConfigured,
-    detail: data.enrollmentConfigured
-      ? "Email, Turnstile, ElevenLabs, and audio storage"
-      : "Configure email, Turnstile, ElevenLabs, and audio storage.",
-  },
-  {
-    id: "running",
-    label: "Interviews running",
-    done: !saved.paused,
-    action: jump(availabilityPart, "Resume interviews"),
-  },
-];
+        ? {
+            id: "chosen",
+            label: "No version offered",
+            action: jump(versionsPart, "Add a version"),
+          }
+        : {
+            id: "chosen",
+            label: "No version offered",
+            action: jump(signUpVersionsPart, "Check a version"),
+          }
+    );
+  }
+  if (!data.enrollmentConfigured) {
+    steps.push({ id: "setup", label: "Services missing", detail: setupWords });
+  }
+  if (!saved.publicRegistration) {
+    return (
+      <Goal
+        title="Public sign-ups"
+        state="off"
+        words="Off"
+        line={
+          steps.length === 0 ? (
+            <>Public sign-ups are turned off. {jump(signUpsPart, "Turn on")}</>
+          ) : (
+            "Public sign-ups are turned off. To turn them on:"
+          )
+        }
+        steps={steps}
+      />
+    );
+  }
+  if (steps.length > 0) {
+    return (
+      <Goal
+        title="Public sign-ups"
+        state="waiting"
+        words="Closed"
+        steps={steps}
+      />
+    );
+  }
+  if (saved.paused) {
+    return (
+      <Goal
+        title="Public sign-ups"
+        state="waiting"
+        words="Paused"
+        line="Open again once interviews resume."
+        steps={[]}
+      />
+    );
+  }
+  return (
+    <Goal
+      title="Public sign-ups"
+      state="ready"
+      words="Open"
+      line={`Up to ${whole(saved.dailyLimit)} sign-ups a day on Grasp Research.`}
+      steps={[]}
+    />
+  );
+};
 
-/** What is live: the saved settings, never the form's changes. */
+/** The saved settings' status, never the form's edits. */
 const Status = ({
   saved,
   data,
@@ -374,64 +413,41 @@ const Status = ({
   saved: ResearchSettings;
   data: ResearchSetup;
   changed: boolean;
-}) => {
-  const closed = closedBecause(saved, data);
-  return (
-    <PagePart
-      title="Live now"
-      description={
-        changed
-          ? "Saved settings and environment config (setup only, not live provider health). Unsaved changes below aren’t live yet."
-          : "Saved settings and environment config. Checks setup only, not live provider health."
-      }
-      action={
-        changed ? (
-          <Badge dot variant="warning">
-            Unsaved edits below
-          </Badge>
-        ) : null
-      }
-    >
-      <div {...stylex.props(styles.goals)}>
-        <LinksGoal saved={saved} data={data} />
-        <Goal
-          title="Public sign-ups"
-          ready={closed === null}
-          state={closed === null ? "Open" : "Closed"}
-          next={
-            closed ??
-            `Up to ${whole(saved.dailyLimit)} sign-ups a day on Grasp Research.`
-          }
-          checks={signUpChecks(saved, data)}
-        />
-      </div>
-    </PagePart>
-  );
-};
-
-/** A retention as a deadline in the units people plan in, or nothing while it's out of range. */
-const retentionWords = (days: number): string | null => {
-  if (!Number.isInteger(days) || days < 1 || days > labRetentionDays) {
-    return null;
-  }
-  let about = "";
-  if (days >= 365) {
-    const years = Math.round((days / 365) * 10) / 10;
-    about = `, about ${years} ${plural(years, "year", "years")}`;
-  } else if (days >= 60) {
-    about = `, about ${Math.round(days / 30)} months`;
-  }
-  return `Deleted ${whole(days)} ${plural(days, "day", "days")} from invite${about}.`;
-};
+}) => (
+  <PagePart
+    title="Status"
+    description={
+      saved.paused ? (
+        <>
+          Interviews are paused. {jump(availabilityPart, "Resume interviews")}
+        </>
+      ) : (
+        "Checks that services are set up, not that they’re working right now."
+      )
+    }
+    action={
+      changed ? (
+        <Badge dot variant="warning">
+          Doesn’t include unsaved edits
+        </Badge>
+      ) : null
+    }
+  >
+    <div {...stylex.props(styles.goals)}>
+      <LinksGoal saved={saved} data={data} />
+      <SignUpsGoal saved={saved} data={data} />
+    </div>
+  </PagePart>
+);
 
 /** How public sign-ups are shared over the checked active versions, in words. */
 const splitWords = (count: number): string => {
   if (count === 0) {
-    return "Check at least one. Sign-ups are randomly assigned a checked version.";
+    return "Check at least one. Each sign-up gets a checked version at random.";
   }
   return count === 1
     ? "Every sign-up uses this version."
-    : `Sign-ups are split randomly across ${whole(count)} checked versions (about ${Math.round(100 / count)}% each).`;
+    : `Each sign-up gets one of ${whole(count)} checked versions at random (about ${Math.round(100 / count)}% each).`;
 };
 
 /** A part of the form on its card, with "Unsaved" beside its title while it holds changes. */
@@ -469,95 +485,66 @@ const FormPart = ({
   </PagePart>
 );
 
-const settingKeys: readonly (keyof ResearchSettings)[] = [
-  "paused",
-  "publicRegistration",
-  "versions",
-  "retentionDays",
-  "dailyLimit",
-];
-
-const sameKey = (
-  a: ResearchSettings,
-  b: ResearchSettings,
-  key: keyof ResearchSettings
-): boolean => {
-  if (key !== "versions") {
-    return a[key] === b[key];
-  }
-  return (
-    a.versions.length === b.versions.length &&
-    a.versions.every((version) => b.versions.includes(version))
-  );
-};
-
-const differs = (
-  a: ResearchSettings,
-  b: ResearchSettings,
-  keys: readonly (keyof ResearchSettings)[]
-) => keys.some((key) => !sameKey(a, b, key));
-
 /** A change to the form: the settings it sets, the others kept. */
 type Change = (next: Partial<ResearchSettings>) => void;
 
-/** The settings as the form stands, as read, and the way to change them. */
+/** The settings as the form stands, the saved ones they started from and are now, and the way to change them. */
 interface Form {
   settings: ResearchSettings;
-  read: ResearchSettings;
+  /** What the edits started from: a part with edits says "Unsaved". */
+  base: ResearchSettings;
+  /** What is saved now: what saving would change. */
+  saved: ResearchSettings;
   change: Change;
 }
 
-const Availability = ({ settings, read, change }: Form) => {
-  const unsaved = differs(settings, read, ["paused"]);
-  return (
-    <FormPart id={availabilityPart} title="Availability" unsaved={unsaved}>
-      <FieldGroup controls="fit">
-        <Field orientation="responsive">
-          <FieldContent>
-            <FieldLabel>Pause interviews</FieldLabel>
-            <FieldDescription>
-              Stops new invites, resends, sign-ups, and joining. Started
-              interviews still save, and results stay available.
-            </FieldDescription>
-            {unsaved ? (
-              <output {...stylex.props(styles.status)}>
-                <Badge dot variant="warning">
-                  {settings.paused
-                    ? "Will pause after saving"
-                    : "Will resume after saving"}
-                </Badge>
-                <Text as="span" size="sm" color="muted">
-                  {settings.paused
-                    ? "Interviews are still running live."
-                    : "Interviews are still paused live."}
-                </Text>
-              </output>
-            ) : null}
-          </FieldContent>
-          <Switch
-            checked={settings.paused}
-            onCheckedChange={(paused) => {
-              change({ paused });
-            }}
-          />
-        </Field>
-      </FieldGroup>
-    </FormPart>
-  );
-};
+const Availability = ({ settings, base, saved, change }: Form) => (
+  <FormPart
+    id={availabilityPart}
+    title="Availability"
+    unsaved={differs(settings, base, ["paused"])}
+  >
+    <FieldGroup controls="fit">
+      <Field orientation="responsive">
+        <FieldContent>
+          <FieldLabel>Pause interviews</FieldLabel>
+          <FieldDescription>
+            Stops new invites, resends, sign-ups, and joining. Started
+            interviews still save, and results stay available.
+          </FieldDescription>
+          {settings.paused === saved.paused ? null : (
+            <output {...stylex.props(styles.status)}>
+              <Badge dot variant="warning">
+                {settings.paused
+                  ? "Pauses when you save"
+                  : "Resumes when you save"}
+              </Badge>
+            </output>
+          )}
+        </FieldContent>
+        <Switch
+          checked={settings.paused}
+          onCheckedChange={(paused) => {
+            change({ paused });
+          }}
+        />
+      </Field>
+    </FieldGroup>
+  </FormPart>
+);
 
 /** The versions public sign-ups are given: the active ones, and any archived one still checked. */
 const SignUpVersions = ({
   settings,
-  read,
+  base,
+  saved,
   change,
   active,
 }: Form & { active: readonly string[] }) => {
-  // Include both persisted and locally checked versions that are no longer
-  // active so an unsaved selection archived above stays visible to uncheck.
-  const unknown = [...new Set([...read.versions, ...settings.versions])].filter(
-    (version) => !active.includes(version)
-  );
+  // Versions checked but no longer active stay listed, to uncheck.
+  const unknown = [
+    ...new Set([...saved.versions, ...base.versions, ...settings.versions]),
+  ].filter((version) => !active.includes(version));
   const chosen = settings.versions.filter((version) =>
     active.includes(version)
   ).length;
@@ -594,7 +581,7 @@ const SignUpVersions = ({
                 <FieldLabel>{version}</FieldLabel>
                 {active.includes(version) ? null : (
                   <FieldDescription>
-                    Archived — gets no new sign-ups. Uncheck to remove.
+                    Archived, so it gets no new sign-ups. Uncheck to remove.
                   </FieldDescription>
                 )}
               </FieldContent>
@@ -626,36 +613,7 @@ const signUpSteps = (
   </Collapsible>
 );
 
-const signUpDetail = ({
-  pending,
-  savedClosed,
-  draftClosed,
-  settings,
-  read,
-}: {
-  pending: boolean;
-  savedClosed: string | null;
-  draftClosed: string | null;
-  settings: ResearchSettings;
-  read: ResearchSettings;
-}): string => {
-  if (!pending) {
-    return draftClosed ?? `Up to ${whole(settings.dailyLimit)} a day.`;
-  }
-  if (savedClosed !== null && draftClosed === null) {
-    return `Closed live until saved. Will allow up to ${whole(settings.dailyLimit)} a day.`;
-  }
-  if (savedClosed === null && draftClosed !== null) {
-    return `Open live until saved. ${draftClosed}`;
-  }
-  if (savedClosed === null && draftClosed === null) {
-    return settings.dailyLimit === read.dailyLimit
-      ? "Open live; saving updates the versions offered."
-      : `Open live at ${whole(read.dailyLimit)}/day; saving changes to ${whole(settings.dailyLimit)}/day.`;
-  }
-  return `Closed live. ${draftClosed}`;
-};
-
+/** Why the switch can't turn on, and the way to what it needs. */
 const unlockHint = ({
   chosen,
   hasActive,
@@ -665,61 +623,94 @@ const unlockHint = ({
   hasActive: boolean;
   enrollmentConfigured: boolean;
 }): ReactNode => {
-  if (!chosen && !enrollmentConfigured) {
-    return hasActive ? (
-      "Check at least one active version below and configure email, Turnstile, ElevenLabs, and audio storage in this environment to turn on."
-    ) : (
-      <>
-        {jump(versionsPart, "Add an interviewer version")} and configure email,
-        Turnstile, ElevenLabs, and audio storage in this environment to turn on.
-      </>
-    );
-  }
+  let version: ReactNode = null;
   if (!chosen) {
-    return hasActive ? (
-      "Check at least one active version below to turn on."
+    version = hasActive ? (
+      "Check a version below to turn this on."
     ) : (
-      <>{jump(versionsPart, "Add an interviewer version")} first to turn on.</>
+      <>{jump(versionsPart, "Add an interviewer version")} to turn this on.</>
     );
   }
-  return "Configure email, Turnstile, ElevenLabs, and audio storage in this environment to turn on.";
+  return (
+    <>
+      {version}
+      {!chosen && !enrollmentConfigured ? " " : null}
+      {enrollmentConfigured ? null : setupWords}
+    </>
+  );
 };
 
 /**
- * Public sign-ups: the switch (it won't turn on without prerequisites, and
+ * What saving does to public sign-ups, beside their switch. Only marked as
+ * waiting for a save when it changes them: open or closed, or the versions
+ * and limit while they're open.
+ */
+const signUpState = (
+  settings: ResearchSettings,
+  saved: ResearchSettings,
+  data: ResearchSetup
+): {
+  words: string;
+  variant: "success" | "warning" | "default";
+  open: boolean;
+} => {
+  const open = closedBecause(settings, data) === null;
+  const openNow = closedBecause(saved, data) === null;
+  if (open && !openNow) {
+    return { words: "Sign-ups open when you save", variant: "warning", open };
+  }
+  if (!open && openNow) {
+    return { words: "Sign-ups close when you save", variant: "warning", open };
+  }
+  if (open && differs(settings, saved, ["versions", "dailyLimit"])) {
+    return {
+      words: "Sign-ups open, updated when you save",
+      variant: "warning",
+      open,
+    };
+  }
+  return open
+    ? { words: "Sign-ups open", variant: "success", open }
+    : { words: "Sign-ups closed", variant: "default", open };
+};
+
+/**
+ * Public sign-ups: the switch (it won't turn on without what they need, and
  * always turns off), the versions they are given, and the daily limit.
  */
 const PublicSignUps = ({ data, ...form }: Form & { data: ResearchSetup }) => {
-  const { settings, read, change } = form;
+  const { settings, base, saved, change } = form;
   const active = data.versions;
   const chosen = settings.versions.some((version) => active.includes(version));
-  const canOpen = chosen && data.enrollmentConfigured;
-  const locked = !settings.publicRegistration && !canOpen;
-  const savedClosed = closedBecause(read, data);
-  const draftClosed = closedBecause(settings, data);
-  const unsaved = differs(settings, read, [
-    "publicRegistration",
-    "versions",
-    "dailyLimit",
-  ]);
-  // Whether the state said is the saved one or what saving would make it.
-  const pending = unsaved || settings.paused !== read.paused;
+  const locked =
+    !settings.publicRegistration && !(chosen && data.enrollmentConfigured);
+  const state = signUpState(settings, saved, data);
+  let detail: ReactNode = null;
+  if (locked) {
+    detail = unlockHint({
+      chosen,
+      hasActive: active.length > 0,
+      enrollmentConfigured: data.enrollmentConfigured,
+    });
+  } else if (state.open) {
+    detail = `Up to ${whole(settings.dailyLimit)} a day.`;
+  } else if (settings.publicRegistration) {
+    detail = closedBecause(settings, data);
+  }
   const limitProblem =
     Number.isInteger(settings.dailyLimit) && settings.dailyLimit >= 1
       ? null
       : "Allow at least 1 sign-up a day.";
-  const badgeVariant = (() => {
-    if (pending) {
-      return "warning";
-    }
-    return draftClosed === null ? "success" : "default";
-  })();
   return (
     <FormPart
       id={signUpsPart}
       title="Public sign-ups"
       description="Anyone can request a private interview link on Grasp Research. Audio recording is required."
-      unsaved={unsaved}
+      unsaved={differs(settings, base, [
+        "publicRegistration",
+        "versions",
+        "dailyLimit",
+      ])}
       footer={signUpSteps}
     >
       <FieldGroup controls="fit">
@@ -727,28 +718,15 @@ const PublicSignUps = ({ data, ...form }: Form & { data: ResearchSetup }) => {
           <FieldContent>
             <FieldLabel>Accept public sign-ups</FieldLabel>
             <output {...stylex.props(styles.status)}>
-              <Badge dot variant={badgeVariant}>
-                {`${draftClosed === null ? "Sign-ups open" : "Sign-ups closed"}${pending ? " after saving" : ""}`}
+              <Badge dot variant={state.variant}>
+                {state.words}
               </Badge>
-              <Text as="span" size="sm" color="muted">
-                {signUpDetail({
-                  pending,
-                  savedClosed,
-                  draftClosed,
-                  settings,
-                  read,
-                })}
-              </Text>
+              {detail === null ? null : (
+                <Text as="span" size="sm" color="muted">
+                  {detail}
+                </Text>
+              )}
             </output>
-            {locked ? (
-              <FieldDescription>
-                {unlockHint({
-                  chosen,
-                  hasActive: active.length > 0,
-                  enrollmentConfigured: data.enrollmentConfigured,
-                })}
-              </FieldDescription>
-            ) : null}
           </FieldContent>
           <Switch
             checked={settings.publicRegistration}
@@ -769,9 +747,9 @@ const PublicSignUps = ({ data, ...form }: Form & { data: ResearchSetup }) => {
             <FieldLabel>Sign-ups per day</FieldLabel>
             {limitProblem === null ? (
               <FieldDescription>
-                {settings.dailyLimit === read.dailyLimit
+                {settings.dailyLimit === saved.dailyLimit
                   ? "New sign-ups stop for the day at this limit."
-                  : `New sign-ups stop for the day at this limit. Live now: ${whole(read.dailyLimit)} a day.`}
+                  : `New sign-ups stop for the day at this limit. Now: ${whole(saved.dailyLimit)} a day.`}
               </FieldDescription>
             ) : (
               <FieldError>{limitProblem}</FieldError>
@@ -819,90 +797,190 @@ const expiries = (
   </Collapsible>
 );
 
-/** How long new interviews are kept by default; personal invites can override within the allowed range. */
-const Retention = ({ settings, read, change }: Form) => {
-  const deadline = retentionWords(settings.retentionDays);
-  const unsaved = differs(settings, read, ["retentionDays"]);
+/** The periods staff usually keep interviews for; any other is a custom number of days. */
+const retentionPresets = [
+  { value: "30", label: "30 days" },
+  { value: "90", label: "90 days" },
+  { value: "180", label: "6 months (180 days)" },
+  { value: "365", label: "1 year (365 days)" },
+  { value: "730", label: "2 years (730 days)" },
+  {
+    value: String(labRetentionDays),
+    label: `5 years (${whole(labRetentionDays)} days, default)`,
+  },
+] as const;
+
+const customRetention = "custom";
+
+const isPreset = (days: number) =>
+  retentionPresets.some(({ value }) => value === String(days));
+
+/** A retention as a deadline in the units people plan in, or nothing while it's out of range. */
+const retentionWords = (days: number): string | null => {
+  if (!Number.isInteger(days) || days < 1 || days > labRetentionDays) {
+    return null;
+  }
+  let about = "";
+  if (days >= 365) {
+    const years = Math.round((days / 365) * 10) / 10;
+    about = `, about ${years} ${plural(years, "year", "years")}`;
+  } else if (days >= 60) {
+    about = `, about ${Math.round(days / 30)} months`;
+  }
+  return `Deleted ${whole(days)} ${plural(days, "day", "days")} from invite${about}.`;
+};
+
+/**
+ * How long new interviews are kept by default: a usual period, or a custom
+ * number of days. Personal invites can set their own within the range.
+ */
+const Retention = ({ settings, base, saved, change }: Form) => {
+  const days = settings.retentionDays;
+  // Custom stays open while its days are typed, even through a preset's number.
+  const [customChosen, setCustomChosen] = useState(() => !isPreset(days));
+  const custom = customChosen || !isPreset(days);
+  const deadline = retentionWords(days);
   return (
     <FormPart
       id="retention"
       title="Retention"
-      unsaved={unsaved}
+      unsaved={differs(settings, base, ["retentionDays"])}
       footer={expiries}
     >
       <FieldGroup controls="fit">
-        <Field
-          orientation="responsive"
-          {...(deadline === null ? { "data-invalid": true } : {})}
-        >
+        <Field orientation="responsive">
           <FieldContent>
             <FieldLabel>Keep interviews and audio for</FieldLabel>
-            {deadline === null ? (
-              <FieldError>{`Enter 1 to ${whole(labRetentionDays)} days.`}</FieldError>
-            ) : (
-              <FieldDescription>
-                <span {...stylex.props(styles.figure)}>
-                  {`${deadline} Default for new invites and public sign-ups; personal invites can set any limit from 1 to ${whole(labRetentionDays)} days.${unsaved ? ` Live default: ${whole(read.retentionDays)} ${plural(read.retentionDays, "day", "days")}.` : ""}`}
-                </span>
-              </FieldDescription>
-            )}
+            <FieldDescription>
+              <span {...stylex.props(styles.figure)}>
+                {`${deadline === null ? "" : `${deadline} `}Default for new invites and public sign-ups; personal invites can set any limit from 1 to ${whole(labRetentionDays)} days.${days === saved.retentionDays ? "" : ` Now: ${whole(saved.retentionDays)} ${plural(saved.retentionDays, "day", "days")}.`}`}
+              </span>
+            </FieldDescription>
           </FieldContent>
-          <NumberField
-            min={1}
-            max={labRetentionDays}
+          <Choice
+            label="Keep interviews and audio for"
             size="sm"
-            suffix="days"
-            style={styles.number}
-            value={settings.retentionDays}
-            onValueChange={(retentionDays) => {
-              change({ retentionDays: retentionDays ?? 0 });
+            items={[
+              ...retentionPresets,
+              { value: customRetention, label: "Custom number of days" },
+            ]}
+            value={custom ? customRetention : String(days)}
+            onValueChange={(value) => {
+              setCustomChosen(value === customRetention);
+              if (value !== customRetention) {
+                change({ retentionDays: Number(value) });
+              }
             }}
           />
         </Field>
+        {custom ? (
+          <Field
+            orientation="responsive"
+            {...(deadline === null ? { "data-invalid": true } : {})}
+          >
+            <FieldContent>
+              <FieldLabel>Days to keep</FieldLabel>
+              {deadline === null ? (
+                <FieldError>{`Enter 1 to ${whole(labRetentionDays)} days.`}</FieldError>
+              ) : (
+                <FieldDescription>{`1 to ${whole(labRetentionDays)} days.`}</FieldDescription>
+              )}
+            </FieldContent>
+            <NumberField
+              min={1}
+              max={labRetentionDays}
+              size="sm"
+              suffix="days"
+              style={styles.number}
+              value={days}
+              onValueChange={(retentionDays) => {
+                change({ retentionDays: retentionDays ?? 0 });
+              }}
+            />
+          </Field>
+        ) : null}
       </FieldGroup>
     </FormPart>
+  );
+};
+
+const names = (keys: readonly SettingKey[]) =>
+  formatList(keys.map((key) => settingNames[key]));
+
+/** Saved settings that changed while staff edited: what changed, and the two ways on. */
+const Conflict = ({
+  draft,
+  base,
+  latest,
+  keep,
+  discard,
+}: {
+  draft: ResearchSettings;
+  base: ResearchSettings;
+  latest: ResearchSettings;
+  keep: () => void;
+  discard: () => void;
+}) => {
+  const theirs = changedKeys(base, latest);
+  const mine = new Set(changedKeys(draft, base));
+  const replaced = theirs.filter(
+    (key) => mine.has(key) && changedKeys(draft, latest, [key]).length > 0
+  );
+  return (
+    <Alert variant="warning">
+      <AlertTitle>Settings were saved while you were editing</AlertTitle>
+      <AlertDescription>
+        {`Changed: ${names(theirs)}. ${
+          replaced.length === 0
+            ? "Your edits are still here."
+            : `Keeping your edits replaces ${names(replaced)}.`
+        }`}
+      </AlertDescription>
+      <AlertAction>
+        <Button type="button" size="xs" onClick={keep}>
+          Keep my edits
+        </Button>
+        <Button type="button" variant="outline" size="xs" onClick={discard}>
+          Use saved settings
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 };
 
 /** In view while any of the form is: whether it has unsaved changes, and saving them. */
 const SaveBar = ({
   changed,
-  error,
+  blocked,
+  notice,
   save,
   discard,
 }: {
   changed: boolean;
-  error: string | null;
+  /** Saving waits for staff to settle a change saved meanwhile. */
+  blocked: boolean;
+  notice: ReactNode;
   save: () => Promise<void>;
   discard: () => void;
 }) => (
   <div {...stylex.props(styles.bar)}>
-    {error === null ? null : (
-      <Alert variant="destructive">
-        <AlertTitle>{error}</AlertTitle>
-      </Alert>
-    )}
+    {notice}
     <div {...stylex.props(styles.barRow)}>
       <output {...stylex.props(styles.status)}>
         <Badge dot variant={changed ? "warning" : "success"}>
           {changed ? "Unsaved changes" : "All changes saved"}
         </Badge>
-        {changed ? (
-          <Text as="span" size="xs" color="muted">
-            Not live until you save.
-          </Text>
-        ) : null}
       </output>
       <div {...stylex.props(styles.actions)}>
         <Button
           variant="ghost"
-          disabled={!changed && error === null}
+          disabled={!changed && notice === null}
           onClick={discard}
         >
           Discard changes
         </Button>
         <Button
-          disabled={!changed}
+          disabled={!changed || blocked}
           onClick={save}
           successText="Saved"
           errorText="Not saved"
@@ -921,58 +999,82 @@ const SettingsForm = ({
   data: ResearchSetup;
   refresh: () => void;
 }) => {
-  const read = data.settings;
-  const [settings, setSettings] = useState(read);
+  const draft = useSettingsDraft(data.settings);
   const [error, setError] = useState<string | null>(null);
-  const changed = differs(settings, read, settingKeys);
   const form: Form = {
-    settings,
-    read,
-    change: (next) => {
-      setSettings((now) => ({ ...now, ...next }));
-    },
+    settings: draft.settings,
+    base: draft.base,
+    saved: draft.latest,
+    change: draft.change,
   };
   const save = async () => {
-    if (!changed) {
+    if (!draft.changed || draft.stale) {
       return;
     }
-    const next = researchSettingsSchema.safeParse(settings);
+    const next = researchSettingsSchema.safeParse(draft.settings);
     if (!next.success) {
       setError("Fix the highlighted settings, then save again.");
       throw new Error("Not saved");
     }
-    if (!differs(next.data, read, settingKeys)) {
-      return;
-    }
     setError(null);
-    // Sent with what was read, so a change made meanwhile is refused.
+    // Sent with the saved settings the edits started from, so a change
+    // saved meanwhile is refused.
     const result = await requestLab({
       action: "settings",
       settings: next.data,
-      expected: read,
+      expected: draft.base,
     });
     if (result.type === "error") {
+      // Refused for a change saved meanwhile: show it beside the edits,
+      // which stay, rather than the refusal.
+      const now = await requestLab({ action: "research" });
+      if (now.type === "research" && differs(now.settings, draft.base)) {
+        draft.found(now.settings);
+        refresh();
+        throw new Error("Not saved");
+      }
       setError(result.message);
       throw new Error(result.message);
     }
+    draft.saved(next.data);
     refresh();
   };
+  const discard = () => {
+    draft.discard();
+    setError(null);
+  };
+  let notice: ReactNode = null;
+  if (draft.stale) {
+    notice = (
+      <Conflict
+        draft={draft.settings}
+        base={draft.base}
+        latest={draft.latest}
+        keep={draft.keep}
+        discard={discard}
+      />
+    );
+  } else if (error !== null) {
+    notice = (
+      <Alert variant="destructive">
+        <AlertTitle>{error}</AlertTitle>
+      </Alert>
+    );
+  }
   return (
     <div {...stylex.props(styles.page)}>
-      <Status saved={read} data={data} changed={changed} />
+      <Status saved={data.settings} data={data} changed={draft.changed} />
       <InterviewerVersions versions={data.interviewers} changed={refresh} />
       <div {...stylex.props(styles.form)}>
         <Availability {...form} />
         <PublicSignUps {...form} data={data} />
         <Retention {...form} />
         <SaveBar
-          changed={changed}
-          error={error}
+          changed={draft.changed}
+          blocked={draft.stale}
+          notice={notice}
           save={save}
-          discard={() => {
-            setSettings(read);
-            setError(null);
-          }}
+          discard={discard}
         />
       </div>
     </div>
@@ -987,11 +1089,7 @@ export const Settings = ({ loaded }: { loaded: Loaded<ResearchSetup> }) => (
         description="Manage interviewer versions, availability, public sign-ups, and retention defaults."
         paused={data.settings.paused}
       >
-        <SettingsForm
-          key={JSON.stringify(data.settings)}
-          data={data}
-          refresh={refresh}
-        />
+        <SettingsForm data={data} refresh={refresh} />
       </ResearchPage>
     )}
   </ResearchLoad>

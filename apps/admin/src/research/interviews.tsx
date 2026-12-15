@@ -47,14 +47,17 @@ import type { DataColumn, RowLook } from "../admin/data-rows.tsx";
 import { PageLoading } from "../admin/failure.tsx";
 import { EmptyPart, PagePart } from "../admin/page-part.tsx";
 import { AdminPage } from "../admin/page.tsx";
-import { formatDate, formatList, plural } from "../admin/words.ts";
+import { formatDate, plural } from "../admin/words.ts";
+import { Choice } from "./choice.tsx";
 import { InterviewDetail } from "./detail.tsx";
 import { Invite } from "./invite.tsx";
-import { loadResearch, useRefresh } from "./load.ts";
-import type { Loaded, ResearchData } from "./load.ts";
+import { loadResearch, loadSetup, useRefresh } from "./load.ts";
+import type { Loaded, ResearchData, ResearchSetup } from "./load.ts";
 import { requestLab } from "./manage.ts";
 import { ResearchLoad, ResearchPage, researchCrumb } from "./page.tsx";
 import { clock } from "./recording.ts";
+import { emailNeeds, linkNeeds, needsWords } from "./sending.ts";
+import type { Sending } from "./sending.ts";
 import { Delivery, Status, statusWords } from "./status.tsx";
 import {
   anyValue,
@@ -65,9 +68,16 @@ import {
 } from "./words.ts";
 
 const NARROW = "@media (width < 56rem)";
+// Where the stages, as one row of toggles, would wrap: a menu instead.
+const STAGES_WRAP = "@container (width < 40rem)";
 
 const styles = stylex.create({
-  part: { display: "grid", gap: space["4"], minWidth: 0 },
+  part: {
+    display: "grid",
+    gap: space["4"],
+    minWidth: 0,
+    containerType: "inline-size",
+  },
   // Wide, the search and both filters on one line; narrow, the search
   // across the width and the two filters side by side under it.
   toolbar: {
@@ -85,6 +95,14 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: space["2"],
+  },
+  // Wide, every stage in sight with its count, one press each; where
+  // they would wrap, one menu that holds them, counts included.
+  stageToggles: { display: { default: null, [STAGES_WRAP]: "none" } },
+  stageMenu: {
+    display: { default: "none", [STAGES_WRAP]: "block" },
+    flexGrow: 1,
+    minWidth: "min(100%, 14rem)",
   },
   count: {
     marginInlineStart: space["1"],
@@ -140,10 +158,16 @@ const styles = stylex.create({
   value: { color: colors.foreground, fontVariantNumeric: "tabular-nums" },
 });
 
-const personaOf = (row: LabRow) =>
-  row.persona === undefined
-    ? "Own work"
-    : `${row.personaName ?? "Persona"} · ${variantWords[row.persona.variant].label}`;
+/**
+ * The role, as assigned or chosen. A link left open shows no role until
+ * its participant has chosen one, never "Own work" before they did.
+ */
+const personaOf = (row: LabRow) => {
+  if (row.persona !== undefined) {
+    return `${row.personaName ?? "Persona"} · ${variantWords[row.persona.variant].label}`;
+  }
+  return row.awaitingChoice === true ? "Not chosen yet" : "Own work";
+};
 
 const notAgreed = (row: LabRow) =>
   row.status === "invited" || row.status === "opened";
@@ -323,7 +347,7 @@ const Summary = ({ row }: { row: LabRow }) => (
     <span {...stylex.props(styles.line)}>
       {standing(row)}
       {offScript(row)}
-      {row.persona === undefined ? (
+      {row.persona === undefined && row.awaitingChoice !== true ? (
         <span {...stylex.props(styles.value)}>{personaOf(row)}</span>
       ) : (
         <CardFact label="Persona">{personaOf(row)}</CardFact>
@@ -392,7 +416,7 @@ const matchesOthers = (row: LabRow, filters: Filters) => {
   const persona =
     filters.persona === anyValue ||
     (filters.persona === ownWork
-      ? row.persona === undefined
+      ? row.persona === undefined && row.awaitingChoice !== true
       : row.persona?.id === filters.persona);
   return (
     persona &&
@@ -416,7 +440,10 @@ const filtered = (filters: Filters) =>
   filters.persona !== anyValue ||
   filters.stage !== anyValue;
 
-/** The stages as one row of toggles, each with how many interviews it holds. */
+/**
+ * The stages, each with how many interviews it holds: one row of toggles,
+ * or, where that row would wrap, one menu.
+ */
 const Stages = ({
   rows,
   stage,
@@ -440,68 +467,58 @@ const Stages = ({
       : []),
   ];
   return (
-    <ToggleGroup
-      aria-label="Filter by stage"
-      size="sm"
-      value={[stage]}
-      onValueChange={(next) => {
-        // A press on the pressed one keeps it: one is always chosen.
-        const [picked] = next;
-        if (picked !== undefined) {
-          onChange(picked);
-        }
-      }}
-    >
-      {options.map(({ value, label, count }) => (
-        <ToggleGroupItem key={value} value={value}>
-          {label}
-          <span {...stylex.props(styles.count)}>{count}</span>
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+    <>
+      <ToggleGroup
+        aria-label="Filter by stage"
+        size="sm"
+        value={[stage]}
+        style={styles.stageToggles}
+        onValueChange={(next) => {
+          // A press on the pressed one keeps it: one is always chosen.
+          const [picked] = next;
+          if (picked !== undefined) {
+            onChange(picked);
+          }
+        }}
+      >
+        {options.map(({ value, label, count }) => (
+          <ToggleGroupItem key={value} value={value}>
+            {label}
+            <span {...stylex.props(styles.count)}>{count}</span>
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <span {...stylex.props(styles.stageMenu)}>
+        <Choice
+          label="Filter by stage"
+          size="sm"
+          items={options.map(({ value, label, count }) => ({
+            value,
+            label: `${label} · ${count}`,
+          }))}
+          value={stage}
+          onValueChange={onChange}
+        />
+      </span>
+    </>
   );
 };
 
 type Inviting = "link" | "email" | null;
 
-/** What any invite needs that this environment lacks. */
-type Need = "version" | "voice" | "audio";
-
-// Each as it finishes "Invites need …".
-const needWords: Record<Need, string> = {
-  version: "an active interviewer version",
-  voice: "the ElevenLabs key",
-  audio: "audio storage",
-};
-
 /**
- * Whether each way to invite can be used now, as Settings' checks read the
- * setup: a link needs an active version, voice and audio storage, and an
- * email the mail binding too, both while interviews run. An older Research
- * deployment doesn't report its setup: invites stay held, never sent to
- * people whose interview can't record.
+ * Whether each way to invite can be used now, as Research checks before it
+ * issues one (sending.ts): never while interviews are paused.
  */
 const availabilityOf = (data: ResearchData) => {
-  const setup = data.invitationSetup;
-  const link: Need[] = [];
-  if (data.versions.length === 0) {
-    link.push("version");
-  }
-  if (setup?.voice === false) {
-    link.push("voice");
-  }
-  if (setup?.audio === false) {
-    link.push("audio");
-  }
-  const noMail = setup?.email === false;
-  const unknown = setup?.voice === undefined || setup.audio === undefined;
-  const canLink = link.length === 0 && !unknown && !data.settings.paused;
+  const link = linkNeeds(data.invitationSetup, data.versions);
+  const email = emailNeeds(data.invitationSetup, data.versions);
+  const { paused } = data.settings;
   return {
     link,
-    noMail,
-    unknown,
-    canLink,
-    canEmail: canLink && setup?.email,
+    email,
+    canLink: link.length === 0 && !paused,
+    canEmail: email.length === 0 && !paused,
   };
 };
 
@@ -514,49 +531,30 @@ type Availability = ReturnType<typeof availabilityOf>;
 const InviteNotice = ({
   availability,
   paused,
-  refresh,
 }: {
   availability: Availability;
   paused: boolean;
-  refresh: () => void;
 }) => {
-  const { link, noMail, unknown } = availability;
+  const { link, email } = availability;
   if (link.length > 0) {
     return (
       <Alert variant="warning">
         <AlertTitle>Invites unavailable</AlertTitle>
         <AlertDescription>
-          {`Invites need ${formatList(link.map((need) => needWords[need]))}.${noMail ? " Email invites also need email sending." : ""} `}
+          {`Personal links need ${needsWords(link)}.${email.length > link.length ? ` Email invites need ${needsWords(email)}.` : ""} `}
           <Link to="/research/settings">Settings</Link> shows what to set up.
         </AlertDescription>
       </Alert>
     );
   }
-  if (unknown) {
-    return (
-      <Alert variant="warning">
-        <AlertTitle>Couldn’t confirm the invitation setup</AlertTitle>
-        <AlertDescription>
-          This Research deployment doesn’t report whether voice and audio
-          storage are set up, so invites stay off. Update Research, then check
-          again.
-        </AlertDescription>
-        <AlertAction>
-          <Button size="xs" variant="outline" onClick={refresh}>
-            Check again
-          </Button>
-        </AlertAction>
-      </Alert>
-    );
-  }
   // While paused, the page's alert already says why nothing can be sent.
-  if (noMail && !paused) {
+  if (email.length > 0 && !paused) {
     return (
       <Alert>
         <AlertTitle>Email invites unavailable</AlertTitle>
         <AlertDescription>
-          Email sending isn’t set up in this environment. Create a personal link
-          instead and share it yourself.
+          {`Email invites need ${needsWords(email)}. Create a personal link instead and share it yourself, or `}
+          <Link to="/research/settings">set it up in Settings</Link>.
         </AlertDescription>
       </Alert>
     );
@@ -612,7 +610,6 @@ const Directory = ({
       .filter(({ current }) => !current.archived)
       .map(({ current }) => current),
     retentionDays: settings.retentionDays,
-    paused: settings.paused,
   };
   const change = (next: Partial<Filters>) => {
     setFilters((current) => ({ ...current, ...next }));
@@ -679,11 +676,7 @@ const Directory = ({
           )
         }
       >
-        <InviteNotice
-          availability={availability}
-          paused={settings.paused}
-          refresh={refresh}
-        />
+        <InviteNotice availability={availability} paused={settings.paused} />
         {rows.length === 0 ? (
           <Empty>
             <EmptyHeader>
@@ -820,11 +813,22 @@ const Directory = ({
   );
 };
 
-/** What the Interviews page reads: every interview, or one by its id. */
+/**
+ * What the Interviews page reads: every interview, or one by its id with
+ * what sending its invitation again needs (null when that couldn't be read).
+ */
 export type InterviewsLoaded =
   | { type: "list"; loaded: Loaded }
-  | { type: "one"; result: LabResult }
+  | { type: "one"; result: LabResult; sending: Sending | null }
   | { type: "preload" };
+
+const sendingOf = (setup: Loaded<ResearchSetup>): Sending | null =>
+  setup.type === "ready"
+    ? {
+        invitationSetup: setup.data.invitationSetup,
+        paused: setup.data.settings.paused,
+      }
+    : null;
 
 // Every read of an interview is recorded as staff access, so a link
 // pointed at reads nothing: opening it reads the interview then.
@@ -838,12 +842,14 @@ export const loadInterviews = async ({
   if (interview === undefined) {
     return { type: "list", loaded: await loadResearch() };
   }
-  return preload
-    ? { type: "preload" }
-    : {
-        type: "one",
-        result: await requestLab({ action: "read", id: interview }),
-      };
+  if (preload) {
+    return { type: "preload" };
+  }
+  const [result, setup] = await Promise.all([
+    requestLab({ action: "read", id: interview }),
+    loadSetup(),
+  ]);
+  return { type: "one", result, sending: sendingOf(setup) };
 };
 
 const InterviewFailed = ({ result }: { result: LabResult }) => {
@@ -872,13 +878,20 @@ const InterviewFailed = ({ result }: { result: LabResult }) => {
   );
 };
 
-const InterviewRead = ({ result }: { result: LabResult }) => {
+const InterviewRead = ({
+  result,
+  sending,
+}: {
+  result: LabResult;
+  sending: Sending | null;
+}) => {
   const refresh = useRefresh();
   // Keyed by id: opening another interview drops this one's unsaved note.
   return result.type === "detail" ? (
     <InterviewDetail
       key={result.interview.id}
       interview={result.interview}
+      sending={sending}
       refresh={refresh}
     />
   ) : (
@@ -906,6 +919,6 @@ export const Interviews = ({ loaded }: { loaded: InterviewsLoaded }) => {
       )}
     </ResearchLoad>
   ) : (
-    <InterviewRead result={loaded.result} />
+    <InterviewRead result={loaded.result} sending={loaded.sending} />
   );
 };
