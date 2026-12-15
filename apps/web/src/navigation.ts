@@ -41,16 +41,35 @@ import { hasNotLoaded } from "./load-from-core.tsx";
 //   none; under reduced motion none starts at all. A browser without view
 //   transitions, or without their types (Safari before 18.2), just shows
 //   the page: the router starts one there whatever `types` says.
+// - An App opened from another page starts none either: its canvas stands
+//   solid where the page's was and glides down itself, as its builders'
+//   bar opens over it (apps/studio-frame.tsx), rather than fade. Moving
+//   between the App's own routes is a change of page as any other, and
+//   an App as the first page fades in on the frame as any first page.
+
+/** The App at `pathname`, its own page or one of its routes past its `/`; none for a new App's. */
+const appAt = (pathname: string): string | undefined => {
+  const app = /^\/apps\/(?<app>[^/]+)(?:\/pages(?:\/.*)?)?\/?$/u.exec(pathname)
+    ?.groups?.app;
+  return app === "new" ? undefined : app;
+};
+
 const transitionAs = (
   types: string[]
 ): Exclude<
   NavigateOptions<AnyRouter>["viewTransition"],
   boolean | undefined
 > => ({
-  types: ({ pathChanged }) =>
-    pathChanged && !matchMedia("(prefers-reduced-motion: reduce)").matches
+  types: ({ pathChanged, fromLocation, toLocation }) => {
+    const opened = appAt(toLocation.pathname);
+    return pathChanged &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      (opened === undefined ||
+        fromLocation === undefined ||
+        appAt(fromLocation.pathname) === opened)
       ? types
-      : false,
+      : false;
+  },
 });
 
 /** Whether this browser tells a view transition's types apart. */

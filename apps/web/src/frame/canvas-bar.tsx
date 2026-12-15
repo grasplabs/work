@@ -57,10 +57,11 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: canvasBar.height,
   },
+  // A capsule round its round buttons, its ends concentric with theirs,
+  // so a button's hover never stands as a pill in a squarer box.
   floating: {
     padding: space["1"],
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
     backgroundColor: colors.card,
     boxShadow: shadow.lg,
     outlineWidth: { default: null, [media.forcedColors]: 1 },

@@ -536,8 +536,8 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["1"],
     padding: space["1"],
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
+    // A capsule round its round buttons (frame/canvas-bar.tsx's `floating`).
+    borderRadius: radius.full,
     backgroundColor: colors.card,
     boxShadow: shadow.lg,
     outlineWidth: { default: null, [FORCED]: 1 },
@@ -584,8 +584,8 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["1"],
     padding: space["1"],
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
+    // A capsule round its round buttons (frame/canvas-bar.tsx's `floating`).
+    borderRadius: radius.full,
     backgroundColor: colors.card,
     boxShadow: shadow.lg,
     outlineWidth: { default: null, [FORCED]: 1 },

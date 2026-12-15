@@ -1360,10 +1360,6 @@ msgstr "{name}: se ejecuta"
 msgid "{name}'s page"
 msgstr "Página de {name}"
 
-#: src/apps/app-section.tsx
-msgid "{name}'s workspace"
-msgstr "Espacio de trabajo de {name}"
-
 #: src/drafts/publish-popover.tsx
 msgid "{named} stays live until you publish."
 msgstr "{named} sigue publicada hasta que publiques."
@@ -1563,6 +1559,7 @@ msgstr "{removed, plural, =0 {ninguna quitada} one {# quitada} other {# quitadas
 msgid "{removed} removed"
 msgstr "{removed} quitadas"
 
+#: src/apps/app-settings.tsx
 #: src/connections/connector-row.tsx
 msgid "{rest, plural, one {# more} other {# more}}"
 msgstr "{rest, plural, one {# más} other {# más}}"
@@ -1765,6 +1762,7 @@ msgstr "{taking} de {0}"
 msgid "{talked} of {asked}"
 msgstr "{talked} de {asked}"
 
+#: src/apps/app-settings.tsx
 #: src/drafts/sharing.tsx
 msgid "{team} (team)"
 msgstr "{team} (equipo)"
@@ -2476,6 +2474,7 @@ msgid "Accepted"
 msgstr "Aceptada"
 
 #: src/agents/agent-page.tsx
+#: src/apps/app-settings.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -2496,6 +2495,10 @@ msgstr "Acceso"
 #: src/agents/agent-page.tsx
 msgid "Access & connections"
 msgstr "Acceso y conexiones"
+
+#: src/apps/app-settings.tsx
+msgid "Access and ownership"
+msgstr "Acceso y propiedad"
 
 #: src/drafts/share-access.tsx
 msgid "Access for {name}"
@@ -4025,7 +4028,6 @@ msgstr "Al aprobarla, sustituye la skill {name} del equipo {team} para sus miemb
 #: src/activity/audit-log.tsx
 #: src/agents/agent-apps-card.tsx
 #: src/agents/agent-page.tsx
-#: src/apps/app-section.tsx
 #: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 #: src/chat/mentions.tsx
@@ -4723,6 +4725,11 @@ msgstr "Bloqueo"
 #: src/brain/brain.ts
 msgid "Blockers"
 msgstr "Bloqueos"
+
+#: src/apps/app-settings.tsx
+msgctxt "an app's version that new apps start from"
+msgid "Blueprint"
+msgstr "Plantilla"
 
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
@@ -6060,7 +6067,7 @@ msgstr "Cobalto"
 msgid "Code"
 msgstr "Código"
 
-#: src/apps/app-section.tsx
+#: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Code"
 msgstr "Código"
@@ -7138,6 +7145,10 @@ msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Cortado"
 
+#: src/apps/app-settings.tsx
+msgid "Danger zone"
+msgstr "Zona de peligro"
+
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/theme-settings.tsx
@@ -7148,7 +7159,7 @@ msgstr "Oscuro"
 msgid "Data"
 msgstr "Datos"
 
-#: src/apps/app-section.tsx
+#: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Data"
 msgstr "Datos"
@@ -7340,6 +7351,11 @@ msgctxt "an accent colour"
 msgid "Default"
 msgstr "Predeterminado"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app's definition, exported as a file"
+msgid "Definition"
+msgstr "Definición"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Definition"
@@ -7347,6 +7363,7 @@ msgstr "Definición"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
+#: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
@@ -10024,6 +10041,11 @@ msgctxt "an app's settings section"
 msgid "General"
 msgstr "General"
 
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace view"
+msgid "General"
+msgstr "General"
+
 #: src/connections/descriptions.ts
 msgid "Generate natural speech and audio"
 msgstr "Genera voz natural y audio"
@@ -11920,6 +11942,10 @@ msgstr "No recibe nada hasta que un administrador le permita leer estos eventos 
 msgid "It is gone for good and cannot be brought back. The audit trail keeps that it was removed and by whom, never what it was."
 msgstr "Desaparece para siempre y no se puede recuperar. El registro de auditoría guarda que se eliminó y quién lo hizo, nunca lo que era."
 
+#: src/apps/app-settings.tsx
+msgid "It is gone for good, with its pages, versions and members."
+msgstr "Desaparece para siempre, con sus páginas, versiones y miembros."
+
 #: src/apps/app-remove.tsx
 msgid "It is gone for good: its pages, versions and members, and what it was allowed. Its stores and their records stay, and so do what its code remembered in the Brain and the workflows it doesn’t own."
 msgstr "Desaparece para siempre: sus páginas, versiones y miembros, y lo que tenía permitido. Sus almacenes y sus registros se quedan, igual que lo que su código recordó en el Cerebro y los flujos de trabajo que no son suyos."
@@ -12172,6 +12198,10 @@ msgstr "Su código no se puede leer"
 msgctxt "why a connector is one of an App's"
 msgid "Its code uses it"
 msgstr "Su código lo usa"
+
+#: src/apps/app-settings.tsx
+msgid "Its current version and the workflows it uses, in one file to keep or move."
+msgstr "Su versión actual y los flujos de trabajo que usa, en un archivo para guardar o mover."
 
 #: src/apps/app-settings.tsx
 msgid "Its data"
@@ -13225,6 +13255,7 @@ msgstr "Fabricantes"
 msgid "Makes {table} sensitive: its history keeps no values, and every read is recorded."
 msgstr "Hace sensible {table}: su historial no guarda valores y cada lectura queda registrada."
 
+#: src/apps/app-settings.tsx
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
 #: src/settings/ai-providers.tsx
@@ -13663,26 +13694,6 @@ msgstr "Más"
 msgid "More about {header}"
 msgstr "Más sobre {header}"
 
-#: src/apps/app-settings.tsx
-msgid "More about copies"
-msgstr "Más sobre las copias"
-
-#: src/apps/app-settings.tsx
-msgid "More about its data"
-msgstr "Más sobre sus datos"
-
-#: src/apps/app-settings.tsx
-msgid "More about its instructions"
-msgstr "Más sobre sus instrucciones"
-
-#: src/apps/app-settings.tsx
-msgid "More about putting it away"
-msgstr "Más sobre guardarla"
-
-#: src/apps/app-settings.tsx
-msgid "More about the owner"
-msgstr "Más sobre el propietario"
-
 #: src/onboarding/sources-step.tsx
 msgid "More about these connections"
 msgstr "Más sobre estas conexiones"
@@ -13696,10 +13707,6 @@ msgstr "Más sobre esta sección"
 #: src/settings/section.tsx
 msgid "More about this setting"
 msgstr "Más sobre este ajuste"
-
-#: src/apps/app-settings.tsx
-msgid "More about who it’s for"
-msgstr "Más sobre para quién está hecha"
 
 #: src/settings/chat-accounts.tsx
 msgid "More about your conversations in chat apps"
@@ -14073,6 +14080,10 @@ msgstr "Nuevo agente"
 #: src/chat/global-chat.tsx
 msgid "New app"
 msgstr "Nueva app"
+
+#: src/apps/app-settings.tsx
+msgid "New apps can start from its current version, with none of its data."
+msgstr "Las nuevas aplicaciones pueden empezar desde su versión actual, sin ninguno de sus datos."
 
 #: src/apps/blueprints.tsx
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
@@ -15124,6 +15135,7 @@ msgid "Not set up"
 msgstr "Sin configurar"
 
 #: src/agents/agents-overview.tsx
+#: src/apps/app-settings.tsx
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Aún no compartido"
@@ -17056,6 +17068,11 @@ msgstr "Pulsa «{words}»"
 msgid "Preview"
 msgstr "Vista previa"
 
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace view"
+msgid "Preview"
+msgstr "Vista previa"
+
 #: src/settings/chat-look-settings.tsx
 msgid "Preview of your chat"
 msgstr "Vista previa de tu chat"
@@ -17312,10 +17329,6 @@ msgstr "Apartar mis cambios"
 #: src/home/home-card.tsx
 msgid "Put off until later: {title}"
 msgstr "Pospuesto para más tarde: {title}"
-
-#: src/apps/app-settings.tsx
-msgid "Putting it away"
-msgstr "Archivarla"
 
 #: src/activity/pending.tsx
 msgid "Queries of {app}"
@@ -19494,6 +19507,10 @@ msgctxt "connectors not shown yet"
 msgid "See {list}"
 msgstr "Ver {list}"
 
+#: src/apps/app-settings.tsx
+msgid "See all"
+msgstr "Ver todo"
+
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
 msgid "See an example"
@@ -19849,16 +19866,11 @@ msgctxt "a workflow's view"
 msgid "Settings"
 msgstr "Ajustes"
 
-#: src/apps/app-section.tsx
-msgctxt "an app's workspace view"
-msgid "Settings"
-msgstr "Ajustes"
-
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Settings of {name}"
 msgstr "Ajustes de {name}"
 
-#: src/apps/app-settings.tsx
+#: src/apps/settings-rail.tsx
 msgid "Settings sections"
 msgstr "Secciones de los ajustes"
 
@@ -21002,7 +21014,6 @@ msgstr "Afirmación"
 msgid "Statements"
 msgstr "Afirmaciones"
 
-#: src/apps/app-settings.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
 #: src/routes/_shell.workflows.runs.tsx
@@ -25790,6 +25801,11 @@ msgctxt "a side panel's views"
 msgid "Views"
 msgstr "Vistas"
 
+#: src/apps/studio-views.tsx
+msgctxt "an app's workspace views"
+msgid "Views"
+msgstr "Vistas"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Views of this piece of work"
 msgstr "Vistas de esta tarea"
@@ -27163,6 +27179,10 @@ msgstr "quien añadió la fila"
 #: src/connections/connector-form.tsx
 msgid "Whoever connects it types the key. Grasp sends it in this header exactly as typed."
 msgstr "Quien lo conecta escribe la clave. Grasp la envía en esta cabecera tal como se escribió."
+
+#: src/apps/app-settings.tsx
+msgid "Whoever made it and the admins can always open it."
+msgstr "Quien la creó y los administradores siempre pueden abrirla."
 
 #: src/connections/sync-places.tsx
 msgid "Whoever you let use {label} will be able to read everything in the places you pick, whatever their permissions in {label}."

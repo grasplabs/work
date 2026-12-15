@@ -14,13 +14,12 @@ import { formatNumber } from "../format.ts";
 import type { SidebarSection } from "../frame/sidebar.tsx";
 
 // A workflow's page as the sidebar's section, while one who builds it has
-// it open, as an App's workspace is (apps/app-section.tsx): Back to the
+// it open: Back to the
 // Workflows and its name as one press (the name opens its canvas), then
 // Runs, with how many there are, and Settings, one column whose rows open
 // what each holds (workflow-settings.tsx). They are the page's own
 // addresses (`?view=`), so a row is a link the page reads; the page’s bar
-// explains any trigger that needs attention. Readers keep the main list,
-// as for an App.
+// explains any trigger that needs attention. Readers keep the main list.
 
 /**
  * How many runs it has, at its row's end, and in words for a screen

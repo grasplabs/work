@@ -366,23 +366,41 @@ describe(AppSettings, () => {
     });
   });
 
-  it("keeps each title's and label's name its own words, its info mark beside it", async () => {
+  it("keeps each title's and label's name its own words, what it means said beneath it", async () => {
     await opened(fakeCore("builder"));
 
-    // A heading's or a label's name is every word in it: a mark inside
-    // would join it ("Owner More about the owner").
-    const marks = [...document.querySelectorAll("button")].filter((each) =>
-      (each.getAttribute("aria-label") ?? "").startsWith("More about")
-    );
+    // A heading's or a label's name is every word in it: what it means is
+    // said beside it, never joined into it ("Owner More about the owner").
     expect({
-      marks: marks.length > 0,
-      inside: marks.filter(
-        (each) => each.closest("h1, h2, h3, h4, label") !== null
-      ).length,
       madeFor: [...document.querySelectorAll("label")].some(
         (each) => each.textContent.trim() === "Made for"
       ),
-    }).toStrictEqual({ marks: true, inside: 0, madeFor: true });
+      instructions: document.body.textContent.includes(
+        "What a builder’s chat about this App starts with."
+      ),
+    }).toStrictEqual({ madeFor: true, instructions: true });
+  });
+
+  it("says in General who has access and where it stands, and leads to Sharing keeping the chat, environment and width", async () => {
+    const router = await opened(fakeCore("builder"), "workspace");
+    await act(async () => {
+      router.history.push("/?chat=chat-1&env=live&width=tablet&view=settings");
+      await router.load();
+    });
+    await settled();
+
+    const manage = [...document.querySelectorAll("a")].find(
+      (each) => each.textContent.trim() === "Manage"
+    );
+    expect({
+      said: document.body.textContent.includes("AccessWhoever made it"),
+      shared: manage?.parentElement?.textContent,
+      to: manage?.getAttribute("href"),
+    }).toStrictEqual({
+      said: true,
+      shared: "Ann uses itManage",
+      to: "/apps/invoice-desk?chat=chat-1&env=live&width=tablet&view=settings&section=sharing",
+    });
   });
 
   it("shows someone who uses the App its settings to read, and nothing to change", async () => {

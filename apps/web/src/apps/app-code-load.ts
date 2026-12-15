@@ -1,6 +1,6 @@
 // The Code view, with its renderer and highlighter, is a file of its own:
-// loaded once the view opens (app-workspace.tsx), or as soon as its row in
-// the sidebar is pointed at or focused (app-section.tsx), so the click
+// loaded once the view opens (app-workspace.tsx), or as soon as its view
+// in the bar is pointed at or focused (studio-views.tsx), so the click
 // finds it there.
 
 /** The Code view's file, loaded once; a failed load is tried again on the next ask. */

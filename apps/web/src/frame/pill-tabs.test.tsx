@@ -1,18 +1,11 @@
 // @vitest-environment happy-dom
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
 import { act, useState } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { PillTabs, PillTabsLink, PillTabsNav } from "./pill-tabs.tsx";
+import { PillTabs } from "./pill-tabs.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -49,7 +42,7 @@ const PanelFocusDemo = () => {
   );
 };
 
-describe("PillTabs and PillTabsNav", () => {
+describe(PillTabs, () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -161,81 +154,6 @@ describe("PillTabs and PillTabsNav", () => {
       selectedAfterPlainArrow: "true",
       focusedAfterPlainArrow: true,
       fullAccessibleText: `${longName}1,420`,
-    });
-  });
-
-  it("moves link focus on plain arrows in PillTabsNav and leaves Alt+Arrow alone", async () => {
-    const rootRoute = createRootRoute({
-      component: () => (
-        <PillTabsNav label="Settings sections">
-          <PillTabsLink current to="/apps">
-            General
-          </PillTabsLink>
-          <PillTabsLink to="/agents">Sharing</PillTabsLink>
-        </PillTabsNav>
-      ),
-    });
-    const appsRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/apps",
-      component: () => null,
-    });
-    const agentsRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/agents",
-      component: () => null,
-    });
-    const router = createRouter({
-      routeTree: rootRoute.addChildren([appsRoute, agentsRoute]),
-      history: createMemoryHistory({ initialEntries: ["/apps"] }),
-    });
-    await mount(<RouterProvider router={router} />);
-    await act(async () => {
-      await router.load();
-    });
-
-    const links = [
-      ...document.querySelectorAll<HTMLAnchorElement>(
-        'nav[aria-label="Settings sections"] a'
-      ),
-    ];
-    const [general, sharing] = links;
-    general?.focus();
-
-    await act(async () => {
-      general?.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "ArrowRight",
-          altKey: true,
-          bubbles: true,
-          cancelable: true,
-        })
-      );
-      await Promise.resolve();
-    });
-    const afterAltArrow = document.activeElement === general;
-
-    await act(async () => {
-      general?.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "ArrowRight",
-          bubbles: true,
-          cancelable: true,
-        })
-      );
-      await Promise.resolve();
-    });
-
-    expect({
-      afterAltArrow,
-      afterPlainArrow: document.activeElement === sharing,
-      currentLink: general?.getAttribute("aria-current"),
-      otherLink: sharing?.getAttribute("aria-current"),
-    }).toStrictEqual({
-      afterAltArrow: true,
-      afterPlainArrow: true,
-      currentLink: "page",
-      otherLink: null,
     });
   });
 });

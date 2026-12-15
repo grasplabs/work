@@ -55,6 +55,16 @@ const styles = stylex.create({
       [media.forcedColors]: "CanvasText",
     },
   },
+  // On a studio's own surface (apps/studio-frame.tsx): the surface shows
+  // through, and no line parts the bar from the stage under it. The line
+  // stays, unseen, so the bar keeps its height.
+  seamless: {
+    backgroundColor: "transparent",
+    borderBlockEndColor: {
+      default: "transparent",
+      [media.forcedColors]: "CanvasText",
+    },
+  },
   // With centered controls, a 3-column grid places them at exact geometric
   // center of the bar down to 30rem while equal outer padding keeps the
   // center invariant to a collapsed chat button (`barEndRoom` sits inside the
@@ -220,6 +230,23 @@ const EndStatus = ({
     </div>
   );
 
+/** The bar's own look: its ground or none, and its grid where it centers controls. */
+const barProps = ({
+  centered,
+  away,
+  seamless,
+}: {
+  centered: boolean;
+  away: boolean;
+  seamless: boolean;
+}) =>
+  stylex.props(
+    styles.bar,
+    seamless && styles.seamless,
+    centered && styles.centeredBar,
+    centered && away && styles.centeredBarWithTrigger
+  );
+
 /**
  * The top bar of an App's page (its viewer and its workspace, also while it
  * is set up): the way back and the page's name where the sidebar shows
@@ -230,18 +257,19 @@ const EndStatus = ({
  */
 export const SiteHeader = ({
   back,
-  inSidebar = false,
   title,
+  lead,
   actions,
   trailing,
   center,
   status,
+  seamless = false,
 }: {
   back: LinkedCrumb;
-  /** Whether the sidebar, while in sight, shows the page's own level: its way back and its name. */
-  inSidebar?: boolean;
   /** The page's name, after the way back. */
   title?: string;
+  /** What stands at the bar's start in place of the way back and the name: an App's views. */
+  lead?: ReactNode;
   actions?: ReactNode;
   /**
    * Where its subject stands, an item of the row after the way back: one
@@ -253,6 +281,8 @@ export const SiteHeader = ({
   center?: ReactNode;
   /** Live status: in the end track beside `actions` when `center` is present, otherwise after `trailing`. */
   status?: ReactNode;
+  /** Whether it stands on a studio's surface, with no ground or line of its own. */
+  seamless?: boolean;
 }) => {
   useOwnSidebarTrigger();
   const away = useSidebarAway();
@@ -265,11 +295,7 @@ export const SiteHeader = ({
   return (
     <header
       data-slot="app-shell-header"
-      {...stylex.props(
-        styles.bar,
-        centered && styles.centeredBar,
-        centered && away && styles.centeredBarWithTrigger
-      )}
+      {...barProps({ centered, away, seamless })}
     >
       <div
         data-slot="site-header-start"
@@ -283,7 +309,7 @@ export const SiteHeader = ({
           <SidebarTrigger />
         </span>
         <div {...stylex.props(styles.where)}>
-          {inSidebar && !away ? null : <WayBack back={back} title={title} />}
+          {lead ?? <WayBack back={back} title={title} />}
           {trailing}
           {startStatus}
         </div>

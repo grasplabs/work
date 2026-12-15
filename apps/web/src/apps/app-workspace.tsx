@@ -64,7 +64,7 @@ import { useMembersRead } from "../drafts/sharing.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
 import type { DraftHeard } from "../drafts/use-draft.ts";
 import type { LinkedCrumb } from "../frame/crumb.tsx";
-import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
+import { ItemBar } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUpBar } from "../frame/setting-up.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -100,6 +100,8 @@ import type {
   PreviewWidth,
 } from "./preview-controls.tsx";
 import type { AppSettingsSection } from "./settings-sections.ts";
+import { StudioShell } from "./studio-frame.tsx";
+import { StudioViews } from "./studio-views.tsx";
 import {
   TestDataEmptied,
   useAskForTestData,
@@ -119,15 +121,17 @@ const AppCode = lazy(async () => {
 
 // An App's workspace, where its builders change it, at the App's own
 // address (/apps/$app): its people get the App itself there. One bar, the
-// App's (frame/item-shell.tsx): back to the Apps and its name, the
-// preview's own controls in its middle (preview-controls.tsx), Share, and
-// Publish, the page's one main action (drafts/share-with-team.tsx), which
-// says where it stands. What the main area shows (the
-// App, Code, Data, Settings' sections) are rows of the sidebar's section,
-// the App's while its workspace is open (app-section.tsx). The main area
+// App's (frame/item-shell.tsx): its views at its start, Preview, Code,
+// Data and General (studio-views.tsx), the preview's own controls in its
+// middle (preview-controls.tsx), Share, and Publish, the page's one main
+// action (drafts/share-with-team.tsx), which says where it stands. The
+// sidebar stays the product's own. General is the App's settings, whose
+// own tabs open their sections (app-settings.tsx). The main area
 // always shows the App: an App with no page yet asks what it should do
 // (app-start.tsx), and one just made says what to do next, once
 // (made-tip.ts).
+// The workspace is a studio (studio-frame.tsx): the bar on its soft
+// surface, the main area a framed stage under it.
 // The main area shows the builders' version, the App as its draft has
 // it: the compiled pages of core's draft, shared by all its builders, on
 // test data they share; Data shows that test data, and Code the draft's
@@ -407,12 +411,16 @@ const WorkspaceBar = ({
         </>
       }
       back={back}
-      // Its builders have its level in the sidebar (app-section.tsx).
-      inSidebar
+      // Its views where the way back would stand (studio-views.tsx): the
+      // sidebar stays the product's own, Apps marked in it.
+      lead={<StudioViews view={view} />}
       // The preview's own controls in the bar's middle, never on a row of
       // their own: they give way first where the bar narrows.
       middle={previewing ? <PreviewControls {...preview} /> : undefined}
       name={app.name}
+      // On the studio's surface, nestled over the stage with no line
+      // between (studio-frame.tsx).
+      seamless
       // Which version the preview shows, where it stands at the bar's start:
       // the builders', on its test data.
       // It gives way where the bar is narrow.
@@ -437,7 +445,6 @@ const WorkspaceBar = ({
       // there while it shows, so a screen reader hears each change and
       // nothing moves as it speaks.
       status={previewing ? <FrameStatusLine status={status} /> : undefined}
-      title={app.name}
     />
   );
 };
@@ -1484,7 +1491,7 @@ const Building = ({
     dropFrame(frame.current, controls.onReload);
   };
   return (
-    <ItemShell
+    <StudioShell
       bar={
         <WorkspaceBar
           app={app}
@@ -1580,7 +1587,7 @@ const Building = ({
         // Setting up, there is only the App on its way to look at.
         view={settingUp ? "preview" : view}
       />
-    </ItemShell>
+    </StudioShell>
   );
 };
 
@@ -1601,7 +1608,7 @@ const Archived = ({
   const { t } = useLingui();
   const { busy, failure, move } = useStatusMove(app.id);
   return (
-    <ItemShell
+    <StudioShell
       bar={
         <WorkspaceBar
           app={app}
@@ -1639,7 +1646,7 @@ const Archived = ({
         section={section}
         view={view}
       />
-    </ItemShell>
+    </StudioShell>
   );
 };
 

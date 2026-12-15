@@ -8,25 +8,19 @@ import type {
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
-import {
-  Alert,
-  AlertAction,
-  AlertDescription,
-  AlertTitle,
-} from "@grasp-os/ui/components/alert";
+import { AlertAction, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
 import {
   Field,
   FieldContent,
+  FieldDescription,
   FieldGroup,
-  FieldLabel,
   FieldTitle,
 } from "@grasp-os/ui/components/field";
 import {
@@ -38,9 +32,10 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { ArchiveIcon, Icon, LinkIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
@@ -54,31 +49,32 @@ import { readPeople, readTeams } from "../directory.ts";
 import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
-import { formatDateTime } from "../format.ts";
-import { WithInfo } from "../frame/info-tip.tsx";
+import { formatDateTime, formatList } from "../format.ts";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { PillTabsLink, PillTabsNav } from "../frame/pill-tabs.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
 import { decidesRequests } from "../inbox/waiting.ts";
 import { InstructionFileEditor } from "../settings/instruction-file.tsx";
+import { RowAlert, SettingRow, SettingsGroup } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { AppAccessRequests } from "./app-access-requests.tsx";
 import { ExportDefinition } from "./app-export.tsx";
 import { AppIntegrations } from "./app-integrations.tsx";
 import { AppLinkDialog, linkAddress } from "./app-own-link.tsx";
 import { AppOwner } from "./app-owner.tsx";
-import { RemoveApp } from "./app-remove.tsx";
+import { RemoveApp, removesApp } from "./app-remove.tsx";
 import { ResetAppData } from "./app-reset.tsx";
 import { buildsApp, sharesApp } from "./app-role.ts";
-import { ArchiveDialog, StatusNote, useStatusMove } from "./app-status.tsx";
+import { ArchiveDialog, useStatusMove, useStatusNote } from "./app-status.tsx";
 import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
 import { AppWorkflows } from "./app-workflows.tsx";
 import { catalogOrNone, connectionsOrEmpty } from "./binding-connect.ts";
 import { SaveAsBlueprint } from "./blueprints.tsx";
 import { ResourceBindings } from "./resource-bindings.tsx";
 import type { ResourcesPage } from "./resource-bindings.tsx";
-import { sectionLabels, shownSections } from "./settings-sections.ts";
+import { settingsRail } from "./settings-rail.stylex.ts";
+import { SettingsRail } from "./settings-rail.tsx";
+import { shownSections } from "./settings-sections.ts";
 import type { AppSettingsSection } from "./settings-sections.ts";
 import { useAppRead } from "./use-app-read.ts";
 import type { AppRead } from "./use-app-read.ts";
@@ -92,6 +88,10 @@ import type { AppRead } from "./use-app-read.ts";
 // App, from the live App's bar (_shell.apps.$app_.settings.tsx). Each
 // section reads what it shows as it opens (use-app-read.ts), so one
 // that is slow or refused leaves the others; core checks every change.
+// The sections stand one under the other beside the one open, as Grasp's
+// own Settings list theirs (settings-rail.tsx), and General's groups are a
+// Settings page's (settings/section.tsx): what can't be taken back on its
+// own at the foot.
 
 /**
  * That a section shows what was read before, a latest re-read of one of
@@ -164,53 +164,59 @@ export const Read = <T,>({
   );
 };
 
-// How wide a section's column grows: Damsko has no token for a
+// How wide the open section grows in its pane: Damsko has no token for a
 // settings page's measure.
-const SETTINGS_MEASURE = "56rem";
+const SETTINGS_MEASURE = "48rem";
 const INTEGRATION_MIN = "20rem";
 
 const styles = stylex.create({
+  // The container the list of sections asks whether it has room beside
+  // the open one (settings-rail.tsx).
   settings: {
+    containerType: "inline-size",
+    containerName: "settings",
     display: "flex",
     flexDirection: "column",
-    flexGrow: 1,
-    minHeight: 0,
-    gap: space[2],
-    boxSizing: "border-box",
-    // In from the pane's edges as the reference's app shell sets every
-    // page in (28px under the bar, 24px at the sides), then the sections'
-    // own room under it; at the foot what scrolls runs to the card's
-    // edge, as the reference's App settings do.
-    paddingTop: `calc(${space[7]} + ${space[2]})`,
-    paddingInline: space[6],
-  },
-  // Standalone settings pages have their way back above, with top clearance.
-  settingsPageTop: { paddingTop: space[3] },
-  // What scrolls runs to the card's foot, its usual room at its own end.
-  scroll: {
     flexGrow: 1,
     minHeight: 0,
     minWidth: 0,
-    overflowY: "auto",
-    paddingBlockEnd: space[8],
   },
+  // The stage split in two, edge to edge, as Code and Data split it: the
+  // list of sections in its column at the start, the open one in what is
+  // left; else the list a row over the section.
+  layout: {
+    display: "grid",
+    flexGrow: 1,
+    minHeight: 0,
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      [settingsRail.beside]: `${settingsRail.width} minmax(0, 1fr)`,
+    },
+    gridTemplateRows: {
+      default: "auto minmax(0, 1fr)",
+      [settingsRail.beside]: "minmax(0, 1fr)",
+    },
+  },
+  // What scrolls: the open section, to the card's edge, the list staying.
+  pane: { minHeight: 0, minWidth: 0, overflowY: "auto" },
+  // The open section in the pane's middle, its groups a step apart, as a
+  // Settings page's. In from the pane's edges as the reference's app shell
+  // sets every page in (28px under the bar, 24px at the sides), with its
+  // usual room at its end.
   column: {
     display: "flex",
     flexDirection: "column",
-    gap: space[4],
-    width: "100%",
-    maxWidth: SETTINGS_MEASURE,
-    marginInline: "auto",
-    paddingBlock: space[6],
-    paddingInline: space[4],
+    gap: space[8],
     boxSizing: "border-box",
+    width: "100%",
+    maxWidth: `calc(${SETTINGS_MEASURE} + 2 * ${space[6]})`,
+    marginInline: "auto",
+    paddingTop: `calc(${space[7]} + ${space[2]})`,
+    paddingInline: space[6],
+    paddingBottom: space[10],
   },
-  actions: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "flex-start",
-    gap: space[2],
-  },
+  // A settings page has its way back above it, with its own room.
+  columnPageTop: { paddingTop: space[3] },
   line: {
     display: "flex",
     flexWrap: "wrap",
@@ -218,18 +224,11 @@ const styles = stylex.create({
     gap: space[3],
     minWidth: 0,
   },
-  fact: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space[1],
-  },
   // A fact's value, or the link and its button, from the start of the
   // row's control column, as the reference's fact rows stand: a Field's
   // row puts a narrower control at the column's end.
   value: { justifySelf: "stretch" },
   sections: { display: "flex", flexDirection: "column", gap: space[8] },
-  section: { display: "flex", flexDirection: "column", gap: space[3] },
   // Two columns once there is room for both: Damsko has no token for a
   // list item's measure.
   integrations: {
@@ -251,20 +250,25 @@ const nobody = "nobody";
 const refValue = ({ type, id }: { type: string; id: string }): string =>
   `${type}:${id}`;
 
-/** Archive (asking first) or Restore, for its builders. */
+/** Archive (asking first) or Restore, as a row of what puts it away, for its builders. */
 const PuttingAway = ({ app }: { app: App }) => {
   const { t } = useLingui();
   const { busy, failure, move } = useStatusMove(app.id);
   const [archiving, setArchiving] = useState(false);
   const { archived } = app;
   return (
-    <div {...stylex.props(styles.actions)}>
+    <SettingRow
+      error={failure}
+      help={t`An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft.`}
+      label={archived ? t`Restore` : t`Archive`}
+    >
       {archived ? (
         <Button
           disabled={busy}
           onClick={() => {
             move("restore");
           }}
+          size="sm"
           variant="outline"
         >
           {t`Restore`}
@@ -275,6 +279,7 @@ const PuttingAway = ({ app }: { app: App }) => {
           onClick={() => {
             setArchiving(true);
           }}
+          size="sm"
           variant="outline"
         >
           <Icon icon={ArchiveIcon} />
@@ -282,11 +287,6 @@ const PuttingAway = ({ app }: { app: App }) => {
             ? t`Archive`
             : t`Archive and take offline`}
         </Button>
-      )}
-      {failure === undefined ? null : (
-        <Alert variant="destructive">
-          <AlertDescription>{failure}</AlertDescription>
-        </Alert>
       )}
       <ArchiveDialog
         name={app.name}
@@ -297,7 +297,7 @@ const PuttingAway = ({ app }: { app: App }) => {
         onOpenChange={setArchiving}
         open={archiving}
       />
-    </div>
+    </SettingRow>
   );
 };
 
@@ -372,36 +372,76 @@ const AppInstructions = ({ app }: { app: ViewedApp }) => {
   const { t } = useLingui();
   const read = useAppRead(app.id, readAppInstructions);
   return (
-    <Card asChild>
-      <section aria-label={t`Instructions`}>
-        <CardHeader>
-          <WithInfo
-            of="title"
-            info={t`What a builder’s chat about this App starts with. Only its builders read and change it.`}
-            label={t`More about its instructions`}
-          >
-            <CardTitle>{t`Instructions`}</CardTitle>
-          </WithInfo>
-        </CardHeader>
-        <CardContent>
-          <Read part="instructions" read={read}>
-            {(saved) => (
-              <InstructionFileEditor
-                description={t`How this App is built and what to keep in mind when changing it.`}
-                file={{ scope: "app", appId: app.id }}
-                label={t`Instructions for this App`}
-                saved={saved}
-              />
-            )}
-          </Read>
-        </CardContent>
-      </section>
-    </Card>
+    <SettingsGroup
+      description={t`What a builder’s chat about this App starts with. Only its builders read and change it.`}
+      title={t`Instructions`}
+    >
+      <Read part="instructions" read={read}>
+        {(saved) => (
+          <InstructionFileEditor
+            description={t`How this App is built and what to keep in mind when changing it.`}
+            file={{ scope: "app", appId: app.id }}
+            label={t`Instructions for this App`}
+            labelHidden
+            saved={saved}
+          />
+        )}
+      </Read>
+    </SettingsGroup>
   );
 };
 
-/** What only its builders do with the App: copy it, put it away, delete it. */
-const ForBuilders = ({
+/** Its definition as a file and its version as a blueprint, once it has a version. */
+const Copies = ({ app, identity }: { app: ViewedApp; identity: Identity }) => {
+  const { t } = useLingui();
+  const { currentVersion } = app;
+  return (
+    <SettingsGroup
+      description={t`Its definition to keep or move, and a blueprint others can start from.`}
+      flush={currentVersion !== null}
+      title={t`Copies`}
+    >
+      {currentVersion === null ? (
+        <Text size="sm" color="muted">
+          {t`Once it has a version, it can be copied.`}
+        </Text>
+      ) : (
+        <FieldGroup>
+          <SettingRow
+            help={t`Its current version and the workflows it uses, in one file to keep or move.`}
+            label={t({
+              message: "Definition",
+              context: "an app's definition, exported as a file",
+            })}
+          >
+            <ExportDefinition app={app} />
+          </SettingRow>
+          {canBuild(identity.role) ? (
+            <SettingRow
+              help={t`New apps can start from its current version, with none of its data.`}
+              label={t({
+                message: "Blueprint",
+                context: "an app's version that new apps start from",
+              })}
+            >
+              <SaveAsBlueprint
+                app={app.id}
+                name={app.name}
+                version={currentVersion}
+              />
+            </SettingRow>
+          ) : null}
+        </FieldGroup>
+      )}
+    </SettingsGroup>
+  );
+};
+
+/**
+ * What can't be taken back, or puts the App away, at the foot of General
+ * on its own: an admin's reset of its data, archiving it, deleting it.
+ */
+const DangerZone = ({
   app,
   identity,
 }: {
@@ -409,80 +449,143 @@ const ForBuilders = ({
   identity: Identity;
 }) => {
   const { t } = useLingui();
-  const { currentVersion } = app;
   return (
-    <>
-      {/* Archived, it is read-only: its file waits for a restore. */}
-      {app.archived ? null : <AppInstructions app={app} />}
-      <Card asChild>
-        <section aria-label={t`Copies`}>
-          <CardHeader>
-            <WithInfo
-              of="title"
-              info={t`Its definition to keep or move, and a blueprint others can start from.`}
-              label={t`More about copies`}
+    <SettingsGroup flush title={t`Danger zone`}>
+      <FieldGroup>
+        {app.archived || !isAdmin(identity.role) ? null : (
+          <SettingRow
+            help={t`Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records.`}
+            label={t`Its data`}
+          >
+            <ResetAppData app={app} />
+          </SettingRow>
+        )}
+        <PuttingAway app={app} />
+        {removesApp(app, identity) ? (
+          <SettingRow
+            help={t`It is gone for good, with its pages, versions and members.`}
+            label={t`Delete`}
+          >
+            <RemoveApp app={app} identity={identity} />
+          </SettingRow>
+        ) : null}
+      </FieldGroup>
+    </SettingsGroup>
+  );
+};
+
+/** What only its builders do with the App: its instructions, copies of it, and what can't be taken back. */
+const ForBuilders = ({
+  app,
+  identity,
+}: {
+  app: ViewedApp;
+  identity: Identity;
+}) => (
+  <>
+    {/* Archived, it is read-only: its file waits for a restore. */}
+    {app.archived ? null : <AppInstructions app={app} />}
+    <Copies app={app} identity={identity} />
+    <DangerZone app={app} identity={identity} />
+  </>
+);
+
+/** Where an App's settings are: beside the chat in its workspace, or on their own page. */
+type SettingsWithin = "workspace" | "page";
+
+/** How many of whom it is shared with are named before the rest are counted. */
+const NAMED = 3;
+
+/**
+ * Who opens the App, at a glance, as one row: where it stands (a badge,
+ * and what that means while it is a draft or archived), whom it is shared
+ * with, a few by name and the rest counted, and the way to Sharing, which
+ * keeps the chat, the environment and the preview's width in the
+ * workspace.
+ */
+const AccessRow = ({
+  app,
+  members,
+  nameOf,
+  within,
+}: {
+  app: ViewedApp;
+  members: readonly SubjectMember[];
+  nameOf: (member: SubjectMember) => string;
+  within: SettingsWithin;
+}) => {
+  const { t } = useLingui();
+  const note = useStatusNote(app);
+  const named = members.slice(0, NAMED).map((member) => {
+    if (member.type === "person") {
+      return nameOf(member);
+    }
+    const team = nameOf(member);
+    return t`${team} (team)`;
+  });
+  const rest = members.length - named.length;
+  const who =
+    rest === 0
+      ? named
+      : [...named, t`${plural(rest, { one: "# more", other: "# more" })}`];
+  // The badge names whom it is shared with once a version is live, as the
+  // App's bar says it; before then, or archived, the names stand beside it.
+  const live = app.currentVersion !== null && !app.archived;
+  let summary: string | undefined;
+  if (members.length === 0) {
+    summary = t`Not shared yet`;
+  } else if (!live) {
+    summary = formatList(who);
+  }
+  const label = sharesApp(app) ? t`Manage` : t`See all`;
+  return (
+    <Field orientation="responsive">
+      <FieldContent>
+        <FieldTitle>{t`Access`}</FieldTitle>
+        <FieldDescription>
+          {note ?? t`Whoever made it and the admins can always open it.`}
+        </FieldDescription>
+      </FieldContent>
+      <div {...stylex.props(styles.line, styles.value)}>
+        <StatusBadge
+          archived={app.archived}
+          live={app.currentVersion}
+          who={who}
+        />
+        {summary === undefined ? null : (
+          <Text as="span" size="sm">
+            {summary}
+          </Text>
+        )}
+        <Button asChild size="sm" variant="outline">
+          {within === "workspace" ? (
+            <Link
+              params={{ app: app.id }}
+              replace
+              search={(held) => ({
+                chat: held.chat,
+                env: held.env,
+                width: held.width,
+                view: "settings",
+                section: "sharing",
+              })}
+              to="/apps/$app"
             >
-              <CardTitle>{t`Copies`}</CardTitle>
-            </WithInfo>
-          </CardHeader>
-          <CardContent>
-            <div {...stylex.props(styles.actions)}>
-              <ExportDefinition app={app} />
-              {canBuild(identity.role) && currentVersion !== null ? (
-                <SaveAsBlueprint
-                  app={app.id}
-                  name={app.name}
-                  version={currentVersion}
-                />
-              ) : null}
-              {currentVersion === null ? (
-                <Text size="sm" color="muted">
-                  {t`Once it has a version, it can be copied.`}
-                </Text>
-              ) : null}
-            </div>
-          </CardContent>
-        </section>
-      </Card>
-      {app.archived || !isAdmin(identity.role) ? null : (
-        <Card asChild>
-          <section aria-label={t`Its data`}>
-            <CardHeader>
-              <WithInfo
-                of="title"
-                info={t`Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records.`}
-                label={t`More about its data`}
-              >
-                <CardTitle>{t`Its data`}</CardTitle>
-              </WithInfo>
-            </CardHeader>
-            <CardContent>
-              <ResetAppData app={app} />
-            </CardContent>
-          </section>
-        </Card>
-      )}
-      <Card asChild>
-        <section aria-label={t`Putting it away`}>
-          <CardHeader>
-            <WithInfo
-              of="title"
-              info={t`An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft.`}
-              label={t`More about putting it away`}
+              {label}
+            </Link>
+          ) : (
+            <Link
+              params={{ app: app.id }}
+              replace
+              search={{ section: "sharing" }}
+              to="/apps/$app/settings"
             >
-              <CardTitle>{t`Putting it away`}</CardTitle>
-            </WithInfo>
-          </CardHeader>
-          <CardContent>
-            {/* Archive or Restore, then Delete under it, a step apart. */}
-            <div {...stylex.props(styles.section)}>
-              <PuttingAway app={app} />
-              <RemoveApp app={app} identity={identity} />
-            </div>
-          </CardContent>
-        </section>
-      </Card>
-    </>
+              {label}
+            </Link>
+          )}
+        </Button>
+      </div>
+    </Field>
   );
 };
 
@@ -491,17 +594,24 @@ const GeneralForm = ({
   read,
   identity,
   builds,
+  within,
 }: {
   app: ViewedApp;
   read: GeneralRead;
   identity: Identity;
   builds: boolean;
+  within: SettingsWithin;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
+  // Which card the last change was made in, where its failure shows.
+  const [changedIn, setChangedIn] = useState<"about" | "access">("about");
   const { members, people, answerers: eligible } = read;
   const change = (changes: AppChanges): void => {
+    setChangedIn(
+      "name" in changes || "description" in changes ? "about" : "access"
+    );
     void run(async (session) => {
       await changeThenRefresh(
         async () => await session.apps.update(app.id, changes),
@@ -551,151 +661,131 @@ const GeneralForm = ({
   const disabled = !builds || busy;
   const person = names.get(app.owner);
   const date = formatDateTime(app.createdAt);
+  const failed = (card: "about" | "access") =>
+    failure === undefined || changedIn !== card ? null : (
+      <RowAlert variant="destructive">{failure}</RowAlert>
+    );
   return (
     <>
-      <Card asChild>
-        <section aria-label={t`About`}>
-          <CardHeader>
-            <CardTitle>{t`About`}</CardTitle>
-            {/* Who made it and when, under the card's title, not loose
-                on the page over it. */}
-            <CardDescription>
-              {person === undefined
-                ? t`Made on ${date}.`
-                : t`Made by ${person} on ${date}.`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent flush>
-            <FieldGroup>
-              <Field orientation="responsive">
-                <FieldContent>
-                  <FieldLabel>{t`Name`}</FieldLabel>
-                </FieldContent>
-                <SavedField
-                  maxLength={appLimits.nameLength}
-                  onSave={(name) => {
-                    // A name can't be emptied.
-                    if (name !== null) {
-                      change({ name });
-                    }
-                  }}
-                  readOnly={!builds || busy}
-                  value={app.name}
-                />
-              </Field>
-              <Field orientation="responsive">
-                <FieldContent>
-                  <FieldLabel>
-                    {t({
-                      message: "What it is for",
-                      context: "what an app is for, in a sentence",
-                    })}
-                  </FieldLabel>
-                </FieldContent>
-                <SavedField
-                  maxLength={appLimits.descriptionLength}
-                  multiline
-                  onSave={(description) => {
-                    change({ description: description ?? "" });
-                  }}
-                  readOnly={!builds || busy}
-                  value={app.description}
-                />
-              </Field>
-              <Field orientation="responsive">
-                <FieldContent>
-                  <FieldTitle>{t`Status`}</FieldTitle>
-                </FieldContent>
-                <div {...stylex.props(styles.fact, styles.value)}>
-                  <StatusBadge
-                    archived={app.archived}
-                    live={app.currentVersion}
-                  />
-                  <StatusNote app={app} />
-                </div>
-              </Field>
-              <Field orientation="responsive">
-                <FieldContent>
-                  <WithInfo
-                    info={t`Shown with the App. It opens the App to nobody: who may use it is who it is shared with.`}
-                    label={t`More about who it’s for`}
-                  >
-                    <FieldLabel>{t`Made for`}</FieldLabel>
-                  </WithInfo>
-                </FieldContent>
-                <Select
-                  disabled={disabled}
-                  items={audiences}
-                  onValueChange={(value: unknown) => {
-                    if (typeof value !== "string") {
-                      return;
-                    }
-                    const member = members.find(
-                      (each) => refValue(each) === value
-                    );
-                    change({
-                      audience:
-                        member === undefined
-                          ? null
-                          : { type: member.type, id: member.id },
-                    });
-                  }}
-                  value={current}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent />
-                </Select>
-              </Field>
-              <Field orientation="responsive">
-                <FieldContent>
-                  <WithInfo
-                    info={t`Who answers for the App: who is asked about it and decides what changes.`}
-                    label={t`More about the owner`}
-                  >
-                    <FieldTitle>
-                      {t({
-                        message: "Owner",
-                        context: "who answers for an app",
-                      })}
-                    </FieldTitle>
-                  </WithInfo>
-                </FieldContent>
-                {/* The platform's one owner control, as a workflow's line has it. */}
-                <AppOwner
-                  // Not read for someone who doesn't build it, who only looks.
-                  answerers={builds ? eligible : (eligible ?? [])}
-                  disabled={disabled}
-                  onPick={(responsible) => {
-                    change({ responsible });
-                  }}
-                  onRetry={() => {
-                    void router.invalidate();
-                  }}
-                  owner={{
-                    id: app.responsible,
-                    name: personName(app.responsible),
-                  }}
-                />
-              </Field>
-              {builds && !app.archived ? (
-                <Field orientation="responsive">
-                  <FieldContent>
-                    <FieldTitle>{t`Link`}</FieldTitle>
-                  </FieldContent>
-                  <OwnLink app={app} />
-                </Field>
-              ) : null}
-              {failure === undefined ? null : (
-                <Alert variant="destructive">
-                  <AlertDescription>{failure}</AlertDescription>
-                </Alert>
-              )}
-            </FieldGroup>
-          </CardContent>
-        </section>
-      </Card>
+      {/* Who made it and when, under the group's title, not loose on the
+          page over it. */}
+      <SettingsGroup
+        description={
+          person === undefined
+            ? t`Made on ${date}.`
+            : t`Made by ${person} on ${date}.`
+        }
+        flush
+        title={t`About`}
+      >
+        <FieldGroup>
+          <SettingRow label={t`Name`}>
+            <SavedField
+              maxLength={appLimits.nameLength}
+              onSave={(name) => {
+                // A name can't be emptied.
+                if (name !== null) {
+                  change({ name });
+                }
+              }}
+              readOnly={!builds || busy}
+              value={app.name}
+            />
+          </SettingRow>
+          <SettingRow
+            label={t({
+              message: "What it is for",
+              context: "what an app is for, in a sentence",
+            })}
+          >
+            <SavedField
+              maxLength={appLimits.descriptionLength}
+              multiline
+              onSave={(description) => {
+                change({ description: description ?? "" });
+              }}
+              readOnly={!builds || busy}
+              value={app.description}
+            />
+          </SettingRow>
+          {builds && !app.archived ? (
+            <Field orientation="responsive">
+              <FieldContent>
+                <FieldTitle>{t`Link`}</FieldTitle>
+              </FieldContent>
+              <OwnLink app={app} />
+            </Field>
+          ) : null}
+          {failed("about")}
+        </FieldGroup>
+      </SettingsGroup>
+      <SettingsGroup flush title={t`Access and ownership`}>
+        <FieldGroup>
+          <AccessRow
+            app={app}
+            members={members}
+            nameOf={nameOf}
+            within={within}
+          />
+          <Field orientation="responsive">
+            <FieldContent>
+              <FieldTitle>
+                {t({
+                  message: "Owner",
+                  context: "who answers for an app",
+                })}
+              </FieldTitle>
+              <FieldDescription>
+                {t`Who answers for the App: who is asked about it and decides what changes.`}
+              </FieldDescription>
+            </FieldContent>
+            {/* The platform's one owner control, as a workflow's line has it. */}
+            <AppOwner
+              // Not read for someone who doesn't build it, who only looks.
+              answerers={builds ? eligible : (eligible ?? [])}
+              disabled={disabled}
+              onPick={(responsible) => {
+                change({ responsible });
+              }}
+              onRetry={() => {
+                void router.invalidate();
+              }}
+              owner={{
+                id: app.responsible,
+                name: personName(app.responsible),
+              }}
+            />
+          </Field>
+          <SettingRow
+            help={t`Shown with the App. It opens the App to nobody: who may use it is who it is shared with.`}
+            label={t`Made for`}
+          >
+            <Select
+              disabled={disabled}
+              items={audiences}
+              onValueChange={(value: unknown) => {
+                if (typeof value !== "string") {
+                  return;
+                }
+                const member = members.find((each) => refValue(each) === value);
+                change({
+                  audience:
+                    member === undefined
+                      ? null
+                      : { type: member.type, id: member.id },
+                });
+              }}
+              value={current}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent />
+            </Select>
+          </SettingRow>
+          {failed("access")}
+        </FieldGroup>
+      </SettingsGroup>
       {builds ? (
         <ForBuilders app={app} identity={identity} />
       ) : (
@@ -711,10 +801,12 @@ const General = ({
   app,
   identity,
   builds,
+  within,
 }: {
   app: ViewedApp;
   identity: Identity;
   builds: boolean;
+  within: SettingsWithin;
 }) => {
   const read = useAppRead(
     app.id,
@@ -728,6 +820,7 @@ const General = ({
           builds={builds}
           identity={identity}
           read={loaded}
+          within={within}
         />
       )}
     </Read>
@@ -918,14 +1011,18 @@ const SectionBody = ({
   app,
   identity,
   builds,
+  within,
 }: {
   section: AppSettingsSection;
   app: ViewedApp;
   identity: Identity;
   builds: boolean;
+  within: SettingsWithin;
 }) => {
   if (section === "general") {
-    return <General app={app} builds={builds} identity={identity} />;
+    return (
+      <General app={app} builds={builds} identity={identity} within={within} />
+    );
   }
   if (section === "sharing") {
     return <AppSharing app={app} identity={identity} />;
@@ -946,47 +1043,6 @@ const SectionBody = ({
   return <Webhooks app={app} identity={identity} />;
 };
 
-/** A section's tab: the workspace's address or the settings page's. */
-const SectionLink = ({
-  app,
-  section,
-  current,
-  within,
-  children,
-}: {
-  app: string;
-  section: AppSettingsSection;
-  current: boolean;
-  within: "workspace" | "page";
-  children: string;
-}) =>
-  within === "workspace" ? (
-    <PillTabsLink
-      current={current}
-      params={{ app }}
-      replace
-      search={(held) => ({
-        chat: held.chat,
-        env: held.env,
-        view: "settings",
-        section,
-      })}
-      to="/apps/$app"
-    >
-      {children}
-    </PillTabsLink>
-  ) : (
-    <PillTabsLink
-      current={current}
-      params={{ app }}
-      replace
-      search={{ section }}
-      to="/apps/$app/settings"
-    >
-      {children}
-    </PillTabsLink>
-  );
-
 /**
  * An App's settings: the sections `identity` sees as a list, and the one
  * open (`section`, or General) beside it, `within` the App's workspace or
@@ -1001,46 +1057,38 @@ export const AppSettings = ({
   app: ViewedApp;
   identity: Identity;
   section: AppSettingsSection | undefined;
-  within: "workspace" | "page";
+  within: SettingsWithin;
 }) => {
-  const { t, i18n } = useLingui();
   const builds = buildsApp(app);
   const sections = shownSections(app, identity);
   // A section asked for by an address: there for whoever opens it;
   // anything else opens General.
   const section = asked ?? "general";
   return (
-    <div
-      {...stylex.props(
-        styles.settings,
-        within === "page" && styles.settingsPageTop
-      )}
-    >
-      {/* In the workspace the sections are the sidebar's rows (app-section.tsx). */}
-      {within === "page" ? (
-        <PillTabsNav label={t`Settings sections`}>
-          {sections.map((each) => (
-            <SectionLink
-              app={app.id}
-              current={each === section}
-              key={each}
-              section={each}
+    <div {...stylex.props(styles.settings)}>
+      <div {...stylex.props(styles.layout)}>
+        <SettingsRail
+          app={app.id}
+          section={section}
+          sections={sections}
+          within={within}
+        />
+        <div {...stylex.props(styles.pane)}>
+          <div
+            {...stylex.props(
+              styles.column,
+              within === "page" && styles.columnPageTop
+            )}
+          >
+            <SectionBody
+              app={app}
+              builds={builds}
+              identity={identity}
+              key={`${app.id}/${section}`}
+              section={section}
               within={within}
-            >
-              {i18n._(sectionLabels[each])}
-            </SectionLink>
-          ))}
-        </PillTabsNav>
-      ) : null}
-      <div {...stylex.props(styles.scroll)}>
-        <div {...stylex.props(styles.column)}>
-          <SectionBody
-            app={app}
-            builds={builds}
-            identity={identity}
-            key={`${app.id}/${section}`}
-            section={section}
-          />
+            />
+          </div>
         </div>
       </div>
     </div>

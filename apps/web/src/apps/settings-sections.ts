@@ -4,9 +4,9 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-// An App's settings sections on their own: the App's sidebar section and
-// its address (the routes' validateSearch) come with the app, its settings
-// page (app-settings.tsx) doesn't.
+// An App's settings sections on their own: their list (settings-rail.tsx)
+// and their address (the routes' validateSearch) come with the app, its
+// settings page (app-settings.tsx) doesn't.
 
 /** The sections, in the order the list shows them. */
 export const appSettingsSections = [

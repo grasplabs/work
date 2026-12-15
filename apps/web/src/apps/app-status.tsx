@@ -9,7 +9,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@grasp-os/ui/components/alert-dialog";
-import { Text } from "@grasp-os/ui/components/text";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 
@@ -100,26 +99,16 @@ export const useStatusMove = (app: string) => {
   return { busy, failure, move };
 };
 
-/** What the page says under the name of an App that isn't live. */
-export const StatusNote = ({
-  app,
-}: {
-  app: Pick<App, "archived" | "currentVersion">;
-}) => {
+/** What an App that isn't live means for who opens it, in a sentence; none while it is live. */
+export const useStatusNote = (
+  app: Pick<App, "archived" | "currentVersion">
+): string | undefined => {
   const { t } = useLingui();
   if (app.archived) {
-    return (
-      <Text color="muted" size="sm">
-        {t`Archived: nobody opens its pages and nothing runs, until a builder restores it.`}
-      </Text>
-    );
+    return t`Archived: nobody opens its pages and nothing runs, until a builder restores it.`;
   }
   if (app.currentVersion === null) {
-    return (
-      <Text color="muted" size="sm">
-        {t`Only its builders open it, and its triggers don't fire, until it is shared with the team.`}
-      </Text>
-    );
+    return t`Only its builders open it, and its triggers don't fire, until it is shared with the team.`;
   }
-  return null;
+  return undefined;
 };

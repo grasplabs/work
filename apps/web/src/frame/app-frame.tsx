@@ -33,6 +33,7 @@ import {
   useHasOwnSidebarTrigger,
 } from "./header-presence.tsx";
 import { InFrame } from "./in-frame.ts";
+import { ownCard } from "./own-card.stylex.ts";
 import { PageBannerProvider } from "./page-banner.tsx";
 import { PageWithPanel } from "./page-panel.tsx";
 import {
@@ -45,6 +46,12 @@ import {
  * their icon on the page's edge, their empty rim hanging out past it.
  */
 const cornerInsetEnd = `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`;
+
+/** A page in the card that draws the card itself (own-card.stylex.ts). */
+const OWN_CARD = ":has([data-own-card])";
+
+/** The card's margin less its edge, which a page drawing the card itself lies over. */
+const ownCardMargin = `calc(${size.sidebarCardGap} - ${size.hairline})`;
 
 const styles = stylex.create({
   // Edge-to-edge top banner stack across the card's top edge, with square
@@ -101,6 +108,42 @@ const styles = stylex.create({
     position: "absolute",
     inset: { default: size.sidebarCardGap, [media.maxSm]: 0 },
     margin: 0,
+  },
+  // Round the card, what it is in the theme (own-card.stylex.ts), for a
+  // page that draws the card itself.
+  ownCardIs: {
+    display: "contents",
+    [ownCard.ground]: colors.sidebarCard,
+    [ownCard.edge]: colors.sidebarCardBorder,
+  },
+  // Lent to a page that draws the card itself (`data-own-card`): its own
+  // ground and edge go, so the page stands on the window's ground. Only
+  // where the card is one, beside the sidebar: under lg the page is the
+  // window's whole width, on the card's ground, as ever.
+  ownCardLent: {
+    display: "contents",
+    "--damsko-sidebar-card": {
+      default: null,
+      [media.lg]: { default: null, [OWN_CARD]: "transparent" },
+    },
+    "--damsko-sidebar-card-border": {
+      default: null,
+      [media.lg]: { default: null, [OWN_CARD]: "transparent" },
+    },
+  },
+  // Lent, the card stands out by its unseen edge on every side, so the
+  // edge the page draws inside it falls where the card's own would be, to
+  // the pixel. Beside the chat's panels its end meets their handle as ever
+  // (`card`).
+  ownCardRoom: {
+    marginBlock: {
+      default: null,
+      [media.lg]: { default: null, [OWN_CARD]: ownCardMargin },
+    },
+    marginInline: {
+      default: null,
+      [media.lg]: { default: null, [OWN_CARD]: ownCardMargin },
+    },
   },
 });
 
@@ -194,7 +237,11 @@ export const AppFrame = ({
           {corner ? <ChatToggle style={styles.chatToggle} /> : null}
         </>
       }
-      style={[panels !== undefined && styles.card, covered && styles.spans]}
+      style={[
+        !covered && styles.ownCardRoom,
+        panels !== undefined && styles.card,
+        covered && styles.spans,
+      ]}
     >
       <PageBannerProvider slot={bannerSlot}>
         <PageWithPanel chatButtonRoom={chatBeside} chatToggle={corner}>
@@ -205,6 +252,13 @@ export const AppFrame = ({
       </PageBannerProvider>
     </AppShellCard>
   );
+  // The card, lent to a page that draws it itself (own-card.stylex.ts):
+  // boxes of no layout, so the card stands in its row as ever.
+  const lent = (
+    <div {...stylex.props(styles.ownCardIs)}>
+      <div {...stylex.props(styles.ownCardLent)}>{card}</div>
+    </div>
+  );
   return (
     // Damsko's Toaster (below) is the app's one place for toasts: a page
     // mounts none of its own and calls Damsko's `toast`.
@@ -212,9 +266,9 @@ export const AppFrame = ({
       <SidebarProvider {...frameSidebar}>
         <AppSidebar core={core} identity={identity} />
         {panels === undefined ? (
-          card
+          lent
         ) : (
-          <ChatPanelsBeside card={card} cover={cover} panels={panels} />
+          <ChatPanelsBeside card={lent} cover={cover} panels={panels} />
         )}
         {edge ? <ChatEdge /> : null}
       </SidebarProvider>

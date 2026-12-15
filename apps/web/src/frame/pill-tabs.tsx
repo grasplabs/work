@@ -11,25 +11,20 @@ import {
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { createLink } from "@tanstack/react-router";
 import { useEffect, useId, useRef } from "react";
-import type { ComponentPropsWithRef, KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 import { formatNumber } from "../format.ts";
 
 // Quiet pill tabs shared across pages: no track and no hairline, the chosen pill
 // on a soft fill and the others plain muted words that tint under a pointer.
-// Two semantics, one look:
-// - `PillTabs`: a WAI-ARIA tablist (`role="tablist"` / `role="tab"` / `role="tabpanel"`)
-//   that switches views or filters in place, with roving tabindex and arrow / Home / End keys.
-//   Its panel becomes a tab stop (with Damsko's focus ring) only when it holds no focusable
-//   content, matching Damsko's `TabsContent`.
-// - `PillTabsNav` + `PillTabsLink`: a `<nav>` of router links (`aria-current="page"`)
-//   for section views that each own an address, keeping normal link Tab order plus
-//   plain arrow / Home / End movement along the row.
-// Both stay on one horizontally scrollable row (never wrapping), with padding for focus rings
-// and 44px coarse-pointer touch targets so neither clips nor overlaps, and a max label width
-// with ellipsis that preserves the full accessible name.
+// `PillTabs` is a WAI-ARIA tablist (`role="tablist"` / `role="tab"` / `role="tabpanel"`)
+// that switches views or filters in place, with roving tabindex and arrow / Home / End keys.
+// Its panel becomes a tab stop (with Damsko's focus ring) only when it holds no focusable
+// content, matching Damsko's `TabsContent`. It stays on one horizontally scrollable row
+// (never wrapping), with padding for focus rings and 44px coarse-pointer touch targets so
+// pills neither clip nor overlap, and a max label width with ellipsis that preserves the
+// full accessible name.
 
 /**
  * One pill in `PillTabs`: its value, its visible label, optional accessible name,
@@ -65,27 +60,6 @@ export interface PillTabsProps<T extends string> {
   style?: LayoutStyle;
   /** Layout only: spacing and placement of the tabpanel. */
   panelStyle?: LayoutStyle;
-}
-
-export interface PillTabsNavProps {
-  /** Accessible name for the navigation (`aria-label`). */
-  label: string;
-  /** `PillTabsLink` items. */
-  children: ReactNode;
-  /** Layout only: spacing and placement of the nav row. */
-  style?: LayoutStyle;
-}
-
-interface PillAnchorProps extends Omit<
-  ComponentPropsWithRef<"a">,
-  "className" | "style" | "aria-current"
-> {
-  /** Marks this link as the current page/section (`aria-current="page"`). */
-  current?: boolean;
-  /** Optional leading visual (e.g. an icon or status dot). */
-  leading?: ReactNode;
-  /** Optional quiet count shown after the label with no parentheses. */
-  count?: number;
 }
 
 const BAR_NARROW = "@container (width < 40rem)";
@@ -209,9 +183,6 @@ const styles = stylex.create({
         [COARSE]: `calc((${size.controlSm} - ${size.tapTarget}) / 2)`,
       },
     },
-  },
-  link: {
-    textDecorationLine: "none",
   },
   chosen: {
     backgroundColor: {
@@ -414,64 +385,3 @@ export const PillTabs = <T extends string>({
     </>
   );
 };
-
-/** A `<nav>` row of pill links (`PillTabsLink`), with plain arrow / Home / End focus movement. */
-export const PillTabsNav = ({ label, children, style }: PillTabsNavProps) => {
-  const nav = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const element = nav.current;
-    const move = (event: globalThis.KeyboardEvent): void => {
-      if (
-        ignoredKey(event) ||
-        element === null ||
-        !(document.activeElement instanceof HTMLAnchorElement)
-      ) {
-        return;
-      }
-      const links = [...element.querySelectorAll<HTMLAnchorElement>("a[href]")];
-      const at = links.indexOf(document.activeElement);
-      if (at === -1) {
-        return;
-      }
-      const next = nextIndexOf(event.key, element, at, links.length);
-      if (next === undefined) {
-        return;
-      }
-      event.preventDefault();
-      links[next]?.focus();
-    };
-    element?.addEventListener("keydown", move);
-    return () => {
-      element?.removeEventListener("keydown", move);
-    };
-  }, []);
-  return (
-    <nav aria-label={label} ref={nav} {...stylex.props(styles.strip, style)}>
-      <div {...stylex.props(styles.list)}>{children}</div>
-    </nav>
-  );
-};
-
-/** Anchor styled as a pill link; strips any router-supplied `aria-current` so `current` alone decides. */
-const PillAnchor = ({
-  current = false,
-  leading,
-  count,
-  children,
-  ...props
-}: PillAnchorProps) => (
-  <a
-    {...props}
-    aria-current={current ? "page" : undefined}
-    {...stylex.props(styles.tab, styles.link, current && styles.chosen)}
-  >
-    {leading}
-    <span {...stylex.props(styles.label)}>{children}</span>
-    {count === undefined ? null : (
-      <span {...stylex.props(styles.count)}>{formatNumber(count)}</span>
-    )}
-  </a>
-);
-
-/** One TanStack Router link inside `PillTabsNav`. */
-export const PillTabsLink = createLink(PillAnchor);

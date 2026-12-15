@@ -60,6 +60,7 @@ export const SaveAsBlueprint = ({
           setSaved(false);
           setOpen(true);
         }}
+        size="sm"
         variant="outline"
       >
         <Icon icon={FloorPlanIcon} />

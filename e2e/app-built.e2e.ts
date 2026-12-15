@@ -170,8 +170,8 @@ test("a builder makes an App from what they want done, shares it with their team
   // builder's version: its Data shows the preview's test data, the
   // contact they added there, a row of its table's grid.
   await page
-    .getByRole("navigation", { name: /s workspace$/u })
-    .getByRole("link", { name: "Data" })
+    .getByRole("group", { name: "Views" })
+    .getByRole("button", { name: "Data" })
     .click();
   await expect(
     page.getByRole("rowheader", { name: "Ada Lovelace" })

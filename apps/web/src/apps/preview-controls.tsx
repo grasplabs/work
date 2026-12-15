@@ -1,5 +1,6 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { ButtonGroup } from "@grasp-os/ui/components/button-group";
+import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import {
   Command,
   CommandEmpty,
@@ -30,7 +31,7 @@ import {
   TabletIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -165,6 +166,13 @@ const styles = stylex.create({
   // The center pill (Reload + page picker): as wide as its controls, so the
   // App's name before it is cut first.
   pill: { maxWidth: "none", flexShrink: 0 },
+  // The pill reads as one: while the page panel is open its half draws
+  // no fill of its own beside Reload's bare one, the panel under it says
+  // it is open.
+  joined: {
+    display: "contents",
+    [ghostVars.active]: { default: null, ":has([data-open])": "transparent" },
+  },
   // Joined controls inside the pill have no gap to extend into. Keep the original target width.
   icon: { minWidth: size.controlSm },
   // A width in its menu: its device's icon before its name.
@@ -188,6 +196,14 @@ const styles = stylex.create({
   },
   // The panel of pages: room for a name and its path.
   pages: { width: `calc(3 * ${space[24]})`, maxWidth: "100%" },
+  // Its field in the words of its rows and of the pill that opens it
+  // (text-sm), not the larger ones of a search field standing alone; on
+  // a touch screen it keeps the 16px that stops a phone zooming in.
+  field: {
+    display: "contents",
+    "--damsko-text-base": font.textSm,
+    "--damsko-text-base-line": font.textSmLine,
+  },
 });
 
 /** How wide the App's preview is drawn, as `/apps/<id>`'s address says. */
@@ -438,7 +454,10 @@ const PageChoice = ({
   const [typed, setTyped] = useState("");
   // What a page is listed by: the route without its search and hash.
   const path = at.slice(0, pathEnd(at));
-  const pageOf = pageFinder(pages);
+  // Until the frame names its build's pages (a draft not built yet), the
+  // App's `/` is there to go back to.
+  const known = pages.length === 0 ? ["/"] : pages;
+  const pageOf = pageFinder(known);
   const opened = useOpened(pageOf, path);
   const nameOf = (page: string): string =>
     pageName(page) ?? t({ message: "Home", context: "an App's first page" });
@@ -452,8 +471,8 @@ const PageChoice = ({
   const address = typedPath(typed);
   const reached = search === "" ? undefined : pageOf(address);
   const target = reached === undefined ? "" : nameOf(reached);
-  const plain = pages.filter((page) => !takesValue(page));
-  const valued = pages.filter(takesValue);
+  const plain = known.filter((page) => !takesValue(page));
+  const valued = known.filter(takesValue);
   const go =
     reached === undefined || reached === address || opened.includes(address)
       ? []
@@ -545,8 +564,13 @@ const PageChoice = ({
           }}
           onInputValueChange={setTyped}
         >
-          <CommandInput aria-label={field} placeholder={field} />
-          <CommandEmpty>{t`No page has that name or address`}</CommandEmpty>
+          <div {...stylex.props(styles.field)}>
+            <CommandInput aria-label={field} placeholder={field} />
+          </div>
+          {/* Said only of a search: before one, the pages are listed. */}
+          {search === "" ? null : (
+            <CommandEmpty>{t`No page has that name or address`}</CommandEmpty>
+          )}
           <CommandList />
         </Command>
       </PopoverContent>
@@ -570,18 +594,20 @@ export const PreviewControls = ({
   return (
     <fieldset aria-label={t`Preview`} {...stylex.props(styles.group)}>
       <WidthChoice width={width} />
-      <ButtonGroup style={styles.pill}>
-        <Button
-          aria-label={t`Reload`}
-          onClick={onReload}
-          size="icon-xs"
-          style={styles.icon}
-          variant="ghost"
-        >
-          <Icon icon={RefreshCwIcon} />
-        </Button>
-        <PageChoice at={at} onPage={onPage} pages={pages} />
-      </ButtonGroup>
+      <span {...stylex.props(styles.joined)}>
+        <ButtonGroup style={styles.pill}>
+          <Button
+            aria-label={t`Reload`}
+            onClick={onReload}
+            size="icon-xs"
+            style={styles.icon}
+            variant="ghost"
+          >
+            <Icon icon={RefreshCwIcon} />
+          </Button>
+          <PageChoice at={at} onPage={onPage} pages={pages} />
+        </ButtonGroup>
+      </span>
       {opens === undefined ? null : (
         <Button
           aria-label={t`Open in a new tab`}
