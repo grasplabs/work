@@ -2469,6 +2469,7 @@ msgid "Accepted"
 msgstr "Zugesagt"
 
 #: src/agents/agent-page.tsx
+#: src/apps/app-settings.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -2489,6 +2490,10 @@ msgstr "Zugriff"
 #: src/agents/agent-page.tsx
 msgid "Access & connections"
 msgstr "Zugriff & Verbindungen"
+
+#: src/apps/app-settings.tsx
+msgid "Access and ownership"
+msgstr "Zugriff und Verantwortung"
 
 #: src/drafts/share-access.tsx
 msgid "Access for {name}"
@@ -4077,6 +4082,7 @@ msgstr "Erst in Einstellungen archivieren."
 msgid "Archived"
 msgstr "Archiviert"
 
+#: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
@@ -11943,7 +11949,6 @@ msgstr "Er ist noch nicht veröffentlicht."
 msgid "It isn't set up to answer the person its schedule works for."
 msgstr "Er ist nicht für die Person eingerichtet, für die sein Zeitplan arbeitet."
 
-#: src/apps/app-settings.tsx
 #: src/drafts/sharing.tsx
 msgid "It isn’t shared with anyone."
 msgstr "Es ist mit niemandem geteilt."
@@ -13654,10 +13659,6 @@ msgstr "Mehr zu {header}"
 msgid "More about its instructions"
 msgstr "Mehr über seine Anweisungen"
 
-#: src/apps/app-settings.tsx
-msgid "More about the owner"
-msgstr "Mehr zum Eigentümer"
-
 #: src/onboarding/sources-step.tsx
 msgid "More about these connections"
 msgstr "Mehr über diese Verbindungen"
@@ -13671,10 +13672,6 @@ msgstr "Mehr zu diesem Abschnitt"
 #: src/settings/section.tsx
 msgid "More about this setting"
 msgstr "Mehr zu dieser Einstellung"
-
-#: src/apps/app-settings.tsx
-msgid "More about who it’s for"
-msgstr "Mehr dazu, für wen sie gemacht ist"
 
 #: src/settings/chat-accounts.tsx
 msgid "More about your conversations in chat apps"
@@ -15099,6 +15096,7 @@ msgid "Not set up"
 msgstr "Nicht eingerichtet"
 
 #: src/agents/agents-overview.tsx
+#: src/apps/app-settings.tsx
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Noch nicht geteilt"
@@ -15895,6 +15893,7 @@ msgstr "Nur Sie sehen es, während Sie es ausprobieren. Sie teilen es, wenn es p
 msgid "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 msgstr "Nur Sie sehen sie. Sagen Sie Grasp im Chat, was sich ändern soll, und teilen Sie sie dann mit Ihrem Team."
 
+#: src/apps/app-settings.tsx
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Nur Sie sehen das"
@@ -17021,17 +17020,14 @@ msgstr "Drückt „{words}“"
 msgid "Preview"
 msgstr "Vorschau"
 
-#: src/settings/chat-look-settings.tsx
-msgid "Preview of your chat"
-msgstr "Vorschau Ihres Chats"
 #: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Preview"
 msgstr "Vorschau"
 
-#: src/chat/backdrop/preview.tsx
-msgid "Preview of your chat background"
-msgstr "Vorschau Ihres Chat-Hintergrunds"
+#: src/settings/chat-look-settings.tsx
+msgid "Preview of your chat"
+msgstr "Vorschau Ihres Chats"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -19887,6 +19883,11 @@ msgctxt "a memory others may read too"
 msgid "Shared"
 msgstr "Geteilt"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app, with people or teams"
+msgid "Shared"
+msgstr "Geteilt"
+
 #: src/brain/memory-share.tsx
 msgid "Shared {when}"
 msgstr "Geteilt am {when}"
@@ -20945,7 +20946,6 @@ msgstr "Aussage"
 msgid "Statements"
 msgstr "Aussagen"
 
-#: src/apps/app-settings.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
 #: src/routes/_shell.workflows.runs.tsx
@@ -25659,9 +25659,6 @@ msgstr "Visuelle Boards ansehen und organisieren"
 #: src/settings/staff-access.tsx
 msgid "View audit log"
 msgstr "Audit-Trail ansehen"
-#: src/apps/app-workspace.tsx
-msgid "View app"
-msgstr "App ansehen"
 
 #: src/drafts/draft-history.tsx
 msgid "View changes"
@@ -27012,10 +27009,6 @@ msgstr "Wer es macht"
 #: src/chat/plan-card.tsx
 msgid "Who gets it"
 msgstr "Wer es bekommt"
-
-#: src/apps/app-settings.tsx
-msgid "Who has access"
-msgstr "Wer Zugriff hat"
 
 #: src/connections/connector-prompts.ts
 msgid "Who joins or leaves the company in the next month?"

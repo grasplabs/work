@@ -385,7 +385,7 @@ describe(AppSettings, () => {
     }).toStrictEqual({ marks: true, inside: 0, madeFor: true });
   });
 
-  it("says in General who has access, and leads to Sharing keeping the chat, environment and width", async () => {
+  it("says in General who has access and where it stands, and leads to Sharing keeping the chat, environment and width", async () => {
     const router = await opened(fakeCore("builder"), "workspace");
     await act(async () => {
       router.history.push("/?chat=chat-1&env=live&width=tablet&view=settings");
@@ -397,12 +397,12 @@ describe(AppSettings, () => {
       (each) => each.textContent.trim() === "Manage"
     );
     expect({
-      said: document.body.textContent.includes("Who has accessWhoever made it"),
+      said: document.body.textContent.includes("AccessWhoever made it"),
       shared: manage?.parentElement?.textContent,
       to: manage?.getAttribute("href"),
     }).toStrictEqual({
       said: true,
-      shared: "AnnManage",
+      shared: "SharedAnnManage",
       to: "/apps/invoice-desk?chat=chat-1&env=live&width=tablet&view=settings&section=sharing",
     });
   });

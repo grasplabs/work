@@ -2469,6 +2469,7 @@ msgid "Accepted"
 msgstr "Aceptada"
 
 #: src/agents/agent-page.tsx
+#: src/apps/app-settings.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -2489,6 +2490,10 @@ msgstr "Acceso"
 #: src/agents/agent-page.tsx
 msgid "Access & connections"
 msgstr "Acceso y conexiones"
+
+#: src/apps/app-settings.tsx
+msgid "Access and ownership"
+msgstr "Acceso y propiedad"
 
 #: src/drafts/share-access.tsx
 msgid "Access for {name}"
@@ -4077,6 +4082,7 @@ msgstr "Primero archívala en Ajustes."
 msgid "Archived"
 msgstr "Archivados"
 
+#: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
@@ -11943,7 +11949,6 @@ msgstr "Aún no está publicado."
 msgid "It isn't set up to answer the person its schedule works for."
 msgstr "No está configurado para la persona para la que trabaja su horario."
 
-#: src/apps/app-settings.tsx
 #: src/drafts/sharing.tsx
 msgid "It isn’t shared with anyone."
 msgstr "No está compartido con nadie."
@@ -13654,10 +13659,6 @@ msgstr "Más sobre {header}"
 msgid "More about its instructions"
 msgstr "Más sobre sus instrucciones"
 
-#: src/apps/app-settings.tsx
-msgid "More about the owner"
-msgstr "Más sobre el propietario"
-
 #: src/onboarding/sources-step.tsx
 msgid "More about these connections"
 msgstr "Más sobre estas conexiones"
@@ -13671,10 +13672,6 @@ msgstr "Más sobre esta sección"
 #: src/settings/section.tsx
 msgid "More about this setting"
 msgstr "Más sobre este ajuste"
-
-#: src/apps/app-settings.tsx
-msgid "More about who it’s for"
-msgstr "Más sobre para quién está hecha"
 
 #: src/settings/chat-accounts.tsx
 msgid "More about your conversations in chat apps"
@@ -15099,6 +15096,7 @@ msgid "Not set up"
 msgstr "Sin configurar"
 
 #: src/agents/agents-overview.tsx
+#: src/apps/app-settings.tsx
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Aún no compartido"
@@ -15895,6 +15893,7 @@ msgstr "Solo tú lo ves mientras lo pruebas. Lo compartes cuando esté bien."
 msgid "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 msgstr "Solo tú la ves. Dile a Grasp en el chat qué cambiar y luego compártela con tu equipo."
 
+#: src/apps/app-settings.tsx
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Solo tú ves esto"
@@ -17021,17 +17020,14 @@ msgstr "Pulsa «{words}»"
 msgid "Preview"
 msgstr "Vista previa"
 
-#: src/settings/chat-look-settings.tsx
-msgid "Preview of your chat"
-msgstr "Vista previa de tu chat"
 #: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Preview"
 msgstr "Vista previa"
 
-#: src/chat/backdrop/preview.tsx
-msgid "Preview of your chat background"
-msgstr "Vista previa del fondo de tu chat"
+#: src/settings/chat-look-settings.tsx
+msgid "Preview of your chat"
+msgstr "Vista previa de tu chat"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -19887,6 +19883,11 @@ msgctxt "a memory others may read too"
 msgid "Shared"
 msgstr "Compartido"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app, with people or teams"
+msgid "Shared"
+msgstr "Compartida"
+
 #: src/brain/memory-share.tsx
 msgid "Shared {when}"
 msgstr "Compartido el {when}"
@@ -20945,7 +20946,6 @@ msgstr "Afirmación"
 msgid "Statements"
 msgstr "Afirmaciones"
 
-#: src/apps/app-settings.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
 #: src/routes/_shell.workflows.runs.tsx
@@ -25659,9 +25659,6 @@ msgstr "Consulta y organiza tableros visuales"
 #: src/settings/staff-access.tsx
 msgid "View audit log"
 msgstr "Ver el registro de auditoría"
-#: src/apps/app-workspace.tsx
-msgid "View app"
-msgstr "Ver app"
 
 #: src/drafts/draft-history.tsx
 msgid "View changes"
@@ -27012,10 +27009,6 @@ msgstr "Quién lo hace"
 #: src/chat/plan-card.tsx
 msgid "Who gets it"
 msgstr "Quién lo recibe"
-
-#: src/apps/app-settings.tsx
-msgid "Who has access"
-msgstr "Quién tiene acceso"
 
 #: src/connections/connector-prompts.ts
 msgid "Who joins or leaves the company in the next month?"

@@ -2469,6 +2469,7 @@ msgid "Accepted"
 msgstr "Accepted"
 
 #: src/agents/agent-page.tsx
+#: src/apps/app-settings.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -2489,6 +2490,10 @@ msgstr "Access"
 #: src/agents/agent-page.tsx
 msgid "Access & connections"
 msgstr "Access & connections"
+
+#: src/apps/app-settings.tsx
+msgid "Access and ownership"
+msgstr "Access and ownership"
 
 #: src/drafts/share-access.tsx
 msgid "Access for {name}"
@@ -4077,6 +4082,7 @@ msgstr "Archive it in its settings first."
 msgid "Archived"
 msgstr "Archived"
 
+#: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
@@ -11943,7 +11949,6 @@ msgstr "It isn't published yet."
 msgid "It isn't set up to answer the person its schedule works for."
 msgstr "It isn't set up to answer the person its schedule works for."
 
-#: src/apps/app-settings.tsx
 #: src/drafts/sharing.tsx
 msgid "It isn’t shared with anyone."
 msgstr "It isn’t shared with anyone."
@@ -13654,10 +13659,6 @@ msgstr "More about {header}"
 msgid "More about its instructions"
 msgstr "More about its instructions"
 
-#: src/apps/app-settings.tsx
-msgid "More about the owner"
-msgstr "More about the owner"
-
 #: src/onboarding/sources-step.tsx
 msgid "More about these connections"
 msgstr "More about these connections"
@@ -13671,10 +13672,6 @@ msgstr "More about this section"
 #: src/settings/section.tsx
 msgid "More about this setting"
 msgstr "More about this setting"
-
-#: src/apps/app-settings.tsx
-msgid "More about who it’s for"
-msgstr "More about who it’s for"
 
 #: src/settings/chat-accounts.tsx
 msgid "More about your conversations in chat apps"
@@ -15099,6 +15096,7 @@ msgid "Not set up"
 msgstr "Not set up"
 
 #: src/agents/agents-overview.tsx
+#: src/apps/app-settings.tsx
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Not shared yet"
@@ -15895,6 +15893,7 @@ msgstr "Only you see it while you try it. You share it when it's right."
 msgid "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 msgstr "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 
+#: src/apps/app-settings.tsx
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Only you see this"
@@ -17021,17 +17020,14 @@ msgstr "Presses \"{words}\""
 msgid "Preview"
 msgstr "Preview"
 
-#: src/settings/chat-look-settings.tsx
-msgid "Preview of your chat"
-msgstr "Preview of your chat"
 #: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Preview"
 msgstr "Preview"
 
-#: src/chat/backdrop/preview.tsx
-msgid "Preview of your chat background"
-msgstr "Preview of your chat background"
+#: src/settings/chat-look-settings.tsx
+msgid "Preview of your chat"
+msgstr "Preview of your chat"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -19887,6 +19883,11 @@ msgctxt "a memory others may read too"
 msgid "Shared"
 msgstr "Shared"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app, with people or teams"
+msgid "Shared"
+msgstr "Shared"
+
 #: src/brain/memory-share.tsx
 msgid "Shared {when}"
 msgstr "Shared {when}"
@@ -20945,7 +20946,6 @@ msgstr "Statement"
 msgid "Statements"
 msgstr "Statements"
 
-#: src/apps/app-settings.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
 #: src/routes/_shell.workflows.runs.tsx
@@ -25659,9 +25659,6 @@ msgstr "View and organize visual boards"
 #: src/settings/staff-access.tsx
 msgid "View audit log"
 msgstr "View audit log"
-#: src/apps/app-workspace.tsx
-msgid "View app"
-msgstr "View app"
 
 #: src/drafts/draft-history.tsx
 msgid "View changes"
@@ -27012,10 +27009,6 @@ msgstr "Who does it"
 #: src/chat/plan-card.tsx
 msgid "Who gets it"
 msgstr "Who gets it"
-
-#: src/apps/app-settings.tsx
-msgid "Who has access"
-msgstr "Who has access"
 
 #: src/connections/connector-prompts.ts
 msgid "Who joins or leaves the company in the next month?"

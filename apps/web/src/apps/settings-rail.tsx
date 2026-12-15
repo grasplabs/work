@@ -27,10 +27,12 @@ import { sectionLabels } from "./settings-sections.ts";
 import type { AppSettingsSection } from "./settings-sections.ts";
 
 // An App's settings sections as Grasp's own Settings list theirs: one
-// under the other at the start of the settings, an icon and a name each,
-// the open one on a soft fill. Where the settings are too narrow for a
-// list beside them (the `settings` container, app-settings.tsx), the
-// same links stand in one row over them that scrolls sideways. Each is an
+// under the other in a column of their own at the stage's start, the
+// whole height of the card and a hairline from the open section, as Code
+// and Data split it; an icon and a name each, the open one on a soft fill.
+// Where the settings are too narrow for a column beside them (the
+// `settings` container, app-settings.tsx), the same links stand in one
+// row over them, a hairline under it, that scrolls sideways. Each is an
 // address: in the App's workspace it keeps the chat, the environment and
 // the preview's width it was opened with; on the settings page, the
 // section alone.
@@ -47,11 +49,21 @@ const sectionIcons: Record<AppSettingsSection, IconData> = {
 };
 
 const styles = stylex.create({
-  // Beside the section, the list stays in view while the section scrolls.
+  // Its own column, or its own row: it stays where it is while the section
+  // scrolls, and scrolls itself where its links outgrow it.
   rail: {
-    position: { default: "static", [settingsRail.beside]: "sticky" },
-    top: space[6],
+    boxSizing: "border-box",
     minWidth: 0,
+    minHeight: 0,
+    overflowY: { default: "visible", [settingsRail.beside]: "auto" },
+    paddingBlock: space[3],
+    paddingInline: { default: space[6], [settingsRail.beside]: space[3] },
+    borderInlineEndWidth: size.hairline,
+    borderInlineEndStyle: { default: "none", [settingsRail.beside]: "solid" },
+    borderInlineEndColor: colors.border,
+    borderBlockEndWidth: size.hairline,
+    borderBlockEndStyle: { default: "solid", [settingsRail.beside]: "none" },
+    borderBlockEndColor: colors.border,
   },
   // A row that scrolls sideways, or the list beside the settings. Room
   // round the links for their focus rings, given back by the margin, so

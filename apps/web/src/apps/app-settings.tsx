@@ -9,6 +9,7 @@ import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { AlertAction, AlertTitle } from "@grasp-os/ui/components/alert";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Card,
@@ -48,9 +49,8 @@ import type { Session } from "../core.ts";
 import { readPeople, readTeams } from "../directory.ts";
 import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
-import { StatusBadge } from "../drafts/status-badge.tsx";
 import { formatDateTime, formatList } from "../format.ts";
-import { InfoTip, WithInfo } from "../frame/info-tip.tsx";
+import { InfoTip } from "../frame/info-tip.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
@@ -66,7 +66,7 @@ import { AppOwner } from "./app-owner.tsx";
 import { RemoveApp, removesApp } from "./app-remove.tsx";
 import { ResetAppData } from "./app-reset.tsx";
 import { buildsApp, sharesApp } from "./app-role.ts";
-import { ArchiveDialog, StatusNote, useStatusMove } from "./app-status.tsx";
+import { ArchiveDialog, useStatusMove, useStatusNote } from "./app-status.tsx";
 import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
 import { AppWorkflows } from "./app-workflows.tsx";
 import { catalogOrNone, connectionsOrEmpty } from "./binding-connect.ts";
@@ -165,51 +165,59 @@ export const Read = <T,>({
   );
 };
 
-// How wide the open section grows beside the list of sections: Damsko
-// has no token for a settings page's measure.
-const SETTINGS_MEASURE = "52rem";
+// How wide the open section grows in its pane: Damsko has no token for a
+// settings page's measure.
+const SETTINGS_MEASURE = "48rem";
 const INTEGRATION_MIN = "20rem";
 
 const styles = stylex.create({
-  // What scrolls: the whole settings, so the wheel moves them wherever the
-  // pointer is, to the card's edge; the container the list of sections
-  // asks whether it has room beside the section (settings-rail.tsx).
+  // The container the list of sections asks whether it has room beside
+  // the open one (settings-rail.tsx).
   settings: {
     containerType: "inline-size",
     containerName: "settings",
+    display: "flex",
+    flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
     minWidth: 0,
-    overflowY: "auto",
   },
-  // The list of sections and the open one side by side, the pair in the
-  // middle, once there is room; else the list a row over the section. In
-  // from the pane's edges as the reference's app shell sets every page in
-  // (28px under the bar, 24px at the sides), its usual room at its end.
+  // The stage split in two, edge to edge, as Code and Data split it: the
+  // list of sections in its column at the start, the open one in what is
+  // left; else the list a row over the section.
   layout: {
     display: "grid",
+    flexGrow: 1,
+    minHeight: 0,
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [settingsRail.beside]: `${settingsRail.width} minmax(0, ${SETTINGS_MEASURE})`,
+      [settingsRail.beside]: `${settingsRail.width} minmax(0, 1fr)`,
     },
-    justifyContent: "center",
-    alignItems: "start",
-    columnGap: space[10],
-    rowGap: space[6],
+    gridTemplateRows: {
+      default: "auto minmax(0, 1fr)",
+      [settingsRail.beside]: "minmax(0, 1fr)",
+    },
+  },
+  // What scrolls: the open section, to the card's edge, the list staying.
+  pane: { minHeight: 0, minWidth: 0, overflowY: "auto" },
+  // The open section in the pane's middle, its groups a step apart, as a
+  // Settings page's. In from the pane's edges as the reference's app shell
+  // sets every page in (28px under the bar, 24px at the sides), with its
+  // usual room at its end.
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space[8],
     boxSizing: "border-box",
+    width: "100%",
+    maxWidth: `calc(${SETTINGS_MEASURE} + 2 * ${space[6]})`,
+    marginInline: "auto",
     paddingTop: `calc(${space[7]} + ${space[2]})`,
     paddingInline: space[6],
     paddingBottom: space[10],
   },
   // A settings page has its way back above it, with its own room.
-  layoutPageTop: { paddingTop: space[3] },
-  // The open section: its groups a step apart, as a Settings page's.
-  column: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space[8],
-    minWidth: 0,
-  },
+  columnPageTop: { paddingTop: space[3] },
   line: {
     display: "flex",
     flexWrap: "wrap",
@@ -217,18 +225,11 @@ const styles = stylex.create({
     gap: space[3],
     minWidth: 0,
   },
-  fact: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space[1],
-  },
   // A fact's value, or the link and its button, from the start of the
   // row's control column, as the reference's fact rows stand: a Field's
   // row puts a narrower control at the column's end.
   value: { justifySelf: "stretch" },
   sections: { display: "flex", flexDirection: "column", gap: space[8] },
-  section: { display: "flex", flexDirection: "column", gap: space[3] },
   // Two columns once there is room for both: Damsko has no token for a
   // list item's measure.
   integrations: {
@@ -501,13 +502,13 @@ type SettingsWithin = "workspace" | "page";
 const NAMED = 3;
 
 /**
- * Who opens the App, at a glance: whom it is shared with, a few by name
- * and the rest counted, besides whoever made it and the admins, who
- * always may;
- * and the way to Sharing, which keeps the chat, the environment and the
- * preview's width in the workspace.
+ * Who opens the App, at a glance, as one row: where it stands (a badge,
+ * and what that means while it is a draft or archived), whom it is shared
+ * with, a few by name and the rest counted, and the way to Sharing, which
+ * keeps the chat, the environment and the preview's width in the
+ * workspace.
  */
-const WhoHasAccess = ({
+const AccessRow = ({
   app,
   members,
   nameOf,
@@ -519,6 +520,7 @@ const WhoHasAccess = ({
   within: SettingsWithin;
 }) => {
   const { t } = useLingui();
+  const note = useStatusNote(app);
   const named = members.slice(0, NAMED).map((member) => {
     if (member.type === "person") {
       return nameOf(member);
@@ -529,22 +531,35 @@ const WhoHasAccess = ({
   const rest = members.length - named.length;
   const summary =
     members.length === 0
-      ? t`It isn’t shared with anyone.`
+      ? t`Not shared yet`
       : formatList(
           rest === 0
             ? named
             : [...named, t`${plural(rest, { one: "# more", other: "# more" })}`]
         );
   const label = sharesApp(app) ? t`Manage` : t`See all`;
+  let badge = (
+    <Badge variant="success">
+      {t({ message: "Shared", context: "an app, with people or teams" })}
+    </Badge>
+  );
+  if (app.archived) {
+    badge = (
+      <Badge>{t({ message: "Archived", context: "an App put away" })}</Badge>
+    );
+  } else if (app.currentVersion === null || members.length === 0) {
+    badge = <Badge variant="warning">{t`Only you see this`}</Badge>;
+  }
   return (
     <Field orientation="responsive">
       <FieldContent>
-        <FieldTitle>{t`Who has access`}</FieldTitle>
+        <FieldTitle>{t`Access`}</FieldTitle>
         <FieldDescription>
-          {t`Whoever made it and the admins can always open it.`}
+          {note ?? t`Whoever made it and the admins can always open it.`}
         </FieldDescription>
       </FieldContent>
       <div {...stylex.props(styles.line, styles.value)}>
+        {badge}
         <Text as="span" size="sm">
           {summary}
         </Text>
@@ -596,8 +611,13 @@ const GeneralForm = ({
   const { t } = useLingui();
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
+  // Which card the last change was made in, where its failure shows.
+  const [changedIn, setChangedIn] = useState<"about" | "access">("about");
   const { members, people, answerers: eligible } = read;
   const change = (changes: AppChanges): void => {
+    setChangedIn(
+      "name" in changes || "description" in changes ? "about" : "access"
+    );
     void run(async (session) => {
       await changeThenRefresh(
         async () => await session.apps.update(app.id, changes),
@@ -647,6 +667,10 @@ const GeneralForm = ({
   const disabled = !builds || busy;
   const person = names.get(app.owner);
   const date = formatDateTime(app.createdAt);
+  const failed = (card: "about" | "access") =>
+    failure === undefined || changedIn !== card ? null : (
+      <RowAlert variant="destructive">{failure}</RowAlert>
+    );
   return (
     <>
       {/* Who made it and when, under the group's title, not loose on the
@@ -690,24 +714,56 @@ const GeneralForm = ({
               value={app.description}
             />
           </SettingRow>
-          <Field orientation="responsive">
-            <FieldContent>
-              <FieldTitle>{t`Status`}</FieldTitle>
-            </FieldContent>
-            <div {...stylex.props(styles.fact, styles.value)}>
-              <StatusBadge archived={app.archived} live={app.currentVersion} />
-              <StatusNote app={app} />
-            </div>
-          </Field>
-          <WhoHasAccess
+          {builds && !app.archived ? (
+            <Field orientation="responsive">
+              <FieldContent>
+                <FieldTitle>{t`Link`}</FieldTitle>
+              </FieldContent>
+              <OwnLink app={app} />
+            </Field>
+          ) : null}
+          {failed("about")}
+        </FieldGroup>
+      </SettingsGroup>
+      <SettingsGroup flush title={t`Access and ownership`}>
+        <FieldGroup>
+          <AccessRow
             app={app}
             members={members}
             nameOf={nameOf}
             within={within}
           />
+          <Field orientation="responsive">
+            <FieldContent>
+              <FieldTitle>
+                {t({
+                  message: "Owner",
+                  context: "who answers for an app",
+                })}
+              </FieldTitle>
+              <FieldDescription>
+                {t`Who answers for the App: who is asked about it and decides what changes.`}
+              </FieldDescription>
+            </FieldContent>
+            {/* The platform's one owner control, as a workflow's line has it. */}
+            <AppOwner
+              // Not read for someone who doesn't build it, who only looks.
+              answerers={builds ? eligible : (eligible ?? [])}
+              disabled={disabled}
+              onPick={(responsible) => {
+                change({ responsible });
+              }}
+              onRetry={() => {
+                void router.invalidate();
+              }}
+              owner={{
+                id: app.responsible,
+                name: personName(app.responsible),
+              }}
+            />
+          </Field>
           <SettingRow
-            info={t`Shown with the App. It opens the App to nobody: who may use it is who it is shared with.`}
-            infoLabel={t`More about who it’s for`}
+            help={t`Shown with the App. It opens the App to nobody: who may use it is who it is shared with.`}
             label={t`Made for`}
           >
             <Select
@@ -733,48 +789,7 @@ const GeneralForm = ({
               <SelectContent />
             </Select>
           </SettingRow>
-          <Field orientation="responsive">
-            <FieldContent>
-              <WithInfo
-                info={t`Who answers for the App: who is asked about it and decides what changes.`}
-                label={t`More about the owner`}
-              >
-                <FieldTitle>
-                  {t({
-                    message: "Owner",
-                    context: "who answers for an app",
-                  })}
-                </FieldTitle>
-              </WithInfo>
-            </FieldContent>
-            {/* The platform's one owner control, as a workflow's line has it. */}
-            <AppOwner
-              // Not read for someone who doesn't build it, who only looks.
-              answerers={builds ? eligible : (eligible ?? [])}
-              disabled={disabled}
-              onPick={(responsible) => {
-                change({ responsible });
-              }}
-              onRetry={() => {
-                void router.invalidate();
-              }}
-              owner={{
-                id: app.responsible,
-                name: personName(app.responsible),
-              }}
-            />
-          </Field>
-          {builds && !app.archived ? (
-            <Field orientation="responsive">
-              <FieldContent>
-                <FieldTitle>{t`Link`}</FieldTitle>
-              </FieldContent>
-              <OwnLink app={app} />
-            </Field>
-          ) : null}
-          {failure === undefined ? null : (
-            <RowAlert variant="destructive">{failure}</RowAlert>
-          )}
+          {failed("access")}
         </FieldGroup>
       </SettingsGroup>
       {builds ? (
@@ -1057,27 +1072,29 @@ export const AppSettings = ({
   const section = asked ?? "general";
   return (
     <div {...stylex.props(styles.settings)}>
-      <div
-        {...stylex.props(
-          styles.layout,
-          within === "page" && styles.layoutPageTop
-        )}
-      >
+      <div {...stylex.props(styles.layout)}>
         <SettingsRail
           app={app.id}
           section={section}
           sections={sections}
           within={within}
         />
-        <div {...stylex.props(styles.column)}>
-          <SectionBody
-            app={app}
-            builds={builds}
-            identity={identity}
-            key={`${app.id}/${section}`}
-            section={section}
-            within={within}
-          />
+        <div {...stylex.props(styles.pane)}>
+          <div
+            {...stylex.props(
+              styles.column,
+              within === "page" && styles.columnPageTop
+            )}
+          >
+            <SectionBody
+              app={app}
+              builds={builds}
+              identity={identity}
+              key={`${app.id}/${section}`}
+              section={section}
+              within={within}
+            />
+          </div>
         </div>
       </div>
     </div>

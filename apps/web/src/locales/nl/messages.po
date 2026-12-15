@@ -2469,6 +2469,7 @@ msgid "Accepted"
 msgstr "Geaccepteerd"
 
 #: src/agents/agent-page.tsx
+#: src/apps/app-settings.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -2489,6 +2490,10 @@ msgstr "Toegang"
 #: src/agents/agent-page.tsx
 msgid "Access & connections"
 msgstr "Toegang en koppelingen"
+
+#: src/apps/app-settings.tsx
+msgid "Access and ownership"
+msgstr "Toegang en eigenaarschap"
 
 #: src/drafts/share-access.tsx
 msgid "Access for {name}"
@@ -4077,6 +4082,7 @@ msgstr "Archiveer hem eerst in Instellingen."
 msgid "Archived"
 msgstr "Gearchiveerd"
 
+#: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
@@ -11943,7 +11949,6 @@ msgstr "Hij is nog niet gepubliceerd."
 msgid "It isn't set up to answer the person its schedule works for."
 msgstr "Hij is niet ingesteld voor de persoon voor wie zijn schema werkt."
 
-#: src/apps/app-settings.tsx
 #: src/drafts/sharing.tsx
 msgid "It isn’t shared with anyone."
 msgstr "Het is met niemand gedeeld."
@@ -13654,10 +13659,6 @@ msgstr "Meer over {header}"
 msgid "More about its instructions"
 msgstr "Meer over de instructies"
 
-#: src/apps/app-settings.tsx
-msgid "More about the owner"
-msgstr "Meer over de eigenaar"
-
 #: src/onboarding/sources-step.tsx
 msgid "More about these connections"
 msgstr "Meer over deze koppelingen"
@@ -13671,10 +13672,6 @@ msgstr "Meer over dit onderdeel"
 #: src/settings/section.tsx
 msgid "More about this setting"
 msgstr "Meer over deze instelling"
-
-#: src/apps/app-settings.tsx
-msgid "More about who it’s for"
-msgstr "Meer over voor wie ze gemaakt is"
 
 #: src/settings/chat-accounts.tsx
 msgid "More about your conversations in chat apps"
@@ -15099,6 +15096,7 @@ msgid "Not set up"
 msgstr "Niet ingesteld"
 
 #: src/agents/agents-overview.tsx
+#: src/apps/app-settings.tsx
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Nog niet gedeeld"
@@ -15895,6 +15893,7 @@ msgstr "Alleen jij ziet het terwijl je het uitprobeert. Je deelt het als het goe
 msgid "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 msgstr "Alleen jij ziet hem. Vertel Grasp in de chat wat er moet veranderen en deel hem dan met je team."
 
+#: src/apps/app-settings.tsx
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Alleen jij ziet dit"
@@ -17021,17 +17020,14 @@ msgstr "Drukt op \"{words}\""
 msgid "Preview"
 msgstr "Voorbeeld"
 
-#: src/settings/chat-look-settings.tsx
-msgid "Preview of your chat"
-msgstr "Voorbeeld van je chat"
 #: src/apps/studio-views.tsx
 msgctxt "an app's workspace view"
 msgid "Preview"
 msgstr "Voorbeeld"
 
-#: src/chat/backdrop/preview.tsx
-msgid "Preview of your chat background"
-msgstr "Voorbeeld van je chatachtergrond"
+#: src/settings/chat-look-settings.tsx
+msgid "Preview of your chat"
+msgstr "Voorbeeld van je chat"
 
 #: src/apps/preview-controls.tsx
 msgid "Preview width: {name}"
@@ -19887,6 +19883,11 @@ msgctxt "a memory others may read too"
 msgid "Shared"
 msgstr "Gedeeld"
 
+#: src/apps/app-settings.tsx
+msgctxt "an app, with people or teams"
+msgid "Shared"
+msgstr "Gedeeld"
+
 #: src/brain/memory-share.tsx
 msgid "Shared {when}"
 msgstr "Gedeeld op {when}"
@@ -20945,7 +20946,6 @@ msgstr "Uitspraak"
 msgid "Statements"
 msgstr "Uitspraken"
 
-#: src/apps/app-settings.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
 #: src/routes/_shell.workflows.runs.tsx
@@ -25659,9 +25659,6 @@ msgstr "Visuele borden bekijken en ordenen"
 #: src/settings/staff-access.tsx
 msgid "View audit log"
 msgstr "Audittrail bekijken"
-#: src/apps/app-workspace.tsx
-msgid "View app"
-msgstr "App bekijken"
 
 #: src/drafts/draft-history.tsx
 msgid "View changes"
@@ -27012,10 +27009,6 @@ msgstr "Wie het doet"
 #: src/chat/plan-card.tsx
 msgid "Who gets it"
 msgstr "Wie het krijgt"
-
-#: src/apps/app-settings.tsx
-msgid "Who has access"
-msgstr "Wie toegang heeft"
 
 #: src/connections/connector-prompts.ts
 msgid "Who joins or leaves the company in the next month?"
