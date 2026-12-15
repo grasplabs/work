@@ -149,6 +149,11 @@ msgstr "{account} · Pour l’entreprise"
 msgid "{account} · Only you"
 msgstr "{account} · Vous seul"
 
+#. {account} is one account of an app (an email address) whose sign-in ran out. “Signed out” is the word its row in the app's settings shows.
+#: src/connections/app/words.ts
+msgid "{account} is signed out."
+msgstr "{account} est déconnecté."
+
 #: src/apps/resource-bindings.tsx
 msgid "{account} on {name}"
 msgstr "{account} sur {name}"
@@ -156,6 +161,11 @@ msgstr "{account} sur {name}"
 #: src/apps/resource-bindings.tsx
 msgid "{account} on {name}, {resource}"
 msgstr "{account} sur {name}, {resource}"
+
+#. {account} is one account of an app (an email address) that has to be connected anew. “Stopped working” is the word its row in the app's settings shows.
+#: src/connections/app/words.ts
+msgid "{account} stopped working."
+msgstr "{account} ne fonctionne plus."
 
 #: src/frame/ui-words.tsx
 msgid "{action} {count} {unit}?"
@@ -4001,6 +4011,10 @@ msgstr "Les Apps ne peuvent pas s’ouvrir dans ce navigateur"
 msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
 msgstr "Les applications ne peuvent pas encore s’ouvrir, car leur adresse n’est pas configurée. Demandez à la personne qui a configuré Grasp pour votre entreprise."
 
+#: src/routes/_shell.connectors.index.tsx
+msgid "Apps connected for you or your company show here."
+msgstr "Les apps connectées pour vous ou votre entreprise s’affichent ici."
+
 #: src/workflows/files-and-apps.tsx
 msgid "Apps it works in"
 msgstr "Applications dans lesquelles il travaille"
@@ -4195,6 +4209,10 @@ msgstr "Demander un accès pour cette application"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Ask for the app you need, and an admin can add it."
 msgstr "Demandez l’app dont vous avez besoin, et un administrateur pourra l’ajouter."
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "Ask for the app you need, and Grasp checks what it takes to connect it."
+msgstr "Demandez l’app dont vous avez besoin, et Grasp vérifie ce qu’il faut pour la connecter."
 
 #: src/chat/global-chat.tsx
 #: src/settings/chat-look-settings.tsx
@@ -14972,6 +14990,7 @@ msgid "Nothing changed."
 msgstr "Rien n’a changé."
 
 #: src/agents/new-agent-steps.tsx
+#: src/routes/_shell.connectors.index.tsx
 msgid "Nothing connected yet"
 msgstr "Rien de connecté pour l'instant"
 
@@ -19171,6 +19190,10 @@ msgstr "Voir {list}"
 #: src/apps/app-settings.tsx
 msgid "See all"
 msgstr "Tout voir"
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "See all connectors"
+msgstr "Voir tous les connecteurs"
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx

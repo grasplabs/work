@@ -507,15 +507,28 @@ const Notices = ({
   );
 };
 
-/** A search that finds nothing: say so, and offer to ask for the app. */
-const NothingFound = ({ onRequest }: { onRequest: () => void }) => {
+/**
+ * A search that finds nothing: say so, and offer to ask for the app, which
+ * an admin adds, or for an admin, which Grasp looks into.
+ */
+const NothingFound = ({
+  admin,
+  onRequest,
+}: {
+  admin: boolean;
+  onRequest: () => void;
+}) => {
   const { t } = useLingui();
   return (
     <Empty style={styles.nothingFound}>
       <EmptyHeader>
         <EmptyMedia illustration="search" />
         <EmptyTitle>{t`No apps match your search`}</EmptyTitle>
-        <EmptyDescription>{t`Ask for the app you need, and an admin can add it.`}</EmptyDescription>
+        <EmptyDescription>
+          {admin
+            ? t`Ask for the app you need, and Grasp checks what it takes to connect it.`
+            : t`Ask for the app you need, and an admin can add it.`}
+        </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button onClick={onRequest} variant="outline">
@@ -525,6 +538,57 @@ const NothingFound = ({ onRequest }: { onRequest: () => void }) => {
       </EmptyContent>
     </Empty>
   );
+};
+
+/** Connected, with nothing connected yet and nothing searched: say so, and lead to every app. */
+const NothingConnected = ({ onAll }: { onAll: () => void }) => {
+  const { t } = useLingui();
+  return (
+    <Empty style={styles.nothingFound}>
+      <EmptyHeader>
+        <EmptyMedia illustration="nothing" />
+        <EmptyTitle>{t`Nothing connected yet`}</EmptyTitle>
+        <EmptyDescription>{t`Apps connected for you or your company show here.`}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={onAll} variant="outline">
+          {t`See all connectors`}
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+};
+
+/**
+ * Where the page shows no app: on Connected with nothing searched, that
+ * nothing is connected yet; else that nothing matches.
+ */
+const NothingShown = ({
+  connectedTab,
+  searched,
+  onRequest,
+}: {
+  connectedTab: boolean;
+  /** A search or a kind narrows the page. */
+  searched: boolean;
+  onRequest: () => void;
+}) => {
+  const { identity } = Route.useRouteContext();
+  const navigate = useNavigate({ from: "/connectors/" });
+  if (connectedTab && !searched) {
+    return (
+      <NothingConnected
+        onAll={() => {
+          void navigate({
+            replace: true,
+            resetScroll: false,
+            search: (last) => ({ ...last, show: undefined }),
+          });
+        }}
+      />
+    );
+  }
+  return <NothingFound admin={isAdmin(identity.role)} onRequest={onRequest} />;
 };
 
 /**
@@ -764,10 +828,12 @@ const Integrations = () => {
       integrations={integrations}
       nothing={
         loaded && shown === 0 ? (
-          <NothingFound
+          <NothingShown
+            connectedTab={show === "connected"}
             onRequest={() => {
               setRequesting(true);
             }}
+            searched={!overview}
           />
         ) : null
       }

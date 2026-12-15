@@ -149,6 +149,11 @@ msgstr "{account} · Voor het bedrijf"
 msgid "{account} · Only you"
 msgstr "{account} · Alleen jij"
 
+#. {account} is one account of an app (an email address) whose sign-in ran out. “Signed out” is the word its row in the app's settings shows.
+#: src/connections/app/words.ts
+msgid "{account} is signed out."
+msgstr "{account} is uitgelogd."
+
 #: src/apps/resource-bindings.tsx
 msgid "{account} on {name}"
 msgstr "{account} bij {name}"
@@ -156,6 +161,11 @@ msgstr "{account} bij {name}"
 #: src/apps/resource-bindings.tsx
 msgid "{account} on {name}, {resource}"
 msgstr "{account} bij {name}, {resource}"
+
+#. {account} is one account of an app (an email address) that has to be connected anew. “Stopped working” is the word its row in the app's settings shows.
+#: src/connections/app/words.ts
+msgid "{account} stopped working."
+msgstr "{account} werkt niet meer."
 
 #: src/frame/ui-words.tsx
 msgid "{action} {count} {unit}?"
@@ -4001,6 +4011,10 @@ msgstr "Apps kunnen niet openen in deze browser"
 msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
 msgstr "Apps kunnen nog niet openen, omdat hun adres niet is ingesteld. Vraag het aan wie Grasp voor je bedrijf heeft ingericht."
 
+#: src/routes/_shell.connectors.index.tsx
+msgid "Apps connected for you or your company show here."
+msgstr "Apps die voor jou of je bedrijf zijn gekoppeld, staan hier."
+
 #: src/workflows/files-and-apps.tsx
 msgid "Apps it works in"
 msgstr "Apps waarin hij werkt"
@@ -4195,6 +4209,10 @@ msgstr "Toegang vragen voor deze app"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Ask for the app you need, and an admin can add it."
 msgstr "Vraag de app aan die je nodig hebt, dan kan een beheerder hem toevoegen."
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "Ask for the app you need, and Grasp checks what it takes to connect it."
+msgstr "Vraag de app aan die je nodig hebt, dan zoekt Grasp uit wat er nodig is om hem te koppelen."
 
 #: src/chat/global-chat.tsx
 #: src/settings/chat-look-settings.tsx
@@ -13777,7 +13795,7 @@ msgstr "Heeft je nodig"
 #: src/connections/app/words.ts
 msgctxt "state of one app"
 msgid "Needs you"
-msgstr "Heeft je nodig"
+msgstr "Actie nodig"
 
 #: src/workflows/workflow-rows.tsx
 msgid "Needs your attention"
@@ -14972,6 +14990,7 @@ msgid "Nothing changed."
 msgstr "Niets gewijzigd."
 
 #: src/agents/new-agent-steps.tsx
+#: src/routes/_shell.connectors.index.tsx
 msgid "Nothing connected yet"
 msgstr "Nog niets gekoppeld"
 
@@ -19171,6 +19190,10 @@ msgstr "Bekijk {list}"
 #: src/apps/app-settings.tsx
 msgid "See all"
 msgstr "Alles bekijken"
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "See all connectors"
+msgstr "Alle connectoren bekijken"
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx

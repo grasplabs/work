@@ -23,6 +23,12 @@ export interface AppIntegrationWords {
   needsConnect: string;
   /** An app that works but has an account that needs someone: its row, its state. */
   needsYou: string;
+  /**
+   * Which account of an app needs someone, and how it stands, in its state's own word on its row
+   * ("Signed out", "Stopped working"): its sign-in ran out, or it has to be connected anew.
+   */
+  accountSignedOut: (account: string) => string;
+  accountStopped: (account: string) => string;
   connection: string;
   forYou: string;
   forEveryone: string;
@@ -182,6 +188,18 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     close: t`Close`,
     needsConnect: t`Connect again`,
     needsYou: t({ message: "Needs you", context: "state of one app" }),
+    accountSignedOut: (account) =>
+      t({
+        message: `${account} is signed out.`,
+        comment:
+          "{account} is one account of an app (an email address) whose sign-in ran out. “Signed out” is the word its row in the app's settings shows.",
+      }),
+    accountStopped: (account) =>
+      t({
+        message: `${account} stopped working.`,
+        comment:
+          "{account} is one account of an app (an email address) that has to be connected anew. “Stopped working” is the word its row in the app's settings shows.",
+      }),
     connection: t`Connection`,
     forYou: t`Only you`,
     forEveryone: t`Everyone`,

@@ -921,6 +921,14 @@ const adminConnectsSaid = async (
   return said;
 };
 
+/** What the page says where it shows no app: its title, its line and its button. */
+const empty = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="empty-title"], [data-slot="empty-description"], [data-slot="empty"] button'
+    ),
+  ].map((each) => wordsOf(each));
+
 describe("the Connectors pages, back from a sign-in", () => {
   afterEach(unmounted);
 
@@ -1042,6 +1050,49 @@ describe("the Connectors pages, back from a sign-in", () => {
       admin: [never, never, never, never],
       hidden: never,
       unlisted: [never, never],
+    });
+  });
+
+  it("says on Connected that nothing is connected yet and leads to every app, apart from a search that finds nothing, which asks an admin only of a member", async () => {
+    await shown("/connectors?show=connected", [], person(), kindsCatalog);
+    const nothingYet = empty();
+    await press(button("See all connectors"));
+    const all = document
+      .querySelector('[role="tab"][aria-selected="true"]')
+      ?.textContent.trim();
+    unmounted();
+    await shown(
+      "/connectors?show=connected&q=nowhere",
+      [],
+      person(),
+      kindsCatalog
+    );
+    const admin = empty();
+    unmounted();
+    await shown(
+      "/connectors?show=connected&q=nowhere",
+      [],
+      person({ role: "user" }),
+      kindsCatalog
+    );
+
+    expect({ nothingYet, all, admin, member: empty() }).toStrictEqual({
+      nothingYet: [
+        "Nothing connected yet",
+        "Apps connected for you or your company show here.",
+        "See all connectors",
+      ],
+      all: "All",
+      admin: [
+        "No apps match your search",
+        "Ask for the app you need, and Grasp checks what it takes to connect it.",
+        "Request app",
+      ],
+      member: [
+        "No apps match your search",
+        "Ask for the app you need, and an admin can add it.",
+        "Request app",
+      ],
     });
   });
 

@@ -43,7 +43,7 @@ import { useAppOf } from "./app-of.tsx";
 import { ConnectedButton } from "./app/connected-button.tsx";
 import type { App, AppState } from "./app/model.ts";
 import { AppPage } from "./app/page.tsx";
-import { headSaysAdminConnects, StateWord } from "./app/parts.tsx";
+import { headSaysAdminConnects, needingLine, StateWord } from "./app/parts.tsx";
 import type { AppActions } from "./app/parts.tsx";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { membersConnect, waitsForAdmin } from "./connect-dialog.tsx";
@@ -279,17 +279,21 @@ const ConnectedControl = ({
   );
 };
 
-/** The line under an app's name: its facts, plus any attention state (healthy "Connected" lives in the head action pill). */
+/**
+ * The line under an app's name: its facts, plus any attention state (healthy "Connected" lives in
+ * the head action pill). Where an account needs someone beside one that works, which one and how it
+ * stands, in the words its row in the settings says.
+ */
 const ConnectorMetaLine = ({
   integration,
-  state,
+  app,
 }: {
   integration: Integration;
-  /** How this person's connection stands; none when there is none. */
-  state: AppState | undefined;
+  app: App;
 }) => {
   const words = useAppIntegrationWords();
   const metaOf = useConnectorMeta();
+  const state = app.connection?.state;
   const showState = state !== undefined && state !== "works";
   return (
     <>
@@ -302,7 +306,11 @@ const ConnectorMetaLine = ({
       {showState ? (
         <>
           <span aria-hidden="true">·</span>
-          <StateWord state={state} words={words} />
+          <StateWord
+            label={needingLine(app, words)}
+            state={state}
+            words={words}
+          />
         </>
       ) : null}
     </>
@@ -537,12 +545,7 @@ export const IntegrationAppPage = ({
         settingsLink={settingsLink}
         view={view}
         hero={<ConnectorHero integration={integration} />}
-        meta={
-          <ConnectorMetaLine
-            integration={integration}
-            state={app.connection?.state}
-          />
-        }
+        meta={<ConnectorMetaLine app={app} integration={integration} />}
         primary={
           <ConnectedControl
             identity={identity}

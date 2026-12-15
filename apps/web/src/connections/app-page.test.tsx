@@ -470,7 +470,7 @@ describe("a connected app's page", () => {
     });
   });
 
-  it("leaves signing in again and disconnecting to the account's row, not to the head's Manage menu", async () => {
+  it("offers signing in again in the head's Manage menu and on the account's row, and disconnecting on the row alone", async () => {
     const lapsed: ListedConnection = {
       id: "connection-1",
       source: "native",
@@ -518,7 +518,7 @@ describe("a connected app's page", () => {
         "Sign in to Microsoft 365 (sales@acme.test) again",
         "Disconnect Microsoft 365 (sales@acme.test)",
       ],
-      menu: ["Connect another account"],
+      menu: ["Sign in again", "Connect another account"],
     });
   });
 
@@ -784,51 +784,69 @@ describe("a connected app's page", () => {
     });
   });
 
-  it("keeps attention states in the subtitle and omits the green Connected pill when an account needs attention", async () => {
-    const lapsed: ListedConnection = {
-      id: "connection-1",
-      source: "native",
-      provider: "microsoft",
-      suite: true,
-      name: "Microsoft 365",
-      scope: "personal",
-      status: "needs_reauth",
-      ownerUserId: "u1",
-      connectedBy: "u1",
-      connectedByName: "Ada",
-      accountName: "sales@acme.test",
-      createdAt: "2026-10-01T00:00:00.000Z",
-    };
-    await shown(lapsed, {
-      app: {
-        ...entry,
+  it.each([
+    [
+      "signed out, to whoever may sign in to it again",
+      "personal",
+      person(),
+      "sales@acme.test is signed out.",
+    ],
+    [
+      "stopped, to a member where it is the company's",
+      "shared",
+      person({ role: "user" }),
+      "sales@acme.test stopped working.",
+    ],
+  ] as const)(
+    "says in the subtitle which account needs attention, %s, and omits the green Connected pill",
+    async (_how, scope, identity, said) => {
+      const lapsed: ListedConnection = {
+        id: "connection-1",
         source: "native",
-        id: "microsoft",
+        provider: "microsoft",
         suite: true,
         name: "Microsoft 365",
-      },
-      more: [
-        {
-          ...lapsed,
-          id: "connection-2",
-          status: "active",
-          accountName: "ops@acme.test",
+        scope,
+        status: "needs_reauth",
+        ownerUserId: scope === "personal" ? "u1" : null,
+        connectedBy: "u1",
+        connectedByName: "Ada",
+        accountName: "sales@acme.test",
+        createdAt: "2026-10-01T00:00:00.000Z",
+      };
+      await shown(lapsed, {
+        app: {
+          ...entry,
+          source: "native",
+          id: "microsoft",
+          suite: true,
+          name: "Microsoft 365",
         },
-      ],
-      view: "overview",
-    });
-    const header = document.querySelector("header");
+        more: [
+          {
+            ...lapsed,
+            id: "connection-2",
+            status: "active",
+            accountName: "ops@acme.test",
+          },
+        ],
+        view: "overview",
+        identity,
+      });
+      const header = document.querySelector("header");
 
-    expect({
-      subtitle: header?.querySelector("p")?.textContent,
-      action: header?.querySelector('[data-slot="connected-action"]'),
-      status: header?.querySelector('[data-slot="connected-status"]'),
-    }).toStrictEqual({
-      subtitle: "Built-in·Other·Needs you",
-      action: null,
-      status: null,
-    });
-  });
+      expect({
+        subtitle: header?.querySelector("p")?.textContent,
+        action: header?.querySelector('[data-slot="connected-action"]'),
+        status: header?.querySelector('[data-slot="connected-status"]'),
+      }).toStrictEqual({
+        // The word its row in the settings says.
+        subtitle: `Built-in·Other·${said}`,
+        action: null,
+        status: null,
+      });
+    }
+  );
 
   it("distinguishes multiple unnamed shared accounts by owner, date, company scope and short id through chooser and confirmation", async () => {
     const first: ListedConnection = {
