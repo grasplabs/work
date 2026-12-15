@@ -6,6 +6,11 @@ import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
 import type { HeldBinding } from "./capability.ts";
 import { chatPlatformSchema } from "./chat.ts";
+import {
+  companyToolClasses,
+  companyToolClassSchema,
+} from "./company-tool-classes.ts";
+import type { CompanyToolClass } from "./company-tool-classes.ts";
 import type { CatalogGroup } from "./connect-names.ts";
 import { attachmentBytesSchema } from "./connector-attachments.ts";
 import type { AttachmentEntry } from "./connector-attachments.ts";
@@ -27,6 +32,11 @@ import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
 import { eventTypeSchema, recordsChangedSchema } from "./workflows.ts";
 
+export {
+  companyToolClasses,
+  companyToolClassSchema,
+} from "./company-tool-classes.ts";
+export type { CompanyToolClass } from "./company-tool-classes.ts";
 export { catalogGroups } from "./connect-names.ts";
 export type { CatalogGroup } from "./connect-names.ts";
 
@@ -198,18 +208,6 @@ export const connectionPersonSchema = z.strictObject({
     .max(8),
 });
 export type ConnectionPerson = z.infer<typeof connectionPersonSchema>;
-
-/** The classes a company turns on or off: all but `never`, which nothing does. */
-export const companyToolClasses = [
-  "read-own",
-  "read-company",
-  "change-own",
-  "change-company",
-  "reach-others",
-  "read-others",
-] as const satisfies readonly Exclude<ToolClass, "never">[];
-export const companyToolClassSchema = z.enum(companyToolClasses);
-export type CompanyToolClass = z.infer<typeof companyToolClassSchema>;
 
 /**
  * A connector made from an MCP server's URL (connect's

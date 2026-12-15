@@ -37,13 +37,6 @@ const styles = stylex.create({
   },
 });
 
-/** What was typed and couldn't be saved before an editor opened. */
-interface Unsaved {
-  text: string;
-  change: string;
-  failure: string;
-}
-
 /** An editor's draft: what was typed, and the version it started from. */
 interface Draft {
   text: string;
@@ -56,16 +49,6 @@ interface Tried {
   text: string;
   after: number;
 }
-
-/** The draft an editor opens with: what was handed over, typed over no version. */
-const draftOf = (unsaved: Unsaved | undefined): Draft | undefined =>
-  unsaved === undefined ? undefined : { text: unsaved.text, from: 0 };
-
-/** The save an editor opens having tried: the one handed over, under its change. */
-const triedOf = (unsaved: Unsaved | undefined): Tried | undefined =>
-  unsaved === undefined
-    ? undefined
-    : { change: unsaved.change, text: unsaved.text, after: 0 };
 
 /** The field's label, unless the card's title says it, and its sentence, if any. */
 const Words = ({
@@ -89,12 +72,10 @@ export const useInstructionDraft = ({
   file,
   saved,
   onSaved,
-  unsaved,
 }: {
   file: InstructionFileRef;
   saved: InstructionFileText | null;
   onSaved?: ((session: Session) => Promise<void>) | undefined;
-  unsaved?: Unsaved | undefined;
 }) => {
   const { t } = useLingui();
   const changedSince = t`Someone saved this file since you started. Put your changes aside to see their version, then make yours again.`;
@@ -102,15 +83,13 @@ export const useInstructionDraft = ({
   const { busy, failure, run } = useCoreAction();
   // What they typed, and the version they started from: saved only after
   // that version, so a save never overwrites one they didn't see.
-  const [draft, setDraft] = useState(draftOf(unsaved));
-  // Why the text handed over wasn't saved, until a save is tried here.
-  const [handedFailure, setHandedFailure] = useState(unsaved?.failure);
+  const [draft, setDraft] = useState<Draft>();
   // The last save tried, by the change that names it, its text and the
   // version it started from: the same text from the same version again
   // (one whose answer was lost) names the same change, so core saves it
   // once; any other text, a save from another version, or any save after
   // one went through, is a change of its own.
-  const [tried, setTried] = useState(triedOf(unsaved));
+  const [tried, setTried] = useState<Tried>();
   const savedText = saved?.text ?? "";
   // A save the page now shows landed (its text, past the version it
   // started from) is done: its change is never sent again.
@@ -141,7 +120,6 @@ export const useInstructionDraft = ({
         ? tried.change
         : crypto.randomUUID();
     setTried({ change, text: sent, after: draft.from });
-    setHandedFailure(undefined);
     await run(async (session) => {
       await changeThenRefresh(
         async () => {
@@ -172,7 +150,7 @@ export const useInstructionDraft = ({
       {stale ? (
         <ErrorText>{changedSince}</ErrorText>
       ) : (
-        <ErrorText>{failure ?? handedFailure}</ErrorText>
+        <ErrorText>{failure}</ErrorText>
       )}
       {stale ? (
         <Button
@@ -207,7 +185,6 @@ export const InstructionFileEditor = ({
   labelHidden,
   description,
   onSaved,
-  unsaved,
 }: {
   file: InstructionFileRef;
   /** The file as it is now; null while it was never written. */
@@ -218,16 +195,10 @@ export const InstructionFileEditor = ({
   description?: string;
   /** What else a save asks of core, once it landed and before the page is read again. */
   onSaved?: (session: Session) => Promise<void>;
-  /**
-   * What was typed and couldn't be saved before this editor opened: its
-   * unsaved draft, from no version, its save to be tried again under the
-   * same change, and why it failed, shown until the next save.
-   */
-  unsaved?: Unsaved | undefined;
 }) => {
   const { t } = useLingui();
   const { text, setText, feedback, busy, stale, changed, save } =
-    useInstructionDraft({ file, saved, onSaved, unsaved });
+    useInstructionDraft({ file, saved, onSaved });
   return (
     <Field disabled={busy} style={styles.whole}>
       <Words

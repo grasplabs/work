@@ -10,6 +10,7 @@ import { connectionsApi } from "./agent-connections.ts";
 import { connectorBuildApi } from "./agent-connector-build.ts";
 import { auditToolCall, requireOpenRun, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
+import { agentSetupApi } from "./agent-setup.ts";
 import { sharedSkillsApi, skillsApi } from "./agent-skills.ts";
 import { workflowBuildApi } from "./agent-workflow-build.ts";
 import { workflowsApi } from "./agent-workflows.ts";
@@ -169,6 +170,7 @@ export const agentApis: readonly AgentApi[] = [
   connectorBuildApi,
   skillsApi,
   brainAgentApi,
+  agentSetupApi,
 ];
 // Each name checked as the module loads, and each capability's name one
 // of its kind: `tools` and the model's own tools name each by it alone.
@@ -206,9 +208,12 @@ const buildingApiNames: ReadonlySet<string> = new Set([
   "workflowBuild",
   "connectorBuild",
 ]);
-const nonBuildingApis = agentApis.filter(
+const buildingApis = agentApis.filter((api) => api !== agentSetupApi);
+const nonBuildingApis = buildingApis.filter(
   ({ name }) => !buildingApiNames.has(name)
 );
+/** A chat's started to make an agent, which builds nothing else. */
+const setupApis = [...nonBuildingApis, agentSetupApi];
 
 /**
  * The APIs a chat's turn gets: a shared chat's (`sharedApis`), or the
@@ -216,15 +221,26 @@ const nonBuildingApis = agentApis.filter(
  * included: every agent reads the Brain, as far as where the turn reads
  * as lets it (brain-recall.ts). Building's only where the turn builds:
  * anyone else's builds are refused, so the APIs, and the tools they
- * bring, would only cost every request. In a chat app (`channel`), the
+ * bring, would only cost every request. Only a chat started to make an
+ * agent (`setsUp`) has the API that makes one, in place of building's. In
+ * a chat app (`channel`), the
  * chat API without files, which its questions never carry.
  */
-export const apisFor = (
-  shared: boolean,
-  builds: boolean,
-  channel: boolean
-): readonly AgentApi[] => {
-  let apis: readonly AgentApi[] = builds ? agentApis : nonBuildingApis;
+export const apisFor = ({
+  shared,
+  builds,
+  setsUp,
+  channel,
+}: {
+  shared: boolean;
+  builds: boolean;
+  setsUp: boolean;
+  channel: boolean;
+}): readonly AgentApi[] => {
+  let apis: readonly AgentApi[] = builds ? buildingApis : nonBuildingApis;
+  if (setsUp) {
+    apis = setupApis;
+  }
   if (shared) {
     apis = sharedApis;
   }

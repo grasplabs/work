@@ -29,6 +29,8 @@ export const agentErrors = defineErrorFamily({
     "The agent's name, job or picture can't be used. Check them and try again.",
   "agent.unknown": "This agent no longer exists.",
   "agent.name_taken": "Another agent already has that name.",
+  "agent.already_made":
+    "This chat already made its agent. Change that one, or start another from New agent.",
   "agent.too_many_own": `You've reached the limit of ${ownAgentsMax} agents. Delete one to create another.`,
   "agent.not_offered": "This agent isn't shared with your company.",
   "agent.own_off":

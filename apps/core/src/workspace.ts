@@ -15,7 +15,10 @@ import type {
   ChatSummary,
 } from "@grasp-os/shared/chat";
 import { foldOf, hasEvery, searchWordsOf } from "@grasp-os/shared/chat-search";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type {
+  CompanyToolClass,
+  ConnectionPerson,
+} from "@grasp-os/shared/connect";
 import { toHex } from "@grasp-os/shared/encoding";
 import { authErrors, internalErrors } from "@grasp-os/shared/errors";
 import {
@@ -141,11 +144,17 @@ const newChatIdSchema = z
   .pipe(chatIdSchema);
 
 /**
- * What "Make something" started `chat` to make, as kept with it; null for
+ * What `chat` was started to make, as kept with it; null for
  * any other chat, and for a kind that isn't made from a chat: that one
  * goes on as any other chat, never told it makes something else.
  */
-const makeOf = ({ makeKind }: Pick<Chat, "makeKind">): ChatMake | null => {
+const makeOf = ({
+  makeKind,
+  makeToolClasses,
+}: Pick<Chat, "makeKind" | "makeToolClasses">): ChatMake | null => {
+  if (makeKind === "agent") {
+    return { kind: "agent", toolClasses: makeToolClasses ?? [] };
+  }
   const kind = chatPlanKinds.find((each) => each === makeKind);
   return kind === undefined ? null : { kind };
 };
@@ -157,6 +166,7 @@ const summaryColumns = {
   createdAt: chats.createdAt,
   lastAt: chats.lastAt,
   makeKind: chats.makeKind,
+  makeToolClasses: chats.makeToolClasses,
   archivedAt: chats.archivedAt,
   readUpTo: chats.readUpTo,
   lastAnswerId: chats.lastAnswerId,
@@ -586,6 +596,7 @@ export class Workspace extends CoreObject {
           lastAt: now,
           personId,
           makeKind: make?.kind ?? null,
+          makeToolClasses: make?.kind === "agent" ? make.toolClasses : null,
           // Nothing seen yet: every answer is news until its person looks.
           readUpTo: 0,
         })
@@ -1819,6 +1830,52 @@ export class Workspace extends CoreObject {
   /** `personId`'s chat `chatId`, as their list shows it, listed or not. */
   chatSummary(chatId: unknown, personId: string): ChatSummary {
     return this.#summaryOf(this.#graspChat(chatId, personId));
+  }
+
+  /**
+   * What `personId`'s chat `chatId` sets up, for a chat started to make an
+   * agent (agent-setup.ts): the classes of tools its person switched on for
+   * it, and the agent it made, null until it has. Null for any other chat.
+   */
+  agentSetupOf(
+    chatId: unknown,
+    personId: string
+  ): { toolClasses: CompanyToolClass[]; agentId: string | null } | null {
+    const chat = this.#graspChat(chatId, personId);
+    return chat.makeKind === "agent"
+      ? { toolClasses: chat.makeToolClasses ?? [], agentId: chat.madeAgentId }
+      : null;
+  }
+
+  /**
+   * Keeps `agentId` as the agent `personId`'s chat `chatId` made, in place
+   * of `before`, the one the caller found kept (null for none): false,
+   * keeping nothing, when another was kept meanwhile, so one chat never
+   * makes two.
+   */
+  keepMadeAgent(
+    chatId: unknown,
+    personId: string,
+    agentId: string,
+    before: string | null
+  ): boolean {
+    const { id } = this.#graspChat(chatId, personId);
+    return (
+      this.#db
+        .update(chats)
+        .set({ madeAgentId: agentId })
+        .where(
+          and(
+            eq(chats.id, id),
+            eq(chats.makeKind, "agent"),
+            before === null
+              ? isNull(chats.madeAgentId)
+              : eq(chats.madeAgentId, before)
+          )
+        )
+        .returning({ id: chats.id })
+        .all().length === 1
+    );
   }
 
   /** Renames `personId`'s own chat, audited as `by`'s. */

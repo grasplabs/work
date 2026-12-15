@@ -8,7 +8,6 @@ import type { FirstAgentAccess } from "../agents/agent-page.tsx";
 import { SettingsSkeleton } from "../agents/skeletons.tsx";
 import { agentTabOf } from "../agents/tabs.tsx";
 import type { AgentTab } from "../agents/tabs.tsx";
-import { agentInstructionsFor } from "../agents/unsaved-instructions.ts";
 import type { Session } from "../core.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
@@ -71,7 +70,6 @@ const AgentRoutePage = () => {
     models,
     firstAccess,
     instructions,
-    unsaved,
     documents,
     apps,
   } = page.data;
@@ -81,7 +79,6 @@ const AgentRoutePage = () => {
       apps={apps}
       documents={documents}
       instructions={instructions}
-      unsaved={unsaved}
       first={agent.id === firstAgentId}
       key={agent.id}
       models={models}
@@ -141,9 +138,8 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
           session.connections.agentApps(id),
           session.connections.catalog(),
           // Its instruction file, which only whoever may change the agent
-          // reads (core's instruction-files.ts). With it, what its New
-          // agent page couldn't save, once the editor can show it.
-          agentInstructionsFor(session, id),
+          // reads (core's instruction-files.ts).
+          session.instructions.read({ scope: "agent", agentId: id }),
           // Which apps are connected, so a suggested app says whether it
           // still needs connecting.
           session.connections.list(),
@@ -161,9 +157,7 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
           [],
         people: listed.status === "fulfilled" ? listed.value : [],
         models: chosen.status === "fulfilled" ? chosen.value.models : [],
-        instructions:
-          told.status === "fulfilled" ? told.value.instructions : undefined,
-        unsaved: told.status === "fulfilled" ? told.value.unsaved : undefined,
+        instructions: told.status === "fulfilled" ? told.value : undefined,
         documents: kept.status === "fulfilled" ? kept.value : undefined,
         apps: {
           apps: apps.status === "fulfilled" ? apps.value : undefined,

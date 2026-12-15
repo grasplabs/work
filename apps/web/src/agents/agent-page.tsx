@@ -71,7 +71,7 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { modelName } from "../chat/composer.tsx";
@@ -114,8 +114,6 @@ import {
 import { AgentWakes } from "./agent-wakes.tsx";
 import { AgentsOff, AssistantSettingsNote } from "./agents-off.tsx";
 import type { AgentTab } from "./tabs.tsx";
-import { forgetUnsaved } from "./unsaved-instructions.ts";
-import type { UnsavedInstructions } from "./unsaved-instructions.ts";
 import { useAgentChange } from "./use-agent-change.ts";
 import type { Change } from "./use-agent-change.ts";
 
@@ -543,8 +541,6 @@ interface PageProps {
    * undefined where core didn't say it.
    */
   instructions: InstructionFileText | null | undefined;
-  /** What was typed as it was made and couldn't be saved (unsaved-instructions.ts). */
-  unsaved?: UnsavedInstructions | undefined;
   /**
    * Its apps and the apps the company offers; undefined where core didn't
    * say them, and for the first agent, which has none of its own.
@@ -568,7 +564,7 @@ interface PageProps {
 }
 
 const useEditor = (props: PageProps) => {
-  const { agent, instructions, unsaved, tab } = props;
+  const { agent, instructions, tab } = props;
 
   const { t } = useLingui();
   const navigate = useNavigate();
@@ -576,13 +572,7 @@ const useEditor = (props: PageProps) => {
   const draft = useInstructionDraft({
     file: { scope: "agent", agentId: agent.id },
     saved: instructions ?? null,
-    unsaved,
   });
-  useEffect(() => {
-    if (unsaved !== undefined && instructions !== undefined) {
-      forgetUnsaved(agent.id);
-    }
-  }, [agent.id, unsaved, instructions]);
   const can = !busy && !draft.busy;
   const [title, setTitle] = useState<string>();
   const [panel, setPanel] = useState<"apps" | "documents" | "sharing">();

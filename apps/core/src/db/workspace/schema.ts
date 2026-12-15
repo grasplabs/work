@@ -3,7 +3,10 @@ import type { AuditActor } from "@grasp-os/shared/audit";
  * Workspace Durable Object SQLite: chats, agent state, and its person's
  * email preferences. Migrates itself on first wake-up after a release.
  */
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type {
+  CompanyToolClass,
+  ConnectionPerson,
+} from "@grasp-os/shared/connect";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { sql } from "drizzle-orm";
 import {
@@ -43,12 +46,25 @@ export const chats = sqliteTable(
      */
     personId: text("person_id").notNull(),
     /**
-     * What "Make something" started the chat to make (`ChatMake`): an App
-     * or a workflow; null for any other chat. Kept for good, so a reload
+     * What the chat was started to make (`ChatMake`): an App or a workflow,
+     * or an agent; null for any other chat. Kept for good, so a reload
      * offers what it came for. A kind no longer made from a chat is read as
      * none (`makeOf`).
      */
     makeKind: text("make_kind"),
+    /**
+     * For a chat started to make an agent: the classes of tools its person
+     * switched on for that agent before they started it, as a JSON array
+     * (`ChatMake`'s `toolClasses`). Null for any other chat.
+     */
+    makeToolClasses: text("make_tool_classes", {
+      mode: "json",
+    }).$type<CompanyToolClass[]>(),
+    /**
+     * The agent a chat started to make one made (agent-setup.ts), the only
+     * one its tools change; null until it is made.
+     */
+    madeAgentId: text("made_agent_id"),
     /**
      * When its person archived it: out of their list (`ChatsApi.list`),
      * kept whole, and opened, asked in and brought back as ever; null for

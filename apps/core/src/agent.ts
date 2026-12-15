@@ -397,19 +397,36 @@ export interface QuestionBuilt {
 export interface QuestionAbout {
   subject?: QuestionSubject | undefined;
   mentions?: readonly QuestionMention[] | undefined;
-  /** What "Make something" started the chat to make, if it did. */
+  /** What the chat was started to make, if it was. */
   make?: ChatMake | undefined;
   /** Build it, said to the chat's plan: what Grasp made of it. */
   built?: QuestionBuilt | undefined;
 }
 
 /**
- * What the model reads beside a question in a chat started to make an App
- * or a workflow: what the person came to make. How making goes is in the
- * prompt's making section.
+ * What the model reads beside a question in a chat started to make an
+ * agent: what the person came for, and how setting one up goes
+ * (agent-setup.ts).
+ */
+const agentNoteText = [
+  "The person started this chat from New agent: they are here to set up one new agent, by talking. Grasp already greeted them as that agent and asked what to call it and what it should handle. Answer as it would, warm and brief, in the person's language, in plain words.",
+  "- Call `listAgentSetupOptions` before anything else: what is in it is all there is. Never name a team, an app or a tool it doesn't list.",
+  "- Make the agent with `createAgent` as soon as you know what it should handle. Don't ask what they already said, what you can choose well yourself (its colour, its wording, a name when they gave none) or whether to go ahead. Ask one short question, in words, only when you can't tell what it should do.",
+  "- Write its instructions for this job, never general ones.",
+  "- When they say when it should work (every weekday at 9) and `canSchedule` is true, make it a company agent with that schedule. Where it is false, say it works when they ask it.",
+  "- A company agent has the tools the person switched on (`toolClasses`). When the job needs one they didn't, say which, and that they can turn it on under Settings.",
+  "- Then say in one or two short sentences what it does and when, and that they can keep changing it here. Change it with `updateAgentSetup`. You save it with its settings: never say it has started or did something already.",
+].join("\n");
+
+/**
+ * What the model reads beside a question in a chat started to make
+ * something: what the person came to make. How making an App or a workflow
+ * goes is in the prompt's making section.
  */
 const makeNoteText = ({ kind }: ChatMake): string =>
-  `The person started this chat from ${kind === "app" ? '"New app", to make an App: a page their team opens' : "Chat's start, to make a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
+  kind === "agent"
+    ? agentNoteText
+    : `The person started this chat from ${kind === "app" ? '"New app", to make an App: a page their team opens' : "Chat's start, to make a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
 
 /** What the model reads beside Build it: what was made, and building it. */
 export const builtNoteText = ({ app, workflow }: QuestionBuilt): string => {
@@ -519,8 +536,8 @@ export interface TurnContext {
    */
   builds?: boolean;
   /**
-   * What "Make something" started the chat to make, if it did: its
-   * questions before a plan are counted (`makeQuestionsLeft`).
+   * What the chat was started to make, if it was: for an App or a workflow,
+   * its questions before a plan are counted (`makeQuestionsLeft`).
    */
   make?: ChatMake;
 }

@@ -1,3 +1,4 @@
+import type { ChatMake } from "@grasp-os/shared/chat";
 import { useSyncExternalStore } from "react";
 
 import { forgetCardGround } from "../brain/thinking/card-ground.ts";
@@ -48,8 +49,16 @@ const notify = (): void => {
   }
 };
 
-/** The slot Grasp's chat shows: a subject's while its page is open, and its name. */
-let shown: { slot: ChatSlot; name?: string } = { slot: "chat" };
+/**
+ * The slot Grasp's chat shows: a subject's while its page is open, with its
+ * name, or that of a page which makes something, with what a chat started
+ * there makes.
+ */
+let shown: {
+  slot: ChatSlot;
+  name?: string | undefined;
+  make?: ChatMake | undefined;
+} = { slot: "chat" };
 
 /**
  * What a slot holds after `startAfresh`: no chat, and none to find, so the
@@ -182,10 +191,21 @@ export const useShownSlot = (): ChatSlot =>
 export const useShownName = (): string | undefined =>
   useSyncExternalStore(subscribe, () => shown.name);
 
-/** Has Grasp's chat show `slot`, about `name` (chat-subject.ts says which). */
-export const showSlot = (slot: ChatSlot, name?: string): void => {
-  if (slot !== shown.slot || name !== shown.name) {
-    shown = name === undefined ? { slot } : { slot, name };
+/** What a chat started in the shown slot makes; none but where a page makes something. */
+export const useShownMake = (): ChatMake | undefined =>
+  useSyncExternalStore(subscribe, () => shown.make);
+
+/**
+ * Has Grasp's chat show `slot`, about `name` (chat-subject.ts says which),
+ * where a chat it starts makes `make`.
+ */
+export const showSlot = (
+  slot: ChatSlot,
+  name?: string,
+  make?: ChatMake
+): void => {
+  if (slot !== shown.slot || name !== shown.name || make !== shown.make) {
+    shown = { slot, name, make };
     notify();
   }
 };

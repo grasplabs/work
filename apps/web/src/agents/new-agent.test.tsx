@@ -1,18 +1,19 @@
 // @vitest-environment happy-dom
-import { faceFrom } from "@grasp-os/shared/agents";
+import type { Agent, AgentInput } from "@grasp-os/shared/agents";
 import type {
-  Agent,
-  AgentInput,
-  AgentWake,
-  AgentWakeInput,
-} from "@grasp-os/shared/agents";
+  ChatMessage,
+  ChatQuestion,
+  ChatToolEvent,
+  ChatUpdate,
+} from "@grasp-os/shared/chat";
 import type {
-  CompanyToolClass,
   ListedConnection,
   OfferedCatalog,
 } from "@grasp-os/shared/connect";
-import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
-import type { AppClassAudience } from "@grasp-os/shared/stephen-reach";
+import { roleErrors } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -20,6 +21,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { act } from "react";
@@ -34,19 +36,36 @@ import {
   vi,
 } from "vite-plus/test";
 
+import {
+  activeChat,
+  forgetActiveChats,
+  setActiveChat,
+} from "../chat/active-chat.ts";
+import { preloadThread } from "../chat/chat-body.tsx";
+import { GlobalChatProvider } from "../chat/global-chat.tsx";
+import { typeInPrompt } from "../chat/test-typing.ts";
 import { InFrame } from "../frame/in-frame.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import { Route as NewAgentRoute } from "../routes/_shell.agents.new.tsx";
+import { withSessionOn } from "../test-core.ts";
 import { pickSetupConnectors } from "./new-agent-connectors.ts";
-import type { SetupConnector } from "./new-agent-connectors.ts";
-import { selectablePalettes } from "./new-agent-stage.tsx";
-import { NewAgent } from "./new-agent.tsx";
-import type { NewAgentData } from "./new-agent.tsx";
-import { faceOf, orbColours } from "./orb/palette.ts";
+import { stageBeats } from "./stage-beats.ts";
+
+// The New agent page on its own route, in Grasp's chat as the shell has it,
+// with core faked at its RPC. These start from the ways the page can fail:
+// a chat that starts without what was switched on, or with what was
+// switched off again; words lost to a link or a page opened again; the
+// person's own chat taken over; an agent shown made before core says so, or
+// with a way to settings the person may not open.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-await NewAgentRoute.options.component?.preload?.();
+await Promise.all([
+  NewAgentRoute.options.component?.preload?.(),
+  preloadThread(),
+]);
+
+const hello =
+  "Hi! I'm your new agent. Want to give me a name and tell me what you'd like me to handle?";
 
 type Entry = OfferedCatalog["entries"][number];
 
@@ -87,190 +106,57 @@ const liveConnection = (
   createdAt: "2026-11-01T09:00:00.000Z",
 });
 
-const sampleConnectors: SetupConnector[] = [
-  {
-    key: "native:gmail",
-    id: "gmail",
-    name: "Gmail",
-    logo: null,
-    connected: true,
-  },
-  {
-    key: "native:google-calendar",
-    id: "google-calendar",
-    name: "Google Calendar",
-    logo: null,
-    connected: true,
-  },
-  {
-    key: "native:microsoft",
-    id: "microsoft",
-    name: "Microsoft 365",
-    logo: null,
-    connected: true,
-  },
-  {
-    key: "native:notion",
-    id: "notion",
-    name: "Notion",
-    logo: null,
-    connected: false,
-  },
-  {
-    key: "native:linear",
-    id: "linear",
-    name: "Linear",
-    logo: null,
-    connected: false,
-  },
-  {
-    key: "native:sentry",
-    id: "sentry",
-    name: "Sentry",
-    logo: null,
-    connected: false,
-  },
-];
-
-type RecordedCall = unknown[];
-
-interface FakeSetupCore {
-  calls: RecordedCall[];
-  failToolClassOnce: boolean;
-  holdMake: PromiseWithResolvers<boolean> | undefined;
-  core: {
-    connected: boolean;
-    onConnected: () => () => void;
-    withSession: <T>(action: (session: unknown) => Promise<T>) => Promise<T>;
-  };
-}
-
-const makeFakeCore = (): FakeSetupCore => {
-  const calls: RecordedCall[] = [];
-  let nextId = 1;
-  const state: FakeSetupCore = {
-    calls,
-    failToolClassOnce: false,
-    holdMake: undefined,
-    core: {
-      connected: true,
-      onConnected: () => () => {},
-      withSession: async (action) =>
-        await action({
-          connections: {
-            makeAgent: async (input: AgentInput): Promise<Agent> => {
-              if (state.holdMake !== undefined) {
-                await state.holdMake.promise;
-              }
-              const id = `agent-${nextId}`;
-              nextId += 1;
-              calls.push(["make", input]);
-              return {
-                id,
-                name: input.name.trim(),
-                job: input.job.trim(),
-                face: faceFrom(input.face) ?? "orb-meadow",
-                model: input.model ?? null,
-                modelRole: input.modelRole,
-                state: "on",
-                ownerId: null,
-                offeredAt: null,
-                madeBy: "user-anna",
-                changedBy: null,
-                changedAt: null,
-              };
-            },
-            makeOwnAgent: async (input: AgentInput): Promise<Agent> => {
-              await Promise.resolve();
-              const id = `own-${nextId}`;
-              nextId += 1;
-              calls.push(["makeOwn", input]);
-              return {
-                id,
-                name: input.name.trim(),
-                job: input.job.trim(),
-                face: faceFrom(input.face) ?? "orb-meadow",
-                model: input.model ?? null,
-                modelRole: input.modelRole,
-                state: "on",
-                ownerId: "user-anna",
-                offeredAt: null,
-                madeBy: "user-anna",
-                changedBy: null,
-                changedAt: null,
-              };
-            },
-            deleteAgent: async (agentId: string): Promise<void> => {
-              await Promise.resolve();
-              calls.push(["delete", agentId]);
-            },
-            setAgentReach: async (
-              agentId: string,
-              on: boolean,
-              audience: unknown
-            ): Promise<void> => {
-              await Promise.resolve();
-              calls.push(["reach", agentId, on, audience]);
-            },
-            setAgentToolClass: async (
-              agentId: string,
-              toolClass: CompanyToolClass,
-              audience: AppClassAudience
-            ): Promise<void> => {
-              await Promise.resolve();
-              calls.push(["toolClass", agentId, toolClass, audience]);
-              if (state.failToolClassOnce) {
-                state.failToolClassOnce = false;
-                throw new Error("Could not grant tool access.");
-              }
-            },
-            makeAgentWake: async (
-              agentId: string,
-              input: AgentWakeInput
-            ): Promise<AgentWake> => {
-              await Promise.resolve();
-              calls.push(["wake", agentId, input]);
-              return {
-                id: "wake-1",
-                agentId,
-                cron: input.cron,
-                timeZone: "Europe/Amsterdam",
-                personId: input.personId,
-                opening: input.opening,
-                state: "on",
-                nextAt: "2026-11-16T08:00:00.000Z",
-                lastAt: null,
-                lastOutcome: null,
-              };
-            },
-          },
-          instructions: {
-            save: async (saved: { file: InstructionFileRef; text: string }) => {
-              await Promise.resolve();
-              calls.push(["instructions", saved.file, saved.text]);
-              return { version: 1 };
-            },
-          },
-        }),
-    },
-  };
-  return state;
+const scout: Agent = {
+  id: "agent-scout",
+  name: "Scout",
+  job: "Watches the inbox.",
+  face: "orb-ocean",
+  model: null,
+  modelRole: null,
+  state: "on",
+  ownerId: null,
+  offeredAt: null,
+  madeBy: "user-anna",
+  changedBy: null,
+  changedAt: null,
 };
+
+/** A call the chat's code made on its agent, as core tells the page. */
+const setupCall = (
+  id: number,
+  method: string,
+  outcome: ChatToolEvent["outcome"] = "ok"
+): ChatToolEvent => ({
+  id,
+  callId: `call-${String(id)}`,
+  method,
+  target: outcome === "ok" ? { type: "agent", id: scout.id } : null,
+  summary: {},
+  outcome,
+  reason: null,
+  at: "2026-11-11T09:01:00.000Z",
+});
+
+const said = (text: string): ChatMessage => ({
+  id: 1,
+  role: "assistant",
+  text,
+  code: [],
+  tools: [],
+  end: "done",
+  at: "2026-11-11T09:01:00.000Z",
+});
+
+const chatUpdate = (change: Partial<ChatUpdate>): ChatUpdate => ({
+  messages: [],
+  partial: null,
+  running: false,
+  stopped: null,
+  cutOff: false,
+  ...change,
+});
 
 let root: Root | undefined;
-
-/** Flushes queued microtasks deterministically (safe under fake timers). */
-const flushMicrotasks = async (rounds = 4): Promise<void> => {
-  await act(async () => {
-    let chain = Promise.resolve();
-    for (let index = 0; index < rounds; index += 1) {
-      chain = chain.then(async () => {
-        await Promise.resolve();
-      });
-    }
-    await chain;
-  });
-};
 
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -293,55 +179,16 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   await settled();
 };
 
-const setField = async (label: string, value: string): Promise<void> => {
-  const input = [
-    ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-      "input, textarea"
-    ),
-  ].find((each) => {
-    const labelled = each.getAttribute("aria-labelledby") ?? each.id;
-    return (
-      document
-        .querySelector(`label[for='${labelled}'], #${CSS.escape(labelled)}`)
-        ?.textContent?.trim() === label
-    );
-  });
-  if (input === undefined) {
-    throw new TypeError(`No field ${label}`);
-  }
-  await act(async () => {
-    const proto = Reflect.getPrototypeOf(input) ?? {};
-    Reflect.getOwnPropertyDescriptor(proto, "value")?.set?.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    await Promise.resolve();
-  });
-  await settled();
-};
+const named = (name: string) => (each: Element) =>
+  each.textContent.trim() === name || each.getAttribute("aria-label") === name;
 
-const exactButton = (name: string): HTMLButtonElement => {
-  const found = [...document.querySelectorAll("button")].find(
-    (each) =>
-      each.textContent?.trim() === name && each.closest("[hidden]") === null
-  );
-  if (!(found instanceof HTMLButtonElement)) {
-    throw new TypeError(`No button ${name}`);
-  }
-  return found;
-};
+const button = (name: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find(named(name));
 
-const buttonStarting = (prefix: string): HTMLButtonElement => {
-  const found = [...document.querySelectorAll("button")].find(
-    (each) =>
-      each.textContent?.trim().startsWith(prefix) &&
-      each.closest("[hidden]") === null
-  );
-  if (!(found instanceof HTMLButtonElement)) {
-    throw new TypeError(`No button starting with ${prefix}`);
-  }
-  return found;
-};
+const link = (name: string): string | null | undefined =>
+  [...document.querySelectorAll("a")].find(named(name))?.getAttribute("href");
 
-const switchNamed = (name: string): HTMLElement => {
+const toolSwitch = (name: string): HTMLElement => {
   const found = document.querySelector<HTMLElement>(
     `[role='switch'][aria-label='${name}']`
   );
@@ -351,65 +198,135 @@ const switchNamed = (name: string): HTMLElement => {
   return found;
 };
 
-const stepDot = (label: string): HTMLButtonElement => {
-  const found = document.querySelector<HTMLButtonElement>(
-    `nav[aria-label='Setup steps'] button[aria-label='${label}']`
-  );
+const box = (): HTMLElement => {
+  const found = document.querySelector<HTMLElement>('[role="textbox"]');
   if (found === null) {
-    throw new TypeError(`No step dot ${label}`);
+    throw new TypeError("No box to write in");
   }
   return found;
 };
 
-const renderSetup = async ({
-  fake,
-  company = true,
-  ownOn = true,
-  taken = ["Stephen"],
-  connectors = sampleConnectors,
-  initialTemplate,
-  celebrateMs = 0,
-}: {
-  fake: FakeSetupCore;
-  company?: boolean;
-  ownOn?: boolean;
-  taken?: readonly string[];
-  connectors?: readonly SetupConnector[];
-  initialTemplate?: string;
-  celebrateMs?: number;
-}) => {
-  const page: Promise<Loaded<NewAgentData>> = Promise.resolve({
-    state: "ready",
-    data: { taken, ownOn, connectors },
+const send = async () => {
+  await act(async () => {
+    box().closest("form")?.requestSubmit();
+    await Promise.resolve();
   });
-  const rootRoute = createRootRoute();
-  const setupRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/agents/new",
+  await settled();
+};
+
+const heading = () => document.querySelector("h1")?.textContent;
+
+const orb = () =>
+  document.querySelector<HTMLElement>(
+    "[data-slot='new-agent-head'] [data-slot='agent-orb']"
+  );
+
+/** The person asked their system for less motion, for this test. */
+const reduceMotion = () => {
+  const matchMedia = window.matchMedia.bind(window);
+  const spy = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    const list = matchMedia(query);
+    if (query.includes("prefers-reduced-motion: reduce")) {
+      Object.defineProperty(list, "matches", { value: true });
+    }
+    return list;
+  });
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+};
+
+/** Lets `ms` of fake time pass. */
+const pass = (ms: number) => {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+};
+
+/** New agent open at `path`, with core as `given`; its beats pass at once unless `moves`. */
+const open = async ({
+  path = "/agents/new",
+  role = "admin",
+  models = ["openai/gpt-5"],
+  catalog = async () =>
+    await Promise.resolve({
+      entries: [
+        catalogEntry("notion", "Notion"),
+        catalogEntry("gmail", "Gmail"),
+      ],
+    }),
+  agent = async () => await Promise.resolve(scout),
+  moves = false,
+}: {
+  path?: string;
+  role?: Identity["role"];
+  models?: string[];
+  catalog?: () => Promise<Pick<OfferedCatalog, "entries">>;
+  agent?: () => Promise<Agent>;
+  moves?: boolean;
+} = {}) => {
+  if (!moves) {
+    reduceMotion();
+  }
+  const sent: { id: string; question: ChatQuestion }[] = [];
+  const changes: [string, AgentInput][] = [];
+  let receive: ((update: ChatUpdate) => void) | undefined;
+  const session = {
+    orgSettings: { ownAgents: async () => await Promise.resolve({ on: true }) },
+    connections: {
+      catalog,
+      list: async () =>
+        await Promise.resolve([liveConnection("c-1", "gmail", "Gmail")]),
+      agent,
+      changeAgent: async (id: string, input: AgentInput) => {
+        await Promise.resolve();
+        changes.push([id, input]);
+      },
+    },
+    chats: {
+      offered: async () => await Promise.resolve({ models, efforts: {} }),
+      send: async (id: string, question: ChatQuestion) => {
+        await Promise.resolve();
+        sent.push({ id, question });
+      },
+      watch: async (
+        _id: string,
+        _after: number | null,
+        onUpdate: (update: ChatUpdate) => void
+      ) => {
+        receive = onUpdate;
+        return await Promise.withResolvers<never>().promise;
+      },
+      summary: async () => await Promise.withResolvers<never>().promise,
+    },
+  };
+  const top = createRootRoute({ component: Outlet });
+  const shell = createRoute({
+    id: "_shell",
+    getParentRoute: () => top,
+    beforeLoad: () => ({
+      identity: { role, userId: "user-anna", name: "Anna" },
+    }),
     component: () => (
-      <NewAgent
-        celebrateMs={celebrateMs}
-        company={company}
-        initialTemplate={initialTemplate}
-        page={page}
-        personId="user-anna"
-      />
+      <SidebarProvider>
+        <GlobalChatProvider>
+          <InFrame value>
+            <Outlet />
+          </InFrame>
+        </GlobalChatProvider>
+      </SidebarProvider>
     ),
   });
-  const agentsRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/agents",
-    component: () => <p>Agents index</p>,
-  });
-  const detailRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/agents/$agent",
-    component: () => <p>Agent detail</p>,
-  });
+  const location = { path: "/agents/new", getParentRoute: () => shell };
+  // SAFETY: the path and parent the generated route tree gives this route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const place = location as never;
   const router = createRouter({
-    routeTree: rootRoute.addChildren([setupRoute, agentsRoute, detailRoute]),
-    history: createMemoryHistory({ initialEntries: ["/agents/new"] }),
-    context: { core: fake.core },
+    routeTree: top.addChildren([
+      shell.addChildren([NewAgentRoute.update(place)]),
+    ]),
+    context: { core: { withSession: withSessionOn(session) } },
+    history: createMemoryHistory({ initialEntries: [path] }),
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -417,24 +334,37 @@ const renderSetup = async ({
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <InFrame value>
-          <RouterProvider router={router} />
-        </InFrame>
+        <RouterProvider router={router} />
       </I18nProvider>
     );
     await router.load();
   });
   await settled();
-  return router;
+  return {
+    router,
+    sent,
+    changes,
+    update: async (change: Partial<ChatUpdate>) => {
+      act(() => {
+        receive?.(chatUpdate(change));
+      });
+      await settled();
+    },
+  };
 };
 
-describe("guided new agent onboarding stage", () => {
-  afterEach(() => {
+describe("New agent", () => {
+  afterEach(async () => {
+    vi.useRealTimers();
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
+    forgetActiveChats();
+    localStorage.clear();
+    sessionStorage.clear();
+    await settled();
   });
 
   it("prioritizes healthy connected connectors before offered ones, keeps mixed active+needs_reauth connected, and excludes needs_reauth-only", () => {
@@ -464,539 +394,341 @@ describe("guided new agent onboarding stage", () => {
     ]);
   });
 
-  it("loads the stage cleanly when one of catalog or connections list fails in the route loader", async () => {
-    const core = {
-      connected: true,
-      onConnected: () => () => {},
-      withSession: async <T,>(action: (session: unknown) => Promise<T>) =>
-        await action({
-          connections: {
-            ownAgents: async () => await Promise.resolve([]),
-            agents: async () => await Promise.resolve([]),
-            catalog: async () => {
-              await Promise.resolve();
-              throw new Error("Catalog temporarily unavailable");
-            },
-            list: async () =>
-              await Promise.resolve([
-                liveConnection("c-1", "gmail", "Gmail", "active"),
-              ]),
-          },
-          orgSettings: {
-            ownAgents: async () => await Promise.resolve({ on: true }),
-          },
-        }),
+  it("goes from meeting the agent to its connections to its chat, which starts with what was switched on", async () => {
+    setActiveChat("personal", "chat");
+    const { sent, router } = await open();
+    const meet = {
+      heading: heading(),
+      fields: document.querySelector("input"),
     };
-    const rootRoute = createRootRoute();
-    const at = {
-      getParentRoute: () => rootRoute,
-      path: "/agents/new",
-      id: "/agents/new",
-    };
-    const create = NewAgentRoute.update({
-      ...NewAgentRoute.options,
-      ...at,
-    });
-    const router = createRouter({
-      routeTree: rootRoute.addChildren([create]),
-      history: createMemoryHistory({ initialEntries: ["/agents/new"] }),
-      context: {
-        core,
-        identity: { userId: "user-anna", role: "admin" },
-      },
-    });
-    const host = document.createElement("div");
-    document.body.append(host);
-    await act(async () => {
-      root = createRoot(host);
-      root.render(
-        <I18nProvider i18n={i18n}>
-          <InFrame value>
-            <RouterProvider router={router} />
-          </InFrame>
-        </I18nProvider>
-      );
-      await router.load();
-    });
-    await settled();
-    await press(exactButton("Continue"));
-    await setField("Name", "Resilient");
-    await press(exactButton("Continue"));
-    expect({
-      heading: document.querySelector("h1")?.textContent,
-      halo: [
+    await press(button("Continue"));
+    const tools = {
+      heading: heading(),
+      focused: document.activeElement === document.querySelector("h1"),
+      orbiting: [
         ...document.querySelectorAll<HTMLElement>(
           "[data-slot='connector-halo-badge']"
         ),
-      ].map((el) => el.dataset.connector),
+      ].map((each) => each.dataset.connector),
+    };
+    await press(toolSwitch("Read their own"));
+    await press(toolSwitch("Reach others"));
+    await press(toolSwitch("Reach others"));
+    await press(button("Continue"));
+    const chat = {
+      heading: heading(),
+      hello: document.body.textContent.includes(hello),
+      focused: document.activeElement === box(),
+      sent: sent.length,
+    };
+    act(() => {
+      typeInPrompt(box(), "Call yourself Scout and check my inbox.");
+    });
+    await send();
+    expect({
+      meet,
+      tools,
+      chat,
+      text: sent[0]?.question.text,
+      make: sent[0]?.question.start?.make,
+      href: router.state.location.href,
+      personal: activeChat("chat"),
+      // What was said first stays over the conversation.
+      hello: document.body.textContent.includes(hello),
     }).toStrictEqual({
-      heading: "Let Resilient stay ahead",
-      halo: ["gmail"],
+      meet: { heading: "Meet your agent", fields: null },
+      tools: {
+        heading: "Let your agent stay ahead",
+        focused: true,
+        orbiting: ["gmail", "notion"],
+      },
+      chat: { heading: "New agent", hello: true, focused: true, sent: 0 },
+      text: "Call yourself Scout and check my inbox.",
+      make: { kind: "agent", toolClasses: ["read-own"] },
+      href: `/agents/new?chat=${String(sent[0]?.id)}`,
+      personal: "personal",
+      hello: true,
     });
   });
 
-  it("walks through all 4 steps, updates Orb colour live, moves focus to each step heading, grants only toggled tool classes, and schedules a wake", async () => {
-    const fake = makeFakeCore();
-    const router = await renderSetup({ fake });
-
-    const step1 = {
-      heading: document.querySelector("h1")?.textContent,
-      rows: [
-        "Built for real work",
-        "Connected to your tools",
-        "Always in your control",
-      ].map((title) => document.body.textContent.includes(title)),
-    };
-    await press(exactButton("Continue"));
-    const focusedOnStep2 =
-      document.activeElement === document.querySelector("h1");
-
-    // Step 2: Shape your agent — evergreen is excluded; picking Ocean updates Orb colour live
-    const evergreenOffered =
-      selectablePalettes.includes("evergreen") ||
-      document.querySelector(
-        "fieldset[aria-label='Colours'] [data-palette='evergreen']"
-      ) !== null;
-    await press(
-      document.querySelector<HTMLButtonElement>(
-        "fieldset[aria-label='Colours'] button[aria-label='Ocean']"
-      )
-    );
-    const orbAfterSwatch = document.querySelector<HTMLElement>(
-      "[data-slot='agent-orb']"
-    );
-    const step2 = {
-      focusedOnStep2,
-      evergreenOffered,
-      palette: orbAfterSwatch?.dataset.palette,
-      colour: orbAfterSwatch?.dataset.colour,
-    };
-
-    await setField("Name", "Invoice helper");
-    await setField("What it does", "Tracks overdue invoices.");
-    await press(exactButton("Continue"));
-
-    // Step 3: orbiting connector halo (capped at 5), switches OFF by default, labelled & described
-    const haloBadges = [
-      ...document.querySelectorAll<HTMLElement>(
-        "[data-slot='connector-halo-badge']"
-      ),
-    ];
-    const switches = [
-      ...document.querySelectorAll<HTMLElement>("[role='switch']"),
-    ];
-    const readOwnSwitch = switchNamed("Read their own");
-    const switchLabel =
-      readOwnSwitch.id === ""
-        ? null
-        : document.querySelector(`label[for='${CSS.escape(readOwnSwitch.id)}']`)
-            ?.textContent;
-    const switchDesc =
-      readOwnSwitch.getAttribute("aria-describedby") === null
-        ? null
-        : document.querySelector(
-            `#${CSS.escape(readOwnSwitch.getAttribute("aria-describedby") ?? "")}`
-          )?.textContent;
-    const step3Before = {
-      heading: document.querySelector("h1")?.textContent,
-      focusedOnStep3: document.activeElement === document.querySelector("h1"),
-      halo: haloBadges.map((el) => el.dataset.connector),
-      haloActive: haloBadges.some((el) => el.dataset.active !== undefined),
-      switchCount: switches.length,
-      allOff: switches.every(
-        (sw) => sw.getAttribute("aria-checked") === "false"
-      ),
-      switchLabel,
-      switchDesc,
-    };
-
-    // Toggle two tool classes on — CTA updates with count and halo activates
-    await press(readOwnSwitch);
-    await press(switchNamed("Change their own"));
-    const haloActivated = [
-      ...document.querySelectorAll<HTMLElement>(
-        "[data-slot='connector-halo-badge']"
-      ),
-    ].every((el) => el.dataset.active === "true");
-    await press(exactButton("Continue with 2 tools"));
-
-    // Step 4: Mini preview card updates live as schedule changes
-    const scheduleInitial = document.querySelector(
-      "[data-slot='preview-schedule']"
-    )?.textContent;
-    await press(exactButton("Mondays · 09:00"));
-    const scheduleMondays = document.querySelector(
-      "[data-slot='preview-schedule']"
-    )?.textContent;
-    await press(exactButton("Every day · 09:00"));
-    const scheduleDaily = document.querySelector(
-      "[data-slot='preview-schedule']"
-    )?.textContent;
-    const step4Heading = document.querySelector("h1")?.textContent;
-
-    await setField("Instructions", "Check invoices older than 14 days.");
-    await press(buttonStarting("Create Invoice helper"));
-
+  it("continues without connecting with nothing switched on, and goes back only until the chat began", async () => {
+    const { sent } = await open();
+    await press(button("Continue"));
+    await press(toolSwitch("Read their own"));
+    await press(button("Continue"));
+    await press(button("Back"));
+    const kept = toolSwitch("Read their own").getAttribute("aria-checked");
+    await press(button("Continue without connecting"));
+    await press(button("Sort the inbox"));
     expect({
-      step1,
-      step2,
-      step3Before,
-      haloActivated,
-      step4: {
-        heading: step4Heading,
-        schedules: [scheduleInitial, scheduleMondays, scheduleDaily],
-      },
-      pathname: router.state.location.pathname,
+      kept,
+      make: sent[0]?.question.start?.make,
+      back: button("Back"),
+      close: link("Close"),
     }).toStrictEqual({
-      step1: { heading: "Meet your agent", rows: [true, true, true] },
-      step2: {
-        focusedOnStep2: true,
-        evergreenOffered: false,
+      kept: "true",
+      make: { kind: "agent", toolClasses: [] },
+      back: undefined,
+      close: "/agents",
+    });
+  });
+
+  it("offers three things to start from, and a press says it to the agent", async () => {
+    const { sent } = await open();
+    await press(button("Continue"));
+    await press(button("Continue"));
+    const ideas = [...document.querySelectorAll("fieldset")].find(
+      (each) =>
+        each.querySelector("legend")?.textContent === "Start from an idea"
+    );
+    const starters = [...(ideas?.querySelectorAll("button") ?? [])].map(
+      (each) => each.textContent.trim()
+    );
+    await press(button("Prepare meetings"));
+    expect({
+      starters,
+      sent: sent.map(({ question }) => question.text),
+      after: button("Prepare meetings"),
+    }).toStrictEqual({
+      starters: [
+        "Sort the inbox",
+        "Prepare meetings",
+        "Write the weekly report",
+      ],
+      sent: [
+        "Before each meeting, tell me who is coming and what is still open.",
+      ],
+      after: undefined,
+    });
+  });
+
+  it("goes straight to the chat from a template, its words in the box to finish and send", async () => {
+    const { sent, router } = await open({
+      path: "/agents/new?template=invoices",
+    });
+    expect({
+      heading: heading(),
+      box: box().textContent,
+      sent: sent.length,
+      href: router.state.location.href,
+      back: button("Back"),
+    }).toStrictEqual({
+      heading: "New agent",
+      box: "Find invoices that are overdue, and draft a friendly reminder for each one for me to check.",
+      sent: 0,
+      href: "/agents/new",
+      back: undefined,
+    });
+  });
+
+  it("offers nothing to press and fills no box without an AI provider", async () => {
+    const { sent } = await open({
+      path: "/agents/new?template=invoices",
+      models: [],
+    });
+    const starter = button("Sort the inbox");
+    await press(starter);
+    expect({
+      disabled: starter?.getAttribute("aria-disabled"),
+      off: document.querySelector('[data-slot="no-provider-box"]')?.textContent,
+      filled: document.body.textContent.includes("friendly reminder"),
+      sent,
+    }).toStrictEqual({
+      disabled: "true",
+      off: "Off until an AI provider is connected",
+      filled: false,
+      sent: [],
+    });
+  });
+
+  it("shows the agent once the chat made it: its name and colours on the same Orb, and the way to its settings", async () => {
+    let now = scout;
+    const { update } = await open({
+      path: "/agents/new?chat=existing",
+      agent: async () => await Promise.resolve(now),
+    });
+    const living = orb();
+    await update({
+      running: true,
+      tools: [setupCall(1, "agentSetup.create", "refused")],
+    });
+    const before = {
+      heading: heading(),
+      settings: link("Settings"),
+      look: button("Change name and look"),
+      state: living?.dataset.state,
+    };
+    await update({
+      messages: [said("I'm Scout.")],
+      tools: [setupCall(2, "agentSetup.create")],
+    });
+    const made = {
+      heading: heading(),
+      palette: orb()?.dataset.palette,
+      state: orb()?.dataset.state,
+      settings: link("Settings"),
+    };
+    now = { ...scout, name: "Ranger", face: "orb-ember" };
+    await update({ tools: [setupCall(3, "agentSetup.update")] });
+    expect({
+      before,
+      made,
+      changed: { heading: heading(), palette: orb()?.dataset.palette },
+      sameOrb: orb() === living,
+    }).toStrictEqual({
+      before: {
+        heading: "New agent",
+        settings: undefined,
+        look: undefined,
+        state: "think",
+      },
+      made: {
+        heading: "Scout",
         palette: "ocean",
-        colour: orbColours.ocean,
+        state: "complete",
+        settings: "/agents/agent-scout",
       },
-      step3Before: {
-        heading: "Let Invoice helper stay ahead",
-        focusedOnStep3: true,
-        halo: ["gmail", "google-calendar", "microsoft", "notion", "linear"],
-        haloActive: false,
-        switchCount: 6,
-        allOff: true,
-        switchLabel: "Read their own",
-        switchDesc: "Their own mail, calendar and files.",
-      },
-      haloActivated: true,
-      step4: {
-        heading: "Choose how Invoice helper works",
-        schedules: ["When asked", "Mondays · 09:00", "Every day · 09:00"],
-      },
-      pathname: "/agents/agent-1",
-    });
-
-    expect(fake.calls).toStrictEqual([
-      [
-        "make",
-        {
-          name: "Invoice helper",
-          job: "Tracks overdue invoices.",
-          face: faceOf("ocean"),
-          model: null,
-          modelRole: null,
-        },
-      ],
-      [
-        "instructions",
-        { scope: "agent", agentId: "agent-1" },
-        "Check invoices older than 14 days.",
-      ],
-      ["reach", "agent-1", true, { who: "everyone" }],
-      ["toolClass", "agent-1", "read-own", { who: "asClass" }],
-      ["toolClass", "agent-1", "change-own", { who: "asClass" }],
-      [
-        "wake",
-        "agent-1",
-        {
-          cron: "0 9 * * *",
-          personId: "user-anna",
-          opening: "Tracks overdue invoices.",
-        },
-      ],
-    ]);
-  });
-
-  it("blocks jumping from Step 1 straight to Step 3 or 4 via progress dots when Name is empty or duplicate", async () => {
-    const fake = makeFakeCore();
-    await renderSetup({ fake, taken: ["Stephen"] });
-
-    // Reach Step 4 so maxReached is 3
-    await press(exactButton("Continue"));
-    await setField("Name", "Claire");
-    await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
-
-    // Go back to Step 2, clear the name, then back to Step 1
-    await press(stepDot("Step 2: Shape your agent"));
-    await setField("Name", "");
-    await press(stepDot("Step 1: Meet your agent"));
-    const whenEmpty = {
-      step2Disabled: stepDot("Step 2: Shape your agent").disabled,
-      step3Disabled: stepDot("Step 3: Tools").disabled,
-      step4Disabled: stepDot("Step 4: How it works").disabled,
-    };
-
-    // Enter a duplicate name, then back to Step 1
-    await press(stepDot("Step 2: Shape your agent"));
-    await setField("Name", "stephen");
-    await press(stepDot("Step 1: Meet your agent"));
-    const whenDuplicate = {
-      step2Disabled: stepDot("Step 2: Shape your agent").disabled,
-      step3Disabled: stepDot("Step 3: Tools").disabled,
-      step4Disabled: stepDot("Step 4: How it works").disabled,
-    };
-
-    expect({ whenEmpty, whenDuplicate }).toStrictEqual({
-      whenEmpty: {
-        step2Disabled: false,
-        step3Disabled: true,
-        step4Disabled: true,
-      },
-      whenDuplicate: {
-        step2Disabled: false,
-        step3Disabled: true,
-        step4Disabled: true,
-      },
+      changed: { heading: "Ranger", palette: "ember" },
+      sameOrb: true,
     });
   });
 
-  it("clears toggled tool classes when switching audience to Just for me on Step 4", async () => {
-    const fake = makeFakeCore();
-    await renderSetup({ fake });
+  it("changes the made agent's look from its Orb, the rest of it as it was", async () => {
+    let now = scout;
+    const { update, changes } = await open({
+      path: "/agents/new?chat=existing",
+      agent: async () => await Promise.resolve(now),
+    });
+    await update({ tools: [setupCall(1, "agentSetup.create")] });
+    await press(button("Change name and look"));
+    now = { ...scout, face: "orb-ember" };
+    await press(button("Ember"));
+    const { name, job, model, modelRole } = scout;
+    expect({ changes, palette: orb()?.dataset.palette }).toStrictEqual({
+      changes: [[scout.id, { name, job, model, modelRole, face: "orb-ember" }]],
+      palette: "ember",
+    });
+  });
 
-    await press(exactButton("Continue"));
-    await setField("Name", "Desk helper");
-    await press(exactButton("Continue"));
-    await press(switchNamed("Read their own"));
-    await press(exactButton("Continue with 1 tool"));
-
-    // Switch to Just for me, then back to Everyone in the company
-    await press(exactButton("Just for me"));
-    await press(exactButton("Everyone in the company"));
-    await press(stepDot("Step 3: Tools"));
-    const readOwnCheckedAfter =
-      switchNamed("Read their own").getAttribute("aria-checked");
-    await press(exactButton("Continue"));
-    await press(buttonStarting("Create Desk helper"));
-
+  it("gives no way to the settings of an agent the person may not open", async () => {
+    const { update } = await open({
+      path: "/agents/new?chat=existing",
+      agent: async () => {
+        await Promise.resolve();
+        throw roleErrors.create("role.forbidden");
+      },
+    });
+    await update({ tools: [setupCall(1, "agentSetup.create")] });
     expect({
-      readOwnCheckedAfter,
-      toolClassCalls: fake.calls.filter(([call]) => call === "toolClass"),
+      settings: link("Settings"),
+      look: button("Change name and look"),
+      heading: heading(),
     }).toStrictEqual({
-      readOwnCheckedAfter: "false",
-      toolClassCalls: [],
+      settings: undefined,
+      look: undefined,
+      heading: "New agent",
     });
   });
 
-  it("clears toggled tool classes when Continue without tools is pressed and makes zero setAgentToolClass calls", async () => {
-    const fake = makeFakeCore();
-    await renderSetup({ fake });
-    await press(exactButton("Continue"));
-    await setField("Name", "Quiet helper");
-    await press(exactButton("Continue"));
-
-    await press(switchNamed("Read their own"));
-    await press(switchNamed("Reach others"));
-    const withCount = exactButton("Continue with 2 tools");
-
-    await press(exactButton("Continue without tools"));
-    await press(buttonStarting("Create Quiet helper"));
-
+  it("comes back to the chat in the address, with nothing to start from, and leaves the person's own chat alone", async () => {
+    setActiveChat("personal", "chat");
+    const { sent } = await open({ path: "/agents/new?chat=existing" });
+    const during = { open: activeChat(), personal: activeChat("chat") };
     expect({
-      hasCountButton: withCount instanceof HTMLButtonElement,
-      toolClassCalls: fake.calls.filter(([call]) => call === "toolClass"),
-      calls: fake.calls.map(([call]) => call),
+      during,
+      starters: button("Sort the inbox"),
+      back: button("Back"),
+      sent,
     }).toStrictEqual({
-      hasCountButton: true,
-      toolClassCalls: [],
-      calls: ["make", "reach"],
+      during: { open: "existing", personal: "personal" },
+      starters: undefined,
+      back: undefined,
+      sent: [],
     });
   });
 
-  it("skips Step 1 straight to Step 2 with template Name, Job, and Instructions prefilled", async () => {
-    const fake = makeFakeCore();
-    await renderSetup({ fake, initialTemplate: "meetings" });
-
-    const heading = document.querySelector("h1")?.textContent;
-    await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
-    const instructions = document.querySelector("textarea")?.value ?? "";
-    expect({
-      heading,
-      hasGoal: instructions.includes("## Goal"),
-      hasSteps: instructions.includes("## Steps"),
-    }).toStrictEqual({
-      heading: "Shape your agent",
-      hasGoal: true,
-      hasSteps: true,
-    });
-  });
-
-  it("shows connected workspace tools cleanly for personal agents with no company tool switches", async () => {
-    const fake = makeFakeCore();
-    await renderSetup({ fake, company: false });
-    await press(exactButton("Continue"));
-    await setField("Name", "My helper");
-    await press(exactButton("Continue"));
-
-    const step3 = {
+  it("shows a person their connected apps and the way to connect more, and no switches", async () => {
+    const { sent } = await open({ role: "user" });
+    await press(button("Continue"));
+    const tools = {
       switches: document.querySelectorAll("[role='switch']").length,
-      gmail: document.body.textContent.includes("Gmail"),
-      calendar: document.body.textContent.includes("Google Calendar"),
-      withoutTools: document.body.textContent.includes(
-        "Continue without tools"
-      ),
+      apps: [
+        ...document.querySelectorAll("[aria-label='Your connections'] li"),
+      ].map((each) => [
+        each.textContent.includes("Connected"),
+        each.querySelector("a")?.getAttribute("aria-label"),
+      ]),
     };
-
-    await press(exactButton("Continue"));
-    const step4PromisesSchedule = document.body.textContent.includes(
-      "You can change its schedule"
-    );
-    const step4PersonalCopy = document.body.textContent.includes(
-      "You can change its name, look, and instructions anytime on its page."
-    );
-    await press(buttonStarting("Create My helper"));
-    expect({
-      step3,
-      step4PromisesSchedule,
-      step4PersonalCopy,
-      calls: fake.calls,
-    }).toStrictEqual({
-      step3: {
+    await press(button("Continue"));
+    await press(button("Sort the inbox"));
+    expect({ tools, make: sent[0]?.question.start?.make }).toStrictEqual({
+      tools: {
         switches: 0,
-        gmail: true,
-        calendar: true,
-        withoutTools: false,
-      },
-      step4PromisesSchedule: false,
-      step4PersonalCopy: true,
-      calls: [
-        [
-          "makeOwn",
-          expect.objectContaining({
-            name: "My helper",
-          }),
+        apps: [
+          [true, undefined],
+          [false, "Connect Notion"],
         ],
-      ],
+      },
+      make: { kind: "agent", toolClasses: [] },
     });
   });
 
-  it("shows thinking while creating, ignores rapid double-clicks, and celebrates in complete state before navigating", async () => {
-    const fake = makeFakeCore();
-    fake.holdMake = Promise.withResolvers<boolean>();
-    const router = await renderSetup({ fake, celebrateMs: 250 });
-
-    await press(exactButton("Continue"));
-    await setField("Name", "Spark");
-    await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
-
-    vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
+  it("opens all the same when the catalogue can't be read", async () => {
+    await open({
+      catalog: async () => {
+        await Promise.resolve();
+        throw new Error("Catalog temporarily unavailable");
+      },
     });
-    const createBtn = buttonStarting("Create Spark");
-    await act(async () => {
-      // Rapid double-click before state commits must only fire one create call.
-      createBtn.click();
-      createBtn.click();
-      await Promise.resolve();
-    });
-
-    const orb = document.querySelector<HTMLElement>("[data-slot='agent-orb']");
-    const whileSaving = {
-      state: orb?.dataset.state,
-      dotsDisabled: [
-        ...document.querySelectorAll<HTMLButtonElement>(
-          "nav[aria-label='Setup steps'] button"
+    await press(button("Continue"));
+    expect(
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          "[data-slot='connector-halo-badge']"
         ),
-      ].every((dot) => dot.disabled),
-    };
-
-    fake.holdMake.resolve(true);
-    await flushMicrotasks();
-    const whileCelebrating = {
-      state: orb?.dataset.state,
-      pathname: router.state.location.pathname,
-    };
-
-    act(() => {
-      vi.advanceTimersByTime(250);
-    });
-    await flushMicrotasks();
-    vi.useRealTimers();
-
-    expect({
-      whileSaving,
-      whileCelebrating,
-      afterCelebration: router.state.location.pathname,
-      makeCount: fake.calls.filter(([call]) => call === "make").length,
-    }).toStrictEqual({
-      whileSaving: { state: "think", dotsDisabled: true },
-      whileCelebrating: { state: "complete", pathname: "/agents/new" },
-      afterCelebration: "/agents/agent-1",
-      makeCount: 1,
-    });
+      ].map((each) => each.dataset.connector)
+    ).toStrictEqual(["gmail"]);
   });
 
-  it("cancels the celebration timer and does not navigate if unmounted while celebrating", async () => {
-    const fake = makeFakeCore();
-    fake.holdMake = Promise.withResolvers<boolean>();
-    const router = await renderSetup({ fake, celebrateMs: 250 });
-
-    await press(exactButton("Continue"));
-    await setField("Name", "Early leave");
-    await press(exactButton("Continue"));
-    await press(exactButton("Continue"));
-
+  it("keeps one Orb through every beat, alone on the canvas between two, and types before its hello", async () => {
+    await open({ moves: true });
+    const living = orb();
     vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    await act(async () => {
-      buttonStarting("Create Early leave").click();
-      await Promise.resolve();
-    });
-    fake.holdMake.resolve(true);
-    await flushMicrotasks();
-
-    // Unmount during the 250ms celebration beat before navigation runs.
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-    await flushMicrotasks();
-    vi.useRealTimers();
-
-    expect(router.state.location.pathname).toBe("/agents/new");
-  });
-
-  it("deletes the unfinished agent on retry after a failed tool class save and allows jumping back via step dots", async () => {
-    const fake = makeFakeCore();
-    fake.failToolClassOnce = true;
-    await renderSetup({ fake });
-
-    await press(exactButton("Continue"));
-    await setField("Name", "Retry agent");
-    await press(exactButton("Continue"));
-    await press(switchNamed("Read their own"));
-    await press(exactButton("Continue with 1 tool"));
-
-    // First attempt fails during setAgentToolClass
-    await press(buttonStarting("Create Retry agent"));
-    const errorShown = document.body.textContent.includes(
-      "Could not grant tool access."
-    );
-
-    // Jump back to Step 3 via progress dot, turn off the tool, and retry
-    await press(stepDot("Step 3: Tools"));
-    const step3Heading = document.querySelector("h1")?.textContent;
-    await press(exactButton("Continue without tools"));
-    await press(buttonStarting("Create Retry agent"));
-
-    expect({ errorShown, step3Heading, calls: fake.calls }).toStrictEqual({
-      errorShown: true,
-      step3Heading: "Let Retry agent stay ahead",
-      calls: [
-        ["make", expect.objectContaining({ name: "Retry agent" })],
-        ["reach", "agent-1", true, { who: "everyone" }],
-        ["toolClass", "agent-1", "read-own", { who: "asClass" }],
-        ["delete", "agent-1"],
-        ["make", expect.objectContaining({ name: "Retry agent" })],
-        ["reach", "agent-2", true, { who: "everyone" }],
+    const beats: (string | undefined)[] = [];
+    const goOn = () => {
+      act(() => {
+        button("Continue")?.click();
+      });
+      for (const ms of [stageBeats.leave, stageBeats.alone]) {
+        beats.push(heading());
+        pass(ms);
+      }
+      beats.push(heading());
+    };
+    goOn();
+    goOn();
+    const typing = document.querySelector("[data-slot='new-agent-typing']");
+    const early = document.body.textContent.includes(hello);
+    pass(durations.work);
+    expect({
+      beats,
+      typing: typing !== null,
+      early,
+      hello: document.body.textContent.includes(hello),
+      sameOrb: orb() === living,
+    }).toStrictEqual({
+      beats: [
+        "Meet your agent",
+        undefined,
+        "Let your agent stay ahead",
+        "Let your agent stay ahead",
+        undefined,
+        "New agent",
       ],
+      typing: true,
+      early: false,
+      hello: true,
+      sameOrb: true,
     });
   });
 });

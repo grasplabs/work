@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
+import { companyToolClassSchema } from "./company-tool-classes.ts";
 import type { HeldCall, HeldOutcome, PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { HeldStart } from "./held-starts.ts";
@@ -856,10 +857,23 @@ export const chatPlanKinds = ["app", "workflow"] as const;
 export type ChatPlanKind = (typeof chatPlanKinds)[number];
 
 /**
- * What "Make something" started a chat to make, which the chat keeps
- * (`ChatStart.make`): an App or a workflow.
+ * What a chat was started to make, which the chat keeps
+ * (`ChatStart.make`): an App or a workflow, from "Make something"; or an
+ * agent, from New agent, with the classes of tools the person switched on
+ * for it there. Those are the person's own choice: the chat's agent reads
+ * them and never changes them (core's agent-setup.ts).
  */
-export const chatMakeSchema = z.strictObject({ kind: z.enum(chatPlanKinds) });
+export const chatMakeSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.enum(chatPlanKinds) }),
+  z.strictObject({
+    kind: z.literal("agent"),
+    toolClasses: z
+      .array(companyToolClassSchema)
+      .refine((classes) => new Set(classes).size === classes.length, {
+        message: "Each class of tools is named once",
+      }),
+  }),
+]);
 export type ChatMake = z.infer<typeof chatMakeSchema>;
 
 /**

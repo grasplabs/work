@@ -252,7 +252,7 @@ export const NewAgentCard = ({
     <Link
       data-slot="agent-card-new"
       to="/agents/new"
-      // Its badge becomes the new agent's Orb at the chat's top-left (styles.css `agent-new`).
+      // Its badge becomes the new agent's Orb (styles.css `agent-new`).
       {...pageTransitionAs("agent-new")}
       {...stylex.props(
         agentCardMarker,

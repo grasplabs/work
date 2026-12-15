@@ -92,7 +92,7 @@ export const EmptyAgents = ({
             size="xs"
           >{t`Agents don't answer in chats or Teams yet.`}</Text>
           <Button asChild size="lg" shape="pill" style={styles.full}>
-            {/* Its Orb becomes the new agent's at the chat's top-left (styles.css `agent-new`). */}
+            {/* Its Orb becomes the new agent's (styles.css `agent-new`). */}
             <Link to="/agents/new" {...pageTransitionAs("agent-new")}>
               {t`New agent`}
             </Link>
