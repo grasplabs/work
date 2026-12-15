@@ -18,6 +18,18 @@ export const showThinkingName = "show_thinking";
 export const rememberName = "remember";
 
 /**
+ * The admin-only tool that proposes adding a custom MCP server by URL
+ * (agent-propose-connector.ts), showing an inline confirmation card.
+ */
+export const proposeAddMcpName = "proposeAddMcp";
+
+/**
+ * The web-chat tool that resolves a catalog app to connect
+ * (agent-propose-connector.ts), showing an inline card linking to its page.
+ */
+export const proposeConnectAppName = "proposeConnectApp";
+
+/**
  * The agent's tools for what it does most (agent-tools.ts) and its docs
  * tools (agent-docs.ts), as their stored calls name them: the chat shows
  * each call as one line.
@@ -34,6 +46,8 @@ export const dedicatedToolNames = [
   "searchDocs",
   "readDocs",
   rememberName,
+  proposeAddMcpName,
+  proposeConnectAppName,
 ] as const;
 
 export type DedicatedToolName = (typeof dedicatedToolNames)[number];

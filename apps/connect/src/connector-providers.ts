@@ -117,6 +117,41 @@ export const storedManifest = (
 };
 
 /**
+ * The connector serving the MCP server at `url` (`mcpServerKey`), if any:
+ * a built-in of this release (`builtInAt`), else a URL-made connector kept
+ * in `connectors` with its version's manifest title.
+ */
+export const connectorAt = async (
+  db: D1Database,
+  url: string
+): Promise<{ id: string; name: string } | null> => {
+  const parsed = URL.parse(url);
+  if (
+    parsed === null ||
+    (parsed.protocol !== "https:" && parsed.protocol !== "http:")
+  ) {
+    return null;
+  }
+  const native = builtInAt(url);
+  if (native !== undefined) {
+    return { id: native.name, name: native.title };
+  }
+  const row = await drizzle(db)
+    .select({ id: connectors.id, manifest: connectorVersions.manifest })
+    .from(connectors)
+    .innerJoin(connectorVersions, eq(connectors.version, connectorVersions.id))
+    .where(eq(connectors.server, mcpServerKey(url)))
+    .get();
+  if (row === undefined) {
+    return null;
+  }
+  const manifest = storedManifest(row.id, row.manifest);
+  return manifest === undefined
+    ? null
+    : { id: row.id, name: manifest.title ?? row.id };
+};
+
+/**
  * The manifest of the connector `id` names: a built-in's from the
  * release, a URL-made one's from its version, as connect read it from the
  * code when it added it. Every path reads what a connector is through

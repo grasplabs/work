@@ -2,7 +2,12 @@ import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import { companyToolClassSchema } from "./company-tool-classes.ts";
-import type { HeldCall, HeldOutcome, PendingAction } from "./connect.ts";
+import type {
+  ChatConnectionProposal,
+  HeldCall,
+  HeldOutcome,
+  PendingAction,
+} from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { HeldStart } from "./held-starts.ts";
 import { lazy } from "./lazy.ts";
@@ -1146,6 +1151,13 @@ export type ChatMessage =
        * for any other.
        */
       saved?: ChatSavedMemory;
+      /**
+       * A connection or custom MCP server the agent proposed to add or
+       * connect (`proposeAddMcp` / `proposeConnectApp`, see
+       * `ChatConnectionProposal`), verified against the catalog; none for
+       * any other.
+       */
+      connectorProposal?: ChatConnectionProposal;
     };
 
 /** What the agent is writing now, before it is stored. */

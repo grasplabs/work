@@ -12,7 +12,7 @@ import { modelEfforts } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
-import { canBuild, roleSchema } from "@grasp-os/shared/roles";
+import { canBuild, isAdmin, roleSchema } from "@grasp-os/shared/roles";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
@@ -480,12 +480,14 @@ export const turnContext = async (
   // of no use to anyone else. Building, an App included, needs a role
   // that builds (app-access.ts).
   const builds = buildsIn({ shared, role });
+  const admin = !shared && isAdmin(role);
   return {
     ...person,
     instructions: instructions.map(({ file, text }) => ({ file, text })),
     skills,
     channel,
     builds,
+    ...(admin ? { admin: true } : {}),
   };
 };
 

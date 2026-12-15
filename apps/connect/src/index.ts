@@ -137,6 +137,7 @@ import {
   toolkitKeyFields,
 } from "./composio-connections.ts";
 import { connectionOwners, personalAccounts } from "./connections.ts";
+import { connectorAt } from "./connector-providers.ts";
 import {
   actionShape,
   connectionTools,
@@ -539,6 +540,12 @@ export default class Connect
     return await offeredConnectorTools(this.env, connectionIds, (work) => {
       this.ctx.waitUntil(work);
     });
+  }
+
+  async connectorAt(
+    url: unknown
+  ): Promise<{ id: string; name: string } | null> {
+    return typeof url === "string" ? await connectorAt(this.env.DB, url) : null;
   }
 
   async connectorTools(request: unknown): Promise<ConnectorToolView[]> {

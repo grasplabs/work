@@ -73,6 +73,7 @@ import { answerStatusOf, stepFinished, stepStatusOf } from "./chat-states.ts";
 import type { HeldStatus, StepStatus } from "./chat-states.ts";
 import { modelName } from "./composer.tsx";
 import { ConnectAiProvider } from "./connect-ai-provider.tsx";
+import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
 import { CutOff } from "./cut-off.tsx";
 import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
 import { pendingCard } from "./make-card.tsx";
@@ -299,6 +300,17 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
           ? t`Asked to connect ${binding}`
           : t`Asking to connect ${binding}`;
       }
+      case "proposeAddMcp": {
+        return done
+          ? t`Prepared custom MCP ${name}`
+          : t`Preparing custom MCP ${name}`;
+      }
+      case "proposeConnectApp": {
+        const app = fieldOf(input, "app");
+        return done
+          ? t`Checked ${app} in the catalog`
+          : t`Checking ${app} in the catalog`;
+      }
       default: {
         return plainLineOf(tool, done);
       }
@@ -367,6 +379,8 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   editWorkflow: "write",
   remember: "remember",
   requestConnection: "connect",
+  proposeAddMcp: "connect",
+  proposeConnectApp: "connect",
   searchFiles: "search",
   searchBrain: "search",
   searchDocs: "search",
@@ -1255,22 +1269,37 @@ interface AnswerContext extends StepContext {
   sources: ReactNode;
 }
 
-/** What follows a stored reply: the plan it proposed. */
+/** What follows a stored reply: the plan or connector cards it proposed. */
 const AnswerAfter = ({
   reply,
   context,
 }: {
   reply: Answer;
   context: AnswerContext;
-}) =>
-  reply.planned === undefined ? null : (
-    <ThreadPlan
-      build={context.build}
-      chatId={context.chatId}
-      plan={reply.planned}
-      waiting={context.waiting === reply.planned.callId}
-    />
+}) => {
+  const proposals = reply.tools.flatMap(({ callId }) => {
+    const proposal = context.results.get(callId)?.connectorProposal;
+    return proposal === undefined ? [] : [{ callId, proposal }];
+  });
+  if (reply.planned === undefined && proposals.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      {proposals.map(({ callId, proposal }) => (
+        <ConnectorProposalCard key={callId} proposal={proposal} />
+      ))}
+      {reply.planned === undefined ? null : (
+        <ThreadPlan
+          build={context.build}
+          chatId={context.chatId}
+          plan={reply.planned}
+          waiting={context.waiting === reply.planned.callId}
+        />
+      )}
+    </>
   );
+};
 
 /**
  * How long the model thought for an answer, all its replies' together:
