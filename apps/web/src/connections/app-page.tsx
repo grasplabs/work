@@ -519,6 +519,7 @@ export const IntegrationAppPage = ({
             integration={integration}
             settingsLink={settingsLinkOf(integration, offers, shown.tools)}
             tools={app.tools}
+            userId={identity.userId}
           />
         }
         back={<BackToOverview name={integration.name} />}

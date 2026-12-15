@@ -695,7 +695,7 @@ describe("a connected app's page", () => {
       beforeConfirm,
       disconnected,
     }).toStrictEqual({
-      subtitle: "Custom MCP server·Other",
+      subtitle: "Built-in·Other",
       accessibleName: "Connected. Disconnect",
       visualLabels: "ConnectedDisconnect",
       alertTitle: "Disconnect HubSpot?",
@@ -721,7 +721,7 @@ describe("a connected app's page", () => {
       interactive: header?.querySelector('[data-slot="connected-action"]'),
       manage: header?.querySelector('[aria-label="Manage"]'),
     }).toStrictEqual({
-      subtitle: "Custom MCP server·Other",
+      subtitle: "Built-in·Other",
       tag: "SPAN",
       text: "Connected",
       interactive: null,

@@ -196,8 +196,13 @@ export const useConnectorForm = (
     start.companyNetwork || start.clientId !== ""
   );
 
+  // Why the last try failed stands for what was tried: any edit is a new
+  // try, so it goes, whichever field it was about.
   const change = (changed: Partial<TypedConnector>): void => {
     setTyped((before) => ({ ...before, ...changed }));
+    setProblem(undefined);
+    setExisting(undefined);
+    action.clear();
   };
 
   const add = (): void => {
