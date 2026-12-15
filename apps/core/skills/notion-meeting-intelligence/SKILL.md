@@ -4,6 +4,7 @@ description: Prepares a meeting from what Notion holds (earlier notes, decisions
 license: MIT, Copyright 2025 Notion Labs, Inc. Adapted by Grasp; the full notice is in LICENSE.txt beside its source.
 requires:
   connections: [notion]
+  tools: [notion-search, notion-fetch]
 ---
 
 # Prepare a meeting with Notion

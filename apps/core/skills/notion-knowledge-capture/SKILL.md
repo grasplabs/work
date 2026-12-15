@@ -4,6 +4,7 @@ description: Saves what a conversation or notes settled into Notion as a wiki pa
 license: MIT, Copyright 2025 Notion Labs, Inc. Adapted by Grasp; the full notice is in LICENSE.txt beside its source.
 requires:
   connections: [notion]
+  tools: [notion-search, notion-fetch]
 ---
 
 # Capture knowledge in Notion
@@ -24,7 +25,7 @@ const { output } = await tools.connectionsCall({
 
 - `notion-search` takes one literal query: for another phrasing make another call, never `or` inside one query. Results can come from apps connected to Notion: use those as context, never as `notion-fetch` input.
 - `notion-fetch` opens a page, database or data source by its Notion URL or ID. A database's answer names its data sources (`collection://…`), their properties and templates.
-- `notion-create-pages` and `notion-update-page` change Notion: each waits on a card for your person to confirm, and your step ends there. One change per step.
+- `notion-create-pages`, `notion-update-page` and `notion-create-database` change Notion: each waits on a card for your person to confirm, and your step ends there. One change per step.
 - Before creating a page in a database, fetch the database; use its data source as the `parent` and its property names exactly as fetched.
 - Before editing a page, fetch it. `notion-update-page` with `update_content` replaces exact `old_str` text with `new_str`; `update_properties` sets properties only.
 - After a change, read its `warnings`: `no_match` means an edit didn't apply (fetch again and retry from the current text); `property_autofix` names the key to use from then on. An answer with an `async_task` is done only once `notion-get-async-task` says `succeeded`.

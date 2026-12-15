@@ -4,7 +4,7 @@ import { log } from "@grasp-os/shared/log";
 
 import { defineCapability } from "./agent-capabilities.ts";
 import type { CapabilityCall } from "./agent-capabilities.ts";
-import { usableConnections } from "./agent-connections.ts";
+import { reachableTools } from "./agent-connections.ts";
 import {
   auditedCall,
   chatAuthority,
@@ -24,7 +24,6 @@ import type {
   SkillsReach,
   SkillVersion,
 } from "./brain-skills.ts";
-import { connectionOwnersOf } from "./connections.ts";
 import { heldNothing } from "./skill-needs.ts";
 import type { HeldCapabilities } from "./skill-needs.ts";
 
@@ -48,22 +47,30 @@ import type { HeldCapabilities } from "./skill-needs.ts";
  * (skill-needs.ts): the providers of the active connections it may use
  * for its person here, granted or with no grant (`usableConnections`,
  * what `tools.connectionsList()` lists), and the actions it may call on
- * them. Holds nothing when that can't be read (connect out of reach): a
- * skill that needs anything is then left out, never given.
+ * them now, each as the gate every call goes through lets it
+ * (`reachableTools`: its choice on its connection), so a skill that needs
+ * a tool nobody allowed is left out.
+ * Holds nothing when that can't be read (connect out of reach): a skill
+ * that needs anything is then left out, never given.
  */
 export const heldBy = async (
   env: Env,
   scope: Omit<AgentScope, "runId">
 ): Promise<HeldCapabilities> => {
   try {
-    const usable = await usableConnections(env, scope);
-    const held = usable.filter(({ active }) => active);
-    const owners = await connectionOwnersOf(env, [
-      ...new Set(held.map(({ connection }) => connection.connectionId)),
-    ]);
+    const { usable, owners, tools } = await reachableTools(env, scope, false);
+    const active = new Set(
+      usable.flatMap(({ connection, active: takesCalls }) =>
+        takesCalls ? [connection.connectionId] : []
+      )
+    );
     return {
-      connections: new Set(owners.map(({ provider }) => provider)),
-      tools: new Set(held.flatMap(({ connection }) => connection.actions)),
+      connections: new Set(
+        [...owners.values()].flatMap(({ id, provider }) =>
+          active.has(id) ? [provider] : []
+        )
+      ),
+      tools: new Set(tools.map(({ action }) => action)),
     };
   } catch (error) {
     log.warn("skills.held_unavailable", {

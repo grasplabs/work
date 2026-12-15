@@ -6,7 +6,10 @@
 // test still passes until the list here is recorded again. Record again
 // when a shipped skill names a tool that isn't here.
 
-/** A connector's recorded tool names, all starting with `prefix`, and where they come from. */
+/**
+ * A connector's recorded tool names, all starting with `prefix` (lower-case
+ * letters, digits and hyphens), and where they come from.
+ */
 interface RecordedTools {
   prefix: string;
   source: string;

@@ -4,6 +4,7 @@ description: Turns a spec, PRD or design doc in Notion into an implementation pl
 license: MIT, Copyright 2025 Notion Labs, Inc. Adapted by Grasp; the full notice is in LICENSE.txt beside its source.
 requires:
   connections: [notion]
+  tools: [notion-search, notion-fetch]
 ---
 
 # From a Notion spec to a plan and tasks

@@ -4,6 +4,7 @@ description: Researches a question across the company's Notion pages and writes 
 license: MIT, Copyright 2025 Notion Labs, Inc. Adapted by Grasp; the full notice is in LICENSE.txt beside its source.
 requires:
   connections: [notion]
+  tools: [notion-search, notion-fetch]
 ---
 
 # Research Notion and document it
