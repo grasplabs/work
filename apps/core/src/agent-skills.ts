@@ -43,15 +43,23 @@ import type { HeldCapabilities } from "./skill-needs.ts";
 // the chat, by count or version, never a skill's text.
 
 /** One account at a time, after tool choices and class restrictions.
- * A tool still to ask for never qualifies a skill. */
+ * Only active usable connections qualify a skill (`usableConnections`,
+ * respecting `ownChat` and shared audiences); a tool still to ask for
+ * never qualifies one. */
 export const heldBy = ({
   tools,
-  visible,
-}: Awaited<ReturnType<typeof reachableTools>>): HeldCapabilities =>
-  heldOn(
-    visible.filter(({ status }) => status === "active"),
+  usable,
+}: Awaited<ReturnType<typeof reachableTools>>): HeldCapabilities => {
+  const active = new Map(
+    usable.flatMap(({ offered }) =>
+      offered.status === "active" ? [[offered.id, offered] as const] : []
+    )
+  );
+  return heldOn(
+    [...active.values()],
     tools.filter((tool) => !tool.ask)
   );
+};
 
 /**
  * What a chat at `reach` holds: nothing where others share it (it has no

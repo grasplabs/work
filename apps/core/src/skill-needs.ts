@@ -92,22 +92,23 @@ export const needsAnything = (needs: SkillNeeds): boolean =>
  * A single provider's requirements must fit one account. A skill naming
  * several providers can use tools across those providers alone. */
 export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
-  const { connections, tools } = needs;
-  if (connections.length === 1) {
+  const providers = [...new Set(needs.connections)];
+  const { tools } = needs;
+  if (providers.length === 1) {
     return held.some(
       (each) =>
-        each.provider === connections[0] &&
+        each.provider === providers[0] &&
         tools.every((tool) => each.tools.has(tool))
     );
   }
   return (
-    connections.every((provider) =>
+    providers.every((provider) =>
       held.some((each) => each.provider === provider)
     ) &&
     tools.every((tool) =>
       held.some(
         (each) =>
-          (connections.length === 0 || connections.includes(each.provider)) &&
+          (providers.length === 0 || providers.includes(each.provider)) &&
           each.tools.has(tool)
       )
     )

@@ -549,6 +549,7 @@ describe("a connector's server", () => {
       })
     );
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider,
       scope: "personal",

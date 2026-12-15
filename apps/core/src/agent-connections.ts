@@ -365,6 +365,22 @@ export const reachableTools = async (
   scope: Omit<AgentScope, "runId">,
   asking = false
 ) => {
+  if (scope.shared === true) {
+    const listed: AgentListedConnection[] = [];
+    const usable: ReturnType<typeof usableConnections> = [];
+    const tools: ReachableTool[] = [];
+    const visible: Offered[] = [];
+    const outside: Offered[] = [];
+    return {
+      listed,
+      usable,
+      owners: new Map<string, ConnectionOwner>(),
+      tools,
+      visible,
+      outside,
+      byConnection: new Map<string, ConnectionInfo>(),
+    };
+  }
   const [offered, shared, grants] = await Promise.all([
     callableConnections(env, scope),
     sharedFor(env, scope.personId),
@@ -390,7 +406,7 @@ export const reachableTools = async (
       owner.ownerUserId !== each.ownerUserId ||
       owner.status !== each.status
     ) {
-      throw connectErrors.create("connect.catalog_unavailable");
+      throw connectErrors.create("connect.connection_changed");
     }
   }
   const usable = usableConnections(visible, owners, grants, scope, shared);
@@ -455,7 +471,7 @@ export const reachableTools = async (
       return [each.id, infoOf(each, [...actions.values()])];
     })
   );
-  return { listed, owners, tools, visible, outside, byConnection };
+  return { listed, usable, owners, tools, visible, outside, byConnection };
 };
 
 /**

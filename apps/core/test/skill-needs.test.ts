@@ -166,14 +166,9 @@ describe("what a skill needs", setUpTime, () => {
       step,
       says("Done.")
     );
-    // The right provider and action on unrelated accounts are insufficient.
-    await mailConnection([], [{ name: "mail.search", read: true }], {
-      owner: author.userId,
-    });
-    await mailConnection([], mailWithSearch, {
-      provider: "other",
-      audience: "everyone",
-    });
+    // The same tool on another connector cannot satisfy a skill that names
+    // `mail.connector`.
+    await appConnection([], mailWithSearch, { audience: "everyone" });
     await chat.ask("Send the tender.");
     // Now everyone may use it: the agent holds it with no grant
     // (GRA-2322), as `tools.connectionsList()` lists it.
