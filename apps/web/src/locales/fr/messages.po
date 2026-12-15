@@ -4469,6 +4469,10 @@ msgstr "Automatiser un processus"
 msgid "Automate a routine"
 msgstr "Automatiser une routine"
 
+#: src/connections/descriptions.ts
+msgid "Automate personalized cold outreach"
+msgstr "Automatiser la prospection personnalisée"
+
 #: src/workflows/step-inspector.tsx
 msgid "Automatic retries"
 msgstr "Nouvelles tentatives automatiques"
@@ -12930,6 +12934,10 @@ msgstr "Regarde mon agenda de demain et planifie une journée réaliste, avec de
 msgid "Look for overdue invoices and say which."
 msgstr "Cherche les factures en retard et dis lesquelles."
 
+#: src/connections/descriptions.ts
+msgid "Look up companies and contacts, billed per record"
+msgstr "Rechercher des entreprises et des contacts, facturés par fiche"
+
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
 msgstr "A consulté l’accès à retirer à la main"
@@ -13117,6 +13125,10 @@ msgstr "Gérer {app}"
 #: src/settings/ai-providers.tsx
 msgid "Manage {label}"
 msgstr "Gérer {label}"
+
+#: src/connections/descriptions.ts
+msgid "Manage contacts, deals, and pipelines"
+msgstr "Gérer contacts, affaires et pipelines"
 
 #: src/connections/connector-information.tsx
 msgid "Manage in Settings"
@@ -18226,6 +18238,10 @@ msgstr "Examiner"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Review access"
 msgstr "Examiner l'accès"
+
+#: src/connections/descriptions.ts
+msgid "Review and search meeting notes"
+msgstr "Consulter et rechercher des notes de réunion"
 
 #: src/workflows/workflow-menu.tsx
 msgid "Review in Inbox"

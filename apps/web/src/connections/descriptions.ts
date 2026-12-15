@@ -41,6 +41,24 @@ const ownDescriptions: Readonly<
     ),
   },
   connector: {
+    attio: tagline(
+      msg`Manage contacts, deals, and pipelines`,
+      "Manage contacts, deals, and pipelines"
+    ),
+    // Lookups spend records of the company's Blitz plan, its searches too,
+    // which the tool rules class as plain reads: said where it is picked.
+    blitz: tagline(
+      msg`Look up companies and contacts, billed per record`,
+      "Look up companies and contacts, billed per record"
+    ),
+    granola: tagline(
+      msg`Review and search meeting notes`,
+      "Review and search meeting notes"
+    ),
+    lemlist: tagline(
+      msg`Automate personalized cold outreach`,
+      "Automate personalized cold outreach"
+    ),
     linear: tagline(
       msg`Track issues, cycles, and team projects`,
       "Track issues, cycles, and team projects"

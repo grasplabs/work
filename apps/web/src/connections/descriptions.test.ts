@@ -12,7 +12,16 @@ import { descriptionOf, matchedDescriptionOf } from "./descriptions.ts";
 
 const own = [
   ...["microsoft", "google"].map((id) => ({ source: "native", id })),
-  ...["linear", "notion", "sentry", "canva"].map((id) => ({
+  ...[
+    "attio",
+    "blitz",
+    "granola",
+    "lemlist",
+    "linear",
+    "notion",
+    "sentry",
+    "canva",
+  ].map((id) => ({
     source: "connector",
     id,
   })),

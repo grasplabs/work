@@ -4469,6 +4469,10 @@ msgstr "Een proces automatiseren"
 msgid "Automate a routine"
 msgstr "Automatiseer een routine"
 
+#: src/connections/descriptions.ts
+msgid "Automate personalized cold outreach"
+msgstr "Gepersonaliseerde koude outreach automatiseren"
+
 #: src/workflows/step-inspector.tsx
 msgid "Automatic retries"
 msgstr "Automatisch opnieuw proberen"
@@ -12930,6 +12934,10 @@ msgstr "Bekijk mijn agenda voor morgen en plan een realistische dag, met focusbl
 msgid "Look for overdue invoices and say which."
 msgstr "Zoek achterstallige facturen en zeg welke."
 
+#: src/connections/descriptions.ts
+msgid "Look up companies and contacts, billed per record"
+msgstr "Bedrijven en contacten opzoeken, betaald per record"
+
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
 msgstr "De handmatig te verwijderen toegang bekeken"
@@ -13117,6 +13125,10 @@ msgstr "{app} beheren"
 #: src/settings/ai-providers.tsx
 msgid "Manage {label}"
 msgstr "{label} beheren"
+
+#: src/connections/descriptions.ts
+msgid "Manage contacts, deals, and pipelines"
+msgstr "Contacten, deals en pipelines beheren"
 
 #: src/connections/connector-information.tsx
 msgid "Manage in Settings"
@@ -18226,6 +18238,10 @@ msgstr "Beoordelen"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Review access"
 msgstr "Toegang bekijken"
+
+#: src/connections/descriptions.ts
+msgid "Review and search meeting notes"
+msgstr "Vergadernotities bekijken en doorzoeken"
 
 #: src/workflows/workflow-menu.tsx
 msgid "Review in Inbox"
