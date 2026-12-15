@@ -1,0 +1,1059 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
+import { isExpectedError } from "@grasp-os/shared/errors";
+import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
+import type {
+  HomeOfferedAction,
+  HomePrepared,
+  HomeRecipients,
+  PreparedCard,
+  PreparedCards,
+  RelatedThread,
+  ReplyBriefEntry,
+} from "@grasp-os/shared/home-preferences";
+import { homeDraftOutputSchema } from "@grasp-os/shared/home-skills";
+import type { HomeDraftOutput } from "@grasp-os/shared/home-skills";
+import type { ConnectionId } from "@grasp-os/shared/ids";
+import { errorFields, log } from "@grasp-os/shared/log";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { and, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
+
+import { activeMember } from "./auth/membership-sql.ts";
+import { ownSyncedReaderAs } from "./brain-next.ts";
+import type { OwnSyncedReader } from "./brain-next.ts";
+import { users } from "./db/core/schema.ts";
+import { workspace } from "./durable-objects.ts";
+import type { HomeCard } from "./home-brief-cache.ts";
+import { companyDayOf, daysAround, parseMailText } from "./home-brief.ts";
+import {
+  busyTimesOf,
+  freeSlotsOf,
+  homeCall,
+  homeReachOf,
+  inputCheckOf,
+  isTaken,
+  latestOf,
+  lookupInputOf,
+  offerWindow,
+  recipientsOf,
+} from "./home-calls.ts";
+import type { HomeReach, LatestMessage, TimeSpan } from "./home-calls.ts";
+import {
+  homeConnectionsOf,
+  shownEntry,
+  shownPrepared,
+} from "./home-choices.ts";
+import type { HomeConnections } from "./home-choices.ts";
+import { draftTextMax, ownWordsOf, relatedTextMax } from "./home-mail-text.ts";
+import {
+  readRoutedSpokes,
+  resolveHomeSkillsForPerson,
+} from "./home-skills-resolve.ts";
+import {
+  buildHomeDraftPrompt,
+  filterFollowUpActions,
+  routedSpokesOf,
+  runBoundedSpokeReads,
+} from "./home-skills.ts";
+import type { HomeDraftItem, HomeSkill, SpokeRead } from "./home-skills.ts";
+import {
+  HomeSpentError,
+  homeModelCall,
+  homeSpendLimits,
+} from "./home-spend.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
+
+// What a mail card of a person's Home brief is prepared with: the reply in
+// their words, the options of a decision, why it matters, the follow-ups a
+// connected app offers and who it would all go to. Up to three cards in
+// one call of the organization's model for small tasks, by `home-draft`
+// and the skills each was routed to (home-skills.ts).
+//
+// How it can fail, and what holds:
+//
+// - Every card is the person's own: read from their own brief, with their
+//   own connections and only those (home-calls.ts), and kept in their own
+//   Workspace object. Nothing is sent or done here: a draft is text until
+//   they press (home-send.ts).
+// - The mail, what a lookup found and the tools a connection describes are
+//   others' text: they go in as JSON between tags they can't close, the
+//   model has no tools, and its answer is held to a schema. A follow-up is
+//   only one of a routed skill's own write tools, its input checked
+//   against the tool's own schema, shown whole, and waits for a press.
+// - Cards answered together are about people who may not know of each
+//   other. Each card's material stands apart in the prompt, and a draft
+//   that carries a phrase, an address or a figure that only another card's
+//   material holds is thrown away (`carries`): that card is prepared on
+//   its own when it is opened. The same check drops a draft for someone
+//   outside the company with a figure or phrase only a lookup found.
+//   Neither proves a draft clean: the person reads it before it goes.
+// - A card answers more than one mail: what the others say goes in too,
+//   cut short. What someone who isn't on the card wrote there is kept out
+//   of a draft for someone outside the company, as a lookup is.
+// - A time nobody is free at: a draft may name only times the person's own
+//   calendars left free as it was made (`isOffered`).
+// - Two runs at once: a claim on each card (workspace.ts
+//   `claimHomeCards`). One that dies leaves a claim that lapses.
+// - A mailbox that can't be read for a moment: the card isn't prepared, and
+//   is tried again. Nothing is kept that says less than it should.
+
+/** The longest one call may take: well inside a claim (`homeCardClaimMs`). */
+const draftTimeoutMs = 75_000;
+
+/**
+ * Most tokens the drafts of one call answer, what it thinks first among
+ * them: a little for itself and some for each card.
+ */
+const draftAnswer = { base: 1000, card: 800 };
+
+/** Most other mails a card answers that its draft reads. */
+const relatedMax = 3;
+
+/** Most characters of what one lookup found. */
+const lookupMax = 1500;
+
+/** Most characters of a follow-up tool's input schema: a longer one isn't offered. */
+const toolSchemaMax = 3000;
+
+/** Mail hosts anyone can have an address at: their name says nothing of a company. */
+const publicMailHosts: ReadonlySet<string> = new Set([
+  "gmail",
+  "googlemail",
+  "outlook",
+  "hotmail",
+  "live",
+  "msn",
+  "icloud",
+  "me",
+  "yahoo",
+  "proton",
+  "protonmail",
+  "gmx",
+  "web",
+  "aol",
+]);
+
+/** What a lookup about `entry`'s sender searches for: their company, then their name. */
+const searchedFor = (entry: ReplyBriefEntry): string[] => {
+  const host = entry.people[0]?.split("@")[1]?.split(".").at(-2) ?? "";
+  const name =
+    entry.from === null || entry.from.includes("@") ? "" : entry.from;
+  return [publicMailHosts.has(host) ? "" : host, name].filter(
+    (words) => words.length > 1
+  );
+};
+
+/** What each tool named takes, and the connection it is called through. */
+type ToolInputs = ReadonlyMap<
+  string,
+  { connectionId: ConnectionId; input: string }
+>;
+
+/** The input schemas of `tools`, by tool, as their connections describe them. */
+const inputsOf = async (
+  env: Env,
+  tools: readonly { connectionId: ConnectionId; action: string }[]
+): Promise<ToolInputs> => {
+  const byConnection = Map.groupBy(tools, ({ connectionId }) => connectionId);
+  const read = await Promise.all(
+    [...byConnection].map(async ([connectionId, each]) => {
+      try {
+        const described = await env.CONNECT.connectionTools({
+          connectionId,
+          actions: each.map(({ action }) => action),
+        });
+        return described.map(
+          ({ name, input }) => [name, { connectionId, input }] as const
+        );
+      } catch (error) {
+        // Its tools can't be read now: the cards are prepared without them.
+        log.warn("home.tools_unread", errorFields(error));
+        return [];
+      }
+    })
+  );
+  // Two connections with one tool: the first, as the reach lists them.
+  return new Map(read.flat().toReversed());
+};
+
+/** What one lookup of a card came to, as its draft reads it. */
+type Lookup = { skill: string; tool: string } & (
+  | { found: string }
+  | { failed: true }
+);
+
+/** The lookups of a card through its `spokes`: built here, from who wrote. */
+const lookupsOf = async (
+  env: Env,
+  person: Identity,
+  entry: ReplyBriefEntry,
+  spokes: readonly HomeSkill[],
+  inputs: ToolInputs
+): Promise<Lookup[]> => {
+  const words = searchedFor(entry);
+  const reads = spokes.flatMap((spoke): SpokeRead<unknown>[] => {
+    for (const tool of spoke.home.readTools) {
+      const described = inputs.get(tool);
+      if (described === undefined) {
+        continue;
+      }
+      const asked = words
+        .map((each) => lookupInputOf(described.input, each))
+        .filter((input) => input !== null);
+      if (asked.length > 0) {
+        return asked.map((input) => ({
+          skill: spoke.card.name,
+          tool,
+          run: async () =>
+            await homeCall(env, {
+              personId: person.userId,
+              connectionId: described.connectionId,
+              action: tool,
+              input,
+              press: null,
+            }),
+        }));
+      }
+    }
+    return [];
+  });
+  const results = await runBoundedSpokeReads(reads, { spokes });
+  return results.flatMap((result): Lookup[] => {
+    if (result.status === "over_budget" || result.status === "refused") {
+      return [];
+    }
+    const { skill, tool } = result;
+    return [
+      result.status === "ok"
+        ? {
+            skill,
+            tool,
+            found: (JSON.stringify(result.value) ?? "").slice(0, lookupMax),
+          }
+        : { skill, tool, failed: true },
+    ];
+  });
+};
+
+/** Runs of this many words, two texts rarely share by chance. */
+const phraseWords = 6;
+
+/** What tells `text` apart: its longer figures, its addresses and its phrases. */
+const tellsOf = (text: string): Set<string> => {
+  const plain = text.toLowerCase();
+  const words = plain.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return new Set([
+    ...plain
+      .split(/[\s<>()[\]",;:]+/u)
+      .filter((word) => /^[^@]+@[^@]+\.[^@]+$/u.test(word)),
+    ...(plain.match(/\d[\d.,]*/gu) ?? [])
+      .map((figure) => figure.replaceAll(/\D/gu, ""))
+      .filter((figure) => figure.length >= 4),
+    ...words.flatMap((_, at) =>
+      at + phraseWords <= words.length
+        ? [words.slice(at, at + phraseWords).join(" ")]
+        : []
+    ),
+  ]);
+};
+
+/** Whether `draft` carries something `theirs` holds and `its` doesn't. */
+export const carries = (
+  draft: string,
+  its: string,
+  theirs: string
+): boolean => {
+  const own = tellsOf(its);
+  const other = tellsOf(theirs);
+  return [...tellsOf(draft)].some((tell) => other.has(tell) && !own.has(tell));
+};
+
+/** Every text of `draft` that could be sent. */
+const sendableOf = (draft: HomeDraftOutput): string =>
+  [
+    draft.primaryDraft?.body ?? "",
+    draft.declineDraft ?? "",
+    ...draft.options.map(({ body }) => body),
+  ].join("\n\n");
+
+/**
+ * Names this very draft, for the message it answers, the people it goes to
+ * and what it offers to do beside it, in order: a press names one of those
+ * by its place. Whether one was done is no part of it.
+ */
+const revisionOf = async (
+  answers: LatestMessage | null,
+  prepared: Omit<HomePrepared, "revision">
+): Promise<string> =>
+  await sha256Hex(
+    JSON.stringify([
+      answers?.identity ?? null,
+      prepared.recipients,
+      prepared.reply,
+      prepared.decline,
+      prepared.options,
+      prepared.slots,
+      prepared.followUps.map(
+        ({ skill, tool, label, summary, input, connectionId }) => [
+          skill,
+          tool,
+          label,
+          summary,
+          input,
+          connectionId,
+        ]
+      ),
+    ])
+  );
+
+/**
+ * Whether `prepared` was made for `latest`, the thread's latest message
+ * now: not once a newer one came, from anyone.
+ */
+export const preparedFor = async (
+  prepared: HomePrepared,
+  latest: LatestMessage
+): Promise<boolean> =>
+  prepared.revision === (await revisionOf(latest, prepared));
+
+/** Of `addresses`, those of people in the organization now. */
+const colleaguesAmong = async (
+  env: Env,
+  addresses: readonly string[]
+): Promise<Set<string>> => {
+  if (addresses.length === 0) {
+    return new Set();
+  }
+  const found = await drizzle(env.DB)
+    .select({ email: users.email })
+    .from(users)
+    .where(
+      and(
+        // Within what one D1 statement binds: past it, they are outsiders.
+        inArray(users.email, addresses.slice(0, 90)),
+        activeMember(env, users.id)
+      )
+    );
+  return new Set(found.map(({ email }) => email.toLowerCase()));
+};
+
+/** A card about to be prepared, with all it is prepared from. */
+interface Material {
+  card: HomeCard;
+  latest: LatestMessage | null;
+  text: string;
+  /** The other mails its one answer settles. */
+  related: {
+    from: string | null;
+    subject: string | null;
+    sentAt: string;
+    text: string | null;
+    /** Whether who wrote it is on the card too. */
+    onCard: boolean;
+  }[];
+  spokes: HomeSkill[];
+  lookups: Lookup[];
+  external: boolean;
+}
+
+/** The person's time as it was read for a run; null when no calendar could be. */
+interface FreeTime {
+  now: Date;
+  until: Date;
+  timeZone: string;
+  taken: TimeSpan[] | null;
+  offered: ReturnType<typeof readableSlots>;
+}
+
+/** What every card of a run shares. */
+interface Run {
+  env: Env;
+  person: Identity;
+  usable: HomeConnections["usable"];
+  reach: HomeReach;
+  reader: OwnSyncedReader;
+  routed: readonly HomeSkill[];
+  inputs: ToolInputs;
+}
+
+/** The message `key` as it was weighed, as the Brain keeps it: its own words, `most` at most. */
+const textOf = async (
+  { reader }: Run,
+  key: string,
+  version: number,
+  most: number
+): Promise<string | null> => {
+  const read = await reader.version({
+    // A card cites only what a sync kept (home-brief.ts `citeKeyOf`).
+    source: { producer: "sync", id: key.slice("sync:".length) },
+    version,
+  });
+  if (read === null) {
+    return null;
+  }
+  // Only its body is used, so what the text says of its title is enough.
+  const [title = ""] = read.text.split("\n\n", 1);
+  const { body } = parseMailText(read.text, title);
+  return ownWordsOf(body).slice(0, most).toWellFormed();
+};
+
+/**
+ * The latest of the other mails `entry` answers, the latest first, as its
+ * draft reads them: none of a mailbox that is off for Home.
+ */
+const relatedOf = async (
+  run: Run,
+  entry: ReplyBriefEntry
+): Promise<Material["related"]> => {
+  const { related, people } = shownEntry(entry, run.reach.connections);
+  return await Promise.all(
+    related
+      .toSorted((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
+      .slice(0, relatedMax)
+      .map(
+        async ({
+          cite,
+          version,
+          address,
+          from,
+          subject,
+          sentAt,
+        }: RelatedThread) => ({
+          from,
+          subject,
+          sentAt,
+          text: await textOf(run, cite.key, version, relatedTextMax),
+          onCard: address !== null && people.includes(address),
+        })
+      )
+  );
+};
+
+/**
+ * The latest message of a card's thread as its mailbox has it: `moved` when
+ * that isn't the one the card weighed, or is the person's own; `unread`
+ * when the mailbox couldn't be read now; null for a thread no reply can go
+ * in from here.
+ */
+const latestFor = async (
+  { env, person, reach }: Run,
+  entry: ReplyBriefEntry
+): Promise<LatestMessage | "moved" | "unread" | null> => {
+  const suite = reach.suites.find(
+    ({ connectionId }) => connectionId === entry.cites[0]?.connectionId
+  );
+  if (suite === undefined || entry.thread === "") {
+    return null;
+  }
+  try {
+    const latest = await latestOf(
+      env,
+      person.userId,
+      suite,
+      entry.thread,
+      reach.own
+    );
+    // The sync and this read take the time from the same field.
+    return latest.own ||
+      latest.at !== Date.parse(entry.latestAt) ||
+      (latest.from !== null &&
+        entry.people.length > 0 &&
+        !entry.people.includes(latest.from))
+      ? "moved"
+      : latest;
+  } catch (error) {
+    log.warn("home.thread_unread", errorFields(error));
+    return "unread";
+  }
+};
+
+/** All that `card` is prepared from; `moved` once its thread went on or is gone, `unread` when it can't be read now. */
+const materialOf = async (
+  run: Run,
+  card: HomeCard
+): Promise<Material | "moved" | "unread"> => {
+  const { entry } = card;
+  const { env, person, reach, routed, inputs } = run;
+  const spokes = routed.filter(({ card: { name } }) =>
+    entry.consultSkills.includes(name)
+  );
+  const [text, latest, related] = await Promise.all([
+    textOf(run, entry.cites[0]?.key ?? "", entry.version, draftTextMax),
+    latestFor(run, entry),
+    relatedOf(run, entry),
+  ]);
+  if (text === null || latest === "moved") {
+    return "moved";
+  }
+  if (latest === "unread") {
+    return latest;
+  }
+  const people = [
+    ...new Set([
+      ...entry.people,
+      ...(latest === null
+        ? []
+        : [latest.from ?? "", ...latest.replyTo, ...latest.to, ...latest.cc]),
+    ]),
+  ].filter((address) => address !== "" && !reach.own.has(address));
+  const [lookups, colleagues] = await Promise.all([
+    lookupsOf(env, person, entry, spokes, inputs),
+    colleaguesAmong(env, people),
+  ]);
+  return {
+    card,
+    latest,
+    text,
+    related,
+    spokes,
+    lookups,
+    external:
+      people.length === 0 || people.some((address) => !colleagues.has(address)),
+  };
+};
+
+/** Free times as a draft reads them: the instant, and how it reads where the person works. */
+const readableSlots = (
+  slots: readonly { start: string; end: string }[],
+  timeZone: string
+) => {
+  const local = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return slots.map((slot) => ({
+    ...slot,
+    local: local.format(new Date(slot.start)),
+  }));
+};
+
+/** What the model answers: each draft checked on its own, so one bad one drops no other. */
+const answerSchema = z.object({
+  drafts: z.array(
+    z.object({
+      cardId: z.string(),
+      draft: z.record(z.string(), z.unknown()),
+    })
+  ),
+});
+
+/** What the mails `related` say, as text. */
+const saidIn = (related: Material["related"]): string =>
+  related
+    .map(({ from, subject, text }) =>
+      [from ?? "", subject ?? "", text ?? ""].join("\n\n")
+    )
+    .join("\n\n");
+
+/** A card's own material, as the checks on its draft compare it: what the people on it wrote. */
+const heldBy = ({ card: { entry }, text, related }: Material): string =>
+  [
+    text,
+    entry.subject ?? "",
+    entry.from ?? "",
+    entry.people.join(" "),
+    saidIn(related.filter(({ onCard }) => onCard)),
+  ].join("\n\n");
+
+/** What a card's material holds that people outside the company may not have: what others wrote, and `lookups`. */
+const innerOf = ({ related }: Material, lookups: readonly Lookup[]): string =>
+  `${saidIn(related.filter(({ onCard }) => !onCard))}\n\n${JSON.stringify(lookups)}`;
+
+/** What each other card of the run holds, what was looked up for it too. */
+const othersOf = (
+  material: Material,
+  materials: readonly Material[]
+): string[] =>
+  materials
+    .filter((other) => other !== material)
+    .map((other) => `${heldBy(other)}\n\n${innerOf(other, other.lookups)}`);
+
+/** Every name and value `input` holds, as text. */
+const wordsIn = (input: unknown): string =>
+  typeof input === "object" && input !== null
+    ? Object.entries(input)
+        .map(([name, value]) => `${name}\n\n${wordsIn(value)}`)
+        .join("\n\n")
+    : String(input);
+
+/**
+ * Whether a follow-up's `input` carries what isn't its to write: anything
+ * of another card; and, on a card with someone outside the company, what
+ * was looked up in another app, or at all when the tool reaches others.
+ * What an app itself said may go back to it: a note names the record it
+ * is for.
+ */
+const followUpLeaks = (
+  { tool, input }: HomeDraftOutput["followUpActions"][number],
+  connectionId: ConnectionId,
+  {
+    material,
+    others,
+    run: { reach, inputs },
+  }: {
+    material: Material;
+    others: readonly string[];
+    run: Run;
+  }
+): boolean => {
+  const words = wordsIn(input);
+  const its = heldBy(material);
+  const { lookups, external } = material;
+  const own = `${its}\n\n${innerOf(material, lookups)}`;
+  if (others.some((theirs) => carries(words, own, theirs))) {
+    return true;
+  }
+  const reachesOthers =
+    reach.tools.find(
+      (each) => each.connectionId === connectionId && each.action === tool
+    )?.reachesOthers ?? true;
+  const kept = lookups.filter(
+    (lookup) =>
+      reachesOthers || inputs.get(lookup.tool)?.connectionId !== connectionId
+  );
+  return external && carries(words, its, innerOf(material, kept));
+};
+
+/** The follow-ups of a draft a card may offer, each with the connection it goes through. */
+const followUpsOf = (
+  draft: HomeDraftOutput,
+  material: Material,
+  others: readonly string[],
+  run: Run
+): HomeOfferedAction[] => {
+  const { inputs, usable } = run;
+  return filterFollowUpActions(draft.followUpActions, {
+    routedSkills: material.spokes,
+    accepts: (tool, input) => {
+      const schema = inputs.get(tool)?.input;
+      return (
+        schema !== undefined && inputCheckOf(schema).safeParse(input).success
+      );
+    },
+  }).flatMap((action) => {
+    const connectionId = inputs.get(action.tool)?.connectionId;
+    const app = usable.get(connectionId ?? "")?.name;
+    if (connectionId === undefined || app === undefined) {
+      return [];
+    }
+    if (followUpLeaks(action, connectionId, { material, others, run })) {
+      log.warn("home.follow_up_crossed", { tool: action.tool });
+      return [];
+    }
+    return [
+      {
+        ...action,
+        input: JSON.stringify(action.input),
+        connectionId,
+        app,
+        done: false,
+      },
+    ];
+  });
+};
+
+/**
+ * Whether a draft may name `slot`: one of the free times it was given, or
+ * a time its mail asks for that the person's calendars leave free. None
+ * where no calendar was read for the card.
+ */
+const isOffered = (
+  { start, end }: { start: string; end: string },
+  said: string,
+  { now, until, timeZone, taken, offered }: FreeTime
+): boolean => {
+  const span = { start: Date.parse(start), end: Date.parse(end) };
+  if (
+    taken === null ||
+    span.start <= now.getTime() ||
+    span.end > until.getTime() ||
+    isTaken(span, taken)
+  ) {
+    return false;
+  }
+  if (
+    offered.some(
+      (free) =>
+        Date.parse(free.start) === span.start &&
+        Date.parse(free.end) === span.end
+    )
+  ) {
+    return true;
+  }
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(span.start)
+  );
+  const asked = new Set((said.match(/\d+/gu) ?? []).map(Number));
+  return asked.has(hour) || asked.has(hour % 12 || 12);
+};
+
+/**
+ * The draft of `material` in `raw`, or null for one that isn't the
+ * skill's, that carries what isn't its card's to say (`carries`), or that
+ * names a time the person isn't known to be free (`isOffered`).
+ */
+const draftOf = (
+  material: Material,
+  others: readonly string[],
+  free: FreeTime,
+  raw: Record<string, unknown> | undefined
+): HomeDraftOutput | null => {
+  const parsed = homeDraftOutputSchema.safeParse({
+    ...raw,
+    // What the card needs is the triage's to say, never the draft's.
+    cardType: material.card.entry.card,
+  });
+  if (!parsed.success) {
+    log.warn("home.draft_refused", {
+      fields: parsed.error.issues.map(({ path }) => path.join(".")).join(","),
+    });
+    return null;
+  }
+  const sendable = sendableOf(parsed.data);
+  const its = heldBy(material);
+  if (
+    others.some((theirs) => carries(sendable, its, theirs)) ||
+    (material.external &&
+      carries(sendable, its, innerOf(material, material.lookups)))
+  ) {
+    log.warn("home.draft_crossed", { cards: others.length + 1 });
+    return null;
+  }
+  if (
+    parsed.data.proposedSlots.some(
+      (slot) =>
+        !material.card.entry.needsCalendar || !isOffered(slot, its, free)
+    )
+  ) {
+    log.warn("home.draft_slot_refused", {});
+    return null;
+  }
+  return parsed.data;
+};
+
+/** What `drafts` give each of `materials`, by card key: none for one whose draft doesn't hold up. */
+const preparedOf = async (
+  materials: readonly Material[],
+  { drafts }: z.output<typeof answerSchema>,
+  free: FreeTime,
+  run: Run
+): Promise<Record<string, HomePrepared>> => {
+  const made = await Promise.all(
+    materials.map(async (material, at) => {
+      const others = othersOf(material, materials);
+      const draft = draftOf(
+        material,
+        others,
+        free,
+        drafts.find(({ cardId }) => cardId === `c${at + 1}`)?.draft
+      );
+      if (draft === null) {
+        return [];
+      }
+      const recipients: HomeRecipients | null =
+        material.latest === null
+          ? null
+          : recipientsOf(material.latest, run.reach.own, {
+              all: draft.primaryDraft?.mode === "reply_all",
+              introduced: draft.primaryDraft?.moveIntroducerToBcc ?? false,
+            });
+      const prepared = {
+        confidence: draft.confidence,
+        whyContext: draft.whyContext,
+        recommendation: draft.recommendation,
+        reply: draft.primaryDraft?.body ?? null,
+        decline: draft.declineDraft,
+        options: draft.options,
+        ask: draft.missingDetail ?? draft.clarifyPrompt,
+        slots: draft.proposedSlots,
+        recipients,
+        followUps: followUpsOf(draft, material, others, run),
+      };
+      return [
+        [
+          material.card.entry.key,
+          {
+            ...prepared,
+            revision: await revisionOf(material.latest, prepared),
+          },
+        ] as const,
+      ];
+    })
+  );
+  return Object.fromEntries(made.flat());
+};
+
+/**
+ * When the calendars Home may use (`reach`) are taken in `window`, or null
+ * when there are none. Throws when one can't be read.
+ */
+export const takenTimesOf = async (
+  env: Env,
+  person: Identity,
+  reach: HomeReach,
+  window: { from: Date; until: Date },
+  timeZone: string
+): Promise<TimeSpan[] | null> =>
+  reach.suites.length === 0
+    ? null
+    : await busyTimesOf(env, person.userId, reach.suites, window, timeZone);
+
+/**
+ * The person's time from `now` on, when one of the cards needs it
+ * (`wanted`): no time to offer when no calendar could be read, so a draft
+ * asks for theirs.
+ */
+const freeTimeOf = async (
+  { env, person, reach }: Run,
+  now: Date,
+  timeZone: string,
+  wanted: boolean
+): Promise<FreeTime> => {
+  const until = new Date(now.getTime() + offerWindow.ahead);
+  let taken: TimeSpan[] | null = null;
+  try {
+    taken = wanted
+      ? await takenTimesOf(env, person, reach, { from: now, until }, timeZone)
+      : null;
+  } catch (error) {
+    log.warn("home.calendar_unread", errorFields(error));
+  }
+  return {
+    now,
+    until,
+    timeZone,
+    taken,
+    offered:
+      taken === null
+        ? []
+        : readableSlots(freeSlotsOf(taken, now, timeZone), timeZone),
+  };
+};
+
+const draftCards = async (
+  env: Env,
+  person: Identity,
+  cards: readonly HomeCard[],
+  connections: HomeConnections,
+  { now, ahead }: { now: Date; ahead: boolean }
+): Promise<{ made: Record<string, HomePrepared>; moved: number }> => {
+  const [reach, reader, { timeZone }] = await Promise.all([
+    homeReachOf(env, person, connections),
+    ownSyncedReaderAs(env, person.userId),
+    daysAround(env, now),
+  ]);
+  const held = async () => await Promise.resolve(reach.held);
+  const suite = await resolveHomeSkillsForPerson(env, reach.authority, held);
+  if (suite.draftSkill === null) {
+    throw new Error("Home has no skill to draft with");
+  }
+  // Each card consults at most three, so a run reads at most nine.
+  const consulted = [
+    ...new Set(
+      cards.flatMap(({ entry }) => routedSpokesOf(suite, entry.consultSkills))
+    ),
+  ];
+  const routed = await readRoutedSpokes(env, reach.authority, held, consulted);
+  const named = new Set(
+    routed.flatMap(({ home }) => [...home.readTools, ...home.writeTools])
+  );
+  const inputs = await inputsOf(
+    env,
+    reach.tools.filter(({ action }) => named.has(action))
+  );
+  const { usable } = connections;
+  const run: Run = { env, person, usable, reach, reader, routed, inputs };
+  const [free, all] = await Promise.all([
+    freeTimeOf(
+      run,
+      now,
+      timeZone,
+      cards.some(({ entry }) => entry.needsCalendar)
+    ),
+    Promise.all(cards.map(async (card) => await materialOf(run, card))),
+  ]);
+  const materials = all.filter((material) => typeof material !== "string");
+  const moved = all.filter((material) => material === "moved").length;
+  if (materials.length === 0) {
+    return { made: {}, moved };
+  }
+  const writeTools = new Set(routed.flatMap(({ home }) => home.writeTools));
+  const prompt = buildHomeDraftPrompt({
+    draft: suite.draftSkill,
+    mandatoryPolicies: suite.mandatoryPolicies,
+    routedSkills: routed,
+    clock: { now: now.toISOString(), timeZone },
+    preferences: null,
+    you: { name: person.name },
+    followUpTools: [...inputs].flatMap(([tool, { input }]) =>
+      writeTools.has(tool) && input.length <= toolSchemaMax
+        ? [{ tool, input: z.json().parse(JSON.parse(input)) }]
+        : []
+    ),
+    items: materials.map(
+      ({ card: { entry }, text, related, spokes, lookups, external }, at) =>
+        ({
+          cardId: `c${at + 1}`,
+          isExternalRecipient: external,
+          routedSkills: spokes.map(({ card: { name } }) => name),
+          card: {
+            type: entry.card,
+            title: entry.text,
+            summary: entry.summary,
+            declineSuitable: entry.declineSuitable,
+          },
+          calendarFreeSlots: entry.needsCalendar ? free.offered : [],
+          lookups,
+          data: {
+            from: entry.from,
+            subject: entry.subject,
+            sentAt: entry.latestAt,
+            text,
+            relatedThreads: related.map(
+              ({ from, subject, sentAt, text: said }) => ({
+                from,
+                subject,
+                sentAt,
+                text: said,
+              })
+            ),
+          },
+        }) satisfies HomeDraftItem
+    ),
+  });
+  const answer = await homeModelCall(
+    env,
+    person,
+    { day: companyDayOf(now, timeZone), caller: ahead ? "ahead" : "asked" },
+    {
+      prompt,
+      purpose: "home.draft",
+      schema: answerSchema,
+      provenance: materials.flatMap(({ card: { entry } }) => [
+        ...entry.cites.slice(0, 1).map(({ key }) => key),
+        ...shownEntry(entry, reach.connections).related.map(
+          ({ cite }) => cite.key
+        ),
+      ]),
+      maxTokens: draftAnswer.base + draftAnswer.card * materials.length,
+      timeoutMs: draftTimeoutMs,
+    }
+  );
+  return { made: await preparedOf(materials, answer, free, run), moved };
+};
+
+/** Where each of `cards` stands: one neither prepared nor on its way is `otherwise`. */
+const standingOf = (
+  cards: readonly HomeCard[],
+  enabled: ReadonlySet<string>,
+  otherwise: "retryable" | "paused"
+): PreparedCards => ({
+  cards: Object.fromEntries(
+    cards.map(({ itemId, prepared, claimed }): [string, PreparedCard] => {
+      if (prepared !== null) {
+        return [
+          itemId,
+          { status: "ready", prepared: shownPrepared(prepared, enabled) },
+        ];
+      }
+      return [itemId, { status: claimed ? "preparing" : otherwise }];
+    })
+  ),
+});
+
+/**
+ * Prepares the cards `itemIds` of `person`'s brief that aren't yet, in one
+ * model call, and says where each stands now. `ahead`: nobody asked for
+ * them, so it stops, saying so (`paused`), once Home spent its share of the
+ * day (home-spend.ts). With every card prepared, or on its way in another
+ * run, it only says so. A card of an app Home no longer uses is left out,
+ * and nothing of it is read. Throws `home.app_off`, `home.thread_moved` or
+ * `home.prepare_failed` when the person asked for one and it can't be.
+ */
+export const prepareCards = async (
+  env: Env,
+  person: Identity,
+  { itemIds, ahead }: { itemIds: readonly string[]; ahead: boolean },
+  now: Date = new Date()
+): Promise<PreparedCards> => {
+  const { userId } = person;
+  const own = workspace(env, personalWorkspaceId(userId));
+  const [listed, connections] = await Promise.all([
+    own.homeCards(userId, [...itemIds]),
+    homeConnectionsOf(env, person),
+  ]);
+  const enabled: ReadonlySet<string> = connections.enabled;
+  const cards = listed.filter(({ entry }) =>
+    enabled.has(entry.cites[0]?.connectionId ?? "")
+  );
+  if (!ahead && cards.length === 0 && listed.length > 0) {
+    throw homePreferencesErrors.create("home.app_off");
+  }
+  const open = cards.filter(
+    ({ prepared, claimed }) => prepared === null && !claimed
+  );
+  if (open.length === 0) {
+    return standingOf(cards, enabled, "retryable");
+  }
+  if (ahead) {
+    const { timeZone } = await daysAround(env, now);
+    const spent = await own.homeSpendOn(userId, companyDayOf(now, timeZone));
+    if (spent >= homeSpendLimits.ahead) {
+      return standingOf(cards, enabled, "paused");
+    }
+  }
+  const claim = crypto.randomUUID();
+  const claimed = new Set(
+    await own.claimHomeCards(
+      userId,
+      claim,
+      open.map(({ entry: { key }, state }) => ({ key, state }))
+    )
+  );
+  const mine = open.filter(({ entry: { key } }) => claimed.has(key));
+  let made: Record<string, HomePrepared> = {};
+  let moved = 0;
+  let spent = false;
+  if (mine.length > 0) {
+    try {
+      ({ made, moved } = await draftCards(env, person, mine, connections, {
+        now,
+        ahead,
+      }));
+    } catch (error) {
+      if (error instanceof HomeSpentError) {
+        spent = true;
+      } else if (isExpectedError(error)) {
+        throw error;
+      } else {
+        log.error("home.prepare_failed", errorFields(error));
+        throw homePreferencesErrors.create("home.prepare_failed");
+      }
+    } finally {
+      // Keeps what was made, and lets go of the rest of the claim either way.
+      await own.keepHomeCards(userId, claim, made);
+    }
+    if (!ahead && Object.keys(made).length === 0) {
+      throw homePreferencesErrors.create(
+        moved > 0 ? "home.thread_moved" : "home.prepare_failed"
+      );
+    }
+  }
+  return standingOf(
+    await own.homeCards(
+      userId,
+      cards.map(({ itemId }) => itemId)
+    ),
+    enabled,
+    spent ? "paused" : "retryable"
+  );
+};

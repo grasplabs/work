@@ -522,12 +522,18 @@ const toolChoiceGate = (
   owner: ConnectionOwner,
   action: string,
   choice: ToolChoice | "blocked" | undefined,
-  on: readonly CompanyToolClass[]
+  on: readonly CompanyToolClass[],
+  onHome = false
 ): ClassedCall => {
   if (choice === "blocked") {
     throw connectErrors.create("connect.tool_blocked");
   }
-  if (choice === undefined || choice === "never") {
+  // A choice says what the chat's agent may do. On their own Home the
+  // owner reads and presses themself (home-calls.ts), so a suite's tool
+  // nobody chose runs there; one they set to Never doesn't.
+  const unchosenOnHome =
+    onHome && choice === undefined && owner.source === "native";
+  if (!unchosenOnHome && (choice === undefined || choice === "never")) {
     throw connectErrors.create("connect.tool_off");
   }
   if (owner.source === "connector") {
@@ -711,7 +717,8 @@ const requireToolClassOf = async (
   env: Env,
   authority: Authority,
   owner: ConnectionOwner,
-  action: string
+  action: string,
+  onHome = false
 ): Promise<ClassedCall> => {
   if (owner.source === "composio") {
     return await requireComposioToolOn(env, authority, owner, action);
@@ -720,7 +727,13 @@ const requireToolClassOf = async (
     toolChoicesOf(env, [owner.id]),
     owner.source === "native" ? classesOn(env) : [],
   ]);
-  return toolChoiceGate(owner, action, choiceIn(choices[owner.id], action), on);
+  return toolChoiceGate(
+    owner,
+    action,
+    choiceIn(choices[owner.id], action),
+    on,
+    onHome
+  );
 };
 
 /**
@@ -729,13 +742,15 @@ const requireToolClassOf = async (
  * admin's list (`requireComposioToolOn`), a connector's or a suite's by
  * the choice stored for it (`toolChoiceGate`). A connection connect
  * doesn't know is `connect.connection_not_found`. Apps and workflows
- * aren't gated: their admins approve each binding, tool by tool.
+ * aren't gated: their admins approve each binding, tool by tool. `onHome`:
+ * the call is the person's own Home's (`toolChoiceGate`).
  */
 export const requireToolClassOn = async (
   env: Env,
   authority: Authority,
   connection: ConnectionObject,
-  action: string
+  action: string,
+  onHome = false
 ): Promise<ClassedCall> => {
   if (authority.subject.type !== "agent") {
     return {};
@@ -753,7 +768,7 @@ export const requireToolClassOn = async (
           toolClasses: await env.CONNECT.connectorToolClasses(owner.id),
         }
       : owner;
-  return await requireToolClassOf(env, authority, now, action);
+  return await requireToolClassOf(env, authority, now, action, onHome);
 };
 
 /** What the gate refuses a tool with, rather than failing. */

@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 
 import type { HeldNow } from "../src/brain-skills.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import releaseSkills from "../src/release-skills.ts";
 import { heldNothing } from "../src/skill-needs.ts";
 
 // A test-only seam: a skill written straight into the Brain's store, as a
@@ -46,3 +47,14 @@ export const holding =
       connections: new Set(connections),
       tools: new Set(tools),
     });
+
+/**
+ * The release's Home skills as the company's: core's tests ship fixture
+ * skills as Grasp's (#shipped-skills), which hold none of Home's.
+ */
+export const storeHomeSkills = async (): Promise<void> => {
+  for (const { name, text } of releaseSkills) {
+    // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
+    await storeSkill("company", name, text);
+  }
+};

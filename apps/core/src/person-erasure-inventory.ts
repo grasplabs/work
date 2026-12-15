@@ -276,7 +276,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // What a person set aside of their Home feed (waiting-rpc.ts), by item ID.
   "core.home_item_state": { erased: "channels" },
   // Queue of people whose personal mail/calendar changed and are due for a
-  // debounced background Home brief refresh (home-brief.ts), by user ID alone.
+  // debounced background Home brief refresh (home-auto-refresh.ts), by user ID alone.
   "core.home_brief_due": { erased: "channels" },
   // What they asked Stephen.
   "core.stephen_requests": { erased: "channels" },
@@ -544,6 +544,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Per-thread triage cache for their Home brief: theirs alone, erased with
   // their workspace.
   "workspace.home_brief_threads": { erased: "workspace" },
+  // What was prepared for its cards, and what their Home spent on models a
+  // day: theirs alone, erased with their workspace.
+  "workspace.home_cards": { erased: "workspace" },
+  "workspace.home_spend": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },

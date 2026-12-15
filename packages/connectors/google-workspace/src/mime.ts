@@ -53,6 +53,13 @@ interface OutgoingMessage {
   bcc: readonly string[];
   replyTo: readonly string[];
   /**
+   * The message it answers, and those before it in the conversation, by
+   * their Message-IDs: written into headers as they are, so each must be
+   * one (`isMessageId`). None for a message that answers nothing.
+   */
+  inReplyTo?: string | undefined;
+  references?: readonly string[] | undefined;
+  /**
    * The stamp core recorded for the run that sends it, as the
    * `stampHeader` header; none for no stamp. Only the call's stamp
    * (`ToolCall.stamp`, which the runtime checks is one), never text a
@@ -72,6 +79,33 @@ interface OutgoingMessage {
     bytes: Uint8Array;
   }[];
 }
+
+/**
+ * Whether `value` is one Message-ID as a header may hold it (RFC 5322
+ * `msg-id`): printable ASCII between angle brackets, with one `@`, and no
+ * space, line break or bracket that could end it or add a header.
+ */
+export const isMessageId = (value: string): boolean =>
+  /^<[!-;=?A-~]+@[!-;=?A-~]+>$/u.test(value);
+
+/**
+ * The headers that put a reply in its conversation (RFC 5322, 3.6.4):
+ * the message it answers, and the conversation's earlier ones with that
+ * one last.
+ */
+const threadingHeaders = (
+  inReplyTo: string | undefined,
+  references: readonly string[]
+): string[] =>
+  inReplyTo === undefined
+    ? []
+    : [
+        `In-Reply-To: ${inReplyTo}`,
+        `References: ${[
+          ...references.filter((each) => each !== inReplyTo),
+          inReplyTo,
+        ].join(`${crlf} `)}`,
+      ];
 
 /** A file name as an ASCII fallback: anything outside a safe set is `_`. */
 const asciiName = (name: string): string =>
@@ -161,6 +195,8 @@ export const rawMessage = ({
   cc,
   bcc,
   replyTo,
+  inReplyTo,
+  references = [],
   stamp,
   attachments = [],
 }: OutgoingMessage): string => {
@@ -201,6 +237,7 @@ export const rawMessage = ({
     ...addresses("Cc", cc),
     ...addresses("Bcc", bcc),
     ...addresses("Reply-To", replyTo),
+    ...threadingHeaders(inReplyTo, references),
     ...(stamp === null ? [] : [`${stampHeader}: ${stamp}`]),
     subject === "" ? "Subject: " : `Subject: ${encodedWords(subject)}`,
     "MIME-Version: 1.0",

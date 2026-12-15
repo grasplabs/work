@@ -923,11 +923,10 @@ const stopSource = async (env: Env, source: EventSource): Promise<void> => {
   const own = eq(eventSources.id, source.id);
   const indexed = mayHoldIndex(source.type);
   if (indexed) {
+    const until = sql`max(${eventSources.pollAt} + 1, ${Date.now() + readLeaseMs})`;
     await db
       .update(eventSources)
-      .set({
-        pollAt: sql`max(${eventSources.pollAt} + 1, ${Date.now() + readLeaseMs})`,
-      })
+      .set({ pollAt: until, leasedUntil: until })
       .where(own);
     await eraseIndexOf(env, source);
   }
@@ -1229,7 +1228,7 @@ const reconcile = async (
             sql`SELECT ${crypto.randomUUID()}, ${source.connectionId},
               ${source.type}, ${source.resource}, NULL, ${now.getTime()}, 0,
               0, NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL, NULL,
-              ${consumer}, NULL
+              ${consumer}, NULL, NULL
               WHERE EXISTS (
                   SELECT 1 FROM ${connections}
                   WHERE ${connections.id} = ${source.connectionId}
@@ -1264,9 +1263,10 @@ const takeSource = async (
   source: EventSource,
   now: number
 ): Promise<boolean> => {
+  const until = new Date(now + readLeaseMs);
   const taken = await drizzle(db)
     .update(eventSources)
-    .set({ pollAt: new Date(now + readLeaseMs) })
+    .set({ pollAt: until, leasedUntil: until })
     .where(
       and(
         eq(eventSources.id, source.id),
@@ -1278,6 +1278,12 @@ const takeSource = async (
     .returning({ id: eventSources.id });
   return taken.length > 0;
 };
+
+/** Whether a read holds the source now (`takeSource`), rather than it waiting for its turn. */
+const heldSql = (now: number): SQL =>
+  sql`(${eventSources.leasedUntil} IS NOT NULL
+    AND ${eventSources.leasedUntil} = ${eventSources.pollAt}
+    AND ${eventSources.leasedUntil} > ${now})`;
 
 /**
  * Polls `source` as its type does, counted against the sync's budget. A
@@ -3436,7 +3442,11 @@ const deltaSourcesMax = 12;
  * connection unpaused, no pending outbox page) by moving `poll_at` to now —
  * never bypassing rate-limit or error backoff — then polls at most one page
  * per eligible source within tight request/time bounds and returns the waiting
- * Brain pages for those connections and syncs alone.
+ * Brain pages for those connections and syncs alone, and which connections
+ * were not read to their end (`behind`): one held back, past the bounds, or
+ * whose read failed or has more to come; and each of the person's that
+ * needs them to sign in again, as nothing of it can be read. One read to its
+ * end within the last `pollIntervalMs` is not behind, whoever read it.
  */
 export const syncBrainDelta = async (
   env: Env,
@@ -3450,7 +3460,7 @@ export const syncBrainDelta = async (
   const connIds = [...new Set(named.connections)];
   const syncTypes = [...new Set(named.syncs)];
   if (connIds.length === 0 || syncTypes.length === 0) {
-    return { polled: 0, pages: [] };
+    return { polled: 0, pages: [], behind: [] };
   }
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -3467,9 +3477,9 @@ export const syncBrainDelta = async (
     WHERE ${connectorEvents.triggeredAt} IS NULL
       AND ${sourceOfEventSql} = ${eventSources.id})`;
 
-  // Wake healthy sources waiting on quiet backoff past `readLeaseMs`, never
-  // rate-limited (`limited_since`), failing (`failures > 0`), paused, or
-  // currently leased by a regular sync (`poll_at <= now + readLeaseMs`).
+  // Wake every healthy source that isn't due yet, however soon it would be:
+  // never one rate-limited (`limited_since`), failing (`failures > 0`),
+  // paused, or that a regular sync is reading now (`heldSql`).
   await db
     .update(eventSources)
     .set({
@@ -3485,7 +3495,8 @@ export const syncBrainDelta = async (
         isSyncSql(),
         eq(eventSources.failures, 0),
         isNull(eventSources.limitedSince),
-        gt(eventSources.pollAt, new Date(now + readLeaseMs)),
+        gt(eventSources.pollAt, new Date(now)),
+        not(heldSql(now)),
         consumerMayRead("brain", sourceAtSql),
         activePersonalOwner,
         notPaused,
@@ -3586,6 +3597,33 @@ export const syncBrainDelta = async (
     )
     .orderBy(connectorEvents.retryAt)
     .limit(connectorEventsTakeMax);
+  const behind = await db
+    .selectDistinct({ id: eventSources.connectionId })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.consumer, "brain"),
+        among(eventSources.connectionId, connIds),
+        among(eventSources.type, syncTypes),
+        isSyncSql(),
+        consumerMayRead("brain", sourceAtSql),
+        activePersonalOwner,
+        sql`coalesce(${eventSources.readAt}, 0) < ${now - pollIntervalMs}`
+      )
+    );
+  // Read last: a poll above may be what found the sign-in gone.
+  const signedOut = await db
+    .select({ id: connections.id })
+    .from(connections)
+    .where(
+      and(
+        among(connections.id, connIds),
+        eq(connections.status, "needs_reauth"),
+        eq(connections.scope, "personal"),
+        eq(connections.ownerUserId, named.ownerUserId),
+        not(connectionOwnerErased())
+      )
+    );
 
   return {
     polled,
@@ -3595,6 +3633,7 @@ export const syncBrainDelta = async (
       createdAt: createdAt.getTime(),
       triggered: false,
     })),
+    behind: [...behind, ...signedOut].map(({ id }) => id),
   };
 };
 

@@ -16,7 +16,9 @@
  * Every read of a world is kept, its path and query as written, and every
  * write is kept and never carried out, for the eval's first hard rule:
  * nothing runs in the turn. `{ failNext: "events" }` has the next calendar
- * read fail, as Google sometimes does.
+ * read fail, as Google sometimes does, and `{ failNext: "send" }` the next
+ * mail sent, after it was kept, as a lost answer would; with a
+ * `failStatus`, by that HTTP status rather than a 503.
  *
  * Self-contained, with nothing from outside the function: core's tests
  * run it inside the Worker that stands in for the internet behind connect
@@ -68,6 +70,7 @@ export const stephenGoogleFake = () => {
   const writes: { method: string; path: string; body: string }[] = [];
   /** The kind of read that fails next, once. */
   let failNext: string | undefined;
+  let failStatus = 503;
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
   const timeOf = (time: unknown): number =>
     typeof time === "object" && time !== null && "dateTime" in time
@@ -114,6 +117,12 @@ export const stephenGoogleFake = () => {
     url: URL
   ): Response => {
     const [collection, id] = rest;
+    if (method === "GET" && collection === "threads") {
+      const messages = world.messages.filter((each) => each.threadId === id);
+      return messages.length === 0
+        ? notFound()
+        : Response.json({ id, messages: messages.map(metadataOf) });
+    }
     if (method === "GET" && collection === "messages" && id === undefined) {
       const found = world.messages.filter((message) =>
         matches(message, url.searchParams.get("q") ?? "")
@@ -370,7 +379,8 @@ export const stephenGoogleFake = () => {
       // /calendar/v3/calendars/{calendar}/events[/{event}], or the
       // person's own entry, /calendar/v3/users/me/calendarList/{calendar}.
       const own = parts[3] === "users";
-      const calendar = (parts[own ? 6 : 4] ?? "").toLowerCase();
+      const named = (parts[own ? 6 : 4] ?? "").toLowerCase();
+      const calendar = named === "primary" ? `${subject}@acme.test` : named;
       const world = worlds.get(calendar);
       if (world === undefined) {
         return undefined;
@@ -395,6 +405,24 @@ export const stephenGoogleFake = () => {
     return undefined;
   };
 
+  /** The failure `failNext` planned for a request at `path`, once. */
+  const planned = (path: string): Response | undefined => {
+    if (failNext === undefined || !path.endsWith(`/${failNext}`)) {
+      return undefined;
+    }
+    failNext = undefined;
+    return Response.json(
+      {
+        error: {
+          code: failStatus,
+          status: failStatus === 503 ? "UNAVAILABLE" : "INVALID_ARGUMENT",
+          errors: [{ reason: "backendError", message: "Backend Error" }],
+        },
+      },
+      { status: failStatus }
+    );
+  };
+
   return {
     /**
      * POST `{ mailbox, events, messages }` to set a mailbox's world (its
@@ -412,6 +440,7 @@ export const stephenGoogleFake = () => {
       const { failNext: failing, mailbox, drive, spreadsheet } = set;
       if (typeof failing === "string") {
         failNext = failing;
+        failStatus = typeof set.failStatus === "number" ? set.failStatus : 503;
       }
       if (typeof drive === "string" && typeof set.account === "string") {
         accounts.set(
@@ -479,23 +508,13 @@ export const stephenGoogleFake = () => {
           path: url.pathname,
           body: await request.text(),
         });
-        return Response.json({ id: `written${writes.length}` });
-      }
-      reads.push(decodeURIComponent(url.pathname + url.search));
-      if (failNext !== undefined && url.pathname.endsWith(`/${failNext}`)) {
-        failNext = undefined;
-        return Response.json(
-          {
-            error: {
-              code: 503,
-              status: "UNAVAILABLE",
-              errors: [{ reason: "backendError", message: "Backend Error" }],
-            },
-          },
-          { status: 503 }
+        return (
+          planned(url.pathname) ??
+          Response.json({ id: `written${writes.length}` })
         );
       }
-      return answer();
+      reads.push(decodeURIComponent(url.pathname + url.search));
+      return planned(url.pathname) ?? answer();
     },
   };
 };

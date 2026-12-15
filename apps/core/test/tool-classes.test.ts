@@ -409,6 +409,7 @@ describe("the native tools on by default", () => {
         "google gmail.users.messages.get",
         "google gmail.users.messages.list",
         "google gmail.users.messages.modify",
+        "google gmail.users.threads.get",
         "google upload.drive.files.create",
         "microsoft me.calendarView.list",
         "microsoft me.drive.items.content.download",

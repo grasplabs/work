@@ -309,9 +309,12 @@ export const rpcParamNames: ParamNames = {
   "HomeRpc": {
     "brief": [],
     "choosable": [],
+    "followUp": ["input"],
     "makeBrief": [],
     "muteSimilar": ["input"],
     "preferences": [],
+    "prepareCards": ["input"],
+    "sendReply": ["input"],
     "setPreferences": ["preferences","version"],
   },
   "InstructionsRpc": {

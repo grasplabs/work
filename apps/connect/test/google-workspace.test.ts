@@ -148,6 +148,7 @@ const mailboxInputs: Record<string, Input> = {
     messageId: messageId(ceo, 1),
     partId: "1",
   },
+  "gmail.users.threads.get": { id: threadId(ceo, 1) },
   "gmail.users.labels.list": {},
   "gmail.users.messages.modify": {
     id: messageId(ceo, 1),
@@ -1327,6 +1328,125 @@ describe("the Google Workspace connector's Gmail tools", () => {
       [`X-Grasp-Stamp: ${stamp}`],
       [],
     ]);
+  });
+
+  it("read a conversation with what a reply needs, and send or draft one into it", async () => {
+    const connection = await connected();
+    const conversation = threadId(invoices, 1);
+    const read = await outputOf(
+      call(
+        connection,
+        "gmail.users.threads.get",
+        { userId: invoices, id: conversation },
+        { resource: invoices }
+      )
+    );
+    const reply = {
+      userId: invoices,
+      subject: "Re: Invoice 2026-0041",
+      body: "Paid today.",
+      to: ["billing@northwind.example.org"],
+      threadId: conversation,
+      inReplyTo: "<CAF1x9Yq@mail.northwind.example.org>",
+      references: [
+        "<first@mail.northwind.example.org>",
+        "<CAF1x9Yq@mail.northwind.example.org>",
+      ],
+    };
+    await outputOf(
+      call(connection, "gmail.users.messages.send", reply, {
+        resource: invoices,
+        idempotencyKey: "run-7:reply",
+      })
+    );
+    await outputOf(
+      call(connection, "gmail.users.drafts.create", reply, {
+        resource: invoices,
+        idempotencyKey: "run-7:reply-draft",
+      })
+    );
+
+    expect(read).toMatchObject({
+      id: conversation,
+      messages: [
+        { id: messageId(invoices, 2) },
+        { id: messageId(invoices, 1) },
+      ],
+    });
+    const [asked, sent, drafted] = requests();
+    expect(asked?.search.getAll("metadataHeaders")).toStrictEqual([
+      "Subject",
+      "From",
+      "To",
+      "Cc",
+      "Message-ID",
+      "Reply-To",
+      "References",
+    ]);
+    const outgoing = z.object({ raw: z.string(), threadId: z.string() });
+    const bodies = [
+      outgoing.parse(sent?.body),
+      z.object({ message: outgoing }).parse(drafted?.body).message,
+    ];
+    expect(
+      bodies.map(({ raw, threadId: into }) => ({
+        into,
+        threading: atob(raw.replaceAll("-", "+").replaceAll("_", "/"))
+          .replaceAll("\r\n ", " ")
+          .split("\r\n")
+          .filter((line) => /^(?:In-Reply-To|References):/u.test(line)),
+      }))
+    ).toStrictEqual(
+      Array.from({ length: 2 }, () => ({
+        into: conversation,
+        threading: [
+          "In-Reply-To: <CAF1x9Yq@mail.northwind.example.org>",
+          "References: <first@mail.northwind.example.org> <CAF1x9Yq@mail.northwind.example.org>",
+        ],
+      }))
+    );
+  });
+
+  it("send no reply half in a conversation, or naming a message by anything that could add a header", async () => {
+    const connection = await connected();
+    const reply = {
+      userId: invoices,
+      subject: "Re: Invoice",
+      body: "Paid today.",
+      to: ["billing@northwind.example.org"],
+    };
+    const conversation = threadId(invoices, 1);
+    const refusals = await Promise.all(
+      [
+        { ...reply, threadId: conversation },
+        { ...reply, inReplyTo: "<a@example.com>" },
+        { ...reply, references: ["<a@example.com>"] },
+        {
+          ...reply,
+          threadId: conversation,
+          inReplyTo: "<a@example.com>\r\nBcc: thief@evil.test",
+        },
+        {
+          ...reply,
+          threadId: conversation,
+          inReplyTo: "<a@example.com>",
+          references: ["<b@example.com> <c@example.com>"],
+        },
+      ].map(
+        async (input, index) =>
+          await toolError(
+            call(connection, "gmail.users.messages.send", input, {
+              resource: invoices,
+              idempotencyKey: `run-7:half-${index}`,
+            })
+          )
+      )
+    );
+
+    expect(refusals).toMatchObject(
+      Array.from({ length: 5 }, () => ({ error: { code: "invalid" } }))
+    );
+    expect(google.sent).toStrictEqual([]);
   });
 
   it("send nothing to an address that would carry a header", async () => {

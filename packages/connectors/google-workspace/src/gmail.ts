@@ -22,6 +22,7 @@ import {
   attachmentsOf,
   bodyPartOf,
   headerSchema,
+  isMessageId,
   partSchema,
   rawMessage,
   textOf,
@@ -44,6 +45,7 @@ const users = `${gmailHost}/gmail/v1/users/{userId}`;
 const messages = `${users}/messages`;
 const message = `${messages}/{id}`;
 const attachment = `${messages}/{messageId}/attachments/{id}`;
+const thread = `${users}/threads/{id}`;
 const labels = `${users}/labels`;
 const modify = `${message}/modify`;
 const send = `${messages}/send`;
@@ -89,6 +91,9 @@ const deletingLabels: ReadonlySet<string> = new Set(["TRASH", "SPAM"]);
 
 /** The headers a message's metadata is read with. */
 const summaryHeaders = ["Subject", "From", "To", "Cc", "Message-ID"];
+
+/** The headers a conversation's messages are read with: what a reply needs too. */
+const threadHeaders = [...summaryHeaders, "Reply-To", "References"];
 
 /** The headers a read of a whole message passes on. */
 const messageHeaders = new Set(
@@ -240,6 +245,9 @@ const draft = v.object({ id: v.string(), message: writtenMessage });
 
 const recipients = v.array(v.string().max(256).email()).max(100);
 
+/** A Message-ID in angle brackets (`checkThreading` checks it is one). */
+const messageIdArg = v.string().min(5).max(512);
+
 /** A message to send or keep as a draft. */
 const outgoingArgs = {
   userId: userIdArg,
@@ -250,8 +258,50 @@ const outgoingArgs = {
   cc: recipients.optional(),
   bcc: recipients.optional(),
   replyTo: recipients.optional(),
+  /** For a reply: the conversation it goes in, and the message it answers. */
+  threadId: idArg.optional(),
+  inReplyTo: messageIdArg.optional(),
+  references: v.array(messageIdArg).max(100).optional(),
   attachments,
 };
+
+/**
+ * Refuses, before anything is sent, a message only half in a conversation
+ * (Gmail files a reply by both its thread and its headers), or one naming
+ * something that isn't a Message-ID, which its headers would carry.
+ */
+const checkThreading = ({
+  threadId,
+  inReplyTo,
+  references = [],
+}: Pick<
+  ToolArgs<typeof outgoingArgs>,
+  "threadId" | "inReplyTo" | "references"
+>): void => {
+  if (
+    (threadId === undefined) !== (inReplyTo === undefined) ||
+    (inReplyTo === undefined && references.length > 0)
+  ) {
+    throw new ToolError(
+      "A reply names both its conversation (threadId) and the message it answers (inReplyTo)",
+      { code: "invalid" }
+    );
+  }
+  if (
+    ![...(inReplyTo === undefined ? [] : [inReplyTo]), ...references].every(
+      isMessageId
+    )
+  ) {
+    throw new ToolError(
+      "Invalid input: inReplyTo and references take Message-IDs, such as <id@example.com>",
+      { code: "invalid" }
+    );
+  }
+};
+
+/** What an outgoing message's description says of a reply. */
+const replyNamed =
+  "To reply in a conversation, give its threadId, the answered message's Message-ID header as inReplyTo and its References header's IDs as references (all from gmail.users.threads.get), and its subject.";
 
 /**
  * A message as the person asked to confirm it reads it: every one of
@@ -263,6 +313,9 @@ const outgoingFields = [
   { label: "Cc", arg: "cc" },
   { label: "Bcc", arg: "bcc" },
   { label: "Reply to", arg: "replyTo" },
+  { label: "Conversation", arg: "threadId" },
+  { label: "Answers message", arg: "inReplyTo" },
+  { label: "Earlier messages", arg: "references" },
   { label: "Subject", arg: "subject" },
   { label: "Body", arg: "body" },
   { label: "Body format", arg: "bodyType" },
@@ -291,6 +344,8 @@ const rawOf = (
     cc: args.cc ?? [],
     bcc: args.bcc ?? [],
     replyTo: args.replyTo ?? [],
+    inReplyTo: args.inReplyTo,
+    references: args.references,
     stamp: call.stamp,
     attachments: attachedFiles(args.attachments, call),
   });
@@ -477,6 +532,29 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
       };
     },
   }),
+  "gmail.users.threads.get": tool({
+    description: `Gets a conversation of a mailbox by its threadId: its messages, oldest first, with their metadata and no bodies (read one with gmail.users.messages.get). ${mailboxNamed}`,
+    args: { userId: userIdArg, id: idArg },
+    returns: v.object({ id: v.string(), messages: v.array(listedMessage) }),
+    readOnly: true,
+    mail: true,
+    reach: "own",
+    resource: "userId",
+    scopes: [googleScope("gmail.readonly")],
+    routes: [`GET ${thread}`],
+    handler: async ({ userId, id }, api) => {
+      checkAddressed("userId", userId);
+      const read = await api.get(thread, {
+        path: { userId, id },
+        query: { format: "metadata", metadataHeaders: threadHeaders },
+        returns: v.object({
+          id: v.string(),
+          messages: v.array(listedMessage).optional(),
+        }),
+      });
+      return { id: read.id, messages: read.messages ?? [] };
+    },
+  }),
   "gmail.users.labels.list": tool({
     description: `Lists a mailbox's labels, system ones (INBOX, UNREAD) and its own, with the IDs gmail.users.messages.list and gmail.users.messages.modify take. ${mailboxNamed}`,
     args: { userId: userIdArg },
@@ -569,7 +647,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     },
   }),
   "gmail.users.messages.send": tool({
-    description: `Sends a message from a mailbox, keeping a copy in its Sent label. ${mailboxNamed}`,
+    description: `Sends a message from a mailbox, keeping a copy in its Sent label. ${replyNamed} ${mailboxNamed}`,
     args: outgoingArgs,
     returns: writtenMessage,
     readOnly: false,
@@ -593,15 +671,16 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     },
     handler: async (args, api, call) => {
       checkAddressed("userId", args.userId);
+      checkThreading(args);
       return await api.post(send, {
         path: { userId: args.userId },
-        body: { raw: rawOf(args, call) },
+        body: { raw: rawOf(args, call), threadId: args.threadId },
         returns: writtenMessage,
       });
     },
   }),
   "gmail.users.drafts.create": tool({
-    description: `Creates a draft in a mailbox, for a person to review and send. ${mailboxNamed}`,
+    description: `Creates a draft in a mailbox, for a person to review and send. ${replyNamed} ${mailboxNamed}`,
     args: outgoingArgs,
     returns: draft,
     readOnly: false,
@@ -614,9 +693,10 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     describe: { title: "Create a draft email", fields: outgoingFields },
     handler: async (args, api, call) => {
       checkAddressed("userId", args.userId);
+      checkThreading(args);
       return await api.post(drafts, {
         path: { userId: args.userId },
-        body: { message: { raw: rawOf(args, call) } },
+        body: { message: { raw: rawOf(args, call), threadId: args.threadId } },
         returns: draft,
       });
     },

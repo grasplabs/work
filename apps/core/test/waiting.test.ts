@@ -56,6 +56,34 @@ const slow = { timeout: 60_000 };
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
+/** What the triage says of a mail's card beside its words. */
+const triaged: Pick<
+  Extract<HomeBrief["entries"][number], { kind: "reply" }>,
+  | "card"
+  | "priority"
+  | "consultSkills"
+  | "skills"
+  | "needsCalendar"
+  | "declineSuitable"
+  | "thread"
+  | "latestAt"
+  | "version"
+  | "people"
+  | "related"
+> = {
+  card: "needs_reply",
+  priority: 3,
+  consultSkills: [],
+  skills: "",
+  needsCalendar: false,
+  declineSuitable: false,
+  thread: "t-1",
+  latestAt: "2027-03-27T07:30:00.000Z",
+  version: 1,
+  people: [],
+  related: [],
+};
+
 const invoiceMail = { to: "ben@acme.test", subject: "Invoice INV-7" };
 
 /** The feed's items of `kind`, for `person`. */
@@ -1011,6 +1039,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: mailKey,
           text: "Lena asks for the signed contract",
           at: "2027-03-27T07:30:00.000Z",
@@ -1143,6 +1172,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: mailKey,
           text: "Lena asks for the signed contract",
           at: "2027-03-27T07:30:00.000Z",
@@ -1186,6 +1216,16 @@ describe("what waits", slow, () => {
     const { id: reauthConn } = await connectorConnection([], person.userId);
     const { id: otherConn } = await connectorConnection([], other.userId);
     const { id: sharedConn } = await connectorConnection([]);
+    const { id: missedConn } = await connectorConnection([], person.userId);
+    const { id: caughtUpConn } = await connectorConnection([], person.userId);
+    const missedId = connectionIdSchema.parse(missedConn);
+    const caughtUpId = connectionIdSchema.parse(caughtUpConn);
+    // Connected just now, so neither has a sync here yet: a mailbox, and an
+    // app that has no mail to miss.
+    const { id: freshConn } = await connectorConnection([], person.userId);
+    const { id: crmConn } = await connectorConnection([], person.userId);
+    const freshId = connectionIdSchema.parse(freshConn);
+    const crmId = connectionIdSchema.parse(crmConn);
     const myId = connectionIdSchema.parse(myConn);
     const secondId = connectionIdSchema.parse(secondConn);
     const reauthId = connectionIdSchema.parse(reauthConn);
@@ -1204,6 +1244,18 @@ describe("what waits", slow, () => {
         "UPDATE connections SET provider = 'google', server_kind = 'native', server = 'google-workspace', account_name = ? WHERE id = ?"
       )
       .bind("ops@acme.test", secondConn)
+      .run();
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'google', server_kind = 'native', server = 'google-workspace', account_name = 'zoe@acme.test' WHERE id IN (?, ?)"
+      )
+      .bind(missedConn, caughtUpConn)
+      .run();
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'microsoft', server_kind = 'native', server = 'microsoft-365', account_name = 'new@acme.test' WHERE id = ?"
+      )
+      .bind(freshConn)
       .run();
     await connectDb()
       .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
@@ -1308,6 +1360,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: `mail:${myId}/${await sha256Hex(heldThreadId)}`,
           text: "Held mail thread",
           at: "2027-03-27T07:00:00.000Z",
@@ -1320,6 +1373,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: `mail:${myId}/${await sha256Hex("thread-outlook-held")}`,
           text: "Held Outlook message",
           at: "2027-03-27T07:10:00.000Z",
@@ -1332,6 +1386,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: keptMailKey,
           text: "Kept mail thread",
           at: "2027-03-27T07:30:00.000Z",
@@ -1343,8 +1398,36 @@ describe("what waits", slow, () => {
           cites: [{ key: `sync:${keptMsgCiteKey}`, connectionId: myId }],
         },
       ],
-      sources: [],
+      // The last Look again couldn't fetch what is new in either: the one
+      // synced since, all of it is there again.
+      sources: [
+        { connectionId: missedId, unreadAt: new Date(now).toISOString() },
+        { connectionId: caughtUpId, unreadAt: new Date(now).toISOString() },
+        { connectionId: freshId, unreadAt: new Date(now).toISOString() },
+        { connectionId: crmId, unreadAt: new Date(now).toISOString() },
+      ].map((source) => ({
+        ...source,
+        name: "Google Workspace",
+        items: 0,
+        synced: true,
+        more: false,
+        meetingsLeft: 0,
+      })),
       unreachable: 0,
+    });
+    await seedSyncSource({
+      connectionId: missedId,
+      personId: person.userId,
+      feed: "gmail",
+      kind: "mail",
+      lastSuccessAt: now - 60_000,
+    });
+    await seedSyncSource({
+      connectionId: caughtUpId,
+      personId: person.userId,
+      feed: "gmail",
+      kind: "mail",
+      lastSuccessAt: now + 1,
     });
 
     // Seed sync sources: stale on myConn (with Outlook folder place) and secondConn,
@@ -1388,6 +1471,9 @@ describe("what waits", slow, () => {
     const issueAccounts = (feed.brief?.syncIssues ?? []).map(
       ({ connectionId, name, status }) => ({ connectionId, name, status })
     );
+    const freshSince = feed.brief?.syncIssues.find(
+      ({ connectionId }) => connectionId === freshId
+    )?.lastSuccessAt;
 
     // A newer error marks myConn failing while keeping disambiguated account names.
     await env.DB.prepare(
@@ -1400,6 +1486,7 @@ describe("what waits", slow, () => {
     expect({
       briefTitles,
       issueAccounts,
+      freshSince,
       failingFirst: failingFeed.brief?.syncIssues.find(
         ({ connectionId }) => connectionId === myId
       )?.status,
@@ -1416,7 +1503,18 @@ describe("what waits", slow, () => {
           name: "Google Workspace (work@acme.test)",
           status: "stale",
         },
+        {
+          connectionId: missedId,
+          name: "Google Workspace (zoe@acme.test)",
+          status: "failing",
+        },
+        {
+          connectionId: freshId,
+          name: "Microsoft 365",
+          status: "failing",
+        },
       ],
+      freshSince: null,
       failingFirst: "failing",
     });
   });
@@ -1450,6 +1548,7 @@ describe("what waits", slow, () => {
         },
         {
           kind: "reply",
+          ...triaged,
           key: mailKey,
           // Cover every quote family: Pi/Pf («»‛”), low (‚„), fullwidth (＂＇),
           // CJK (〝〞〟), ornament (❝❞), angle brackets, and control chars.

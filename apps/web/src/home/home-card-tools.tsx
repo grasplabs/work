@@ -31,11 +31,14 @@ import { snoozeChoices } from "./snooze-choices.ts";
 export const CardTools = ({
   item,
   busy,
+  question,
   onSnooze,
   onDone,
 }: {
   item: HomeItem;
   busy: boolean;
+  /** What its chat button starts with, and its name; without, what the card is about. */
+  question?: { label: string; text: string } | undefined;
   onSnooze: (until: Date) => void;
   /** Sets it aside as done; none on what waits for a decision. */
   onDone: (() => void) | undefined;
@@ -54,11 +57,12 @@ export const CardTools = ({
     <>
       {ask === undefined ? null : (
         <Button
-          aria-label={t`Ask in chat`}
+          aria-label={question?.label ?? t`Ask in chat`}
           onClick={() => {
             // The title quoted whole: it may end in its own question mark.
             ask(
-              t`What is this about, and what should I do next? “${title}”`,
+              question?.text ??
+                t`What is this about, and what should I do next? “${title}”`,
               title
             );
           }}

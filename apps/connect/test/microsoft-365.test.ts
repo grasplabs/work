@@ -1435,6 +1435,55 @@ describe("the Microsoft 365 connector's reply drafts", () => {
     ]);
   });
 
+  it("send a reply in its conversation to people on the message it answers alone, holding what was written and nothing else", async () => {
+    const connection = await connected();
+    const sent = {
+      mailbox: invoices,
+      message: messageId(invoices, 1),
+      body: "Paid today.\n\nKind regards",
+      toRecipients: recipientsOf(sender),
+    };
+    const sendReply = async (input: Parameters<typeof call>[2], key: string) =>
+      await outcome(
+        call(connection, "users.messages.reply", input, {
+          resource: invoices,
+          idempotencyKey: key,
+        })
+      );
+    await expect(
+      toolError(
+        call(
+          connection,
+          "users.messages.reply",
+          {
+            ...sent,
+            bccRecipients: recipientsOf("someone@elsewhere.example.com"),
+          },
+          { resource: invoices, idempotencyKey: "run-8:sent-stranger" }
+        )
+      )
+    ).resolves.toMatchObject({ error: { code: "invalid" } });
+    expect(writes()).toStrictEqual([]);
+
+    await sendReply(sent, "run-8:sent");
+    // Pressed twice: the same call, under its key, goes out once.
+    await sendReply(sent, "run-8:sent");
+
+    expect(writes()).toMatchObject([
+      {
+        path: `${replyPath}/reply`,
+        body: {
+          message: {
+            body: { contentType: "text", content: sent.body },
+            toRecipients: [{ emailAddress: { address: sender } }],
+            ccRecipients: [],
+            bccRecipients: [],
+          },
+        },
+      },
+    ]);
+  });
+
   it("find a reply draft whose answer was lost, and never make it twice", async () => {
     const connection = await connected();
     graph.loseWriteAnswer();

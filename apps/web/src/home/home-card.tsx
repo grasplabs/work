@@ -7,23 +7,27 @@ import { nothing } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { z } from "zod";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import type { Directory } from "../directory.ts";
+import { codeOf } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { HomeActionBody } from "./home-action-body.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
-import { HomeBriefBody } from "./home-brief-body.tsx";
 import { CardHead } from "./home-card-head.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import { CardTools } from "./home-card-tools.tsx";
 import { HomeDecisionBody } from "./home-decision-body.tsx";
 import type { DepartStage } from "./home-departed.ts";
 import type { HomeItem } from "./home-items.ts";
+import { HomeMailBody, useMailQuestion } from "./home-mail-body.tsx";
+import { isMail } from "./home-mail-stack.ts";
+import type { MailReply } from "./home-mail-stack.ts";
+import { HomeMeetingBody } from "./home-meeting-body.tsx";
 import { HomeNoticeBody } from "./home-notice-body.tsx";
 
 // A card on Home: its head (home-card-head.tsx), its body by its kind,
@@ -35,8 +39,8 @@ import { HomeNoticeBody } from "./home-notice-body.tsx";
 // or marked done, its head says so, with Undo, which puts it back; an Undo
 // core refused says why beside it.
 
-/** What became of a settled card, in a word: approved, declined or answered. */
-export type SettledResult = "approved" | "declined" | "answered";
+/** What became of a settled card, in a word: approved, declined, answered or its reply sent. */
+export type SettledResult = "approved" | "declined" | "answered" | "sent";
 
 /** How a card left what waits, this visit. */
 export type CardOutcome =
@@ -62,20 +66,22 @@ export interface CardAct {
   closed: boolean;
   /** Why core refused what was last asked, until it is asked again. */
   problem: string | undefined;
+  /** The code of that refusal, for an answer that differs by it. */
+  refused: string | undefined;
   /** The card's own tools, after the body's answers at its foot. */
   tools: ReactNode;
   /**
    * Gives `work` (a verdict, an answer) to core. Through, the card settles
    * as `result`, saying `said` (the whole of it, with its title, for a
    * screen reader); or, `keep`, it stays, as something of it still waits.
-   * Refused, it stays, saying why.
+   * Refused, it stays, saying why, and the refusal's code is given back.
    */
   settle: (
     work: (session: Session) => Promise<unknown>,
     said: string,
     result: SettledResult,
     keep?: boolean
-  ) => Promise<void>;
+  ) => Promise<string | undefined>;
   /** Settled already where it was answered: the card settles as `result`, saying `said`. */
   settled: (said: string, result: SettledResult) => void;
   /** Changed elsewhere, as core said: what waits is read again, saying `said`, the card staying while it still waits. */
@@ -98,7 +104,8 @@ const give = async <T,>(
   core: ReturnType<typeof useCore>,
   work: (session: Session) => Promise<T>
 ): Promise<
-  { went: true; value: T } | { went: false; reason: string; closed: boolean }
+  | { went: true; value: T }
+  | { went: false; reason: string; code: string | undefined; closed: boolean }
 > => {
   try {
     return { went: true, value: await core.withSession(work) };
@@ -106,6 +113,7 @@ const give = async <T,>(
     return {
       went: false,
       reason: changeFailureText(error),
+      code: codeOf(error),
       closed: isExpectedError(error) && error.code === "brain.gap_closed",
     };
   }
@@ -219,11 +227,13 @@ const HomeCardBody = ({
   act,
   muteFull,
   onMute,
+  reply,
 }: {
   item: HomeItem;
   directory: Directory;
   act: CardAct;
   muteFull: boolean;
+  reply: MailReply | undefined;
   onMute: () => void;
 }) => (
   <div {...stylex.props(cardStyles.body)}>
@@ -234,19 +244,37 @@ const HomeCardBody = ({
       <HomeDecisionBody act={act} item={item} />
     ) : null}
     {item.body === "notice" ? <HomeNoticeBody act={act} item={item} /> : null}
-    {item.body === "brief" && item.subject.kind === "brief" ? (
-      <HomeBriefBody
+    {item.subject.kind === "brief" && item.subject.entry.kind === "meeting" ? (
+      <HomeMeetingBody act={act} entry={item.subject.entry} />
+    ) : null}
+    {isMail(item) && reply !== undefined ? (
+      <HomeMailBody
         act={act}
-        entry={item.subject.entry}
         item={item}
         muteFull={muteFull}
         onMute={onMute}
+        reply={reply}
       />
     ) : null}
     {ownFoot.has(item.subject.kind) ? (
       <HomeAnswers act={act} answers={[]} />
     ) : null}
   </div>
+);
+
+/** The edges of the cards that wait under this one, two at most. */
+const PileEdges = ({ count }: { count: number }) => (
+  <>
+    {count > 0 ? (
+      <span aria-hidden="true" {...stylex.props(cardStyles.pileEdge)} />
+    ) : null}
+    {count > 1 ? (
+      <span
+        aria-hidden="true"
+        {...stylex.props(cardStyles.pileEdge, cardStyles.pileEdgeLast)}
+      />
+    ) : null}
+  </>
 );
 
 /**
@@ -261,6 +289,9 @@ export const HomeCard = ({
   stage,
   flash,
   muteFull = false,
+  reply,
+  focusNext,
+  pile = 0,
   onOutcome,
   onHold,
 }: {
@@ -274,6 +305,12 @@ export const HomeCard = ({
   flash: boolean;
   /** True when the person already keeps 20 "Don't show me" topics. */
   muteFull?: boolean;
+  /** A mail's reply: what was prepared, and what the person did to it. */
+  reply?: MailReply | undefined;
+  /** Where focus goes once the card left, when another takes its place. */
+  focusNext?: RefObject<HTMLElement | null> | undefined;
+  /** How many more wait under it: the edges of two at most show. */
+  pile?: number;
   /** It left what waits (or came back, `undefined`), saying `said`. */
   onOutcome: (
     item: HomeItem,
@@ -292,6 +329,7 @@ export const HomeCard = ({
   const pendingFocus = useRef(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const [refused, setRefused] = useState<string>();
   const [closed, setClosed] = useState(false);
   const [hovered, setHovered] = useState(false);
   const { id: itemId, title } = item;
@@ -309,35 +347,40 @@ export const HomeCard = ({
     hovered || busy || problem !== undefined,
     onHold
   );
-  /** Gives `work` to core, then `after` with its answer; refused, says why. */
+  /** Gives `work` to core, then `after` with its answer; refused, says why, and gives the code back. */
   const attempt = async <T,>(
     work: (session: Session) => Promise<T>,
     after: (value: T) => Promise<void>
-  ): Promise<void> => {
+  ): Promise<string | undefined> => {
     const keepFocus =
       !byPointer.current &&
       cardRef.current?.contains(document.activeElement) === true;
     setBusy(true);
     setProblem(undefined);
+    setRefused(undefined);
     const given = await give(core, work);
     if (given.went) {
       pendingFocus.current = keepFocus;
       await after(given.value);
     } else {
       setProblem(given.reason);
+      setRefused(given.code);
       setClosed(given.closed);
     }
     setBusy(false);
+    return given.went ? undefined : given.code;
   };
   // Keyboard or screen-reader activation whose button left with the body
-  // keeps focus on the card heading once the card settles (or reopens on Undo).
+  // keeps focus on the card heading once the card settles (or reopens on
+  // Undo), or goes on to what took its place (`focusNext`).
   useEffect(() => {
     if (!pendingFocus.current || stage === "striking") {
       return;
     }
     pendingFocus.current = false;
-    heading.current?.focus();
-  }, [stage]);
+    const next = stage === undefined ? null : focusNext?.current;
+    (next ?? heading.current)?.focus();
+  }, [stage, focusNext]);
   /** Sets the card aside as core keeps it. */
   const setAside = async (state: HomeItemStateEntry) => {
     await onOutcome(
@@ -349,10 +392,12 @@ export const HomeCard = ({
     );
   };
   const doneAction = doneCall(item);
+  const question = useMailQuestion(item, reply);
   const tools = (
     <CardTools
       busy={effectiveBusy}
       item={item}
+      question={question}
       onDone={
         doneAction === undefined
           ? undefined
@@ -376,8 +421,9 @@ export const HomeCard = ({
     busy: effectiveBusy,
     closed,
     problem,
+    refused,
     tools,
-    settle: async (work, said, result, keep = false) => {
+    settle: async (work, said, result, keep = false) =>
       await attempt(work, async () => {
         const at = new Date().toISOString();
         await onOutcome(
@@ -385,8 +431,7 @@ export const HomeCard = ({
           keep ? undefined : { kind: "settled", result, said, at },
           said
         );
-      });
-    },
+      }),
     settled: (said, result) => {
       const at = new Date().toISOString();
       void onOutcome(item, { kind: "settled", result, said, at }, said);
@@ -442,6 +487,7 @@ export const HomeCard = ({
   if (wasOpen !== open) {
     setWasOpen(open);
     setProblem(undefined);
+    setRefused(undefined);
     setClosed(false);
     if (open) {
       setHovered(false);
@@ -493,11 +539,13 @@ export const HomeCard = ({
                   item={item}
                   muteFull={muteFull}
                   onMute={mute}
+                  reply={reply}
                 />
               </CollapsibleSection>
             </section>
           </div>
         </Card>
+        <PileEdges count={open ? pile : 0} />
       </div>
     </li>
   );

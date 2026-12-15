@@ -358,6 +358,7 @@ msgid "{company} asks everyone for a conversation with {who}, our AI interviewer
 msgstr "{company} pide a todo el mundo una conversación con {who}, nuestro entrevistador de IA (máx. {minutes} min)."
 
 #: src/chat/held-writes.tsx
+#: src/home/home-mail-body.tsx
 #: src/inbox/outcome-details.tsx
 msgid "{connection} ({tool})"
 msgstr "{connection} ({tool})"
@@ -534,7 +535,7 @@ msgstr "{count, plural, one {# persona o equipo deja de tener acceso, y eso te i
 msgid "{count, plural, one {# person or team can no longer open it, and their open pages of it stop within seconds. You can share it with them again.} other {# people and teams can no longer open it, and their open pages of it stop within seconds. You can share it with them again.}}"
 msgstr "{count, plural, one {# persona o equipo deja de tener acceso, y sus páginas abiertas se detienen en segundos. Puedes volver a compartir el acceso.} other {# personas y equipos dejan de tener acceso, y sus páginas abiertas se detienen en segundos. Puedes volver a compartir el acceso.}}"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/teams.tsx
 msgid "{count, plural, one {# person} other {# people}}"
@@ -1095,7 +1096,7 @@ msgstr "{memories, plural, one {Esta versión añadió # recuerdo.} other {Esta 
 msgid "{memories, plural, one {This version replaced # memory from an earlier version.} other {This version replaced # memories from earlier versions.}}"
 msgstr "{memories, plural, one {Esta versión sustituyó # recuerdo de una versión anterior.} other {Esta versión sustituyó # recuerdos de versiones anteriores.}}"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-mail-details.tsx
 msgid "{messageCount, plural, one {# message} other {# messages}}"
 msgstr "{messageCount, plural, one {# mensaje} other {# mensajes}}"
 
@@ -1122,6 +1123,10 @@ msgstr "{model} elegido"
 #: src/frame/ui-words.tsx
 msgid "{model} removed from favourites"
 msgstr "{model} quitado de favoritos"
+
+#: src/settings/ai-providers.tsx
+msgid "{model}, and {smallModel} for small tasks"
+msgstr "{model}, y {smallModel} para tareas pequeñas"
 
 #: src/workflows/workflow-rows.tsx
 msgid "{more, plural, one {{words}, and # more} other {{words}, and # more}}"
@@ -1363,7 +1368,7 @@ msgstr "Espacio de trabajo de {name}"
 msgid "{named} stays live until you publish."
 msgstr "{named} sigue publicada hasta que publiques."
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "{names} +{rest}"
 msgstr "{names} +{rest}"
 
@@ -2368,6 +2373,10 @@ msgstr "Un evento de prueba tiene un \"type\" y \"data\", de 64 KiB como máximo
 msgid "A tick: yes or no"
 msgstr "Una casilla: sí o no"
 
+#: src/error-words.ts
+msgid "A time in your reply is no longer free in your calendar. Change it, or send it anyway."
+msgstr "Una hora de tu respuesta ya no está libre en tu calendario. Cámbiala o envía la respuesta de todos modos."
+
 #: src/apps/field-kinds.tsx
 msgid "A type the App's code declares"
 msgstr "Un tipo que declara el código de la App"
@@ -2461,7 +2470,7 @@ msgstr "Aceptar"
 msgid "Accepted"
 msgstr "Aceptado"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Accepted"
 msgstr "Aceptada"
@@ -3035,6 +3044,10 @@ msgstr "Añade la tabla {table}."
 msgid "Adds to the people I have."
 msgstr "Se suma a las personas que ya tengo."
 
+#: src/home/home-mail-body.tsx
+msgid "Adjust in chat"
+msgstr "Ajustar en el chat"
+
 #: src/brain/brain.ts
 msgctxt "note property"
 msgid "Adjusted in"
@@ -3325,6 +3338,10 @@ msgstr "Ya eliminado"
 msgctxt "what the Brain remembers about something"
 msgid "Also called"
 msgstr "También llamado"
+
+#: src/home/home-mail-body.tsx
+msgid "Also covers {related}"
+msgstr "También vale para {related}"
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "Also creates and edits. Grasp asks first."
@@ -4493,7 +4510,7 @@ msgstr "Adjuntó un archivo a un chat"
 msgid "Attaches files from"
 msgstr "Adjunta archivos de"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "Attendees: {summary}"
 msgstr "Asistentes: {summary}"
 
@@ -4623,6 +4640,10 @@ msgstr "Barras"
 msgctxt "an email's field"
 msgid "Bcc"
 msgstr "CCO"
+
+#: src/home/home-mail-body.tsx
+msgid "Bcc {bccPeople}"
+msgstr "Cco {bccPeople}"
 
 #: src/interview/role.tsx
 msgid "Be a little distracted, as on a busy day. Now and then lose your thread or ask them to repeat the question, then answer it."
@@ -5131,6 +5152,10 @@ msgstr "Precaución"
 msgctxt "an email's field"
 msgid "Cc"
 msgstr "CC"
+
+#: src/home/home-mail-body.tsx
+msgid "Cc {ccPeople}"
+msgstr "Cc {ccPeople}"
 
 #: src/apps/app-workflows.tsx
 #: src/settings/ai-providers.tsx
@@ -7235,6 +7260,7 @@ msgstr "Decisión no encontrada"
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/approval-parts.tsx
+#: src/home/home-mail-body.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
 msgstr "Rechazar"
@@ -7254,7 +7280,7 @@ msgstr "Rechazar: {what}"
 msgid "Declined"
 msgstr "Rechazada"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Declined"
 msgstr "Rechazada"
@@ -8001,7 +8027,7 @@ msgstr "No reintentar"
 msgid "Don't show me"
 msgstr "No mostrarme"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-mail-body.tsx
 msgid "Don't show similar"
 msgstr "No mostrar similares"
 
@@ -8018,6 +8044,7 @@ msgstr "hecho"
 #: src/apps/blueprints.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
+#: src/home/home-mail-body.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
 #: src/shown-once.tsx
@@ -8084,6 +8111,10 @@ msgstr "Hecho en una ejecución"
 #: src/interview/words.ts
 msgid "Done right"
 msgstr "Hacerlo bien"
+
+#: src/home/home-mail-body.tsx
+msgid "Done: {label}"
+msgstr "Hecho: {label}"
 
 #: src/onboarding/forget-kickoff.tsx
 msgid "Done. Nothing from our first conversation was kept."
@@ -8394,6 +8425,7 @@ msgstr "No se cargaron los mensajes anteriores. Inténtalo de nuevo"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
+#: src/home/home-mail-body.tsx
 msgid "Edit"
 msgstr "Editar"
 
@@ -9170,6 +9202,7 @@ msgid "Exactly as it’s written here."
 msgstr "Exactamente como está escrito aquí."
 
 #: src/chat/approval-parts.tsx
+#: src/home/home-mail-body.tsx
 msgid "Exactly what Grasp sends"
 msgstr "Exactamente lo que envía Grasp"
 
@@ -9483,6 +9516,10 @@ msgstr "Archivos para subir"
 #: src/connections/connect-dialog.tsx
 msgid "Fill in {label}."
 msgstr "Rellena {label}."
+
+#: src/error-words.ts
+msgid "Fill in the part in [brackets] first, then send your reply."
+msgstr "Rellena primero la parte entre [corchetes] y luego envía tu respuesta."
 
 #: src/workflows/start-run.tsx
 msgid "Fill this in."
@@ -10985,6 +11022,14 @@ msgstr "Retuvo el inicio de una ejecución hasta que alguien lo confirme"
 msgid "Help Grasp improve its AI interviewer"
 msgstr "Ayuda a Grasp a mejorar su entrevistador de IA"
 
+#: src/home/home-mail-body.tsx
+msgid "Help me adjust my reply to {who} about “{about}”."
+msgstr "Ayúdame a ajustar mi respuesta a {who} sobre «{about}»."
+
+#: src/home/home-mail-body.tsx
+msgid "Help me answer {who} about “{about}”."
+msgstr "Ayúdame a responder a {who} sobre «{about}»."
+
 #: src/chat/home-starters.ts
 msgid "Help me draft an email. Ask me who it is for and what it should say."
 msgstr "Ayúdame a redactar un correo. Pregúntame para quién es y qué debe decir."
@@ -11125,6 +11170,10 @@ msgstr "Inicio"
 #: src/error-words.ts
 msgid "Home couldn't make your brief this time. Try again in a minute."
 msgstr "Inicio no pudo preparar tu resumen esta vez. Inténtalo de nuevo en un minuto."
+
+#: src/error-words.ts
+msgid "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
+msgstr "Inicio ya no usa esta app. Actívala en las preferencias de Inicio o hazlo en la propia app."
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
@@ -12236,7 +12285,7 @@ msgstr "Cargo"
 msgid "Job title (optional)"
 msgstr "Cargo (opcional)"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "joins a video meeting"
 msgid "Join"
 msgstr "Unirse"
@@ -13094,6 +13143,7 @@ msgid "Madrid"
 msgstr "Madrid"
 
 #: src/home/home-item-text.ts
+#: src/home/home-mail-bar.tsx
 msgid "Mail"
 msgstr "Correo"
 
@@ -13101,6 +13151,10 @@ msgstr "Correo"
 msgctxt "a group of an app's tools"
 msgid "Mail"
 msgstr "Correo"
+
+#: src/home/home-mail-bar.tsx
+msgid "Mail · {place} of {total}"
+msgstr "Correo · {place} de {total}"
 
 #: src/settings/stephen-settings.tsx
 msgid "Mail and messages to other people, after they press a card with every recipient."
@@ -13391,7 +13445,7 @@ msgctxt "thinking effort"
 msgid "Max"
 msgstr "Máximo"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Maybe"
 msgstr "Quizás"
@@ -14110,6 +14164,10 @@ msgctxt "the next step"
 msgid "Next"
 msgstr "Siguiente"
 
+#: src/home/home-mail-bar.tsx
+msgid "Next mail"
+msgstr "Correo siguiente"
+
 #: src/frame/ui-words.tsx
 msgid "Next month"
 msgstr "Mes siguiente"
@@ -14301,7 +14359,7 @@ msgstr "Ningún conector coincide con tu búsqueda."
 msgid "No connectors yet."
 msgstr "Aún no hay conectores."
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "No context was found for this meeting."
 msgstr "No se encontró contexto para esta reunión."
 
@@ -14845,7 +14903,7 @@ msgstr "no es una dirección de correo"
 msgid "Not answered"
 msgstr "Sin responder"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Not answered"
 msgstr "Sin respuesta"
@@ -15559,6 +15617,7 @@ msgid "On {type} events from a deleted webhook"
 msgstr "Con eventos {type} de un webhook eliminado"
 
 #: src/chat/held-writes.tsx
+#: src/home/home-mail-body.tsx
 #: src/inbox/outcome-details.tsx
 msgid "On {where}"
 msgstr "En {where}"
@@ -15962,7 +16021,7 @@ msgstr "Archivos abiertos"
 msgid "Open full page"
 msgstr "Abrir a página completa"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "Open in {calendarApp}"
 msgstr "Abrir en {calendarApp}"
 
@@ -16105,7 +16164,7 @@ msgid "Opening your conversation…"
 msgstr "Abriendo tu conversación…"
 
 #: src/frame/ui-words.tsx
-#: src/home/home-brief-body.tsx
+#: src/home/home-mail-details.tsx
 msgid "opens in a new tab"
 msgstr "se abre en una pestaña nueva"
 
@@ -16215,11 +16274,11 @@ msgstr "Organiza tareas personales y del equipo"
 msgid "Organize projects and team discussions"
 msgstr "Organiza proyectos y debates del equipo"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "Organized by {organizerName}"
 msgstr "Organizado por {organizerName}"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "who organized a calendar meeting"
 msgid "Organizer"
 msgstr "Organizador"
@@ -16930,6 +16989,10 @@ msgstr "Preferencia"
 msgid "Prepare meetings"
 msgstr "Preparar reuniones"
 
+#: src/home/home-mail-body.tsx
+msgid "Prepare reply"
+msgstr "Preparar respuesta"
+
 #: src/connections/connector-prompts.ts
 msgid "Prepare three variations of our next social post, each in a different tone"
 msgstr "Prepara tres variantes de nuestra próxima publicación en redes sociales, cada una con un tono distinto"
@@ -16959,6 +17022,10 @@ msgstr "Preparando MCP personalizado {name}"
 msgid "Preparing the preview"
 msgstr "Preparando la vista previa"
 
+#: src/home/home-mail-body.tsx
+msgid "Preparing your reply…"
+msgstr "Preparando tu respuesta…"
+
 #: src/frame/ui-words.tsx
 msgctxt "ranges of dates to pick"
 msgid "Presets"
@@ -16985,6 +17052,7 @@ msgid "Presses \"{words}\""
 msgstr "Pulsa «{words}»"
 
 #: src/apps/preview-controls.tsx
+#: src/home/home-mail-body.tsx
 msgid "Preview"
 msgstr "Vista previa"
 
@@ -17017,6 +17085,10 @@ msgstr "Anterior"
 #: src/activity/audit-event.tsx
 msgid "Previous hash"
 msgstr "Hash anterior"
+
+#: src/home/home-mail-bar.tsx
+msgid "Previous mail"
+msgstr "Correo anterior"
 
 #: src/frame/ui-words.tsx
 msgid "Previous month"
@@ -18189,6 +18261,10 @@ msgstr "Sustituyó la clave de un proveedor de IA"
 #: src/home/first-account.tsx
 msgid "Replies drafted in your voice"
 msgstr "Respuestas redactadas con tu estilo"
+
+#: src/home/home-mail-body.tsx
+msgid "Reply"
+msgstr "Responder"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Reply concisely in Dutch using informal “je”. Put action items at the top."
@@ -19501,6 +19577,11 @@ msgctxt "send a message"
 msgid "Send"
 msgstr "Enviar"
 
+#: src/home/home-mail-body.tsx
+msgctxt "sends a mail reply"
+msgid "Send"
+msgstr "Enviar"
+
 #: src/brain/interview-teams.tsx
 msgid "Send {name}’s links now?"
 msgstr "¿Enviar ahora los enlaces de {name}?"
@@ -19529,6 +19610,10 @@ msgstr "Envía y sigue firmas electrónicas"
 #: src/frame/ui-words.tsx
 msgid "Send answer"
 msgstr "Enviar respuesta"
+
+#: src/home/home-mail-body.tsx
+msgid "Send anyway"
+msgstr "Enviar de todos modos"
 
 #: src/connections/descriptions.ts
 msgid "Send email and SMS campaigns"
@@ -19605,6 +19690,10 @@ msgstr "Registros sensibles"
 msgid "Sent"
 msgstr "Enviado"
 
+#: src/home/home-card-head.tsx
+msgid "Sent · {time}"
+msgstr "Enviado · {time}"
+
 #: src/inbox/outcome-details.tsx
 msgid "Sent <0>{sent}</0>"
 msgstr "Enviado <0>{sent}</0>"
@@ -19637,6 +19726,10 @@ msgstr "Enviado por la app"
 #: src/brain/interviews.tsx
 msgid "Sent by you"
 msgstr "Enviados por ti"
+
+#: src/home/home-mail-body.tsx
+msgid "Sent your reply: {title}"
+msgstr "Tu respuesta se ha enviado: {title}"
 
 #: src/chat/chat-chart-series.tsx
 msgid "Series shown"
@@ -20012,9 +20105,9 @@ msgstr "Mostrar clave"
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-brief-body.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
+#: src/home/home-meeting-body.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show less"
 msgstr "Mostrar menos"
@@ -20029,8 +20122,8 @@ msgstr "Muéstrame"
 #: src/chat/approval-parts.tsx
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-brief-body.tsx
 #: src/home/home-held-write-body.tsx
+#: src/home/home-meeting-body.tsx
 #: src/onboarding/place-picker.tsx
 msgid "Show more"
 msgstr "Mostrar más"
@@ -21858,6 +21951,10 @@ msgid "That key didn't work."
 msgstr "Esa clave no ha funcionado."
 
 #: src/error-words.ts
+msgid "That may not have worked. Check in the app itself, and do it there if it's missing."
+msgstr "Puede que eso no haya funcionado. Compruébalo en la propia app y hazlo allí si falta."
+
+#: src/error-words.ts
 msgid "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp."
 msgstr "Ese servidor solo acepta clientes registrados en él. Introduce el ID de cliente que su proveedor emitió para Grasp."
 
@@ -22636,6 +22733,10 @@ msgstr "El proveedor ha denegado el acceso, así que tus disparadores ahí no in
 #: src/activity/audit-event.tsx
 msgid "The record as JSON"
 msgstr "El registro como JSON"
+
+#: src/error-words.ts
+msgid "The reply couldn't be prepared this time. Try again, or answer it in your mailbox."
+msgstr "Esta vez no se pudo preparar la respuesta. Inténtalo de nuevo o responde desde tu buzón."
 
 #: src/apps/app-access-requests.tsx
 msgid "The request allows nothing until an admin grants it. They see what the app asks for and decide."
@@ -23516,6 +23617,14 @@ msgstr "Esta conexión ha dejado de funcionar y hay que volver a conectarla."
 msgid "This connector isn't available."
 msgstr "Este conector no está disponible."
 
+#: src/error-words.ts
+msgid "This conversation changed since the reply was written. Look again before you answer."
+msgstr "Esta conversación ha cambiado desde que se escribió la respuesta. Vuelve a mirarla antes de responder."
+
+#: src/home/home-mail-body.tsx
+msgid "This conversation changed since you wrote your reply. Check it before you send it."
+msgstr "Esta conversación ha cambiado desde que escribiste tu respuesta. Revísala antes de enviarla."
+
 #: src/interview/page.tsx
 msgid "This conversation is for {name}."
 msgstr "Esta conversación es para {name}."
@@ -23734,6 +23843,10 @@ msgstr "Es un archivo de Office antiguo. Guárdalo como .docx, .xlsx o PDF y vue
 msgid "This is answered once you decide on the change."
 msgstr "Esto se responderá en cuanto decidas sobre el cambio."
 
+#: src/home/home-mail-body.tsx
+msgid "This is my reply so far:"
+msgstr "Esta es mi respuesta hasta ahora:"
+
 #: src/error-words.ts
 msgid "This is no longer in the Brain."
 msgstr "Esto ya no está en el Brain."
@@ -23831,6 +23944,10 @@ msgstr "Esta lista es demasiado grande. Puedo aceptar hasta {peopleMost} persona
 #: src/workflows/insert-data.tsx
 msgid "This loop"
 msgstr "Este bucle"
+
+#: src/home/home-mail-body.tsx
+msgid "This mail can't be answered from Home. Answer it in your mailbox."
+msgstr "Este correo no se puede responder desde Inicio. Respóndelo desde tu buzón."
 
 #: src/chat/connector-proposal-card.tsx
 msgid "This MCP server is already added and connected."
@@ -24538,6 +24655,10 @@ msgstr "Para"
 msgctxt "an email's recipients"
 msgid "To"
 msgstr "Para"
+
+#: src/home/home-mail-body.tsx
+msgid "To {toPeople}"
+msgstr "Para {toPeople}"
 
 #: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
@@ -25592,7 +25713,7 @@ msgstr "Versión para revisar: {version}"
 msgid "Versions"
 msgstr "Versiones"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "a meeting's video link"
 msgid "Video call"
 msgstr "Videollamada"
@@ -26732,7 +26853,7 @@ msgstr "Cuándo, en UTC"
 msgid "Where"
 msgstr "Dónde"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "a meeting's place"
 msgid "Where"
 msgstr "Dónde"
@@ -26948,11 +27069,11 @@ msgctxt "a workflow's settings row: its sharing"
 msgid "Who can use it"
 msgstr "Quién puede usarlo"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgid "Who comes"
 msgstr "Quién asiste"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-meeting-body.tsx
 msgctxt "a meeting's people"
 msgid "Who comes"
 msgstr "Asistentes"
@@ -27367,6 +27488,11 @@ msgstr "Escribe notas de versión breves a partir del trabajo de esta semana"
 msgid "Write the weekly report"
 msgstr "Escribir el informe semanal"
 
+#: src/error-words.ts
+#: src/home/home-mail-body.tsx
+msgid "Write your reply first, then send it."
+msgstr "Escribe primero tu respuesta y luego envíala."
+
 #: src/workflows/workflow-settings.tsx
 msgid "Writes a model may steer:"
 msgstr "Escrituras que un modelo puede dirigir:"
@@ -27634,6 +27760,10 @@ msgid "You cannot open this"
 msgstr "No puedes abrir esto"
 
 #: src/error-words.ts
+msgid "You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway."
+msgstr "Has cambiado las horas de esta respuesta, así que no se han comprobado en tu calendario. Compruébalas tú y envíala de todos modos."
+
+#: src/error-words.ts
 msgid "You deleted a skill with this name before, so the name can't be used again. Choose another name."
 msgstr "Ya eliminaste una skill con este nombre, así que el nombre no se puede volver a usar. Elige otro nombre."
 
@@ -27841,6 +27971,7 @@ msgid "Your AI runs on your own keys"
 msgstr "Tu IA funciona con tus propias claves"
 
 #: src/chat/brain-questions.tsx
+#: src/home/home-mail-body.tsx
 msgid "Your answer"
 msgstr "Tu respuesta"
 
@@ -27885,6 +28016,10 @@ msgstr "Tu navegador ha bloqueado el micrófono. Permítelo para este sitio en l
 #: src/chat/dictation.ts
 msgid "Your browser doesn't let Grasp use the microphone. Allow it in the browser's settings to dictate."
 msgstr "Tu navegador no deja que Grasp use el micrófono. Permítelo en los ajustes del navegador para dictar."
+
+#: src/error-words.ts
+msgid "Your calendar couldn't be checked for the times in your reply. Try again, or send it anyway."
+msgstr "No se pudieron comprobar en tu calendario las horas de tu respuesta. Inténtalo de nuevo o envíala de todos modos."
 
 #: src/workflows/workflow-flow.tsx
 msgid "Your change didn't go through"
@@ -27961,6 +28096,10 @@ msgid "Your company has used this month's AI allowance from Grasp. It resets nex
 msgstr "Tu empresa ha agotado la asignación de IA de Grasp de este mes. Se renueva el mes que viene, o un administrador puede conectar el proveedor de IA propio de tu empresa en Ajustes › IA y gasto."
 
 #: src/error-words.ts
+msgid "Your company hasn't turned on sending mail from Grasp."
+msgstr "Tu empresa no ha activado el envío de correo desde Grasp."
+
+#: src/error-words.ts
 msgid "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on under Agents, on the company's first agent's page, under Access."
 msgstr "Tu empresa no ha activado el tipo de acceso que necesita esta herramienta, así que todavía no se puede permitir. Un administrador puede activarlo en Agentes, en la página del primer agente de la empresa, en Acceso."
 
@@ -28022,7 +28161,7 @@ msgstr "Tus conversaciones en aplicaciones de chat"
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
 msgstr "Tu directorio no dejó que Grasp las listara, así que no se suspendió a nadie por una cuenta borrada allí. Vuelve a conectar el directorio con una cuenta de administrador."
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-mail-body.tsx
 msgid "Your Don't show me list is full. Remove one in Home preferences."
 msgstr "Tu lista No mostrarme está llena. Quita uno en Preferencias de Inicio."
 
@@ -28156,6 +28295,18 @@ msgstr "Tu pregunta"
 #: src/onboarding/document-visitors.tsx
 msgid "Your quote template, perhaps?"
 msgstr "¿Tu plantilla de presupuesto, quizá?"
+
+#: src/home/home-mail-body.tsx
+msgid "Your reply"
+msgstr "Tu respuesta"
+
+#: src/error-words.ts
+msgid "Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there."
+msgstr "Puede que tu respuesta se haya enviado. Mira en tus correos enviados y responde desde tu buzón si no está ahí."
+
+#: src/error-words.ts
+msgid "Your reply wasn't sent. Try again in a minute."
+msgstr "Tu respuesta no se ha enviado. Inténtalo de nuevo en un minuto."
 
 #: ../research/client/results.tsx
 msgid "Your results"

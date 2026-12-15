@@ -74,6 +74,7 @@ import { z } from "zod";
 import {
   aiRoutesOf,
   graspAiOf,
+  graspSmallModelOf,
   readAiSettings,
   smallModelOf,
   usableModels,
@@ -1858,7 +1859,8 @@ const parseCall = <Schema extends z.ZodType>(
  * - `small`: a small call of core's own (a chat's title, chat-titles.ts),
  *   to the model for small tasks (`smallModelOf`) alone, with no fallback:
  *   the one the admins chose for them, or the cheapest of the default's
- *   provider, each with its provider's key. Only core's own
+ *   provider, each with its provider's key; or Grasp's for them, on
+ *   Grasp's AI. Only core's own
  *   code goes this way (`models(env).small`): a call that merely names
  *   that model, such as a chat turn's, goes as `chosen` and is refused
  *   unless the admins chose it.
@@ -1937,27 +1939,26 @@ const routesOrFailed = async (env: Env): Promise<AiProviderRoutes> => {
 
 /**
  * Where an organization's own call goes on Grasp's AI: to its one model
- * (the one Grasp's staff chose, `chosen`, where it runs here), on Grasp's
- * key, and nothing else; refused past its month's limit. The
- * organization's own key is never used in its place, nor Grasp's for any
- * model but this one.
+ * (the one Grasp's staff chose, `chosen`, where it runs here), or a `small`
+ * call of core's own to the one for small tasks alone
+ * (`graspSmallModelOf`), on Grasp's key, and nothing else; refused past
+ * its month's limit. The organization's own key is never used in its
+ * place, nor Grasp's for any other model.
  */
 const graspRouting = async (
   env: Env,
   call: Session,
   routes: AiProviderRoutes,
   ref: ModelRef | undefined,
-  chosen: string | null
+  { chosen, small }: { chosen: string | null; small: boolean }
 ): Promise<{ ref: ModelRef; routing: Routing }> => {
-  // Grasp's AI: its one model on this deployment (`graspAiOf`), on Grasp's
-  // key, and nothing else. The organization's own key is never used in its
-  // place, nor Grasp's for any model but this one. Read with the call: a
-  // model staff chose since goes from the next call on, and a call already
-  // out ends on the model it went to.
-  const grasp = graspAiOf(routes, chosen);
-  if (grasp === undefined) {
+  // Read with the call: a model staff chose since goes from the next call
+  // on, and a call already out ends on the model it went to.
+  const main = graspAiOf(routes, chosen);
+  if (main === undefined) {
     throw modelErrors.create("model.unconfigured");
   }
+  const grasp = small ? graspSmallModelOf(routes, main) : main;
   const platform = platformRouteOf(grasp.provider, usualHostsOf(env));
   if (ref === undefined || call.model !== grasp.model) {
     return await refuse(env, call, { code: "model.not_allowed" });
@@ -2153,7 +2154,8 @@ const routingOf = async (
     });
   }
   if (source === "grasp") {
-    return { call, ...(await graspRouting(env, call, routes, ref, grasp)) };
+    const to = { chosen: grasp, small: via.kind === "small" };
+    return { call, ...(await graspRouting(env, call, routes, ref, to)) };
   }
   const at = chosen.indexOf(call.model);
   if (

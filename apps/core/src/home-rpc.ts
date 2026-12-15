@@ -5,8 +5,11 @@ import {
   homePreferencesLimits,
   homePreferencesSchema,
   homePreferencesVersionSchema,
+  followUpSchema,
   muteSimilarSchema,
   noHomePreferences,
+  prepareCardsSchema,
+  sendReplySchema,
 } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
@@ -15,6 +18,7 @@ import type {
   HomeBriefView,
   HomeMutedSimilar,
   HomePreferencesView,
+  PreparedCards,
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -32,12 +36,13 @@ import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
 import {
   erasedSql,
-  homeChoicesOf,
   makeHomeBrief,
   pruneBriefStates,
   standing,
-  usableBy,
 } from "./home-brief.ts";
+import { homeChoicesOf, usableBy } from "./home-choices.ts";
+import { prepareCards } from "./home-drafts.ts";
+import { runFollowUp, sendReply } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -304,8 +309,13 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         | { status: "lapsed" | "changed" };
       try {
         // Pull any freshly arrived mail or calendar items right away before
-        // building the brief; strictly non-fatal if connect is slow or limited.
-        await syncPersonalHomeDelta(this.#env, person.userId, enabledIds);
+        // building the brief; strictly non-fatal if connect is slow or
+        // limited: the brief then says which couldn't be.
+        const unread = await syncPersonalHomeDelta(
+          this.#env,
+          person.userId,
+          enabledIds
+        );
         const { brief, threadDecisions } = await makeHomeBrief(
           this.#env,
           person,
@@ -313,7 +323,8 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
           usable,
           new Date(),
           priorBrief.brief,
-          cachedMap
+          cachedMap,
+          { unread }
         );
         published = await own.publishHomeBrief(
           person.userId,
@@ -444,23 +455,8 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
           throw homePreferencesErrors.create("home.preferences_not_kept");
         }
       }
-      const now = Date.now();
-      const db = drizzle(this.#env.DB);
-      const state = {
-        status: "dismissed",
-        snoozeUntil: null,
-        updatedAt: new Date(now),
-      } as const;
-      const written = await insertWhere(
-        db,
-        homeItemState,
-        { userId: person.userId, itemId: parsed.data.itemId, ...state },
-        activeMemberCondition(this.#env, person.userId)
-      ).onConflictDoUpdate({
-        target: [homeItemState.userId, homeItemState.itemId],
-        set: state,
-      });
-      if (written.meta.changes === 0) {
+      const now = new Date();
+      if (!(await this.#dismiss(person, parsed.data.itemId, now))) {
         throw authErrors.create("auth.unauthenticated");
       }
       log.info("home.brief_muted", {
@@ -472,9 +468,84 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         preferences: muted.preferences,
         version: muted.version,
         added: muted.added,
-        updatedAt: new Date(now).toISOString(),
+        updatedAt: now.toISOString(),
       };
     });
+  }
+
+  async prepareCards(
+    input: z.input<typeof prepareCardsSchema>
+  ): Promise<PreparedCards> {
+    return await withPerson(this.#check, async (person) => {
+      const { data } = prepareCardsSchema.safeParse(input);
+      if (data === undefined) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
+      await this.#requireStanding(person);
+      return await prepareCards(this.#env, person, data);
+    });
+  }
+
+  async sendReply(
+    input: z.input<typeof sendReplySchema>
+  ): Promise<{ updatedAt: string }> {
+    return await withPerson(this.#check, async (person) => {
+      const { data } = sendReplySchema.safeParse(input);
+      if (data === undefined) {
+        throw homePreferencesErrors.create("home.invalid_reply");
+      }
+      await this.#requireStanding(person);
+      await sendReply(this.#env, person, data);
+      const now = new Date();
+      try {
+        await this.#dismiss(person, data.itemId, now);
+      } catch (error) {
+        // It was sent: saying otherwise would have them send it again.
+        log.warn("home.sent_card_kept", errorFields(error));
+      }
+      return { updatedAt: now.toISOString() };
+    });
+  }
+
+  async followUp(input: z.input<typeof followUpSchema>): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      const { data } = followUpSchema.safeParse(input);
+      if (data === undefined) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
+      await this.#requireStanding(person);
+      await runFollowUp(this.#env, person, data);
+    });
+  }
+
+  /** Refuses someone removed or erased since the session was read. */
+  async #requireStanding({ userId }: Identity): Promise<void> {
+    if (!(await standing(this.#env, userId))) {
+      throw authErrors.create("auth.unauthenticated");
+    }
+  }
+
+  /** Marks `itemId` done for `person`: whether they are a member, so it was. */
+  async #dismiss(
+    { userId }: Identity,
+    itemId: string,
+    now: Date
+  ): Promise<boolean> {
+    const state = {
+      status: "dismissed",
+      snoozeUntil: null,
+      updatedAt: now,
+    } as const;
+    const written = await insertWhere(
+      drizzle(this.#env.DB),
+      homeItemState,
+      { userId, itemId, ...state },
+      activeMemberCondition(this.#env, userId)
+    ).onConflictDoUpdate({
+      target: [homeItemState.userId, homeItemState.itemId],
+      set: state,
+    });
+    return written.meta.changes > 0;
   }
 
   /**

@@ -7,7 +7,7 @@ import { connectCallSchema, connectErrors } from "@grasp-os/shared/connect";
 import type { ConnectCall, ConnectResult } from "@grasp-os/shared/connect";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { isExpectedError, toOpaqueError } from "@grasp-os/shared/errors";
-import type { PermissionId } from "@grasp-os/shared/ids";
+import type { ConnectionId, PermissionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type {
@@ -27,6 +27,7 @@ import { mailboxesFor } from "./shared-mailboxes.ts";
 import { classesOn, requireToolClassOn } from "./tool-classes.ts";
 import {
   requireAudienceOfGrant,
+  requireHomeConnection,
   ungrantedConnection,
 } from "./ungranted-reads.ts";
 import { requireWorkContext } from "./work-contexts.ts";
@@ -105,7 +106,13 @@ const capabilityFor = async (
   await requireWorkContext(env, authority, context);
   // The chat's agent may call only the classes the company turned on for
   // its person: one that is off never reaches connect (tool-classes.ts).
-  const classed = await requireToolClassOn(env, authority, connection, action);
+  const classed = await requireToolClassOn(
+    env,
+    authority,
+    connection,
+    action,
+    context.type === "home"
+  );
   const scope = {
     connectionId: connection.connectionId,
     resource: connection.resource,
@@ -215,6 +222,42 @@ export const signedUngrantedCall = async (
     env,
     { ...grant, permissionId: null, readOnly },
     { action, idempotencyKey },
+    decision
+  );
+};
+
+/**
+ * Signs the capability for a call of a person's own Home (home-calls.ts),
+ * checked here again whoever asks: only through a connection that is
+ * active, offered and that person's own, never a shared one. `press` is
+ * false for a lookup, which must be a tool whose class reads and is signed
+ * read-only; true for what the person pressed on a card, which connect
+ * carries out at once, as their press is their confirmation.
+ */
+export const signedHomeCall = async (
+  env: Env,
+  {
+    authority,
+    connectionId,
+    press,
+  }: { authority: Authority; connectionId: ConnectionId; press: boolean },
+  call: Pick<ConnectCall, "action" | "idempotencyKey">,
+  decision?: CapabilityDecision
+) => {
+  await requireHomeConnection(env, authority, connectionId, {
+    action: call.action,
+    press,
+  });
+  return await capabilityFor(
+    env,
+    {
+      authority,
+      context: { type: "home" },
+      connection: { type: "connection", connectionId },
+      permissionId: null,
+      readOnly: !press,
+    },
+    call,
     decision
   );
 };

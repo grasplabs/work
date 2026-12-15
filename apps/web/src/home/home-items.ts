@@ -93,24 +93,34 @@ export interface HomeItem {
 
 /** Home's items: what waits now, what waits for later, and what was dismissed. */
 export interface HomeItems {
-  /** Urgent first, then the newest. */
+  /** In Home's own order (`homeOrder`). */
   openItems: HomeItem[];
   /** The soonest back first. */
   snoozedItems: HomeItem[];
   dismissedItems: HomeItem[];
 }
 
-/** Priority bucket: urgent first, then upcoming brief meetings (soonest first), then newest first. */
-const orderBucket = (item: HomeItem): number => {
-  if (item.urgent) {
+/** Where a kind of item stands: urgent first, then the day's meetings, then mail, then the rest. */
+const orderBucket = ({ urgent, subject }: HomeItem): number => {
+  if (urgent) {
     return 0;
   }
-  return item.subject.kind === "brief" && item.subject.entry.kind === "meeting"
-    ? 1
-    : 2;
+  if (subject.kind !== "brief") {
+    return 3;
+  }
+  return subject.entry.kind === "meeting" ? 1 : 2;
 };
 
-/** Urgent first, then soonest meetings, then newest, then by title: Home's own order. */
+/** How pressing a mail is, 1 the most; 0 for anything else. */
+const pressing = ({ subject }: HomeItem): number =>
+  subject.kind === "brief" && subject.entry.kind === "reply"
+    ? subject.entry.priority
+    : 0;
+
+/**
+ * Urgent first, then soonest meetings, then mail with the most pressing
+ * first, then newest, then by title: Home's own order.
+ */
 export const homeOrder = (a: HomeItem, b: HomeItem): number => {
   const bucket = orderBucket(a) - orderBucket(b);
   if (bucket !== 0) {
@@ -119,7 +129,11 @@ export const homeOrder = (a: HomeItem, b: HomeItem): number => {
   if (orderBucket(a) === 1) {
     return a.at.localeCompare(b.at) || a.title.localeCompare(b.title);
   }
-  return b.at.localeCompare(a.at) || a.title.localeCompare(b.title);
+  return (
+    pressing(a) - pressing(b) ||
+    b.at.localeCompare(a.at) ||
+    a.title.localeCompare(b.title)
+  );
 };
 
 /** When a snoozed item comes back; the end of time for any other. */

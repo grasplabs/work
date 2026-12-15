@@ -11,21 +11,21 @@ export interface ConnectorCatalog {
   readonly "google-workspace.calendar.calendars.events@1": {
     readonly create: {
       readonly input: { calendarId: string; description?: string; end: { dateTime: string; timeZone: string }; location?: string; start: { dateTime: string; timeZone: string }; summary: string; transparency?: "opaque" | "transparent" };
-      readonly output: { end?: { date?: string; dateTime?: string; timeZone?: string }; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string };
+      readonly output: { end?: { date?: string; dateTime?: string; timeZone?: string }; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string; transparency?: string };
     };
     readonly get: {
       readonly input: { calendarId: string; eventId: string };
-      readonly output: { attendees?: Array<{ displayName?: string; email?: string; optional?: boolean; responseStatus?: string }>; description?: string; end?: { date?: string; dateTime?: string; timeZone?: string }; hangoutLink?: string; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string };
+      readonly output: { attendees?: Array<{ displayName?: string; email?: string; optional?: boolean; responseStatus?: string }>; description?: string; end?: { date?: string; dateTime?: string; timeZone?: string }; hangoutLink?: string; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string; transparency?: string };
     };
     readonly list: {
       readonly input: { calendarId: string; maxResults?: number; pageToken?: string; timeMax: string; timeMin: string };
-      readonly output: { items: Array<{ end?: { date?: string; dateTime?: string; timeZone?: string }; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string }>; next: string | null };
+      readonly output: { items: Array<{ end?: { date?: string; dateTime?: string; timeZone?: string }; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string; transparency?: string }>; next: string | null };
     };
   };
   readonly "google-workspace.calendar.calendars.primary.events@1": {
     readonly list: {
       readonly input: { maxResults?: number; pageToken?: string; timeMax: string; timeMin: string };
-      readonly output: { items: Array<{ end?: { date?: string; dateTime?: string; timeZone?: string }; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string }>; next: string | null };
+      readonly output: { items: Array<{ end?: { date?: string; dateTime?: string; timeZone?: string }; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string; transparency?: string }>; next: string | null };
     };
   };
   readonly "google-workspace.drive.changes@1": {
@@ -58,7 +58,7 @@ export interface ConnectorCatalog {
   };
   readonly "google-workspace.gmail.users.drafts@1": {
     readonly create: {
-      readonly input: { attachments?: Array<{ file: string }>; bcc?: Array<string>; body: string; bodyType?: "text" | "html"; cc?: Array<string>; replyTo?: Array<string>; subject: string; to: Array<string>; userId: string };
+      readonly input: { attachments?: Array<{ file: string }>; bcc?: Array<string>; body: string; bodyType?: "text" | "html"; cc?: Array<string>; inReplyTo?: string; references?: Array<string>; replyTo?: Array<string>; subject: string; threadId?: string; to: Array<string>; userId: string };
       readonly output: { id: string; message: { id: string; labelIds?: Array<string>; threadId?: string } };
     };
   };
@@ -94,8 +94,14 @@ export interface ConnectorCatalog {
       readonly output: { id: string; labelIds?: Array<string>; threadId?: string };
     };
     readonly send: {
-      readonly input: { attachments?: Array<{ file: string }>; bcc?: Array<string>; body: string; bodyType?: "text" | "html"; cc?: Array<string>; replyTo?: Array<string>; subject: string; to: Array<string>; userId: string };
+      readonly input: { attachments?: Array<{ file: string }>; bcc?: Array<string>; body: string; bodyType?: "text" | "html"; cc?: Array<string>; inReplyTo?: string; references?: Array<string>; replyTo?: Array<string>; subject: string; threadId?: string; to: Array<string>; userId: string };
       readonly output: { id: string; labelIds?: Array<string>; threadId?: string };
+    };
+  };
+  readonly "google-workspace.gmail.users.threads@1": {
+    readonly get: {
+      readonly input: { id: string; userId: string };
+      readonly output: { id: string; messages: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; snippet?: string; threadId?: string }> };
     };
   };
   readonly "google-workspace.spreadsheets@1": {
@@ -323,11 +329,15 @@ export interface ConnectorCatalog {
     };
     readonly list: {
       readonly input: { conversationId?: string; flag?: { flagStatus: "notFlagged" | "flagged" | "complete" }; isRead?: boolean; mailbox: string; next?: string; receivedDateTime?: string; search?: string; top?: number };
-      readonly output: { items: Array<{ bodyPreview?: string | null; ccRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; conversationId?: string | null; flag?: { flagStatus?: string | null } | null; from?: { emailAddress?: { address?: string | null; name?: string | null } | null } | null; hasAttachments?: boolean | null; id: string; importance?: string | null; internetMessageId?: string | null; isDraft?: boolean | null; isRead?: boolean | null; parentFolderId?: string | null; receivedDateTime?: string | null; sentDateTime?: string | null; subject?: string | null; toRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; uniqueBody?: { content: string; contentType: string } | null; webLink?: string | null }>; next: string | null };
+      readonly output: { items: Array<{ bodyPreview?: string | null; ccRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; conversationId?: string | null; flag?: { flagStatus?: string | null } | null; from?: { emailAddress?: { address?: string | null; name?: string | null } | null } | null; hasAttachments?: boolean | null; id: string; importance?: string | null; internetMessageId?: string | null; isDraft?: boolean | null; isRead?: boolean | null; parentFolderId?: string | null; receivedDateTime?: string | null; replyTo?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; sentDateTime?: string | null; subject?: string | null; toRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; uniqueBody?: { content: string; contentType: string } | null; webLink?: string | null }>; next: string | null };
     };
     readonly move: {
       readonly input: { destinationId: string; folderName?: string; from?: string; mailbox: string; message: string; subject?: string };
       readonly output: { id: string; parentFolderId?: string | null };
+    };
+    readonly reply: {
+      readonly input: { bccRecipients?: Array<{ emailAddress: { address: string } }>; body: string; ccRecipients?: Array<{ emailAddress: { address: string } }>; mailbox: string; message: string; replyAll?: boolean; toRecipients: Array<{ emailAddress: { address: string } }> };
+      readonly output: Record<never, never>;
     };
     readonly update: {
       readonly input: { categories?: Array<string>; flag?: { flagStatus: "notFlagged" | "flagged" | "complete" }; from: string; mailbox: string; message: string; subject: string };

@@ -78,6 +78,8 @@ const listedEvent = v.object({
   originalStartTime: time.optional(),
   organizer: person.optional(),
   recurringEventId: v.string().optional(),
+  /** `transparent` for an event that leaves the person free. */
+  transparency: v.string().optional(),
 });
 
 const fullEvent = listedEvent.extend({

@@ -29,7 +29,7 @@ import { eraseOwedDrafts } from "./draft-erasures.ts";
 import { objectEnv } from "./durable-objects.ts";
 import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
-import { drainDueHomeBriefs } from "./home-brief.ts";
+import { drainDueHomeBriefs } from "./home-auto-refresh.ts";
 import { retryDisconnects } from "./members.ts";
 import { sweepModelUsage } from "./model-usage.ts";
 import { settleOnboardingBrain } from "./onboarding/new-brain.ts";
@@ -131,7 +131,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     },
   },
   // Debounced background Home brief refreshes queued by `brain.sync`
-  // (src/home-brief.ts): runs on its own clock lease so model calls never hold
+  // (src/home-auto-refresh.ts): runs on its own clock lease so model calls never hold
   // back sync, and mail arriving during a person's 5-minute cooldown stays
   // queued until the window elapses.
   {

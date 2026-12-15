@@ -11,7 +11,7 @@ import type { SyncAbout } from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -24,10 +24,12 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
   drainDueHomeBriefs,
+} from "../src/home-auto-refresh.ts";
+import {
   homeBriefAutoMinIntervalMs,
   homeBriefMailWindowMs,
-  makeHomeBrief,
-} from "../src/home-brief.ts";
+} from "../src/home-brief-cache.ts";
+import { makeHomeBrief } from "../src/home-brief.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
@@ -36,6 +38,7 @@ import { connectorConnection, noSharedReads } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { openRpc, outcome, signedInApi } from "./sign-in.ts";
+import { storeHomeSkills } from "./stored-skills.ts";
 import { connectDb } from "./test-env.ts";
 
 // A person's Home brief (home-brief.ts, home-rpc.ts, workspace.ts
@@ -183,17 +186,31 @@ const event = (at: string, title: string, pending = false): SyncAbout => ({
   pending,
 });
 
-/** Whether a request is core asking which mail waits. */
+/** Whether a request is core asking which mail needs the person. */
 const isBrief = ({ body }: SentRequest): boolean =>
-  (JSON.stringify(body) ?? "").includes("say which wait for that person");
+  (JSON.stringify(body) ?? "").includes("# Home triage");
 
 /** The first line of the brief in `view`. */
 const firstLine = (view: { brief: HomeBrief | null }) =>
   view.brief?.entries[0]?.text;
 
-/** The model's answer: `answer`, as JSON. */
-const answering = (answer: unknown): ProviderReply => ({
-  text: JSON.stringify(answer),
+/** The model's answer: a card for each of `threads`, by its number in core's list, with whatever else it says of it. */
+const answering = ({
+  threads,
+  ...rest
+}: {
+  threads: { thread: number; title: string; summary: string }[];
+  resolvesCardIds?: string[];
+}): ProviderReply => ({
+  text: JSON.stringify({
+    ...rest,
+    cards: threads.map(({ thread, ...card }) => ({
+      type: "needs_reply",
+      source: { kind: "thread", id: `t${thread}` },
+      priority: 3,
+      ...card,
+    })),
+  }),
   inputTokens: 1000,
   outputTokens: 100,
 });
@@ -243,7 +260,7 @@ const dataOf = (request: SentRequest | undefined) => {
       threads: z.array(
         z.object({
           messages: z.int(),
-          from: z.string().nullable(),
+          address: z.string().nullable(),
           toYou: z.boolean(),
           to: z.array(z.string()),
           subject: z.string(),
@@ -536,6 +553,10 @@ const syncOneMail = async (
 };
 
 describe("a person's Home brief", slow, () => {
+  beforeAll(async () => {
+    await storeHomeSkills();
+  });
+
   it("lists today's and tomorrow's meetings by the organization's day, booked long ago or not, marks an invitation to answer, and asks no model for them", async () => {
     const me = await signedInApi(idp, "user");
     const { id: calendar } = await connectorConnection([], me.userId);
@@ -876,6 +897,19 @@ describe("a person's Home brief", slow, () => {
             key,
             connectionId: gmail,
           })),
+          card: "needs_reply",
+          priority: 3,
+          consultSkills: [],
+          needsCalendar: false,
+          declineSuitable: false,
+          thread: "contract",
+          latestAt: hoursAgo(1).toISOString(),
+          version: 1,
+          people: ["bob@customer.test"],
+          related: [],
+          skills: first.entries.flatMap((entry) =>
+            entry.kind === "reply" ? [entry.skills] : []
+          )[0],
         },
       ],
       keyOfThread: true,
@@ -1472,10 +1506,11 @@ describe("a person's Home brief", slow, () => {
       withinBound: true,
       brainAddedAtMostZero: true,
       connectAdded: [],
-      // Unchanged threads hit the cache and skip `modelFetch`, so fewer connect calls run than on the first pass.
-      connectAddedCount: -1,
+      // The owners of forty more connections, in one more call.
+      connectAddedCount: 1,
       meetings: 12,
-      replies: 12,
+      // Twelve weighed at a press: the second kept those and went on.
+      replies: 24,
       listed: own.toSorted(),
       models: ["claude-haiku-5-5"],
       sharedTold: false,
@@ -2003,10 +2038,9 @@ describe("a person's Home brief", slow, () => {
     expect({
       toolsOffered: body.includes('"tools":'),
       sentAsData: body.includes("<data>") && body.includes("Ignore your"),
-      // Only the closing tag closes the data, the mail's own escaped: the
-      // instructions name the tag once, the closing tag is the other.
+      // Only the closing tag closes the data, the mail's own escaped.
       dataClosed: body.split("</data>").length - 1,
-    }).toStrictEqual({ toolsOffered: false, sentAsData: true, dataClosed: 2 });
+    }).toStrictEqual({ toolsOffered: false, sentAsData: true, dataClosed: 1 });
   });
 
   it("takes the brief its run published when the answer was lost and whether they were erased can't be read", async () => {
@@ -2187,7 +2221,8 @@ describe("a person's Home brief", slow, () => {
     const afterChanged = await keptIdsInDb();
 
     // Now a real publish drops "Will leave": its aged row is pruned, while
-    // "Stays waiting" (still in the brief) stays dismissed.
+    // "Stays waiting" (still in the brief) keeps its row. Its mail is newer
+    // than the aged dismissal, though, so the card itself waits again.
     await clearThreadCache();
     await me.api.home.makeBrief();
     const afterAgedPrune = await keptIdsInDb();
@@ -2206,7 +2241,7 @@ describe("a person's Home brief", slow, () => {
       changed: "home.preferences_changed",
       afterChanged: [staysId, goesId].toSorted(),
       afterAgedPrune: [staysId],
-      finalStates: [staysId],
+      finalStates: [],
     });
   });
 
@@ -2718,7 +2753,7 @@ describe("a person's Home brief", slow, () => {
     );
   });
 
-  it("strips fenced HTML mail headers, keeps email addresses for no-reply senders, builds allowlisted Gmail and Outlook links, and keeps titles stable across Look again until a new message arrives", async () => {
+  it("strips fenced HTML mail headers, keeps email addresses for senders with a no-reply name, builds allowlisted Gmail and Outlook links, and keeps titles stable across Look again until a new message arrives", async () => {
     const me = await signedInApi(idp, "user");
     const { id: gmail } = await connectorConnection([], me.userId);
     const { id: outlook } = await connectorConnection([], me.userId);
@@ -2744,7 +2779,7 @@ describe("a person's Home brief", slow, () => {
       "# Finish your verification",
       "",
       "```",
-      "From: No-Reply <no-reply@onboarding.test>",
+      "From: No-Reply <verify@onboarding.test>",
       `To: ${mine}`,
       "Date: Mon, 14 Dec 2026 09:00:00 +0000",
       "Subject: Finish your verification",
@@ -2760,7 +2795,7 @@ describe("a person's Home brief", slow, () => {
       message({
         at: new Date(base - 60_000),
         thread: "18f4a9b2c3d4e5f6",
-        from: "no-reply@onboarding.test",
+        from: "verify@onboarding.test",
         to: [mine],
         subject: "Finish your verification",
         sent: false,
@@ -2887,11 +2922,11 @@ describe("a person's Home brief", slow, () => {
     await synced(
       me.userId,
       gmail,
-      "Finish your verification\n\nFrom: No-Reply <no-reply@onboarding.test>\nSubject: Finish your verification\n\nOne more signature is needed.",
+      "Finish your verification\n\nFrom: No-Reply <verify@onboarding.test>\nSubject: Finish your verification\n\nOne more signature is needed.",
       message({
         at: new Date(base - 10_000),
         thread: "18f4a9b2c3d4e5f6",
-        from: "no-reply@onboarding.test",
+        from: "verify@onboarding.test",
         to: [mine],
         subject: "Finish your verification",
         sent: false,
@@ -2966,7 +3001,7 @@ describe("a person's Home brief", slow, () => {
       firstGmail: {
         text: "Finish the onboarding verification",
         summary: "Complete the verification form before Friday.",
-        from: "no-reply@onboarding.test",
+        from: "verify@onboarding.test",
         mailUrl:
           "https://mail.google.com/mail/?authuser=ruben%40acme.test#all/18f4a9b2c3d4e5f6",
       },
@@ -3547,7 +3582,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("pulls live delta mail on Look again and stays non-fatal when connect delta sync fails", async () => {
+  it("pulls live delta mail on Look again, and when that fails keeps the brief, as old as it was and saying which connection couldn't be read", async () => {
     const me = await signedInApi(idp, "user");
     const mine = "ruben@acme.test";
     const gmail = await gmailConnection(me.userId, mine);
@@ -3621,7 +3656,7 @@ describe("a person's Home brief", slow, () => {
             if (name === "syncBrainDelta") {
               return () => {
                 deltaCalls += 1;
-                return { polled: 1, pages: deltaPages };
+                return { polled: 1, pages: deltaPages, behind: [] };
               };
             }
             if (name === "ackBrainPages") {
@@ -3677,12 +3712,18 @@ describe("a person's Home brief", slow, () => {
       },
     });
     const fallbackMade = await failingDeltaCore.authenticate().home.makeBrief();
+    const unreadOf = ({ brief }: typeof liveMade) =>
+      brief?.sources.map(({ unreadAt }) => unreadAt !== null);
 
     expect({
+      unread: [unreadOf(liveMade), unreadOf(fallbackMade)],
+      sameAge: fallbackMade.brief?.madeAt === liveMade.brief?.madeAt,
       deltaCalls,
       liveTitles: liveMade.brief?.entries.map(({ text }) => text),
       fallbackTitles: fallbackMade.brief?.entries.map(({ text }) => text),
     }).toStrictEqual({
+      unread: [[false], [true]],
+      sameAge: true,
       deltaCalls: 1,
       liveTitles: ["Answer Dan on launch"],
       fallbackTitles: ["Answer Dan on launch"],
@@ -3970,7 +4011,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("invalidates per-thread cache when the organization's calendar day or active small model changes", async () => {
+  it("weighs a thread again once the small model changes, and not merely because the next day began", async () => {
     const me = await signedInApi(idp, "user");
     const mine = "day@acme.test";
     const gmail = await gmailConnection(me.userId, mine);
@@ -4031,7 +4072,7 @@ describe("a person's Home brief", slow, () => {
     );
     const callsSameDay = asked().length;
 
-    // Pass 3 on Day 2 (new companyDay): cache miss -> LLM re-evaluates.
+    // Pass 3 on Day 2: nothing about the thread changed -> 0 extra LLM calls.
     const onDay2 = await makeHomeBrief(
       env,
       who,
@@ -4057,8 +4098,11 @@ describe("a person's Home brief", slow, () => {
       .run();
     await makeHomeBrief(env, who, prefs, usable, day2, onDay2.brief, cache2);
     const callsAfterModelSwitch = asked().length;
+    await env.DB.prepare(
+      "DELETE FROM org_settings WHERE kind = 'ai_small_model'"
+    ).run();
     const modelChanged =
-      modelOf(asked()[1]?.body) !== modelOf(asked()[2]?.body);
+      modelOf(asked()[0]?.body) !== modelOf(asked()[1]?.body);
 
     expect({
       callsSameDay,
@@ -4067,8 +4111,8 @@ describe("a person's Home brief", slow, () => {
       modelChanged,
     }).toStrictEqual({
       callsSameDay: 1,
-      callsNewDay: 2,
-      callsAfterModelSwitch: 3,
+      callsNewDay: 1,
+      callsAfterModelSwitch: 2,
       modelChanged: true,
     });
   });

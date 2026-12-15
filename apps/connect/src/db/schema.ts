@@ -1143,6 +1143,9 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
  * read of it was last kept, or the connection signed in to again
  * (src/events.ts `waitedOutLimit`): a rate limit counts no failure, so
  * this is what says how long the vendor has had it wait.
+ * `leased_until` is the `poll_at` the last read to take the source set as
+ * it took it: while the two are equal and ahead, that read holds it; any
+ * other `poll_at` ahead is only when it is due (src/events.ts `heldSql`).
  * `read_at` is when the
  * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
@@ -1180,6 +1183,7 @@ export const eventSources = sqliteTable(
     failingToldAt: timestamp("failing_told_at"),
     consumer: text({ enum: sourceConsumers }).notNull().default("workflows"),
     limitedSince: timestamp("limited_since"),
+    leasedUntil: timestamp("leased_until"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(

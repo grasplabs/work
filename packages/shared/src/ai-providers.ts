@@ -653,7 +653,8 @@ export const featuredModels: Readonly<
 /**
  * Whose key the organization's AI runs on: its `own`, a provider's it
  * connected, with the models its admins chose; or `grasp`, Grasp's own
- * key, on the one model Grasp runs it on (`graspAi`), paid for by use.
+ * key, on the model Grasp runs it on and one for small tasks (`graspAi`),
+ * paid for by use.
  */
 export const aiSources = ["own", "grasp"] as const;
 export const aiSourceSchema = z.enum(aiSources);
@@ -680,6 +681,13 @@ export const graspAi = {
     { provider: "openai", model: "openai/gpt-5.5" },
   ],
   /**
+   * What small tasks of core's own (a chat's title, a person's Home) run
+   * on, whichever model the rest does, where Grasp has a key for its
+   * provider; elsewhere the cheapest of that model's provider (core's
+   * `graspSmallModelOf`).
+   */
+  small: { provider: "openai", model: "openai/gpt-6-luna" },
+  /**
    * The most an organization's use of Grasp's AI may come to in a UTC
    * month, in US dollars at list prices, until staff set its own: past
    * it, its calls on Grasp's key are refused until the next month.
@@ -697,6 +705,7 @@ export const graspAi = {
 } as const satisfies {
   providers: readonly AiProviderId[];
   models: readonly { provider: AiProviderId; model: string }[];
+  small: { provider: AiProviderId; model: string };
   monthlyLimitUsd: number;
   maxMonthlyLimitUsd: number;
 };
@@ -715,7 +724,9 @@ export interface GraspAiListed {
   /** Whether this deployment has Grasp's key for it: without one it can't be chosen. */
   available: boolean;
   model: AiProviderModel;
-  /** Where its calls run, in plain words. */
+  /** The model its small tasks go to, which may be another provider's. */
+  small: AiProviderModel;
+  /** Where the calls of `model` run, in plain words. */
   whereItRuns: string;
   /**
    * This month's use of it against its limit, in US dollars: at the

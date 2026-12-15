@@ -154,6 +154,39 @@ export const ungrantedConnection = async (
   return { owner, readOnly: personal };
 };
 
+/**
+ * Refuses a call of `action` on the Home of the person `authority` acts
+ * for unless `connectionId` is an active, offered connection of their own
+ * (`ownedBy`): a shared one is never reached from there, whatever its
+ * audience. A lookup (no `press`) takes only a tool whose class reads.
+ * Refused as `ungrantedConnection` refuses.
+ */
+export const requireHomeConnection = async (
+  env: Env,
+  authority: Authority,
+  connectionId: string,
+  { action, press }: { action: string; press: boolean }
+): Promise<void> => {
+  const [[owner], offered] = await Promise.all([
+    connectionOwnersOf(env, [connectionId]),
+    offeredToChat(env, { personId: authority.onBehalfOf }),
+  ]);
+  if (
+    authority.subject.type !== "agent" ||
+    owner === undefined ||
+    !offered.some(({ id }) => id === connectionId) ||
+    !ownedBy(owner, authority.onBehalfOf)
+  ) {
+    throw connectErrors.create("connect.connection_not_found");
+  }
+  if (owner.status === "needs_reauth") {
+    throw connectErrors.create("connect.connection_inactive");
+  }
+  if (owner.status !== "active" || (!press && !readsOnly(owner, action))) {
+    throw connectErrors.create("connect.connection_not_found");
+  }
+};
+
 const ungrantedReadPrefix = "ungranted-read:";
 
 /**

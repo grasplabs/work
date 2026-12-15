@@ -9,6 +9,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { Integration } from "../connections/integrations.ts";
 import { keepRead } from "../frame/frame-read.ts";
@@ -23,14 +24,18 @@ import { FirstAccount } from "./first-account.tsx";
 import { HomeCard } from "./home-card.tsx";
 import { HomeConnectMore } from "./home-connect-more.tsx";
 import { useDeparted } from "./home-departed.ts";
+import type { DepartStage } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
 import { countOpenHomeItems } from "./home-items.ts";
+import type { HomeItem } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
 import { useLookAgain } from "./home-look-again.ts";
 import { useLookedAt } from "./home-looked-at.ts";
+import { MailBar } from "./home-mail-bar.tsx";
+import { isMail, useMailStack } from "./home-mail-stack.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
 import { homeStyles } from "./home-styles.ts";
 import { TuneButton } from "./home-tune.tsx";
@@ -38,10 +43,12 @@ import { TuneButton } from "./home-tune.tsx";
 // Home: what waits on the person, for every person, in two columns. On
 // the left the greeting, which says how many things wait, the list of
 // them, and under it Show all and what waits for later; on the right a
-// card each, in the same order, to act on in place. A card the person
-// settles, puts off or marks done stays where it was for the rest of the
-// visit, saying what became of it, while Home reads again
-// (home-departed.ts); the row of the card looked at stands out
+// card each, in the same order, to act on in place, but for the mail,
+// which is one card that shows one mail at a time (home-mail-stack.ts). A
+// card the person settles, puts off or marks done stays where it was for a
+// while, saying what became of it, while Home reads again
+// (home-departed.ts), a mail under the next one, which takes its place at
+// once; the row of the card looked at stands out
 // (home-looked-at.ts). Tune Home stands at the card's end, beside the
 // chat's button, and opens Home's preferences (home-preferences-dialog.tsx).
 // Once the person's work account is connected, a card under the list
@@ -115,6 +122,13 @@ const useReminders = (base: WaitingFeed, role: Role): WaitingFeed => {
   return feed;
 };
 
+/** Where a card is in its leave: a mail settles at once, as the next one takes its place. */
+const stageOf = (
+  item: HomeItem,
+  stage: DepartStage | undefined
+): DepartStage | undefined =>
+  stage === "striking" && isMail(item) ? "done" : stage;
+
 export const HomePage = ({
   read: loaded,
   suites,
@@ -151,7 +165,28 @@ export const HomePage = ({
     said,
     say,
   } = useDeparted(read);
+  const mail = useMailStack({
+    cards,
+    outcomes,
+    chosen,
+    canPrepare: read.feed.brief?.canMake === true,
+  });
+  const mailLabel = useRef<HTMLSpanElement>(null);
   const { selected, flash, pick } = useLookedAt(stream, chosen);
+  const pickRow = (id: string) => {
+    // A mail's card has to be on the page before it comes into view.
+    flushSync(() => {
+      mail.pick(id);
+    });
+    pick(id);
+  };
+  const left: typeof onOutcome = async (item, outcome, words) => {
+    const back = outcome === undefined && outcomes.has(item.id);
+    await onOutcome(item, outcome, words);
+    if (back && isMail(item)) {
+      mail.show(item.id);
+    }
+  };
   const look = useLookAgain(read.feed.brief?.making === true);
   const still = useReducedMotion();
   const muteFull =
@@ -239,9 +274,9 @@ export const HomePage = ({
                 <HomeList
                   all={all}
                   listRef={listRef}
-                  onPick={pick}
+                  onPick={pickRow}
                   rows={rows}
-                  selected={selected}
+                  selected={mail.litFor(selected)}
                 />
               )}
               <HomeListFoot
@@ -267,19 +302,33 @@ export const HomePage = ({
               )}
               {cards.length > 0 && (
                 <ul aria-label={t`Cards`} {...stylex.props(homeStyles.stream)}>
-                  {cards.map((item) => (
+                  {mail.onPage.flatMap((item) => [
+                    item === mail.shown ? (
+                      <MailBar
+                        key="mail"
+                        label={mailLabel}
+                        onStep={(by) => {
+                          mail.step(by);
+                        }}
+                        place={mail.place}
+                        total={mail.total}
+                      />
+                    ) : null,
                     <HomeCard
                       directory={read.directory}
                       flash={item.id === flash}
+                      focusNext={isMail(item) ? mailLabel : undefined}
                       item={item}
                       key={item.id}
                       muteFull={muteFull}
                       onHold={onHold}
-                      onOutcome={onOutcome}
+                      onOutcome={left}
                       outcome={outcomes.get(item.id)}
-                      stage={stages.get(item.id)}
-                    />
-                  ))}
+                      pile={item === mail.shown ? mail.total - 1 : 0}
+                      reply={isMail(item) ? mail.replyOf(item) : undefined}
+                      stage={stageOf(item, stages.get(item.id))}
+                    />,
+                  ])}
                 </ul>
               )}
               {shutter === null ? null : (

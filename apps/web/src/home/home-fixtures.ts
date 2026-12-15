@@ -2,6 +2,8 @@ import type { PendingAction } from "@grasp-os/shared/connect";
 import type {
   BriefAttendee,
   BriefResponse,
+  HomePrepared,
+  ReplyBriefEntry,
 } from "@grasp-os/shared/home-preferences";
 import { appIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -135,6 +137,9 @@ export const briefMeeting = (
     urgent: false,
     waitsOn: { type: "person", userId: person.userId },
     verdicts: [],
+    prepared: null,
+    state: null,
+    sending: "none",
     source: {
       id: "google-calendar",
       name: "Google Calendar",
@@ -175,6 +180,9 @@ export const briefReply = (
     summary = "Lena asks you to send the signed PDF before Friday.",
     mailUrl = `https://mail.google.com/mail/?authuser=anna%40acme.test#all/thread-${hexChar}`,
     messages = 2,
+    prepared = null,
+    sending = "on",
+    ...triaged
   }: {
     sentAt?: string;
     from?: string | null;
@@ -182,7 +190,11 @@ export const briefReply = (
     summary?: string | null;
     mailUrl?: string | null;
     messages?: number;
-  } = {}
+    prepared?: HomePrepared | null;
+    sending?: BriefItem["sending"];
+  } & Partial<
+    Pick<ReplyBriefEntry, "card" | "priority" | "related" | "latestAt">
+  > = {}
 ): BriefItem => ({
   kind: "brief",
   id: `brief:${hexChar.repeat(64)}`,
@@ -190,6 +202,9 @@ export const briefReply = (
   urgent: false,
   waitsOn: { type: "person", userId: person.userId },
   verdicts: [],
+  prepared,
+  state: "state-1",
+  sending,
   source: {
     id: "gmail",
     name: "Gmail",
@@ -199,6 +214,18 @@ export const briefReply = (
   entry: {
     kind: "reply",
     key: `mail:${briefConn}/${hexChar.repeat(64)}`,
+    card: "needs_reply",
+    priority: 2,
+    consultSkills: [],
+    skills: "",
+    needsCalendar: false,
+    declineSuitable: false,
+    thread: `thread-${hexChar}`,
+    latestAt: sentAt,
+    version: 1,
+    people: ["lena@client.test"],
+    related: [],
+    ...triaged,
     text: title,
     at: sentAt,
     from,
@@ -208,4 +235,22 @@ export const briefReply = (
     messages,
     cites: [{ key: `sync:${briefConn}/1/${hexChar}`, connectionId: briefConn }],
   },
+});
+
+/** What core prepared for a mail: a sure reply to its sender, unless `more` says otherwise. */
+export const preparedReply = (
+  more: Partial<HomePrepared> = {}
+): HomePrepared => ({
+  revision: "draft-1",
+  confidence: "high",
+  whyContext: null,
+  recommendation: null,
+  reply: "Hi Lena,\n\nThe signed contract is attached.\n\nAnna",
+  decline: null,
+  options: [],
+  ask: null,
+  slots: [],
+  followUps: [],
+  recipients: { to: ["lena@client.test"], cc: [], bcc: [] },
+  ...more,
 });
