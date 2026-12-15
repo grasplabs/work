@@ -1085,9 +1085,17 @@ describe("the live interview with the ElevenLabs agent", () => {
     await live?.close();
   });
 
-  it.each(["before", "after", "missing", "blank"])(
-    "uses the agent transcript when a clip fills the recording (transcript: %s)",
-    async (timing) => {
+  it.each([
+    { timing: "before", revoke: false, accepted: true },
+    { timing: "after", revoke: false, accepted: true },
+    { timing: "missing", revoke: false, accepted: false },
+    { timing: "blank", revoke: false, accepted: false },
+    { timing: "before", revoke: true, accepted: true },
+    { timing: "after", revoke: true, accepted: true },
+    { timing: "revoked before line", revoke: true, accepted: false },
+  ])(
+    "checks the opening against consent when a clip fills the recording: %j",
+    async ({ timing, revoke, accepted }) => {
       const { connection, batch } = await recordable();
       configureRecording(async () => {
         await Promise.reject(new ClipRefusedError(429));
@@ -1108,13 +1116,19 @@ describe("the live interview with the ElevenLabs agent", () => {
       document.dispatchEvent(new Event("visibilitychange"));
       visibility.mockRestore();
       await vi.advanceTimersByTimeAsync(0);
+      if (timing === "revoked before line") {
+        configureRecording(null);
+        transcript("Too late.");
+      }
       if (timing === "after" || timing === "blank") {
         transcript(timing === "after" ? "Hallo?" : "  ");
       }
+      if (revoke && timing !== "revoked before line") {
+        configureRecording(null);
+      }
       await vi.advanceTimersByTimeAsync(10_000);
-      const valid = timing === "before" || timing === "after";
-      expect(ends).toStrictEqual(valid ? [] : ["failed"]);
-      expect(hungUp.times).toBe(valid ? 0 : 1);
+      expect(ends).toStrictEqual(accepted ? [] : ["failed"]);
+      expect(hungUp.times).toBe(accepted ? 0 : 1);
       await live?.close();
     }
   );

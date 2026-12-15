@@ -55,6 +55,9 @@ interface Consent {
   required: boolean;
   /** A clip of this interview is kept: one of an earlier visit, or one sent since. */
   saved: boolean;
+  /** A 429 was received while this consent was active. This remains true
+   * after release so a call that already started stays started. */
+  reachedLimit: boolean;
   /** Clips waiting to be sent, the one being sent first: sent one at a time, in order. */
   queue: Clip[];
   sending: boolean;
@@ -98,6 +101,7 @@ const fresh = (upload: Upload, required: boolean, saved: boolean): Consent => ({
   upload,
   required,
   saved,
+  reachedLimit: false,
   queue: [],
   sending: false,
   uploads: new AbortController(),
@@ -183,7 +187,7 @@ export const requiredCapture = () => {
     canUnmute: (started: boolean | undefined) =>
       owner === consent &&
       (status === "full" || (started === true && status !== "failed")),
-    full: () => owner === consent && status === "full",
+    reachedLimit: () => owner.reachedLimit,
   };
 };
 
@@ -482,6 +486,7 @@ const saveClip = (owner: Consent, clip: Clip) => {
 const full = (owner: Consent) => {
   if (owner === consent && status !== "full") {
     // Full of audio the server kept.
+    owner.reachedLimit = true;
     owner.saved = true;
     release(owner);
     publish("full");

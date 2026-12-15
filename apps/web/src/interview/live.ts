@@ -370,12 +370,12 @@ export const joinAgent = async (
   let heardAgent = false;
   let receivedLine = false;
   const receiveLine = (message: string) => {
-    receivedLine ||= !recorded || message.trim() !== "";
+    receivedLine ||= !recorded || (capture.current() && message.trim() !== "");
   };
   // A queued clip can fill the recording after his line arrived. Only then
   // does its transcript suffice for a call that required audio at setup.
   const begun = () =>
-    heardAgent || (receivedLine && (!recorded || capture.full()));
+    heardAgent || (receivedLine && (!recorded || capture.reachedLimit()));
   /**
    * Their turns as he asks about his summary, and again at
    * every summary he says (a long line of his, well into the conversation, ending in a question
