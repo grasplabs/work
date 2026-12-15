@@ -75,7 +75,7 @@ import type {
   Service,
   Standing,
 } from "./permissions-model.ts";
-import { choicesFor, shortToolLabel } from "./tools.ts";
+import { allowsReads, choicesFor, shortToolLabel } from "./tools.ts";
 import type { AppIntegrationWords } from "./words.ts";
 
 /** Past this many tools, the fine-tune panel offers a search. */
@@ -913,7 +913,7 @@ export const PosturePermissions = ({
   // Of an app whose tools only read, no change is off: there is none.
   const reads = tools.every(({ kind }) => kind === "read");
   let line: string | undefined = {
-    ask: words.mayDoChoose,
+    ask: allowsReads(tools) ? words.mayDoChoose : words.mayDoChanges,
     read: reads ? words.mayDoReads : words.mayDoChooseRead,
     off: undefined,
   }[posture];

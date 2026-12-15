@@ -1415,8 +1415,17 @@ describe("the Connectors pages, back from a sign-in", () => {
       person({ role: "user" })
     );
     await pick("What Grasp may do: Issues", "Reads & asks");
+    const both = cardLine();
     await press(control("Allow List issues"));
+    const changes = cardLine();
+    await goTo?.(`/connectors/connector:${linear.id}`);
 
+    // With its one read off again, nothing is said to run on its own.
+    expect({ both, changes, overview: permissionsFact() }).toStrictEqual({
+      both: "Reads run on their own; changes always ask in chat first.",
+      changes: "Changes always ask in chat first.",
+      overview: "Changes ask firstManage in Settings",
+    });
     expect(choiceAsks.sets).toStrictEqual([
       // Its reads as Read, its changes as Write; the tool whose kind is off
       // isn't sent.
@@ -1630,14 +1639,25 @@ describe("the Connectors pages, back from a sign-in", () => {
     const turnOn = [...(card()?.querySelectorAll("a") ?? [])].find(
       (each) => each.textContent === "Turn on access"
     );
+    const admin = notes().at(-1);
+    const to = turnOn?.getAttribute("href");
+    unmounted();
+    // A connection with those two alone: nothing in it can be allowed.
+    choiceAsks.only = ["list_teams", "get_issue"];
+    await shown(
+      `/connectors/connector:${linear.id}?tab=settings`,
+      [ownLinear],
+      person({ role: "user" })
+    );
 
     expect({
       services,
       lines,
       member,
-      admin: notes().at(-1),
+      admin,
       // The first agent's Access, which every company has from the start.
-      to: turnOn?.getAttribute("href"),
+      to,
+      nothingToAllow: notes(),
     }).toStrictEqual({
       services: ["IssuesOffOff", "OtherBlocked for your company"],
       lines: [
@@ -1651,6 +1671,9 @@ describe("the Connectors pages, back from a sign-in", () => {
       admin:
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need.Turn on access",
       to: "/agents/organization?tab=access",
+      nothingToAllow: [
+        "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
+      ],
     });
   });
 
@@ -1814,14 +1837,27 @@ describe("the Connectors pages, back from a sign-in", () => {
     await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
     await pick("Connection shown", "Block tools");
     const picked = [...choiceAsks.reads];
-    await press(control("Allow Create issue"));
-    await press(control("Allow List issues"));
-    await goTo?.(`/connectors/connector:${linear.id}`);
+    const pressBoth = async (): Promise<string | undefined> => {
+      await press(control("Allow Create issue"));
+      await press(control("Allow List issues"));
+      await goTo?.(`/connectors/connector:${linear.id}`);
+      const fact = permissionsFact();
+      await goTo?.(`/connectors/connector:${linear.id}?tab=settings`);
+      return fact;
+    };
+    const blocked = await pressBoth();
+    // Let through again: refused by core, then done.
+    toolAsks.refusal = new Error("This tool can't be blocked right now.");
+    const refused = await pressBoth();
+    toolAsks.refusal = undefined;
+    const unblocked = await pressBoth();
 
-    expect({ before, picked, after: permissionsFact() }).toStrictEqual({
+    expect({ before, picked, blocked, refused, unblocked }).toStrictEqual({
       before: "Reads only, and they run on their ownManage in Settings",
       picked: ["c-shared"],
-      after: "Blocked for your companyManage in Settings",
+      blocked: "Blocked for your companyManage in Settings",
+      refused: "Blocked for your companyManage in Settings",
+      unblocked: "Reads only, and they run on their ownManage in Settings",
     });
   });
 

@@ -33,6 +33,7 @@ import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import type { AppTool, AppToolChoice } from "./app/model.ts";
+import { canSet } from "./app/permissions-model.ts";
 import { isAllowed } from "./app/tools.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { canReconnect } from "./connect-dialog.tsx";
@@ -288,7 +289,9 @@ const ChoiceNotes = ({
       </Button>
     );
   let allowing: ReactNode = null;
-  if (tools.length > 0 && allowed === 0) {
+  // Only where one can be allowed: of tools all blocked, or of a kind
+  // turned off, their services and the note below say why.
+  if (allowed === 0 && tools.some((tool) => canSet("choose", tool))) {
     allowing = (
       <ToolsNote action={allowReads} variant="warning">
         {t`Nothing here can be used in chats yet: every tool is Off until you allow it.`}

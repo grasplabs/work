@@ -25,6 +25,7 @@ import type { ReactNode } from "react";
 import { formatDayMonth, formatList } from "../format.ts";
 import type { AppTool } from "./app/model.ts";
 import { standingOf } from "./app/permissions-model.ts";
+import { allowsReads } from "./app/tools.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { groupLabel } from "./groups.ts";
 import { connectsPersonally } from "./integrations.ts";
@@ -221,7 +222,9 @@ export const ConnectorFacts = ({
         : words.unavailableWord;
     }
     return {
-      ask: t`Reads run on their own · changes ask first`,
+      ask: allowsReads(stand)
+        ? t`Reads run on their own · changes ask first`
+        : t`Changes ask first`,
       read: t`Reads only, and they run on their own`,
       off: t`Off · nothing is allowed yet`,
     }[standingOf("choose", stand).posture];

@@ -607,6 +607,10 @@ export const isAllowed = (tool: AppTool) =>
   tool.unavailable === undefined &&
   (tool.choice === "write" || (tool.choice === "read" && tool.kind === "read"));
 
+/** Whether any tool that reads may be used as it stands. */
+export const allowsReads = (tools: readonly AppTool[]) =>
+  tools.some((tool) => tool.kind === "read" && isAllowed(tool));
+
 /** A description's verbs in the third person ("Lists"), as a name says them ("List"). */
 const IMPERATIVE = new Map([
   ["lists", "List"],

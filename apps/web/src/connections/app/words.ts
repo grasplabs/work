@@ -82,10 +82,12 @@ export interface AppIntegrationWords {
   connectedAccounts: (count: number) => string;
   /**
    * The quiet line under "What Grasp may do": a connection's choices as they stand (reads and
-   * asked changes, or reads alone), the company's rule over every connection, or the app before
+   * asked changes, or either alone), the company's rule over every connection, or the app before
    * it is connected.
    */
   mayDoChoose: string;
+  /** Where changes are allowed and no read is. */
+  mayDoChanges: string;
   mayDoChooseRead: string;
   /** Where its tools only read, and they are allowed: no change to speak of. */
   mayDoReads: string;
@@ -231,6 +233,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     connectedAccounts: (count) =>
       t`${plural(count, { one: "Connected account", other: "Connected accounts" })}`,
     mayDoChoose: t`Reads run on their own; changes always ask in chat first.`,
+    mayDoChanges: t`Changes always ask in chat first.`,
     mayDoChooseRead: t`Reads run on their own; changes are off.`,
     mayDoReads: t`Reads run on their own.`,
     eachConnection: t({

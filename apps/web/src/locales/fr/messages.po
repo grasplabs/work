@@ -5431,6 +5431,14 @@ msgctxt "a service's tools that change something"
 msgid "Changes"
 msgstr "Modifications"
 
+#: src/connections/app/words.ts
+msgid "Changes always ask in chat first."
+msgstr "Les modifications demandent toujours d’abord dans le chat."
+
+#: src/connections/connector-information.tsx
+msgid "Changes ask first"
+msgstr "Les modifications demandent d'abord"
+
 #: src/drafts/share-with-team.tsx
 msgid "Changes only you see"
 msgstr "Modifications que vous seul voyez"
