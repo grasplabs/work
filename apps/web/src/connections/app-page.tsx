@@ -25,7 +25,6 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { toast } from "@grasp-os/ui/components/toast";
-import { ArrowLeftIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -35,6 +34,7 @@ import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatDate } from "../format.ts";
+import { BackPill } from "../frame/back-pill.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -344,16 +344,19 @@ const settingsLinkOf = (
 const BackToOverview = ({ name }: { name: string }) => {
   const { t } = useLingui();
   return (
-    <Button asChild size="xs" style={styles.back} variant="ghost">
-      <Link
-        from="/connectors/$integration"
-        search={(last) => ({ ...last, tab: undefined })}
-        to="."
-      >
-        <Icon icon={ArrowLeftIcon} />
-        {t`Back to ${name}`}
-      </Link>
-    </Button>
+    <BackPill
+      label={t`Back to ${name}`}
+      render={(words) => (
+        <Link
+          from="/connectors/$integration"
+          search={(last) => ({ ...last, tab: undefined })}
+          to="."
+        >
+          {words}
+        </Link>
+      )}
+      style={styles.back}
+    />
   );
 };
 

@@ -399,6 +399,24 @@ const shownAs = () => ({
   empty: says(nothingDrawn),
 });
 
+/** The sidebar's own button that a person can reach. */
+const sidebarButton = (): HTMLElement | undefined =>
+  [
+    ...document.querySelectorAll<HTMLElement>('[data-slot="sidebar-trigger"]'),
+  ].find((each) => each.closest("[inert]") === null);
+
+/** What floats over the canvas: where its way back leads, and its buttons. */
+const overCanvas = () => {
+  const bar = document.querySelector('[data-slot="app-shell-header"]');
+  return {
+    back: [...(bar?.querySelectorAll("a") ?? [])].map(
+      (each) =>
+        `${each.getAttribute("aria-label") ?? ""} ${each.getAttribute("href") ?? ""}`
+    ),
+    menu: bar?.querySelector('[aria-label="Workflow menu"]') !== null,
+  };
+};
+
 const settingUp = { settingUp: true, badge: true, canvas: false, empty: false };
 const drawn = { settingUp: false, badge: false, canvas: true, empty: false };
 /** Shown as it is: its empty canvas, which asks for the steps in the chat. */
@@ -497,6 +515,35 @@ describe("a new workflow's page while Grasp builds it", () => {
     }
   );
 
+  it("gives its builders the way back over its canvas only while the sidebar, which has it, is folded away", async () => {
+    const { watch } = watchSending(
+      afterwards({ messages: [answer("done")], worked: wrote(1) })
+    );
+    await opened({
+      watch,
+      shared: () => sharedAt(1),
+      definition: () => definitionAt(1, true),
+    });
+    const beside = overCanvas();
+    await acted(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      beside,
+      folded: overCanvas(),
+      sidebar: sidebarButton() !== undefined,
+    }).toStrictEqual({
+      beside: { back: [], menu: true },
+      folded: { back: ["Back to Workflows /workflows"], menu: true },
+      sidebar: true,
+    });
+  });
+
   it("never sets it up for someone who only uses it", async () => {
     const { watch } = watchSending(update({ running: true }));
     await opened({ role: "user", watch });
@@ -506,7 +553,10 @@ describe("a new workflow's page while Grasp builds it", () => {
       notLive: says(
         "This workflow isn't live yet. Its steps show here once it's published."
       ),
+      // The sidebar keeps its main list for them, so the page has the way back.
+      over: overCanvas(),
     }).toStrictEqual({
+      over: { back: ["Back to Workflows /workflows"], menu: true },
       settingUp: false,
       badge: false,
       canvas: false,

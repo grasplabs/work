@@ -12,7 +12,7 @@ export const CARD = "[data-slot=sidebar-inset]";
 /** The page in the card, under its bar (app-frame.tsx). */
 export const PAGE = "[data-slot=app-shell-page]";
 
-/** The page's own bar (Damsko's AppShellHeader, site-header.tsx). */
+/** The page's own bar (Damsko's AppShellHeader, site-header.tsx; over a canvas, canvas-bar.tsx). */
 export const BAR = "[data-slot=app-shell-header]";
 
 /** The button at the card's end that shows or hides the chat (chat-toggle.tsx). */

@@ -29,7 +29,9 @@ export const calmPageStyles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
-  crumbBand: {
+  // The way back's arrow on the page's edge, its empty rim hanging out past it.
+  backPill: { marginInlineStart: `calc(-1 * ${space["3"]})` },
+  backRow: {
     display: "flex",
     alignItems: "center",
     paddingBlockStart: space["7"],

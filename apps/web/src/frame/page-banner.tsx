@@ -1,7 +1,7 @@
 import { Alert } from "@grasp-os/ui/components/alert";
 import type { AlertProps } from "@grasp-os/ui/components/alert";
 import { createContext, use, useEffect } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -44,13 +44,25 @@ export type PageBannerProps = Omit<AlertProps, "appearance"> & {
 };
 
 /**
- * A page-level notice rendered edge-to-edge in `AppShellCard`'s top banner bar
- * (using Damsko's `Alert appearance="banner"`), above the page content and
- * corner controls, with a close button that keeps it closed while its
- * cause lasts (closed-banners.ts). Inside `AppFrame` it renders only once the bar's
+ * A page's line across the top of its card, over everything the page lays
+ * out or floats over it. Inside `AppFrame` it renders only once the bar's
  * container exists (the frame's commit, before the first paint), so it
  * mounts there once rather than in place and then again in the bar.
  * Renders in place outside `AppFrame` (tests).
+ */
+export const OverPage = ({ children }: { children: ReactElement }) => {
+  const slot = use(BannerSlotContext);
+  if (slot === undefined) {
+    return children;
+  }
+  return slot === null ? null : createPortal(children, slot);
+};
+
+/**
+ * A page-level notice rendered edge-to-edge in `AppShellCard`'s top banner bar
+ * (using Damsko's `Alert appearance="banner"`), above the page content and
+ * corner controls, with a close button that keeps it closed while its
+ * cause lasts (closed-banners.ts), where `OverPage` puts it.
  */
 export const PageBanner = ({
   cause,
@@ -58,7 +70,6 @@ export const PageBanner = ({
   onClose,
   ...props
 }: PageBannerProps) => {
-  const slot = use(BannerSlotContext);
   const closed = useBannerClosed(cause);
   useEffect(() => {
     if (!shows) {
@@ -68,18 +79,16 @@ export const PageBanner = ({
   if (!shows || closed) {
     return null;
   }
-  const banner = (
-    <Alert
-      {...props}
-      appearance="banner"
-      onClose={() => {
-        closeBanner(cause);
-        onClose?.();
-      }}
-    />
+  return (
+    <OverPage>
+      <Alert
+        {...props}
+        appearance="banner"
+        onClose={() => {
+          closeBanner(cause);
+          onClose?.();
+        }}
+      />
+    </OverPage>
   );
-  if (slot === undefined) {
-    return banner;
-  }
-  return slot === null ? null : createPortal(banner, slot);
 };

@@ -101,6 +101,7 @@ import {
   size as sizes,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { i18n } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
@@ -116,6 +117,7 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDate, formatDay, formatList } from "../format.ts";
+import { BackPill } from "../frame/back-pill.tsx";
 import { PagePanel } from "../frame/page-panel.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
@@ -551,6 +553,25 @@ const SourceParts = ({
   </>
 );
 
+/** Out of the search, to the list of sources. */
+const BackToSources = ({
+  onPress,
+  style,
+}: {
+  onPress: () => void;
+  style?: LayoutStyle;
+}) => (
+  <BackPill
+    label={<Trans>Back to sources</Trans>}
+    render={(words) => (
+      <button onClick={onPress} type="button">
+        {words}
+      </button>
+    )}
+    style={style}
+  />
+);
+
 /**
  * The pack, as recall gave it, in place of the shelf: its memories and passages in its order, each
  * part on its card, what it didn't find, and whether it was cut short; and the way back to the
@@ -601,11 +622,7 @@ const SearchResults = ({
   return (
     <section aria-labelledby={heading} {...stylex.props(styles.stack)}>
       <SectionHeader
-        actions={
-          <Button onClick={onClear} size="xs" type="button" variant="ghost">
-            <Trans>Back to sources</Trans>
-          </Button>
-        }
+        actions={<BackToSources onPress={onClear} />}
         description={<Trans>What you may read about “{asked}”</Trans>}
         id={heading}
         title={<Trans>Results</Trans>}
@@ -1069,15 +1086,7 @@ const SearchPart = ({
           <Trans>Searching the Brain…</Trans>
         </Text>
       )}
-      <Button
-        onClick={onClear}
-        size="sm"
-        style={styles.start}
-        type="button"
-        variant="ghost"
-      >
-        <Trans>Back to sources</Trans>
-      </Button>
+      <BackToSources onPress={onClear} style={styles.start} />
     </div>
   );
 };

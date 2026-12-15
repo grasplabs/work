@@ -63,10 +63,10 @@ import {
 import { useMembersRead } from "../drafts/sharing.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
 import type { DraftHeard } from "../drafts/use-draft.ts";
+import type { LinkedCrumb } from "../frame/crumb.tsx";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUpBar } from "../frame/setting-up.tsx";
-import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { appHref, isSubPath, pageHref } from "../pages/app-address.ts";
 import { takeCardPicture } from "../pages/card-picture.ts";
@@ -362,7 +362,7 @@ const WorkspaceBar = ({
   team = false,
 }: {
   app: ViewedApp;
-  back: Crumb;
+  back: LinkedCrumb;
   view: WorkspaceView;
   /** Whether the preview shows the builders' version, on its test data: marked so beside its name. */
   testData?: boolean;
@@ -417,13 +417,15 @@ const WorkspaceBar = ({
         </>
       }
       back={back}
+      // Its builders have its level in the sidebar (app-section.tsx).
+      inSidebar
       // The preview's own controls in the bar's middle, never on a row of
       // their own: they give way first where the bar narrows.
       middle={previewing ? <PreviewControls {...preview} /> : undefined}
       name={app.name}
-      // Which version the preview shows, where it stands beside the name:
+      // Which version the preview shows, where it stands at the bar's start:
       // the builders', on its test data.
-      // It gives way to the name where the bar is narrow.
+      // It gives way where the bar is narrow.
       state={
         previewing && testData ? (
           <span {...stylex.props(styles.state)}>
@@ -1415,7 +1417,7 @@ const Building = ({
   identity,
 }: {
   app: ViewedApp;
-  back: Crumb;
+  back: LinkedCrumb;
   view: WorkspaceView;
   env: WorkspaceEnv;
   shown: ReadOnlyShown | undefined;
@@ -1596,7 +1598,7 @@ const Archived = ({
   identity,
 }: {
   app: ViewedApp;
-  back: Crumb;
+  back: LinkedCrumb;
   view: WorkspaceView;
   section: AppSettingsSection | undefined;
   identity: Identity;
@@ -1650,7 +1652,7 @@ const Archived = ({
 interface WorkspaceAt {
   app: ViewedApp;
   /** The way back: the Apps. */
-  back: Crumb;
+  back: LinkedCrumb;
   view: WorkspaceView;
   /** Draft or Live (`?env=live`): what Preview, Code and Data show. */
   env: WorkspaceEnv;

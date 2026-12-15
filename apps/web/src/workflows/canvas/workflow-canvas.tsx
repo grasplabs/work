@@ -57,6 +57,7 @@ import type { PrimitiveHandle } from "@ui-sdk/react/primitive";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
+import { canvasBar } from "../../frame/canvas-bar.stylex.ts";
 import type { ActionChoice, CallableMember } from "../workflow-edit.ts";
 import { scopePaths } from "../workflow-edit.ts";
 import { ActionPicker } from "./action-picker.tsx";
@@ -117,7 +118,8 @@ export interface CanvasEditing {
 // they go on to. On the dotted ground, the canvas's tools over its top left
 // corner (undo and redo, for its builders) and its zoom, then
 // Run, on a bar at its foot; a step pressed opens its panel, docked at the
-// end edge. It pans and zooms on the UI SDK (canvas-behaviour.ts).
+// end edge. The page's way back and its actions float over its top
+// (frame/canvas-bar.tsx): what it lays there itself stands clear of them. It pans and zooms on the UI SDK (canvas-behaviour.ts).
 //
 // It ends at the End, at the far right, which every way that goes on
 // joins; a stage whose last step always raises ends in a foot that says
@@ -140,6 +142,13 @@ export interface CanvasEditing {
 
 const REDUCED = media.reducedMotion;
 const FORCED = media.forcedColors;
+/** The page's card too narrow for its way back, a word and its actions on one line (frame/item-shell.tsx). */
+const NARROW = "@container bar (width < 48rem)";
+
+/** Room above the drawing, clear of what floats over the canvas's top, in screen pixels. */
+const ROOM_ABOVE = 72;
+/** The same with two rows of it: the page's way back over Undo and Redo. */
+const ROOM_ABOVE_TWO = 120;
 
 /** The flow's accent, for its lines and ports: a calm pine. */
 // Opaque: where lines share a trunk, they read as one.
@@ -535,11 +544,22 @@ const styles = stylex.create({
     outlineStyle: { default: null, [FORCED]: "solid" },
     outlineColor: { default: null, [FORCED]: "CanvasText" },
   },
-  // What is happening to the draft, over the canvas's top, in the middle.
+  // Under the page's way back, where that floats over the same corner.
+  cornerUnder: {
+    insetBlockStart: {
+      default: canvasBar.under,
+      [media.maxLg]: canvasBar.underNarrow,
+    },
+  },
+  // What is happening to the draft, over the canvas's top, in the middle:
+  // under the page's actions where the two have no room beside each other.
   notice: {
     position: "absolute",
     zIndex: 5,
-    insetBlockStart: space["4"],
+    insetBlockStart: {
+      default: space["4"],
+      [NARROW]: canvasBar.under,
+    },
     insetInline: space["16"],
     display: "flex",
     justifyContent: "center",
@@ -590,11 +610,15 @@ const styles = stylex.create({
     fontVariantNumeric: "tabular-nums",
     color: colors.mutedForeground,
   },
-  // A step's panel, docked at the canvas's end edge.
+  // A step's panel, docked at the canvas's end edge, under the page's
+  // actions there.
   stepPanel: {
     position: "absolute",
     zIndex: 20,
-    insetBlockStart: space["4"],
+    insetBlockStart: {
+      default: canvasBar.under,
+      [media.maxLg]: canvasBar.underNarrow,
+    },
     insetInlineEnd: space["4"],
     insetBlockEnd: space["4"],
     width: size.sidePanelWidth,
@@ -2163,6 +2187,7 @@ export const WorkflowCanvas = ({
   editing,
   tools,
   notice,
+  backOver = false,
 }: {
   diagram: WorkflowDiagram;
   label: string;
@@ -2186,6 +2211,8 @@ export const WorkflowCanvas = ({
   tools?: ReactNode;
   /** A word over its top, in the middle: what is happening to the draft. */
   notice?: ReactNode;
+  /** Whether the page's way back floats over its top left corner, its tools then under it. */
+  backOver?: boolean;
 }) => {
   const { t } = useLingui();
   const help = useId();
@@ -2219,6 +2246,7 @@ export const WorkflowCanvas = ({
       right: layout.bounds.right + ROOM,
       bottom: layout.bounds.bottom + ROOM,
     },
+    roomAbove: backOver && tools !== undefined ? ROOM_ABOVE_TWO : ROOM_ABOVE,
     chosen,
     onOpen: (id: string) => {
       if (id === START_ID) {
@@ -2507,7 +2535,9 @@ export const WorkflowCanvas = ({
         </div>
       )}
       {tools === undefined ? null : (
-        <div {...stylex.props(styles.corner)}>{tools}</div>
+        <div {...stylex.props(styles.corner, backOver && styles.cornerUnder)}>
+          {tools}
+        </div>
       )}
       {notice === undefined ? null : (
         <div {...stylex.props(styles.notice)}>{notice}</div>

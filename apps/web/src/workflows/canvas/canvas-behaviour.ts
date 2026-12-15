@@ -91,6 +91,8 @@ export interface CanvasBehaviourOptions {
   rects?: ReadonlyMap<string, SpatialRect>;
   /** The box the whole drawing stands in, in canvas units. */
   bounds?: SpatialRect;
+  /** Room above the drawing, clear of what floats over the frame's top, in screen pixels. */
+  roomAbove?: number;
   /** Opens a step. */
   onOpen?: (id: string) => void;
   /** What a screen reader hears after a zoom key, in the page's language. */
@@ -105,8 +107,6 @@ export interface CanvasBehaviourOptions {
 // it as reads, never below 40%; the zoom buttons step by 10%, from 20% to
 // 150%. The UI SDK's own + and - keys zoom by its steps within that range.
 
-/** Room above the drawing, clear of the tools over the frame's corner, in screen pixels. */
-const ROOM_ABOVE = 72;
 /** Room at its sides, in screen pixels. */
 const ROOM_SIDES = 48;
 /** Room under the drawing when fitted, for the zoom bar at the canvas's foot. */
@@ -126,6 +126,7 @@ export const canvasBehaviour = definePrimitive({
   options: {
     rects: "value",
     bounds: "value",
+    roomAbove: "value",
     onOpen: "callback",
     zoomWords: "value",
     chosen: "value",
@@ -176,7 +177,7 @@ export const canvasBehaviour = definePrimitive({
     };
     /** The drawing at `zoom`, from its top: centred across where it fits, else from its left edge. */
     const showAt = (zoom: number): void => {
-      const { bounds } = context.options();
+      const { bounds, roomAbove = 0 } = context.options();
       const size = frame();
       if (bounds === undefined || size === undefined) {
         return;
@@ -187,7 +188,7 @@ export const canvasBehaviour = definePrimitive({
         x: fits
           ? size.width / 2 - ((bounds.left + bounds.right) / 2) * zoom
           : ROOM_SIDES - bounds.left * zoom,
-        y: ROOM_ABOVE - bounds.top * zoom,
+        y: roomAbove - bounds.top * zoom,
         zoom,
       });
     };
@@ -197,7 +198,7 @@ export const canvasBehaviour = definePrimitive({
     };
     /** As much of the drawing as reads, from its top: never larger than full size, never below 40%. */
     const fit = (): void => {
-      const { bounds } = context.options();
+      const { bounds, roomAbove = 0 } = context.options();
       const size = frame();
       if (bounds === undefined || size === undefined) {
         return;
@@ -205,7 +206,7 @@ export const canvasBehaviour = definePrimitive({
       const wide =
         (size.width - ROOM_SIDES * 2) / Math.max(1, bounds.right - bounds.left);
       const tall =
-        (size.height - ROOM_ABOVE - ROOM_BELOW) /
+        (size.height - roomAbove - ROOM_BELOW) /
         Math.max(1, bounds.bottom - bounds.top);
       showAt(
         Math.max(LEAST_FIT, Math.floor(Math.min(1, wide, tall) * 20) / 20)
@@ -232,16 +233,20 @@ export const canvasBehaviour = definePrimitive({
     // A drawing that changes (the draft as someone writes it) settles the
     // view. Another step opened is the state's, for the two steps it
     // changes.
-    let { rects, bounds } = context.options();
+    let { rects, bounds, roomAbove } = context.options();
     context.onOptions((options) => {
       const chosen = options.chosen ?? null;
       if (context.store.get().chosen !== chosen) {
         context.store.set({ chosen });
       }
-      if (options.rects === rects && options.bounds === bounds) {
+      if (
+        options.rects === rects &&
+        options.bounds === bounds &&
+        options.roomAbove === roomAbove
+      ) {
         return;
       }
-      ({ rects, bounds } = options);
+      ({ rects, bounds, roomAbove } = options);
       settle();
     });
     /** Says the zoom, as the UI SDK's own zoom keys do. */

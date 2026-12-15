@@ -1,24 +1,31 @@
 import { Heading } from "@grasp-os/ui/components/heading";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
+import type { LinkedCrumb } from "./crumb.tsx";
 import { SiteHeader } from "./site-header.tsx";
-import type { Crumb } from "./site-header.tsx";
 
 // One shell for an App and a workflow alike, from the moment it is started
-// to every day after: one bar, the site's own (site-header.tsx), with the
-// way back to their list, the item's name and where it stands on the
-// left, and on the right its views, Share and Publish; under it, the thing itself, with
+// to every day after: its bar, then the thing itself, with
 // Grasp's chat about it docked beside (chat/chat-subject.ts). An App with
 // no page yet asks one question in its main area (`ItemStart`).
+//
+// An App's bar (`ItemBar`, the site's own, site-header.tsx) holds its
+// preview's controls, Share and Publish. A canvas has none: what a bar
+// would hold floats over its corners (canvas-bar.tsx). Neither repeats what
+// the sidebar shows: the way back and the name are drawn only where it
+// doesn't.
 
 // The shell's width, which its bar's parts give way to, narrowest last.
 // Named "bar" for the container queries of what pages put in it (`@container bar`).
 const BAR = "@container bar";
 
 const styles = stylex.create({
+  // What floats over a canvas is placed on it (canvas-bar.tsx).
   shell: {
+    position: "relative",
     containerName: "bar",
     containerType: "inline-size",
     display: "flex",
@@ -36,15 +43,6 @@ const styles = stylex.create({
     display: { default: "inline-flex", [`${BAR} (width < 48rem)`]: "none" },
     flexShrink: 0,
     alignItems: "center",
-  },
-  // Named for a screen reader, which the trail shows as its last step.
-  unseen: {
-    position: "absolute",
-    width: size.hairline,
-    height: size.hairline,
-    overflow: "hidden",
-    clipPath: "inset(50%)",
-    whiteSpace: "nowrap",
   },
   start: {
     display: "flex",
@@ -73,20 +71,24 @@ const styles = stylex.create({
   question: { textAlign: "center" },
 });
 
-/** The item's one bar: back, its name and where it stands; its views and actions. */
+/** The item's one bar: the way back where the sidebar has none, and where it stands; its views and actions. */
 export const ItemBar = ({
   back,
   name,
-  crumbs,
+  inSidebar,
+  title,
   state,
   status,
   middle,
   actions,
 }: {
-  back: Crumb;
+  back: LinkedCrumb;
+  /** The page's heading, for a screen reader. */
   name: string;
-  /** The trail, where it goes past the item's name (a view of it): back, then the item, by default. */
-  crumbs?: readonly Crumb[];
+  /** Whether the sidebar, while in sight, shows the item's own level: its way back and its name. */
+  inSidebar?: boolean;
+  /** The item's name after the way back, where nothing else shows it. */
+  title?: string;
   /** Where it stands: Draft, Live and its label, or its version. */
   state?: ReactNode;
   /**
@@ -103,13 +105,14 @@ export const ItemBar = ({
   actions?: ReactNode;
 }) => (
   <>
-    {/* The page's heading, which the trail shows as its last step. */}
-    <h1 {...stylex.props(styles.unseen)}>{name}</h1>
+    <h1 {...stylex.props(visuallyHidden)}>{name}</h1>
     <SiteHeader
       actions={actions}
+      back={back}
       center={middle}
-      crumbs={crumbs ?? [back, { label: name }]}
+      inSidebar={inSidebar}
       status={status}
+      title={title}
       // Where it stands gives way to its actions where the bar is narrow.
       trailing={
         state === undefined ? null : (

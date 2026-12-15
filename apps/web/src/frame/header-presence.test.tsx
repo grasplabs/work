@@ -121,7 +121,7 @@ const WorkflowWithRuns = () => {
   const [runs, setRuns] = useState(true);
   return (
     <PageWithPanel>
-      <SiteHeader crumbs={[{ label: "Workflow" }]} />
+      <SiteHeader back={{ label: "Apps", to: "/apps" }} title="Invoices" />
       <PagePanel byRequest label="Runs" onOpenChange={setRuns} open={runs}>
         <aside aria-label="Runs">Recent runs</aside>
       </PagePanel>
@@ -165,7 +165,9 @@ const ToggleableHeader = () => {
       >
         Toggle extra
       </button>
-      {withBar ? <SiteHeader crumbs={[{ label: "Workflow" }]} /> : null}
+      {withBar ? (
+        <SiteHeader back={{ label: "Apps", to: "/apps" }} title="Invoices" />
+      ) : null}
       {withExtraRegistrant ? <OwnTriggerRegistrant /> : null}
     </>
   );

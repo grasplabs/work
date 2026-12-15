@@ -480,7 +480,7 @@ describe("the preview's controls", () => {
     });
   });
 
-  it("places preview controls in the dedicated centered header slot separate from the breadcrumb and actions", async () => {
+  it("places preview controls in the dedicated centered header slot separate from the way back and the actions", async () => {
     await rendered(() => (
       <SidebarProvider defaultOpen>
         <ItemShell
@@ -520,7 +520,7 @@ describe("the preview's controls", () => {
     const start = header?.querySelector('[data-slot="site-header-start"]');
     const center = header?.querySelector('[data-slot="site-header-center"]');
     const end = header?.querySelector('[data-slot="site-header-end"]');
-    const breadcrumb = header?.querySelector('[data-slot="breadcrumb"]');
+    const back = header?.querySelector('a[aria-label="Back to Apps"]');
     const group = header?.querySelector('fieldset[aria-label="Preview"]');
     const status = header?.querySelector("output");
     const publish = [...(header?.querySelectorAll("button") ?? [])].find(
@@ -531,7 +531,7 @@ describe("the preview's controls", () => {
       slots: [...(header?.children ?? [])].map((child) =>
         child instanceof HTMLElement ? child.dataset.slot : undefined
       ),
-      breadcrumbInStart: inside(start, breadcrumb),
+      backInStart: inside(start, back),
       testDataInStart: start?.textContent?.includes("Test data") ?? false,
       controlsInStart: inside(start, group),
       controlsInCenter: inside(center, group),
@@ -539,7 +539,7 @@ describe("the preview's controls", () => {
       publishInEnd: inside(end, publish),
     }).toStrictEqual({
       slots: ["site-header-start", "site-header-center", "site-header-end"],
-      breadcrumbInStart: true,
+      backInStart: true,
       testDataInStart: true,
       controlsInStart: false,
       controlsInCenter: true,
@@ -548,7 +548,7 @@ describe("the preview's controls", () => {
     });
   });
 
-  it("balances centered bars without actions, keeps collapsed sidebar triggers reachable, and places uncentered status with the breadcrumb", async () => {
+  it("balances centered bars without actions, keeps collapsed sidebar triggers reachable, and places uncentered status after the way back", async () => {
     await rendered(() => (
       <SidebarProvider defaultOpen={false}>
         <ItemShell

@@ -28,12 +28,13 @@ import {
   SidePanelContent,
 } from "@grasp-os/ui/components/side-panel";
 import { Icon, LoaderIcon, RedoIcon, UndoIcon } from "@grasp-os/ui/lib/icons";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { canvasBar } from "../frame/canvas-bar.stylex.ts";
 import { typedIn } from "./canvas/canvas-behaviour.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepCatalog } from "./canvas/step-app.tsx";
@@ -129,6 +130,18 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: space["2"],
     minWidth: 0,
+  },
+  // What is said of the draft, above the canvas: clear of the page's way
+  // back and actions, which float over its top (frame/canvas-bar.tsx).
+  said: {
+    flexShrink: 0,
+    paddingBlockStart: {
+      default: null,
+      ":not(:empty)": {
+        default: canvasBar.under,
+        [media.maxLg]: canvasBar.underNarrow,
+      },
+    },
   },
   // Why the last change didn't go through, over the canvas.
   banner: { marginInline: space["4"], marginBlock: space["3"] },
@@ -487,6 +500,65 @@ const FailureBanner = ({
   );
 };
 
+/**
+ * What is said of the draft above its canvas: that an older Grasp wrote
+ * it, that it can't be changed here, why the last change didn't go
+ * through, and why the drawing may be behind.
+ */
+const DraftWords = ({
+  editing,
+  from,
+  locked,
+  parserFailed,
+  onMade,
+}: {
+  editing: WorkflowEditing;
+  from: DrawnFrom;
+  locked: boolean;
+  parserFailed: boolean;
+  /** Opens the step a change made, once made again. */
+  onMade: (id: string) => void;
+}) => {
+  const { draft, failure } = editing;
+  return (
+    <div {...stylex.props(styles.said)}>
+      <OutdatedNote outdated={draft.outdated} />
+      <ParserFailed failed={parserFailed} />
+      {failure === null ? null : (
+        <FailureBanner
+          failure={failure}
+          locked={locked}
+          onRefresh={() => {
+            void editing.refresh();
+          }}
+          onRetry={async () => {
+            const { made } = await editing.retry();
+            if (made !== undefined) {
+              onMade(made);
+            }
+          }}
+        />
+      )}
+      {draft.diagram === null ? (
+        <Caption
+          from={from}
+          onCheck={() => {
+            void editing.check();
+          }}
+          problems={draft.problems}
+          undo={
+            editing.canUndo && !locked
+              ? () => {
+                  void editing.undo();
+                }
+              : undefined
+          }
+        />
+      ) : null}
+    </div>
+  );
+};
+
 /** Undo and Redo, over the canvas's top left corner. */
 const HistoryTools = ({
   editing,
@@ -544,6 +616,7 @@ export const WorkflowFlow = ({
   busy = false,
   onTriggers,
   away,
+  backOver = false,
 }: {
   /** Where a change of the draft is saved: none, and it is read only. */
   store?: DraftStore;
@@ -560,6 +633,8 @@ export const WorkflowFlow = ({
   onTriggers?: () => void;
   /** Another view of the page shows instead: its keys do nothing here. */
   away?: boolean;
+  /** The page's way back floats over the canvas's top left corner. */
+  backOver?: boolean;
 }) => {
   const { t } = useLingui();
   const editing = useWorkflowEditing(store, given);
@@ -726,42 +801,15 @@ export const WorkflowFlow = ({
     );
   };
   const content = panelOf();
-  const { failure } = editing;
   return (
     <div ref={root} {...stylex.props(styles.flow)}>
-      <OutdatedNote outdated={draft.outdated} />
-      <ParserFailed failed={failed} />
-      {failure === null ? null : (
-        <FailureBanner
-          failure={failure}
-          locked={locked}
-          onRefresh={() => {
-            void editing.refresh();
-          }}
-          onRetry={async () => {
-            const { made } = await editing.retry();
-            if (made !== undefined) {
-              openId(made);
-            }
-          }}
-        />
-      )}
-      {draft.diagram === null ? (
-        <Caption
-          from={from}
-          onCheck={() => {
-            void editing.check();
-          }}
-          problems={draft.problems}
-          undo={
-            editing.canUndo && !locked
-              ? () => {
-                  void editing.undo();
-                }
-              : undefined
-          }
-        />
-      ) : null}
+      <DraftWords
+        editing={editing}
+        from={from}
+        locked={locked}
+        onMade={openId}
+        parserFailed={failed}
+      />
       {diagram === null ? (
         // Nothing passed yet, as a new workflow starts: its builders
         // tell Grasp how the work runs, in its chat beside the canvas.
@@ -771,6 +819,7 @@ export const WorkflowFlow = ({
         />
       ) : (
         <WorkflowCanvas
+          backOver={backOver}
           catalog={catalog}
           chosen={chosen}
           diagram={diagram}

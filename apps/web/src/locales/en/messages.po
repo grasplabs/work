@@ -4517,6 +4517,8 @@ msgid "Back on Home: {title}"
 msgstr "Back on Home: {title}"
 
 #: src/connections/app-page.tsx
+#: src/frame/back-pill.tsx
+#: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Back to {name}"
 msgstr "Back to {name}"
 
