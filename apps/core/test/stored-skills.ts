@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import type { HeldNow } from "../src/brain-skills.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import releaseSkills from "../src/release-skills.ts";
-import { heldNothing } from "../src/skill-needs.ts";
+import { heldNothing, homeSkillMetaOf } from "../src/skill-needs.ts";
 
 // A test-only seam: a skill written straight into the Brain's store, as a
 // writer core doesn't have yet would (the company's approved publish,
@@ -53,7 +53,10 @@ export const holding =
  * skills as Grasp's (#shipped-skills), which hold none of Home's.
  */
 export const storeHomeSkills = async (): Promise<void> => {
-  for (const { name, text } of releaseSkills) {
+  const homes = releaseSkills.filter(
+    ({ text }) => homeSkillMetaOf(text)?.only === true
+  );
+  for (const { name, text } of homes) {
     // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
     await storeSkill("company", name, text);
   }

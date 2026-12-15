@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { readSkillFor, skillsFor } from "../src/brain-skills.ts";
+import releaseSkills from "../src/release-skills.ts";
 import {
   chatOf,
   codeResults,
@@ -13,7 +14,12 @@ import {
 import { requestGranted } from "./apps.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
-import { appConnection, mailWithSearch } from "./mail-connection.ts";
+import {
+  appConnection,
+  connectorConnection,
+  mailWithSearch,
+  toolsChosen,
+} from "./mail-connection.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { holding, holdsNothing } from "./stored-skills.ts";
 import { conversationTurn } from "./teams-door.ts";
@@ -54,6 +60,42 @@ const stringsIn = (value: unknown): string[] => {
   }
   return [];
 };
+
+/** Notion's search and fetch, as its server lists them. */
+const searchAndFetch = [
+  {
+    name: "notion-search",
+    description: "Search Notion.",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string" } },
+    },
+  },
+  {
+    name: "notion-fetch",
+    description: "Fetch a Notion page.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" } },
+    },
+  },
+];
+
+/** A connection of `owner`'s of the built-in Notion's provider (packages/connectors/notion), whose server lists its search and fetch. */
+const notionConnection = async (owner: string) =>
+  await connectorConnection(searchAndFetch, owner, "notion");
+
+/** Has connection `id` need someone to sign in again: it takes no call. */
+const signedOut = async (id: string): Promise<void> => {
+  await connectDb()
+    .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+    .bind(id)
+    .run();
+};
+
+/** Per phase of a chat, whether a skill was listed in each of its two requests to the model. */
+const inPhases = (...listed: boolean[]): boolean[] =>
+  listed.flatMap((each) => [each, each]);
 
 describe("what a skill needs", setUpTime, () => {
   it("refuses a skill whose declaration of what it needs isn't the format's, when it is saved", async () => {
@@ -161,6 +203,129 @@ describe("what a skill needs", setUpTime, () => {
       },
     });
   });
+
+  it(
+    "gives a chat's agent the Notion skills Grasp ships, listed and read, only once it may call search and fetch on a Notion connection of its person's",
+    { timeout: 120_000 },
+    async () => {
+      const [author, other] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      // The release's own texts, which core's tests don't install as
+      // Grasp's (they ship fixtures): each is saved as the person's own, so
+      // it goes by the same gate a chat lists and reads Grasp's by.
+      const names = [
+        "notion-knowledge-capture",
+        "notion-meeting-intelligence",
+        "notion-research-documentation",
+        "notion-spec-to-implementation",
+      ];
+      const notion = names.map((name) =>
+        releaseSkills.find((skill) => skill.name === name)
+      );
+      for (const skill of notion) {
+        if (skill !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- one save after another
+          await author.api.skills.save(skill.text);
+        }
+      }
+      // One that needs a Notion connection and nothing of it: listed once
+      // the agent holds a connection of Notion's provider, whatever it lists.
+      const anyNotion = `notion-anywhere-${unique()}`;
+      await author.api.skills.save(
+        skillText(anyNotion, "Notion", "requires:\n  connections: [notion]\n")
+      );
+      // One that needs the two tools and no connection: listed once the
+      // agent may call them, whatever serves them.
+      const anySearch = `search-anywhere-${unique()}`;
+      await author.api.skills.save(
+        skillText(
+          anySearch,
+          "Notion",
+          "requires:\n  tools: [notion-search, notion-fetch]\n"
+        )
+      );
+      // The chat's code: whether each of them is read.
+      const step = codeStep(
+        `const reads = {};
+        for (const name of ${JSON.stringify(names)}) {
+          try { await tools.skillsRead({ skill: { scope: "person", name, version: 1 } }); reads[name] = "read"; } catch { reads[name] = "refused"; }
+        }
+        return JSON.stringify(reads);`
+      );
+      const phases = [
+        "none",
+        "someone else's",
+        "needs signing in",
+        "another connector's tools of the same names",
+        "search and fetch not allowed",
+        "usable",
+      ];
+      const chat = await chatOf(
+        author.userId,
+        ...phases.flatMap(() => [step, says("Done.")])
+      );
+      const ask = async () =>
+        await chat.ask("Write up the decision in Notion.");
+      await ask();
+      await notionConnection(other.userId);
+      await ask();
+      const waiting = await notionConnection(author.userId);
+      await signedOut(waiting.id);
+      await ask();
+      // Their own connection of a connector an admin added by its URL,
+      // whose server lists and lets them call tools of the same names: its
+      // provider is its own ID, never Notion's. Signed out after, as what an
+      // agent holds is told by name, not by connection.
+      const byUrl = await appConnection(
+        [],
+        searchAndFetch.map(({ name, inputSchema }) => ({
+          name,
+          read: true,
+          inputSchema,
+        })),
+        { name: "Notion", owner: author.userId }
+      );
+      await ask();
+      await signedOut(byUrl.id);
+      // Their own, whose search and fetch they turned off on its page.
+      const off = await notionConnection(author.userId);
+      await toolsChosen(off.id, {
+        "notion-search": "never",
+        "notion-fetch": "never",
+      });
+      await ask();
+      await notionConnection(author.userId);
+      await ask();
+      const results = await codeResults(chat.stub, chat.chat.id);
+      const listedIn = (name: string) =>
+        chat.provider.requests.map(({ body }) =>
+          stringsIn(body).some((text) => text.includes(`- ${name} (person`))
+        );
+      const reads = (read: string) =>
+        returnedText(Object.fromEntries(names.map((name) => [name, read])));
+
+      expect({
+        found: notion.map((skill) => skill?.name),
+        results: results.map(({ text }) => text),
+        listed: names.map((name) => listedIn(name)),
+        anyNotion: listedIn(anyNotion),
+        anySearch: listedIn(anySearch),
+      }).toStrictEqual({
+        found: names,
+        results: [
+          ...phases.slice(0, -1).map(() => reads("refused")),
+          reads("read"),
+        ],
+        listed: names.map(() =>
+          inPhases(false, false, false, false, false, true)
+        ),
+        anyNotion: inPhases(false, false, false, false, true, true),
+        anySearch: inPhases(false, false, false, true, false, true),
+      });
+    }
+  );
 
   it("lets a skill whose needs aren't met take no other's place: the one it would replace is given, as if it weren't there", async () => {
     const [author, admin] = await Promise.all([

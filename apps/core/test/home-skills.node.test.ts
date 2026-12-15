@@ -31,11 +31,18 @@ import { homeSkillMetaOf, skillNeedsOf } from "../src/skill-needs.ts";
 /** The release's skills folder. */
 const skillsFolder = path.join(import.meta.dirname, "../skills");
 
-/** Each skill the release ships from apps/core/skills, by its folder's name. */
-const released = readdirSync(skillsFolder).map((name) => ({
-  name,
-  text: readFileSync(path.join(skillsFolder, name, "SKILL.md"), "utf-8"),
-}));
+/**
+ * Each skill the release ships for Home alone, by its folder's name, in
+ * name order. The folder holds the release's other skills too, which
+ * release-skills.test.ts judges with these.
+ */
+const released = readdirSync(skillsFolder)
+  .map((name) => ({
+    name,
+    text: readFileSync(path.join(skillsFolder, name, "SKILL.md"), "utf-8"),
+  }))
+  .filter(({ text }) => homeSkillMetaOf(text)?.only === true)
+  .toSorted((a, b) => a.name.localeCompare(b.name));
 
 /** The released skill `name`. */
 const releasedText = (name: string): string => {

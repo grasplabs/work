@@ -151,14 +151,16 @@ export const noSharedReads = async (): Promise<void> => {
 
 /**
  * A connection to a connector made from an MCP server's URL, in connect's
- * registry, shared unless `owner` is given, whose server listed `tools`
- * (each with its description and input) a moment ago, in MCP 2026-07-28,
- * so connect reads its kept list, which the chat's agent may use
- * (`agentMayUse`).
+ * registry, shared unless `owner` is given, of `provider` (a connector of
+ * its own unless a test names one, such as a built-in's), whose server
+ * listed `tools` (each with its description and input) a moment ago, in
+ * MCP 2026-07-28, so connect reads its kept list, which the chat's agent
+ * may use (`agentMayUse`).
  */
 export const connectorConnection = async (
   tools: readonly { name: string; description: string; inputSchema: Json }[],
-  owner?: string
+  owner?: string,
+  provider = `connector-${crypto.randomUUID()}`
 ): Promise<{ id: string }> => {
   const id = `connection-${crypto.randomUUID()}`;
   const now = Date.now();
@@ -170,7 +172,7 @@ export const connectorConnection = async (
       )
       .bind(
         id,
-        `connector-${crypto.randomUUID()}`,
+        provider,
         owner === undefined ? "shared" : "personal",
         owner ?? null,
         now,

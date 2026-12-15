@@ -427,7 +427,7 @@ interface ReachableTool {
  * tool the person can't use. A connection that isn't active (one that
  * needs someone to sign in again) has none to call.
  */
-const reachableTools = async (
+export const reachableTools = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   asking: boolean,

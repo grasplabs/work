@@ -1,6 +1,10 @@
 import homeAttio from "../skills/home-attio/SKILL.md";
 import homeDraft from "../skills/home-draft/SKILL.md";
 import homeTriage from "../skills/home-triage/SKILL.md";
+import notionKnowledgeCapture from "../skills/notion-knowledge-capture/SKILL.md";
+import notionMeetingIntelligence from "../skills/notion-meeting-intelligence/SKILL.md";
+import notionResearchDocumentation from "../skills/notion-research-documentation/SKILL.md";
+import notionSpecToImplementation from "../skills/notion-spec-to-implementation/SKILL.md";
 import type { ShippedSkill } from "./shipped-skills.ts";
 
 /**
@@ -8,14 +12,22 @@ import type { ShippedSkill } from "./shipped-skills.ts";
  * `SKILL.md` in apps/core/skills/<name>/, imported here and listed by its
  * folder's name, which its frontmatter gives too; a name listed whose file
  * isn't there fails the build. Core's tests ship their own instead
- * (test/fixtures/skills/skills.ts).
+ * (test/fixtures/skills/skills.ts); release-skills.test.ts checks these.
  *
  * Home's suite (home-skills.ts): `home-triage` and `home-draft`, the hub,
  * and `home-attio`, a spoke for whoever has Attio connected.
+ *
+ * The Notion ones are adapted from Notion's own skills (MIT, Copyright
+ * 2025 Notion Labs, Inc.; the notice is in each one's LICENSE.txt), and
+ * need Notion's search and fetch: nobody without them is given them.
  */
 const skills: readonly ShippedSkill[] = [
   { name: "home-attio", text: homeAttio },
   { name: "home-draft", text: homeDraft },
   { name: "home-triage", text: homeTriage },
+  { name: "notion-knowledge-capture", text: notionKnowledgeCapture },
+  { name: "notion-meeting-intelligence", text: notionMeetingIntelligence },
+  { name: "notion-research-documentation", text: notionResearchDocumentation },
+  { name: "notion-spec-to-implementation", text: notionSpecToImplementation },
 ];
 export default skills;
