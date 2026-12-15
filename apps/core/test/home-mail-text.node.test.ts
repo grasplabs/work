@@ -9,8 +9,8 @@ import { needsNobody, ownWordsOf } from "../src/home-mail-text.ts";
 
 const nobody = (
   words: string,
-  { from = "lena@customer.test", subject = "Contract" } = {}
-) => needsNobody({ from, subject, words });
+  { from = "lena@customer.test", name = "Lena Smit", subject = "Contract" } = {}
+) => needsNobody({ from, name, subject, words });
 
 describe("a mail's own words", () => {
   it.each([
@@ -71,6 +71,8 @@ describe("a mail that needs nobody", () => {
     "OK?",
     "Thanks, can you send it?",
     "Thanks!\nWhen will it ship?",
+    "Thanks\nPlease approve this",
+    "Got it\n\nInvoice attached",
     "Not OK",
     "Call me",
     "",
@@ -90,6 +92,9 @@ describe("a mail that needs nobody", () => {
       aboutOne: nobody("Can you move it?", { subject: "Invitation: Weekly" }),
       mailing: nobody("New this week\n\nUnsubscribe | Preferences"),
       askedHow: nobody("How do I unsubscribe from your plan?"),
+      askingWithFooter: nobody(
+        "Hi Sam,\n\nCould you sign the renewal before Friday?\n\nLena\n\nUnsubscribe"
+      ),
     }).toStrictEqual({
       noReply: true,
       noReplyWorded: true,
@@ -99,6 +104,7 @@ describe("a mail that needs nobody", () => {
       aboutOne: false,
       mailing: true,
       askedHow: false,
+      askingWithFooter: false,
     });
   });
 });

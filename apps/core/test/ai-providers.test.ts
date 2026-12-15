@@ -55,6 +55,7 @@ import {
   graspAiModelsOf,
   graspAiOf,
   graspModelStanding,
+  smallModelOf,
   usableModels,
 } from "../src/ai-model-choice.ts";
 import { modelUsage } from "../src/db/core/schema.ts";
@@ -486,6 +487,16 @@ const commandRefusal = async (response: Response) => ({
 /** Whether `request`, sent to a provider, asked for model `id`. */
 const askedModel = (request: ProviderRequest | undefined, id: string) =>
   request?.body.includes(`"model":"${id}"`) === true;
+
+/** Where small tasks go on Grasp's AI set to Claude Opus, where Grasp has keys for `platform`. */
+const smallOn = (platform: ("anthropic" | "openai" | "mistral")[]) =>
+  smallModelOf(
+    { organization: [], platform },
+    null,
+    "grasp",
+    "openai/gpt-5.5",
+    "anthropic/claude-opus-5-5"
+  );
 
 describe("AI providers", { timeout: 60_000 }, () => {
   beforeEach(async () => {
@@ -1635,6 +1646,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         offered: {
           available: true,
           model: { model: graspAi.models[0].model, name: "Claude Sonnet 5.5" },
+          small: { model: graspAi.small.model, name: "GPT-6 Luna" },
           whereItRuns: "Anthropic, United States",
           month: {
             spentUsd: 0,
@@ -1944,6 +1956,18 @@ describe("AI providers", { timeout: 60_000 }, () => {
       });
     });
 
+    it("sends small tasks to Grasp's model for them, and where Grasp has no key for it to the cheapest of its main model's provider", () => {
+      expect({
+        both: smallOn(["anthropic", "openai"]),
+        anthropicOnly: smallOn(["anthropic"]),
+        neither: smallOn(["mistral"]),
+      }).toStrictEqual({
+        both: graspAi.small.model,
+        anthropicOnly: "anthropic/claude-haiku-5-5",
+        neither: undefined,
+      });
+    });
+
     // Grasp's AI as Grasp's staff set it from Grasp's admin: the model it
     // runs on and its monthly limit, one command each (grasp-ai.ts). The
     // ways it can go wrong, tried first:
@@ -2106,7 +2130,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         });
       });
 
-      it("runs the organization's calls on the model staff chose from the next call on, small ones too, its admins seeing it, each change audited from and to", async () => {
+      it("runs the organization's calls on the model staff chose from the next call on, small ones on Grasp's model for them and nothing else on that one, its admins seeing both, each change audited from and to", async () => {
         const { admin: by, work } = await admin();
         await by.api.aiProviders.setSource("grasp");
 
@@ -2117,7 +2141,9 @@ describe("AI providers", { timeout: 60_000 }, () => {
         });
         await plan(platformAnthropicKey, [
           answered("anthropic-messages", "On Opus."),
-          answered("anthropic-messages", "A title."),
+        ]);
+        await plan(platformOpenAiKey, [
+          answered("openai-responses", "A title."),
         ]);
         const answer = await models(env).call(await callOf(opus));
         const small = await models(env).small({
@@ -2126,10 +2152,16 @@ describe("AI providers", { timeout: 60_000 }, () => {
           trigger: newPerson(),
           work,
         });
-        const carried = await carrying(platformAnthropicKey);
-        const sent = carried.slice(-2);
+        const [carried, carriedSmall] = await Promise.all([
+          carrying(platformAnthropicKey),
+          carrying(platformOpenAiKey),
+        ]);
+        const sent = [...carried.slice(-1), ...carriedSmall.slice(-1)];
         const oldDefault = await outcome(
           models(env).call(await callOf(graspAi.models[0].model))
+        );
+        const namesSmall = await outcome(
+          models(env).call(await callOf(graspAi.small.model))
         );
         const listing = await by.api.aiProviders.list();
         const { models: usable } = await modelSettings(env);
@@ -2138,10 +2170,14 @@ describe("AI providers", { timeout: 60_000 }, () => {
           changes: changesIn(changes),
           answer: answer.text,
           small: small.model,
-          sent: sent.map((request) => askedModel(request, "claude-opus-5-5")),
+          sent: [
+            askedModel(sent[0], "claude-opus-5-5"),
+            askedModel(sent[1], "gpt-6-luna"),
+          ],
           oldDefault,
+          namesSmall,
           usable,
-          seen: listing.grasp.model.model,
+          seen: [listing.grasp.model.model, listing.grasp.small.model],
         }).toStrictEqual({
           changes: [
             {
@@ -2151,12 +2187,13 @@ describe("AI providers", { timeout: 60_000 }, () => {
             },
           ],
           answer: "On Opus.",
-          // One model on Grasp's AI, its small calls' too.
-          small: opus,
+          small: graspAi.small.model,
           sent: [true, true],
           oldDefault: "model.not_allowed",
+          // Only core's own small calls go there: never one that names it.
+          namesSmall: "model.not_allowed",
           usable: [opus],
-          seen: opus,
+          seen: [opus, graspAi.small.model],
         });
 
         // To another provider's: its calls go there, on Grasp's key for it.

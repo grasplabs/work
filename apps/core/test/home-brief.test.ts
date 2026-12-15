@@ -907,6 +907,9 @@ describe("a person's Home brief", slow, () => {
           version: 1,
           people: ["bob@customer.test"],
           related: [],
+          skills: first.entries.flatMap((entry) =>
+            entry.kind === "reply" ? [entry.skills] : []
+          )[0],
         },
       ],
       keyOfThread: true,
@@ -1503,10 +1506,11 @@ describe("a person's Home brief", slow, () => {
       withinBound: true,
       brainAddedAtMostZero: true,
       connectAdded: [],
-      // Unchanged threads hit the cache and skip `modelFetch`, so fewer connect calls run than on the first pass.
-      connectAddedCount: -1,
+      // The owners of forty more connections, in one more call.
+      connectAddedCount: 1,
       meetings: 12,
-      replies: 12,
+      // Twelve weighed at a press: the second kept those and went on.
+      replies: 24,
       listed: own.toSorted(),
       models: ["claude-haiku-5-5"],
       sharedTold: false,
@@ -3578,7 +3582,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("pulls live delta mail on Look again and stays non-fatal when connect delta sync fails", async () => {
+  it("pulls live delta mail on Look again, and when that fails keeps the brief, as old as it was and saying which connection couldn't be read", async () => {
     const me = await signedInApi(idp, "user");
     const mine = "ruben@acme.test";
     const gmail = await gmailConnection(me.userId, mine);
@@ -3652,7 +3656,7 @@ describe("a person's Home brief", slow, () => {
             if (name === "syncBrainDelta") {
               return () => {
                 deltaCalls += 1;
-                return { polled: 1, pages: deltaPages };
+                return { polled: 1, pages: deltaPages, behind: [] };
               };
             }
             if (name === "ackBrainPages") {
@@ -3708,12 +3712,18 @@ describe("a person's Home brief", slow, () => {
       },
     });
     const fallbackMade = await failingDeltaCore.authenticate().home.makeBrief();
+    const unreadOf = ({ brief }: typeof liveMade) =>
+      brief?.sources.map(({ unreadAt }) => unreadAt !== null);
 
     expect({
+      unread: [unreadOf(liveMade), unreadOf(fallbackMade)],
+      sameAge: fallbackMade.brief?.madeAt === liveMade.brief?.madeAt,
       deltaCalls,
       liveTitles: liveMade.brief?.entries.map(({ text }) => text),
       fallbackTitles: fallbackMade.brief?.entries.map(({ text }) => text),
     }).toStrictEqual({
+      unread: [[false], [true]],
+      sameAge: true,
       deltaCalls: 1,
       liveTitles: ["Answer Dan on launch"],
       fallbackTitles: ["Answer Dan on launch"],
@@ -4001,7 +4011,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("invalidates per-thread cache when the organization's calendar day or active small model changes", async () => {
+  it("weighs a thread again once the small model changes, and not merely because the next day began", async () => {
     const me = await signedInApi(idp, "user");
     const mine = "day@acme.test";
     const gmail = await gmailConnection(me.userId, mine);
@@ -4062,7 +4072,7 @@ describe("a person's Home brief", slow, () => {
     );
     const callsSameDay = asked().length;
 
-    // Pass 3 on Day 2 (new companyDay): cache miss -> LLM re-evaluates.
+    // Pass 3 on Day 2: nothing about the thread changed -> 0 extra LLM calls.
     const onDay2 = await makeHomeBrief(
       env,
       who,
@@ -4092,7 +4102,7 @@ describe("a person's Home brief", slow, () => {
       "DELETE FROM org_settings WHERE kind = 'ai_small_model'"
     ).run();
     const modelChanged =
-      modelOf(asked()[1]?.body) !== modelOf(asked()[2]?.body);
+      modelOf(asked()[0]?.body) !== modelOf(asked()[1]?.body);
 
     expect({
       callsSameDay,
@@ -4101,8 +4111,8 @@ describe("a person's Home brief", slow, () => {
       modelChanged,
     }).toStrictEqual({
       callsSameDay: 1,
-      callsNewDay: 2,
-      callsAfterModelSwitch: 3,
+      callsNewDay: 1,
+      callsAfterModelSwitch: 2,
       modelChanged: true,
     });
   });

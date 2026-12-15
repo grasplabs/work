@@ -522,6 +522,8 @@ const settingsCodes: [string, string][] = [
     "home.thread_moved": true,
     "home.slot_taken": true,
     "home.calendar_unread": true,
+    "home.times_changed": true,
+    "home.app_off": true,
     "home.sending_off": true,
     "home.send_failed": true,
     "home.send_unknown": true,

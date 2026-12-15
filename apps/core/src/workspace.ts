@@ -22,7 +22,6 @@ import type {
 import { toHex } from "@grasp-os/shared/encoding";
 import { authErrors, internalErrors } from "@grasp-os/shared/errors";
 import {
-  homeBriefLimits,
   homeBriefSchema,
   homePreferencesErrors,
   homePreferencesLimits,
@@ -2568,6 +2567,17 @@ export class Workspace extends CoreObject {
     return `brief:${toHex(new Uint8Array(mac))}`;
   }
 
+  /** The item ID of each of the entry `keys` of `personId`'s brief, in their order. */
+  async homeItemIds(
+    personId: string,
+    keys: readonly string[]
+  ): Promise<string[]> {
+    this.#ownPersonal(personId);
+    return await Promise.all(
+      keys.map(async (key) => await this.#briefItemId(key))
+    );
+  }
+
   /**
    * `personId`'s kept Home brief together with each entry's per-person HMAC
    * item ID (`brief:<64 hex>`), derived inside their Workspace object so D1
@@ -2580,6 +2590,8 @@ export class Workspace extends CoreObject {
       id: string;
       entry: HomeBriefEntry;
       prepared: HomePrepared | null;
+      /** Which state of a mail card this is (`homeCardStateOf`); null for a meeting. */
+      state: string | null;
     }[];
   }> {
     const kept = this.homeBrief(personId);
@@ -2587,31 +2599,35 @@ export class Workspace extends CoreObject {
       return { ...kept, entries: [] };
     }
     const entries = await Promise.all(
-      kept.brief.entries.map(async (entry) => ({
-        id: await this.#briefItemId(entry.key),
-        entry,
-        prepared:
-          entry.kind === "reply"
-            ? this.#preparedFor(entry.key, await homeCardStateOf(entry))
-                .prepared
-            : null,
-      }))
+      kept.brief.entries.map(async (entry) => {
+        const state =
+          entry.kind === "reply" ? await homeCardStateOf(entry) : null;
+        return {
+          id: await this.#briefItemId(entry.key),
+          entry,
+          state,
+          prepared:
+            state === null
+              ? null
+              : this.#preparedFor(entry.key, state).prepared,
+        };
+      })
     );
     return { ...kept, entries };
   }
 
-  /** What is prepared for the card `key` in `state`, and its failed sends. */
+  /** What is prepared for the card `key` in `state`, whether a run prepares it now, and its failed sends. */
   #preparedFor(
     key: string,
     state: string
-  ): { prepared: HomePrepared | null; attempt: number } {
+  ): { prepared: HomePrepared | null; claimed: boolean; attempt: number } {
     const row = this.#db
       .select()
       .from(homeCards)
       .where(and(eq(homeCards.cardKey, key), eq(homeCards.state, state)))
       .get();
     if (row === undefined) {
-      return { prepared: null, attempt: 0 };
+      return { prepared: null, claimed: false, attempt: 0 };
     }
     let prepared: HomePrepared | null = null;
     try {
@@ -2621,7 +2637,14 @@ export class Workspace extends CoreObject {
     } catch {
       // One that can't be read is none: the card is prepared again.
     }
-    return { prepared, attempt: row.attempt };
+    return {
+      prepared,
+      claimed:
+        row.claim !== null &&
+        row.claimedAt !== null &&
+        row.claimedAt.getTime() > Date.now() - homeCardClaimMs,
+      attempt: row.attempt,
+    };
   }
 
   /**
@@ -2787,10 +2810,11 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Counts `microDollars`, about what a model call of `personId`'s Home
-   * will cost, on `day` before it is made, and forgets the days before it:
-   * false, counting nothing, when that takes the day past `limit`. Null
-   * for a call the person asked for, which none stops. The check and the
+   * Counts `microDollars`, the most a model call of `personId`'s Home can
+   * cost, on `day` before it is made, and forgets the days before it:
+   * false, counting nothing, once the day's spend isn't `under` its limit
+   * any more, or when this takes it past `within`. Null for a call the
+   * person asked for, which no limit stops. The check and the
    * count are one transaction, so calls side by side never pass the limit
    * together. Counts nothing while there is no row of their brief: a run
    * holds one until it ends, and an object that was emptied has none.
@@ -2799,7 +2823,7 @@ export class Workspace extends CoreObject {
     personId: string,
     day: string,
     microDollars: number,
-    limit: number | null
+    limit: { under: number; within: number } | null
   ): boolean {
     this.#ownPersonal(personId);
     const reserved = z.int().min(0).parse(microDollars);
@@ -2810,11 +2834,11 @@ export class Workspace extends CoreObject {
       ) {
         return limit === null;
       }
-      if (
-        limit !== null &&
-        this.homeSpendOn(personId, day) + reserved > limit
-      ) {
-        return false;
+      if (limit !== null) {
+        const spent = this.homeSpendOn(personId, day);
+        if (spent >= limit.under || spent + reserved > limit.within) {
+          return false;
+        }
       }
       this.#db.delete(homeSpend).where(lt(homeSpend.day, day)).run();
       this.#db
@@ -2866,7 +2890,7 @@ export class Workspace extends CoreObject {
       return null;
     }
     for (const entry of brief.entries) {
-      // oxlint-disable-next-line no-await-in-loop -- at most 24 entries in a brief
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, until it is found
       if ((await this.#briefItemId(entry.key)) === itemId) {
         return entry;
       }
@@ -3109,7 +3133,6 @@ export class Workspace extends CoreObject {
     const madeFor = homePreferencesVersionSchema.parse(choices);
     const decisions = z
       .array(homeBriefThreadDecisionSchema)
-      .max(homeBriefLimits.maxEntries)
       .parse(threadDecisions);
     const outcome = this.ctx.storage.transactionSync(
       (): "kept" | "lapsed" | "changed" => {

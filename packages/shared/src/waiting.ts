@@ -227,6 +227,12 @@ export interface BriefItem extends ItemBase {
   /** What was prepared for a mail card; null before, and for a meeting. */
   prepared: HomePrepared | null;
   /**
+   * Which state of a mail card this is, as core prepares it: the message it
+   * answers, what it needs and the skills that prepare it. What was
+   * prepared for another state isn't this one's. Null for a meeting.
+   */
+  state: string | null;
+  /**
    * Whether a reply can go out from Home: `off` while the company hasn't
    * turned on sending, `none` where its mailbox can't, or for a meeting.
    */

@@ -12,11 +12,9 @@ import { z } from "zod";
 import { chatAgentId, chatAuthority } from "./agent-scope.ts";
 import { signedHomeCall } from "./bindings.ts";
 import { midnight } from "./company-day.ts";
-import {
-  connectionOwnersOf,
-  offeredConnections,
-  personOf,
-} from "./connections.ts";
+import { connectionOwnersOf } from "./connections.ts";
+import { homeConnectionsOf } from "./home-choices.ts";
+import type { HomeConnections } from "./home-choices.ts";
 import type { HeldCapabilities } from "./skill-needs.ts";
 import {
   checkedClassOf,
@@ -35,10 +33,12 @@ import { ownedBy } from "./ungranted-reads.ts";
 //
 // How it can fail, and what holds:
 //
-// - Reaching what isn't theirs: only an active connection the person
-//   connected themself is called, checked again as each call is signed
-//   (bindings.ts `signedHomeCall`) and once more in connect. Never a
-//   shared one, and never with an admin's or the company's rights.
+// - Reaching what isn't theirs, or what they switched off: only an active
+//   connection the person connected themself and left on for Home
+//   (home-choices.ts) is offered here, and that it is theirs is checked
+//   again as each call is signed (bindings.ts `signedHomeCall`) and once
+//   more in connect. Never a shared one, and never with an admin's or the
+//   company's rights.
 // - Text in a mail steering a call: a lookup's tool is one a skill of the
 //   person names and whose class only reads, its input is built here from
 //   who wrote (`lookupInputOf`), never by a model; it is signed read-only,
@@ -77,10 +77,15 @@ interface HomeTool {
   reachesOthers: boolean;
 }
 
-/** What a person's own connections offer Home now. */
+/** What a person's own connections offer Home now: only those they left on. */
 export interface HomeReach {
   authority: Authority;
-  /** Every address they send from, in lower case. */
+  /** The connections that are on for Home. */
+  connections: ReadonlySet<string>;
+  /**
+   * Every address they send from, in lower case, at a connection that is
+   * off too: a reply never goes to the person themself.
+   */
   own: ReadonlySet<string>;
   suites: HomeSuite[];
   tools: HomeTool[];
@@ -153,23 +158,24 @@ const toolsOf = (owner: ConnectionOwner) =>
 
 /**
  * What `person`'s Home may call now: their own active connections of
- * entries no admin hid, each with the tools the gate lets it call
+ * entries no admin hid that are on for Home (`connections`, when the caller
+ * read them already), each with the tools the gate lets it call
  * (tool-classes.ts). A listing only: every call is checked again.
  */
 export const homeReachOf = async (
   env: Env,
-  person: Identity
+  person: Identity,
+  connections?: HomeConnections
 ): Promise<HomeReach> => {
   const authority = homeAuthority(person.userId);
-  const offered = await offeredConnections(env, await personOf(env, person));
-  const found = await connectionOwnersOf(
-    env,
-    offered
-      .filter((connection) => ownedBy(connection, person.userId))
-      .map(({ id }) => id)
-  );
-  const owners = found.filter(
+  const { usable, enabled } =
+    connections ?? (await homeConnectionsOf(env, person));
+  const found = await connectionOwnersOf(env, [...usable.keys()]);
+  const theirs = found.filter(
     (owner) => owner.status === "active" && ownedBy(owner, person.userId)
+  );
+  const owners = theirs.filter(({ id }) =>
+    enabled.has(connectionIdSchema.parse(id))
   );
 
   const [others, on] = await Promise.all([
@@ -206,8 +212,9 @@ export const homeReachOf = async (
   );
   return {
     authority,
+    connections: new Set(owners.map(({ id }) => id)),
     own: new Set(
-      [...ownAddressesOf(person.userId, owners).values()].flatMap((each) => [
+      [...ownAddressesOf(person.userId, theirs).values()].flatMap((each) => [
         ...each,
       ])
     ),
@@ -303,6 +310,7 @@ const graphMessagesSchema = z.object({
   items: z.array(
     z.object({
       id: z.string(),
+      internetMessageId: z.string().nullish(),
       subject: z.string().nullish(),
       isDraft: z.boolean().nullish(),
       receivedDateTime: z.string().nullish(),
@@ -368,14 +376,16 @@ const latestOnGraph = (output: unknown): Omit<LatestMessage, "own"> => {
   const latest = graphMessagesSchema
     .parse(output)
     .items.find(({ isDraft }) => isDraft !== true);
-  if (latest === undefined) {
+  const identity = latest?.internetMessageId?.trim() ?? "";
+  if (latest === undefined || identity === "") {
+    // Without it, whether a later read gives the same message can't be told.
     throw connectErrors.create("connect.action_failed");
   }
   const from = addressIn(latest.from?.emailAddress?.address);
   return {
     id: latest.id,
-    // Its ID changes when it is moved to another folder.
-    identity: JSON.stringify([latest.receivedDateTime ?? latest.id, from]),
+    // Its `id` changes when it is moved to another folder; this never does.
+    identity,
     at: Date.parse(latest.receivedDateTime ?? ""),
     from,
     replyTo: graphAddresses(latest.replyTo),

@@ -10,6 +10,7 @@ import type {
   HomeApi,
   HomePrepared,
   HomePreferences,
+  PreparedCard,
 } from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
@@ -125,6 +126,7 @@ export const openHome = async ({
   writtenOnRefresh,
   drafts = {},
   paused = false,
+  unmade = {},
   sendRefusals = [],
 }: {
   items: WaitingItem[];
@@ -136,9 +138,12 @@ export const openHome = async ({
   drafts?: Record<string, HomePrepared>;
   /** Home spent its share of the day: nothing more is prepared ahead. */
   paused?: boolean;
+  /** What core says of a mail it has no draft for yet, the first times it is asked. */
+  unmade?: Record<string, ("preparing" | "retryable")[]>;
   /** Why core refuses each send, the first ones; the ones after go out. */
   sendRefusals?: (
     | "home.slot_taken"
+    | "home.times_changed"
     | "home.thread_moved"
     | "home.send_unknown"
   )[];
@@ -228,6 +233,9 @@ export const openHome = async ({
   const replies: Parameters<HomeApi["sendReply"]>[0][] = [];
   const followUps: Parameters<HomeApi["followUp"]>[0][] = [];
   const refusals = [...sendRefusals];
+  const unmadeYet = new Map(
+    Object.entries(unmade).map(([id, statuses]) => [id, [...statuses]])
+  );
   let refreshes = 0;
   let unreadable = unreadableAt;
   // The saves held, each let through when the test says.
@@ -513,13 +521,20 @@ export const openHome = async ({
         await Promise.resolve();
         return {
           cards: Object.fromEntries(
-            input.ahead && paused
-              ? []
-              : input.itemIds.flatMap((id) =>
-                  drafts[id] === undefined ? [] : [[id, drafts[id]]]
-                )
+            input.itemIds.map((id): [string, PreparedCard] => {
+              if (input.ahead && paused) {
+                return [id, { status: "paused" }];
+              }
+              const status = unmadeYet.get(id)?.shift();
+              const prepared = drafts[id];
+              return [
+                id,
+                status !== undefined || prepared === undefined
+                  ? { status: status ?? "retryable" }
+                  : { status: "ready", prepared },
+              ];
+            })
           ),
-          paused: input.ahead && paused,
         };
       },
       sendReply: async (input: (typeof replies)[number]) => {

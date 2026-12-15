@@ -62,6 +62,7 @@ const triaged: Pick<
   | "card"
   | "priority"
   | "consultSkills"
+  | "skills"
   | "needsCalendar"
   | "declineSuitable"
   | "thread"
@@ -73,6 +74,7 @@ const triaged: Pick<
   card: "needs_reply",
   priority: 3,
   consultSkills: [],
+  skills: "",
   needsCalendar: false,
   declineSuitable: false,
   thread: "t-1",
@@ -1214,6 +1216,10 @@ describe("what waits", slow, () => {
     const { id: reauthConn } = await connectorConnection([], person.userId);
     const { id: otherConn } = await connectorConnection([], other.userId);
     const { id: sharedConn } = await connectorConnection([]);
+    const { id: missedConn } = await connectorConnection([], person.userId);
+    const { id: caughtUpConn } = await connectorConnection([], person.userId);
+    const missedId = connectionIdSchema.parse(missedConn);
+    const caughtUpId = connectionIdSchema.parse(caughtUpConn);
     const myId = connectionIdSchema.parse(myConn);
     const secondId = connectionIdSchema.parse(secondConn);
     const reauthId = connectionIdSchema.parse(reauthConn);
@@ -1232,6 +1238,12 @@ describe("what waits", slow, () => {
         "UPDATE connections SET provider = 'google', server_kind = 'native', server = 'google-workspace', account_name = ? WHERE id = ?"
       )
       .bind("ops@acme.test", secondConn)
+      .run();
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'google', server_kind = 'native', server = 'google-workspace', account_name = 'zoe@acme.test' WHERE id IN (?, ?)"
+      )
+      .bind(missedConn, caughtUpConn)
       .run();
     await connectDb()
       .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
@@ -1374,8 +1386,34 @@ describe("what waits", slow, () => {
           cites: [{ key: `sync:${keptMsgCiteKey}`, connectionId: myId }],
         },
       ],
-      sources: [],
+      // The last Look again couldn't fetch what is new in either: the one
+      // synced since, all of it is there again.
+      sources: [
+        { connectionId: missedId, unreadAt: new Date(now).toISOString() },
+        { connectionId: caughtUpId, unreadAt: new Date(now).toISOString() },
+      ].map((source) => ({
+        ...source,
+        name: "Google Workspace",
+        items: 0,
+        synced: true,
+        more: false,
+        meetingsLeft: 0,
+      })),
       unreachable: 0,
+    });
+    await seedSyncSource({
+      connectionId: missedId,
+      personId: person.userId,
+      feed: "gmail",
+      kind: "mail",
+      lastSuccessAt: now - 60_000,
+    });
+    await seedSyncSource({
+      connectionId: caughtUpId,
+      personId: person.userId,
+      feed: "gmail",
+      kind: "mail",
+      lastSuccessAt: now + 1,
     });
 
     // Seed sync sources: stale on myConn (with Outlook folder place) and secondConn,
@@ -1446,6 +1484,11 @@ describe("what waits", slow, () => {
           connectionId: myId,
           name: "Google Workspace (work@acme.test)",
           status: "stale",
+        },
+        {
+          connectionId: missedId,
+          name: "Google Workspace (zoe@acme.test)",
+          status: "failing",
         },
       ],
       failingFirst: "failing",

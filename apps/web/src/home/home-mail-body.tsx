@@ -440,7 +440,8 @@ export const HomeMailBody = ({
             },
           },
           ...(act.refused === "home.slot_taken" ||
-          act.refused === "home.calendar_unread"
+          act.refused === "home.calendar_unread" ||
+          act.refused === "home.times_changed"
             ? [
                 {
                   label: t`Send anyway`,

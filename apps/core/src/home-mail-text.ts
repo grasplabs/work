@@ -9,6 +9,9 @@ export const triageTextMax = 1200;
 /** Most characters of a mail's own text the draft of its card reads. */
 export const draftTextMax = 2000;
 
+/** Most characters of each other mail one card answers that its draft reads. */
+export const relatedTextMax = 600;
+
 /** A line as mail programs wrote it, without the marks a conversion to Markdown put around it. */
 const bare = (line: string): string => line.replaceAll(/[*_\\]+/gu, "").trim();
 
@@ -91,18 +94,34 @@ const unsubscribeWords =
 
 const footerLines = 6;
 
-/** Whether a mailing's footer ends `body`: a short line or a link, never a question someone asks. */
-const hasUnsubscribe = (body: string): boolean =>
-  body
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .slice(-footerLines)
-    .some(
-      (line) =>
-        unsubscribeWords.test(line) &&
-        !line.includes("?") &&
-        (line.includes("](") || line.includes("://") || line.length <= 80)
-    );
+/** How someone asks for something without a question mark, in the languages Grasp speaks. */
+const askingWords =
+  /\b(?:please|(?:could|can|would|will) you|let (?:me|us) know|need(?:s)? (?:you|your)|waiting for you|your (?:approval|answer|reply|signature|feedback)|graag|(?:kun|kan|wil|zou) (?:je|jij|u)|kunt u|alsjeblieft|alstublieft|laat (?:me|het me|ons) weten|bitte|(?:könnten|können|würden) sie|(?:kannst|könntest|würdest) du|por favor|(?:podrías?|puedes?|podría usted)|avísame|s['’]il (?:te|vous) pla[iî]t|merci de|(?:pouvez|pourriez)-vous|(?:peux|pourrais)-tu)\b/iu;
+
+/**
+ * Whether `body` is a mailing: a footer that says how to get no more of it
+ * ends it, in a short line or a link, and nothing above that asks anything.
+ * Someone's own mail may carry such a footer too, so one that asks is left
+ * to the model.
+ */
+const hasUnsubscribe = (body: string): boolean => {
+  const lines = body.split("\n").filter((line) => line.trim() !== "");
+  const footer = lines.findIndex(
+    (line, at) =>
+      at >= lines.length - footerLines &&
+      unsubscribeWords.test(line) &&
+      !line.includes("?") &&
+      (line.includes("](") || line.includes("://") || line.length <= 80)
+  );
+  return (
+    footer !== -1 &&
+    !lines
+      .slice(0, footer)
+      // A link's own "?" asks nothing.
+      .map((line) => line.replaceAll(/https?:\/\/\S+/gu, ""))
+      .some((line) => line.includes("?") || askingWords.test(line))
+  );
+};
 
 /** Answers that close a conversation, as someone types them. */
 const acknowledgements: ReadonlySet<string> = new Set(
@@ -119,8 +138,15 @@ merci;merci beaucoup;parfait;d'accord;ça marche;bien reçu;super merci;de rien`
     .map((phrase) => phrase.trim())
 );
 
-/** Whether `words`, a mail's own, only acknowledge: a known phrase or emoji, and perhaps a name under it. */
-const acknowledges = (words: string): boolean => {
+/** The words of `text` a name is made of, in lower case. */
+const nameWords = (text: string): string[] =>
+  text.toLowerCase().match(/\p{L}+/gu) ?? [];
+
+/**
+ * Whether `words`, a mail's own, only acknowledge: a known phrase or emoji,
+ * and under it at most the name of who wrote (`sender`).
+ */
+const acknowledges = (words: string, sender: string): boolean => {
   const [first = "", ...rest] = words
     .split(/\n-- ?\n/u)[0]
     ?.split("\n")
@@ -132,27 +158,35 @@ const acknowledges = (words: string): boolean => {
     .replaceAll(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\p{EMod}]/gu, "")
     .replaceAll(/[.!,\s]+/gu, " ")
     .trim();
+  const named = new Set(nameWords(sender));
   return (
     first !== "" &&
     (phrase === "" || acknowledgements.has(phrase)) &&
-    // Below it at most a name: anything more may ask for something.
+    // Below it their name alone: anything else may ask for something.
     rest.length <= 1 &&
-    rest.every((line) => /^[\p{L}.' -]{1,40}$/u.test(line)) &&
-    rest.join(" ").split(/\s+/u).length <= 3
+    rest.every(
+      (line) =>
+        /^[\p{L}.' -]{1,40}$/u.test(line) &&
+        nameWords(line).every((word) => named.has(word))
+    )
   );
 };
 
 /**
  * Whether a mail needs nobody, told without a model: an address nobody
  * reads sent it, it is a calendar's own word on an invitation, it ends as a
- * mailing does, or it only says thanks. Anything less sure is the model's.
+ * mailing does and asks nothing, or it only says thanks. Anything less sure
+ * is the model's.
  */
 export const needsNobody = ({
   from,
+  name,
   subject,
   words,
 }: {
   from: string | null;
+  /** What who sent it is called, as their mail says. */
+  name: string | null;
   subject: string;
   words: string;
 }): boolean =>
@@ -160,4 +194,4 @@ export const needsNobody = ({
   (invitationSubject.test(subject) &&
     (words === "" || invitationText.test(words))) ||
   hasUnsubscribe(words) ||
-  acknowledges(words);
+  acknowledges(words, `${name ?? ""} ${from ?? ""}`);

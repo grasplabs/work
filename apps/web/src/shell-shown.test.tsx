@@ -73,6 +73,7 @@ const providersWith = (fixed: boolean): AiProvidersListing => ({
   grasp: {
     available: false,
     model: { model: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+    small: { model: "openai/gpt-6-luna", name: "GPT-6 Luna" },
     whereItRuns: "Anthropic, United States",
     month: { spentUsd: 0, limitUsd: 100, reached: false },
   },

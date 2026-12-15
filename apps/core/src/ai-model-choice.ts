@@ -221,6 +221,20 @@ export const graspAiOf = (
     : graspAi.models.find(({ provider }) => routes.platform.includes(provider));
 };
 
+/**
+ * The model small tasks go to on Grasp's AI that runs on `main`: Grasp's
+ * own pick for them (`graspAi.small`) where Grasp has a key for its
+ * provider here, and otherwise the cheapest of `main`'s provider
+ * (`smallModelFor`).
+ */
+export const graspSmallModelOf = (
+  routes: AiProviderRoutes,
+  main: GraspAiModel
+): GraspAiModel =>
+  routes.platform.includes(graspAi.small.provider)
+    ? graspAi.small
+    : { provider: main.provider, model: smallModelFor(main.model) };
+
 /** Whether this deployment has a key of Grasp's for Grasp's AI: its default rule runs wherever any of its models does. */
 export const graspAiAvailable = (routes: AiProviderRoutes): boolean =>
   graspAiOf(routes, null) !== undefined;
@@ -298,7 +312,8 @@ export const chosenModels = (
  * The models the organization's calls may use now, in order. On its own
  * key, the ones its admins chose (`chosenModels`). On Grasp's AI, its
  * one model (`graspAiOf`, with the model Grasp's staff chose, `grasp`)
- * and no other, whatever it chose or connected; none where this
+ * and no other, whatever it chose or connected (its small tasks go
+ * elsewhere, `smallModelOf`, which no other call may); none where this
  * deployment has no key of Grasp's for it, never a model on its own key
  * instead: a call goes on the key the organization chose, or nowhere.
  */
@@ -349,13 +364,14 @@ export const automaticSmallModelOf = (
 };
 
 /**
- * The model every small call of core's own (a chat's title) goes to now,
- * the one place that decides it: on the organization's own key, the
- * model its admins chose for small tasks (`small`) while it is usable
+ * The model every small call of core's own (a chat's title, a person's
+ * Home) goes to now, the one place that decides it: on the organization's
+ * own key, the model its admins chose for small tasks (`small`) while it
+ * is usable
  * (`isUsableSmallModel`), and otherwise Automatic's
  * (`automaticSmallModelOf`); the gateway lets either through beside the
- * models its admins chose. On Grasp's AI, its one model. None while it
- * has no model to use.
+ * models its admins chose. On Grasp's AI, Grasp's model for them
+ * (`graspSmallModelOf`). None while it has no model to use.
  */
 export const smallModelOf = (
   routes: AiProviderRoutes,
@@ -364,9 +380,11 @@ export const smallModelOf = (
   small: string | null,
   grasp: string | null
 ): string | undefined => {
-  const [main] = usableModels(routes, choice, source, grasp);
-  if (main === undefined || source === "grasp") {
-    return main;
+  if (source === "grasp") {
+    const main = graspAiOf(routes, grasp);
+    return main === undefined
+      ? undefined
+      : graspSmallModelOf(routes, main).model;
   }
   return small !== null && isUsableSmallModel(routes, small)
     ? small

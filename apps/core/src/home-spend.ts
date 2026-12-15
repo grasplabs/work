@@ -17,12 +17,17 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // says each call cost. Past the first bound no card is prepared before
 // someone opens it; past the second nothing runs in the background until
 // the company's next day. What a person asks for themself always runs,
-// and counts. About what a call will cost (`projectedSpendOf`) is reserved
-// before it is made, in the same transaction as the check of the bound, so
-// neither one dear call nor several at once pass it; what it did cost
-// takes its place after. One that fails keeps its reservation: the gateway
-// doesn't say what it cost, and letting go of it would let a call that
-// keeps failing run past the bound unseen.
+// and counts. The most a call can cost (`projectedSpendOf`: its prompt, and
+// the whole answer it may give) is reserved before it is made, in the same
+// transaction as the check of the bound, so neither one dear call nor
+// several at once pass it; what it did cost takes its place after. One that
+// fails keeps its reservation: the gateway doesn't say what it cost, and
+// letting go of it would let a call that keeps failing run past the bound
+// unseen.
+//
+// A model too dear for that envelope (a client's own choice) never fits its
+// reservation: nothing runs by itself then, and Home still makes what the
+// person asks for.
 
 /** The bounds of a day, in millionths of a US dollar. */
 export const homeSpendLimits = {
@@ -43,16 +48,16 @@ export class HomeSpentError extends Error {
 /** Bytes of a prompt to a token, at the fewest usual: an estimate on the high side. */
 const bytesPerToken = 3;
 
-/** Tokens a call of Home's is expected to answer, on the high side. */
-const answerTokens = 1500;
-
 /**
- * About what a call of `model` with `prompt` will cost, in millionths of a
- * US dollar: 0 for a model with no list price (a client's own endpoint).
+ * The most a call of `model` with `prompt` can cost, in millionths of a US
+ * dollar, when it answers `maxTokens` at most and is asked `attempts`
+ * times: 0 for a model with no list price (a client's own endpoint).
  */
 export const projectedSpendOf = (
   model: string,
-  { system, prompt }: HomePrompt
+  { system, prompt }: HomePrompt,
+  maxTokens: number,
+  attempts: 1 | 2 = 1
 ): number => {
   const prices = parseModelRef(model)?.catalog.cost;
   if (prices === undefined) {
@@ -60,9 +65,11 @@ export const projectedSpendOf = (
   }
   const bytes = new TextEncoder().encode(system + prompt).length;
   // Prices are US dollars a million tokens, so tokens times price is
-  // millionths of a dollar.
+  // millionths of a dollar. Asked again, it reads its first answer too.
   return Math.ceil(
-    (bytes / bytesPerToken) * prices.input + answerTokens * prices.output
+    attempts *
+      ((bytes / bytesPerToken) * prices.input + maxTokens * prices.output) +
+      (attempts - 1) * maxTokens * prices.input
   );
 };
 
@@ -100,6 +107,8 @@ export const homeModelCall = async <Output>(
     schema: z.ZodType<Output>;
     /** The sources the prompt holds, for the audit log. */
     provenance: string[];
+    /** Most tokens it may answer, what it thinks first among them. */
+    maxTokens: number;
     timeoutMs: number;
     /** The small model, when the caller read it already. */
     modelId?: string | undefined;
@@ -110,12 +119,22 @@ export const homeModelCall = async <Output>(
   if (modelId === undefined) {
     throw modelErrors.create("model.no_provider");
   }
-  const projected = projectedSpendOf(modelId, call.prompt);
+  // An answer that doesn't fit is asked for once more only when the person
+  // waits for it: in the background, the next run tries again.
+  const asked = caller === "asked";
+  const projected = projectedSpendOf(
+    modelId,
+    call.prompt,
+    call.maxTokens,
+    asked ? 2 : 1
+  );
   const reserved = await own.reserveHomeSpend(
     person.userId,
     day,
     projected,
-    caller === "asked" ? null : homeSpendLimits[caller]
+    asked
+      ? null
+      : { under: homeSpendLimits[caller], within: homeSpendLimits.background }
   );
   if (!reserved) {
     throw new HomeSpentError();
@@ -125,6 +144,8 @@ export const homeModelCall = async <Output>(
     trigger: actorOf(person),
     work: { platform: "home_briefing" },
     effort: "low",
+    maxTokens: call.maxTokens,
+    askAgain: asked,
     timeoutMs: call.timeoutMs,
     provenance: call.provenance,
     system: call.prompt.system,

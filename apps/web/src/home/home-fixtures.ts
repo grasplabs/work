@@ -138,6 +138,7 @@ export const briefMeeting = (
     waitsOn: { type: "person", userId: person.userId },
     verdicts: [],
     prepared: null,
+    state: null,
     sending: "none",
     source: {
       id: "google-calendar",
@@ -202,6 +203,7 @@ export const briefReply = (
   waitsOn: { type: "person", userId: person.userId },
   verdicts: [],
   prepared,
+  state: "state-1",
   sending,
   source: {
     id: "gmail",
@@ -215,6 +217,7 @@ export const briefReply = (
     card: "needs_reply",
     priority: 2,
     consultSkills: [],
+    skills: "",
     needsCalendar: false,
     declineSuitable: false,
     thread: `thread-${hexChar}`,

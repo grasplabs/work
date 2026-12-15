@@ -49,6 +49,58 @@ const seenCard = async (
   return { ...card, prepared: card.prepared };
 };
 
+/** The languages a reply's days and months are read in: those Grasp speaks. */
+const languages = ["en", "de", "nl", "es", "fr"];
+
+/** The words that name a day or a month, in lower case. */
+const dayWords = (): Set<string> =>
+  new Set(
+    languages.flatMap((language) => {
+      const named = (
+        options: Intl.DateTimeFormatOptions,
+        dates: readonly number[]
+      ) => {
+        const format = new Intl.DateTimeFormat(language, {
+          ...options,
+          timeZone: "UTC",
+        });
+        return dates.map((date) => format.format(date).toLowerCase());
+      };
+      const near = new Intl.RelativeTimeFormat(language, { numeric: "auto" });
+      return [
+        ...named(
+          { weekday: "long" },
+          [4, 5, 6, 7, 8, 9, 10].map((day) => Date.UTC(2026, 0, day))
+        ),
+        ...named(
+          { month: "long" },
+          Array.from({ length: 12 }, (_, month) => Date.UTC(2026, month, 1))
+        ),
+        ...[0, 1].map((days) => near.format(days, "day").toLowerCase()),
+      ];
+    })
+  );
+
+/** What `text` says of when, however it is laid out: its figures, days and months. */
+const timingOf = (text: string): string => {
+  const days = dayWords();
+  return (text.toLowerCase().match(/\p{L}+(?:['’]\p{L}+)?|\d+/gu) ?? [])
+    .filter((word) => /^\d/u.test(word) || days.has(word))
+    .toSorted()
+    .join(" ");
+};
+
+/** Whether `body` names the times one of the drafts of `prepared` does, which its slots stand for. */
+const keepsTimes = (
+  { reply, options }: HomePrepared,
+  body: string
+): boolean => {
+  const said = timingOf(body);
+  return [reply ?? "", ...options.map((option) => option.body)].some(
+    (draft) => draft !== "" && timingOf(draft) === said
+  );
+};
+
 /** Refuses unless every one of `slots` is still to come and free in their own calendars. */
 const requireFree = async (
   env: Env,
@@ -56,9 +108,6 @@ const requireFree = async (
   reach: HomeReach,
   slots: HomePrepared["slots"]
 ): Promise<void> => {
-  if (slots.length === 0) {
-    return;
-  }
   const now = new Date();
   const spans = slots.map(({ start, end }) => ({
     start: Date.parse(start),
@@ -70,20 +119,18 @@ const requireFree = async (
   let taken: Awaited<ReturnType<typeof takenTimesOf>>;
   try {
     const { timeZone } = await daysAround(env, now);
-    const days = await Promise.all(
-      // Each on its own: they may be further apart than one read covers.
-      spans.map(
-        async ({ start, end }) =>
-          await takenTimesOf(
-            env,
-            person,
-            reach,
-            { from: new Date(start), until: new Date(end) },
-            timeZone
-          )
-      )
+    // One look over all of them: a draft offers none further apart than
+    // it read ahead (home-calls.ts `offerWindow`).
+    taken = await takenTimesOf(
+      env,
+      person,
+      reach,
+      {
+        from: new Date(Math.min(...spans.map(({ start }) => start))),
+        until: new Date(Math.max(...spans.map(({ end }) => end))),
+      },
+      timeZone
     );
-    taken = days.includes(null) ? null : days.flatMap((each) => each ?? []);
   } catch (error) {
     log.warn("home.calendar_unread", errorFields(error));
     throw homePreferencesErrors.create("home.calendar_unread");
@@ -137,6 +184,9 @@ export const sendReply = async (
     throw homePreferencesErrors.create("home.placeholder_left");
   }
   const reach = await homeReachOf(env, person);
+  if (!reach.connections.has(entry.cites[0]?.connectionId ?? "")) {
+    throw homePreferencesErrors.create("home.app_off");
+  }
   const suite = reach.suites.find(
     ({ connectionId }) => connectionId === entry.cites[0]?.connectionId
   );
@@ -164,7 +214,10 @@ export const sendReply = async (
     await own.dropHomeCard(userId, entry.key);
     throw homePreferencesErrors.create("home.thread_moved");
   }
-  if (!declines && !anyway) {
+  if (!declines && !anyway && prepared.slots.length > 0) {
+    if (!keepsTimes(prepared, body)) {
+      throw homePreferencesErrors.create("home.times_changed");
+    }
     await requireFree(env, person, reach, prepared.slots);
   }
   try {
@@ -204,6 +257,19 @@ export const runFollowUp = async (
   }
   if (action.done) {
     return;
+  }
+  // As it is now, not as it was when the draft was made: an app switched
+  // off since, or a tool turned off, does nothing more.
+  const { connections, tools } = await homeReachOf(env, person);
+  if (
+    !connections.has(action.connectionId) ||
+    !connections.has(entry.cites[0]?.connectionId ?? "") ||
+    !tools.some(
+      ({ connectionId, action: tool }) =>
+        connectionId === action.connectionId && tool === action.tool
+    )
+  ) {
+    throw homePreferencesErrors.create("home.app_off");
   }
   try {
     await homeCall(env, {

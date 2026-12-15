@@ -28931,3 +28931,15 @@ msgstr "Your reply may have been sent. Check your sent mail, and answer from you
 #: src/error-words.ts
 msgid "Your reply wasn't sent. Try again in a minute."
 msgstr "Your reply wasn't sent. Try again in a minute."
+
+#: src/settings/ai-providers.tsx
+msgid "{model}, and {smallModel} for small tasks"
+msgstr "{model}, and {smallModel} for small tasks"
+
+#: src/error-words.ts
+msgid "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
+msgstr "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
+
+#: src/error-words.ts
+msgid "You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway."
+msgstr "You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway."

@@ -150,8 +150,9 @@ export const buildHomeTriagePrompt = ({
     bodyOf(triage),
     tagged("mandatoryPolicies", policiesOf(mandatoryPolicies)),
   ].join("\n\n"),
+  // What stays the same between calls comes first, so a provider's prompt
+  // cache reads it: the time, and what it weighs, last.
   prompt: [
-    tagged("context", clock),
     tagged(
       "availableSkills",
       availableSpokes.map(({ card }) => ({
@@ -160,6 +161,7 @@ export const buildHomeTriagePrompt = ({
       }))
     ),
     tagged("preferences", preferences),
+    tagged("context", clock),
     tagged("openStackCards", openStackCards),
     tagged("data", data),
   ].join("\n\n"),
@@ -251,11 +253,12 @@ export const buildHomeDraftPrompt = ({
       }))
     ),
   ].join("\n\n"),
+  // As above: the time after what stays the same.
   prompt: [
-    tagged("context", clock),
     tagged("preferences", preferences),
     tagged("you", you),
     tagged("followUpTools", followUpTools),
+    tagged("context", clock),
     ...items.map((item) =>
       [
         "<item>",

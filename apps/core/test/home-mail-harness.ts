@@ -237,6 +237,10 @@ export const ownGmail = async (person: Person, clock?: Date) => {
       }));
       await set();
     },
+    /** Google fails the next read of the conversation `thread`. */
+    failRead: async (thread: string): Promise<void> => {
+      await google({ failNext: thread, failStatus: 400 });
+    },
     /** Google fails the next mail sent: after taking it (a lost answer), or refusing it. */
     failSend: async (how: "lost" | "refused"): Promise<void> => {
       await google({
@@ -278,11 +282,16 @@ export const askedText = ({ body }: SentRequest): string =>
 const isDraft = (request: SentRequest): boolean =>
   askedText(request).includes("# Home draft");
 
-const asReply = (value: unknown): ProviderReply => ({
-  text: JSON.stringify(value),
-  inputTokens: 1000,
-  outputTokens: 200,
-});
+/** What a call takes of a working day's mail: the triage of a dozen mails, and three drafts. */
+const usual = {
+  triage: { inputTokens: 4000, outputTokens: 500 },
+  draft: { inputTokens: 4000, outputTokens: 900 },
+};
+
+const asReply = (
+  value: unknown,
+  tokens: (typeof usual)["draft"]
+): ProviderReply => ({ text: JSON.stringify(value), ...tokens });
 
 /** A triage's card of thread `id`, with what else the model says of it. */
 export const triaged = (id: string, more: Record<string, unknown> = {}) => ({
@@ -333,7 +342,9 @@ export const homeModel = async ({
   const provider = await answeringProvider((requests) => {
     const last = requests.at(-1);
     const answer = last === undefined ? null : answerTo(last);
-    return answer === null ? undefined : asReply(answer);
+    return last === undefined || answer === null
+      ? undefined
+      : asReply(answer, isDraft(last) ? usual.draft : usual.triage);
   });
   return {
     triages: () =>

@@ -82,6 +82,7 @@ const canMake = { canMake: true };
 
 describe("Home's mail", () => {
   afterEach(() => {
+    vi.useRealTimers();
     closeHome();
   });
 
@@ -343,6 +344,29 @@ describe("Home's mail", () => {
     });
   });
 
+  it("offers to send anyway a reply whose times the person changed themselves", async () => {
+    const mail = briefReply("1", "Pick a time", { prepared: preparedReply() });
+    const { asked } = await openHome({
+      items: [mail],
+      brief: canMake,
+      sendRefusals: ["home.times_changed"],
+    });
+
+    await press(buttonIn(shown(), "Send"));
+    const why = shown().querySelector('[role="alert"]')?.textContent;
+    await press(buttonIn(shown(), "Send anyway"));
+
+    expect({
+      why,
+      anyway: asked.replies.map(({ anyway }) => anyway),
+      said: said(),
+    }).toStrictEqual({
+      why: "You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway.",
+      anyway: [false, true],
+      said: "Sent your reply: Pick a time",
+    });
+  });
+
   it("prepares a conversation that went on anew, and says the person's words were for the one before", async () => {
     const mail = briefReply("1", "Pick a time", {
       prepared: preparedReply({ revision: "old" }),
@@ -394,6 +418,70 @@ describe("Home's mail", () => {
     expect({ opened, after: asked.prepares.slice(1) }).toStrictEqual({
       opened: [{ itemIds: ids.slice(0, 3), ahead: true }],
       after: [{ itemIds: ids.slice(3, 4), ahead: true }],
+    });
+  });
+
+  it("tries a mail once on its own when it got nothing beside others, then leaves it to the person", async () => {
+    const first = briefReply("1", "First", { priority: 1 });
+    const second = briefReply("2", "Second");
+    const { asked } = await openHome({
+      items: [first, second],
+      brief: canMake,
+      unmade: { [first.id]: ["retryable"] },
+      drafts: { [first.id]: preparedReply() },
+    });
+    const ready = isOff(buttonIn(shown(), "Send"));
+    await step("Next mail");
+
+    expect({
+      ready,
+      offered: buttonIn(shown(), "Prepare reply") !== undefined,
+      prepares: asked.prepares,
+    }).toStrictEqual({
+      ready: false,
+      offered: true,
+      prepares: [
+        { itemIds: [first.id, second.id], ahead: true },
+        { itemIds: [first.id], ahead: true },
+        { itemIds: [second.id], ahead: true },
+      ],
+    });
+  });
+
+  it("looks again at a mail another run prepares, until its reply is there", async () => {
+    const mails = ["1", "2", "3", "4"].map((id) =>
+      briefReply(id, `Mail ${id}`, {
+        priority: Number(id),
+        prepared: id === "4" ? null : preparedReply({ revision: id }),
+      })
+    );
+    const last = mails[3]?.id ?? "";
+    const { asked } = await openHome({
+      items: mails,
+      brief: canMake,
+      unmade: { [last]: ["preparing"] },
+      drafts: { [last]: preparedReply({ revision: "4" }) },
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await step("Next mail");
+    await step("Next mail");
+    await step("Next mail");
+    const waiting = {
+      busy: shown().textContent.includes("Preparing your reply…"),
+      asked: asked.prepares.length,
+    };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    const ready = isOff(buttonIn(shown(), "Send"));
+
+    expect({ waiting, ready, prepares: asked.prepares }).toStrictEqual({
+      waiting: { busy: true, asked: 1 },
+      ready: false,
+      prepares: [
+        { itemIds: [last], ahead: true },
+        { itemIds: [last], ahead: true },
+      ],
     });
   });
 

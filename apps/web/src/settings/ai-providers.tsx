@@ -11,6 +11,7 @@ import type {
   AiProviderStatus,
   AiSmallModelListed,
   AiSource,
+  GraspAiListed,
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
 import { ConnectApiKey } from "@grasp-os/ui/blocks/connect-api-key-01/connect-api-key-01";
@@ -950,8 +951,8 @@ const Fallbacks = ({
  * One chosen that can't be used now (its provider removed, or the model
  * no longer offered) stays in the field, not to be chosen again, with a
  * warning that Automatic's is used meanwhile, for whoever reads the row.
- * On Grasp's AI, Grasp's one model, which every call goes to: shown, not
- * offered, as what was chosen waits for the organization's own keys.
+ * On Grasp's AI, Grasp's own model for them: shown, not offered, as what
+ * was chosen waits for the organization's own keys.
  */
 const SmallModel = ({
   providers,
@@ -973,7 +974,7 @@ const SmallModel = ({
   offered: AiProvidersListing["offered"];
   /** The model Automatic goes to now: none, and no row on the organization's own keys, until there is a default. */
   automatic: string | null;
-  /** Grasp's AI's model while the organization runs on it, which its small tasks go to whatever was chosen. */
+  /** Grasp's model for small tasks while the organization runs on Grasp's AI, which they go to whatever was chosen. */
   onGrasp: string | undefined;
   editable: boolean;
   onChoose: (model: string | null) => Promise<boolean>;
@@ -1197,7 +1198,7 @@ const Routing = ({
 }: {
   providers: readonly AiProviderListed[];
   offered: AiProvidersListing["offered"];
-  /** Grasp's AI's model while the organization runs on it. */
+  /** Grasp's model for small tasks while the organization runs on Grasp's AI. */
   onGrasp: string | undefined;
   choice: AiModelChoiceNow | null;
   /** The custom endpoint's models named so far. */
@@ -1318,7 +1319,7 @@ const Models = ({
 }: {
   providers: readonly AiProviderListed[];
   offered: AiProvidersListing["offered"];
-  /** Grasp's AI's model while the organization runs on it. */
+  /** Grasp's model for small tasks while the organization runs on Grasp's AI. */
   onGrasp: string | undefined;
   /** As core read it: never a model of a provider no longer connected. */
   choice: AiModelChoiceNow | null;
@@ -1450,13 +1451,26 @@ const testModelOf = (
   );
 };
 
+/** The models Grasp's AI runs on, as a sentence names them: the main one, and the one for small tasks when it is another. */
+const useGraspModels = () => {
+  const { t } = useLingui();
+  return (grasp: GraspAiListed): string => {
+    const model = grasp.model.name;
+    const smallModel = grasp.small.name;
+    return model === smallModel
+      ? model
+      : t`${model}, and ${smallModel} for small tasks`;
+  };
+};
+
 /** What switching to `to` does, for everyone, said before it happens. */
 const useSwitchConsequence = () => {
   const { t } = useLingui();
+  const graspModelsOf = useGraspModels();
   return (to: AiSource, listing: AiProvidersListing): string => {
     const { grasp: graspAi, providers, choice } = listing;
     if (to === "grasp") {
-      const model = graspAi.model.name;
+      const model = graspModelsOf(graspAi);
       const limit = formatDollars(graspAi.month.limitUsd);
       const runs = graspAi.month.reached
         ? t`This month’s limit of ${limit} on Grasp’s AI is already reached, so AI stops for every chat, app, and workflow in your company until next month, or until you switch back.`
@@ -1650,7 +1664,7 @@ const GraspUsage = ({
 /**
  * Whose AI the organization runs on: Grasp's AI, paid for by use up to a
  * month's limit, or its own provider keys; and, for the organization's own
- * admins, the way to switch. On Grasp's AI the model every call goes to and
+ * admins, the way to switch. On Grasp's AI the models its calls go to and
  * the month's use follow, a row each, while it is there to answer; why it
  * doesn't stands last. Shown where this deployment offers Grasp's AI, or
  * the organization is on it.
@@ -1721,6 +1735,23 @@ const Source = ({
               </ItemActions>
             </Item>
           </div>
+          {graspAi.small.model === graspAi.model.model ? null : (
+            <div {...stylex.props(styles.part)}>
+              <Item size="xs">
+                <ItemContent>
+                  <ItemTitle>{t`Small-task model`}</ItemTitle>
+                  <ItemDescription>
+                    {t`Used for chat titles and other short background text`}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Text as="span" size="sm">
+                    {graspAi.small.name}
+                  </Text>
+                </ItemActions>
+              </Item>
+            </div>
+          )}
           <GraspUsage month={graspAi.month} />
         </>
       ) : null}
@@ -2045,7 +2076,7 @@ export const AiProvidersSettings = ({
                 offered={offered}
                 onGrasp={
                   listing.source === "grasp"
-                    ? listing.grasp.model.name
+                    ? listing.grasp.small.name
                     : undefined
                 }
                 providers={providers}

@@ -28931,3 +28931,15 @@ msgstr "Je antwoord is misschien verstuurd. Kijk bij je verzonden mail, en antwo
 #: src/error-words.ts
 msgid "Your reply wasn't sent. Try again in a minute."
 msgstr "Je antwoord is niet verstuurd. Probeer het over een minuut opnieuw."
+
+#: src/settings/ai-providers.tsx
+msgid "{model}, and {smallModel} for small tasks"
+msgstr "{model}, en {smallModel} voor kleine taken"
+
+#: src/error-words.ts
+msgid "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
+msgstr "Home gebruikt deze app niet meer. Zet hem aan in de voorkeuren voor Home, of doe het in de app zelf."
+
+#: src/error-words.ts
+msgid "You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway."
+msgstr "Je hebt de tijden in dit antwoord aangepast, dus ze zijn niet nagekeken in je agenda. Kijk ze zelf na en verstuur het dan toch."

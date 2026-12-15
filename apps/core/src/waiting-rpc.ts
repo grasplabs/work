@@ -65,6 +65,7 @@ import { insertWhere } from "./db/insert-where.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
+import { shownPrepared } from "./home-choices.ts";
 import { modelSettings } from "./models.ts";
 import { waitingNotifications } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
@@ -413,13 +414,15 @@ const recordSyncRow = (
 /**
  * Stale or failing mail/calendar syncs among `personId`'s own enabled active
  * connections, read from `brain_sync_sources` (`person_id = personId` alone:
- * never shared connections or another person's rows).
+ * never shared connections or another person's rows), and those whose newest
+ * items the last brief couldn't fetch (`unreadAt`), until they synced since.
  */
 const syncIssuesOf = async (
   env: Env,
   personId: string,
   enabledIds: readonly string[],
   ownActive: ReadonlyMap<string, ListedConnection>,
+  unreadAt: ReadonlyMap<string, number>,
   now: number
 ): Promise<BriefSyncIssue[]> => {
   if (enabledIds.length === 0) {
@@ -467,7 +470,12 @@ const syncIssuesOf = async (
     const stale = [...state.feeds.values()].some(
       (syncedAt) => syncedAt !== null && now - syncedAt > homeBriefSyncStaleMs
     );
-    if (state.failing || stale) {
+    const missed = unreadAt.get(connectionId);
+    const failing =
+      state.failing ||
+      (missed !== undefined &&
+        (state.latestSuccess === null || state.latestSuccess < missed));
+    if (failing || stale) {
       const label =
         (nameCounts.get(connection.name) ?? 0) > 1 &&
         connection.accountName !== null &&
@@ -477,7 +485,7 @@ const syncIssuesOf = async (
       issues.push({
         connectionId,
         name: label,
-        status: state.failing ? "failing" : "stale",
+        status: failing ? "failing" : "stale",
         lastSuccessAt:
           state.latestSuccess === null
             ? null
@@ -714,26 +722,37 @@ const parts: Parts = {
       const connectionId = entry.cites[0]?.connectionId;
       return connectionId !== undefined && enabledSet.has(connectionId);
     });
-    const items: BriefItem[] = entries.map(({ id, entry, prepared }) => ({
-      kind: "brief",
-      id,
-      at: entry.at,
-      urgent: false,
-      waitsOn: forMe,
-      verdicts: [],
-      entry,
-      prepared,
-      sending: sendingOf(
+    const items: BriefItem[] = entries.map(
+      ({ id, entry, prepared, state }) => ({
+        kind: "brief",
+        id,
+        at: entry.at,
+        urgent: false,
+        waitsOn: forMe,
+        verdicts: [],
         entry,
-        ownActive.get(entry.cites[0]?.connectionId ?? ""),
-        classes.includes("reach-others")
-      ),
-    }));
+        prepared:
+          prepared === null ? null : shownPrepared(prepared, enabledSet),
+        state,
+        sending: sendingOf(
+          entry,
+          ownActive.get(entry.cites[0]?.connectionId ?? ""),
+          classes.includes("reach-others")
+        ),
+      })
+    );
     const syncIssues = await syncIssuesOf(
       env,
       person.userId,
       enabledIds,
       ownActive,
+      new Map(
+        (keptBrief.brief?.sources ?? []).flatMap(({ connectionId, unreadAt }) =>
+          unreadAt === null
+            ? []
+            : [[connectionId, Date.parse(unreadAt)] as const]
+        )
+      ),
       Date.now()
     );
     return {
@@ -1288,7 +1307,8 @@ const withoutAnswered = (
       ) {
         return [];
       }
-      const latest = Date.parse(item.entry.latestAt);
+      // Of any mail the card answers, one added to it since too.
+      const latest = Date.parse(item.entry.at ?? item.entry.latestAt);
       return latest > Date.parse(state.updatedAt) && latest <= now
         ? [item.id]
         : [];

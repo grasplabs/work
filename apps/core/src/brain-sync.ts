@@ -4680,8 +4680,9 @@ const homeDeltaMaxPasses = 2;
 
 /**
  * Applies one batch of outboxed Brain pages (`outboxed`), settles them with
- * `ackBrainPages`, and reports how many events were settled and whether any
- * applied page still has more pages waiting (`more`).
+ * `ackBrainPages`, and reports how many events were settled, whether any
+ * applied page still has more pages waiting (`more`), and the connections of
+ * which a page wasn't applied (`behind`).
  */
 const applyOutboxedBrainPages = async (
   env: Env,
@@ -4691,8 +4692,13 @@ const applyOutboxedBrainPages = async (
   atConnect: AtConnect,
   outboxed: readonly OutboxedConnectorEvent[],
   onPersonalHomeChanged?: (personId: string) => void
-): Promise<{ settled: number; appliedWithMore: boolean }> => {
+): Promise<{
+  settled: number;
+  appliedWithMore: boolean;
+  behind: ReadonlySet<string>;
+}> => {
   const { pages, unreadable } = pagesOf(outboxed);
+  const applied = new Set<(typeof pages)[number]>();
   const done: string[] = [];
   const failed: string[] = [];
   let appliedWithMore = false;
@@ -4724,8 +4730,9 @@ const applyOutboxedBrainPages = async (
         leaseId,
         onPersonalHomeChanged
       );
-      if (outcome === "applied" && page.more) {
-        appliedWithMore = true;
+      if (outcome === "applied") {
+        applied.add(page);
+        appliedWithMore ||= page.more;
       }
       ({ applied: done, waits: failed, refused: unreadable })[outcome].push(
         ...ids
@@ -4755,7 +4762,13 @@ const applyOutboxedBrainPages = async (
   if (stopped !== undefined) {
     throw stopped;
   }
-  return { settled, appliedWithMore };
+  return {
+    settled,
+    appliedWithMore,
+    behind: new Set(
+      pages.flatMap((page) => (applied.has(page) ? [] : [page.connectionId]))
+    ),
+  };
 };
 
 /**
@@ -4805,19 +4818,20 @@ const applyBrainPages = async (
  * connect (respecting rate-limit and error backoff), pulls at most 2 pages per
  * source within a tight subrequest budget, and applies them straight into the
  * person's personal Brain store. Strictly non-fatal: logs and returns on any
- * error or budget limit so "Look again" always proceeds on existing Brain state.
+ * error or budget limit so "Look again" always proceeds on existing Brain
+ * state. Answers the connections whose newest items it didn't bring in: after
+ * a failure, all of them.
  */
 export const syncPersonalHomeDelta = async (
   env: Env,
   personId: string,
   connectionIds: readonly string[]
-): Promise<void> => {
-  const connections = [...new Set(connectionIds)].slice(
-    0,
-    brainDeltaConnectionsMax
-  );
+): Promise<ReadonlySet<string>> => {
+  const asked = [...new Set(connectionIds)];
+  const connections = asked.slice(0, brainDeltaConnectionsMax);
+  const past = asked.slice(brainDeltaConnectionsMax);
   if (connections.length === 0 || homeDeltaSyncTypes.length === 0) {
-    return;
+    return new Set(past);
   }
   const db = drizzle(env.DB);
   const budget: Budget = { left: homeDeltaCallsMax };
@@ -4827,20 +4841,24 @@ export const syncPersonalHomeDelta = async (
     personal: new Map(),
     erasable: new Set(),
   };
+  // What the last pass left: each pass goes on where the one before stopped.
+  let left: string[] = [];
+  const notApplied = new Set<string>();
   try {
     for (let pass = 0; pass < homeDeltaMaxPasses; pass += 1) {
       spend(budget, 1);
       // oxlint-disable-next-line no-await-in-loop -- at most 2 bounded delta passes
-      const { pages } = await env.CONNECT.syncBrainDelta({
+      const { pages, behind } = await env.CONNECT.syncBrainDelta({
         ownerUserId: personId,
         connections,
         syncs: [...homeDeltaSyncTypes],
       });
+      left = behind;
       if (pages.length === 0) {
-        return;
+        break;
       }
       // oxlint-disable-next-line no-await-in-loop -- apply and ack before checking page 2
-      const { settled, appliedWithMore } = await applyOutboxedBrainPages(
+      const taken = await applyOutboxedBrainPages(
         env,
         db,
         budget,
@@ -4848,19 +4866,24 @@ export const syncPersonalHomeDelta = async (
         atConnect,
         pages
       );
-      if (settled === 0 || !appliedWithMore) {
-        return;
+      for (const id of taken.behind) {
+        notApplied.add(id);
+      }
+      if (taken.settled === 0 || !taken.appliedWithMore) {
+        break;
       }
     }
+    return new Set([...past, ...left, ...notApplied]);
   } catch (error) {
     if (stoppedFor(error, "budget")) {
       log.info("home.delta_sync_budget_spent", { personId });
-      return;
+    } else {
+      log.warn("home.delta_sync_failed", {
+        personId,
+        ...errorFields(error),
+      });
     }
-    log.warn("home.delta_sync_failed", {
-      personId,
-      ...errorFields(error),
-    });
+    return new Set(asked);
   }
 };
 

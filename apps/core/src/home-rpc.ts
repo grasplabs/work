@@ -36,12 +36,11 @@ import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
 import {
   erasedSql,
-  homeChoicesOf,
   makeHomeBrief,
   pruneBriefStates,
   standing,
-  usableBy,
 } from "./home-brief.ts";
+import { homeChoicesOf, usableBy } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
 import { runFollowUp, sendReply } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
@@ -310,8 +309,13 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         | { status: "lapsed" | "changed" };
       try {
         // Pull any freshly arrived mail or calendar items right away before
-        // building the brief; strictly non-fatal if connect is slow or limited.
-        await syncPersonalHomeDelta(this.#env, person.userId, enabledIds);
+        // building the brief; strictly non-fatal if connect is slow or
+        // limited: the brief then says which couldn't be.
+        const unread = await syncPersonalHomeDelta(
+          this.#env,
+          person.userId,
+          enabledIds
+        );
         const { brief, threadDecisions } = await makeHomeBrief(
           this.#env,
           person,
@@ -319,7 +323,8 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
           usable,
           new Date(),
           priorBrief.brief,
-          cachedMap
+          cachedMap,
+          { unread }
         );
         published = await own.publishHomeBrief(
           person.userId,

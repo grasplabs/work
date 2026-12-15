@@ -12,12 +12,12 @@ import { homeBriefAutoMinIntervalMs } from "./home-brief-cache.ts";
 import {
   daysAround,
   erasedSql,
-  homeChoicesOf,
   makeHomeBrief,
   pruneBriefStates,
+  setAsideAmong,
   standing,
-  usableConnectionsFor,
 } from "./home-brief.ts";
+import { homeChoicesOf, usableConnectionsFor } from "./home-choices.ts";
 import { prepareCards } from "./home-drafts.ts";
 import { activeSmallModel, HomeSpentError } from "./home-spend.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
@@ -80,10 +80,16 @@ const prepareFirst = async (
       env,
       personalWorkspaceId(person.userId)
     ).homeBriefForFeed(person.userId);
-    const first = entries
-      .filter(({ entry }) => entry.kind === "reply")
-      .slice(0, homeBriefLimits.maxPrepared)
-      .map(({ id }) => id);
+    const cards = entries.flatMap(({ id, entry }) =>
+      entry.kind === "reply"
+        ? [{ itemId: id, at: Date.parse(entry.at ?? entry.latestAt) }]
+        : []
+    );
+    const aside = await setAsideAmong(env, person.userId, cards, now);
+    const first = cards
+      .map(({ itemId }) => itemId)
+      .filter((itemId) => !aside.has(itemId))
+      .slice(0, homeBriefLimits.maxPrepared);
     if (first.length > 0) {
       await prepareCards(env, person, { itemIds: first, ahead: true }, now);
     }

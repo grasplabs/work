@@ -3152,6 +3152,8 @@ export type BrainDeltaRequest = z.infer<typeof brainDeltaRequestSchema>;
 export interface BrainDeltaResult {
   polled: number;
   pages: OutboxedConnectorEvent[];
+  /** The connections of which not everything new was read just now. */
+  behind: string[];
 }
 
 /**

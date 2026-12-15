@@ -19,7 +19,7 @@ export const homeBriefAutoMinIntervalMs = 5 * 60 * 1000;
  * One cached per-thread mail triage decision persisted in `Workspace`'s
  * `home_brief_threads` table (`verdict: "reply"` with its rendered entry, or
  * `"ignore"` with `entry: null`), keyed by thread key and validated by its
- * fingerprint `(latestAt, messages, latestCiteKey, latestVersion, rulesHash)`.
+ * fingerprint `(latestAt, latestCiteKey, latestVersion, contextHash)`.
  */
 export const homeBriefThreadDecisionSchema = z.discriminatedUnion("verdict", [
   z.strictObject({
@@ -46,13 +46,19 @@ export const homeCardClaimMs = 3 * 60 * 1000;
 /** Version of the prompt and shape of what is prepared: bump to prepare every card again. */
 const preparedVersion = 1;
 
-/** Which state of a card something was prepared for: its thread's, and what it needs. */
+/**
+ * Which state of a card something was prepared for: the messages it
+ * answers, what it needs and the skills that prepare it. The one answer to
+ * "is this draft still the card's?", for core and the page alike
+ * (`BriefItem.state`).
+ */
 export const homeCardStateOf = async ({
   card,
+  cites,
   latestAt,
   version,
-  messages,
   consultSkills,
+  skills,
   needsCalendar,
   declineSuitable,
   related,
@@ -61,13 +67,18 @@ export const homeCardStateOf = async ({
     JSON.stringify([
       preparedVersion,
       card,
+      cites[0]?.key,
       latestAt,
       version,
-      messages,
       consultSkills,
+      skills,
       needsCalendar,
       declineSuitable,
-      related.map(({ key, fingerprint }) => [key, fingerprint]),
+      related.map(({ key, cite, version: weighed }) => [
+        key,
+        cite.key,
+        weighed,
+      ]),
     ])
   );
 
@@ -77,6 +88,8 @@ export interface HomeCard {
   entry: ReplyBriefEntry;
   state: string;
   prepared: HomePrepared | null;
+  /** Whether a run prepares it now. */
+  claimed: boolean;
   attempt: number;
 }
 

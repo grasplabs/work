@@ -1830,14 +1830,26 @@ describe("the Brain's sources", () => {
       syncs: [notes],
     });
 
-    // Source currently leased by an in-flight regular sync (`poll_at <= now + readLeaseMs`):
-    // delta MUST NOT break the active lease or double-poll it.
+    // Source currently leased by an in-flight regular sync (`leased_until` its
+    // `poll_at`): delta MUST NOT break the active lease or double-poll it.
     await env.DB.prepare(
-      "UPDATE event_sources SET poll_at = ?, limited_since = NULL, failures = 0, quiet = 0 WHERE connection_id = ? AND type = ?"
+      "UPDATE event_sources SET poll_at = ?1, leased_until = ?1, read_at = ?2, limited_since = NULL, failures = 0, quiet = 0 WHERE connection_id = ?3 AND type = ?4"
     )
-      .bind(now + 90_000, personal, notes)
+      .bind(now + 90_000, now - 10 * 60_000, personal, notes)
       .run();
     const whileLeased = await exports.default.syncBrainDelta({
+      ownerUserId: owner.userId,
+      connections: [personal],
+      syncs: [notes],
+    });
+
+    // The same moment, but only when it is next due: read now all the same.
+    await env.DB.prepare(
+      "UPDATE event_sources SET leased_until = ? WHERE connection_id = ? AND type = ?"
+    )
+      .bind(now - 60_000, personal, notes)
+      .run();
+    const dueSoon = await exports.default.syncBrainDelta({
       ownerUserId: owner.userId,
       connections: [personal],
       syncs: [notes],
@@ -1846,6 +1858,7 @@ describe("the Brain's sources", () => {
     expect({
       wokenPolled: woken.polled,
       wokenParts,
+      wokenBehind: woken.behind,
       whileLimited: {
         polled: whileLimited.polled,
         pages: whileLimited.pages.length,
@@ -1857,13 +1870,26 @@ describe("the Brain's sources", () => {
       whileLeased: {
         polled: whileLeased.polled,
         pages: whileLeased.pages.length,
+        behind: whileLeased.behind,
+      },
+      dueSoon: {
+        polled: dueSoon.polled,
+        parts: partsOf(dueSoon.pages),
+        behind: dueSoon.behind,
       },
     }).toStrictEqual({
       wokenPolled: 1,
       wokenParts: [["changes", false, ["n4"], []]],
+      // Never another person's connection, or a shared one.
+      wokenBehind: [],
       whileLimited: { polled: 0, pages: 0 },
       whileFailing: { polled: 0, pages: 0 },
-      whileLeased: { polled: 0, pages: 0 },
+      whileLeased: { polled: 0, pages: 0, behind: [personal] },
+      dueSoon: {
+        polled: 1,
+        parts: [["changes", false, ["n5"], []]],
+        behind: [],
+      },
     });
   });
 });

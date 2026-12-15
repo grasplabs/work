@@ -329,6 +329,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "home.thread_moved": msg`This conversation changed since the reply was written. Look again before you answer.`,
   "home.slot_taken": msg`A time in your reply is no longer free in your calendar. Change it, or send it anyway.`,
   "home.calendar_unread": msg`Your calendar couldn't be checked for the times in your reply. Try again, or send it anyway.`,
+  "home.times_changed": msg`You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway.`,
+  "home.app_off": msg`Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself.`,
   "home.sending_off": msg`Your company hasn't turned on sending mail from Grasp.`,
   "home.send_failed": msg`Your reply wasn't sent. Try again in a minute.`,
   "home.send_unknown": msg`Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there.`,

@@ -63,6 +63,12 @@ export const homePreferencesErrors = defineErrorFamily({
     "A time in your reply is no longer free in your calendar. Change it, or send it anyway.",
   "home.calendar_unread":
     "Your calendar couldn't be checked for the times in your reply. Try again, or send it anyway.",
+  // They changed when they offer to meet after it was checked.
+  "home.times_changed":
+    "You changed the times in this reply, so they weren't checked in your calendar. Check them yourself, then send it anyway.",
+  // Switched off in Home preferences, or disconnected, since it was shown.
+  "home.app_off":
+    "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself.",
   "home.sending_off": "Your company hasn't turned on sending mail from Grasp.",
   "home.send_failed": "Your reply wasn't sent. Try again in a minute.",
   // Never sent again by itself: it may have gone out.
@@ -150,8 +156,8 @@ export interface HomePreferencesView {
 
 /** The bounds of a brief. */
 export const homeBriefLimits = {
-  /** Most entries: half for meetings, half for mail (core's home-brief.ts). */
-  maxEntries: 24,
+  /** Most entries: twelve for meetings, the rest for mail (core's home-brief.ts). */
+  maxEntries: 60,
   /** Longest entry, in characters: one line. */
   maxEntryLength: 160,
   /** Longest mail reply title, in characters: fits one line cleanly. */
@@ -226,11 +232,16 @@ const briefSourceSchema = z.strictObject({
   name: z.string(),
   /**
    * How much of it the brief weighed: its meetings listed, and its mail
-   * threads the model was asked about.
+   * threads that were weighed as they are now.
    */
   items: z.int().min(0),
   /** Whether Grasp holds anything synced from it that they may read. */
   synced: z.boolean(),
+  /**
+   * When its newest items couldn't be fetched before the brief was made
+   * (ISO 8601), or null when they were, or weren't asked for.
+   */
+  unreadAt: z.iso.datetime().nullable(),
   /** Whether more mail came in the window than the brief weighed. */
   more: z.boolean(),
   /**
@@ -270,6 +281,12 @@ const relatedThreadSchema = z.strictObject({
   key: z.string().min(1).max(homeBriefLimits.maxKeyLength),
   /** Which state of that thread was weighed (core's home-brief.ts). */
   fingerprint: z.string().min(1).max(128),
+  /** Its latest message, as it was weighed. */
+  cite: citedSchema,
+  version: z.int().min(1),
+  sentAt: z.iso.datetime({ offset: true }),
+  /** Who sent that message, by address. */
+  address: z.string().min(3).max(254).nullable(),
   from: z.string().min(1).max(homeBriefLimits.maxSenderLength).nullable(),
   subject: z.string().min(1).max(homeBriefLimits.maxSubjectLength).nullable(),
   mailUrl: httpsUrlSchema,
@@ -286,6 +303,8 @@ export const replyBriefEntrySchema = z.strictObject({
   priority: z.int().min(1).max(5),
   /** The skills that help prepare it, by name. */
   consultSkills: z.array(z.string().max(64)).max(homeSkillLimits.consultSkills),
+  /** Names the skills it is prepared by, as they were when the brief was made. */
+  skills: z.string().max(128),
   /** Whether preparing it needs their free time. */
   needsCalendar: z.boolean(),
   /** Whether a polite no is a real option. */
@@ -451,19 +470,27 @@ const briefItemId = z.string().regex(/^brief:[0-9a-f]{64}$/u);
 
 /**
  * Prepares cards of the person's own brief, all in one model call.
- * `ahead`: not asked for by the person, only so the next card is ready; it
- * stops once Home spent its share of the day.
+ * `ahead`: not asked for by the person, only so a card is ready when they
+ * come to it; it stops once Home spent its share of the day.
  */
 export const prepareCardsSchema = z.strictObject({
   itemIds: z.array(briefItemId).min(1).max(homeBriefLimits.maxPrepared),
   ahead: z.boolean(),
 });
 
-/** What became of the cards asked for, each by its item ID. */
+/** Where preparing one card stands. */
+export type PreparedCard =
+  | { status: "ready"; prepared: HomePrepared }
+  /** Another run prepares it now: asking again tells when it is ready. */
+  | { status: "preparing" }
+  /** This run made nothing for it: asked for on its own, it may. */
+  | { status: "retryable" }
+  /** None is prepared ahead any more today: the person can still ask for it. */
+  | { status: "paused" };
+
+/** Where each card asked for stands, by its item ID. */
 export interface PreparedCards {
-  cards: Record<string, HomePrepared>;
-  /** None prepared ahead any more today: opening a card still prepares it. */
-  paused: boolean;
+  cards: Record<string, PreparedCard>;
 }
 
 /** Sends the person's reply to a card's thread, from their own mailbox. */
@@ -553,7 +580,7 @@ export interface HomeApi {
   /**
    * Prepares mail cards of their brief: the reply, the options of a
    * decision, why it matters and who it would go to. One already prepared
-   * is given as it is; one being prepared elsewhere is left out.
+   * is given as it is, with no model asked.
    */
   prepareCards: (
     input: z.input<typeof prepareCardsSchema>
@@ -562,9 +589,11 @@ export interface HomeApi {
    * Sends their reply in the card's own thread, from their own mailbox, to
    * the people the card showed, and marks the card done. Refused with
    * nothing sent while a gap in brackets is left (`home.placeholder_left`),
-   * once the thread or its people changed (`home.thread_moved`), and, unless
-   * `anyway`, for a time no longer free (`home.slot_taken`) or that can't be
-   * checked (`home.calendar_unread`).
+   * once the thread or its people changed (`home.thread_moved`), once Home
+   * no longer uses its mailbox (`home.app_off`), and, unless `anyway`, for a
+   * time no longer free (`home.slot_taken`), one that can't be checked
+   * (`home.calendar_unread`) or one the person wrote over the draft's
+   * (`home.times_changed`).
    */
   sendReply: (
     input: z.input<typeof sendReplySchema>

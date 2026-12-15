@@ -39,6 +39,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import type { GraspAiModel } from "./ai-model-choice.ts";
 import {
   aiModelsKind,
   aiRoutesOf,
@@ -49,6 +50,7 @@ import {
   choiceOf,
   graspAiAvailable,
   graspAiOf,
+  graspSmallModelOf,
   isConnectedModel,
   isUsableSmallModel,
   readAiSettings,
@@ -235,10 +237,14 @@ const platformUses = (env: Env): AiPlatformUse[] => {
   ];
 };
 
+/** `model` as the catalog names it: none once it no longer lists it. */
+const namedOf = ({ provider, model }: GraspAiModel) =>
+  catalogModelsOf(provider).find((each) => each.model === model);
+
 /**
  * Grasp's AI as an organization's admins see it: its one model (the one
- * Grasp's staff chose, `chosen`, where it runs here), where it runs, and
- * whether it can be chosen here.
+ * Grasp's staff chose, `chosen`, where it runs here), the one its small
+ * tasks go to, where it runs, and whether it can be chosen here.
  */
 const graspListed = (
   env: Env,
@@ -249,12 +255,12 @@ const graspListed = (
   // Where Grasp has no key for it, the first it would run on, shown as not available.
   const here = graspAiOf(routes, chosen);
   const grasp = here ?? graspAi.models[0];
-  const model = catalogModelsOf(grasp.provider).find(
-    (each) => each.model === grasp.model
-  );
+  const model = namedOf(grasp);
+  const small = graspSmallModelOf(routes, grasp);
   return {
     available: model !== undefined && here !== undefined,
     model: model ?? { model: grasp.model, name: grasp.model },
+    small: namedOf(small) ?? { model: small.model, name: small.model },
     whereItRuns:
       platformRouteOf(grasp.provider, usualHostsOf(env))?.whereItRuns ??
       aiProviders[grasp.provider].whereItRuns,

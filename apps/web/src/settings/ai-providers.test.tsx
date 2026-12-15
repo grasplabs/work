@@ -156,6 +156,7 @@ const fakeAiProviders = ({
             model: "anthropic/claude-sonnet-5-5",
             name: "Claude Sonnet 5.5",
           },
+          small: { model: "openai/gpt-6-luna", name: "GPT-6 Luna" },
           whereItRuns: "Anthropic, United States",
           month: {
             spentUsd: graspSpentUsd,
@@ -1190,7 +1191,7 @@ describe("Settings › AI providers", () => {
       },
     }).toStrictEqual({
       readOnly: { shown: "Claude Haiku 4.5", warned: true },
-      onGrasp: { shown: "Claude Sonnet 5.5", changeable: false, warned: false },
+      onGrasp: { shown: "GPT-6 Luna", changeable: false, warned: false },
     });
   });
 
@@ -1368,11 +1369,14 @@ describe("Settings › AI providers", () => {
       asked,
       toGrasp: [
         toGrasp.includes(
-          "runs on Grasp’s AI right away, using Claude Sonnet 5.5, up to $100.00 a month."
+          "runs on Grasp’s AI right away, using Claude Sonnet 5.5, and GPT-6 Luna for small tasks, up to $100.00 a month."
         ),
         toGrasp.includes("Your provider keys stay saved"),
       ],
-      onGrasp: onGrasp.includes("Managed by Grasp."),
+      onGrasp: [
+        onGrasp.includes("Managed by Grasp."),
+        onGrasp.includes("GPT-6 Luna"),
+      ],
       toOwn: toOwn.includes(
         "runs on your own provider keys right away, using GPT-5.4."
       ),
@@ -1383,7 +1387,7 @@ describe("Settings › AI providers", () => {
         ["source", "own"],
       ],
       toGrasp: [true, true],
-      onGrasp: true,
+      onGrasp: [true, true],
       toOwn: true,
       back: true,
     });
@@ -1414,8 +1418,8 @@ describe("Settings › AI providers", () => {
       folded: routing().says,
       row: textField("Small-task model").value,
     }).toStrictEqual({
-      folded: "Claude Sonnet 5.5 for small tasks",
-      row: "Claude Sonnet 5.5",
+      folded: "GPT-6 Luna for small tasks",
+      row: "GPT-6 Luna",
     });
   });
 
