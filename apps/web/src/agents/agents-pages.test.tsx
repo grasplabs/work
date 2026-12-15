@@ -949,7 +949,7 @@ describe("the company's agents, on pages of their own", () => {
       );
       const text = document.body.textContent ?? "";
       const toggle = document.querySelector(
-        "[role='switch'][aria-label='Let people make agents of their own']"
+        "[role='switch'][aria-label='Allow personal agents']"
       );
       await press(toggle);
       expect({
@@ -990,6 +990,23 @@ describe("the company's agents, on pages of their own", () => {
         unnamed: text.includes("Name not shown"),
         gone: text.includes("Someone no longer in the company"),
       }).toStrictEqual({ unnamed: true, gone: false });
+    });
+
+    it("says personal agents are paused while they are off, and that usage didn't load where core didn't say it", async () => {
+      await mounted(
+        <OwnAgentsCard
+          admin={{ on: false, people: [anna], usage: undefined }}
+          editable={true}
+        />
+      );
+      const text = document.body.textContent ?? "";
+      expect({
+        checked: document
+          .querySelector("[role='switch'][aria-label='Allow personal agents']")
+          ?.getAttribute("aria-checked"),
+        paused: text.includes("Paused — existing personal agents won't run"),
+        notLoaded: text.includes("spend couldn't be loaded"),
+      }).toStrictEqual({ checked: "false", paused: true, notLoaded: true });
     });
 
     it("shows an admin the agents people offered the company and who from, and takes one on or declines it", async () => {

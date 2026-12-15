@@ -132,15 +132,11 @@ const settled = async (): Promise<void> => {
   });
 };
 
-const saveButton = (): HTMLButtonElement => {
-  const found = [...document.querySelectorAll("button")].find(
-    (each) => each.textContent?.trim() === "Save"
-  );
-  if (found === undefined) {
-    throw new TypeError("No Save button");
-  }
-  return found;
-};
+/** The names of the buttons that can be pressed now. */
+const buttons = (): string[] =>
+  [...document.querySelectorAll("button")]
+    .filter((each) => !each.disabled)
+    .map((each) => each.textContent?.trim() ?? "");
 
 const field = (): HTMLTextAreaElement => {
   const found = document.querySelector("textarea");
@@ -182,11 +178,7 @@ const press = async (name: string): Promise<void> => {
 };
 
 const save = async (): Promise<void> => {
-  await act(async () => {
-    saveButton().click();
-    await Promise.resolve();
-  });
-  await settled();
+  await press("Save");
 };
 
 describe("Settings › Instructions", () => {
@@ -201,23 +193,46 @@ describe("Settings › Instructions", () => {
   it("saves the whole file as its next version, and shows what core holds after", async () => {
     const { session, versions } = fakeInstructions();
     await shown(session);
-    const before = { disabled: saveButton().disabled, text: field().value };
+    const before = { buttons: buttons(), text: field().value };
 
     await type("Short answers.");
+    const edited = buttons();
     await save();
     await type("Short answers, in Dutch.");
     await save();
 
     expect({
       before,
+      edited,
       versions,
       shown: field().value,
-      disabled: saveButton().disabled,
+      after: buttons(),
     }).toStrictEqual({
-      before: { disabled: true, text: "" },
+      before: { buttons: [], text: "" },
+      edited: ["Discard", "Save"],
       versions: ["Short answers.", "Short answers, in Dutch."],
       shown: "Short answers, in Dutch.",
-      disabled: true,
+      after: [],
+    });
+  });
+
+  it("discards an edit: the field shows what is saved again, and nothing is saved", async () => {
+    const { session, versions } = fakeInstructions();
+    await shown(session);
+    await type("Short answers.");
+    await save();
+
+    await type("Long answers.");
+    await press("Discard");
+
+    expect({
+      versions,
+      shown: field().value,
+      buttons: buttons(),
+    }).toStrictEqual({
+      versions: ["Short answers."],
+      shown: "Short answers.",
+      buttons: [],
     });
   });
 
@@ -275,14 +290,20 @@ describe("Settings › Instructions", () => {
     await save();
     const conflict = {
       said: text().includes("Someone saved this file since you started."),
-      saveable: !saveButton().disabled,
+      buttons: buttons(),
     };
     await press("Put my changes aside");
 
-    expect({ conflict, versions, shown: field().value }).toStrictEqual({
-      conflict: { said: true, saveable: false },
+    expect({
+      conflict,
+      versions,
+      shown: field().value,
+      failed: document.querySelector('[role="alert"]') !== null,
+    }).toStrictEqual({
+      conflict: { said: true, buttons: ["Put my changes aside"] },
       versions: ["Theirs."],
       shown: "Theirs.",
+      failed: false,
     });
   });
 
@@ -290,7 +311,7 @@ describe("Settings › Instructions", () => {
     const { session, versions } = fakeInstructions();
     await shown(session);
     await type("   ");
-    const emptyNew = saveButton().disabled;
+    const emptyNew = buttons();
 
     await type("Short answers.");
     await save();
@@ -298,7 +319,7 @@ describe("Settings › Instructions", () => {
     await save();
 
     expect({ emptyNew, versions }).toStrictEqual({
-      emptyNew: true,
+      emptyNew: [],
       versions: ["Short answers.", ""],
     });
   });

@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { StaffAccessSection } from "./staff-access.tsx";
 
-// Settings › Workspace › Grasp staff access against core's org settings as
+// Settings › Workspace › Grasp support access against core's org settings as
 // the page reaches them over RPC (the boundary from the web app), faked:
 // a change is kept, and the page's next read answers with it, so what the
 // page shows after is what core holds.
@@ -98,7 +98,7 @@ const settled = async (): Promise<void> => {
 
 const toggle = (): HTMLElement | null =>
   document.querySelector<HTMLElement>(
-    "[role='switch'][aria-label='Let Grasp staff sign in']"
+    "[role='switch'][aria-label='Allow support access']"
   );
 
 const flip = async (): Promise<void> => {
@@ -111,7 +111,7 @@ const flip = async (): Promise<void> => {
 
 const text = (): string => document.body.textContent ?? "";
 
-describe("Settings › Workspace › Grasp staff access", () => {
+describe("Settings › Workspace › Grasp support access", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -124,18 +124,18 @@ describe("Settings › Workspace › Grasp staff access", () => {
     const { session, asked } = fakeSettings({ offered: true, on: true });
     await shown(session);
     const before = text().includes(
-      "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
+      "Every action is recorded in your audit log."
     );
 
     await flip();
 
     const link = [...document.querySelectorAll("a")].find(
-      (each) => each.textContent === "See what Grasp staff did"
+      (each) => each.textContent === "View audit log"
     );
     expect({
       before,
       asked,
-      after: text().includes("Grasp's team can't sign in."),
+      after: text().includes("Grasp's team cannot sign in"),
       checked: toggle()?.getAttribute("aria-checked"),
       link: link?.getAttribute("href"),
     }).toStrictEqual({

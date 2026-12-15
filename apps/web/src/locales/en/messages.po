@@ -3084,10 +3084,6 @@ msgstr "Agents don't answer in chats or Teams yet."
 msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
 msgstr "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
 
-#: src/agents/own-agents-admin.tsx
-msgid "Agents people make for themselves. Only their owner sees and asks them, and they do at most what Grasp may do for that person. You see how many each person has and what they cost, never what they are told."
-msgstr "Agents people make for themselves. Only their owner sees and asks them, and they do at most what Grasp may do for that person. You see how many each person has and what they cost, never what they are told."
-
 #: src/apps/resource-bindings.tsx
 #: src/apps/unbound-resources-banner.tsx
 #: src/brain/brain.ts
@@ -3229,10 +3225,22 @@ msgstr "Allow and sign in"
 msgid "Allow decimals"
 msgstr "Allow decimals"
 
+#: src/settings/staff-access.tsx
+msgid "Allow Grasp's support team to sign in as an admin for setup or troubleshooting. Every action is recorded in your audit log."
+msgstr "Allow Grasp's support team to sign in as an admin for setup or troubleshooting. Every action is recorded in your audit log."
+
 #: src/workflows/workflow-status.tsx
 msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Allow it"
+
+#: src/agents/own-agents-admin.tsx
+msgid "Allow personal agents"
+msgstr "Allow personal agents"
+
+#: src/settings/staff-access.tsx
+msgid "Allow support access"
+msgstr "Allow support access"
 
 #: src/connections/app/words.ts
 msgid "Allow team members to connect their own {app} account."
@@ -3291,6 +3299,10 @@ msgstr "Always"
 #: src/agents/new-agent-steps.tsx
 msgid "Always in your control"
 msgstr "Always in your control"
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "Always-true facts Grasp knows in every chat — products, team roles, pricing, and terminology."
+msgstr "Always-true facts Grasp knows in every chat — products, team roles, pricing, and terminology."
 
 #: src/agents/agent-look.tsx
 msgid "Amber"
@@ -3720,10 +3732,6 @@ msgstr "Any value"
 #: src/activity/audit-log.tsx
 msgid "Anyone"
 msgstr "Anyone"
-
-#: src/agents/own-agents-admin.tsx
-msgid "Anyone in the company can make agents of their own."
-msgstr "Anyone in the company can make agents of their own."
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Anyone in your company"
@@ -6080,8 +6088,12 @@ msgid "Company Brain, read only. This can recall and look up what everyone in th
 msgstr "Company Brain, read only. This can recall and look up what everyone in the company may read, its entities and their memories included, never a team's or anyone's own content. It can never write to the Brain. Every read is recorded"
 
 #: src/routes/_shell.settings.instructions.tsx
-msgid "Company instructions"
-msgstr "Company instructions"
+msgid "Company context"
+msgstr "Company context"
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "Company facts"
+msgstr "Company facts"
 
 #: src/brain/brain-overview.tsx
 msgid "Company Knowledge"
@@ -7785,6 +7797,7 @@ msgctxt "sources disagree on something, on a card"
 msgid "Disagreement"
 msgstr "Disagreement"
 
+#: src/settings/instruction-file.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Discard"
 msgstr "Discard"
@@ -10719,11 +10732,6 @@ msgstr "Grasp sets it up with you"
 msgid "Grasp staff"
 msgstr "Grasp staff"
 
-#: src/routes/_shell.settings.workspace.tsx
-#: src/settings/staff-access.tsx
-msgid "Grasp staff access"
-msgstr "Grasp staff access"
-
 #: src/activity/audit-words.ts
 msgid "Grasp staff signed in"
 msgstr "Grasp staff signed in"
@@ -10735,6 +10743,11 @@ msgstr "Grasp stops sending the App's events there. Its secret can't be used aga
 #: src/onboarding/ai-choice.tsx
 msgid "Grasp stops using it and its key is removed. You can choose another way right after."
 msgstr "Grasp stops using it and its key is removed. You can choose another way right after."
+
+#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/staff-access.tsx
+msgid "Grasp support access"
+msgstr "Grasp support access"
 
 #: src/settings/directory-reads.tsx
 msgid "Grasp tries again every 15 minutes. If it keeps failing, contact Grasp support."
@@ -10800,12 +10813,7 @@ msgstr "Grasp’s reminder"
 msgid "Grasp's safety check for code packages is behind, so nothing can be added right now. Try again later."
 msgstr "Grasp's safety check for code packages is behind, so nothing can be added right now. Try again later."
 
-#: src/settings/staff-access.tsx
-msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
-msgstr "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
-
 #: src/routes/sign-in.tsx
-#: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "Grasp's team can't sign in."
 
@@ -11095,6 +11103,14 @@ msgstr "How a team works"
 #: src/settings/profile-name.tsx
 msgid "How Grasp and your colleagues see you"
 msgstr "How Grasp and your colleagues see you"
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "How Grasp behaves"
+msgstr "How Grasp behaves"
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "How Grasp writes and works for you — tone, language, formatting. Private to you."
+msgstr "How Grasp writes and works for you — tone, language, formatting. Private to you."
 
 #: src/chat/composer.tsx
 msgid "How hard it thinks"
@@ -12453,10 +12469,6 @@ msgstr "Last updated by you · {changedAt}"
 msgid "Last used"
 msgstr "Last used"
 
-#: src/routes/_shell.settings.instructions.tsx
-msgid "Lasting facts"
-msgstr "Lasting facts"
-
 #: src/workflows/step-inspector.tsx
 msgid "Later steps read each field by its name."
 msgstr "Later steps read each field by its name."
@@ -12581,10 +12593,6 @@ msgstr "Let an App's data go to a webhook"
 msgid "Let an erased member's old address in again"
 msgstr "Let an erased member's old address in again"
 
-#: src/settings/staff-access.tsx
-msgid "Let Grasp staff sign in"
-msgstr "Let Grasp staff sign in"
-
 #: src/settings/erasures.tsx
 msgid "Let it in"
 msgstr "Let it in"
@@ -12594,8 +12602,8 @@ msgid "Let people ask Stephen to start it"
 msgstr "Let people ask Stephen to start it"
 
 #: src/agents/own-agents-admin.tsx
-msgid "Let people make agents of their own"
-msgstr "Let people make agents of their own"
+msgid "Let team members create private agents for their own work. Admins see counts and monthly spend, never prompts or chats."
+msgstr "Let team members create private agents for their own work. Admins see counts and monthly spend, never prompts or chats."
 
 #: src/settings/directory-placement.tsx
 msgid "Let the directory decide"
@@ -14624,10 +14632,6 @@ msgstr "Nobody can find or read it from then on, you included, and it can't be b
 msgid "Nobody can find what the Brain kept from {label} until someone signs in again. None of it is erased."
 msgstr "Nobody can find what the Brain kept from {label} until someone signs in again. None of it is erased."
 
-#: src/agents/own-agents-admin.tsx
-msgid "Nobody can make one, and those people have don't answer until you turn this back on."
-msgstr "Nobody can make one, and those people have don't answer until you turn this back on."
-
 #: src/workflows/delete-workflow.tsx
 msgid "Nobody can open or start it again. Its versions are kept but never served. This can't be undone."
 msgstr "Nobody can open or start it again. Its versions are kept but never served. This can't be undone."
@@ -14643,10 +14647,6 @@ msgstr "Nobody counted yet"
 #: src/people/people-teams-picker.tsx
 msgid "Nobody else to add."
 msgstr "Nobody else to add."
-
-#: src/agents/own-agents-admin.tsx
-msgid "Nobody has an agent of their own yet."
-msgstr "Nobody has an agent of their own yet."
 
 #: src/brain/interview-teams.tsx
 msgid "Nobody has been asked yet."
@@ -15388,6 +15388,10 @@ msgstr "Off"
 msgctxt "what Grasp may do"
 msgid "Off"
 msgstr "Off"
+
+#: src/settings/staff-access.tsx
+msgid "Off — Grasp's team cannot sign in, and any active support sessions are signed out immediately."
+msgstr "Off — Grasp's team cannot sign in, and any active support sessions are signed out immediately."
 
 #: src/chat/no-provider-box.tsx
 msgid "Off until an AI provider is connected"
@@ -16461,6 +16465,10 @@ msgctxt "a workflow someone paused"
 msgid "Paused"
 msgstr "Paused"
 
+#: src/agents/own-agents-admin.tsx
+msgid "Paused — existing personal agents won't run until turned back on."
+msgstr "Paused — existing personal agents won't run until turned back on."
+
 #: src/workflows/workflow-rows.tsx
 msgid "Paused & drafts"
 msgstr "Paused & drafts"
@@ -16560,11 +16568,6 @@ msgstr "People sign in with their own account at the service."
 msgid "People to tick"
 msgstr "People to tick"
 
-#: src/agents/own-agents-admin.tsx
-#: src/routes/_shell.settings.workspace.tsx
-msgid "People's own agents"
-msgstr "People's own agents"
-
 #: src/activity/type-labels.ts
 msgid "Permission"
 msgstr "Permission"
@@ -16618,6 +16621,11 @@ msgstr "Personal"
 msgid "Personal — works only for you"
 msgstr "Personal — works only for you"
 
+#: src/agents/own-agents-admin.tsx
+#: src/routes/_shell.settings.workspace.tsx
+msgid "Personal agents"
+msgstr "Personal agents"
+
 #: src/apps/resource-bindings.tsx
 msgid "Personal connection — works only for you."
 msgstr "Personal connection — works only for you."
@@ -16625,6 +16633,10 @@ msgstr "Personal connection — works only for you."
 #: src/settings/erasures.tsx
 msgid "Personal connections"
 msgstr "Personal connections"
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "Personal instructions"
+msgstr "Personal instructions"
 
 #: src/settings/erasures.tsx
 msgid "Personal Knowledge and memories"
@@ -18087,6 +18099,10 @@ msgstr "Replaced an AI provider's key"
 msgid "Replies drafted in your voice"
 msgstr "Replies drafted in your voice"
 
+#: src/routes/_shell.settings.instructions.tsx
+msgid "Reply concisely in Dutch using informal “je”. Put action items at the top."
+msgstr "Reply concisely in Dutch using informal “je”. Put action items at the top."
+
 #: src/workflows/workflow-triggers.tsx
 msgctxt "ask an admin to let a trigger start"
 msgid "Request"
@@ -18577,6 +18593,10 @@ msgstr "Rule"
 #: src/brain/brain.ts
 msgid "Rules"
 msgstr "Rules"
+
+#: src/routes/_shell.settings.instructions.tsx
+msgid "Rules every chat follows — tone of voice, sign-offs, and company policies."
+msgstr "Rules every chat follows — tone of voice, sign-offs, and company policies."
 
 #: src/workflows/resource-runs.tsx
 msgid "run"
@@ -19337,10 +19357,6 @@ msgstr "See it in the brain"
 #: src/drafts/draft-history.tsx
 msgid "See this version"
 msgstr "See this version"
-
-#: src/settings/staff-access.tsx
-msgid "See what Grasp staff did"
-msgstr "See what Grasp staff did"
 
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
@@ -22444,6 +22460,10 @@ msgstr "The new name wasn't saved."
 msgid "The new secret"
 msgstr "The new secret"
 
+#: src/agents/own-agents-admin.tsx
+msgid "The number of personal agents and their spend couldn't be loaded. Reload the page to try again."
+msgstr "The number of personal agents and their spend couldn't be loaded. Reload the page to try again."
+
 #: src/settings/ai-providers.tsx
 msgid "The organization's own admins connect its AI provider here."
 msgstr "The organization's own admins connect its AI provider here."
@@ -25431,6 +25451,10 @@ msgstr "View and change"
 msgid "View and organize visual boards"
 msgstr "View and organize visual boards"
 
+#: src/settings/staff-access.tsx
+msgid "View audit log"
+msgstr "View audit log"
+
 #: src/drafts/draft-history.tsx
 msgid "View changes"
 msgstr "View changes"
@@ -25833,6 +25857,10 @@ msgstr "We couldn’t find a close match. Check your notes below or say you don�
 msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."
 msgstr "We have no email address to remind you at. Your interview stays open: come back when it suits you."
 
+#: src/routes/_shell.settings.instructions.tsx
+msgid "We sell two plans: Basic at €49 and Plus at €99 a month. Sanne leads support. “Intake” means the first call with a new client."
+msgstr "We sell two plans: Basic at €49 and Plus at €99 a month. Sanne leads support. “Intake” means the first call with a new client."
+
 #: src/onboarding/plan-story.tsx
 msgid "We wrap up on {close}, once I’ve heard from almost everyone."
 msgstr "We wrap up on {close}, once I’ve heard from almost everyone."
@@ -25983,8 +26011,8 @@ msgid "What each source says"
 msgstr "What each source says"
 
 #: src/routes/_shell.settings.instructions.tsx
-msgid "What every chat in the company starts with. Only admins change them."
-msgstr "What every chat in the company starts with. Only admins change them."
+msgid "What every chat in the company starts with. Only admins can change it."
+msgstr "What every chat in the company starts with. Only admins can change it."
 
 #: src/binding-approvals.tsx
 msgid "What everyone in the company may read in the Brain, read only"
@@ -26287,10 +26315,6 @@ msgstr "What the run of version {version} did"
 msgid "What the sender needs: the URL, and the secret it signs with."
 msgstr "What the sender needs: the URL, and the secret it signs with."
 
-#: src/agents/own-agents-admin.tsx
-msgid "What they cost couldn't be loaded."
-msgstr "What they cost couldn't be loaded."
-
 #: src/workflows/step-inspector.tsx
 msgid "What they see with the question, as JSON."
 msgstr "What they see with the question, as JSON."
@@ -26424,10 +26448,6 @@ msgstr "What you’d change"
 #: src/interview/role.tsx
 msgid "What you’re responsible for"
 msgstr "What you’re responsible for"
-
-#: src/routes/_shell.settings.instructions.tsx
-msgid "What your own chats with Grasp start with. Only you read them."
-msgstr "What your own chats with Grasp start with. Only you read them."
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -27170,6 +27190,10 @@ msgstr "Write and edit documents"
 msgid "Write down how something is done here, and Grasp follows it."
 msgstr "Write down how something is done here, and Grasp follows it."
 
+#: src/routes/_shell.settings.instructions.tsx
+msgid "Write in a friendly, businesslike tone. Sign off client emails with “Kind regards” and the company name. Never promise a delivery date."
+msgstr "Write in a friendly, businesslike tone. Sign off client emails with “Kind regards” and the company name. Never promise a delivery date."
+
 #: src/connections/connector-prompts.ts
 msgid "Write short release notes from this week's work"
 msgstr "Write short release notes from this week's work"
@@ -27857,10 +27881,6 @@ msgstr "Your export's files"
 #: src/home/home-page.tsx
 msgid "Your Home preferences are saved."
 msgstr "Your Home preferences are saved."
-
-#: src/routes/_shell.settings.instructions.tsx
-msgid "Your instructions"
-msgstr "Your instructions"
 
 #: src/interview/lab.tsx
 #: src/interview/page.tsx

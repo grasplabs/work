@@ -35,6 +35,8 @@ const styles = stylex.create({
     justifyContent: "flex-end",
     gap: space["2"],
   },
+  // At the field's end, where Save and Discard stand.
+  aside: { justifySelf: "end" },
 });
 
 /** An editor's draft: what was typed, and the version it started from. */
@@ -80,7 +82,7 @@ export const useInstructionDraft = ({
   const { t } = useLingui();
   const changedSince = t`Someone saved this file since you started. Put your changes aside to see their version, then make yours again.`;
   const router = useRouter();
-  const { busy, failure, run } = useCoreAction();
+  const { busy, failure, run, clear } = useCoreAction();
   // What they typed, and the version they started from: saved only after
   // that version, so a save never overwrites one they didn't see.
   const [draft, setDraft] = useState<Draft>();
@@ -145,6 +147,12 @@ export const useInstructionDraft = ({
       from: unchanged ? (saved?.version ?? 0) : draft.from,
     });
   };
+  /** Puts what they typed aside: the field shows what is saved again. */
+  const discard = () => {
+    setDraft(undefined);
+    setTried(undefined);
+    clear();
+  };
   const feedback = (
     <>
       {stale ? (
@@ -155,11 +163,9 @@ export const useInstructionDraft = ({
       {stale ? (
         <Button
           disabled={busy}
-          onClick={() => {
-            setDraft(undefined);
-            setTried(undefined);
-          }}
+          onClick={discard}
           size="sm"
+          style={styles.aside}
           variant="ghost"
         >
           {t`Put my changes aside`}
@@ -175,6 +181,7 @@ export const useInstructionDraft = ({
     stale,
     changed: !unchanged && !nothing,
     save,
+    discard,
   };
 };
 
@@ -184,6 +191,7 @@ export const InstructionFileEditor = ({
   label,
   labelHidden,
   description,
+  placeholder,
   onSaved,
 }: {
   file: InstructionFileRef;
@@ -193,11 +201,13 @@ export const InstructionFileEditor = ({
   /** The label names the field for a screen reader only: the card's title already says it. */
   labelHidden?: boolean;
   description?: string;
+  /** An example of what goes in, shown while the file is empty. */
+  placeholder?: string;
   /** What else a save asks of core, once it landed and before the page is read again. */
   onSaved?: (session: Session) => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const { text, setText, feedback, busy, stale, changed, save } =
+  const { text, setText, feedback, busy, stale, changed, save, discard } =
     useInstructionDraft({ file, saved, onSaved });
   return (
     <Field disabled={busy} style={styles.whole}>
@@ -209,22 +219,29 @@ export const InstructionFileEditor = ({
       <Textarea
         aria-label={label}
         onValueChange={setText}
-        rows={8}
+        placeholder={placeholder}
+        rows={5}
         value={text}
       />
       {feedback}
-      <div {...stylex.props(styles.buttons)}>
-        <Button
-          disabled={busy || !changed || stale}
-          onClick={() => {
-            void save();
-          }}
-          size="sm"
-          variant="outline"
-        >
-          {t`Save`}
-        </Button>
-      </div>
+      {/* Only while there is something to save. On a conflict the one way
+          on is putting these changes aside, which `feedback` offers. */}
+      {changed && !stale ? (
+        <div {...stylex.props(styles.buttons)}>
+          <Button disabled={busy} onClick={discard} size="sm" variant="ghost">
+            {t`Discard`}
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              void save();
+            }}
+            size="sm"
+          >
+            {t`Save`}
+          </Button>
+        </div>
+      ) : null}
     </Field>
   );
 };
