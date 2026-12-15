@@ -1,3 +1,4 @@
+import { connectionErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isRecord } from "@grasp-os/shared/json";
 import { env, exports } from "cloudflare:workers";
@@ -122,6 +123,21 @@ const addServer = async (url: string, person = admin()) =>
       auth: { kind: "oauth" },
     })
   );
+
+/** The code and details connect refused with, as core gets them. */
+const refusalOf = async (
+  promise: Promise<unknown>
+): Promise<{ code: string | undefined; details: unknown }> => {
+  try {
+    await promise;
+  } catch (error) {
+    return {
+      code: connectionErrors.codeOf(error),
+      details: error instanceof Error ? Reflect.get(error, "details") : null,
+    };
+  }
+  throw new Error("Expected a refusal");
+};
 
 /**
  * Adds the server at `url` as a connector named `title` that signs in
@@ -658,6 +674,56 @@ describe("a connector's server", () => {
     }).toStrictEqual({
       resource: "https://MCP.Spelled.example:443/mcp",
       again: "connection.connector_exists",
+    });
+  });
+
+  it("names the connector that holds its server, by its ID and name alone, asking the server nothing, when it is added again", async () => {
+    const url = signInServer("https://mcp.again.example");
+    const { id } = await addServer(url);
+    const asked = sent.length;
+
+    expect({
+      again: await refusalOf(addServer(url)),
+      asked: sent.length - asked,
+    }).toStrictEqual({
+      again: {
+        code: "connection.connector_exists",
+        details: { connector: id, name: "A server" },
+      },
+      asked: 0,
+    });
+  });
+
+  it("names the connector that got its server first when two add it at once", async () => {
+    const origin = "https://mcp.race.example";
+    const url = signInServer(origin);
+    const answer = servers.get(origin);
+    const turns = { held: false, added: false };
+    // The first add to register waits there, past the check for one that
+    // holds the server, until the other is added.
+    servers.set(origin, async (request) => {
+      if (!turns.held && new URL(request.url).pathname === "/register") {
+        turns.held = true;
+        while (!turns.added) {
+          // oxlint-disable-next-line no-await-in-loop -- waits its turn
+          await scheduler.wait(5);
+        }
+      }
+      return (
+        (await answer?.(request)) ?? new Response("Not Found", { status: 404 })
+      );
+    });
+    const late = refusalOf(addServer(url));
+    while (!turns.held) {
+      // oxlint-disable-next-line no-await-in-loop -- waits its turn
+      await scheduler.wait(5);
+    }
+    const { id } = await addServer(url);
+    turns.added = true;
+
+    await expect(late).resolves.toStrictEqual({
+      code: "connection.connector_exists",
+      details: { connector: id, name: "A server" },
     });
   });
 

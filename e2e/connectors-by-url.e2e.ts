@@ -34,15 +34,13 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
     .getByRole("main")
     .getByRole("button", { name: "Add", exact: true })
     .click();
-  await adminPage
-    .getByRole("menuitem", { name: "Add connector by URL" })
-    .click();
+  await adminPage.getByRole("menuitem", { name: "Add custom MCP" }).click();
   const adding = adminPage.getByRole("dialog", {
-    name: "Add a connector by URL",
+    name: "Add a custom MCP",
   });
   await adding.getByLabel("Name").fill("Linear");
   await adding.getByLabel("Server URL").fill(serverUrl);
-  await adding.getByRole("button", { name: "Add the connector" }).click();
+  await adding.getByRole("button", { name: "Add MCP" }).click();
   // Its own page, once connect learned how it signs in and registered there.
   await expect(adminPage).toHaveURL(
     /\/connectors\/connector%3Amcp_[0-9a-f]{32}$/u

@@ -4,6 +4,7 @@ import {
   classByRules,
   connectorManifestSchema,
   isJsonArray,
+  mcpServerKey,
   readsMailByRules,
   topNames,
 } from "@grasp-os/runtime/connector";
@@ -20,6 +21,7 @@ import type {
   ActionShape,
   ConnectorContract,
   ConnectorContractAction,
+  ConnectorExists,
   ConnectorToolView,
   ToolClass,
 } from "@grasp-os/shared/connect";
@@ -191,6 +193,34 @@ const generatedFields = (
 };
 
 /**
+ * Refuses `server` when the catalog has an entry for it already: a
+ * built-in's, connected as it is, or a connector's, named by its ID and
+ * title as the catalog names it, and never by its URL.
+ */
+const refuseHeld = async (db: D1Database, server: URL): Promise<void> => {
+  const served = builtInAt(server.href);
+  if (served !== undefined) {
+    throw connectionErrors.create("connection.connector_built_in", {
+      connector: served.name,
+    });
+  }
+  const held = await drizzle(db)
+    .select({ id: connectors.id })
+    .from(connectors)
+    .where(eq(connectors.server, mcpServerKey(server.href)))
+    .get();
+  if (held === undefined) {
+    return;
+  }
+  const manifest = await manifestOf(db, held.id);
+  const details: ConnectorExists = {
+    connector: held.id,
+    ...(manifest?.title !== undefined && { name: manifest.title }),
+  };
+  throw connectionErrors.create("connection.connector_exists", details);
+};
+
+/**
  * Adds a connector made from its server's URL, for an admin: core generated its source from what the admin entered and built
  * it (core's connections.ts `addConnector`). Connect reads its manifest by
  * loading its code, and keeps it only as the platform generated it: the
@@ -254,13 +284,10 @@ export const addConnector = async (
     auth: header === null ? "oauth" : "header",
     ...(address !== undefined && { companyNetwork: address }),
   };
-  // One catalog entry per server: a built-in's is connected as it is.
-  const served = builtInAt(server.href);
-  if (served !== undefined) {
-    throw connectionErrors.create("connection.connector_built_in", {
-      connector: served.name,
-    });
-  }
+  // One catalog entry per server, before anything is asked of it or
+  // registered there. Two adds at once may both pass: the insert's unique
+  // index refuses the second.
+  await refuseHeld(env.DB, server);
   if (address !== undefined) {
     // An address each event of its connections can name. Its sign-in,
     // discovered and registered at the server, would be read from the
@@ -322,6 +349,7 @@ export const addConnector = async (
     );
   } catch (error) {
     if (isDuplicate(error)) {
+      await refuseHeld(env.DB, server);
       throw connectionErrors.create("connection.connector_exists");
     }
     throw error;

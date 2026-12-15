@@ -398,6 +398,21 @@ describe("a connector made from a URL", slow, () => {
     ).toBe("active");
   });
 
+  it("is named to an admin who adds its server again, so the page can open it", async () => {
+    const connector = await linear();
+    const admin = await signedInApi(idp, "admin");
+    await expect(
+      admin.api.connections.addConnector({
+        name: "Linear again",
+        url: copyUrl,
+        auth: { kind: "oauth" },
+      })
+    ).rejects.toMatchObject({
+      code: "connection.connector_exists",
+      details: { connector, name: "Linear" },
+    });
+  });
+
   it("is kept as the platform generated it from its fields, so nothing an admin typed is ever code", async () => {
     const admin = await signedInApi(idp, "admin");
     // Each a string whatever it holds: a quote and brackets to end it, a

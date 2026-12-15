@@ -93,7 +93,7 @@ import type { Loaded } from "../load-from-core.tsx";
 
 // Connectors: what Grasp can reach, as one calm column. Its head holds the
 // title, with the search and Request app at its end (an admin's
-// Add menu in its place: a connector by URL, or a request); under it the quiet pills that narrow it to what is
+// Add menu in its place: a custom MCP, or a request); under it the quiet pills that narrow it to what is
 // connected, what the company connects, or what each person connects
 // (`?show=`). Then what is connected (what needs someone first), the apps
 // to connect first, each saying why (recommended-apps.tsx; Ruben's
@@ -754,7 +754,7 @@ const ShownCount = ({
   );
 };
 
-/** An admin's one way to add: a connector by its URL, or asking for an app. */
+/** An admin's one way to add: a custom MCP by its URL, or asking for an app. */
 const AddMenu = ({ onRequest }: { onRequest: () => void }) => {
   const { t } = useLingui();
   const [adding, setAdding] = useState(false);
@@ -775,7 +775,7 @@ const AddMenu = ({ onRequest }: { onRequest: () => void }) => {
               setAdding(true);
             }}
           >
-            {t`Add connector by URL`}
+            {t`Add custom MCP`}
           </DropdownMenuItem>
           <DropdownMenuItem icon={PlusIcon} onSelect={onRequest}>
             {t`Request an app`}
