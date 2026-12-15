@@ -14095,6 +14095,10 @@ msgid "Look up company financials, estimates, and ownership"
 msgstr "Consulter les données financières, les estimations et l'actionnariat des entreprises"
 
 #: src/connections/descriptions.ts
+msgid "Look up construction projects, invoices, and orders"
+msgstr "Consulter les projets de construction, factures et commandes"
+
+#: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
 msgstr "Consulter contrats, factures fournisseurs et écritures comptables"
 
@@ -23168,6 +23172,10 @@ msgid "Sum up the answers to our latest survey, with the three strongest themes"
 msgstr "Résume les réponses à notre dernière enquête, avec les trois thèmes les plus marquants"
 
 #: src/connections/connector-prompts.ts
+msgid "Sum up the hours booked on our projects last week, grouped by project"
+msgstr "Résume les heures saisies sur nos projets la semaine dernière, regroupées par projet"
+
+#: src/connections/connector-prompts.ts
 msgid "Sum up the important threads from the past week that I haven't answered yet"
 msgstr "Résume les fils importants de la semaine passée auxquels je n’ai pas encore répondu"
 
@@ -29146,9 +29154,17 @@ msgstr "Quels liens afficher"
 msgid "Which pieces of work to show"
 msgstr "Quelles tâches afficher"
 
+#: src/connections/connector-prompts.ts
+msgid "Which projects are over budget, and by how much?"
+msgstr "Quels projets dépassent le budget, et de combien ?"
+
 #: src/brain/brain-lists.tsx
 msgid "Which questions to show"
 msgstr "Quelles questions afficher"
+
+#: src/connections/connector-prompts.ts
+msgid "Which quotes are still waiting for an answer, and what are they worth in all?"
+msgstr "Quels devis attendent encore une réponse, et combien valent-ils au total ?"
 
 #: src/brain/brain-lists.tsx
 msgid "Which sources to show"

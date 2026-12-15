@@ -1,0 +1,3702 @@
+openapi: 3.0.0
+info:
+  title: Bouwmakers API
+  version: 1.0.0-beta
+externalDocs:
+  url: https://apidocs.bouwmakers.nl
+  description: API documentation
+servers:
+  - url: http://{{base_url}}
+components:
+  securitySchemes:
+    apikeyAuth:
+      type: http
+      scheme: apikey
+security:
+  - apikeyAuth: []
+tags:
+  - name: Relations
+  - name: Projects
+  - name: Sales invoices
+  - name: Quotations
+  - name: Calculations
+  - name: Calculation lines
+  - name: Purchase orders
+  - name: Purchase order lines
+  - name: Purchase order receipt lines
+  - name: Purchase order invoice matching
+  - name: Purchase invoices
+  - name: Purchase Invoice lines
+  - name: Purchase invoice approval
+  - name: Timesheet lines
+  - name: Workorders
+  - name: Schedules
+  - name: General Ledger Entries
+  - name: Project Entries
+  - name: General Ledger Accounts
+  - name: Fixed assets
+  - name: Budgets
+  - name: Project installments
+  - name: Companies
+  - name: Cost Categories
+  - name: Tax rates
+  - name: Employees
+  - name: Resources
+  - name: Equipment schedule
+  - name: Leave requests
+  - name: Leave
+  - name: Project Statuses
+  - name: Users
+  - name: Customfields
+  - name: Files
+paths:
+  /api/v1/relations:
+    get:
+      tags:
+        - Relations
+      summary: Get Relations Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: relation_type
+          in: query
+          description: 'Relation type: exact match. For several values, repeat the parameter as relation_type[]='
+          schema:
+            type: string
+        - name: relation_number
+          in: query
+          description: 'Relation number: contains this text'
+          schema:
+            type: string
+        - name: is_purchase
+          in: query
+          description: 'Is purchase?: exact match. For several values, repeat the parameter as is_purchase[]='
+          schema:
+            type: string
+        - name: is_sales
+          in: query
+          description: 'Is sales?: exact match. For several values, repeat the parameter as is_sales[]='
+          schema:
+            type: string
+        - name: tax_rate_id
+          in: query
+          description: 'Default tax rate: exact match. For several values, repeat the parameter as tax_rate_id[]='
+          schema:
+            type: string
+        - name: parent_id
+          in: query
+          description: 'Parent relation: exact match. For several values, repeat the parameter as parent_id[]='
+          schema:
+            type: string
+        - name: general_ledger_account
+          in: query
+          description: 'Default general ledger account - costs: exact match. For several values, repeat the parameter as general_ledger_account[]='
+          schema:
+            type: string
+        - name: cost_category_id
+          in: query
+          description: 'Default cost category: exact match. For several values, repeat the parameter as cost_category_id[]='
+          schema:
+            type: string
+        - name: department_id
+          in: query
+          description: 'Default department: exact match. For several values, repeat the parameter as department_id[]='
+          schema:
+            type: string
+        - name: portal_active_until_from
+          in: query
+          description: 'Portal active until: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: portal_active_until_to
+          in: query
+          description: 'Portal active until: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: client_portal_active_until_from
+          in: query
+          description: 'Portal active until: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: client_portal_active_until_to
+          in: query
+          description: 'Portal active until: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_from
+          in: query
+          description: 'Creation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_to
+          in: query
+          description: 'Creation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/relations/id/{id}:
+    get:
+      tags:
+        - Relations
+      summary: Get Relation by ID
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+    put:
+      tags:
+        - Relations
+      summary: Update Relation
+      description: |-
+        Custom fields: send them in `customfield`, by custom field ID. Custom fields that are not sent keep their value; send `null` to clear one.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+    delete:
+      tags:
+        - Relations
+      summary: Delete Relation
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/relations/:
+    post:
+      tags:
+        - Relations
+      summary: Add Relation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/projects:
+    get:
+      tags:
+        - Projects
+      summary: Get Projects Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: type
+          in: query
+          description: 'Project type: exact match. For several values, repeat the parameter as type[]='
+          schema:
+            type: string
+        - name: external_code
+          in: query
+          description: 'Project code: contains this text'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Client: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: status_id
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as status_id[]='
+          schema:
+            type: string
+        - name: date_completed_from
+          in: query
+          description: 'Date completed: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_completed_to
+          in: query
+          description: 'Date completed: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: department_id
+          in: query
+          description: 'Department: exact match. For several values, repeat the parameter as department_id[]='
+          schema:
+            type: string
+        - name: parent_id
+          in: query
+          description: 'Parent project: exact match. For several values, repeat the parameter as parent_id[]='
+          schema:
+            type: string
+        - name: start_date_from
+          in: query
+          description: 'Start date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: start_date_to
+          in: query
+          description: 'Start date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: end_date_from
+          in: query
+          description: 'End date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: end_date_to
+          in: query
+          description: 'End date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: general_ledger_account
+          in: query
+          description: 'Default general ledger account for sales invoices: exact match. For several values, repeat the parameter as general_ledger_account[]='
+          schema:
+            type: string
+        - name: creation_date_from
+          in: query
+          description: 'Creation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_to
+          in: query
+          description: 'Creation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/projects/id/{id}:
+    get:
+      tags:
+        - Projects
+      summary: Get Project by ID
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+    put:
+      tags:
+        - Projects
+      summary: Update Project
+      description: |-
+        Custom fields: send them in `customfield`, by custom field ID. Custom fields that are not sent keep their value; send `null` to clear one.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+    delete:
+      tags:
+        - Projects
+      summary: Delete Project
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/projects/:
+    post:
+      tags:
+        - Projects
+      summary: Add Project
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/salesinvoices:
+    get:
+      tags:
+        - Sales invoices
+      summary: Get Sales Invoices Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: invoice_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: invoice_number
+          in: query
+          description: 'Invoice number: contains this text'
+          schema:
+            type: string
+        - name: invoice_date_from
+          in: query
+          description: 'Invoice date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: invoice_date_to
+          in: query
+          description: 'Invoice date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: due_date_from
+          in: query
+          description: 'Due date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: due_date_to
+          in: query
+          description: 'Due date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Client: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as status[]='
+          schema:
+            type: string
+        - name: is_paid
+          in: query
+          description: 'Is paid?: exact match. For several values, repeat the parameter as is_paid[]='
+          schema:
+            type: string
+        - name: send_date_from
+          in: query
+          description: 'Date sent: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: send_date_to
+          in: query
+          description: 'Date sent: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: department_id
+          in: query
+          description: 'Department: exact match. For several values, repeat the parameter as department_id[]='
+          schema:
+            type: string
+        - name: last_reminder_sent_from
+          in: query
+          description: 'Last reminder: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_reminder_sent_to
+          in: query
+          description: 'Last reminder: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on invoice_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/salesinvoices/id/{id}:
+    get:
+      tags:
+        - Sales invoices
+      summary: Get Sales Invoice by ID
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+    delete:
+      tags:
+        - Sales invoices
+      summary: Delete Sales Invoice
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/salesinvoices/:
+    post:
+      tags:
+        - Sales invoices
+      summary: Add Sales Invoice
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/quotations:
+    get:
+      tags:
+        - Quotations
+      summary: Get Quotations Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Client: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: quote_date_from
+          in: query
+          description: 'Quotation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: quote_date_to
+          in: query
+          description: 'Quotation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as status[]='
+          schema:
+            type: string
+        - name: additionalwork_id
+          in: query
+          description: 'Additional work: contains this text'
+          schema:
+            type: string
+        - name: creation_date_from
+          in: query
+          description: 'Creation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_to
+          in: query
+          description: 'Creation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: quote_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID - for files: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on quote_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/quotations/id/{id}:
+    get:
+      tags:
+        - Quotations
+      summary: Get Quotation by ID
+      description: |-
+        Returns the quotation with its lines (`lines`) and its custom fields (`customfield`).
+
+        `customfield` holds the values by custom field ID, in the same format as POST and PUT accept them: dates as dd-mm-yyyy, a select with multiple choices as an array. Formula and file custom fields are not included.
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+    put:
+      tags:
+        - Quotations
+      summary: Update Quotation
+      description: |-
+        Only the fields that are sent are changed.
+
+        - `description`: the title of the quotation, at most 255 characters.
+        - Custom fields: send them in `customfield`, by custom field ID. Custom fields that are not sent keep their value; send `null` to clear one.
+        - Lines: a line with `quote_line_id` only changes the fields it contains, for example only the price. Lines that are not sent are kept.
+        - Delete a line with `{"quote_line_id": 123, "is_deleted": true}`; `line_type` is not needed then.
+        - When all existing lines are sent, the order in which they are sent is used, so lines can be reordered. Otherwise the current order is kept. New lines (without `quote_line_id`) are added at the end and require `line_type`. The order must be chapter -> paragraph -> line.
+        - `materialfile_id` links an article from the material file to a line. Description, price and unit are not filled in from the article; send them yourself.
+
+        Before saving, the following is checked for the fields that are sent: `project_id` and `contact_id` must belong to the relation (the same rules as the select options on screen), `status` and `document_template` (type quotation) must exist, dates must be valid, and `tax_rate_id`, `unit` and `materialfile_id` of lines must exist. When a check fails, nothing is saved and all errors are returned in `details`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+    delete:
+      tags:
+        - Quotations
+      summary: Delete Quotation
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/quotations/:
+    post:
+      tags:
+        - Quotations
+      summary: Add Quotation
+      description: |-
+        - `description`: the title of the quotation, at most 255 characters.
+        - Custom fields: send them in `customfield`, by custom field ID.
+        - Lines need `line_type` and must be in the order chapter -> paragraph -> line.
+        - `materialfile_id` links an article from the material file to a line. Description, price and unit are not filled in from the article; send them yourself.
+
+        Before saving it is checked that `project_id` and `contact_id` belong to the relation (the same rules as the select options on screen), that `status` and `document_template` (type quotation) exist, that dates are valid, and that `tax_rate_id`, `unit` and `materialfile_id` of lines exist. When a check fails, nothing is created and all errors are returned in `details`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/calculations:
+    get:
+      tags:
+        - Calculations
+      summary: Get Calculations Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Client: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: additionalwork_id
+          in: query
+          description: 'Additional work: contains this text'
+          schema:
+            type: string
+        - name: creation_date_from
+          in: query
+          description: 'Creation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_to
+          in: query
+          description: 'Creation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: calculation_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on calculation_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/calculations/id/{id}:
+    get:
+      tags:
+        - Calculations
+      summary: Get Calculation by ID
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+    put:
+      tags:
+        - Calculations
+      summary: Update Calculation
+      description: |-
+        Custom fields: send them in `customfield`, by custom field ID. Custom fields that are not sent keep their value; send `null` to clear one.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+    delete:
+      tags:
+        - Calculations
+      summary: Delete Calculation
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/calculations/:
+    post:
+      tags:
+        - Calculations
+      summary: Add Calculation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/calculationlines:
+    get:
+      tags:
+        - Calculation lines
+      summary: Get Calculation Lines Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: calculation_line_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Calculation number: contains this text'
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: cost_category_id
+          in: query
+          description: 'Cost category: exact match. For several values, repeat the parameter as cost_category_id[]='
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Relation: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: purchaseorder_line_id
+          in: query
+          description: 'View order: contains this text'
+          schema:
+            type: string
+        - name: tax_rate_id
+          in: query
+          description: 'Tax rate: contains this text'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on calculation_line_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/purchaseorders:
+    get:
+      tags:
+        - Purchase orders
+      summary: Get Purchase Orders Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: purchaseorder_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as status[]='
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Supplier: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          description: 'Orderer: exact match. For several values, repeat the parameter as user_id[]='
+          schema:
+            type: string
+        - name: creation_date_from
+          in: query
+          description: 'Creation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_to
+          in: query
+          description: 'Creation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: submit_date_from
+          in: query
+          description: 'Date submitted: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: submit_date_to
+          in: query
+          description: 'Date submitted: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on purchaseorder_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/purchaseorderlines:
+    get:
+      tags:
+        - Purchase order lines
+      summary: Get Purchase Order Lines Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: purchaseorder_line_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          description: 'Orderer: exact match. For several values, repeat the parameter as user_id[]='
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: additionalwork_id
+          in: query
+          description: 'Additional work: exact match. For several values, repeat the parameter as additionalwork_id[]='
+          schema:
+            type: string
+        - name: work_order_id
+          in: query
+          description: 'Work order: exact match. For several values, repeat the parameter as work_order_id[]='
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Supplier: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: cost_category_id
+          in: query
+          description: 'Cost category: exact match. For several values, repeat the parameter as cost_category_id[]='
+          schema:
+            type: string
+        - name: delivery_date_from
+          in: query
+          description: 'Delivery date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: delivery_date_to
+          in: query
+          description: 'Delivery date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: delivery_date_confirmed_from
+          in: query
+          description: 'Confirmed delivery date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: delivery_date_confirmed_to
+          in: query
+          description: 'Confirmed delivery date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_from
+          in: query
+          description: 'Creation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_to
+          in: query
+          description: 'Creation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as status[]='
+          schema:
+            type: string
+        - name: submit_date_from
+          in: query
+          description: 'Date submitted: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: submit_date_to
+          in: query
+          description: 'Date submitted: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on purchaseorder_line_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/purchaseorderreceiptlines:
+    get:
+      tags:
+        - Purchase order receipt lines
+      summary: Get Purchase Order Receipt Lines Collection
+      description: >-
+        Received quantities and amounts per purchase order line. One receipt (receipt_id) can hold lines for several lines of the same purchase order. Requires view access to purchase orders; only receipts of purchase orders the API user may view are returned. amount can be null for receipts registered before amounts were stored.
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id_from
+          in: query
+          description: 'ID: greater than or equal to this value'
+          schema:
+            type: string
+        - name: id_to
+          in: query
+          description: 'ID: less than or equal to this value'
+          schema:
+            type: string
+        - name: receipt_id
+          in: query
+          description: 'Receipt: exact match. For several values, repeat the parameter as receipt_id[]='
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Supplier: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+        - name: purchaseorder_line_id
+          in: query
+          description: 'Filter on purchase order line (exact match, purchaseorder_line_id in /purchaseorderlines)'
+          schema:
+            type: string
+        - name: purchaseorder_id
+          in: query
+          description: 'Filter on purchase order'
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Filter on project of the purchase order line'
+          schema:
+            type: string
+        - name: receipt_date_from
+          in: query
+          description: 'Receipt date from (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: receipt_date_to
+          in: query
+          description: 'Receipt date to (dd-mm-yyyy)'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/purchaseorderinvoicematching:
+    get:
+      tags:
+        - Purchase order invoice matching
+      summary: Get Purchase Order Invoice Matching Collection
+      description: >-
+        Purchase order lines matched with purchase invoices, with the matched quantity and amount. A purchase order line is matched with an invoice as a whole (invoice_id); use /purchaseinvoicelines to get the lines of that invoice. Requires view access to purchase orders and purchase invoices; only matchings of purchase orders the API user may view are returned. qty can be null for matchings made on amount only.
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id_from
+          in: query
+          description: 'ID: greater than or equal to this value'
+          schema:
+            type: string
+        - name: id_to
+          in: query
+          description: 'ID: less than or equal to this value'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Supplier: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: invoice_number
+          in: query
+          description: 'Invoice number: contains this text'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+        - name: purchaseorder_line_id
+          in: query
+          description: 'Filter on purchase order line (exact match, purchaseorder_line_id in /purchaseorderlines)'
+          schema:
+            type: string
+        - name: purchaseorder_id
+          in: query
+          description: 'Filter on purchase order'
+          schema:
+            type: string
+        - name: invoice_id
+          in: query
+          description: 'Filter on purchase invoice (invoice_id in /purchaseinvoices)'
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Filter on project of the purchase order line'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/purchaseinvoices:
+    get:
+      tags:
+        - Purchase invoices
+      summary: Get Purchase Invoices Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: invoice_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Supplier: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: relation_type
+          in: query
+          description: 'Relation type: exact match. For several values, repeat the parameter as relation_type[]='
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: invoice_number
+          in: query
+          description: 'Invoice number: contains this text'
+          schema:
+            type: string
+        - name: invoice_date_from
+          in: query
+          description: 'Invoice date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: invoice_date_to
+          in: query
+          description: 'Invoice date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: due_date_from
+          in: query
+          description: 'Due date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: due_date_to
+          in: query
+          description: 'Due date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as status[]='
+          schema:
+            type: string
+        - name: is_paid
+          in: query
+          description: 'Is paid?: exact match. For several values, repeat the parameter as is_paid[]='
+          schema:
+            type: string
+        - name: creation_date_from
+          in: query
+          description: 'Creation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_to
+          in: query
+          description: 'Creation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          description: 'Created by: exact match. For several values, repeat the parameter as user_id[]='
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on invoice_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/purchaseinvoices/id/{id}:
+    get:
+      tags:
+        - Purchase invoices
+      summary: Get Purchase Invoice by ID
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/purchaseinvoicelines:
+    get:
+      tags:
+        - Purchase Invoice lines
+      summary: Get Purchase Invoice Lines Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: invoice_line_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: invoice_number
+          in: query
+          description: 'Invoice number: contains this text'
+          schema:
+            type: string
+        - name: invoice_date_from
+          in: query
+          description: 'Invoice date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: invoice_date_to
+          in: query
+          description: 'Invoice date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Relation: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as status[]='
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: additionalwork_id
+          in: query
+          description: 'Additional work: exact match. For several values, repeat the parameter as additionalwork_id[]='
+          schema:
+            type: string
+        - name: work_order_id
+          in: query
+          description: 'Work order: exact match. For several values, repeat the parameter as work_order_id[]='
+          schema:
+            type: string
+        - name: general_ledger_account
+          in: query
+          description: 'General ledger account: exact match. For several values, repeat the parameter as general_ledger_account[]='
+          schema:
+            type: string
+        - name: tax_rate_id
+          in: query
+          description: 'Tax rate: exact match. For several values, repeat the parameter as tax_rate_id[]='
+          schema:
+            type: string
+        - name: cost_category_id
+          in: query
+          description: 'Cost category: exact match. For several values, repeat the parameter as cost_category_id[]='
+          schema:
+            type: string
+        - name: execution_date_from
+          in: query
+          description: 'Execution date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: execution_date_to
+          in: query
+          description: 'Execution date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on invoice_line_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/purchaseinvoiceapprovals:
+    get:
+      tags:
+        - Purchase invoice approval
+      summary: Get Purchase invoice approval Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: invoice_id
+          in: query
+          description: 'Invoice ID: contains this text'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Supplier: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: relation_number
+          in: query
+          description: 'Relation number: contains this text'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: invoice_number
+          in: query
+          description: 'Invoice number: contains this text'
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          description: 'Approver: exact match. For several values, repeat the parameter as user_id[]='
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 'Approval status: exact match. For several values, repeat the parameter as status[]='
+          schema:
+            type: string
+        - name: created_from
+          in: query
+          description: 'Created: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: created_to
+          in: query
+          description: 'Created: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: updated_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: updated_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: invoice_date_from
+          in: query
+          description: 'Invoice date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: invoice_date_to
+          in: query
+          description: 'Invoice date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: due_date_from
+          in: query
+          description: 'Due date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: due_date_to
+          in: query
+          description: 'Due date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/timesheetlines:
+    get:
+      tags:
+        - Timesheet lines
+      summary: Get Timesheet Lines Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: sheet_line_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: approval_status
+          in: query
+          description: 'Approval status: exact match. For several values, repeat the parameter as approval_status[]='
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as status[]='
+          schema:
+            type: string
+        - name: employee_id
+          in: query
+          description: 'Employee: exact match. For several values, repeat the parameter as employee_id[]='
+          schema:
+            type: string
+        - name: year_from
+          in: query
+          description: 'Year: greater than or equal to this value'
+          schema:
+            type: string
+        - name: year_to
+          in: query
+          description: 'Year: less than or equal to this value'
+          schema:
+            type: string
+        - name: week_from
+          in: query
+          description: 'Week: greater than or equal to this value'
+          schema:
+            type: string
+        - name: week_to
+          in: query
+          description: 'Week: less than or equal to this value'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: cost_category_id
+          in: query
+          description: 'Cost category: exact match. For several values, repeat the parameter as cost_category_id[]='
+          schema:
+            type: string
+        - name: additionalwork_id
+          in: query
+          description: 'Additional work: exact match. For several values, repeat the parameter as additionalwork_id[]='
+          schema:
+            type: string
+        - name: work_order_id
+          in: query
+          description: 'Work order: exact match. For several values, repeat the parameter as work_order_id[]='
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Supplier: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on sheet_line_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/workorders:
+    get:
+      tags:
+        - Workorders
+      summary: Get Workorders Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Client: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as status[]='
+          schema:
+            type: string
+        - name: start_date_from
+          in: query
+          description: 'Start date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: start_date_to
+          in: query
+          description: 'Start date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: end_date_from
+          in: query
+          description: 'End date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: end_date_to
+          in: query
+          description: 'End date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: additionalwork_id
+          in: query
+          description: 'Additional work: exact match. For several values, repeat the parameter as additionalwork_id[]='
+          schema:
+            type: string
+        - name: creation_date_from
+          in: query
+          description: 'Creation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_to
+          in: query
+          description: 'Creation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: send_date_from
+          in: query
+          description: 'Date email sent: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: send_date_to
+          in: query
+          description: 'Date email sent: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/workorders/id/{id}:
+    get:
+      tags:
+        - Workorders
+      summary: Get Workorder by ID
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+    put:
+      tags:
+        - Workorders
+      summary: Update Workorder
+      description: |-
+        Custom fields: send them in `customfield`, by custom field ID. Custom fields that are not sent keep their value; send `null` to clear one.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+    delete:
+      tags:
+        - Workorders
+      summary: Delete Workorder
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/workorders/:
+    post:
+      tags:
+        - Workorders
+      summary: Add Workorder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/schedules:
+    get:
+      tags:
+        - Schedules
+      summary: Get Schedules Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: department_id
+          in: query
+          description: 'Department: exact match. For several values, repeat the parameter as department_id[]='
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: version_date_from
+          in: query
+          description: 'Version date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: version_date_to
+          in: query
+          description: 'Version date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: start_date_from
+          in: query
+          description: 'Start date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: start_date_to
+          in: query
+          description: 'Start date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: end_date_from
+          in: query
+          description: 'End date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: end_date_to
+          in: query
+          description: 'End date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/schedules/id/{id}:
+    get:
+      tags:
+        - Schedules
+      summary: Get Schedule by ID
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/generalledgerentries:
+    get:
+      tags:
+        - General Ledger Entries
+      summary: Get General Ledger Entries Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: reference
+          in: query
+          description: 'Source: contains this text'
+          schema:
+            type: string
+        - name: general_ledger_account
+          in: query
+          description: 'General ledger account: exact match. For several values, repeat the parameter as general_ledger_account[]='
+          schema:
+            type: string
+        - name: date_from
+          in: query
+          description: 'Date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_to
+          in: query
+          description: 'Date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: type
+          in: query
+          description: 'Type: exact match. For several values, repeat the parameter as type[]='
+          schema:
+            type: string
+        - name: general_journal
+          in: query
+          description: 'General journal: exact match. For several values, repeat the parameter as general_journal[]='
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Relation: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: tax_rate_id
+          in: query
+          description: 'Tax rate: exact match. For several values, repeat the parameter as tax_rate_id[]='
+          schema:
+            type: string
+        - name: reconciliation_date_from
+          in: query
+          description: 'Reconciliation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: reconciliation_date_to
+          in: query
+          description: 'Reconciliation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: id_from
+          in: query
+          description: 'ID: greater than or equal to this value'
+          schema:
+            type: string
+        - name: id_to
+          in: query
+          description: 'ID: less than or equal to this value'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/projectentries:
+    get:
+      tags:
+        - Project Entries
+      summary: Get Project Entries Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: reference
+          in: query
+          description: 'Source: contains this text'
+          schema:
+            type: string
+        - name: invoice_number
+          in: query
+          description: 'Cost control invoice: contains this text'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Relation: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: date_from
+          in: query
+          description: 'Date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_to
+          in: query
+          description: 'Date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: type
+          in: query
+          description: 'Type: exact match. For several values, repeat the parameter as type[]='
+          schema:
+            type: string
+        - name: cost_type_id
+          in: query
+          description: 'Cost type: exact match. For several values, repeat the parameter as cost_type_id[]='
+          schema:
+            type: string
+        - name: cost_category_id
+          in: query
+          description: 'Cost category: exact match. For several values, repeat the parameter as cost_category_id[]='
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: general_journal
+          in: query
+          description: 'General journal: exact match. For several values, repeat the parameter as general_journal[]='
+          schema:
+            type: string
+        - name: general_ledger_account
+          in: query
+          description: 'General ledger account: exact match. For several values, repeat the parameter as general_ledger_account[]='
+          schema:
+            type: string
+        - name: additionalwork_id
+          in: query
+          description: 'Additional work: exact match. For several values, repeat the parameter as additionalwork_id[]='
+          schema:
+            type: string
+        - name: work_order_id
+          in: query
+          description: 'Work order: exact match. For several values, repeat the parameter as work_order_id[]='
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: employee_id
+          in: query
+          description: 'Employee: exact match. For several values, repeat the parameter as employee_id[]='
+          schema:
+            type: string
+        - name: equipment_id
+          in: query
+          description: 'Equipment: exact match. For several values, repeat the parameter as equipment_id[]='
+          schema:
+            type: string
+        - name: id_from
+          in: query
+          description: 'ID: greater than or equal to this value'
+          schema:
+            type: string
+        - name: id_to
+          in: query
+          description: 'ID: less than or equal to this value'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/generalledgeraccounts:
+    get:
+      tags:
+        - General Ledger Accounts
+      summary: Get General Ledger Accounts Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: code_from
+          in: query
+          description: 'Code: greater than or equal to this value'
+          schema:
+            type: string
+        - name: code_to
+          in: query
+          description: 'Code: less than or equal to this value'
+          schema:
+            type: string
+        - name: type
+          in: query
+          description: 'Type: exact match. For several values, repeat the parameter as type[]='
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on code: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/fixedassets:
+    get:
+      tags:
+        - Fixed assets
+      summary: Get Fixed Assets Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Number: contains this text'
+          schema:
+            type: string
+        - name: investment_date_from
+          in: query
+          description: 'Investment date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: investment_date_to
+          in: query
+          description: 'Investment date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: divestment_date_from
+          in: query
+          description: 'Divestment date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: divestment_date_to
+          in: query
+          description: 'Divestment date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: active
+          in: query
+          description: 'Active: exact match. For several values, repeat the parameter as active[]='
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/budgets:
+    get:
+      tags:
+        - Budgets
+      summary: Get Budgets Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: document_number
+          in: query
+          description: 'Document number: contains this text'
+          schema:
+            type: string
+        - name: date_from
+          in: query
+          description: 'Date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_to
+          in: query
+          description: 'Date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_from
+          in: query
+          description: 'Creation date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: creation_date_to
+          in: query
+          description: 'Creation date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/budgets/id/{id}:
+    get:
+      tags:
+        - Budgets
+      summary: Get Budget by ID
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/projectinstallments:
+    get:
+      tags:
+        - Project installments
+      summary: Get Project installments Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project ID: contains this text'
+          schema:
+            type: string
+        - name: additionalwork_id
+          in: query
+          description: 'Additional work: exact match. For several values, repeat the parameter as additionalwork_id[]='
+          schema:
+            type: string
+        - name: date_to_invoice_from
+          in: query
+          description: 'Date to invoice: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_to_invoice_to
+          in: query
+          description: 'Date to invoice: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_invoiced_from
+          in: query
+          description: 'Date invoiced: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_invoiced_to
+          in: query
+          description: 'Date invoiced: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: tax_rate_id
+          in: query
+          description: 'Tax rate: exact match. For several values, repeat the parameter as tax_rate_id[]='
+          schema:
+            type: string
+        - name: request_sent_date_from
+          in: query
+          description: 'Request sent date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: request_sent_date_to
+          in: query
+          description: 'Request sent date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/companies:
+    get:
+      tags:
+        - Companies
+      summary: Get Companies Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/costcategories:
+    get:
+      tags:
+        - Cost Categories
+      summary: Get Cost Categories Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: category_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: cost_type_id
+          in: query
+          description: 'Cost type: exact match. For several values, repeat the parameter as cost_type_id[]='
+          schema:
+            type: string
+        - name: general_ledger_account
+          in: query
+          description: 'Default general ledger account: exact match. For several values, repeat the parameter as general_ledger_account[]='
+          schema:
+            type: string
+        - name: parent_id
+          in: query
+          description: 'Parent category: exact match. For several values, repeat the parameter as parent_id[]='
+          schema:
+            type: string
+        - name: blocked
+          in: query
+          description: 'Blocked for booking: exact match. For several values, repeat the parameter as blocked[]='
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on category_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/taxrates:
+    get:
+      tags:
+        - Tax rates
+      summary: Get Tax Rates Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: code
+          in: query
+          description: 'Code: contains this text'
+          schema:
+            type: string
+        - name: general_ledger_account
+          in: query
+          description: 'General ledger account to pay: exact match. For several values, repeat the parameter as general_ledger_account[]='
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/employees:
+    get:
+      tags:
+        - Employees
+      summary: Get Employees Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: employee_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: date_of_employment_from
+          in: query
+          description: 'Date of employment: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_of_employment_to
+          in: query
+          description: 'Date of employment: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_of_termination_from
+          in: query
+          description: 'Date of termination: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_of_termination_to
+          in: query
+          description: 'Date of termination: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: relation_id
+          in: query
+          description: 'Supplier: exact match. For several values, repeat the parameter as relation_id[]='
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          description: 'Connected to user: exact match. For several values, repeat the parameter as user_id[]='
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as status[]='
+          schema:
+            type: string
+        - name: cost_category_id
+          in: query
+          description: 'Cost category: exact match. For several values, repeat the parameter as cost_category_id[]='
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on employee_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/resources:
+    get:
+      tags:
+        - Resources
+      summary: Get Resources Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          description: 'User / plan group / relation: contains this text'
+          schema:
+            type: string
+        - name: project_id
+          in: query
+          description: 'Project: exact match. For several values, repeat the parameter as project_id[]='
+          schema:
+            type: string
+        - name: work_order_id
+          in: query
+          description: 'Work order: exact match. For several values, repeat the parameter as work_order_id[]='
+          schema:
+            type: string
+        - name: start_date_from
+          in: query
+          description: 'Start date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: start_date_to
+          in: query
+          description: 'Start date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: end_date_from
+          in: query
+          description: 'End date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: end_date_to
+          in: query
+          description: 'End date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: cost_category_id
+          in: query
+          description: 'Cost category: exact match. For several values, repeat the parameter as cost_category_id[]='
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/equipmentschedule:
+    get:
+      tags:
+        - Equipment schedule
+      summary: Get Equipment schedule Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id_from
+          in: query
+          description: 'ID: greater than or equal to this value'
+          schema:
+            type: string
+        - name: id_to
+          in: query
+          description: 'ID: less than or equal to this value'
+          schema:
+            type: string
+        - name: equipment_id_from
+          in: query
+          description: 'Equipment / equipment group: greater than or equal to this value'
+          schema:
+            type: string
+        - name: equipment_id_to
+          in: query
+          description: 'Equipment / equipment group: less than or equal to this value'
+          schema:
+            type: string
+        - name: project_id_from
+          in: query
+          description: 'Project: greater than or equal to this value'
+          schema:
+            type: string
+        - name: project_id_to
+          in: query
+          description: 'Project: less than or equal to this value'
+          schema:
+            type: string
+        - name: work_order_id_from
+          in: query
+          description: 'Work order: greater than or equal to this value'
+          schema:
+            type: string
+        - name: work_order_id_to
+          in: query
+          description: 'Work order: less than or equal to this value'
+          schema:
+            type: string
+        - name: start_date_from
+          in: query
+          description: 'Start date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: start_date_to
+          in: query
+          description: 'Start date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: end_date_from
+          in: query
+          description: 'End date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: end_date_to
+          in: query
+          description: 'End date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: parent_id_from
+          in: query
+          description: 'Parent ID: greater than or equal to this value'
+          schema:
+            type: string
+        - name: parent_id_to
+          in: query
+          description: 'Parent ID: less than or equal to this value'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/leaverequests:
+    get:
+      tags:
+        - Leave requests
+      summary: Get leave requests Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: employee_id
+          in: query
+          description: 'Employee: exact match. For several values, repeat the parameter as employee_id[]='
+          schema:
+            type: string
+        - name: state
+          in: query
+          description: 'Status: exact match. For several values, repeat the parameter as state[]='
+          schema:
+            type: string
+        - name: date_requested_from
+          in: query
+          description: 'Date requested: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_requested_to
+          in: query
+          description: 'Date requested: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_from_from
+          in: query
+          description: 'Date from: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_from_to
+          in: query
+          description: 'Date from: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_to_from
+          in: query
+          description: 'Date to: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_to_to
+          in: query
+          description: 'Date to: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_from
+          in: query
+          description: 'Last update date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: last_update_date_to
+          in: query
+          description: 'Last update date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/leave:
+    get:
+      tags:
+        - Leave
+      summary: Get leave Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: date_from
+          in: query
+          description: 'Date: on or after this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: date_to
+          in: query
+          description: 'Date: on or before this date (dd-mm-yyyy)'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/projectstatuses:
+    get:
+      tags:
+        - Project Statuses
+      summary: Get Project Statuses Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: code
+          in: query
+          description: 'Code: contains this text'
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/users:
+    get:
+      tags:
+        - Users
+      summary: Get Users Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          description: 'ID: contains this text (so 12 also matches 112)'
+          schema:
+            type: string
+        - name: employee_id
+          in: query
+          description: 'Connected to employee: exact match. For several values, repeat the parameter as employee_id[]='
+          schema:
+            type: string
+        - name: license_type
+          in: query
+          description: 'License type: exact match. For several values, repeat the parameter as license_type[]='
+          schema:
+            type: string
+        - name: order_direction
+          in: query
+          description: 'Sort direction on user_id: asc (default) or desc'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/customfields:
+    get:
+      tags:
+        - Customfields
+      summary: Get Custom Fields Collection
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: string
+        - name: current_page
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/customfields/id/{id}:
+    get:
+      tags:
+        - Customfields
+      summary: Get Custom Field by ID
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: path
+          schema:
+            type: string
+          required: true
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}
+  /api/v1/files/:
+    post:
+      tags:
+        - Files
+      summary: Add File
+      description: |-
+        Adds a file to the Files tab of an item.
+
+        - `type`: `salesinvoice`, `quotation` or `workorder`.
+        - `id`: the ID of that item.
+        - `file_name`: the file name including extension. Allowed extensions: jpg, jpeg, gif, png, pdf, xml.
+        - `file`: the file contents, base64 encoded.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      parameters:
+        - name: Company-Id
+          in: header
+          schema:
+            type: string
+        - name: Content-Type
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json: {}

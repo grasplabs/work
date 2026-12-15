@@ -17,6 +17,7 @@ describe("the catalog", () => {
       // The tests' apps that sign in with a key or a login, among the
       // suites, by how many tools each has, then by name.
       ["native", "sample-pipedrive", "Pipedrive"],
+      ["native", "bouwmakers", "Bouwmakers"],
       ["native", "microsoft", "Microsoft 365"],
       ["native", "google", "Google Workspace"],
       ["native", "sample-login", "Sample login app"],
@@ -62,6 +63,7 @@ describe("the catalog", () => {
       ])
     ).toStrictEqual([
       ["sample-pipedrive", undefined, "Other"],
+      ["bouwmakers", [], "Finance and accounting", ["Construction"]],
       [
         "microsoft",
         ["Outlook", "OneDrive", "SharePoint"],
@@ -117,6 +119,7 @@ describe("the catalog", () => {
         .map(({ id, signInHost }) => [id, signInHost])
     ).toStrictEqual([
       ["sample-pipedrive", undefined],
+      ["bouwmakers", undefined],
       ["microsoft", "login.microsoftonline.com"],
       ["google", "accounts.google.com"],
       ["sample-login", undefined],
@@ -238,7 +241,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toHaveLength(17);
+    expect(counts).toHaveLength(18);
     expect(counts.every(Boolean)).toBeTruthy();
   });
 });

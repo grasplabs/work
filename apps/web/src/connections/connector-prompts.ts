@@ -53,6 +53,11 @@ const own: Readonly<Record<string, Prompts>> = {
     msg`Brief me before my next customer call: their deals, recent emails and open tickets`,
     msg`Sum up how the pipeline moved this month: what was won, lost and moved forward`,
   ],
+  bouwmakers: [
+    msg`Which projects are over budget, and by how much?`,
+    msg`Sum up the hours booked on our projects last week, grouped by project`,
+    msg`Which quotes are still waiting for an answer, and what are they worth in all?`,
+  ],
 };
 
 /** The questions of each kind of connector, for one with none of its own. */
