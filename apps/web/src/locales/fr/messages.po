@@ -2672,7 +2672,7 @@ msgstr "Ajouter un lieu"
 
 #: src/settings/ai-providers.tsx
 msgid "Add a provider"
-msgstr "Nouveau fournisseur"
+msgstr "Ajouter un fournisseur"
 
 #: src/agents/agent-page.tsx
 msgid "Add a short description"
@@ -3803,6 +3803,10 @@ msgstr "Applications"
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Applications et systèmes des équipes"
+
+#: src/settings/ai-providers.tsx
+msgid "Approaching monthly limit"
+msgstr "Limite mensuelle bientôt atteinte"
 
 #: src/brain/skills-page.tsx
 msgctxt "skills"

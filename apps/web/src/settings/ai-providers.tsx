@@ -64,9 +64,9 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import {
-  Progress,
-  ProgressLabel,
-  ProgressValue,
+  Meter,
+  MeterLabel,
+  MeterValue,
 } from "@grasp-os/ui/components/progress";
 import type { ProgressVariant } from "@grasp-os/ui/components/progress";
 import { Text } from "@grasp-os/ui/components/text";
@@ -233,6 +233,9 @@ const styles = stylex.create({
   },
   // The month's use over its bar, on the rows' own inset.
   usage: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["2"],
     paddingBlock: space["3"],
     paddingInline: space.tableCellInline,
   },
@@ -968,7 +971,7 @@ const SmallModel = ({
   small: AiSmallModelListed;
   /** Every provider an admin can add: what names a model of one removed. */
   offered: AiProvidersListing["offered"];
-  /** The model Automatic goes to now: none, and no row, until there is a default. */
+  /** The model Automatic goes to now: none, and no row on the organization's own keys, until there is a default. */
   automatic: string | null;
   /** Grasp's AI's model while the organization runs on it, which its small tasks go to whatever was chosen. */
   onGrasp: string | undefined;
@@ -986,6 +989,16 @@ const SmallModel = ({
       setStatus((await onChoose(next)) ? "saved" : "failed");
     })();
   };
+  const label = t`Small-task model`;
+  if (onGrasp !== undefined) {
+    return (
+      <ReadOnlyRow
+        help={t`Your AI runs on Grasp’s AI`}
+        label={label}
+        value={onGrasp}
+      />
+    );
+  }
   if (automatic === null) {
     return null;
   }
@@ -996,11 +1009,10 @@ const SmallModel = ({
       : t`Automatic: ${modelName}`;
   const unusable =
     small.chosen !== null && !small.usable ? small.chosen : undefined;
-  const label = t`Small-task model`;
   const help = t`Used for chat titles and other short background text`;
   return (
     <>
-      {editable && onGrasp === undefined ? (
+      {editable ? (
         <SettingRow
           help={help}
           label={label}
@@ -1047,21 +1059,20 @@ const SmallModel = ({
         </SettingRow>
       ) : (
         <ReadOnlyRow
-          help={onGrasp === undefined ? help : t`Your AI runs on Grasp’s AI`}
+          help={help}
           label={label}
           value={
-            onGrasp ??
-            (small.chosen === null
+            small.chosen === null
               ? automaticName
-              : nameOf(small.chosen, offered))
+              : nameOf(small.chosen, offered)
           }
         />
       )}
-      {unusable !== undefined && onGrasp === undefined ? (
+      {unusable === undefined ? null : (
         <RowAlert variant="warning">
           {t`The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic.`}
         </RowAlert>
-      ) : null}
+      )}
     </>
   );
 };
@@ -1214,7 +1225,7 @@ const Routing = ({
       attention={unusable}
       summary={summaryOf({
         fallbacks: fallbacks.length,
-        smallTasks: small.automatic !== null,
+        smallTasks: onGrasp !== undefined || small.automatic !== null,
         smallModel: onGrasp ?? chosenSmall,
         unusable,
       })}
@@ -1474,11 +1485,14 @@ const useSwitchConsequence = () => {
 const SwitchQuestion = ({
   to,
   listing,
+  working,
   onConfirm,
 }: {
   to: AiSource;
   /** The listing the question was asked over. */
   listing: AiProvidersListing;
+  /** The switch runs: there is nothing left to cancel. */
+  working: boolean;
   onConfirm: () => Promise<void>;
 }) => {
   const { t } = useLingui();
@@ -1504,7 +1518,7 @@ const SwitchQuestion = ({
         <Alert variant="destructive">{refused}</Alert>
       )}
       <AlertDialogFooter>
-        <AlertDialogCancel>{t`Cancel`}</AlertDialogCancel>
+        <AlertDialogCancel disabled={working}>{t`Cancel`}</AlertDialogCancel>
         <Button
           errorText={change.labels.error}
           loadingText={change.labels.loading}
@@ -1548,6 +1562,9 @@ const SwitchSource = ({
   // What was asked, kept while the dialog closes over a page that has
   // switched already, so its words never turn around.
   const [asked, setAsked] = useState({ to: other, listing });
+  // Held open while it switches: Escape and Cancel wait for the answer, so
+  // a refusal is always read.
+  const [working, setWorking] = useState(false);
   return (
     <>
       <Button
@@ -1563,15 +1580,28 @@ const SwitchSource = ({
           ? t`Switch to Grasp’s AI`
           : t`Switch to your own keys`}
       </Button>
-      <AlertDialog onOpenChange={setAsking} open={asking}>
+      <AlertDialog
+        onOpenChange={(next, details) => {
+          if (working) {
+            details.cancel();
+            return;
+          }
+          setAsking(next);
+        }}
+        open={asking}
+      >
         <AlertDialogContent>
           <SwitchQuestion
             listing={asked.listing}
             onConfirm={async () => {
-              await onSwitch(asked.to);
+              setWorking(true);
+              await onSwitch(asked.to).finally(() => {
+                setWorking(false);
+              });
               setAsking(false);
             }}
             to={asked.to}
+            working={working}
           />
         </AlertDialogContent>
       </AlertDialog>
@@ -1579,7 +1609,7 @@ const SwitchSource = ({
   );
 };
 
-/** The month's use of Grasp's AI against its limit, over a thin bar: it warns near the limit, and says so in red at it. */
+/** The month's use of Grasp's AI against its limit, over a thin bar: near the limit it warns, in words too, and at it the bar is red, with the card's alert to say why. */
 const GraspUsage = ({
   month: { spentUsd, limitUsd, reached },
 }: {
@@ -1589,14 +1619,15 @@ const GraspUsage = ({
   const spent = formatDollars(spentUsd);
   const limit = formatDollars(limitUsd);
   let variant: ProgressVariant = "default";
+  const near = !reached && spentUsd >= limitUsd * nearLimit;
   if (reached) {
     variant = "destructive";
-  } else if (spentUsd >= limitUsd * nearLimit) {
+  } else if (near) {
     variant = "warning";
   }
   return (
     <div {...stylex.props(styles.part, styles.usage)}>
-      <Progress
+      <Meter
         getAriaValueText={() => t`${spent} of ${limit}`}
         max={limitUsd}
         size="sm"
@@ -1604,9 +1635,14 @@ const GraspUsage = ({
         value={Math.min(spentUsd, limitUsd)}
         variant={variant}
       >
-        <ProgressLabel>{t`Monthly usage`}</ProgressLabel>
-        <ProgressValue>{() => t`${spent} of ${limit}`}</ProgressValue>
-      </Progress>
+        <MeterLabel>{t`Monthly usage`}</MeterLabel>
+        <MeterValue>{() => t`${spent} of ${limit}`}</MeterValue>
+      </Meter>
+      {near ? (
+        <Text color="muted" size="sm">
+          {t`Approaching monthly limit`}
+        </Text>
+      ) : null}
     </div>
   );
 };

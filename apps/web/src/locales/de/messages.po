@@ -3804,6 +3804,10 @@ msgstr "Anwendungen"
 msgid "Applications and systems across teams"
 msgstr "Anwendungen und Systeme in allen Teams"
 
+#: src/settings/ai-providers.tsx
+msgid "Approaching monthly limit"
+msgstr "Monatslimit fast erreicht"
+
 #: src/brain/skills-page.tsx
 msgctxt "skills"
 msgid "Approvals"

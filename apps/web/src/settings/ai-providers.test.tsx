@@ -73,6 +73,7 @@ const fakeAiProviders = ({
   graspAvailable = false,
   graspSpentUsd = 12.5,
   switchFails = false,
+  switchHeld = Promise.resolve(),
   savedDuringTest,
   chosenAfterRead,
   readFailsAfterTest = false,
@@ -86,6 +87,8 @@ const fakeAiProviders = ({
   graspSpentUsd?: number;
   /** Core refuses to switch whose AI it runs on. */
   switchFails?: boolean;
+  /** What core's answer to a switch waits for. */
+  switchHeld?: Promise<unknown>;
   /** A key another admin saves for the same provider while a test runs. */
   savedDuringTest?: string;
   /** A default another admin chooses just after the page reads the choice, once a key passed its test. */
@@ -232,6 +235,7 @@ const fakeAiProviders = ({
     setSource: async (next: AiSource): Promise<void> => {
       await Promise.resolve();
       asked.push(["source", next]);
+      await switchHeld;
       if (switchFails) {
         throw new Error("The switch failed.");
       }
@@ -332,6 +336,17 @@ const wordsOf = (element: Element): string => {
 const press = async (element: HTMLElement): Promise<void> => {
   await act(async () => {
     element.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Escape, where the focus is. */
+const escape = async (): Promise<void> => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
     await Promise.resolve();
   });
   await settled();
@@ -572,7 +587,7 @@ const graspStanding = async (graspSpentUsd: number) => {
   const card = document.querySelector(
     '[aria-label="Grasp’s AI or your own keys"]'
   );
-  const bar = card?.querySelector('[role="progressbar"]');
+  const bar = card?.querySelector('[role="meter"]');
   const said = {
     model: card?.textContent.includes("Claude Sonnet 5.5"),
     named: bar ? labelledBy(bar) : null,
@@ -580,6 +595,7 @@ const graspStanding = async (graspSpentUsd: number) => {
     max: bar?.getAttribute("aria-valuemax"),
     value: bar?.getAttribute("aria-valuetext"),
     active: card?.textContent.includes("Active"),
+    near: card?.textContent.includes("Approaching monthly limit"),
     stopped: text().includes("is reached: AI is stopped until next month"),
   };
   act(() => {
@@ -1385,18 +1401,65 @@ describe("Settings › AI providers", () => {
     );
   });
 
-  it("keeps the question open and says why when the switch is refused", async () => {
+  it("sends small tasks to Grasp's model on Grasp's AI, folded and open, even with no main model of the organization's own", async () => {
     const { api } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      choice: { defaultModel: null, fallbacks: [] },
+      graspAvailable: true,
+    });
+    await api.setSource("grasp");
+    await shown(api);
+
+    expect({
+      folded: routing().says,
+      row: textField("Small-task model").value,
+    }).toStrictEqual({
+      folded: "Claude Sonnet 5.5 for small tasks",
+      row: "Claude Sonnet 5.5",
+    });
+  });
+
+  it("holds the question open while it switches, Cancel and Escape included, says why it is refused, and asks afresh the next time", async () => {
+    const held = Promise.withResolvers<null>();
+    const { api, asked } = fakeAiProviders({
       connected: [{ provider: "openai" }],
       graspAvailable: true,
       switchFails: true,
+      switchHeld: held.promise,
     });
     await shown(api);
     await press(button("Switch to Grasp’s AI"));
+    const fresh = question().says;
     await press(question().answer("Switch to Grasp’s AI"));
+    await press(question().answer("Cancel"));
+    await escape();
+    const cancels = !question().answer("Cancel").hasAttribute("disabled");
 
-    expect(question().says).toContain("The switch failed.");
-    expect(text()).toContain("Your AI runs on your own keys");
+    await act(async () => {
+      held.resolve(null);
+      await held.promise;
+    });
+    await settled();
+    const refused = question().says;
+    await escape();
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    });
+    await press(button("Switch to Grasp’s AI"));
+
+    expect({
+      asked,
+      cancels,
+      refused: refused.includes("The switch failed."),
+      still: text().includes("Your AI runs on your own keys"),
+      again: question().says,
+    }).toStrictEqual({
+      asked: [["source", "grasp"]],
+      cancels: false,
+      refused: true,
+      still: true,
+      again: fresh,
+    });
   });
 
   it("shows Grasp's AI's model and the month's use against its limit, and that it is active only while it answers", async () => {
@@ -1404,6 +1467,7 @@ describe("Settings › AI providers", () => {
 
     expect([
       await graspStanding(12.5),
+      await graspStanding(80),
       await graspStanding(104.2),
     ]).toStrictEqual([
       {
@@ -1411,6 +1475,16 @@ describe("Settings › AI providers", () => {
         now: "12.5",
         value: "$12.50 of $100.00",
         active: true,
+        near: false,
+        stopped: false,
+      },
+      // Near the limit, in words, not by the bar's colour alone.
+      {
+        ...always,
+        now: "80",
+        value: "$80.00 of $100.00",
+        active: true,
+        near: true,
         stopped: false,
       },
       // The last call went past the limit: the bar is full, the words exact.
@@ -1419,6 +1493,7 @@ describe("Settings › AI providers", () => {
         now: "100",
         value: "$104.20 of $100.00",
         active: false,
+        near: false,
         stopped: true,
       },
     ]);
