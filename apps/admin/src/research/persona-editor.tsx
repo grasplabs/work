@@ -3,12 +3,13 @@
  * changed once saved: editing writes the next revision, and invites keep
  * the revision they were created with.
  *
- * The form reads top to bottom as staff think about a person: who they
- * are, their background, then the facts an interviewer should uncover,
- * filed by topic, each topic with a prompt and each fact with a depth.
- * A search finds a fact among many; it only narrows what shows, so every
- * fact is still saved, and a refused save ends a search that hides what to
- * fix.
+ * Two tabs, so neither part buries the other on a phone: Profile (who they
+ * are and their background) and Facts (what an interviewer should uncover,
+ * filed by topic, each topic closed until opened, each fact with a depth).
+ * Both stay in the form while the other shows, so nothing typed is lost
+ * moving between them. A search finds a fact among many; it only narrows
+ * what shows, so every fact is still saved, and a refused save shows the
+ * tab, the topic and the field to fix, ending a search that hides it.
  */
 import {
   factDepths,
@@ -51,11 +52,15 @@ import {
   FieldDescription,
   FieldGroup,
   FieldLabel,
-  FieldLegend,
-  FieldSet,
 } from "@grasp-os/ui/components/field";
 import { Form } from "@grasp-os/ui/components/form";
 import { Input } from "@grasp-os/ui/components/input";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Icon, PencilIcon, PlusIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
@@ -69,10 +74,9 @@ import { requestLab } from "./manage.ts";
 import {
   depthHints,
   depthWords,
-  FactSearchField,
   FactSearchStatus,
+  FactTools,
   guidesOf,
-  searchFrom,
   topicHints,
   topicWords,
   useFactSearch,
@@ -80,15 +84,16 @@ import {
 import { kindWords } from "./words.ts";
 
 const styles = stylex.create({
-  group: { display: "grid", gap: space["4"] },
   pair: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
     gap: space["4"],
   },
+  panel: { display: "grid", gap: space["4"] },
   facts: { display: "grid", gap: space["4"] },
-  // The fact's words on a line of their own; its topic, depth and removal under them, the two
-  // choices sharing the line and each on its own line when the dialog is narrow.
+  // The fact's words on a line of their own; under them its topic, its depth
+  // and its removal on one line where they fit, the removal beside the last
+  // choice that fits when the dialog is narrow.
   fact: {
     display: "flex",
     flexWrap: "wrap",
@@ -97,15 +102,7 @@ const styles = stylex.create({
   },
   words: { flexBasis: "100%", minWidth: 0 },
   choice: { flexGrow: 1, flexBasis: "10rem", minWidth: 0 },
-  tools: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["2"],
-  },
   add: { justifySelf: "start" },
-  figure: { fontVariantNumeric: "tabular-nums" },
   depths: {
     display: "grid",
     gap: space["2"],
@@ -211,6 +208,7 @@ const problemOf = (
 };
 
 type Section = PersonaTopic | "none";
+type Part = "profile" | "facts";
 
 const sectionOf = (row: FactRow): Section => row.guide?.topic ?? "none";
 
@@ -264,15 +262,23 @@ export const PersonaEditor = ({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [rows, setRows] = useState<FactRow[]>([]);
+  const [part, setPart] = useState<Part>("profile");
   const search = useFactSearch();
   const opened = search.open;
   const setOpened = search.setOpen;
-  const idOf = (part: string) => `${formId}-${part}`;
+  const idOf = (name: string) => `${formId}-${name}`;
+  const focusOn = (id: string) => {
+    const target = document.querySelector(`#${CSS.escape(idOf(id))}`);
+    if (target instanceof HTMLElement) {
+      target.focus();
+    }
+  };
   const change = (next: boolean) => {
     if (!busy) {
       if (next) {
         const start = rowsOf(persona);
         setRows(start);
+        setPart("profile");
         search.reset(openedFor(start));
       }
       setOpen(next);
@@ -284,45 +290,68 @@ export const PersonaEditor = ({
       current.map((row) => (row.key === key ? { ...row, ...patch } : row))
     );
   };
+  // A new fact in its topic, with focus in it to type at once.
   const add = (topic: PersonaTopic) => {
     const key = crypto.randomUUID();
-    setRows((current) => [
-      ...current,
-      { key, text: "", guide: { topic, depth: topicDepths[topic] } },
-    ]);
-    // A fact added while searching shows, though it holds none of the words yet.
-    search.keep(key);
-  };
-  const move = (row: FactRow, topic: PersonaTopic) => {
-    edit(row.key, {
-      guide: { topic, depth: row.guide?.depth ?? topicDepths[topic] },
+    flushSync(() => {
+      setRows((current) => [
+        ...current,
+        { key, text: "", guide: { topic, depth: topicDepths[topic] } },
+      ]);
+      // A fact added while searching shows, though it holds none of the words yet.
+      search.keep(key);
     });
-    setOpened((current) => [...new Set([...current, topic])]);
+    focusOn(`fact-${key}`);
+  };
+  // The fact filed under another topic, that topic opened and focus in the fact there.
+  const move = (row: FactRow, topic: PersonaTopic) => {
+    flushSync(() => {
+      edit(row.key, {
+        guide: { topic, depth: row.guide?.depth ?? topicDepths[topic] },
+      });
+      setOpened((current) => [...new Set([...current, topic])]);
+    });
+    focusOn(`fact-${row.key}`);
+  };
+  // The fact gone, and focus on its topic's Add fact, or the topic itself when it has none.
+  const remove = (row: FactRow) => {
+    const section = sectionOf(row);
+    flushSync(() => {
+      setRows((current) => current.filter((each) => each.key !== row.key));
+    });
+    focusOn(section === "none" ? "facts-tab" : `add-${section}`);
   };
   // Every fact still without a topic, filed under one.
   const fileAll = (topic: PersonaTopic) => {
-    setRows((current) =>
-      current.map((row) =>
-        row.guide === null
-          ? { ...row, guide: { topic, depth: topicDepths[topic] } }
-          : row
-      )
-    );
-    setOpened((current) => [
-      ...new Set([...current.filter((each) => each !== "none"), topic]),
-    ]);
+    flushSync(() => {
+      setRows((current) =>
+        current.map((row) =>
+          row.guide === null
+            ? { ...row, guide: { topic, depth: topicDepths[topic] } }
+            : row
+        )
+      );
+      setOpened((current) => [
+        ...new Set([...current.filter((each) => each !== "none"), topic]),
+      ]);
+    });
+    focusOn(`add-${topic}`);
   };
-  // Says what to fix, ends a search that hides it, opens the section that
-  // holds it and puts focus on it, so it is in view however long the persona
-  // is. Nothing typed is lost: the dialog stays open with every field as it was.
+  // Says what to fix, shows its tab, ends a search that hides it, opens the
+  // topic that holds it and puts focus on it, so it is in view however long
+  // the persona is. Nothing typed is lost: the dialog stays open with every
+  // field as it was, on both tabs.
   const refuse = (found: Problem, form: HTMLFormElement | null) => {
     setProblem(found);
     const row = rows.find((each) => each.key === found.row);
-    if (found.field === undefined) {
-      flushSync(() => {
+    flushSync(() => {
+      if (found.field === undefined) {
+        setPart("facts");
         search.reveal(row === undefined ? found.add : sectionOf(row), row?.key);
-      });
-    }
+      } else {
+        setPart("profile");
+      }
+    });
     const target =
       found.field === undefined
         ? form?.querySelector(
@@ -390,15 +419,23 @@ export const PersonaEditor = ({
       : [{ section, all, shown }];
   });
   const matched = listed.reduce((sum, each) => sum + each.shown.length, 0);
-  const allOpen = listed.every(({ section }) => opened.includes(section));
   const unfiled = rows.filter((row) => row.guide === null).length;
-  // The problem is a fact without a topic: every such fact's topic is marked.
-  const topicsMissing =
-    rows.find((row) => row.key === problem?.row)?.guide === null;
-  // The field the schema refused, marked as wrong until the next try.
-  const wrong = (field: string) =>
-    problem?.field === field ? { "aria-invalid": true as const } : {};
   const problemId = idOf("problem");
+  // The field or fact refused, marked as wrong until the next try.
+  const wrong = (field: string) =>
+    problem?.field === field
+      ? {
+          "aria-invalid": true as const,
+          "aria-describedby": problemId,
+        }
+      : {};
+  const wrongRow = (row: FactRow) =>
+    problem?.row === row.key
+      ? {
+          "aria-invalid": true as const,
+          "aria-describedby": problemId,
+        }
+      : {};
   return (
     <Dialog open={open} dismissible={!busy} onOpenChange={change}>
       <DialogTrigger asChild>
@@ -421,8 +458,8 @@ export const PersonaEditor = ({
           </DialogTitle>
           <DialogDescription>
             {persona === undefined
-              ? "Define a fictional person participants can play. The same background and facts are shared across Open, Reserved, and Distracted variants."
-              : `Saving creates revision ${persona.version + 1}. Revision ${persona.version} and interviews pinned to it won’t change.`}
+              ? "A fictional person participants can play, the same in its Open, Reserved, and Distracted variants."
+              : `Saves as revision ${persona.version + 1}. Interviews keep revision ${persona.version}.`}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -432,6 +469,8 @@ export const PersonaEditor = ({
               persona === undefined ? "New persona" : `Edit ${persona.name}`
             }
             autoComplete="off"
+            // The persona's own check says what to fix, on whichever tab it is.
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               if (!busy) {
@@ -439,89 +478,94 @@ export const PersonaEditor = ({
               }
             }}
           >
-            <FieldSet>
-              <FieldLegend>Who they are</FieldLegend>
-              <FieldGroup>
-                <div {...stylex.props(styles.pair)}>
+            <Tabs
+              keepMounted
+              value={part}
+              onValueChange={(next) => {
+                setPart(next === "facts" ? "facts" : "profile");
+              }}
+            >
+              <TabsList aria-label="Persona" fullWidth>
+                <TabsTrigger value="profile">Profile</TabsTrigger>
+                <TabsTrigger value="facts" id={idOf("facts-tab")}>
+                  {`Facts · ${rows.length}`}
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="profile">
+                <FieldGroup>
+                  <div {...stylex.props(styles.pair)}>
+                    <Field>
+                      <FieldLabel>Name</FieldLabel>
+                      <Input
+                        name="name"
+                        required
+                        maxLength={80}
+                        defaultValue={persona?.name}
+                        {...wrong("name")}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel>Job title</FieldLabel>
+                      <Input
+                        name="title"
+                        maxLength={80}
+                        defaultValue={persona?.title}
+                        {...wrong("title")}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel>Company</FieldLabel>
+                      <Input
+                        name="company"
+                        maxLength={80}
+                        defaultValue={persona?.company}
+                        {...wrong("company")}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel>Team</FieldLabel>
+                      <Input
+                        name="team"
+                        maxLength={80}
+                        defaultValue={persona?.team}
+                        {...wrong("team")}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel>Interview focus</FieldLabel>
+                      <Choice
+                        label="Interview focus"
+                        name="kind"
+                        items={kindItems}
+                        defaultValue={persona?.kind ?? "own"}
+                      />
+                      <FieldDescription>
+                        Whether they talk about their own work or lead a team.
+                      </FieldDescription>
+                    </Field>
+                  </div>
                   <Field>
-                    <FieldLabel>Name</FieldLabel>
-                    <Input
-                      name="name"
+                    <FieldLabel>Background</FieldLabel>
+                    <Textarea
+                      name="background"
                       required
-                      maxLength={80}
-                      defaultValue={persona?.name}
-                      {...wrong("name")}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel>Job title</FieldLabel>
-                    <Input
-                      name="title"
-                      maxLength={80}
-                      defaultValue={persona?.title}
-                      {...wrong("title")}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel>Company</FieldLabel>
-                    <Input
-                      name="company"
-                      maxLength={80}
-                      defaultValue={persona?.company}
-                      {...wrong("company")}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel>Team</FieldLabel>
-                    <Input
-                      name="team"
-                      maxLength={80}
-                      defaultValue={persona?.team}
-                      {...wrong("team")}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel>Interview focus</FieldLabel>
-                    <Choice
-                      label="Interview focus"
-                      name="kind"
-                      items={kindItems}
-                      defaultValue={persona?.kind ?? "own"}
+                      rows={4}
+                      maxLength={4000}
+                      defaultValue={persona?.background}
+                      {...wrong("background")}
                     />
                     <FieldDescription>
-                      Whether they talk about their own work or lead a team.
+                      Context the participant needs to stay in character.
+                      Stephen never sees this.
                     </FieldDescription>
                   </Field>
-                </div>
-                <Field>
-                  <FieldLabel>Background</FieldLabel>
-                  <Textarea
-                    name="background"
-                    required
-                    rows={4}
-                    maxLength={4000}
-                    defaultValue={persona?.background}
-                    {...wrong("background")}
-                  />
-                  <FieldDescription>
-                    Context the participant needs to stay in character. Stephen
-                    never sees this.
-                  </FieldDescription>
-                </Field>
-              </FieldGroup>
-            </FieldSet>
-            <FieldSet>
-              <FieldLegend>
-                {"Facts · "}
-                <span {...stylex.props(styles.figure)}>
-                  {`${rows.length} of ${maxPersonaFacts}`}
-                </span>
-              </FieldLegend>
-              <FieldGroup>
-                <FieldDescription>
-                  {`Write clear, standalone facts grouped by topic. Depth sets each fact’s weight in the weighted score (${factDepths.map(depthWords).join(", ")}).`}
-                </FieldDescription>
-                <div {...stylex.props(styles.tools)}>
+                </FieldGroup>
+              </TabsContent>
+              <TabsContent value="facts">
+                <div {...stylex.props(styles.panel)}>
+                  <Text size="sm" color="muted">
+                    {`Up to ${maxPersonaFacts} clear, standalone facts, by topic. A fact’s depth sets its weight in the score.`}
+                  </Text>
                   <Collapsible variant="plain" fitContent>
                     <CollapsibleTrigger>How depth counts</CollapsibleTrigger>
                     <CollapsibleContent>
@@ -538,178 +582,168 @@ export const PersonaEditor = ({
                       </ul>
                     </CollapsibleContent>
                   </Collapsible>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setOpened(
-                        allOpen ? [] : listed.map(({ section }) => section)
-                      );
-                    }}
-                  >
-                    {allOpen ? "Collapse all topics" : "Expand all topics"}
-                  </Button>
-                </div>
-                {rows.length >= searchFrom || search.query !== "" ? (
-                  <FactSearchField
+                  <FactTools
                     search={search}
                     facts={rows.map((row) => ({
                       key: row.key,
                       section: sectionOf(row),
                       text: row.text,
                     }))}
+                    sections={listed.map(({ section }) => section)}
                   />
-                ) : null}
-                {found === null ? null : (
-                  <FactSearchStatus
-                    search={search}
-                    found={matched}
-                    total={rows.length}
-                  />
-                )}
-                <Accordion multiple value={opened} onValueChange={setOpened}>
-                  {listed.map(({ section, all, shown }) => {
-                    const name = sectionWords(section);
-                    let count = "";
-                    if (found !== null) {
-                      count = ` · ${shown.length} of ${all.length}`;
-                    } else if (all.length > 0) {
-                      count = ` · ${all.length}`;
-                    }
-                    return (
-                      <AccordionItem key={section} value={section}>
-                        <AccordionTrigger>{`${name}${count}`}</AccordionTrigger>
-                        <AccordionContent>
-                          <div {...stylex.props(styles.facts)}>
-                            <Text size="xs" color="muted">
-                              {section === "none"
-                                ? "Facts from an earlier revision. Give each one a topic, or leave them all without one."
-                                : topicHints[section]}
-                            </Text>
-                            {section === "none" && unfiled > 1 ? (
-                              <Combobox
-                                aria-label={`Topic for all ${unfiled} facts without one`}
-                                triggerLabel={`Show the topics for all ${unfiled} facts without one`}
-                                placeholder={`File all ${unfiled} under…`}
-                                items={topicItems}
-                                value={null}
-                                style={styles.add}
-                                onValueChange={(value) => {
-                                  const next = personaTopics.find(
-                                    (each) => each === value
-                                  );
-                                  if (next !== undefined) {
-                                    fileAll(next);
-                                  }
-                                }}
-                              />
-                            ) : null}
-                            {shown.map(({ row, place }) => {
-                              const fact = factName(section, place);
-                              const needsTopic =
-                                row.guide === null && topicsMissing;
-                              return (
-                                <div
-                                  key={row.key}
-                                  {...stylex.props(styles.fact)}
-                                >
-                                  <Input
-                                    id={idOf(`fact-${row.key}`)}
-                                    aria-label={capital(fact)}
-                                    value={row.text}
-                                    maxLength={500}
-                                    style={styles.words}
-                                    {...(problem?.row === row.key &&
-                                    row.guide !== null
-                                      ? {
-                                          "aria-invalid": true as const,
-                                          "aria-describedby": problemId,
-                                        }
-                                      : {})}
-                                    onChange={(event) => {
-                                      edit(row.key, {
-                                        text: event.currentTarget.value,
-                                      });
-                                    }}
-                                  />
-                                  <Combobox
-                                    id={idOf(`topic-${row.key}`)}
-                                    aria-label={`Topic for ${fact}`}
-                                    triggerLabel={`Show the topics for ${fact}`}
-                                    placeholder="Choose topic"
-                                    items={topicItems}
-                                    value={row.guide?.topic ?? null}
-                                    style={styles.choice}
-                                    aria-invalid={needsTopic}
-                                    onValueChange={(value) => {
-                                      const next = personaTopics.find(
-                                        (each) => each === value
-                                      );
-                                      if (next !== undefined) {
-                                        move(row, next);
-                                      }
-                                    }}
-                                  />
-                                  <Choice
-                                    label={`Depth for ${fact}`}
-                                    items={depthItems}
-                                    disabled={row.guide === null}
-                                    value={row.guide?.depth ?? ""}
-                                    onValueChange={(value) => {
-                                      const depth = factDepths.find(
-                                        (each) => each === value
-                                      );
-                                      if (depth !== undefined && row.guide) {
-                                        edit(row.key, {
-                                          guide: { ...row.guide, depth },
-                                        });
-                                      }
-                                    }}
-                                  />
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    aria-label={`Remove ${fact}`}
-                                    onClick={() => {
-                                      setRows((current) =>
-                                        current.filter(
-                                          (each) => each.key !== row.key
-                                        )
-                                      );
-                                    }}
+                  {found === null ? null : (
+                    <FactSearchStatus
+                      search={search}
+                      found={matched}
+                      total={rows.length}
+                    />
+                  )}
+                  <Accordion multiple value={opened} onValueChange={setOpened}>
+                    {listed.map(({ section, all, shown }) => {
+                      const name = sectionWords(section);
+                      let count = "";
+                      if (found !== null) {
+                        count = ` · ${shown.length} of ${all.length}`;
+                      } else if (all.length > 0) {
+                        count = ` · ${all.length}`;
+                      }
+                      return (
+                        <AccordionItem key={section} value={section}>
+                          <AccordionTrigger>{`${name}${count}`}</AccordionTrigger>
+                          <AccordionContent>
+                            <div {...stylex.props(styles.facts)}>
+                              <Text size="xs" color="muted">
+                                {section === "none"
+                                  ? "Facts from an earlier revision. Give each one a topic, or leave them all without one."
+                                  : topicHints[section]}
+                              </Text>
+                              {section === "none" && unfiled > 1 ? (
+                                <Combobox
+                                  aria-label={`Topic for all ${unfiled} facts without one`}
+                                  triggerLabel={`Show the topics for all ${unfiled} facts without one`}
+                                  placeholder={`File all ${unfiled} under…`}
+                                  items={topicItems}
+                                  value={null}
+                                  style={styles.add}
+                                  onValueChange={(value) => {
+                                    const next = personaTopics.find(
+                                      (each) => each === value
+                                    );
+                                    if (next !== undefined) {
+                                      fileAll(next);
+                                    }
+                                  }}
+                                />
+                              ) : null}
+                              {shown.map(({ row, place }) => {
+                                const fact = factName(section, place);
+                                return (
+                                  <div
+                                    key={row.key}
+                                    {...stylex.props(styles.fact)}
                                   >
-                                    <Icon icon={TrashIcon} />
-                                  </Button>
-                                </div>
-                              );
-                            })}
-                            {section === "none" ? null : (
-                              <Button
-                                type="button"
-                                id={idOf(`add-${section}`)}
-                                variant="outline"
-                                size="sm"
-                                aria-label={`Add fact to ${topicWords[section]}`}
-                                disabled={rows.length >= maxPersonaFacts}
-                                style={styles.add}
-                                onClick={() => {
-                                  add(section);
-                                }}
-                              >
-                                <Icon icon={PlusIcon} />
-                                Add fact
-                              </Button>
-                            )}
-                          </div>
-                        </AccordionContent>
-                      </AccordionItem>
-                    );
-                  })}
-                </Accordion>
-              </FieldGroup>
-            </FieldSet>
+                                    <Textarea
+                                      id={idOf(`fact-${row.key}`)}
+                                      aria-label={capital(fact)}
+                                      rows={1}
+                                      value={row.text}
+                                      maxLength={500}
+                                      style={styles.words}
+                                      {...(row.guide === null
+                                        ? {}
+                                        : wrongRow(row))}
+                                      onKeyDown={(event) => {
+                                        // One fact is one line: Enter never breaks it, nor sends the form.
+                                        if (
+                                          event.key === "Enter" &&
+                                          !event.nativeEvent.isComposing
+                                        ) {
+                                          event.preventDefault();
+                                        }
+                                      }}
+                                      onChange={(event) => {
+                                        edit(row.key, {
+                                          text: event.currentTarget.value,
+                                        });
+                                      }}
+                                    />
+                                    <Combobox
+                                      id={idOf(`topic-${row.key}`)}
+                                      aria-label={`Topic for ${fact}`}
+                                      triggerLabel={`Show the topics for ${fact}`}
+                                      placeholder="Choose topic"
+                                      items={topicItems}
+                                      value={row.guide?.topic ?? null}
+                                      style={styles.choice}
+                                      aria-invalid={
+                                        row.guide === null &&
+                                        problem?.row === row.key
+                                      }
+                                      onValueChange={(value) => {
+                                        const next = personaTopics.find(
+                                          (each) => each === value
+                                        );
+                                        if (next !== undefined) {
+                                          move(row, next);
+                                        }
+                                      }}
+                                    />
+                                    <Choice
+                                      label={`Depth for ${fact}`}
+                                      items={depthItems}
+                                      disabled={row.guide === null}
+                                      value={row.guide?.depth ?? ""}
+                                      onValueChange={(value) => {
+                                        const depth = factDepths.find(
+                                          (each) => each === value
+                                        );
+                                        if (depth !== undefined && row.guide) {
+                                          edit(row.key, {
+                                            guide: { ...row.guide, depth },
+                                          });
+                                        }
+                                      }}
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      aria-label={`Remove ${fact}`}
+                                      onClick={() => {
+                                        remove(row);
+                                      }}
+                                    >
+                                      <Icon icon={TrashIcon} />
+                                    </Button>
+                                  </div>
+                                );
+                              })}
+                              {section === "none" ? null : (
+                                <Button
+                                  type="button"
+                                  id={idOf(`add-${section}`)}
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`Add fact to ${topicWords[section]}`}
+                                  disabled={rows.length >= maxPersonaFacts}
+                                  style={styles.add}
+                                  onClick={() => {
+                                    add(section);
+                                  }}
+                                >
+                                  <Icon icon={PlusIcon} />
+                                  Add fact
+                                </Button>
+                              )}
+                            </div>
+                          </AccordionContent>
+                        </AccordionItem>
+                      );
+                    })}
+                  </Accordion>
+                </div>
+              </TabsContent>
+            </Tabs>
           </Form>
         </DialogBody>
         {problem === null ? null : (

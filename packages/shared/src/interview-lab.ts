@@ -586,7 +586,8 @@ export type LabResult =
       sent: number;
       failed: number;
       failedAddresses: string[];
-      skipped: string[];
+      cooldown: string[];
+      limited: string[];
     }
   | {
       type: "list";

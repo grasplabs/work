@@ -147,7 +147,7 @@ describe("comparing interviewer versions", () => {
       audio: cells("Audio kept"),
     }).toStrictEqual({
       completed: [{ value: "3 of 3", basis: "started" }],
-      audio: [{ value: "2 of 3", basis: "2 min for quality review" }],
+      audio: [{ value: "2 of 3", basis: "2 min of audio" }],
     });
   });
 
@@ -170,7 +170,7 @@ describe("comparing interviewer versions", () => {
     ]);
     // Only interviews with audio saved count, with how much was kept.
     expect(cellsOf(rows, "Audio kept")).toStrictEqual([
-      { value: "1 of 2", basis: "9 min for quality review" },
+      { value: "1 of 2", basis: "9 min of audio" },
       { value: "0 of 1" },
     ]);
     expect(cellsOf(rows, "Interviewer share of speech")).toStrictEqual([
@@ -190,6 +190,34 @@ describe("comparing interviewer versions", () => {
     ]);
     expect(limitsOf(compare(rows, added), all, true)).toStrictEqual([
       "1 interview has no timing: typed, held before timing began, or without a consented voice call.",
+    ]);
+  });
+
+  it("counts participant ratings and active time of completed interviews only, apart from the AI review", () => {
+    const rows = [
+      row({ rating: 5 }),
+      row({ rating: 3, durationMs: 0 }),
+      // Left before the end, yet rated: no average counts it.
+      row({ status: "started", completedAt: null, rating: 1 }),
+      row({ status: "invited", completedAt: null, rating: null }),
+    ];
+    expect(
+      ["Completed", "Participant rating", "Average active time"].map((label) =>
+        cellsOf(rows, label)
+      )
+    ).toStrictEqual([
+      [{ value: "2 of 3", basis: "started" }],
+      [{ value: "4.0 / 5", basis: "2 of 2 rated" }],
+      [{ value: "10 min", basis: "1 timed" }],
+    ]);
+    const reviewed = measuresOf(compare(rows, added), true).find(
+      (group) => group.title === "AI review"
+    );
+    expect(
+      reviewed?.measures.map(({ label, cells }) => [label, cells])
+    ).toStrictEqual([
+      ["Went well overall", [{ value: "No reviews" }]],
+      ["Top flagged issue", [{ value: "No reviews" }]],
     ]);
   });
 
@@ -278,12 +306,12 @@ describe("role play in the comparison", () => {
         { value: "1 of 2", basis: "1 different style" },
         { value: "No role reviews" },
       ],
-      [{ value: "2 of 2", basis: "" }, { value: "No role reviews" }],
+      [{ value: "2 of 2", basis: "reviewed" }, { value: "No role reviews" }],
       [{ value: "25%", basis: "2 of 8" }, { value: "No role reviews" }],
       [{ value: "38%", basis: "3 of 8" }, { value: "No role reviews" }],
       [{ value: "13%", basis: "1 of 8" }, { value: "No role reviews" }],
       [
-        { value: "80%", basis: "4 of 5 notes, 2 uncertain excluded" },
+        { value: "80%", basis: "4 of 5 notes · 2 uncertain" },
         { value: "No role reviews" },
       ],
       [
@@ -299,8 +327,8 @@ describe("role play in the comparison", () => {
     ).toStrictEqual([
       "Sample",
       "Outcomes",
+      "AI review",
       "Conversation timing (browser estimate)",
-      "Quality",
     ]);
   });
 
@@ -417,6 +445,45 @@ describe("the comparison on the page", () => {
     expect(
       document.querySelector<HTMLInputElement>('[role="combobox"]')?.value
     ).toBe("Ada · rev 2");
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+});
+
+describe("what each group of figures rests on", () => {
+  it("says it beside the group's title, from a mark that opens and closes by keyboard or a tap", async () => {
+    const root = await show(
+      <ConversationComparison added={added} rows={[row({ score: 80 })]} />
+    );
+    const mark = document.querySelector<HTMLButtonElement>(
+      'th[scope="rowgroup"] button[aria-label="About Sample"]'
+    );
+    expect({
+      inTitle: mark?.closest("th")?.textContent,
+      expanded: mark?.getAttribute("aria-expanded"),
+      repeated: document.body.textContent.includes(
+        "How these figures are measured"
+      ),
+    }).toStrictEqual({ inTitle: "Sample", expanded: "false", repeated: false });
+    // Reached by Tab, then pressed: its words hold no control, so focus stays.
+    mark?.focus();
+    await press(mark);
+    const panel = document.querySelector('[data-slot="popover-content"]');
+    expect({
+      expanded: mark?.getAttribute("aria-expanded"),
+      says: panel?.textContent.includes("Small groups vary a lot by chance."),
+      focus: document.activeElement === mark,
+    }).toStrictEqual({ expanded: "true", says: true, focus: true });
+    await act(async () => {
+      mark?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+    expect(mark?.getAttribute("aria-expanded")).toBe("false");
     await act(async () => {
       root.unmount();
       await Promise.resolve();

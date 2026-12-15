@@ -17,7 +17,7 @@ import type { LabProgress } from "./progress.ts";
 import { unknownConfiguration } from "./providers.ts";
 
 export interface StudyInterview {
-  // Staff invites move from pending to chosen. Other invitations skip this step.
+  // Staff invites start pending. Public sign-ups already chose. Older links omit this flag.
   awaitingChoice?: boolean;
   // Staff can find a participant by name while the live interviewer sees only the role.
   participantName?: string;

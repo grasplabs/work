@@ -6,7 +6,7 @@
  */
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Text } from "@grasp-os/ui/components/text";
-import { CircleIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { InfoIcon, Icon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   font,
@@ -77,7 +77,7 @@ export const Checklist = ({
     {steps.map((step) => (
       <li key={step.id} {...stylex.props(styles.step)}>
         <span {...stylex.props(styles.mark)}>
-          <Icon icon={CircleIcon} label="To do" />
+          <Icon icon={InfoIcon} label="To do" />
         </span>
         <div {...stylex.props(styles.words)}>
           <div {...stylex.props(styles.line)}>

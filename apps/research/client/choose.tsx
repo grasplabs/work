@@ -177,6 +177,16 @@ export const ChooseInterview = ({
   const [deleted, setDeleted] = useState(false);
   // With no fictional person to play, they talk about their own work.
   const shown: Role = personas.length === 0 ? "self" : role;
+  const changeLanguage = async (locale: InterviewChoice["locale"]) => {
+    setFailure(null);
+    try {
+      await chooseLocale(locale);
+    } catch {
+      setFailure(
+        t`We couldn’t load that language. Check your connection and try again.`
+      );
+    }
+  };
   const send = async (form: HTMLFormElement) => {
     setBusy(true);
     setFailure(null);
@@ -254,7 +264,7 @@ export const ChooseInterview = ({
             defaultValue={pageInterviewLocale(i18n.locale)}
             onValueChange={(locale) => {
               // The page speaks it too, from here on.
-              void chooseLocale(locale);
+              void changeLanguage(locale);
             }}
           />
           {persona === undefined ? null : <AssignedRole persona={persona} />}

@@ -48,6 +48,7 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import { NumberField } from "@grasp-os/ui/components/number-field";
+import { Separator } from "@grasp-os/ui/components/separator";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { CopyIcon, Icon } from "@grasp-os/ui/lib/icons";
@@ -58,7 +59,8 @@ import type { ReactNode } from "react";
 
 import { formatDate, formatList, plural, whole } from "../admin/words.ts";
 import { Choice } from "./choice.tsx";
-import { requestLab } from "./manage.ts";
+import { sendLab } from "./manage.ts";
+import type { Unconfirmed } from "./manage.ts";
 import { textOf, variantWords } from "./words.ts";
 
 const styles = stylex.create({
@@ -81,6 +83,11 @@ const styles = stylex.create({
   // What sending means for the participant, a line of its own over the
   // actions: in sight however short the window, as the actions are.
   consequence: { flexBasis: "100%" },
+  // Where the scrolling fields end and the actions begin: a field cut off
+  // at the body's foot reads as scrolled, not as part of the footer.
+  // Its room taken back from the body's foot, which runs under the next
+  // part, so nothing scrolled shows below the line.
+  divide: { flexShrink: 0, marginBlockStart: space["2"] },
   outcomes: { display: "grid", gap: space["3"] },
   // The addresses of one outcome, one a line: an address too long for
   // the alert breaks anywhere rather than pushing it wider.
@@ -441,22 +448,44 @@ interface Delivery {
   sent: string[];
   /** Interviews created whose email didn't go out: each a row to resend from. */
   failed: string[];
-  /** Emailed in the last 15 minutes, or over today's limit: no interview. */
-  skipped: string[];
+  /** Emailed in the last 15 minutes: no interview. */
+  cooldown: string[];
+  /** Over the daily email limit staff share, until midnight UTC: no interview. */
+  limited: string[];
   /** Refused with the rest of their batch: no interview. */
   refused: Refusal[];
+  /** Their batch's answer was lost: they may have been invited, or not. */
+  unconfirmed: string[];
 }
 
-type Outcome = { type: "link"; url: string } | Delivery;
+/** A personal link whose answer was lost: it may exist, its address unknown. */
+interface LinkUnconfirmed {
+  type: "link unconfirmed";
+  /** The link's name, as staff typed it, to look for in the list. */
+  name: string;
+}
 
-const deliveryTitle = ({ sent, failed, skipped, refused }: Delivery) => {
+type Outcome = { type: "link"; url: string } | LinkUnconfirmed | Delivery;
+
+const deliveryTitle = ({
+  sent,
+  failed,
+  cooldown,
+  limited,
+  refused,
+  unconfirmed,
+}: Delivery) => {
   const total =
     sent.length +
     failed.length +
-    skipped.length +
+    cooldown.length +
+    limited.length +
+    unconfirmed.length +
     refused.reduce((sum, { addresses }) => sum + addresses.length, 0);
   if (sent.length === 0) {
-    return "No invitations sent";
+    return unconfirmed.length > 0
+      ? "Invitations not confirmed"
+      : "No invitations sent";
   }
   return sent.length === total
     ? `${sent.length} ${plural(sent.length, "invitation", "invitations")} sent`
@@ -491,6 +520,34 @@ const Addresses = ({
   </Alert>
 );
 
+/**
+ * A personal link whose answer was lost. Nothing is created again by
+ * itself: staff look for it in the list, read again, first.
+ */
+const LinkLost = ({ name, close }: { name: string; close: () => void }) => (
+  <>
+    <DialogHeader>
+      <DialogTitle>Link not confirmed</DialogTitle>
+      <DialogDescription>
+        The connection dropped before Research answered, so the link may have
+        been created. Check the list before you create another.
+      </DialogDescription>
+    </DialogHeader>
+    <DialogBody>
+      <Alert variant="warning">
+        <AlertTitle>{`Look for “${name}” at the top of the list`}</AlertTitle>
+        <AlertDescription>
+          If it’s there, its link can’t be shown again: open it, revoke the
+          link, and create a new one. If it isn’t, create the link again.
+        </AlertDescription>
+      </Alert>
+    </DialogBody>
+    <DialogFooter>
+      <Button onClick={close}>Check the list</Button>
+    </DialogFooter>
+  </>
+);
+
 const copyAddresses = (addresses: readonly string[]) => (
   <CopyButton variant="outline" size="xs" value={addresses.join("\n")}>
     Copy addresses
@@ -500,8 +557,9 @@ const copyAddresses = (addresses: readonly string[]) => (
 /**
  * What became of each address. Those that went out are interviews now, so
  * the form is gone and can't send them twice, and nothing is sent again by
- * itself: a failed email is resent from its interview, and an address left
- * uninvited is copied, to invite again later.
+ * itself: a failed email is resent from its interview, an address left
+ * uninvited is copied, to invite again later, and one whose answer was lost
+ * is looked for in the list, read again, before anyone invites it again.
  */
 const Delivered = ({
   outcome,
@@ -512,17 +570,26 @@ const Delivered = ({
   close: () => void;
   showFailed?: () => void;
 }) => {
-  const { sent, failed, skipped, refused } = outcome;
-  const mixed = failed.length > 0 || skipped.length > 0 || refused.length > 0;
+  const { sent, failed, cooldown, limited, refused, unconfirmed } = outcome;
+  const mixed =
+    failed.length > 0 ||
+    cooldown.length > 0 ||
+    limited.length > 0 ||
+    refused.length > 0 ||
+    unconfirmed.length > 0;
+  const description = () => {
+    if (sent.length > 0) {
+      return "Sent means accepted for delivery, not yet received. If someone can’t find theirs, ask them to check spam.";
+    }
+    return unconfirmed.length > 0
+      ? "No invitation was confirmed. Each address below says what to do next."
+      : "No email went out. Each address below says why.";
+  };
   return (
     <>
       <DialogHeader>
         <DialogTitle>{deliveryTitle(outcome)}</DialogTitle>
-        <DialogDescription>
-          {sent.length > 0
-            ? "Sent means accepted for delivery, not yet received. If someone can’t find theirs, ask them to check spam."
-            : "No email went out. Each address below says why."}
-        </DialogDescription>
+        <DialogDescription>{description()}</DialogDescription>
       </DialogHeader>
       {mixed ? (
         <DialogBody>
@@ -542,6 +609,18 @@ const Delivered = ({
                 }
               />
             ) : null}
+            {unconfirmed.length > 0 ? (
+              <Addresses
+                variant="warning"
+                title={`${unconfirmed.length} not confirmed`}
+                note={
+                  unconfirmed.length === 1
+                    ? "The connection dropped before Research answered, so this address may have been invited. Check the list before inviting it again."
+                    : "The connection dropped before Research answered, so these addresses may have been invited. Check the list before inviting them again."
+                }
+                addresses={unconfirmed}
+              />
+            ) : null}
             {refused.map(({ reason, addresses }) => (
               <Addresses
                 key={reason}
@@ -552,13 +631,22 @@ const Delivered = ({
                 action={copyAddresses(addresses)}
               />
             ))}
-            {skipped.length > 0 ? (
+            {cooldown.length > 0 ? (
               <Addresses
                 variant="warning"
-                title={`${skipped.length} skipped`}
-                note="Emailed in the last 15 minutes, or today’s email limit is reached. No interview was created; invite again later."
-                addresses={skipped}
-                action={copyAddresses(skipped)}
+                title={`${cooldown.length} skipped, emailed recently`}
+                note={`${plural(cooldown.length, "This address was", "These addresses were")} emailed in the last 15 minutes. No interview was created. Wait 15 minutes after the last email before inviting again.`}
+                addresses={cooldown}
+                action={copyAddresses(cooldown)}
+              />
+            ) : null}
+            {limited.length > 0 ? (
+              <Addresses
+                variant="warning"
+                title={`${limited.length} skipped, daily limit reached`}
+                note="No interview was created. The shared daily email limit resets at midnight UTC."
+                addresses={limited}
+                action={copyAddresses(limited)}
               />
             ) : null}
             {sent.length > 0 ? (
@@ -572,7 +660,10 @@ const Delivered = ({
         </DialogBody>
       ) : null}
       <DialogFooter>
-        <Button onClick={close}>Done</Button>
+        {/* Either way back to the list, read again: unconfirmed, to look there first. */}
+        <Button onClick={close}>
+          {unconfirmed.length > 0 ? "Check the list" : "Done"}
+        </Button>
       </DialogFooter>
     </>
   );
@@ -596,7 +687,7 @@ const assignments = (
 };
 
 type EmailCommand = Extract<LabCommand, { action: "email" }>;
-type Fate = "sent" | "failed" | "skipped";
+type Fate = "sent" | "failed" | "cooldown" | "limited";
 
 /** What became of one address of a batch the service answered. */
 const fateOf = (
@@ -609,13 +700,60 @@ const fateOf = (
   if (holds(result.failedAddresses)) {
     return "failed";
   }
-  return holds(result.skipped) ? "skipped" : "sent";
+  if (holds(result.cooldown)) {
+    return "cooldown";
+  }
+  return holds(result.limited) ? "limited" : "sent";
 };
 
-const refusalOf = (result: LabResult) =>
+const refusalOf = (result: Exclude<LabResult, { type: "delivery" }>) =>
   result.type === "error"
     ? result.message
     : "Couldn’t send the invitations. Try again.";
+
+/**
+ * What became of each batch's addresses, or, when every batch was
+ * refused and nothing went out, the refusal, so the form stays.
+ */
+const deliveryOf = (
+  answered: { emails: string[]; result: LabResult | Unconfirmed }[]
+): Delivery | string => {
+  // Refused by Research or by Access: nothing of the batch went out. A
+  // batch whose answer was lost is no refusal: it may have gone out.
+  const refusals = answered.flatMap(({ emails, result }) =>
+    result.type === "delivery" || result.type === "unconfirmed"
+      ? []
+      : [{ reason: refusalOf(result), addresses: emails }]
+  );
+  // Every batch refused, nothing went out: the form stays, to send again as it is.
+  const [first] = refusals;
+  if (first !== undefined && refusals.length === answered.length) {
+    return first.reason;
+  }
+  const fates = answered.flatMap(({ emails, result }) =>
+    result.type === "delivery"
+      ? emails.map((address) => ({ address, fate: fateOf(result, address) }))
+      : []
+  );
+  const withFate = (wanted: Fate) =>
+    fates.flatMap(({ address, fate }) => (fate === wanted ? [address] : []));
+  return {
+    type: "delivery",
+    sent: withFate("sent"),
+    failed: withFate("failed"),
+    cooldown: withFate("cooldown"),
+    limited: withFate("limited"),
+    unconfirmed: answered.flatMap(({ emails, result }) =>
+      result.type === "unconfirmed" ? emails : []
+    ),
+    refused: [...Map.groupBy(refusals, ({ reason }) => reason)].map(
+      ([reason, group]) => ({
+        reason,
+        addresses: group.flatMap(({ addresses: each }) => each),
+      })
+    ),
+  };
+};
 
 const send = async (
   form: FormData,
@@ -641,9 +779,12 @@ const send = async (
     if (!invite.success) {
       return `Enter a link name. ${settings}`;
     }
-    const result = await requestLab({ action: "create", invite: invite.data });
+    const result = await sendLab({ action: "create", invite: invite.data });
     if (result.type === "created") {
       return { type: "link", url: result.url };
+    }
+    if (result.type === "unconfirmed") {
+      return { type: "link unconfirmed", name: invite.data.name ?? "" };
     }
     return result.type === "error"
       ? result.message
@@ -691,38 +832,10 @@ const send = async (
   const answered = await Promise.all(
     batches.map(async (command) => ({
       emails: command.emails,
-      result: await requestLab(command),
+      result: await sendLab(command),
     }))
   );
-  const refusals = answered.flatMap(({ emails, result }) =>
-    result.type === "delivery"
-      ? []
-      : [{ reason: refusalOf(result), addresses: emails }]
-  );
-  // Nothing went out: the form stays, to send again as it is.
-  const [first] = refusals;
-  if (first !== undefined && refusals.length === answered.length) {
-    return first.reason;
-  }
-  const fates = answered.flatMap(({ emails, result }) =>
-    result.type === "delivery"
-      ? emails.map((address) => ({ address, fate: fateOf(result, address) }))
-      : []
-  );
-  const withFate = (wanted: Fate) =>
-    fates.flatMap(({ address, fate }) => (fate === wanted ? [address] : []));
-  return {
-    type: "delivery",
-    sent: withFate("sent"),
-    failed: withFate("failed"),
-    skipped: withFate("skipped"),
-    refused: [...Map.groupBy(refusals, ({ reason }) => reason)].map(
-      ([reason, group]) => ({
-        reason,
-        addresses: group.flatMap(({ addresses: each }) => each),
-      })
-    ),
-  };
+  return deliveryOf(answered);
 };
 
 /**
@@ -788,6 +901,7 @@ const InviteForm = ({
           )}
         </div>
       </DialogBody>
+      <Separator decorative style={styles.divide} />
       <DialogFooter>
         <Text
           id={consequenceId}
@@ -879,6 +993,9 @@ export const Invite = ({
       <DialogContent showCloseButton={!busy && outcome === null}>
         {outcome?.type === "link" ? (
           <PersonalLink close={done} url={outcome.url} />
+        ) : null}
+        {outcome?.type === "link unconfirmed" ? (
+          <LinkLost close={done} name={outcome.name} />
         ) : null}
         {outcome?.type === "delivery" ? (
           <Delivered close={done} outcome={outcome} showFailed={review} />

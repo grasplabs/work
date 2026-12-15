@@ -5,15 +5,25 @@
  * A meter's track is always the whole scale (100 points, or all measured
  * time), never the largest value shown, so 83 / 100 fills 83% of it.
  */
+import { Button } from "@grasp-os/ui/components/button";
 import { Combobox } from "@grasp-os/ui/components/combobox";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Heading } from "@grasp-os/ui/components/heading";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@grasp-os/ui/components/popover";
 import {
   Meter,
   MeterLabel,
   MeterValue,
 } from "@grasp-os/ui/components/progress";
 import { Text } from "@grasp-os/ui/components/text";
+import { Icon, InfoIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ComponentProps } from "react";
@@ -41,6 +51,19 @@ const headLine = `inset 0 calc(-1 * ${size.hairline}) 0 ${colors.border}`;
 
 const styles = stylex.create({
   group: { display: "grid", gap: space["2"], minWidth: 0 },
+  // A title and its info mark on one line, centred on each other; the mark
+  // keeps to the title's line height, so the row is never taller.
+  titled: {
+    display: "flex",
+    alignItems: "center",
+    columnGap: space["1"],
+    minWidth: 0,
+  },
+  mark: {
+    display: "inline-flex",
+    alignItems: "center",
+    height: font.textSmLine,
+  },
   // Terms in one column, values in a right-aligned one, so every row of a
   // group and the same row across the variant cards scan alike. The value
   // column takes what its longest value needs up to half the width, and the
@@ -275,23 +298,63 @@ const FigureValue = ({ value, basis }: Cell) => (
   </>
 );
 
+/**
+ * What a group of figures rests on, behind an info mark beside its title:
+ * an icon-only Button named for the group, opening a Popover on a press,
+ * Enter or Space, and a tap on a phone; Escape, a press outside or Tab
+ * away close it. Its words hold no control, so focus stays on the mark.
+ * The mark stands beside the title, never inside a heading, so the
+ * heading's name stays its own words.
+ */
+export const AboutFigures = ({
+  title,
+  about,
+}: {
+  title: string;
+  about: string;
+}) => (
+  <span {...stylex.props(styles.mark)}>
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button aria-label={`About ${title}`} size="icon-xs" variant="ghost">
+          <Icon icon={InfoIcon} />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start">
+        <PopoverHeader>
+          <PopoverTitle>{title}</PopoverTitle>
+          <PopoverDescription>{about}</PopoverDescription>
+        </PopoverHeader>
+      </PopoverContent>
+    </Popover>
+  </span>
+);
+
 /** Figures under a small heading: each a term and its value. */
 export const FigureGroup = ({
   title,
+  about,
   label,
   figures,
 }: {
   /** The group's heading, left out when the list stands alone. */
   title?: string;
+  /** What its figures rest on, behind an info mark beside the heading. */
+  about?: string;
   /** What the list holds, for a screen reader. */
   label: string;
   figures: readonly (readonly [string, Cell])[];
 }) => (
   <div {...stylex.props(styles.group)}>
     {title === undefined ? null : (
-      <Heading level={4} size="2xs">
-        {title}
-      </Heading>
+      <div {...stylex.props(styles.titled)}>
+        <Heading level={4} size="2xs">
+          {title}
+        </Heading>
+        {about === undefined ? null : (
+          <AboutFigures title={title} about={about} />
+        )}
+      </div>
     )}
     <dl aria-label={label} {...stylex.props(styles.figures)}>
       {figures.map(([term, cell]) => (
@@ -472,7 +535,7 @@ export const FigureMatrix = ({
             ))}
           </tr>
         </thead>
-        {groups.map(({ title, measures }) => (
+        {groups.map(({ title, about, measures }) => (
           <tbody
             key={title}
             {...stylex.props(styles.rowGroup, listed && styles.listBlock)}
@@ -489,7 +552,10 @@ export const FigureMatrix = ({
                 colSpan={columns.length + 1}
                 {...stylex.props(styles.groupHead, listed && styles.listBlock)}
               >
-                {title}
+                <span {...stylex.props(styles.titled)}>
+                  {title}
+                  <AboutFigures title={title} about={about} />
+                </span>
               </th>
             </tr>
             {measures.map(({ label, cells }) => (

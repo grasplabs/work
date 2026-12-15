@@ -267,8 +267,34 @@ export interface Measure {
 }
 export interface MeasureGroup {
   title: string;
+  /** What its figures rest on, in a few plain sentences beside its title. */
+  about: string;
   measures: Measure[];
 }
+
+const scoresAbout =
+  "Scores count only facts Stephen noted and the participant approved unchanged at read-back; check an unusual one against the transcript. Raw weighs every fact the same. Weighted counts Surface 1×, Operational 2× and Hidden 3×; older revisions have none.";
+const roleAbout =
+  "AI estimate from the transcript, for staff only: a prompt to inspect, never a judgement of the participant. Only interviews with a role review count.";
+
+/**
+ * What each group of figures rests on, the same wherever the group shows,
+ * so the page says it once, beside the group's title, rather than in prose
+ * under every table.
+ */
+export const groupAbout = {
+  participation:
+    "Completed counts current interviews that started. Active time and the participant’s own rating, 1 to 5, count completed interviews only. Expired interviews remain only as anonymous statistics.",
+  discovery: `${scoresAbout} Read-back notes are what Stephen read back for the participant to approve, per completed interview.`,
+  review:
+    "An AI review of each transcript against Stephen’s interview rubric, separate from the participant’s own rating. Counts are of reviewed interviews.",
+  sample:
+    "Completed counts current interviews that started; expired ones remain only as anonymous statistics. Audio leaves out pauses and muted time and is deleted with the interview; check its training permission before using it. Small groups vary a lot by chance.",
+  outcomes: (persona: boolean) =>
+    `${persona ? `${scoresAbout} ` : ""}Rating is the participant’s own, 1 to 5, and like active time counts completed interviews only. Corrections are facts the participant edited, removed or added at read-back.`,
+  timing:
+    "Estimated in the participant’s browser while they spoke, never from audio, so noise and delays shift it. Response gap is the pause before Stephen replies. Interviewer share counts only time one side spoke alone. Interruptions, the participant starting while Stephen spoke, are a rough signal. Screen size is the browser’s width, not the device.",
+} as const;
 
 /** A cell's words on one line, its basis in brackets: for lists of figures. */
 export const cellText = ({ value, basis }: Cell): string =>
@@ -330,23 +356,53 @@ export const weightedFigure: Figure = [
       scored ? "Not weighted" : "No scores yet"
     ),
 ];
+/** The participant's own rating, of completed interviews only (`summarize`). */
 export const ratingFigure: Figure = [
   "Participant rating",
-  ({ rating, rated }) =>
+  ({ rating, rated, finished }) =>
     rating === null
-      ? { value: "Unrated" }
-      : { value: `${rating.toFixed(1)} / 5`, basis: `${rated} rated` },
+      ? { value: finished === 0 ? "None completed" : "Unrated" }
+      : {
+          value: `${rating.toFixed(1)} / 5`,
+          basis: `${rated} of ${finished} rated`,
+        },
 ];
 export const activeTimeFigure: Figure = [
   "Average active time",
-  ({ durationMs }) =>
+  ({ durationMs, timed }) =>
     durationMs === null
       ? { value: "Not timed" }
-      : { value: duration(durationMs), basis: "completed" },
+      : { value: duration(durationMs), basis: `${timed} timed` },
 ];
+export const notesFigure: Figure = [
+  "Read-back notes per interview",
+  ({ facts, finished }) =>
+    facts === null
+      ? { value: "None completed" }
+      : { value: facts.toFixed(1), basis: `${finished} completed` },
+];
+
+/** A count of the AI review's: of the reviewed interviews, never the participant's rating. */
+const ofReviewed = (count: number, reviewed: number): Cell =>
+  reviewed === 0
+    ? { value: "No reviews" }
+    : { value: `${count} of ${reviewed}`, basis: "reviewed" };
+
 export const wellFigure: Figure = [
-  "Rated well overall",
-  ({ well, reviewed }) => outOf(well, reviewed, "No reviews"),
+  "Went well overall",
+  ({ well, reviewed }) => ofReviewed(well, reviewed),
+];
+/** How the AI review graded each part: the variant matrix's detail. */
+export const gradeFigures: Figure[] = [
+  [
+    "Good coverage",
+    ({ good, reviewed }) => ofReviewed(good.coverage, reviewed),
+  ],
+  ["Good flow", ({ good, reviewed }) => ofReviewed(good.flow, reviewed)],
+  [
+    "Good understanding",
+    ({ good, reviewed }) => ofReviewed(good.understanding, reviewed),
+  ],
 ];
 export const flaggedFigure: Figure = [
   "Top flagged issue",
@@ -369,11 +425,12 @@ const fitsCell = (
     ? noReviews
     : {
         value: `${counts.consistent} of ${reviewed}`,
-        basis: formatList(
-          (["mixed", "different", "unclear"] as const)
-            .filter((fit) => counts[fit] > 0)
-            .map((fit) => `${counts[fit]} ${words[fit].toLowerCase()}`)
-        ),
+        basis:
+          formatList(
+            (["mixed", "different", "unclear"] as const)
+              .filter((fit) => counts[fit] > 0)
+              .map((fit) => `${counts[fit]} ${words[fit].toLowerCase()}`)
+          ) || "reviewed",
       };
 
 /**
@@ -382,74 +439,78 @@ const fitsCell = (
  * how well the participant's words support the interviewer's notes. Each
  * says how many reviews or facts it rests on.
  */
-export const roleRows: { title: string; measures: Figure[] }[] = [
-  {
-    title: "Role play (AI estimate)",
-    measures: [
-      [
-        adherenceWords.consistent,
-        ({ roles }) =>
-          fitsCell(roles.adherence, roles.reviewed, adherenceWords),
+export const roleRows: { title: string; about: string; measures: Figure[] }[] =
+  [
+    {
+      title: "Role play (AI estimate)",
+      about: `${roleAbout} “Played as assigned only” keeps interviews whose style and facts both matched; a different style or a contradiction marks one off script.`,
+      measures: [
+        [
+          adherenceWords.consistent,
+          ({ roles }) =>
+            fitsCell(roles.adherence, roles.reviewed, adherenceWords),
+        ],
+        [
+          consistencyWords.consistent,
+          ({ roles }) =>
+            fitsCell(roles.consistency, roles.reviewed, consistencyWords),
+        ],
       ],
-      [
-        consistencyWords.consistent,
-        ({ roles }) =>
-          fitsCell(roles.consistency, roles.reviewed, consistencyWords),
-      ],
-    ],
-  },
-  {
-    title: "How facts surfaced (AI estimate)",
-    measures: reveals.map((reveal): Figure => [
-      revealWords[reveal],
-      ({ roles: { reviewed, revealed, found } }) => {
-        if (reviewed === 0) {
-          return noReviews;
-        }
-        return found === 0
-          ? { value: "No facts found" }
-          : {
-              value: formatPercent(revealed[reveal] / found),
-              basis: `${revealed[reveal]} of ${found}`,
-            };
-      },
-    ]),
-  },
-  {
-    title: "Interviewer notes (AI estimate)",
-    measures: [
-      [
-        "Supported by transcript",
-        ({ roles }) => {
-          const checked = roles.supported + roles.unsupported;
-          if (roles.reviewed === 0) {
+    },
+    {
+      title: "How facts surfaced (AI estimate)",
+      about: `${roleAbout} Each share is of all facts found in reviewed interviews, by how each first came up.`,
+      measures: reveals.map((reveal): Figure => [
+        revealWords[reveal],
+        ({ roles: { reviewed, revealed, found } }) => {
+          if (reviewed === 0) {
             return noReviews;
           }
-          return checked === 0
-            ? { value: uncheckedNotes(roles.uncertain) }
+          return found === 0
+            ? { value: "No facts found" }
             : {
-                value: formatPercent(roles.supported / checked),
-                basis: `${roles.supported} of ${checked} ${plural(checked, "note", "notes")}${roles.uncertain === 0 ? "" : `, ${roles.uncertain} uncertain excluded`}`,
+                value: formatPercent(revealed[reveal] / found),
+                basis: `${revealed[reveal]} of ${found}`,
               };
         },
+      ]),
+    },
+    {
+      title: "Interviewer notes (AI estimate)",
+      about: `${roleAbout} Stephen’s notes are checked against the participant’s words; uncertain ones are left out of the share.`,
+      measures: [
+        [
+          "Supported by transcript",
+          ({ roles }) => {
+            const checked = roles.supported + roles.unsupported;
+            if (roles.reviewed === 0) {
+              return noReviews;
+            }
+            return checked === 0
+              ? { value: uncheckedNotes(roles.uncertain) }
+              : {
+                  value: formatPercent(roles.supported / checked),
+                  basis: `${roles.supported} of ${checked} ${plural(checked, "note", "notes")}${roles.uncertain === 0 ? "" : ` · ${roles.uncertain} uncertain`}`,
+                };
+          },
+        ],
+        [
+          "Possibly unsupported",
+          ({ roles }) => {
+            if (roles.reviewed === 0) {
+              return noReviews;
+            }
+            return roles.unsupported === 0
+              ? { value: "None", basis: `${roles.reviewed} reviewed` }
+              : {
+                  value: `${roles.unsupported} ${plural(roles.unsupported, "note", "notes")}`,
+                  basis: `in ${roles.flagged} of ${roles.reviewed} ${plural(roles.reviewed, "interview", "interviews")}`,
+                };
+          },
+        ],
       ],
-      [
-        "Possibly unsupported",
-        ({ roles }) => {
-          if (roles.reviewed === 0) {
-            return noReviews;
-          }
-          return roles.unsupported === 0
-            ? { value: "None", basis: `${roles.reviewed} reviewed` }
-            : {
-                value: `${roles.unsupported} ${plural(roles.unsupported, "note", "notes")}`,
-                basis: `in ${roles.flagged} of ${roles.reviewed} ${plural(roles.reviewed, "interview", "interviews")}`,
-              };
-        },
-      ],
-    ],
-  },
-];
+    },
+  ];
 
 /**
  * What leaving out or keeping off-script interviews means for the figures
@@ -516,6 +577,7 @@ export const measuresOf = (
   return [
     {
       title: "Sample",
+      about: groupAbout.sample,
       measures: [
         row("Interviews", (figures) => ({
           value: String(figures.interviews),
@@ -540,22 +602,37 @@ export const measuresOf = (
             ? kept
             : {
                 ...kept,
-                basis: `${duration(recordedMs)} for quality review`,
+                basis: `${duration(recordedMs)} of audio`,
               };
         }),
       ],
     },
     {
       title: "Outcomes",
+      about: groupAbout.outcomes(persona),
       measures: [
         ...(persona ? [of(scoreFigure)] : []),
         ...(persona && showWeighted ? [of(weightedFigure)] : []),
         of(ratingFigure),
         of(activeTimeFigure),
+        row("Facts corrected by participant", (figures) =>
+          figures.summary.finished === 0
+            ? { value: "None completed" }
+            : {
+                value: `${figures.corrected} of ${figures.summary.finished}`,
+                basis: `${figures.corrections} ${plural(figures.corrections, "correction", "corrections")}`,
+              }
+        ),
       ],
     },
     {
+      title: "AI review",
+      about: groupAbout.review,
+      measures: [of(wellFigure), of(flaggedFigure)],
+    },
+    {
       title: "Conversation timing (browser estimate)",
+      about: groupAbout.timing,
       measures: [
         row("Response gap", (figures) =>
           figures.responseGapMs === null
@@ -596,24 +673,10 @@ export const measuresOf = (
         ),
       ],
     },
-    {
-      title: "Quality",
-      measures: [
-        row("Facts corrected by participant", (figures) =>
-          figures.summary.finished === 0
-            ? { value: "None completed" }
-            : {
-                value: `${figures.corrected} of ${figures.summary.finished}`,
-                basis: `${figures.corrections} ${plural(figures.corrections, "correction", "corrections")}`,
-              }
-        ),
-        of(wellFigure),
-        of(flaggedFigure),
-      ],
-    },
     ...(showRoleReview
-      ? roleRows.map(({ title, measures }) => ({
+      ? roleRows.map(({ title, about, measures }) => ({
           title,
+          about,
           measures: measures.map(of),
         }))
       : []),

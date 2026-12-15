@@ -70,6 +70,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await expectUsableField(page, editor.getByLabel("Name", { exact: true }));
   await editor.getByLabel("Name").fill(persona);
   await editor.getByLabel("Background").fill("Runs the monthly close.");
+  await editor.getByRole("tab", { name: /^Facts/u }).click();
   await editor.getByRole("button", { name: "Add fact" }).first().click();
   await editor
     .getByRole("textbox", { name: "Responsibilities fact 1" })
@@ -183,6 +184,7 @@ test("staff find a fact in a collapsed topic and open the exact earlier revision
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByLabel("Background").fill("Manages group bookings.");
+  await dialog.getByRole("tab", { name: /^Facts/u }).click();
   const add = dialog.getByRole("button", {
     name: "Add fact to Responsibilities",
   });

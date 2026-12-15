@@ -152,7 +152,7 @@ export const SelfFields = () => {
     <div {...stylex.props(styles.fields)}>
       <Field name="name">
         <FieldLabel>{t`Your name`}</FieldLabel>
-        <Input autoComplete="name" maxLength={80} required />
+        <Input autoComplete="name" maxLength={80} pattern=".*\S.*" required />
         <FieldDescription>
           {t`Stephen uses it to address you. A first name is enough.`}
         </FieldDescription>

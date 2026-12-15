@@ -498,7 +498,7 @@ export class InterviewLab extends DurableObject<Settings> {
     const createdAt = Date.now();
     this.#write({
       ...mail,
-      awaitingChoice: staff === null ? undefined : true,
+      awaitingChoice: staff !== null,
       participantName,
       returning: mail
         ? this.#interviews.hasOpen(mail.email, createdAt)
@@ -739,8 +739,9 @@ export class InterviewLab extends DurableObject<Settings> {
       return error;
     }
     const { invite, emails, message } = command;
+    const unique = new Map(emails.map((email) => [email.toLowerCase(), email]));
     const batch = await Promise.all(
-      emails.map(async (email) => ({
+      [...unique.values()].map(async (email) => ({
         email,
         keys: await emailLimitKeys(email, null),
         link: await newLink(),
@@ -750,10 +751,14 @@ export class InterviewLab extends DurableObject<Settings> {
     if ("type" in prepared) {
       return prepared;
     }
-    const skipped: string[] = [];
+    const skipped: Record<"cooldown" | "limited", string[]> = {
+      cooldown: [],
+      limited: [],
+    };
     const issued = batch.flatMap(({ email, keys, link }) => {
-      if (this.#reserve(keys) !== "reserved") {
-        skipped.push(email);
+      const reservation = this.#reserve(keys);
+      if (reservation !== "reserved") {
+        skipped[reservation].push(email);
         return [];
       }
       return [{ email, ...this.#issue(prepared, link, { email, message }) }];
@@ -769,7 +774,7 @@ export class InterviewLab extends DurableObject<Settings> {
       sent: issued.length - failedAddresses.length,
       failed: failedAddresses.length,
       failedAddresses,
-      skipped,
+      ...skipped,
     };
   }
 
@@ -798,10 +803,14 @@ export class InterviewLab extends DurableObject<Settings> {
     if ("type" in prepared) {
       return prepared;
     }
-    if (this.#reserve(keys) !== "reserved") {
+    const reservation = this.#reserve(keys);
+    if (reservation !== "reserved") {
       return {
         type: "error",
-        message: "The email limit has been reached. Try again later.",
+        message:
+          reservation === "cooldown"
+            ? "Wait 15 minutes after the last email before sending another to this address."
+            : "The daily email limit has been reached. It resets at midnight UTC.",
       };
     }
     this.#log(staff, "resend", id);

@@ -6,9 +6,10 @@ import type {
   PersonaVersion,
   RoleReview,
 } from "@grasp-os/shared/interview-lab";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { act, openAdmin, settle, until } from "../../test/app.tsx";
+import { act, FailedError, openAdmin, settle, until } from "../../test/app.tsx";
+import { signInAgain } from "./manage.ts";
 
 const persona: PersonaVersion = {
   id: "0f5a4a9e-7a4f-4e57-9d43-3c2f7f4c1a10",
@@ -135,13 +136,28 @@ const openInterviews = async (
     readInterviews: () => manageInterview({ action: "list" }),
   });
 
-const emailsSent = (calls: { data: unknown }[]) =>
+const sentOf = (calls: { data: unknown }[], action: LabCommand["action"]) =>
   calls.filter(
     ({ data }) =>
       typeof data === "object" &&
       data !== null &&
-      Reflect.get(data, "action") === "email"
+      Reflect.get(data, "action") === action
   ).length;
+
+const emailsSent = (calls: { data: unknown }[]) => sentOf(calls, "email");
+
+/** How often the page read the list of interviews. */
+const listReads = (calls: { fn: string }[]) =>
+  calls.filter(({ fn }) => fn === "readInterviews").length;
+
+/** The connection dropped once the service had the request: no answer. */
+const dropped = () => new TypeError("Network connection lost");
+
+/** Each outcome alert of the open dialog, as text. */
+const outcomes = () =>
+  [...document.querySelectorAll('[role="dialog"] [data-slot="alert"]')].map(
+    (alert) => alert.textContent
+  );
 
 // A button by its words, in the open dialog if there is one.
 const press = async (words: string) => {
@@ -161,12 +177,15 @@ const press = async (words: string) => {
 
 const type = async (selector: string, value: string) => {
   const element = document.querySelector(selector);
-  if (!(element instanceof HTMLTextAreaElement)) {
+  if (
+    !(element instanceof HTMLTextAreaElement) &&
+    !(element instanceof HTMLInputElement)
+  ) {
     throw new TypeError(`Missing ${selector}`);
   }
   await act(() => {
     Reflect.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
+      Object.getPrototypeOf(element),
       "value"
     )?.set?.call(element, value);
     element.dispatchEvent(new Event("input", { bubbles: true }));
@@ -201,6 +220,14 @@ const choose = async (label: string, value: string) => {
   });
   await settle();
 };
+
+/** The words of each button in the open dialog. */
+const dialogButtons = () =>
+  new Set(
+    [...document.querySelectorAll('[role="dialog"] button')].map((button) =>
+      button.textContent.trim()
+    )
+  );
 
 const dialogText = () =>
   document.querySelector('[role="dialog"]')?.textContent ?? "";
@@ -240,27 +267,31 @@ describe("Inviting by email", () => {
           sent: variant === "open" ? 1 : 0,
           failed: variant === "open" ? 1 : 0,
           failedAddresses: variant === "open" ? ["d@acme.test"] : [],
-          skipped: variant === "distracted" ? ["c@acme.test"] : [],
+          cooldown: variant === "distracted" ? ["c@acme.test"] : [],
+          limited: variant === "distracted" ? ["f@acme.test"] : [],
         };
       })
     );
     await press("Invite by email");
     // Spread over the variants in turn: a and d open, b and e reserved,
-    // c distracted.
+    // c and f distracted.
     await type(
       'textarea[name="emails"]',
-      "a@acme.test b@acme.test c@acme.test d@acme.test e@acme.test"
+      "a@acme.test b@acme.test c@acme.test d@acme.test e@acme.test f@acme.test"
     );
     await choose("Persona", "Ines (revision 1)");
     await press("Send invitations");
     const shown = dialogText();
     expect(
       [
-        "1 of 5 invitations sent",
+        "1 of 6 invitations sent",
         "1 email failed",
         "2 not invited",
         "Interviews are paused. No interview was created.",
-        "1 skipped",
+        "1 skipped, emailed recently",
+        "emailed in the last 15 minutes",
+        "1 skipped, daily limit reached",
+        "resets at midnight UTC",
         "1 sent",
       ].filter((words) => !shown.includes(words))
     ).toStrictEqual([]);
@@ -278,6 +309,123 @@ describe("Inviting by email", () => {
     });
   });
 
+  it("says which addresses may have been invited when an answer is lost, and returns to the list read again without sending them twice", async () => {
+    const page = await openInterviews(
+      research({ rows: [row] }, (command) => {
+        if (command.action !== "email") {
+          return null;
+        }
+        const { variant } = command.invite.persona ?? {};
+        if (variant === "reserved") {
+          return { type: "error", message: "Interviews are paused." };
+        }
+        // The service had the distracted batch, then the Worker failed.
+        if (variant === "distracted") {
+          throw new FailedError();
+        }
+        return {
+          type: "delivery",
+          sent: command.emails.length,
+          failed: 0,
+          failedAddresses: [],
+          cooldown: [],
+          limited: [],
+        };
+      })
+    );
+    await press("Invite by email");
+    await type(
+      'textarea[name="emails"]',
+      "a@acme.test b@acme.test c@acme.test d@acme.test e@acme.test"
+    );
+    await choose("Persona", "Ines (revision 1)");
+    await press("Send invitations");
+    const unconfirmed = outcomes().find((text) =>
+      text.includes("1 not confirmed")
+    );
+    const refused = outcomes().find((text) => text.includes("2 not invited"));
+    expect({
+      title: dialogText().includes("2 of 5 invitations sent"),
+      unconfirmed: [
+        unconfirmed?.includes("c@acme.test"),
+        unconfirmed?.includes("may have been invited"),
+        unconfirmed?.includes("No interview was created"),
+      ],
+      refused: refused?.includes("No interview was created"),
+      unreachable: dialogText().includes("Couldn’t reach"),
+    }).toStrictEqual({
+      title: true,
+      unconfirmed: [true, true, false],
+      refused: true,
+      unreachable: false,
+    });
+    const read = listReads(page.calls);
+    await press("Check the list");
+    expect({
+      open: document.querySelector('[role="dialog"]') !== null,
+      readAgain: listReads(page.calls) > read,
+      emails: emailsSent(page.calls),
+    }).toStrictEqual({ open: false, readAgain: true, emails: 3 });
+  });
+
+  it("never offers to send again a batch whose every answer was lost", async () => {
+    const page = await openInterviews(
+      research({ personas: [], rows: [row] }, (command) => {
+        if (command.action === "email") {
+          throw dropped();
+        }
+        return null;
+      })
+    );
+    await press("Invite by email");
+    await type('textarea[name="emails"]', "a@acme.test, b@acme.test");
+    await press("Send invitations");
+    const buttons = dialogButtons();
+    expect({
+      title: dialogText().includes("Invitations not confirmed"),
+      unconfirmed: outcomes().some(
+        (text) =>
+          text.includes("2 not confirmed") &&
+          text.includes("a@acme.test") &&
+          text.includes("b@acme.test")
+      ),
+      sendAgain: buttons.has("Send invitations"),
+      back: buttons.has("Check the list"),
+      emails: emailsSent(page.calls),
+    }).toStrictEqual({
+      title: true,
+      unconfirmed: true,
+      sendAgain: false,
+      back: true,
+      emails: 1,
+    });
+  });
+
+  it("keeps the form to send again, saying to sign in, when Access refuses the batch", async () => {
+    const page = await openInterviews(research({ rows: [row] }));
+    await press("Invite by email");
+    await type('textarea[name="emails"]', "a@acme.test");
+    // The staff member's Access session ended: nothing reached the service.
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        await Promise.resolve(new Response("Forbidden", { status: 403 }))
+    );
+    await press("Send invitations");
+    const buttons = dialogButtons();
+    expect({
+      signIn: dialogText().includes(signInAgain),
+      unconfirmed: dialogText().includes("not confirmed"),
+      sendAgain: buttons.has("Send invitations"),
+      emails: emailsSent(page.calls),
+    }).toStrictEqual({
+      signIn: true,
+      unconfirmed: false,
+      sendAgain: true,
+      emails: 0,
+    });
+  });
+
   it("offers only the participant's own work while there is no persona", async () => {
     const page = await openInterviews(research({ personas: [], rows: [row] }));
     expect(page.main()).not.toContain("All personas");
@@ -290,6 +438,54 @@ describe("Inviting by email", () => {
         "the participant describes their own work. To give them a role to play, add a persona first."
       ),
     }).toStrictEqual({ personaField: null, note: true });
+  });
+});
+
+describe("Creating a personal link", () => {
+  it("says the link may exist when its answer is lost, and finds it in the list read again without creating another", async () => {
+    const lena = {
+      ...row,
+      id: "a1000000-0000-4000-8000-000000000004",
+      name: "Lena",
+      status: "invited" as const,
+      completedAt: null,
+      createdAt: 400,
+    };
+    let created = false;
+    const page = await openInterviews(
+      research({ rows: [row] }, (command) => {
+        if (command.action === "create") {
+          // The service made the link; its answer never arrived.
+          created = true;
+          throw dropped();
+        }
+        if (command.action === "list" && created) {
+          return { type: "list", rows: [lena, row], before: null };
+        }
+        return null;
+      })
+    );
+    await press("Personal link");
+    await type('input[name="name"]', "Lena");
+    await press("Create link");
+    const buttons = dialogButtons();
+    expect({
+      title: dialogText().includes("Link not confirmed"),
+      lookFor: dialogText().includes("Look for “Lena” at the top of the list"),
+      unreachable: dialogText().includes("Couldn’t reach"),
+      createAgain: buttons.has("Create link"),
+    }).toStrictEqual({
+      title: true,
+      lookFor: true,
+      unreachable: false,
+      createAgain: false,
+    });
+    await press("Check the list");
+    expect({
+      open: document.querySelector('[role="dialog"]') !== null,
+      found: page.main().includes("Lena"),
+      creates: sentOf(page.calls, "create"),
+    }).toStrictEqual({ open: false, found: true, creates: 1 });
   });
 });
 

@@ -786,7 +786,7 @@ const PublicSignUps = ({ data, ...form }: Form & { data: ResearchSetup }) => {
     <FormPart
       id={signUpsPart}
       title="Public sign-ups"
-      description="Anyone can request a private interview link on Grasp Research. Audio recording is required."
+      description="Anyone can request a private link on Grasp Research. To join, participants must agree to recording and to Grasp using their audio to train Stephen."
       unsaved={differs(settings, base, [
         "publicRegistration",
         "versions",

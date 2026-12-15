@@ -10739,8 +10739,8 @@ msgid "Grasp stops using it and its key is removed. You can choose another way r
 msgstr "Grasp nutzt ihn nicht mehr, und sein Schlüssel wird entfernt. Danach können Sie gleich etwas anderes wählen."
 
 #: src/interview/research.tsx
-msgid "Grasp stores recordings in the EU. We keep your interview and audio until {date} (up to 5 years). After that, only anonymous statistics remain."
-msgstr "Grasp speichert Aufnahmen in der EU. Wir bewahren dein Interview und die Tonaufnahmen bis zum {date} auf (bis zu 5 Jahre). Danach bleiben nur anonyme Statistiken übrig."
+msgid "Grasp stores recordings in the EU. We keep your interview, audio and visit measurements, such as speaking time and screen size category, until {date} (up to 5 years). After that, anonymous statistics remain only for completed interviews. We delete contact details within 30 days of the invite."
+msgstr "Grasp speichert Aufnahmen in der EU. Wir bewahren dein Interview, die Aufnahme und Daten wie deine Sprechzeit und die ungefähre Bildschirmgröße bis zum {date} auf (bis zu 5 Jahre). Danach bleiben nur anonyme Statistiken zu abgeschlossenen Interviews. Deine Kontaktdaten löschen wir innerhalb von 30 Tagen nach der Einladung."
 
 #: ../research/client/info.tsx
 msgid "Grasp stores recordings privately in the EU with Cloudflare. Only Grasp may use them for research, quality review and training Stephen."
@@ -25818,6 +25818,10 @@ msgstr "Wir konnten deine Auswahl nicht bestätigen. Wähle „Training mit mein
 #: src/interview/role.tsx
 msgid "We couldn’t find a close match. Check your notes below or say you don’t know."
 msgstr "Wir haben nichts Passendes gefunden. Sieh in deinen Notizen unten nach oder sag, dass du es nicht weißt."
+
+#: ../research/client/choose.tsx
+msgid "We couldn’t load that language. Check your connection and try again."
+msgstr "Diese Sprache konnte nicht geladen werden. Prüfe deine Verbindung und versuche es noch einmal."
 
 #: src/interview/closed.tsx
 #: src/interview/lab.tsx

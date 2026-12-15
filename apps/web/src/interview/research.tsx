@@ -316,9 +316,11 @@ const StorageParagraph = ({
     return (
       <Text>
         <Trans>
-          Grasp stores recordings in the EU. We keep your interview and audio
-          until {date} (up to 5 years). After that, only anonymous statistics
-          remain.
+          Grasp stores recordings in the EU. We keep your interview, audio and
+          visit measurements, such as speaking time and screen size category,
+          until {date} (up to 5 years). After that, anonymous statistics remain
+          only for completed interviews. We delete contact details within 30
+          days of the invite.
         </Trans>
       </Text>
     );

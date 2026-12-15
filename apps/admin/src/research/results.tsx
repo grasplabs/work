@@ -35,7 +35,9 @@ import {
   completedFigure,
   expiredFigure,
   flaggedFigure,
-  outOf,
+  gradeFigures,
+  groupAbout,
+  notesFigure,
   playsRole,
   ratingFigure,
   roleItems,
@@ -60,7 +62,6 @@ import { outcomesOf, statusCounts, summarize } from "./summary.ts";
 import type { Outcome, Summary } from "./summary.ts";
 import {
   anyValue,
-  estimateNote,
   kindWords,
   ownWork,
   ownWorkLabel,
@@ -213,27 +214,16 @@ const Overview = ({
 
 // ---- One group's figures ------------------------------------------------
 
-const goodFigure = (
-  label: string,
-  dimension: keyof Summary["good"]
-): Figure => [
-  label,
-  ({ good, reviewed }) => outOf(good[dimension], reviewed, "No reviews"),
-];
-const factsFigure: Figure = [
-  "Facts per interview",
-  ({ facts }) => ({ value: facts === null ? "None yet" : facts.toFixed(1) }),
-];
-
 // The figures the comparison shows too, in its words, grouped by the
-// question each answers, then what only the variant matrix shows: how each
-// review dimension went and the facts found.
+// question each answers, then what only the variant matrix shows: how the
+// AI review graded each part and the notes read back.
 const sectionsOf = (
   showExpired: boolean,
   showWeighted: boolean
-): { title: string; figures: Figure[] }[] => [
+): { title: string; about: string; figures: Figure[] }[] => [
   {
     title: "Participation",
+    about: groupAbout.participation,
     figures: [
       completedFigure,
       ...(showExpired ? [expiredFigure] : []),
@@ -243,21 +233,17 @@ const sectionsOf = (
   },
   {
     title: "Discovery",
+    about: groupAbout.discovery,
     figures: [
       scoreFigure,
       ...(showWeighted ? [weightedFigure] : []),
-      factsFigure,
+      notesFigure,
     ],
   },
   {
-    title: "Interview review",
-    figures: [
-      wellFigure,
-      goodFigure("Good coverage", "coverage"),
-      goodFigure("Good flow", "flow"),
-      goodFigure("Good understanding", "understanding"),
-      flaggedFigure,
-    ],
+    title: "AI review",
+    about: groupAbout.review,
+    figures: [wellFigure, ...gradeFigures, flaggedFigure],
   },
 ];
 
@@ -283,10 +269,15 @@ const measureGroupsOf = (
       showWeighted
     ),
     ...(showRoleReview
-      ? roleRows.map(({ title, measures }) => ({ title, figures: measures }))
+      ? roleRows.map(({ title, about, measures }) => ({
+          title,
+          about,
+          figures: measures,
+        }))
       : []),
-  ].map(({ title, figures }) => ({
+  ].map(({ title, about, figures }) => ({
     title,
+    about,
     measures: figures.map(([label, cell]) => ({
       label,
       cells: summaries.map(cell),
@@ -298,14 +289,17 @@ const OwnWorkFigures = ({ rows }: { rows: readonly Outcome[] }) => {
   const summary = summarize(rows);
   return (
     <div {...stylex.props(styles.groups)}>
-      {sectionsOf(summary.archived > 0, false).map(({ title, figures }) => (
-        <FigureGroup
-          key={title}
-          title={title}
-          label={`Own work results, ${title}`}
-          figures={cellsOf(figures, summary)}
-        />
-      ))}
+      {sectionsOf(summary.archived > 0, false).map(
+        ({ title, about, figures }) => (
+          <FigureGroup
+            key={title}
+            title={title}
+            about={about}
+            label={`Own work results, ${title}`}
+            figures={cellsOf(figures, summary)}
+          />
+        )
+      )}
     </div>
   );
 };
@@ -531,7 +525,6 @@ export const Results = ({
                   showWeighted
                 )}
               />
-              {showRoleReview ? <PartNote>{estimateNote}</PartNote> : null}
             </>
           )}
         </>

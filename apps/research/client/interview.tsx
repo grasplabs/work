@@ -277,6 +277,17 @@ export const InterviewVisit = ({
     }
     setBusy(false);
   };
+  const showChoice = async (answer: Claimed) => {
+    try {
+      await chooseLocale(answer.locale);
+      setSession(answer);
+    } catch {
+      // The server already saved the choice. Offer to reopen the link
+      // rather than showing the agreement in the wrong language.
+      setSession(null);
+      setFailed("offline");
+    }
+  };
   if (session === null) {
     return (
       <LabWelcome
@@ -300,10 +311,7 @@ export const InterviewVisit = ({
         reclaim={async () => await transport.claim("")}
         api={api}
         onSettled={(answer) => {
-          void (async () => {
-            await chooseLocale(answer.locale);
-            setSession(answer);
-          })();
+          void showChoice(answer);
         }}
         onClosed={() => {
           setSession(null);

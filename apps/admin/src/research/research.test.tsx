@@ -396,10 +396,24 @@ const chooseFilter = async (label: string, value: string) => {
 
 // The editor's row of the fact with these words: its fact, topic, depth and
 // remove button.
+const editFacts = async () => {
+  const tab = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[role="dialog"] [role="tab"]'
+    ),
+  ].find((item) => item.textContent.startsWith("Facts"));
+  if (!tab) {
+    throw new Error("Missing Facts tab");
+  }
+  await act(() => {
+    tab.click();
+  });
+  await settle();
+};
 const factRow = (words: string) => {
   const fact = [
-    ...document.querySelectorAll<HTMLInputElement>(
-      '[role="dialog"] input[aria-label]:not([role="combobox"]):not([type="search"])'
+    ...document.querySelectorAll<HTMLTextAreaElement>(
+      '[role="dialog"] textarea[aria-label]'
     ),
   ].find((input) => input.value === words);
   let holder = fact?.parentElement ?? null;
@@ -557,7 +571,7 @@ describe("Interviews", () => {
       Reserved: "30 / 100 (1 scored)",
       Distracted: "No scores yet",
     });
-    expect(matrix("Matched style").Open).toBe("1 of 1");
+    expect(matrix("Matched style").Open).toBe("1 of 1 (reviewed)");
     await chooseFilter("Role play: All interviews", "Played as assigned only");
     expect(matrix("Completed")).toStrictEqual({
       Open: "1 of 1 (started)",
@@ -677,9 +691,9 @@ describe("Interviews", () => {
         Distracted: "0 completed",
       },
       rating: {
-        Open: "3.0 / 5 (2 rated)",
-        Reserved: "2.0 / 5 (1 rated)",
-        Distracted: "Unrated",
+        Open: "3.0 / 5 (2 of 2 rated)",
+        Reserved: "2.0 / 5 (1 of 1 rated)",
+        Distracted: "None completed",
       },
     });
     expect(
@@ -820,8 +834,9 @@ describe("Interviews", () => {
       ])
     ).toStrictEqual([]);
     await press("Edit persona");
+    await editFacts();
     expect(
-      missing(page.text(), ["Saving creates revision 2", "Needs a topic · 2"])
+      missing(page.text(), ["Saves as revision 2", "Needs a topic · 2"])
     ).toStrictEqual([]);
     await type(
       factRow("Approves every refund").fact,
@@ -878,6 +893,7 @@ describe("Interviews", () => {
         })(command),
     });
     await press("Edit persona");
+    await editFacts();
     await choose(factRow("Closes the books on day five").topic, "Workflow");
     await choose(factRow("Approves every refund").topic, "Exceptions");
     expect(page.text()).not.toContain("Needs a topic");
@@ -907,6 +923,7 @@ describe("Interviews", () => {
       exceptions: "Approves every refundOperational",
     });
     await press("Edit persona");
+    await editFacts();
     expect(
       missing(page.text(), ["Responsibilities · 1", "Exceptions · 1"])
     ).toStrictEqual([]);
@@ -950,7 +967,8 @@ describe("Interviews", () => {
             sent: command.emails.length,
             failed: 0,
             failedAddresses: [],
-            skipped: [],
+            limited: [],
+            cooldown: [],
           };
         }
         return null;
@@ -1001,7 +1019,8 @@ describe("Interviews", () => {
               sent: command.emails.length,
               failed: 0,
               failedAddresses: [],
-              skipped: [],
+              limited: [],
+              cooldown: [],
             }
           : null
       ),
@@ -1355,6 +1374,37 @@ describe("Interviews", () => {
     }
   );
 
+  it("stops a resend when the invitation expired while the page was open", async () => {
+    const attempts: string[] = [];
+    const page = await openResearch(
+      `/research/interviews?interview=${row.id}`,
+      {
+        manageInterview: research({}, (command) => {
+          if (command.action === "resend") {
+            attempts.push(command.id);
+          }
+          return command.action === "read"
+            ? {
+                type: "detail",
+                interview: {
+                  ...interview,
+                  email: "maya@acme.test",
+                  delivery: "sent",
+                  consentAt: null,
+                  completedAt: null,
+                  status: "invited",
+                  expiresAt: 0,
+                },
+              }
+            : null;
+        }),
+      }
+    );
+    await press("Resend invitation");
+    expect(page.main()).toContain("This invitation expired.");
+    expect(attempts).toStrictEqual([]);
+  });
+
   it("resends an unused email invitation, waits for confirmation to revoke and returns to the list after deletion", async () => {
     const actions: string[] = [];
     let status: LabRow["status"] = "invited";
@@ -1367,6 +1417,7 @@ describe("Interviews", () => {
               type: "detail",
               interview: {
                 ...interview,
+                expiresAt: Date.UTC(2100, 0, 1),
                 email: "maya@acme.test",
                 delivery: "failed",
                 consentAt: null,
@@ -1959,7 +2010,8 @@ describe("Interviews", () => {
               sent: 1,
               failed: 1,
               failedAddresses: ["failed@acme.test"],
-              skipped: ["later@acme.test"],
+              limited: ["later@acme.test"],
+              cooldown: [],
             }
           : null
       ),
@@ -1974,7 +2026,7 @@ describe("Interviews", () => {
       missing(page.text(), [
         "1 of 3 invitations sent",
         "1 email failed",
-        "1 skipped",
+        "1 skipped, daily limit reached",
         "No interview was created",
         "failed@acme.test",
         "later@acme.test",
@@ -1998,7 +2050,8 @@ describe("Interviews", () => {
               sent: command.emails.length,
               failed: 0,
               failedAddresses: [],
-              skipped: [],
+              limited: [],
+              cooldown: [],
             };
       }),
     });
@@ -2061,6 +2114,7 @@ describe("Interviews", () => {
     await type('[role="dialog"] input[name="name"]', "Ines");
     // Spaces only: the browser takes it as filled in, the persona not.
     await type('[role="dialog"] textarea[name="background"]', "   ");
+    await editFacts();
     await press("Add fact to Responsibilities");
     await type(factRow("").fact, "Closes the books on day five");
     await press("Create persona");

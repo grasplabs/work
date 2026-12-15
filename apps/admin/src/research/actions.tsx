@@ -40,7 +40,7 @@ import { useState } from "react";
 
 import { formatTime } from "../admin/format.ts";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
-import { requestLab } from "./manage.ts";
+import { requestLab, sendLab } from "./manage.ts";
 import { needsWords, resendNeeds } from "./sending.ts";
 import type { Sending } from "./sending.ts";
 
@@ -198,7 +198,19 @@ export const Resend = ({
   const blocked = inactive ?? resendBlock(sending);
   const resend = async () => {
     setError(null);
-    const result = await requestLab({ action: "resend", id: interview.id });
+    if (Date.now() >= interview.expiresAt) {
+      const message =
+        "This invitation expired. Create a new invitation instead.";
+      setError(message);
+      throw new Error(message);
+    }
+    const result = await sendLab({ action: "resend", id: interview.id });
+    if (result.type === "unconfirmed") {
+      const message =
+        "We couldn’t confirm the resend. Refresh this interview and check the email status before trying again.";
+      setError(message);
+      throw new Error(message);
+    }
     if (result.type === "error") {
       setError(result.message);
       throw new Error(result.message);
@@ -213,7 +225,7 @@ export const Resend = ({
         disabled={blocked !== null}
         onClick={resend}
         successText="Sent"
-        errorText="Not sent"
+        errorText="Check status"
       >
         Resend invitation
       </Button>

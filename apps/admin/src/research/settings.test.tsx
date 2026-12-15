@@ -333,12 +333,15 @@ describe("Research settings", () => {
   });
 
   it("turns public sign-ups on only once a version is checked, then saves against what was read", async () => {
-    const { saves } = await openSettings();
+    const { page, saves } = await openSettings();
     await click(signUps());
     expect(signUps().getAttribute("aria-checked")).toBe("false");
     expect(signUpRow()).toContain("Check a version below to turn this on.");
     await click(control('[role="checkbox"]'));
     await click(signUps());
+    expect(page.main()).toContain(
+      "must agree to recording and to Grasp using their audio to train Stephen"
+    );
     // The status stays as saved until the change is.
     expect({
       status: goal("Public sign-ups").includes(

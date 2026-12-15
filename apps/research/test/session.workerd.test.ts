@@ -997,6 +997,8 @@ describe("Grasp Research sessions", () => {
       await expect(
         success(await post(browser, "session", { token: browser.token }))
       ).resolves.toMatchObject({
+        languageChosen: true,
+        locale: request.locale,
         persona: {
           ...role,
           factGuides: role.factGuides?.map(({ topic }) => ({ topic })),
@@ -1234,6 +1236,24 @@ describe("Grasp Research sessions", () => {
     }
   );
 
+  it("sends a single staff invitation per address even when casing differs", async () => {
+    const messages = await mailbox();
+    await expect(
+      manage({
+        action: "email",
+        invite,
+        emails: ["One@example.com", "one@example.com"],
+        message: "",
+      })
+    ).resolves.toMatchObject({
+      type: "delivery",
+      sent: 1,
+      cooldown: [],
+      limited: [],
+    });
+    expect(messages).toHaveLength(1);
+  });
+
   it("distinguishes mail failures from addresses skipped without an invitation", async () => {
     await mailbox("");
     const attempt = {
@@ -1247,14 +1267,16 @@ describe("Grasp Research sessions", () => {
       sent: 0,
       failed: 1,
       failedAddresses: attempt.emails,
-      skipped: [],
+      limited: [],
+      cooldown: [],
     });
     await expect(manage(attempt)).resolves.toStrictEqual({
       type: "delivery",
       sent: 0,
       failed: 0,
       failedAddresses: [],
-      skipped: attempt.emails,
+      limited: [],
+      cooldown: attempt.emails,
     });
     await expect(manage({ action: "list" })).resolves.toMatchObject({
       rows: [{ delivery: "failed" }],
@@ -1311,7 +1333,8 @@ describe("Grasp Research sessions", () => {
       sent: 1,
       failed: 0,
       failedAddresses: [],
-      skipped: ["three@example.com"],
+      limited: ["three@example.com"],
+      cooldown: [],
     });
     expect(messages).toHaveLength(2);
   });
@@ -1344,7 +1367,8 @@ describe("Grasp Research sessions", () => {
       sent: 1,
       failed: 0,
       failedAddresses: [],
-      skipped: ["two@example.com"],
+      limited: ["two@example.com"],
+      cooldown: [],
     });
     expect(messages).toHaveLength(1);
     await expect(manage({ action: "list" })).resolves.toMatchObject({

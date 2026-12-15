@@ -69,47 +69,70 @@ import {
 } from "./words.ts";
 
 // Where the stages, as one row of toggles, would wrap, the list is
-// narrow: the search stays in sight, and the other filters, the stages
-// then a menu among them, fold under one Filters button.
+// narrow: the search has a line of its own, and the other filters, the
+// stages then a menu among them, fold under one Filters button.
 const NARROW = "@container (width < 40rem)";
 
 const styles = stylex.create({
+  // The two ways to invite, side by side at every width.
+  invite: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+  },
+  inviteIcon: {
+    display: { default: "inline-flex", "@media (width < 23rem)": "none" },
+  },
   part: {
     display: "grid",
     gap: space["4"],
     minWidth: 0,
     containerType: "inline-size",
   },
-  // Wide, the search and its filters on one line; narrow, the search and
-  // the Filters button, the filters it opens under them.
+  // Wide, the search and its filters on one line, the stages and how many
+  // are shown under them; narrow, the search across the whole line, the
+  // Filters button and how many are shown under it, then the filters it
+  // opens.
   toolbar: {
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 2fr) repeat(2, minmax(0, 1fr))",
-      [NARROW]: "minmax(0, 1fr) auto",
+      [NARROW]: "auto minmax(0, 1fr)",
     },
-    gap: space["2"],
+    columnGap: space["2"],
+    rowGap: { default: space["4"], [NARROW]: space["2"] },
   },
   // With no persona to filter by, the version filter alone beside it.
   toolbarOne: {
     gridTemplateColumns: {
       default: "minmax(0, 2fr) minmax(0, 1fr)",
-      [NARROW]: "minmax(0, 1fr) auto",
+      [NARROW]: "auto minmax(0, 1fr)",
     },
   },
-  filtersButton: { display: { default: "none", [NARROW]: "inline-flex" } },
+  search: { gridColumn: { default: null, [NARROW]: "1 / -1" } },
+  filtersButton: {
+    display: { default: "none", [NARROW]: "inline-flex" },
+    gridRow: { default: null, [NARROW]: 2 },
+    gridColumn: { default: null, [NARROW]: 1 },
+    justifySelf: "start",
+  },
   // Wide, the filters stand in the toolbar's row as if loose; narrow,
   // across it under the search while open, side by side where two fit
   // with their words whole, else one under another.
   filters: {
     display: { default: "contents", [NARROW]: "none" },
     gridColumn: "1 / -1",
+    gridRow: { default: null, [NARROW]: 3 },
     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
     gap: space["2"],
   },
   filtersOpen: { display: { default: "contents", [NARROW]: "grid" } },
+  // Narrow, its toggles give way to the menu and how many are shown moves
+  // up beside the Filters button.
   stages: {
-    display: "flex",
+    display: { default: "flex", [NARROW]: "contents" },
+    gridColumn: "1 / -1",
     flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
@@ -130,7 +153,10 @@ const styles = stylex.create({
   shown: {
     display: "flex",
     alignItems: "center",
+    justifySelf: "end",
     gap: space["2"],
+    gridRow: { default: null, [NARROW]: 2 },
+    gridColumn: { default: null, [NARROW]: 2 },
     fontVariantNumeric: "tabular-nums",
   },
   inline: {
@@ -678,9 +704,8 @@ const Directory = ({
   };
   const availability = availabilityOf(data);
   const { canLink, canEmail } = availability;
-  // The way to invite that works is the main one, last: on a phone the
-  // header keeps it in sight and folds the other into More. One that
-  // can't be used stays in place, disabled, never the main one.
+  // The way to invite that works is the main one; one that can't be used
+  // stays in place, disabled, never the main one.
   const linkButton = (
     <Button
       variant={canLink && !canEmail ? "default" : "outline"}
@@ -689,7 +714,9 @@ const Directory = ({
         setInviting("link");
       }}
     >
-      <Icon icon={LinkIcon} />
+      <span {...stylex.props(styles.inviteIcon)}>
+        <Icon icon={LinkIcon} />
+      </span>
       Personal link
     </Button>
   );
@@ -701,7 +728,9 @@ const Directory = ({
         setInviting("email");
       }}
     >
-      <Icon icon={MailIcon} />
+      <span {...stylex.props(styles.inviteIcon)}>
+        <Icon icon={MailIcon} />
+      </span>
       Invite by email
     </Button>
   );
@@ -711,19 +740,14 @@ const Directory = ({
         title="Interviews"
         description="Invite participants, track progress, and review transcripts, audio, and scores."
         paused={settings.paused}
-        // Bare Buttons, so the header folds them on a phone.
+        // Inviting is what this page is for: both ways stay in sight on a
+        // phone, under the title, rather than one folded into the header's
+        // More menu, which it does only for bare Buttons.
         action={
-          canLink && !canEmail ? (
-            <>
-              {emailButton}
-              {linkButton}
-            </>
-          ) : (
-            <>
-              {linkButton}
-              {emailButton}
-            </>
-          )
+          <div {...stylex.props(styles.invite)}>
+            {linkButton}
+            {emailButton}
+          </div>
         }
       >
         <InviteNotice availability={availability} paused={settings.paused} />
@@ -780,6 +804,7 @@ const Directory = ({
               >
                 <Input
                   type="search"
+                  style={styles.search}
                   aria-label="Search interviews"
                   // Names and addresses: never offered back by the browser.
                   autoComplete="off"
@@ -845,25 +870,25 @@ const Directory = ({
                     }}
                   />
                 </div>
-              </div>
-              <div {...stylex.props(styles.stages)}>
-                <Stages
-                  rows={others}
-                  stage={filters.stage}
-                  onChange={(stage) => {
-                    change({ stage });
-                  }}
-                />
-                <span {...stylex.props(styles.shown)} aria-live="polite">
-                  <Text size="sm" color="muted" as="span">
-                    {`${shown.length} of ${rows.length} shown`}
-                  </Text>
-                  {filtered(filters) ? (
-                    <Button variant="ghost" size="sm" onClick={clear}>
-                      Clear filters
-                    </Button>
-                  ) : null}
-                </span>
+                <div {...stylex.props(styles.stages)}>
+                  <Stages
+                    rows={others}
+                    stage={filters.stage}
+                    onChange={(stage) => {
+                      change({ stage });
+                    }}
+                  />
+                  <span {...stylex.props(styles.shown)} aria-live="polite">
+                    <Text size="sm" color="muted" as="span">
+                      {`${shown.length} of ${rows.length} shown`}
+                    </Text>
+                    {filtered(filters) ? (
+                      <Button variant="ghost" size="sm" onClick={clear}>
+                        Clear filters
+                      </Button>
+                    ) : null}
+                  </span>
+                </div>
               </div>
               {shown.length === 0 ? (
                 <EmptyPart>No interviews match these filters.</EmptyPart>

@@ -153,14 +153,20 @@ export interface Summary {
   /** Average weighted score, 0 to 100: deeper facts count more. Only revisions with fact depths have one. */
   weighted: number | null;
   weightedScored: number;
+  /** The participants' own average rating, 1 to 5, of completed interviews only. */
   rating: number | null;
+  /** Completed interviews the participant rated: never more than `finished`. */
   rated: number;
+  /** Interviews the AI review graded: its counts are of these. */
   reviewed: number;
   well: number;
   /** How many reviews graded each dimension good. */
   good: { coverage: number; flow: number; understanding: number };
+  /** Average read-back notes of completed interviews. */
   facts: number | null;
+  /** Average active time of the completed interviews that were timed. */
   durationMs: number | null;
+  timed: number;
   /** Review problems, the most frequent first. */
   problems: [ReviewProblem, number][];
   roles: RoleSummary;
@@ -179,7 +185,9 @@ export const summarize = (rows: readonly Outcome[]): Summary => {
   const weighted = rows.flatMap((row) =>
     row.weightedScore === undefined ? [] : [row.weightedScore]
   );
-  const ratings = rows.flatMap((row) =>
+  // An interview left before its end can still hold a rating: like every
+  // other average here, ratings count completed interviews only.
+  const ratings = completed.flatMap((row) =>
     row.rating === null ? [] : [row.rating]
   );
   const timed = completed.filter((row) => row.durationMs > 0);
@@ -210,6 +218,7 @@ export const summarize = (rows: readonly Outcome[]): Summary => {
     },
     facts: average(completed.map((row) => row.facts)),
     durationMs: average(timed.map((row) => row.durationMs)),
+    timed: timed.length,
     problems: [...problems].toSorted((a, b) => b[1] - a[1]),
     roles: summarizeRoles(rows),
   };

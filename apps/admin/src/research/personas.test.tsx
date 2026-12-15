@@ -242,6 +242,10 @@ const missing = (shown: string, expected: string[]) =>
 const present = (shown: string, unexpected: string[]) =>
   unexpected.filter((words) => shown.includes(words));
 
+// The editor's tab shown now.
+const shownTab = () =>
+  scope().querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+
 const heading = () => document.querySelector("main h1")?.textContent ?? "";
 
 // The topics of the persona's facts as their rows name them, and whether each is open.
@@ -472,12 +476,25 @@ describe("personas", () => {
       }
     );
     await press("Edit persona");
+    // Profile first; the facts a press away, every topic closed.
+    expect({
+      tab: shownTab(),
+      open: [...scope().querySelectorAll("h3 button[aria-expanded]")].map(
+        (each) => each.getAttribute("aria-expanded")
+      ),
+    }).toStrictEqual({
+      tab: "Profile",
+      open: Array.from({ length: 9 }, () => "false"),
+    });
+    await press("Facts · 9");
     await type(field("Search facts"), "vendor");
     expect({
+      tab: shownTab(),
       found: scope().textContent.includes("1 of 9 facts matches"),
       knowledge: field("Knowledge fact 1").value,
-      others: named("input", "Workflow fact 1"),
+      others: named("textarea", "Workflow fact 1"),
     }).toStrictEqual({
+      tab: "Facts · 9",
       found: true,
       knowledge: "Keeps a private list of vendor quirks",
       others: undefined,
@@ -496,18 +513,23 @@ describe("personas", () => {
     expect({
       dialog: scope() === document.body,
       search: field("Search facts").value,
-      others: named("input", "Workflow fact 1") !== undefined,
+      others: named("textarea", "Workflow fact 1") !== undefined,
     }).toStrictEqual({ dialog: false, search: "", others: true });
     await type(field("Search facts"), "vendor");
     // Edited past the words searched, the fact stays in view; one added while searching shows too.
     await type(field("Knowledge fact 1"), "x".repeat(501));
     await press("Add fact to Knowledge");
+    // Focus is in the new fact, to type at once.
+    const typing = document.activeElement === field("Knowledge fact 2");
     await type(field("Knowledge fact 2"), "Knows each supplier’s cut-off");
+    // A new fact starts at its topic's depth; a press sets another.
+    await pick("Depth for Knowledge fact 2", "Operational · 2×");
     // A search that hides the fact to fix ends on Save, which opens and focuses it.
     await type(field("Search facts"), "ERP");
     await press("Save revision 3");
     const fix = field("Knowledge fact 1");
     expect({
+      typing,
       problem: scope().textContent.includes(
         "Keep up to 30 facts, at most 500 characters each."
       ),
@@ -516,6 +538,7 @@ describe("personas", () => {
       focused: document.activeElement === fix,
       saved,
     }).toStrictEqual({
+      typing: true,
       problem: true,
       search: "",
       opened: "true",
@@ -531,14 +554,14 @@ describe("personas", () => {
           facts: [...revisionTwo.facts, "Knows each supplier’s cut-off"],
           factGuides: [
             ...(revisionTwo.factGuides ?? []),
-            { topic: "knowledge", depth: "hidden" },
+            { topic: "knowledge", depth: "operational" },
           ],
         },
       },
     ]);
   });
 
-  it("names each fact's controls after it, and on a refused save opens and focuses what to fix and keeps what was typed", async () => {
+  it("names each fact's controls after it, and on a refused save shows the tab and topic, focuses what to fix and keeps what was typed", async () => {
     const saved: LabCommand[] = [];
     await openPersonas(
       `/research/personas?persona=${personaId}`,
@@ -548,6 +571,7 @@ describe("personas", () => {
       }
     );
     await press("Edit persona");
+    await press("Facts · 3");
     const labels = [
       ...scope().querySelectorAll(
         "[aria-label*='fact 1'], [aria-label*='fact 2'], [aria-label*='fact 3']"
@@ -556,10 +580,9 @@ describe("personas", () => {
     expect(new Set(labels).size).toBe(labels.length);
     expect(labels).toContain("Remove fact 3 without a topic");
     await pick("Show the topics for fact 1 without a topic", "Workflow");
-    await type(field("Name"), "Ines Vos");
     // Every topic closed: the fact to fix is out of sight when Save is pressed.
-    await press("Expand all topics");
-    await press("Collapse all topics");
+    await press("Expand all");
+    await press("Collapse all");
     await press("Save revision 2");
     const fix = field("Topic for fact 1 without a topic");
     expect({
@@ -569,7 +592,6 @@ describe("personas", () => {
       opened: button("Needs a topic · 2").getAttribute("aria-expanded"),
       focused: document.activeElement === fix,
       invalid: fix.getAttribute("aria-invalid"),
-      name: field("Name").value,
       moved: field("Workflow fact 1").value,
       saved,
     }).toStrictEqual({
@@ -577,12 +599,32 @@ describe("personas", () => {
       opened: "true",
       focused: true,
       invalid: "true",
-      name: "Ines Vos",
       moved: "Closes the books on day five",
       saved: [],
     });
     // The rest filed at once, under one topic.
     await pick("Show the topics for all 2 facts without one", "Exceptions");
+    // A profile field to fix shows the Profile tab, focused and marked; the facts stay as they were.
+    await type(field("Name"), " ");
+    await press("Save revision 2");
+    expect({
+      problem: scope().textContent.includes(
+        "Enter a name (up to 80 characters)."
+      ),
+      tab: shownTab(),
+      focused: document.activeElement === field("Name"),
+      invalid: field("Name").getAttribute("aria-invalid"),
+      filed: field("Exceptions fact 2").value,
+      saved,
+    }).toStrictEqual({
+      problem: true,
+      tab: "Profile",
+      focused: true,
+      invalid: "true",
+      filed: "Keeps the audit binder",
+      saved: [],
+    });
+    await type(field("Name"), "Ines Vos");
     await press("Save revision 2");
     expect(saved).toStrictEqual([
       {
@@ -653,6 +695,7 @@ describe("personas", () => {
     await press("New persona");
     await type(field("Name"), "Mara");
     await type(field("Background"), "Plans the routes.");
+    await press("Facts · 0");
     await press("Add fact to Responsibilities");
     await type(field("Responsibilities fact 1"), "Plans every route");
     await press("Create persona");

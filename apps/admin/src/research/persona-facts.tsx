@@ -108,6 +108,8 @@ const styles = stylex.create({
     gap: space["2"],
   },
   search: { flexGrow: 1, flexBasis: "14rem", minWidth: 0 },
+  // At the row's end, beside the search or alone.
+  every: { marginInlineStart: "auto" },
   list: {
     display: "grid",
     gap: space["2"],
@@ -314,6 +316,45 @@ export const FactSearchField = ({
   </InputGroup>
 );
 
+/**
+ * The tools over a list of topics, the same wherever facts are read or
+ * edited: the search, from `searchFrom` facts or while it holds words, and
+ * opening or closing every topic shown, on one row that wraps when narrow.
+ */
+export const FactTools = ({
+  search,
+  facts,
+  sections,
+}: {
+  search: ReturnType<typeof useFactSearch>;
+  facts: readonly Findable[];
+  /** The topics shown now, which Expand all opens. */
+  sections: readonly string[];
+}) => {
+  const searchable = facts.length >= searchFrom || search.query !== "";
+  const allOpen = sections.every((section) => search.open.includes(section));
+  return searchable || sections.length > 1 ? (
+    <div {...stylex.props(styles.tools)}>
+      {searchable ? (
+        <FactSearchField search={search} facts={facts} style={styles.search} />
+      ) : null}
+      {sections.length > 1 ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          style={styles.every}
+          onClick={() => {
+            search.setOpen(allOpen ? [] : [...sections]);
+          }}
+        >
+          {allOpen ? "Collapse all" : "Expand all"}
+        </Button>
+      ) : null}
+    </div>
+  ) : null;
+};
+
 /** How many facts a search found, or, when none, the way back to all of them. */
 export const FactSearchStatus = ({
   search,
@@ -417,33 +458,13 @@ export const PersonaFacts = ({
           : section.facts.filter((fact) => found.includes(String(fact.index))),
     }))
     .filter((section) => section.found.length > 0);
-  const allOpen = shown.every((section) => search.open.includes(section.key));
   return (
     <div {...stylex.props(styles.facts)}>
-      {total >= searchFrom || sections.length > 1 ? (
-        <div {...stylex.props(styles.tools)}>
-          {total >= searchFrom ? (
-            <FactSearchField
-              search={search}
-              facts={facts}
-              style={styles.search}
-            />
-          ) : null}
-          {shown.length > 1 ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                search.setOpen(
-                  allOpen ? [] : shown.map((section) => section.key)
-                );
-              }}
-            >
-              {allOpen ? "Collapse all" : "Expand all"}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+      <FactTools
+        search={search}
+        facts={facts}
+        sections={shown.map((section) => section.key)}
+      />
       {found === null ? null : (
         <FactSearchStatus search={search} found={found.length} total={total} />
       )}

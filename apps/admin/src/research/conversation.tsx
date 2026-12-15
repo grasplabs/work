@@ -21,7 +21,6 @@ import {
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import { Heading } from "@grasp-os/ui/components/heading";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { Text } from "@grasp-os/ui/components/text";
@@ -99,34 +98,9 @@ const styles = stylex.create({
     justifyContent: "space-between",
     gap: space["3"],
   },
-  notes: { display: "grid", gap: space["1"] },
   measured: { display: "grid", gap: space["4"] },
   list: { margin: 0, paddingInlineStart: space["5"] },
 });
-
-// What each kind of figure rests on, grouped as the table groups them.
-const howMeasured = [
-  [
-    "Conversation timing",
-    "Estimated in the participant’s browser while they spoke, never from audio, so noise and delays shift it. Response gap is the pause from the participant’s last words to Stephen’s reply. Interviewer share counts only time one side spoke alone. Interruptions are the participant starting while Stephen spoke, a rough signal. Screen size is the browser’s width, not the device.",
-  ],
-  [
-    "Scores and corrections",
-    "Scores count only facts Stephen noted and the participant approved unchanged; check an unusual score against the transcript. Raw score weighs every fact the same; weighted counts Surface 1×, Operational 2× and Hidden 3×, and older revisions have none. Corrections are facts edited, removed or added at read-back.",
-  ],
-  [
-    "Role play (AI estimate)",
-    "Estimated by AI from the transcript, for staff only, never to judge a participant. Only interviews with a role review count. “Played as assigned only” keeps interviews whose style and facts both matched; a different style or a contradiction marks one Off script. Note support leaves out uncertain notes.",
-  ],
-  [
-    "Audio kept",
-    "Current started interviews with saved audio, and its length. Audio leaves out pauses and muted time, so it runs shorter than the interview. It’s deleted with the interview. Check the current training permission before using audio.",
-  ],
-  [
-    "Sample size",
-    "Small groups vary a lot by chance: compare versions once each has enough completed interviews.",
-  ],
-] as const;
 
 // The filters that narrow a group, as they are before anyone narrows it.
 const unfiltered = {
@@ -337,23 +311,6 @@ export const ConversationComparison = ({
           />
         </>
       )}
-      <Accordion>
-        <AccordionItem value="measured">
-          <AccordionTrigger>How these figures are measured</AccordionTrigger>
-          <AccordionContent>
-            <div {...stylex.props(styles.measured)}>
-              {howMeasured.map(([title, text]) => (
-                <div key={title} {...stylex.props(styles.notes)}>
-                  <Heading level={3} size="2xs">
-                    {title}
-                  </Heading>
-                  <PartNote>{text}</PartNote>
-                </div>
-              ))}
-            </div>
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
     </PagePart>
   );
 };
@@ -468,7 +425,7 @@ const recordingWords = (recording: RecordingState): string => {
     }
     case "kept": {
       return recording.required
-        ? "Required to take part (staff quality review)"
+        ? "Required to take part"
         : "Optional opt-in (staff quality review)";
     }
     default: {
@@ -552,7 +509,7 @@ const recordingNote = (
       return "The participant declined optional audio recording under an earlier notice. No audio is kept.";
     }
     case "awaiting": {
-      return "Audio recording is required to take part. The participant hasn’t agreed to the current notice yet, so no audio is kept.";
+      return "New interviews require consent to audio recording and to Stephen being trained on that audio. The participant hasn’t agreed to the current notice yet, so no audio is kept.";
     }
     case "removed": {
       return recording.required
