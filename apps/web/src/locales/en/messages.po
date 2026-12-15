@@ -6262,6 +6262,7 @@ msgstr "Connect your work account"
 msgid "Connect your work account, or upload a staff list."
 msgstr ""
 
+#: src/home/home-setup.tsx
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
 msgid "connected"

@@ -628,17 +628,24 @@ describe("Home", () => {
       { scope: "personal", status: "needs_reauth", provider: "microsoft" },
     ]);
     await openSetup();
-    const shown = setup();
+    const shown = {
+      ...setup(),
+      // The rows marked as connected, by more than words.
+      marked: [
+        ...document.querySelectorAll("[data-slot='item-status-mark']"),
+      ].map((mark) => rowsIn(mark.closest("[data-slot='item']"))[0]?.[0]),
+    };
     await press(buttonIn(document, "Microsoft 365"));
     await press(buttonIn(document, "Sign in to Microsoft 365"));
     expect({ shown, starts: home.asked.starts }).toStrictEqual({
       shown: {
         title: "Choose your work account",
         rows: [
-          ["Google Workspace", "Connected"],
+          ["Google Workspace, connected", "Connected"],
           ["Microsoft 365", "Sign in again"],
         ],
         controls: ["Microsoft 365"],
+        marked: ["Google Workspace, connected"],
       },
       starts: [
         {
@@ -739,6 +746,49 @@ describe("Home", () => {
           returnTo: "/connectors/connector:linear",
         },
       ],
+    });
+  });
+
+  it("gives focus back to Connect when its dialog is cancelled, and to Home once the app is connected and its row gone", async () => {
+    const home = await openHome({
+      items: [question],
+      accounts: [ownAccount],
+      apps: connectors,
+    });
+    await untilMoreApps();
+    // The card stands where it is read: under the list, before the cards.
+    const reading = [
+      ...document.querySelectorAll(
+        '[aria-label="Connect more apps"], [aria-label="Cards"]'
+      ),
+    ].map((each) => each.getAttribute("aria-label"));
+    await press(buttonIn(document, "Connect Linear"));
+    await escape();
+    const cancelled = document.activeElement?.getAttribute("aria-label");
+    await press(buttonIn(document, "Connect Linear"));
+    home.connectElsewhere([
+      ownAccount,
+      {
+        scope: "personal",
+        status: "active",
+        provider: "linear",
+        source: "connector",
+      },
+    ]);
+    await escape();
+    await untilGone('button[aria-label="Connect Linear"]');
+    expect({
+      reading,
+      cancelled,
+      rows: rowsIn(moreApps()).map(([name]) => name),
+      focusKept:
+        document.activeElement !== document.body &&
+        document.activeElement?.contains(document.querySelector("h1")),
+    }).toStrictEqual({
+      reading: ["Connect more apps", "Cards"],
+      cancelled: "Connect Linear",
+      rows: ["Notion"],
+      focusKept: true,
     });
   });
 

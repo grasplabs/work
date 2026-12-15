@@ -6262,6 +6262,7 @@ msgstr "Arbeitskonto verbinden"
 msgid "Connect your work account, or upload a staff list."
 msgstr "Verbinden Sie Ihr Arbeitskonto oder laden Sie eine Mitarbeiterliste hoch."
 
+#: src/home/home-setup.tsx
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
 msgid "connected"

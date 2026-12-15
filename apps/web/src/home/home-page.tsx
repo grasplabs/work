@@ -224,47 +224,39 @@ export const HomePage = ({
       <div {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>
-            <div {...stylex.props(homeStyles.left)}>
-              <div
-                ref={leftCol}
-                tabIndex={-1}
-                {...stylex.props(homeStyles.leading)}
-              >
-                <HomeGreeting
-                  brief={read.feed.brief}
-                  complete={notLoaded.length === 0}
-                  looking={look.looking}
-                  name={name}
-                  onLookAgain={() => {
-                    look.lookAgain();
-                  }}
-                  open={countOpenHomeItems(read.feed)}
-                />
-                {rows.length === 0 ? null : (
-                  <HomeList
-                    all={all}
-                    listRef={listRef}
-                    onPick={pick}
-                    rows={rows}
-                    selected={selected}
-                  />
-                )}
-                <HomeListFoot
+            <div ref={leftCol} tabIndex={-1} {...stylex.props(homeStyles.left)}>
+              <HomeGreeting
+                brief={read.feed.brief}
+                complete={notLoaded.length === 0}
+                looking={look.looking}
+                name={name}
+                onLookAgain={() => {
+                  look.lookAgain();
+                }}
+                open={countOpenHomeItems(read.feed)}
+              />
+              {rows.length === 0 ? null : (
+                <HomeList
                   all={all}
-                  later={later}
-                  more={Math.max(0, rows.length - SHOWN_ROWS)}
-                  onAll={() => {
-                    setAll(!all);
-                  }}
-                  onBack={onBack}
+                  listRef={listRef}
+                  onPick={pick}
+                  rows={rows}
+                  selected={selected}
                 />
-              </div>
+              )}
+              <HomeListFoot
+                all={all}
+                later={later}
+                more={Math.max(0, rows.length - SHOWN_ROWS)}
+                onAll={() => {
+                  setAll(!all);
+                }}
+                onBack={onBack}
+              />
               <HomeConnectMore
                 key={identity.userId}
                 identity={identity}
-                onDismissed={() => {
-                  leftCol.current?.focus();
-                }}
+                column={leftCol}
               />
             </div>
             <div ref={stream} {...stylex.props(homeStyles.cards)}>

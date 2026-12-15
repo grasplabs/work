@@ -14,10 +14,8 @@ import {
   PopoverHeader,
   PopoverTitle,
 } from "@grasp-os/ui/components/popover";
-import { Text } from "@grasp-os/ui/components/text";
 import { useLingui } from "@lingui/react/macro";
 
-import { useCoreRead } from "../apps/use-core-read.ts";
 import { signInAgainTarget } from "../connections/connect-dialog.tsx";
 import { aboutOf } from "../connections/integration-facts.ts";
 import type { Integration } from "../connections/integrations.ts";
@@ -26,8 +24,7 @@ import { ProviderMark } from "../connections/provider-mark.tsx";
 // Home's setup, in a popover on its button (first-account.tsx): the work
 // accounts offered to the person, each one row to press, which hands on to
 // the app's own ConnectDialog. The rows are there at once, as Home read
-// them; the person's own accounts are read again at each opening, as one
-// may have been connected in another tab since.
+// them, with the person's own accounts as first-account.tsx last read them.
 
 /** What a work account brings to Home. */
 const useSuiteLine = () => {
@@ -65,15 +62,18 @@ const AccountRow = ({
     suite.connections.some(({ status }) => status === "active")
   ) {
     return (
-      <Item size="sm" variant="outline">
+      <Item
+        size="sm"
+        status="complete"
+        statusText={t({ message: "connected", context: "setup" })}
+        variant="outline"
+      >
         {media}
         <ItemContent>
           <ItemTitle>{name}</ItemTitle>
           <ItemDescription>{t`Connected`}</ItemDescription>
         </ItemContent>
-        <ItemMedia align="center">
-          <ItemStatusMark />
-        </ItemMedia>
+        <ItemStatusMark />
       </Item>
     );
   }
@@ -96,65 +96,18 @@ const AccountRow = ({
   );
 };
 
-/** The work accounts, drawn only while the popover is open, so each opening reads afresh. */
-const Accounts = ({
-  title,
-  identity,
-  suites,
-  onConnect,
-}: {
-  title: string;
-  identity: Identity;
-  suites: readonly Integration[];
-  onConnect: (integration: Integration, again?: ListedConnection) => void;
-}) => {
-  const read = useCoreRead(
-    `home-setup/${identity.userId}`,
-    async (session) => await session.connections.list()
-  );
-  // Only the person's own: a shared account never stands in for theirs. A
-  // read that failed leaves every row to connect, which core checks again.
-  const own =
-    read?.state === "ready"
-      ? read.data.filter(
-          ({ scope, status }) =>
-            scope === "personal" && status !== "disconnected"
-        )
-      : [];
-  return (
-    <ItemGroup aria-label={title}>
-      {suites.map((suite) => {
-        const current = {
-          ...suite,
-          connections: own.filter(
-            ({ source, provider }) =>
-              source === suite.source && provider === suite.id
-          ),
-        };
-        return (
-          <AccountRow
-            key={suite.key}
-            identity={identity}
-            onConnect={(again) => {
-              onConnect(current, again);
-            }}
-            suite={current}
-          />
-        );
-      })}
-    </ItemGroup>
-  );
-};
-
 export const HomeSetup = ({
   identity,
   suites,
+  connections,
   handedOn,
   onConnect,
 }: {
   identity: Identity;
   /** The work accounts offered to the person, as Home read them. */
   suites: readonly Integration[];
+  /** Every connection the person sees; none while unread, or when the read failed. */
+  connections: readonly ListedConnection[];
   /** An app was chosen: its ConnectDialog takes focus from here. */
   handedOn: boolean;
   /** Connect `integration`, or sign in to `again` once more. */
@@ -165,21 +118,37 @@ export const HomeSetup = ({
     suites.length === 1
       ? t`Connect your work account`
       : t`Choose your work account`;
+  // Only the person's own: a shared account never stands in for theirs. With
+  // none read, every row is there to connect, which core checks again.
+  const own = connections.filter(
+    ({ scope, status }) => scope === "personal" && status !== "disconnected"
+  );
   return (
     <PopoverContent finalFocus={handedOn ? "none" : undefined}>
       <PopoverHeader>
-        <PopoverTitle>
-          <Text as="span" color="muted" size="sm">
-            {title}
-          </Text>
-        </PopoverTitle>
+        <PopoverTitle>{title}</PopoverTitle>
       </PopoverHeader>
-      <Accounts
-        identity={identity}
-        onConnect={onConnect}
-        suites={suites}
-        title={title}
-      />
+      <ItemGroup aria-label={title}>
+        {suites.map((suite) => {
+          const current = {
+            ...suite,
+            connections: own.filter(
+              ({ source, provider }) =>
+                source === suite.source && provider === suite.id
+            ),
+          };
+          return (
+            <AccountRow
+              key={suite.key}
+              identity={identity}
+              onConnect={(again) => {
+                onConnect(current, again);
+              }}
+              suite={current}
+            />
+          );
+        })}
+      </ItemGroup>
     </PopoverContent>
   );
 };

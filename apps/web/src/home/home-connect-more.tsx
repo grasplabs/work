@@ -29,9 +29,11 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { RefObject } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
+import { keptWord } from "../chat/kept-word.ts";
 import { canConnect, ConnectDialog } from "../connections/connect-dialog.tsx";
 import { aboutOf } from "../connections/integration-facts.ts";
 import { knownOf } from "../connections/integrations-data.ts";
@@ -48,7 +50,6 @@ import type { Known } from "../connections/recommended.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { arrival } from "./collapsible-section.tsx";
-import { homeStyles } from "./home-styles.ts";
 
 // Once the person's work account is connected: a few more apps they can
 // connect, each with its Connect, until they dismiss the card. Never more
@@ -70,28 +71,10 @@ const styles = stylex.create({
 /** Most apps shown: the rest are one link away, on Connectors. */
 const shownAtMost = 4;
 
-// Who dismissed the card, kept in this browser by person. It stays when
-// the session ends, unlike what names someone's Apps: it says only that
-// the card was dismissed, and a dismissed card must not come back with
-// the next sign-in.
-const dismissedKey = (userId: string): string =>
-  `grasp:home-connect-more-dismissed:${userId}`;
-
-const isDismissed = (userId: string): boolean => {
-  try {
-    return localStorage.getItem(dismissedKey(userId)) === "1";
-  } catch {
-    return false;
-  }
-};
-
-const keepDismissed = (userId: string): void => {
-  try {
-    localStorage.setItem(dismissedKey(userId), "1");
-  } catch {
-    // No storage: it shows again on the next visit.
-  }
-};
+// Whether the person dismissed the card. It stays when the session ends,
+// unlike what names someone's Apps: it says only that, and a dismissed card
+// must not come back with the next sign-in.
+const card = keptWord("grasp.home.connect-more", "shown");
 
 /**
  * The apps to offer: those this person can connect and the company hasn't,
@@ -136,7 +119,8 @@ const AppRow = ({
   onConnect,
 }: {
   integration: Integration;
-  onConnect: () => void;
+  /** With the button pressed, which focus goes back to. */
+  onConnect: (button: HTMLElement) => void;
 }) => {
   const { t } = useLingui();
   const { id, name, logo } = integration;
@@ -177,7 +161,9 @@ const AppRow = ({
       <ItemActions>
         <Button
           aria-label={t`Connect ${app}`}
-          onClick={onConnect}
+          onClick={(event) => {
+            onConnect(event.currentTarget);
+          }}
           size="xs"
           variant="outline"
         >
@@ -190,9 +176,11 @@ const AppRow = ({
 
 const ConnectMore = ({
   identity,
+  column,
   onDismiss,
 }: {
   identity: Identity;
+  column: RefObject<HTMLElement | null>;
   onDismiss: () => void;
 }) => {
   const { t } = useLingui();
@@ -215,16 +203,30 @@ const ConnectMore = ({
       return moreOf(entries, connections, known, identity);
     }
   );
-  // The app chosen last, kept while its dialog closes.
-  const [chosen, setChosen] = useState<Integration | null>(null);
+  // The app chosen last and its button, kept while its dialog closes.
+  const [chosen, setChosen] = useState<{
+    integration: Integration;
+    button: HTMLElement;
+  } | null>(null);
   const [connecting, setConnecting] = useState(false);
   const apps = loaded?.state === "ready" ? loaded.data : [];
   const title = t`Connect more apps`;
+  // Once connected, the app's row goes, and its button with the focus it got
+  // back from the dialog: on to the column, unless the person moved on.
+  const left =
+    chosen !== null &&
+    !connecting &&
+    !apps.some(({ key }) => key === chosen.integration.key);
+  useEffect(() => {
+    if (left && document.activeElement === document.body) {
+      column.current?.focus({ preventScroll: true });
+    }
+  }, [left, column]);
   return (
     <>
       {apps.length === 0 ? null : (
         <Card asChild size="sm">
-          <section {...stylex.props(homeStyles.more, arrival.fade)}>
+          <section {...stylex.props(arrival.fade)}>
             <CardHeader>
               <CardTitle level={2}>{title}</CardTitle>
               <CardDescription>
@@ -242,8 +244,8 @@ const ConnectMore = ({
                   <AppRow
                     key={integration.key}
                     integration={integration}
-                    onConnect={() => {
-                      setChosen(integration);
+                    onConnect={(button) => {
+                      setChosen({ integration, button });
                       setConnecting(true);
                     }}
                   />
@@ -267,7 +269,10 @@ const ConnectMore = ({
         <ConnectDialog
           open={connecting}
           identity={identity}
-          integration={chosen}
+          integration={chosen.integration}
+          finalFocus={() =>
+            chosen.button.isConnected ? chosen.button : column.current
+          }
           onOpenChange={(open) => {
             setConnecting(open);
             // An app that takes a key is connected without leaving the page.
@@ -284,26 +289,24 @@ const ConnectMore = ({
 /** One person's card: drawn afresh for another (its key, in home-page.tsx). */
 export const HomeConnectMore = ({
   identity,
-  onDismissed,
+  column,
 }: {
   identity: Identity;
-  /** The card is gone, and with it the button that held focus. */
-  onDismissed: () => void;
+  /** What the card stands in: takes focus when the button that held it goes. */
+  column: RefObject<HTMLElement | null>;
 }) => {
-  const [dismissed, setDismissed] = useState(() =>
-    isDismissed(identity.userId)
-  );
+  const word = card.useWord(identity.userId);
   // Staff sign in to help: they connect no accounts of their own here.
-  if (dismissed || identity.staff) {
+  if (word === "dismissed" || identity.staff) {
     return null;
   }
   return (
     <ConnectMore
       identity={identity}
+      column={column}
       onDismiss={() => {
-        keepDismissed(identity.userId);
-        setDismissed(true);
-        onDismissed();
+        card.keep(identity.userId, "dismissed");
+        column.current?.focus({ preventScroll: true });
       }}
     />
   );

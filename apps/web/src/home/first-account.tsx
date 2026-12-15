@@ -5,6 +5,7 @@ import { Popover, PopoverTrigger } from "@grasp-os/ui/components/popover";
 import { useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
 
+import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { ConnectDialog } from "../connections/connect-dialog.tsx";
 import type { Integration } from "../connections/integrations.ts";
 import { FirstRun, FirstRunExample } from "../first-run.tsx";
@@ -36,6 +37,13 @@ export const FirstAccount = ({
     again: ListedConnection | undefined;
   } | null>(null);
   const [connecting, setConnecting] = useState(false);
+  // The person's accounts, read with the page and again at each opening, as
+  // one may have been connected in another tab since. The last read stands
+  // until the next lands, so no row changes back and forth as it opens.
+  const { loaded, again: readAgain } = useHeldCoreRead(
+    `home-setup/${identity.userId}`,
+    async (session) => await session.connections.list()
+  );
   return (
     <>
       <FirstRun
@@ -48,6 +56,7 @@ export const FirstAccount = ({
             onOpenChange={(open) => {
               if (open) {
                 setHandedOn(false);
+                readAgain();
               }
               setSetting(open);
             }}
@@ -60,6 +69,7 @@ export const FirstAccount = ({
             <HomeSetup
               identity={identity}
               suites={suites}
+              connections={loaded?.state === "ready" ? loaded.data : []}
               handedOn={handedOn}
               onConnect={(integration, again) => {
                 setHandedOn(true);

@@ -6262,6 +6262,7 @@ msgstr "Connectez votre compte professionnel"
 msgid "Connect your work account, or upload a staff list."
 msgstr "Connectez votre compte professionnel, ou importez une liste du personnel."
 
+#: src/home/home-setup.tsx
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
 msgid "connected"
@@ -10013,7 +10014,7 @@ msgstr "Abandonne après {time}"
 
 #: src/home/home-setup.tsx
 msgid "Gmail & calendar"
-msgstr "Gmail et calendrier"
+msgstr "Gmail et agenda"
 
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and Drive files"
@@ -16194,7 +16195,7 @@ msgstr "Résultat inconnu"
 
 #: src/home/home-setup.tsx
 msgid "Outlook & calendar"
-msgstr "Outlook et calendrier"
+msgstr "Outlook et agenda"
 
 #: src/connections/descriptions.ts
 msgid "Outlook email, calendar, and OneDrive files"
