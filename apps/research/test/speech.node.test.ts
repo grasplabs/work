@@ -45,7 +45,7 @@ describe("lab speech", () => {
     expect(network).not.toHaveBeenCalled();
   });
 
-  it("says the guide in Stephen's EU voice and returns only the visible words with their timings", async () => {
+  it("says the guide in Stephen's voice and returns only the visible words with their timings", async () => {
     const text = "[Netherlands Dutch accent] Hoi daar!";
     const characters = text.split("");
     const network = vi.fn<typeof fetch>().mockResolvedValue(
@@ -66,7 +66,7 @@ describe("lab speech", () => {
     const response = await say(line);
     const [url, options] = network.mock.calls[0] ?? [];
     expect({ url, ...options }).toMatchObject({
-      url: "https://api.eu.residency.elevenlabs.io/v1/text-to-speech/3svOJAOhuPHXwQC2H5eq/with-timestamps?enable_logging=false&output_format=mp3_44100_128",
+      url: "https://api.elevenlabs.io/v1/text-to-speech/3svOJAOhuPHXwQC2H5eq/with-timestamps?enable_logging=false&output_format=mp3_44100_128",
       method: "POST",
       redirect: "manual",
       headers: { "xi-api-key": key },

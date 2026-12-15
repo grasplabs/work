@@ -15,7 +15,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { formatDate } from "../format.ts";
 import { UiWords } from "../frame/ui-words.tsx";
 import { progressNow } from "./kept.ts";
-import { LabInterview, LabRevoked, LabWelcome } from "./lab.tsx";
+import {
+  LabInterview,
+  LabRevoked,
+  LabVoiceConsent,
+  LabWelcome,
+} from "./lab.tsx";
 import type { LabRecordingHost } from "./lab.tsx";
 import { doneNow } from "./loop.ts";
 import { freshProgress } from "./progress.ts";
@@ -84,6 +89,8 @@ const render = async (
   extra: {
     persona?: PersonaBrief;
     results?: string;
+    agree?: () => Promise<null>;
+    agreeToAdd?: () => Promise<null>;
     participating?: boolean;
     recording?: {
       host: LabRecordingHost;
@@ -103,22 +110,25 @@ const render = async (
     root.render(
       <I18nProvider i18n={i18n}>
         <UiWords>
-          <LabInterview
-            api={api}
-            locale="en"
-            expiresAt={expiresAt}
-            persona={extra.persona}
-            renderResults={
-              results === undefined ? undefined : () => <p>{results}</p>
-            }
-            participating={extra.participating}
-            recordingHost={recording?.host}
-            recordingAvailable={
-              recording !== undefined && recording.available !== false
-            }
-            recordingRequired={recording?.required}
-            recordingConsent={recording?.consent}
-          />
+          <LabVoiceConsent api={api} agree={extra.agree}>
+            <LabInterview
+              api={api}
+              agreeToAdd={extra.agreeToAdd}
+              locale="en"
+              expiresAt={expiresAt}
+              persona={extra.persona}
+              renderResults={
+                results === undefined ? undefined : () => <p>{results}</p>
+              }
+              participating={extra.participating}
+              recordingHost={recording?.host}
+              recordingAvailable={
+                recording !== undefined && recording.available !== false
+              }
+              recordingRequired={recording?.required}
+              recordingConsent={recording?.consent}
+            />
+          </LabVoiceConsent>
           <RecorderProbe />
         </UiWords>
       </I18nProvider>
@@ -290,7 +300,7 @@ describe("lab participation", () => {
     });
     // Adults only, by their own statement: the agreement says so and no birth date is asked.
     expect(document.body.textContent).toMatch(
-      /18 or older.*never to train AI models.*Grasp keeps no audio.*measurements contain no audio.*at most five years.*contact details — your email address and invite details — are deleted within 30 days.*by you or Stephen, including your first name, job title, team or company, stays in the transcript.*only anonymous statistics that can’t be linked to you: scores, your rating, review grades.*device type, language and the month you were invited.*info@joingrasp\.com, and nothing is kept, not even these statistics.*30 days after deletion/su
+      /18 or older.*never to train AI models.*ElevenLabs processes your voice in real time in the United States.*Mistral reviews the transcript.*Grasp keeps no audio.*measurements contain no audio.*at most five years.*contact details — your email address and invite details — are deleted within 30 days.*by you or Stephen, including your first name, job title, team or company, stays in the transcript.*only anonymous statistics that can’t be linked to you: scores, your rating, review grades.*device type, language and the month you were invited.*info@joingrasp\.com, and nothing is kept, not even these statistics.*30 days after deletion/su
     );
     expect(document.body.textContent).not.toContain(
       "Only Grasp researchers see these estimates"
@@ -477,6 +487,40 @@ describe("lab participation", () => {
     expect(document.body.textContent).toContain("You uncovered 3 of 4 facts.");
   });
 
+  it("keeps earlier results readable while agreement to add by voice is outstanding", async () => {
+    noNetwork();
+    const mic = browserMic({ given: true });
+    const { api } = fakeInterview({
+      open: async () =>
+        await Promise.resolve({
+          ...session,
+          progress: {
+            ...freshProgress,
+            person: "completed" as const,
+            told: true,
+          },
+        }),
+    });
+    const agreeToAdd = vi
+      .fn<() => Promise<null>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(null);
+    await render(api, {
+      participating: true,
+      results: "Earlier results",
+      agreeToAdd,
+    });
+    expect(document.body.textContent).toContain("Earlier results");
+    await press("I agree and want to continue");
+    expect(document.body.textContent).toContain(
+      "We couldn’t save your agreement"
+    );
+    expect(document.body.textContent).not.toContain("Forgot something? Add it");
+    await press("I agree and want to continue");
+    expect(document.body.textContent).toContain("Forgot something? Add it");
+    expect(mic).not.toHaveBeenCalled();
+  });
+
   it("deletes a submitted interview and immediately ends access", async () => {
     const { api, asked } = fakeInterview({
       open: async () =>
@@ -512,9 +556,14 @@ describe("lab participation", () => {
     });
     await render(api, { recording: { host, consent: false } });
     await press("English");
+    expect(document.body.textContent).toContain(
+      "ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days. If you choose to be recorded below, Grasp stores the recordings in the EU with Cloudflare."
+    );
     const box = document.querySelector('[role="checkbox"]');
-    expect(box?.getAttribute("aria-checked")).toBe("false");
-    expect(document.body.textContent).toContain("recorder:off");
+    expect({
+      ticked: box?.getAttribute("aria-checked"),
+      recorder: document.body.textContent.includes("recorder:off"),
+    }).toStrictEqual({ ticked: "false", recorder: true });
     await act(async () => {
       box?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await Promise.resolve();
@@ -650,11 +699,79 @@ describe("lab participation", () => {
       });
     };
     show(false);
+    expect(document.body.textContent).toContain(
+      "ElevenLabs processes your voice in real time in the United States."
+    );
+    expect(document.body.textContent).toContain(
+      "Grasp stores any recordings in the EU with Cloudflare."
+    );
     expect(onOpen).not.toHaveBeenCalled();
     await press("Open interview");
     show(true);
     await press("Opening your conversation");
     expect(onOpen).toHaveBeenCalledOnce();
+  });
+
+  it("waits for voice consent before opening a returning participant’s interview", async () => {
+    noNetwork();
+    const mic = browserMic({ given: true });
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+    });
+    const pending = Promise.withResolvers<null>();
+    const agree = vi
+      .fn<() => Promise<null>>()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockReturnValueOnce(pending.promise);
+    const host = recordingHost();
+    await render(api, {
+      participating: true,
+      agree,
+      recording: { host, consent: true },
+    });
+    expect(document.body.textContent).toMatch(
+      /ElevenLabs.*United States.*transcript data.*30 days.*recordings stay in the EU.*earlier choices/su
+    );
+    const label = "I agree and want to continue";
+    expect(agree).not.toHaveBeenCalled();
+    await press(label);
+    expect(document.body.textContent).toContain(
+      "We couldn’t save your agreement"
+    );
+    await press(label);
+    await press(label);
+    expect({
+      attempts: agree.mock.calls.length,
+      asked,
+      microphone: mic.mock.calls.length,
+    }).toStrictEqual({ attempts: 2, asked: [], microphone: 0 });
+    await act(async () => {
+      pending.resolve(null);
+      await pending.promise;
+    });
+    expect({
+      actions: asked.map(({ method }) => method),
+      ready: document.body.textContent.includes("recorder:ready"),
+      participationChanges: host.participate.mock.calls.length,
+    }).toStrictEqual({
+      actions: ["open"],
+      ready: true,
+      participationChanges: 0,
+    });
+  });
+
+  it("confirms withdrawal and deletion without requiring agreement to US voice processing", async () => {
+    const { api, asked } = fakeInterview({
+      delete: async () => await Promise.resolve({ deleted: true }),
+    });
+    const agree = vi.fn<() => Promise<null>>();
+    await render(api, { participating: true, agree });
+    await press("Withdraw and delete my interview");
+    expect(asked).toStrictEqual([]);
+    await press("Delete it");
+    expect(document.body.textContent).toContain("have been deleted");
+    expect(asked.map(({ method }) => method)).toStrictEqual(["delete"]);
+    expect(agree).not.toHaveBeenCalled();
   });
 
   it("lets whoever reopens a closed interview withdraw and hides actions afterwards", async () => {
@@ -778,6 +895,12 @@ describe("research that needs recording", () => {
     });
     await render(api, { recording: { host, consent: false, required: true } });
     await press("English");
+    expect(document.body.textContent).toContain(
+      "ElevenLabs processes your voice in real time in the United States."
+    );
+    expect(document.body.textContent).toContain(
+      "Grasp stores recordings in the EU with Cloudflare."
+    );
     expect(document.body.textContent).toContain(
       "This research records every interview, so you can only take part if you agree."
     );

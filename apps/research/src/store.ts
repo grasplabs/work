@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/shared/encoding";
 import {
   agentPrivacyProblem,
+  agentRetentionDays,
   agentVersionInput,
   labInviteDays,
   researchMetricsSchema,
@@ -72,7 +73,9 @@ import {
   contactExpiresAt,
   detailOf,
   eraseContact,
+  needsVoiceConsent,
   noticeFor,
+  participating,
   profileErased,
   requiresRecording,
   resultsOf,
@@ -168,6 +171,7 @@ const resumed = (record: StudyInterview): LabSession => {
 };
 
 const noInterview = () => interviewErrors.create("interview.closed");
+
 const refuseWithdrawn = (record: StudyInterview) => {
   if (withdrawn(record)) {
     throw interviewErrors.create("interview.withdrawn");
@@ -194,6 +198,10 @@ const instruction = z.discriminatedUnion("action", [
     action: z.literal("participate"),
     input: z.int(),
     record: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal("agreeVoiceProcessing"),
+    input: z.literal(1),
   }),
   z.strictObject({ action: z.literal("removeRecording") }),
   z.strictObject({
@@ -247,6 +255,7 @@ export class InterviewLab extends DurableObject<Settings> {
   readonly #catalog: ResearchCatalogStore;
   readonly #versions: InterviewerVersions;
   readonly #interviews: InterviewStore;
+  readonly #joining = new Set<string>();
   #reviewing: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Settings) {
@@ -323,10 +332,7 @@ export class InterviewLab extends DurableObject<Settings> {
     ) {
       throw noInterview();
     }
-    if (
-      consent &&
-      (record.notice !== noticeFor(record) || record.state.consentAt === null)
-    ) {
+    if (consent && !participating(record)) {
       throw interviewErrors.create("interview.not_participating");
     }
     return record;
@@ -1024,11 +1030,19 @@ export class InterviewLab extends DurableObject<Settings> {
     const session = {
       locale: record.invite.locale,
       recordingRequired: requiresRecording(record),
-      participating: record.notice === noticeFor(record),
+      participating: participating(record),
+      ...(needsVoiceConsent(record) &&
+        !withdrawn(record) &&
+        !profileErased(record, Date.now()) && {
+          // Reading results requires no new agreement. Only a spoken addition does.
+          needsVoiceConsent:
+            record.state.progress?.person === "completed"
+              ? ("add" as const)
+              : ("resume" as const),
+        }),
       recordingAvailable: this.env.RESEARCH_AUDIO !== undefined,
       recordingConsent:
-        record.notice === noticeFor(record) &&
-        record.recordingConsent !== undefined,
+        participating(record) && record.recordingConsent !== undefined,
       recorded: (record.recordedMs ?? 0) > 0,
       // Until the participant agrees, the invitation lapses after its
       // 30 days; agreeing keeps it as long as the study does.
@@ -1053,8 +1067,9 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #canUseVoice(record: StudyInterview) {
     return (
-      !requiresRecording(record) ||
-      (record.recordingConsent !== undefined && !!this.env.RESEARCH_AUDIO)
+      !needsVoiceConsent(record) &&
+      (!requiresRecording(record) ||
+        (record.recordingConsent !== undefined && !!this.env.RESEARCH_AUDIO))
     );
   }
 
@@ -1069,8 +1084,7 @@ export class InterviewLab extends DurableObject<Settings> {
     return record;
   }
 
-  async #join(who: Participant, input: z.output<typeof voiceOpenSchema>) {
-    const config = await voiceConfig(this.env);
+  #availableVoice(who: Participant) {
     const record = this.#voiceSession(who);
     const now = Date.now();
     if (activeVoice(record, now)) {
@@ -1086,6 +1100,31 @@ export class InterviewLab extends DurableObject<Settings> {
     if (record.voiceStarts >= 8) {
       throw interviewErrors.create("interview.limited");
     }
+    return record;
+  }
+
+  async #join(who: Participant, input: z.output<typeof voiceOpenSchema>) {
+    const config = await voiceConfig(this.env);
+    const { agent } = this.#availableVoice(who);
+    // A saved attestation may predate a provider settings or region change.
+    const read = await readElevenLabsAgents(config, {
+      action: "inspectAgent",
+      agentId: agent,
+    });
+    if (read.type !== "agent" || agentRetentionDays(read.agent) === null) {
+      console.error(
+        read.type === "agent"
+          ? "research.agent_privacy"
+          : "research.agent_unavailable"
+      );
+      throw interviewErrors.create("interview.voice_not_started");
+    }
+    // Consent, the pin or the active call may have changed during inspection.
+    const record = this.#availableVoice(who);
+    if (record.agent !== agent) {
+      throw interviewErrors.create("interview.voice_not_started");
+    }
+    const now = Date.now();
     const pass = randomToken();
     record.finalUpload = undefined;
     record.voiceStarts += 1;
@@ -1163,7 +1202,7 @@ export class InterviewLab extends DurableObject<Settings> {
       !record ||
       record.revoked ||
       record.session !== who.session ||
-      record.notice !== noticeFor(record) ||
+      !participating(record) ||
       record.recordingConsent === undefined ||
       (activeVoice(record, Date.now())?.pass !== pass &&
         !(
@@ -1280,6 +1319,15 @@ export class InterviewLab extends DurableObject<Settings> {
       };
     }
     refuseWithdrawn(record);
+    // A tab opened before the change must not discard an existing result
+    // by starting an addition before the participant agrees.
+    if (
+      previous?.person === "completed" &&
+      state.progress?.person !== "completed" &&
+      needsVoiceConsent(record)
+    ) {
+      throw interviewErrors.create("interview.notice_changed");
+    }
     // A close can precede the last upload. Leave the version untouched so
     // the same save can succeed once the first clip is durable.
     if (
@@ -1347,7 +1395,7 @@ export class InterviewLab extends DurableObject<Settings> {
     // A second tab with an earlier choice cannot silently switch recording
     // on or off. Reopening the link recovers the choice already on file.
     if (
-      record.notice === notice &&
+      participating(record) &&
       recordAudio !== (record.recordingConsent !== undefined)
     ) {
       throw interviewErrors.create("interview.notice_changed");
@@ -1355,7 +1403,7 @@ export class InterviewLab extends DurableObject<Settings> {
     if (recordAudio && !this.env.RESEARCH_AUDIO) {
       throw interviewErrors.create("interview.invalid");
     }
-    if (record.notice !== notice) {
+    if (!participating(record)) {
       // A new choice only covers future calls. Never make clips from
       // an earlier notice available under this consent.
       if (record.notice !== null) {
@@ -1371,21 +1419,41 @@ export class InterviewLab extends DurableObject<Settings> {
       record.recordedMs = recordAudio ? 0 : undefined;
       record.voice = null;
       record.finalUpload = undefined;
+      record.notice = notice;
+      record.expiresAt = retainUntil(record);
+      this.#write(record);
     }
-    record.notice = notice;
-    record.expiresAt = retainUntil(record);
-    this.#write(record);
     return {
       notice,
       at: new Date(state.consentAt ?? now).toISOString(),
     };
   }
 
+  #agreeVoiceProcessing(record: StudyInterview, now: number) {
+    refuseWithdrawn(record);
+    if (profileErased(record, now)) {
+      throw interviewErrors.create("interview.ended");
+    }
+    if (needsVoiceConsent(record)) {
+      record.voiceProcessingConsentAt = now;
+      this.#write(record);
+    }
+  }
+
   async act(who: Participant, data: unknown) {
     const call = interviewErrors.parse("interview.invalid", instruction, data);
     if (call.action === "openVoice") {
       this.#authorized(who);
-      return await this.#join(who, call.input);
+      // Only one tab can inspect the agent and request a token at a time.
+      if (this.#joining.has(who.id)) {
+        throw interviewErrors.create("interview.voice_elsewhere");
+      }
+      this.#joining.add(who.id);
+      try {
+        return await this.#join(who, call.input);
+      } finally {
+        this.#joining.delete(who.id);
+      }
     }
     // A gate rejection resets a Durable Object. Return expected errors out
     // of the gate and throw them only after it has opened again.
@@ -1404,6 +1472,10 @@ export class InterviewLab extends DurableObject<Settings> {
           }
           case "participate": {
             return this.#participate(record, call.input, now, call.record);
+          }
+          case "agreeVoiceProcessing": {
+            this.#agreeVoiceProcessing(record, now);
+            return null;
           }
           case "removeRecording": {
             this.#removeRecording(record);
@@ -1431,6 +1503,7 @@ export class InterviewLab extends DurableObject<Settings> {
           }
           case "renewVoice": {
             if (
+              profileErased(record, now) ||
               !this.#canUseVoice(record) ||
               !renewVoice(record, call.input, now)
             ) {

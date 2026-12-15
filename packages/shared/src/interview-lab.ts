@@ -21,7 +21,9 @@ export type { ResearchMetrics } from "./research-metrics.ts";
 const labNotices = {
   optional: [6, 7],
   recorded: [8, 9],
-  benchmarked: [10, 11],
+  // Same statistics and retention, before explicit US voice disclosure.
+  previousBenchmarked: [10, 11],
+  benchmarked: [12, 13],
 } as const;
 export type LabTerms = keyof typeof labNotices;
 // Compare interviewer versions over several years. Invites without consent

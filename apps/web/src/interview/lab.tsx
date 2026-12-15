@@ -1,4 +1,5 @@
 import { labNoticeFor } from "@grasp-os/shared/interview-lab";
+import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type {
   InterviewApi,
   InterviewParticipation,
@@ -17,7 +18,7 @@ import {
 import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { failureText } from "../error-words.ts";
 import { TopError } from "../frame/top-error.tsx";
@@ -58,7 +59,7 @@ export const LabWelcome = ({
       <Page>
         <Words
           title={t`Your interview with Stephen`}
-          line={t`Open this private link on the device and in the browser you’ll use for the interview.`}
+          line={t`Open this private link on the device and in the browser you’ll use for the interview. ElevenLabs processes your voice in real time in the United States. Grasp stores any recordings in the EU with Cloudflare.`}
         />
         {failed === "refused" ? (
           <TopError>{t`This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com.`}</TopError>
@@ -76,24 +77,28 @@ export const LabWelcome = ({
   );
 };
 
-/**
- * Staff closed the interview: it can't go on, and what is left is theirs
- * to take back, withdrawing or deleting it. Deleting asks first, as it
- * does from the interview itself.
- */
-export const LabRevoked = ({
+type LabPrivacyApi = Pick<InterviewApi, "withdraw" | "delete">;
+
+/** Withdrawing and deleting remain available even when continuing isn't. */
+const LabPrivacyChoices = ({
   api,
+  agree,
+  children,
 }: {
-  api: Pick<InterviewApi, "withdraw" | "delete">;
+  api: LabPrivacyApi;
+  agree?: () => Promise<null>;
+  children?: ReactElement;
 }) => {
   const { t } = useLingui();
-  const [done, setDone] = useState<"withdrawn" | "deleted" | null>(null);
+  const [done, setDone] = useState<"withdrawn" | "deleted" | "agreed" | null>(
+    null
+  );
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const run = async (
     action: () => Promise<unknown>,
-    then: "withdrawn" | "deleted"
+    then: "withdrawn" | "deleted" | "agreed"
   ) => {
     setBusy(true);
     setFailed(null);
@@ -101,36 +106,47 @@ export const LabRevoked = ({
       await action();
       setDone(then);
     } catch (error) {
-      setFailed(failureText(error));
+      setFailed(
+        then === "agreed" && !interviewErrors.codeOf(error)
+          ? t`We couldn’t save your agreement. Check your connection and try again.`
+          : failureText(error)
+      );
     }
     setBusy(false);
   };
+  if (done === "agreed") {
+    return children;
+  }
   return (
     <Frame pose={fromTheTop} startOver={false}>
       <Page>
-        {done === "deleted" ? (
-          <Words
-            live
-            title={t`Your interview and any recordings have been deleted.`}
-          />
-        ) : (
+        {done === null ? (
           <>
-            <Words
-              live={done !== null}
-              title={
-                done === "withdrawn"
-                  ? t`You withdrew. Nothing you said is used from now on.`
-                  : t`Grasp closed this interview`
-              }
-              line={
-                done === "withdrawn"
-                  ? undefined
-                  : t`It can’t go on. You can still withdraw, so nothing you said is used from now on, or delete it with any recordings.`
-              }
-            />
+            {agree ? (
+              <Words
+                title={t`Before you continue your interview`}
+                line={t`ElevenLabs will process your voice in the United States and may keep transcript data there for up to 30 days. Grasp’s recordings stay in the EU. Your earlier choices still apply.`}
+              />
+            ) : (
+              <Words
+                title={t`Grasp closed this interview`}
+                line={t`It can’t go on. You can still withdraw, so nothing you said is used from now on, or delete it with any recordings.`}
+              />
+            )}
             {failed === null ? null : <TopError>{failed}</TopError>}
-            {done === null ? (
-              <Actions>
+            <Actions>
+              {agree ? (
+                <Button
+                  size="lg"
+                  disabled={busy}
+                  onClick={() => {
+                    void run(agree, "agreed");
+                  }}
+                >
+                  {t`I agree and want to continue`}
+                </Button>
+              ) : null}
+              {agree ? null : (
                 <Button
                   disabled={busy}
                   onClick={() => {
@@ -141,19 +157,30 @@ export const LabRevoked = ({
                 >
                   {t`Withdraw`}
                 </Button>
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    setAsking(true);
-                  }}
-                  size="lg"
-                  variant="destructive"
-                >
-                  {t`Delete my interview`}
-                </Button>
-              </Actions>
-            ) : null}
+              )}
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  setAsking(true);
+                }}
+                size="lg"
+                variant="destructive"
+              >
+                {agree
+                  ? t`Withdraw and delete my interview`
+                  : t`Delete my interview`}
+              </Button>
+            </Actions>
           </>
+        ) : (
+          <Words
+            live
+            title={
+              done === "deleted"
+                ? t`Your interview and any recordings have been deleted.`
+                : t`You withdrew. Nothing you said is used from now on.`
+            }
+          />
         )}
       </Page>
       <AlertDialog onOpenChange={setAsking} open={asking}>
@@ -180,6 +207,28 @@ export const LabRevoked = ({
     </Frame>
   );
 };
+
+export const LabRevoked = ({ api }: { api: LabPrivacyApi }) => (
+  <LabPrivacyChoices api={api} />
+);
+
+/** Keep the interview and its audio unmounted until the Worker accepts the agreement. */
+export const LabVoiceConsent = ({
+  api,
+  agree,
+  children,
+}: {
+  api: LabPrivacyApi;
+  agree: (() => Promise<null>) | undefined;
+  children: ReactElement;
+}) =>
+  agree ? (
+    <LabPrivacyChoices api={api} agree={agree}>
+      {children}
+    </LabPrivacyChoices>
+  ) : (
+    children
+  );
 
 /** The bootstrap has already exchanged the private link for this browser's session. */
 const Participant = ({
@@ -389,6 +438,7 @@ export const LabInterview = ({
   expiresAt,
   persona,
   renderResults,
+  agreeToAdd,
   participating = false,
   recordingAvailable = false,
   recordingRequired = false,
@@ -398,10 +448,12 @@ export const LabInterview = ({
 }: ResearchInvite & {
   api: InterviewApi;
   renderResults?: (() => ReactNode) | undefined;
+  agreeToAdd?: (() => Promise<null>) | undefined;
   /** Without one, nothing is recorded or offered. */
   recordingHost?: LabRecordingHost | undefined;
 }) => {
   const [attempt, setAttempt] = useState(0);
+  const [agreedToAdd, setAgreedToAdd] = useState(false);
   // Only someone yet to agree reads a notice: the current one.
   const notice = labNoticeFor(
     persona,
@@ -425,6 +477,14 @@ export const LabInterview = ({
         expiresAt,
         persona,
         renderResults,
+        agreeToAdd:
+          agreeToAdd && !agreedToAdd
+            ? async () => {
+                await agreeToAdd();
+                setAgreedToAdd(true);
+                return null;
+              }
+            : undefined,
         participating,
         recordingAvailable,
         recordingRequired,

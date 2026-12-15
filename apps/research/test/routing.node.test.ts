@@ -41,6 +41,18 @@ describe("Research origin routing", () => {
     }
   });
 
+  it.each([
+    ["production", origin],
+    ["staging", "https://research.staging.joingrasp.app"],
+  ])(
+    "allows the standard LiveKit connection for %s invitations",
+    (stage, host) => {
+      const route = visit(`/interviews/${id}`, host, stage);
+      expect(route?.csp).toContain("wss://livekit.rtc.elevenlabs.io");
+      expect(route?.csp).toContain("https://livekit.rtc.elevenlabs.io");
+    }
+  );
+
   it("routes robots.txt on both hosts without Turnstile", () => {
     for (const host of [origin, legacy]) {
       const route = visit("/robots.txt", host);

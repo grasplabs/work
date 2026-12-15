@@ -6,7 +6,7 @@ export const labSettings = {
 
 /** One agent in the local ElevenLabs workspace, for both admin test suites. */
 export const researchAgents = (url: URL) => {
-  if (url.origin !== "https://api.eu.residency.elevenlabs.io") {
+  if (url.origin !== "https://api.elevenlabs.io") {
     return null;
   }
   if (url.pathname === "/v1/convai/agents") {

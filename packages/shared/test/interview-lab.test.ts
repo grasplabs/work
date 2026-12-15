@@ -14,6 +14,10 @@ describe("Research consent", () => {
         labNoticeFor(undefined, "recorded"),
         labNoticeFor(role, "recorded"),
       ],
+      previousBenchmarked: [
+        labNoticeFor(undefined, "previousBenchmarked"),
+        labNoticeFor(role, "previousBenchmarked"),
+      ],
       benchmarked: [
         labNoticeFor(undefined, "benchmarked"),
         labNoticeFor(role, "benchmarked"),
@@ -21,7 +25,8 @@ describe("Research consent", () => {
     }).toStrictEqual({
       optional: [6, 7],
       recorded: [8, 9],
-      benchmarked: [10, 11],
+      previousBenchmarked: [10, 11],
+      benchmarked: [12, 13],
     });
   });
 });

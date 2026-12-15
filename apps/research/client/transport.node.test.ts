@@ -35,7 +35,7 @@ const joined = (pass: string) =>
   Response.json({
     pass,
     conversationToken: "token",
-    location: "eu-residency",
+    location: "us",
     context: "",
   });
 
@@ -85,6 +85,23 @@ describe("Interview lab transport", () => {
       }),
       JSON.stringify({ action: "closeVoice", input: "x".repeat(43) }),
     ]);
+  });
+
+  it("sends the voice processing agreement separately from claiming the link", async () => {
+    const { claim, request, agreeVoiceProcessing } = setup();
+    const invitation = { locale: "en", needsVoiceConsent: "resume" };
+    request.mockResolvedValueOnce(Response.json(invitation));
+    await expect(claim("")).resolves.toStrictEqual(invitation);
+    expect(request).toHaveBeenCalledOnce();
+    request.mockResolvedValueOnce(Response.json(null));
+    await expect(agreeVoiceProcessing()).resolves.toBeNull();
+    expect(request).toHaveBeenLastCalledWith(
+      "/api/interview",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ action: "agreeVoiceProcessing", input: 1 }),
+      })
+    );
   });
 
   it("leaves a damaged fragment out of a session request so the cookie can resume it", async () => {

@@ -201,7 +201,7 @@ describe("lab providers", () => {
   };
   const inspect = { action: "inspectAgent", agentId: agent.agent_id } as const;
 
-  it("uses only the EU agent endpoint and returns public fields", async () => {
+  it("uses only the standard agent endpoint and returns public fields", async () => {
     const request = respond(agent);
     await expect(readElevenLabsAgents(env, inspect)).resolves.toStrictEqual({
       type: "agent",
@@ -218,9 +218,7 @@ describe("lab providers", () => {
       },
     });
     expect(request).toHaveBeenCalledWith(
-      new URL(
-        "https://api.eu.residency.elevenlabs.io/v1/convai/agents/agent_saved"
-      ),
+      new URL("https://api.elevenlabs.io/v1/convai/agents/agent_saved"),
       expect.objectContaining({
         headers: { "xi-api-key": "voice-key" },
         redirect: "manual",
@@ -260,7 +258,7 @@ describe("lab providers", () => {
     });
     expect(request).toHaveBeenCalledWith(
       new URL(
-        "https://api.eu.residency.elevenlabs.io/v1/convai/agents?cursor=first%26archived%3Dtrue"
+        "https://api.elevenlabs.io/v1/convai/agents?cursor=first%26archived%3Dtrue"
       ),
       expect.objectContaining({ redirect: "manual" })
     );
@@ -392,7 +390,7 @@ describe("lab providers", () => {
     [list, { status: rejectedKey }],
     [inspect, { code: rejectedKey }],
   ] as const)(
-    "explains a rejected EU key without disclosing details (#%#)",
+    "explains a rejected Research key without disclosing details (#%#)",
     async (command, fields) => {
       const failures = vi.spyOn(console, "error").mockImplementation(() => {});
       respondWith(
@@ -404,7 +402,7 @@ describe("lab providers", () => {
       await expect(readElevenLabsAgents(env, command)).resolves.toStrictEqual({
         type: "error",
         message:
-          "ElevenLabs rejected the Research API key. Replace it with a key from your ElevenLabs EU workspace, then try again.",
+          "ElevenLabs rejected the Research API key. Replace it with a key from the standard ElevenLabs workspace for Research, then try again.",
       });
       expect(failures.mock.calls).toStrictEqual([
         [
@@ -538,7 +536,7 @@ describe("lab providers", () => {
     }
   );
 
-  it("opens the pinned EU agent and briefs it in the chosen language on resume", async () => {
+  it("opens the pinned Research agent and briefs it in the chosen language on resume", async () => {
     const request = respond({ token: "joined", conversation_id: "conv_trial" });
     const joined = await joinInterview(
       env,
@@ -552,7 +550,7 @@ describe("lab providers", () => {
     );
     expect(joined).toMatchObject({
       conversationToken: "joined",
-      location: "eu-residency",
+      location: "us",
       pass: "pass",
     });
     expect(joined.context).toContain("Dutch");
@@ -560,7 +558,7 @@ describe("lab providers", () => {
     expect(joined.context).not.toContain("Smith");
     expect(request).toHaveBeenCalledWith(
       new URL(
-        "https://api.eu.residency.elevenlabs.io/v1/convai/conversation/token?agent_id=agent_saved"
+        "https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=agent_saved"
       ),
       expect.objectContaining({
         headers: { "xi-api-key": "voice-key" },
