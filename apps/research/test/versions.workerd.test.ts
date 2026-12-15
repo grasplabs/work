@@ -6,7 +6,11 @@ import type {
 import { labCommandSchema } from "@grasp-os/shared/interview-lab";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/durable-sqlite";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { ZodError } from "zod";
+
+import { InterviewerVersions } from "../src/versions.ts";
 
 const invite: LabInvite = {
   name: "Sam",
@@ -63,6 +67,20 @@ describe("interviewer versions", () => {
     ]) {
       expect(parse({ ...pilot, ...change })).toBeFalsy();
     }
+  });
+
+  it("never stores client interviews' agent, however it is added", async () => {
+    await research();
+    const stored = await runInDurableObject(store(), (_, state) => {
+      const versions = new InterviewerVersions(drizzle(state.storage));
+      for (const agentId of [productionInterviewAgent, "agent_x&agent_id=y"]) {
+        expect(() =>
+          versions.add({ ...pilot, agentId }, "a@grasp.test", 1)
+        ).toThrow(ZodError);
+      }
+      return versions.list();
+    });
+    expect(stored).toStrictEqual([]);
   });
 
   it("refuses to create an interview before its version is added", async () => {

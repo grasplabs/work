@@ -3,6 +3,7 @@ import {
   aiProviders,
 } from "@grasp-os/shared/ai-providers";
 import { agentContextOf } from "@grasp-os/shared/interview-context";
+import { researchAgent } from "@grasp-os/shared/interview-lab";
 import type {
   InterviewerVersion,
   LabDetail,
@@ -194,7 +195,8 @@ const requestJson = async (
 /**
  * Asks ElevenLabs for a conversation token for `agent`, the interview's
  * pinned agent, and the context it is told. The store checks the version
- * first; this only refuses a typed-only start and a missing key.
+ * first; this refuses a typed-only start, a missing key and, whatever the
+ * store passed, client interviews' agent or one that isn't an agent ID.
  */
 export const joinInterview = async (
   env: ProviderConfig,
@@ -207,7 +209,7 @@ export const joinInterview = async (
   const key = env.LAB_ELEVENLABS_KEY?.trim() ?? "";
   const asked = voiceOpenSchema.parse(open);
   const path = aiProviders.elevenlabs.agentTokens;
-  if (asked.textOnly || !key || path === undefined) {
+  if (asked.textOnly || !key || path === undefined || !researchAgent(agent)) {
     throw new ProviderError("elevenlabs", "unconfigured");
   }
   const url = new URL(path, `https://${elevenHost}`);

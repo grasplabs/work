@@ -154,10 +154,13 @@ describe("lab speech", () => {
         throw signal.reason;
       });
     vi.stubGlobal("fetch", network);
+    const failures = vi.spyOn(console, "error").mockImplementation(() => {});
     const participant = new AbortController();
     const reply = say(line, participant.signal);
     participant.abort();
     await expect(reply).resolves.toMatchObject({ status: 502 });
+    // The participant left: no provider failure to report.
+    expect(failures).not.toHaveBeenCalled();
   });
 
   it("keeps an emoji of several code points as one aligned character", async () => {

@@ -7297,6 +7297,7 @@ msgid "Delete for good"
 msgstr "Definitief verwijderen"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete it"
 msgstr "Verwijderen"
 
@@ -7305,6 +7306,7 @@ msgid "Delete key"
 msgstr "Sleutel verwijderen"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete my interview"
 msgstr "Mijn interview verwijderen"
 
@@ -7353,6 +7355,7 @@ msgid "Delete your conversations in chat apps?"
 msgstr "Je gesprekken in chat-apps verwijderen?"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete your interview?"
 msgstr "Je interview verwijderen?"
 
@@ -7446,6 +7449,7 @@ msgid "Deleting this would also delete more than {linkedMax} linked records. Del
 msgstr "Als je dit verwijdert, worden ook meer dan {linkedMax} gekoppelde records verwijderd. Verwijder eerst een deel daarvan."
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days."
 msgstr "Als je je interview verwijdert, trek je je toestemming in en verwijder je je interview, feedback, metingen en eventuele opnames. In back-ups kan nog maximaal 30 dagen een kopie bewaard blijven."
 
@@ -10305,6 +10309,10 @@ msgctxt "“Requested” is the name of a section on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested."
 msgstr "Grasp zoekt uit wat er nodig is om hem te koppelen. Je vindt hem onder Aangevraagd."
 
+#: src/interview/lab.tsx
+msgid "Grasp closed this interview"
+msgstr "Grasp heeft dit interview gesloten"
+
 #: src/error-words.ts
 msgid "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
 msgstr "Grasp kon deze codepakketten net niet controleren op schadelijke code. Probeer het over een minuut opnieuw."
@@ -11665,6 +11673,10 @@ msgstr "Hij antwoordt niemand meer, en zijn schema en instellingen worden verwij
 msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 msgstr "Hij kan worden verwijderd zodra niets hem gebruikt: geen andere workflow roept hem aan, geen trigger of app start hem, en geen van zijn runs loopt nog."
 
+#: src/interview/lab.tsx
+msgid "It can’t go on. You can still withdraw, so nothing you said is used from now on, or delete it with any recordings."
+msgstr "Het kan niet verder. Je kunt je nog terugtrekken, zodat niets van wat je zei nog wordt gebruikt, of het verwijderen met eventuele opnames."
+
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
 msgstr "Hij kan pas starten als een beheerder {alias} opnieuw goedkeurt. Runs die al lopen, mislukken zodra ze het weer gebruiken."
@@ -12160,6 +12172,7 @@ msgid "Keep it running"
 msgstr "Laten draaien"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Keep my interview"
 msgstr "Mijn interview bewaren"
 
@@ -26798,6 +26811,10 @@ msgstr "Met de gekozen {many}"
 msgid "With what they bring"
 msgstr "Met alles wat ze meebrengen"
 
+#: src/interview/lab.tsx
+msgid "Withdraw"
+msgstr "Terugtrekken"
+
 #: src/interview/closed.tsx
 msgid "Withdraw instead"
 msgstr "Liever terugtrekken"
@@ -27418,6 +27435,7 @@ msgstr "Je hebt al met Stephen gepraat. Er is niets om je aan te herinneren."
 msgid "You withdrew from this interview. Nothing more is taken from it."
 msgstr "Je hebt je teruggetrokken uit dit interview. Er wordt niets meer uit gebruikt."
 
+#: src/interview/lab.tsx
 #: src/interview/page.tsx
 msgid "You withdrew. Nothing you said is used from now on."
 msgstr "Je hebt je teruggetrokken. Niets van wat je zei wordt nog gebruikt."
@@ -27733,6 +27751,7 @@ msgstr "Je voorkeuren voor Home zijn bewaard."
 msgid "Your instructions"
 msgstr "Jouw instructies"
 
+#: src/interview/lab.tsx
 #: src/interview/page.tsx
 msgid "Your interview and any recordings have been deleted."
 msgstr "Je interview en eventuele opnames zijn verwijderd."

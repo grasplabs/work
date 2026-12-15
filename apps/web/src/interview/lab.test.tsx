@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { formatDate } from "../format.ts";
 import { UiWords } from "../frame/ui-words.tsx";
 import { progressNow } from "./kept.ts";
-import { LabInterview, LabWelcome } from "./lab.tsx";
+import { LabInterview, LabRevoked, LabWelcome } from "./lab.tsx";
 import type { LabRecordingHost } from "./lab.tsx";
 import { doneNow } from "./loop.ts";
 import { freshProgress } from "./progress.ts";
@@ -655,6 +655,47 @@ describe("lab participation", () => {
     show(true);
     await press("Opening your conversation");
     expect(onOpen).toHaveBeenCalledOnce();
+  });
+
+  it("lets whoever reopens a closed interview withdraw, then delete it after asking", async () => {
+    const withdraw = vi.fn<InterviewApi["withdraw"]>(
+      async () =>
+        await Promise.resolve({
+          withdrawn: true as const,
+          at: "2026-12-15T10:00:00Z",
+        })
+    );
+    const remove = vi.fn<InterviewApi["delete"]>(
+      async () => await Promise.resolve({ deleted: true })
+    );
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => {
+      root?.render(
+        <I18nProvider i18n={i18n}>
+          <UiWords>
+            <LabRevoked api={{ withdraw, delete: remove }} />
+          </UiWords>
+        </I18nProvider>
+      );
+    });
+    expect(document.body.textContent).toContain("Grasp closed this interview");
+    await press("Withdraw");
+    await press("Delete my interview");
+    // Withdrawn, and deleting asks before it deletes.
+    expect({
+      withdrawn: withdraw.mock.calls.length,
+      deleted: remove.mock.calls.length,
+      said: document.body.textContent.includes("You withdrew."),
+    }).toStrictEqual({ withdrawn: 1, deleted: 0, said: true });
+    await press("Delete it");
+    expect({
+      deleted: remove.mock.calls.length,
+      said: document.body.textContent.includes(
+        "Your interview and any recordings have been deleted."
+      ),
+    }).toStrictEqual({ deleted: 1, said: true });
   });
 });
 

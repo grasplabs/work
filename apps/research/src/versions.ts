@@ -1,3 +1,4 @@
+import { interviewerVersionInputSchema } from "@grasp-os/shared/interview-lab";
 import type {
   InterviewerVersion,
   InterviewerVersionInput,
@@ -66,12 +67,17 @@ export class InterviewerVersions {
     );
   }
 
-  /** Adds `input` under its label, unless a version already has it. */
+  /**
+   * Adds `input` under its label, unless a version already has it. Checks
+   * `input` again, whoever parsed it: a version never runs client
+   * interviews' agent or one that isn't an agent ID.
+   */
   add(input: InterviewerVersionInput, staff: string, now: number) {
+    const version = interviewerVersionInputSchema.parse(input);
     return (
       this.#db
         .insert(interviewerVersions)
-        .values({ ...input, createdAt: now, createdBy: staff })
+        .values({ ...version, createdAt: now, createdBy: staff })
         .onConflictDoNothing()
         .returning({ label: interviewerVersions.label })
         .get() !== undefined

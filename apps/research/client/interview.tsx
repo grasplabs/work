@@ -20,7 +20,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { chooseLocale } from "../../web/src/i18n.ts";
-import { LabInterview, LabWelcome } from "../../web/src/interview/lab.tsx";
+import {
+  LabInterview,
+  LabRevoked,
+  LabWelcome,
+} from "../../web/src/interview/lab.tsx";
 import type { LabRecordingHost } from "../../web/src/interview/lab.tsx";
 import { voiceLost } from "../../web/src/interview/live.ts";
 import { Enroll } from "./enroll.tsx";
@@ -267,6 +271,9 @@ export const InterviewVisit = ({
         failed={failed}
       />
     );
+  }
+  if (session.revoked) {
+    return <LabRevoked api={api} />;
   }
   // The interview stays as it is behind the report, so going back finds it unchanged.
   return (

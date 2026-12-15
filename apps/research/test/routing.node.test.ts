@@ -67,11 +67,16 @@ describe("Research origin routing", () => {
       "/about",
       "/papers/first-look",
     ]) {
-      expect(visit(path)).toMatchObject({
+      const route = visit(path);
+      expect(route).toMatchObject({
         page: true,
         missing: true,
         privateLink: false,
       });
+      // Its link to sign-up opens the form in the page, with Turnstile.
+      expect(route?.csp).toContain(
+        "frame-src https://challenges.cloudflare.com"
+      );
       expect(visit(path, legacy)).toBeNull();
     }
     for (const path of ["/interviews", `/interviews/${id}`, "/robots.txt"]) {

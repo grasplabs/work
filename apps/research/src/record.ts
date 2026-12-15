@@ -228,9 +228,28 @@ const toTenSeconds = roundTo(10_000);
 const toSecond = roundTo(1000);
 
 /**
+ * `benchmark` with its durations rounded to ten seconds, its response time
+ * to a second: a benchmark as this lab keeps it, whenever it was made.
+ */
+export const coarseBenchmark = (
+  benchmark: AnonymousBenchmark
+): AnonymousBenchmark => ({
+  ...benchmark,
+  durationMs: toTenSeconds(benchmark.durationMs),
+  metrics: benchmark.metrics && {
+    ...benchmark.metrics,
+    participantMs: toTenSeconds(benchmark.metrics.participantMs),
+    interviewerMs: toTenSeconds(benchmark.metrics.interviewerMs),
+    silenceMs: toTenSeconds(benchmark.metrics.silenceMs),
+    overlapMs: toTenSeconds(benchmark.metrics.overlapMs),
+    responseMs: toSecond(benchmark.metrics.responseMs),
+  },
+});
+
+/**
  * What an expired interview leaves for comparisons, only when it was
- * completed under the "benchmarked" terms and never revoked or withdrawn.
- * Its durations are rounded to ten seconds, its response time to a second.
+ * completed under the "benchmarked" terms and never revoked or withdrawn,
+ * coarsened (`coarseBenchmark`).
  */
 export const benchmarkOf = (
   record: StudyInterview
@@ -244,7 +263,7 @@ export const benchmarkOf = (
     return null;
   }
   const row = rowOf(record);
-  return {
+  return coarseBenchmark({
     version: row.version,
     locale: row.locale,
     kind: row.kind,
@@ -255,17 +274,10 @@ export const benchmarkOf = (
     rating: row.rating,
     facts: row.facts,
     corrections: row.corrections,
-    durationMs: toTenSeconds(row.durationMs),
+    durationMs: row.durationMs,
     review: row.review,
     roleReview: row.roleReview,
-    metrics: row.metrics && {
-      ...row.metrics,
-      participantMs: toTenSeconds(row.metrics.participantMs),
-      interviewerMs: toTenSeconds(row.metrics.interviewerMs),
-      silenceMs: toTenSeconds(row.metrics.silenceMs),
-      overlapMs: toTenSeconds(row.metrics.overlapMs),
-      responseMs: toSecond(row.metrics.responseMs),
-    },
+    metrics: row.metrics,
     month: new Date(record.createdAt).toISOString().slice(0, 7),
-  };
+  });
 };

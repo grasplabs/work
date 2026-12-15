@@ -9,6 +9,7 @@
  * this module in the first release after every stage's object upgraded.
  */
 import type {
+  AnonymousBenchmark,
   PersonaInput,
   PersonaVersion,
   ResearchSettings,
@@ -17,6 +18,7 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import { settingsRow } from "../catalog.ts";
 import { InterviewStore } from "../interviews.ts";
+import { coarseBenchmark } from "../record.ts";
 import type { StudyInterview } from "../record.ts";
 import {
   accessLog,
@@ -342,13 +344,21 @@ const importRows = (
       .onConflictDoNothing()
       .run();
   }
+  // Kept in whole seconds before: coarsened as new ones are.
   for (const benchmark of rowsOf<{ id: string; data: string }>(
     sql,
     tables,
     "anonymous_benchmarks"
   )) {
+    // SAFETY: only the study's expiry wrote this table, each row an
+    // AnonymousBenchmark as JSON.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const kept = JSON.parse(benchmark.data) as AnonymousBenchmark;
     db.insert(benchmarks)
-      .values({ id: benchmark.id, dataJson: benchmark.data })
+      .values({
+        id: benchmark.id,
+        dataJson: JSON.stringify(coarseBenchmark(kept)),
+      })
       .onConflictDoNothing()
       .run();
   }

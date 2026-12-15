@@ -116,6 +116,10 @@ export const labSpeech = async (
       }),
     });
   } catch (error) {
+    // The page went: the provider didn't fail, and nobody reads the answer.
+    if (signal.aborted) {
+      return failure(502);
+    }
     return failed(
       error instanceof DOMException && error.name === "TimeoutError"
         ? "timeout"

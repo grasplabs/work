@@ -126,7 +126,7 @@ const writeLegacy = (
   );
   sql.exec(
     "INSERT INTO anonymous_benchmarks VALUES ('benchmark', ?)",
-    JSON.stringify({ durationMs: 600_000 })
+    JSON.stringify({ durationMs: 604_000 })
   );
   // The interviewer pinned when each version was first used.
   const { agentId, label: _, ...metadata } = stephen;
@@ -304,6 +304,7 @@ describe("upgrading a study kept before its schema", () => {
       ],
       limits: [{ key: "daily", count: 3 }],
       benchmarks: [
+        // Kept in whole seconds before, now in ten-second steps.
         { id: "benchmark", data: JSON.stringify({ durationMs: 600_000 }) },
       ],
     });

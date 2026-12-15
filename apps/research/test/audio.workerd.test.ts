@@ -346,6 +346,11 @@ describe("Research recordings", () => {
     vi.setSystemTime(Date.now() + 15 * 60_000);
     await play();
     await expect(playbacks()).resolves.toBe(2);
+    // Reading the interview in between leaves the listening session open.
+    await manage({ action: "read", id });
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    await play();
+    await expect(playbacks()).resolves.toBe(2);
   });
 
   it("preserves earlier optional consent and recordings on resume", async () => {

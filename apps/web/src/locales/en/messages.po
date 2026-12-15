@@ -7297,6 +7297,7 @@ msgid "Delete for good"
 msgstr "Delete for good"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete it"
 msgstr "Delete it"
 
@@ -7305,6 +7306,7 @@ msgid "Delete key"
 msgstr "Delete key"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete my interview"
 msgstr "Delete my interview"
 
@@ -7353,6 +7355,7 @@ msgid "Delete your conversations in chat apps?"
 msgstr "Delete your conversations in chat apps?"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete your interview?"
 msgstr "Delete your interview?"
 
@@ -7446,6 +7449,7 @@ msgid "Deleting this would also delete more than {linkedMax} linked records. Del
 msgstr "Deleting this would also delete more than {linkedMax} linked records. Delete some of those first."
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days."
 msgstr "Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days."
 
@@ -10305,6 +10309,10 @@ msgctxt "“Requested” is the name of a section on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested."
 msgstr "Grasp checks what it takes to connect it. You find it under Requested."
 
+#: src/interview/lab.tsx
+msgid "Grasp closed this interview"
+msgstr "Grasp closed this interview"
+
 #: src/error-words.ts
 msgid "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
 msgstr "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
@@ -11665,6 +11673,10 @@ msgstr "It answers nobody, and its schedule and settings are removed. The chats 
 msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 msgstr "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 
+#: src/interview/lab.tsx
+msgid "It can’t go on. You can still withdraw, so nothing you said is used from now on, or delete it with any recordings."
+msgstr "It can’t go on. You can still withdraw, so nothing you said is used from now on, or delete it with any recordings."
+
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
 msgstr "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
@@ -12160,6 +12172,7 @@ msgid "Keep it running"
 msgstr "Keep it running"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Keep my interview"
 msgstr "Keep my interview"
 
@@ -26798,6 +26811,10 @@ msgstr "With the chosen {many}"
 msgid "With what they bring"
 msgstr "With what they bring"
 
+#: src/interview/lab.tsx
+msgid "Withdraw"
+msgstr "Withdraw"
+
 #: src/interview/closed.tsx
 msgid "Withdraw instead"
 msgstr "Withdraw instead"
@@ -27418,6 +27435,7 @@ msgstr "You talked with Stephen already. There is nothing to remind you of."
 msgid "You withdrew from this interview. Nothing more is taken from it."
 msgstr "You withdrew from this interview. Nothing more is taken from it."
 
+#: src/interview/lab.tsx
 #: src/interview/page.tsx
 msgid "You withdrew. Nothing you said is used from now on."
 msgstr "You withdrew. Nothing you said is used from now on."
@@ -27733,6 +27751,7 @@ msgstr "Your Home preferences are saved."
 msgid "Your instructions"
 msgstr "Your instructions"
 
+#: src/interview/lab.tsx
 #: src/interview/page.tsx
 msgid "Your interview and any recordings have been deleted."
 msgstr "Your interview and any recordings have been deleted."

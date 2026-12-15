@@ -7,6 +7,7 @@ import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { grader } from "../src/providers.ts";
 import { rowRevision } from "../src/record.ts";
 import { join, upload } from "./audio.ts";
 import {
@@ -150,6 +151,17 @@ const startRole = async (retentionDays = invite.retentionDays) => {
   return { role, browser };
 };
 
+/** Mistral's answer that grades `scoredRole`'s interview. */
+const roleGrade = (evaluation: unknown) =>
+  providerResponse({
+    choices: [
+      {
+        finish_reason: "stop",
+        message: { content: JSON.stringify(evaluation) },
+      },
+    ],
+  });
+
 const scoredRole = async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const evaluation = {
@@ -173,16 +185,9 @@ const scoredRole = async () => {
   };
   const { role, browser } = await startRole();
   await recordCall(browser);
-  const provider = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
-    providerResponse({
-      choices: [
-        {
-          finish_reason: "stop",
-          message: { content: JSON.stringify(evaluation) },
-        },
-      ],
-    })
-  );
+  const provider = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementationOnce(roleGrade(evaluation));
   try {
     const store = env.LAB.getByName("research");
     await runInDurableObject(store, (instance) => {
@@ -216,7 +221,7 @@ const scoredRole = async () => {
     );
     vi.setSystemTime(Date.now() + 3000);
     await runDurableObjectAlarm(store);
-    return { browser, text, fact, progress, store };
+    return { browser, text, fact, progress, store, evaluation };
   } finally {
     provider.mockRestore();
     vi.useRealTimers();
@@ -1821,7 +1826,32 @@ describe("Grasp Research sessions", () => {
     });
   });
 
-  it("suspends speech, joins and grading without spending quota when a pinned version changes", async () => {
+  it("grades an archived version's completed interview again", async () => {
+    const { browser, store, evaluation } = await scoredRole();
+    const { id } = browser;
+    await expect(
+      manage({ action: "archiveVersion", label: invite.version })
+    ).resolves.toMatchObject({ type: "done" });
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(roleGrade(evaluation));
+    try {
+      await expect(manage({ action: "review", id })).resolves.toMatchObject({
+        type: "done",
+      });
+      await runDurableObjectAlarm(store);
+      expect(provider).toHaveBeenCalledOnce();
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        interview: { reviewStatus: "ready", grader },
+      });
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
+  // Archiving leaves a version as it was (above); only a row changed under
+  // its pin, which nothing but a corrupted database does, stops it.
+  it("suspends speech, joins and grading without spending quota when a version's row no longer matches its pin", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const browser = await claim();
@@ -2016,21 +2046,36 @@ describe("Grasp Research sessions", () => {
     }
   });
 
-  it.each(["invited", "opened"])(
-    "revokes an interview in the %s state",
-    async (state) => {
-      const browser = state === "invited" ? await create() : await claim();
-      const { id, token } = browser;
-      await manage({ action: "revoke", id });
-      await refused(await post(browser, "session", { token }));
-      await refused(await post(browser, "session", {}));
-      await refused(await post(browser, "interview", { action: "open" }));
-      await expect(manage({ action: "read", id })).resolves.toMatchObject({
-        type: "detail",
-        interview: { status: "revoked" },
-      });
-    }
-  );
+  it("revokes an interview in the invited state", async () => {
+    const browser = await create();
+    const { id, token } = browser;
+    await manage({ action: "revoke", id });
+    await refused(await post(browser, "session", { token }));
+    await refused(await post(browser, "session", {}));
+    await refused(await post(browser, "interview", { action: "open" }));
+    await expect(manage({ action: "read", id })).resolves.toMatchObject({
+      type: "detail",
+      interview: { status: "revoked" },
+    });
+  });
+
+  it("revokes an interview in the opened state, telling its browser only that", async () => {
+    const browser = await claim();
+    const { id, token } = browser;
+    await manage({ action: "revoke", id });
+    const closed = { locale: invite.locale, revoked: true };
+    await expect(
+      success(await post(browser, "session", { token }))
+    ).resolves.toStrictEqual(closed);
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toStrictEqual(closed);
+    await refused(await post(browser, "interview", { action: "open" }));
+    await expect(manage({ action: "read", id })).resolves.toMatchObject({
+      type: "detail",
+      interview: { status: "revoked" },
+    });
+  });
 
   it("keeps the staff trail after deletion and expires it even when the study is idle", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -2122,6 +2167,20 @@ describe("Grasp Research sessions", () => {
         manage({ action: "revoke", id: browser.id })
       ).resolves.toMatchObject({ type: "done" });
       await refused(await post(browser, "interview", { action: "open" }));
+      // Reopened in the same browser, the link says it was closed, and
+      // nothing more; another browser, even with the token, gets nothing.
+      await expect(
+        success(await post(browser, "session", {}))
+      ).resolves.toStrictEqual({ locale: invite.locale, revoked: true });
+      await refused(
+        await post(
+          { ...browser, cookie: `__Host-lab=${randomToken()}` },
+          "session",
+          {
+            token: browser.token,
+          }
+        )
+      );
       await expect(
         success(await post(browser, "interview", { action }))
       ).resolves.toMatchObject(expected);
@@ -2153,6 +2212,31 @@ describe("Grasp Research sessions", () => {
       expect(failures.mock.calls).toStrictEqual([
         ["research.benchmark_failed"],
       ]);
+    } finally {
+      failures.mockRestore();
+    }
+  });
+
+  it("waits an hour after a run that fails rather than running again at once", async () => {
+    const broken = await agreed();
+    const store = env.LAB.getByName("research");
+    const failures = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await runInDurableObject(store, (_, ctx) => {
+        ctx.storage.sql.exec(
+          "UPDATE interviews SET record_json = '{', review_due_at = 1 WHERE id = ?",
+          broken.id
+        );
+      });
+      const before = Date.now();
+      await runDurableObjectAlarm(store);
+      expect(failures.mock.calls).toStrictEqual([["research.alarm_failed"]]);
+      await expect(
+        runInDurableObject(
+          store,
+          async (_, state) => await state.storage.getAlarm()
+        )
+      ).resolves.toBeGreaterThanOrEqual(before + 60 * 60_000);
     } finally {
       failures.mockRestore();
     }

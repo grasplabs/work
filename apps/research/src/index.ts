@@ -348,12 +348,16 @@ export default {
         return refusal(403, code);
       }
       // What failed and where, never its message, which may hold what a
-      // participant wrote.
+      // participant wrote and may run over several lines: only the
+      // stack's frames.
       console.error("research.unexpected", {
         name: error instanceof Error ? error.name : typeof error,
         stack:
           error instanceof Error
-            ? error.stack?.split("\n").slice(1).join("\n")
+            ? error.stack
+                ?.split("\n")
+                .filter((line) => /^\s+at\s/u.test(line))
+                .join("\n")
             : undefined,
       });
       return refusal(500, "internal.unexpected");

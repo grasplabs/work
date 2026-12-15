@@ -22,12 +22,17 @@ import type { ResearchInvite } from "../../web/src/interview/research.tsx";
 /**
  * What claiming a private link answers: the interview's language and
  * deadline, who the participant plays, and whether taking part means being
- * recorded (every interview agreed to under the recorded notice).
+ * recorded (every interview agreed to under the recorded notice). Once
+ * staff revoked the link, its language alone: the interview is closed,
+ * and only theirs to withdraw or delete.
  */
-export type Claimed = ResearchInvite & {
-  persona?: PersonaBrief;
-  recordingRequired: boolean;
-};
+export type Claimed =
+  | (ResearchInvite & {
+      persona?: PersonaBrief;
+      recordingRequired: boolean;
+      revoked?: undefined;
+    })
+  | { locale: ResearchInvite["locale"]; revoked: true };
 
 /**
  * How often a live call's pass is renewed. The Worker holds a call for

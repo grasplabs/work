@@ -201,15 +201,17 @@ const identifier = z
  * `providerRetentionDays`, as the participant notice says: confirm both
  * with the provider before adding one.
  */
+/**
+ * Whether `agent` may run a research interview: an ElevenLabs agent ID the
+ * token query takes as it is, and never the one client interviews use.
+ */
+export const researchAgent = (agent: string): boolean =>
+  agent !== productionInterviewAgent &&
+  agentTokenQuery.test(`?agent_id=${agent}`);
+
 export const interviewerVersionInputSchema = z.strictObject({
   label,
-  agentId: z
-    .string()
-    .refine(
-      (agent) =>
-        agent !== productionInterviewAgent &&
-        agentTokenQuery.test(`?agent_id=${agent}`)
-    ),
+  agentId: z.string().refine(researchAgent),
   promptVersion: identifier,
   model: identifier,
   voice: identifier,

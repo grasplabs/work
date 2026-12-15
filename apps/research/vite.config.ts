@@ -7,6 +7,8 @@ import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite-plus";
 
+import { sqlAsStrings } from "./sql-as-strings.ts";
+
 const lightningcss = { exclude: Features.LightDark };
 
 export default defineConfig({
@@ -16,6 +18,7 @@ export default defineConfig({
     alias: [{ find: /\.po\?lean=\w+$/u, replacement: ".po" }],
   },
   plugins: [
+    sqlAsStrings,
     cloudflare(),
     stylex({ lightningcssOptions: { ...lightningcss, minify: true } }),
     lingui({

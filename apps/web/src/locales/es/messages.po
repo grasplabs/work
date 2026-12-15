@@ -7297,6 +7297,7 @@ msgid "Delete for good"
 msgstr "Eliminar definitivamente"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete it"
 msgstr "Eliminar"
 
@@ -7305,6 +7306,7 @@ msgid "Delete key"
 msgstr "Eliminar clave"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete my interview"
 msgstr "Eliminar mi entrevista"
 
@@ -7353,6 +7355,7 @@ msgid "Delete your conversations in chat apps?"
 msgstr "¿Eliminar tus conversaciones en aplicaciones de chat?"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Delete your interview?"
 msgstr "¿Eliminar tu entrevista?"
 
@@ -7446,6 +7449,7 @@ msgid "Deleting this would also delete more than {linkedMax} linked records. Del
 msgstr "Eliminar esto también eliminaría más de {linkedMax} registros vinculados. Elimina primero algunos de ellos."
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days."
 msgstr "Al eliminar tu entrevista, retiras tu consentimiento y eliminas tu entrevista, tus comentarios, las mediciones y las grabaciones que haya. Las copias de seguridad pueden conservar una copia hasta 30 días."
 
@@ -10305,6 +10309,10 @@ msgctxt "“Requested” is the name of a section on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested."
 msgstr "Grasp comprueba qué hace falta para conectarla. La encuentras en Solicitadas."
 
+#: src/interview/lab.tsx
+msgid "Grasp closed this interview"
+msgstr "Grasp cerró esta entrevista"
+
 #: src/error-words.ts
 msgid "Grasp couldn't check these code packages for harmful code just now. Try again in a minute."
 msgstr "Grasp no pudo comprobar ahora si estos paquetes de código contienen código dañino. Vuelve a intentarlo en un minuto."
@@ -11665,6 +11673,10 @@ msgstr "No responde a nadie, y su horario y sus ajustes se eliminan. Los chats q
 msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 msgstr "Se puede eliminar cuando nada lo usa: ningún otro flujo de trabajo lo llama, ningún disparador ni app lo inicia y ninguna de sus ejecuciones sigue en curso."
 
+#: src/interview/lab.tsx
+msgid "It can’t go on. You can still withdraw, so nothing you said is used from now on, or delete it with any recordings."
+msgstr "No puede continuar. Todavía puedes retirarte, para que nada de lo que dijiste se use a partir de ahora, o eliminarla junto con cualquier grabación."
+
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until an admin approves {alias} again. Runs already going fail when they next use it."
 msgstr "No puede iniciarse hasta que un administrador vuelva a aprobar {alias}. Las ejecuciones en curso fallarán la próxima vez que lo usen."
@@ -12160,6 +12172,7 @@ msgid "Keep it running"
 msgstr "Mantenerlo en marcha"
 
 #: src/interview/closed.tsx
+#: src/interview/lab.tsx
 msgid "Keep my interview"
 msgstr "Conservar mi entrevista"
 
@@ -26798,6 +26811,10 @@ msgstr "Con los {many} elegidos"
 msgid "With what they bring"
 msgstr "Con todo lo que traen"
 
+#: src/interview/lab.tsx
+msgid "Withdraw"
+msgstr "Retirarme"
+
 #: src/interview/closed.tsx
 msgid "Withdraw instead"
 msgstr "Mejor retirarme"
@@ -27418,6 +27435,7 @@ msgstr "Ya has hablado con Stephen. No hay nada que recordarte."
 msgid "You withdrew from this interview. Nothing more is taken from it."
 msgstr "Te has retirado de esta entrevista. Ya no se usa nada de ella."
 
+#: src/interview/lab.tsx
 #: src/interview/page.tsx
 msgid "You withdrew. Nothing you said is used from now on."
 msgstr "Te retiraste. Nada de lo que dijiste se usa a partir de ahora."
@@ -27733,6 +27751,7 @@ msgstr "Tus preferencias de Inicio están guardadas."
 msgid "Your instructions"
 msgstr "Tus instrucciones"
 
+#: src/interview/lab.tsx
 #: src/interview/page.tsx
 msgid "Your interview and any recordings have been deleted."
 msgstr "Se han eliminado tu entrevista y las grabaciones que hubiera."

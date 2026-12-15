@@ -1,3 +1,4 @@
+import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
 import {
   factDepths,
   personaTopics,
@@ -227,6 +228,25 @@ describe("lab providers", () => {
     ).rejects.toThrow(ProviderError);
     expect(request).not.toHaveBeenCalled();
   });
+
+  it.each([productionInterviewAgent, "agent_x&agent_id=agent_y", "other"])(
+    "never asks for a token for agent %s",
+    async (agent) => {
+      const request = respond({
+        token: "joined",
+        conversation_id: "conv_trial",
+      });
+      await expect(
+        joinInterview(env, invite, agent, open, "pass")
+      ).rejects.toThrow(
+        expect.objectContaining({
+          message: "elevenlabs failed: unconfigured",
+          reason: "unconfigured",
+        })
+      );
+      expect(request).not.toHaveBeenCalled();
+    }
+  );
 
   it("opens the pinned EU agent and briefs it in the chosen language on resume", async () => {
     const request = respond({ token: "joined", conversation_id: "conv_trial" });

@@ -79,6 +79,9 @@ describe("Interview navigation", () => {
       csp: response.headers
         .get("content-security-policy")
         ?.startsWith("default-src 'self'"),
+      turnstile: response.headers
+        .get("content-security-policy")
+        ?.includes("frame-src https://challenges.cloudflare.com"),
       cache: response.headers.get("cache-control"),
       robots: response.headers.get("x-robots-tag"),
       old: old.status,
@@ -86,6 +89,7 @@ describe("Interview navigation", () => {
       status: 404,
       body: "Interview",
       csp: true,
+      turnstile: true,
       cache: "private, no-store",
       robots: "noindex, nofollow",
       old: 404,

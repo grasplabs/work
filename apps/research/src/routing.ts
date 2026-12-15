@@ -54,7 +54,9 @@ export const researchRoute = (request: Request, env: Settings) => {
   const page = privateLink || routeOf(pathname).page !== "missing";
   const missing = !page && !api && !asset && !robots && pathname !== "/";
   const directives = interviewDirectives(url.origin, labLocation);
-  if (!legacy && !privateLink && page) {
+  // The 404 page links on to sign-up within the page, so it loads
+  // Turnstile under its own policy as every other public page does.
+  if (!legacy && !privateLink && (page || missing)) {
     directives["script-src"] += ` ${turnstile}`;
     directives["frame-src"] = turnstile;
   }

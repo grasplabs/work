@@ -268,8 +268,11 @@ export class InterviewLab extends DurableObject<Settings> {
     });
   }
 
-  /** Sets the alarm for whatever comes due first. Writes nothing else. */
-  #arm() {
+  /**
+   * Sets the alarm for whatever comes due first, not before `floor` when
+   * given. Writes nothing else.
+   */
+  #arm(floor = 1) {
     const oldestAccess = this.#db
       .select({ at: min(accessLog.accessedAt) })
       .from(accessLog)
@@ -284,7 +287,7 @@ export class InterviewLab extends DurableObject<Settings> {
     ].filter((at) => at !== null);
     if (times.length) {
       // 1 is the earliest time an alarm takes.
-      void this.ctx.storage.setAlarm(Math.max(1, Math.min(...times)));
+      void this.ctx.storage.setAlarm(Math.max(1, floor, Math.min(...times)));
     }
   }
 
@@ -329,19 +332,21 @@ export class InterviewLab extends DurableObject<Settings> {
   #log(staff: string, action: string, interview: string | null) {
     const now = Date.now();
     if (action === "audio" && interview !== null) {
+      // One entry per listening session, whatever else they read meanwhile.
       const last = this.#db
-        .select({ action: accessLog.action, at: accessLog.accessedAt })
+        .select({ at: accessLog.accessedAt })
         .from(accessLog)
         .where(
           and(
             eq(accessLog.interviewId, interview),
-            eq(accessLog.staffEmail, staff)
+            eq(accessLog.staffEmail, staff),
+            eq(accessLog.action, "audio")
           )
         )
         .orderBy(desc(accessLog.accessedAt), desc(accessLog.id))
         .limit(1)
         .get();
-      if (last?.action === "audio" && last.at > now - listeningSession) {
+      if (last && last.at > now - listeningSession) {
         return;
       }
     }
@@ -941,12 +946,20 @@ export class InterviewLab extends DurableObject<Settings> {
    * Claims the interview for `who`'s browser. Its cookie lasts as long as
    * the interview may be kept (`cookieUntil`), so agreeing late in the
    * invitation's 30 days never locks the participant out; the session
-   * says when the interview itself ends now.
+   * says when the interview itself ends now. Once staff revoked the link,
+   * the browser that holds it sees only that, to take the interview back
+   * (`afterRevocation`); no other browser may claim it.
    */
   claim(who: Participant, invitation: string | null) {
     const record = this.#read(who.id);
-    if (!record || record.revoked) {
+    if (!record || (record.revoked && record.session !== who.session)) {
       throw noInterview();
+    }
+    if (record.revoked) {
+      return {
+        session: { locale: record.invite.locale, revoked: true as const },
+        cookieUntil: retainUntil(record),
+      };
     }
     if (record.session !== who.session) {
       if (invitation === null || record.invitation !== invitation) {
@@ -1401,8 +1414,9 @@ export class InterviewLab extends DurableObject<Settings> {
   // Only an interview that runs its course leaves its statistics. Deleting,
   // withdrawing or revoking it earlier leaves nothing. One that can't be
   // summed up, or even read, is still deleted on time, and one that fails
-  // leaves the others to go ahead.
+  // leaves the others to go ahead. Says whether every one went.
   #expire(now: number) {
+    let cleared = true;
     for (const id of this.#interviews.expired(now, batchSize)) {
       let benchmark: AnonymousBenchmark | null = null;
       try {
@@ -1426,8 +1440,10 @@ export class InterviewLab extends DurableObject<Settings> {
         });
       } catch {
         console.error("research.expiry_failed");
+        cleared = false;
       }
     }
+    return cleared;
   }
 
   #eraseContacts(now: number) {
@@ -1454,21 +1470,28 @@ export class InterviewLab extends DurableObject<Settings> {
     }
   }
 
+  // Whatever fails, the alarm is set again. After a failure the next run
+  // waits an hour: a row that fails every time, still due, would otherwise
+  // run the alarm again and again.
   override async alarm() {
     const now = Date.now();
-    // Erasure first: nothing after it may keep what is due to go.
-    this.#db
-      .delete(accessLog)
-      .where(lte(accessLog.accessedAt, now - auditRetention))
-      .run();
-    pruneRateLimits(this.#db, now);
-    this.#expire(now);
-    this.#eraseContacts(now);
-    await this.#audio.clean(this.env.RESEARCH_AUDIO);
+    let failed = false;
     try {
+      // Erasure first: nothing after it may keep what is due to go.
+      this.#db
+        .delete(accessLog)
+        .where(lte(accessLog.accessedAt, now - auditRetention))
+        .run();
+      pruneRateLimits(this.#db, now);
+      failed = !this.#expire(now);
+      this.#eraseContacts(now);
+      await this.#audio.clean(this.env.RESEARCH_AUDIO);
       await this.#review(now);
+    } catch {
+      console.error("research.alarm_failed");
+      failed = true;
     } finally {
-      this.#arm();
+      this.#arm(failed ? now + hour : undefined);
     }
   }
 
