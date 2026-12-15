@@ -1,0 +1,395 @@
+import type { App } from "@grasp-os/shared/apps";
+import type { ChatSubject } from "@grasp-os/shared/subject";
+import type { SubjectMember } from "@grasp-os/shared/subject-members";
+import { Button } from "@grasp-os/ui/components/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@grasp-os/ui/components/dialog";
+import { Text } from "@grasp-os/ui/components/text";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@grasp-os/ui/components/toggle-group";
+import {
+  CheckIcon,
+  Icon,
+  LinkIcon,
+  LockIcon,
+  UploadIcon,
+  UsersIcon,
+} from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
+import {
+  colors,
+  duration,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { useRouteContext } from "@tanstack/react-router";
+import { useState } from "react";
+import type { ReactNode } from "react";
+
+import { useCopy } from "../copy.ts";
+import { ShareMembersAccess, StopSharingWithEveryone } from "./sharing.tsx";
+
+// Share's dialog, from the bar of an App's workspace and from Publish's
+// dialog (share-with-team.tsx): who can open it, its owner alone or the
+// people and teams it is shared with, its link to copy, an App's own link
+// and where it stands, and whom it is shared with, as its Sharing settings
+// list them (sharing.tsx). Every change is saved as it is made, so there is
+// nothing to confirm on the way out: Escape and the close button leave.
+
+/** What is shared: the subject, its name, owner and live version. */
+export interface Shared {
+  subject: ChatSubject;
+  name: string;
+  /** Its owner, who has it always: never offered. */
+  owner: string;
+  /** The version live now; null before the first. */
+  live: number | null;
+  /** The live version's label (`YY.MM.N`); null before the first. */
+  liveLabel: string | null;
+}
+
+const styles = stylex.create({
+  // No footer under it, so the body keeps the panel's own room below.
+  body: { marginBlockEnd: space[4] },
+  audience: { display: "grid", gap: space[3], minWidth: 0 },
+  // A choice's icon and words, centred as one in its share of the track.
+  choice: { display: "flex", alignItems: "center", gap: space[2] },
+  // The button's round end sits inside the bar's, the same room all round.
+  link: {
+    display: "flex",
+    alignItems: "center",
+    gap: space[2],
+    minWidth: 0,
+    padding: space[1],
+    paddingInlineStart: space[4],
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: radius.full,
+    backgroundColor: colors.muted,
+    color: colors.mutedForeground,
+  },
+  address: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 },
+  card: {
+    minWidth: 0,
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: colors.muted,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space[3],
+    minWidth: 0,
+    // As tall with a value as with a button.
+    minHeight: `calc(${size.controlXs} + 2 * ${space[3]} + ${size.hairline})`,
+    paddingInline: space[4],
+    paddingBlock: space[3],
+    borderBlockStartWidth: { default: size.hairline, ":first-child": 0 },
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
+  label: {
+    display: "inline-flex",
+    flexShrink: 0,
+    alignItems: "center",
+    gap: space[2],
+    color: colors.mutedForeground,
+  },
+  // A long link gives way, never the row's own words.
+  action: { minWidth: 0, flexShrink: 1 },
+  // Fades in as People & teams is chosen; it is there at once otherwise.
+  access: {
+    display: "grid",
+    gap: space[2],
+    minWidth: 0,
+    opacity: { default: 1, "@starting-style": 0 },
+    transitionProperty: "opacity",
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  members: { display: "grid", gap: space[3], padding: space[4] },
+});
+
+/** Where it stands, in the line under the title. */
+const useStands = ({ live, liveLabel }: Shared): string => {
+  const { t } = useLingui();
+  if (live === null) {
+    return t`Not published yet`;
+  }
+  return liveLabel === null
+    ? t({ message: "Live", context: "where an App or a workflow stands" })
+    : t`Live · ${liveLabel}`;
+};
+
+/** What whom it is shared with will find, for its kind, live or not yet. */
+const useFoundUnder = ({ subject, live }: Shared): string => {
+  const { t } = useLingui();
+  if (subject.kind === "app") {
+    return live === null
+      ? t`They'll find it under Apps once it is published.`
+      : t`They'll find it under Apps, and see it as it is now.`;
+  }
+  return live === null
+    ? t`They'll find it under Workflows once it is published.`
+    : t`They'll find it under Workflows, and run it as it is now.`;
+};
+
+/** Its address, to copy: an App's own link when it has one. */
+const LinkBar = ({ path }: { path: string }) => {
+  const { t } = useLingui();
+  const { copied, copy } = useCopy();
+  return (
+    <div {...stylex.props(styles.link)}>
+      <Icon icon={LinkIcon} />
+      <Text as="span" size="sm" style={styles.address} truncate>
+        {`${window.location.host}${path}`}
+      </Text>
+      <Button
+        onClick={() => {
+          void copy(`${window.location.origin}${path}`);
+        }}
+        size="sm"
+      >
+        {copied ? <Icon icon={CheckIcon} /> : null}
+        {copied ? t`Copied` : t`Copy link`}
+      </Button>
+    </div>
+  );
+};
+
+/** One of an App's options: what it is, then its value or its action. */
+const OptionRow = ({
+  icon,
+  label,
+  children,
+}: {
+  icon: IconData;
+  label: string;
+  children: ReactNode;
+}) => (
+  <div {...stylex.props(styles.row)}>
+    <span {...stylex.props(styles.label)}>
+      <Icon icon={icon} />
+      <Text as="span" color="default" size="sm">
+        {label}
+      </Text>
+    </span>
+    {children}
+  </div>
+);
+
+/** An App's own link and where it stands, each leading to its own dialog. */
+const AppOptions = ({
+  app,
+  shared: { live, liveLabel },
+  onLink,
+  onOpenPublish,
+}: {
+  app: App;
+  shared: Shared;
+  onLink: () => void;
+  onOpenPublish: () => void;
+}) => {
+  const { t } = useLingui();
+  const { link } = app;
+  const version = live;
+  return (
+    <div {...stylex.props(styles.card)}>
+      <OptionRow icon={LinkIcon} label={t`Custom link`}>
+        {link === null ? (
+          <Button onClick={onLink} size="xs" variant="outline">
+            {t`Set link`}
+          </Button>
+        ) : (
+          <Button
+            aria-label={t`Change the link /${link}`}
+            onClick={onLink}
+            size="xs"
+            style={styles.action}
+            truncate
+            variant="outline"
+          >
+            {`/${link}`}
+          </Button>
+        )}
+      </OptionRow>
+      {live === null ? (
+        <OptionRow icon={UploadIcon} label={t`Not published yet`}>
+          <Button onClick={onOpenPublish} size="xs" variant="outline">
+            {t`Publish`}
+          </Button>
+        </OptionRow>
+      ) : (
+        <OptionRow
+          icon={CheckIcon}
+          label={t({ message: "Published", context: "an App's status" })}
+        >
+          <Text as="span" color="muted" size="sm">
+            {liveLabel ?? t`Version ${version}`}
+          </Text>
+        </OptionRow>
+      )}
+    </div>
+  );
+};
+
+/** What Share's dialog takes from the bar, besides whether it is open. */
+interface SharePanelProps {
+  shared: Shared;
+  /** The App, for its own link; none for a workflow. */
+  app: App | undefined;
+  members: readonly SubjectMember[];
+  /** Told once whom it is shared with changed. */
+  onShared: () => void;
+  onLink: () => void;
+  onOpenPublish: () => void;
+}
+
+/**
+ * The dialog's body. Who can open it follows whom it is shared with:
+ * People & teams while there is anyone, or once chosen, to add the first;
+ * Only me otherwise, which asks before it takes anyone's access away.
+ */
+const SharePanel = ({
+  shared,
+  app,
+  members,
+  onShared,
+  onLink,
+  onOpenPublish,
+}: SharePanelProps) => {
+  const { t } = useLingui();
+  const { identity } = useRouteContext({ from: "/_shell" });
+  const { subject, owner } = shared;
+  const found = useFoundUnder(shared);
+  const [adding, setAdding] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const open = adding || members.length > 0;
+  // An admin, or a builder it is shared with, shares it too: with nobody
+  // else on it, it is its owner's, not theirs.
+  const owns = owner === identity.userId;
+  const alone = owns
+    ? t`Only you can open it.`
+    : t`Only its owner can open it.`;
+  const link = app?.link ?? null;
+  const path =
+    subject.kind === "app" ? `/apps/${subject.id}` : `/workflows/${subject.id}`;
+  const choose = (audience: string | undefined): void => {
+    if (audience === "shared") {
+      setAdding(true);
+    } else if (audience === "private" && members.length > 0) {
+      setStopping(true);
+    } else if (audience === "private") {
+      setAdding(false);
+    }
+  };
+  return (
+    <>
+      <div {...stylex.props(styles.audience)}>
+        <ToggleGroup
+          aria-label={t`Who can open it`}
+          fullWidth
+          onValueChange={([audience]) => {
+            choose(audience);
+          }}
+          size="default"
+          value={[open ? "shared" : "private"]}
+        >
+          <ToggleGroupItem value="private">
+            <span {...stylex.props(styles.choice)}>
+              <Icon icon={LockIcon} />
+              {owns ? t`Only me` : t`Only the owner`}
+            </span>
+          </ToggleGroupItem>
+          <ToggleGroupItem value="shared">
+            <span {...stylex.props(styles.choice)}>
+              <Icon icon={UsersIcon} />
+              {t`People & teams`}
+            </span>
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <Text color="muted" size="sm">
+          {open ? found : alone}
+        </Text>
+      </div>
+      <LinkBar path={link === null ? path : `/${link}`} />
+      {app === undefined ? null : (
+        <AppOptions
+          app={app}
+          onLink={onLink}
+          onOpenPublish={onOpenPublish}
+          shared={shared}
+        />
+      )}
+      {open ? (
+        <section aria-label={t`Access`} {...stylex.props(styles.access)}>
+          <Text color="muted" size="xs">
+            {t`Access`}
+          </Text>
+          <div {...stylex.props(styles.card, styles.members)}>
+            <ShareMembersAccess
+              members={members}
+              onChanged={onShared}
+              owner={owner}
+              subject={subject}
+            />
+          </div>
+        </section>
+      ) : null}
+      <StopSharingWithEveryone
+        members={members}
+        onChanged={onShared}
+        onOpenChange={setStopping}
+        onStopped={() => {
+          setAdding(false);
+        }}
+        open={stopping}
+        subject={subject}
+        viewer={identity}
+      />
+    </>
+  );
+};
+
+/** Share's dialog: who can open it, its link, and whom it is shared with. */
+export const ShareDialog = ({
+  open,
+  onOpenChange,
+  ...panel
+}: SharePanelProps & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) => {
+  const { t } = useLingui();
+  const { name } = panel.shared;
+  const stands = useStands(panel.shared);
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t`Share ${name}`}</DialogTitle>
+          <DialogDescription>{stands}</DialogDescription>
+        </DialogHeader>
+        <DialogBody style={styles.body}>
+          <SharePanel {...panel} />
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
+};

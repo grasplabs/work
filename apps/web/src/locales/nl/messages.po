@@ -522,6 +522,10 @@ msgstr "{count, plural, one {# onderdeel dat achter de pagina’s werkt} other {
 msgid "{count, plural, one {# person in the team} other {# people in the team}}"
 msgstr "{count, plural, one {# persoon in het team} other {# mensen in het team}}"
 
+#: src/drafts/sharing.tsx
+msgid "{count, plural, one {# person or team can no longer open it, and their open pages of it stop within seconds. You can share it with them again.} other {# people and teams can no longer open it, and their open pages of it stop within seconds. You can share it with them again.}}"
+msgstr "{count, plural, one {# persoon of team heeft geen toegang meer, en hun geopende pagina's ervan stoppen binnen enkele seconden. Je kunt het opnieuw met ze delen.} other {# personen en teams hebben geen toegang meer, en hun geopende pagina's ervan stoppen binnen enkele seconden. Je kunt het opnieuw met ze delen.}}"
+
 #: src/home/home-brief-body.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/teams.tsx
@@ -2460,6 +2464,7 @@ msgstr "Geaccepteerd"
 
 #: src/agents/agent-page.tsx
 #: src/connections/connection-list.tsx
+#: src/drafts/share-dialog.tsx
 #: src/drafts/share-with-team.tsx
 #: src/drafts/sharing.tsx
 msgid "Access"
@@ -5130,6 +5135,10 @@ msgstr "Iets aan het plan veranderen"
 msgid "Change the company's"
 msgstr "Wat van het bedrijf is wijzigen"
 
+#: src/drafts/share-dialog.tsx
+msgid "Change the link /{link}"
+msgstr "De link /{link} wijzigen"
+
 #: src/settings/workspace-name.tsx
 msgid "Change the logo"
 msgstr "Logo wijzigen"
@@ -6578,6 +6587,7 @@ msgid "Copenhagen"
 msgstr "Kopenhagen"
 
 #: src/chat/chat-more.tsx
+#: src/drafts/share-dialog.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/event-sources.tsx
@@ -6635,7 +6645,7 @@ msgstr "Kopieer het nu: het wordt niet nog eens getoond. Raak je het kwijt, dan 
 
 #: src/apps/app-tiles.tsx
 #: src/brain/interview-links.tsx
-#: src/drafts/share-with-team.tsx
+#: src/drafts/share-dialog.tsx
 msgid "Copy link"
 msgstr "Link kopiëren"
 
@@ -6688,7 +6698,6 @@ msgstr "URL van {name} kopiëren"
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
 #: src/copy.ts
-#: src/drafts/share-with-team.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
 msgid "Copying didn't work"
@@ -6954,6 +6963,10 @@ msgstr "Huidig abonnement"
 msgctxt "a step's state"
 msgid "current step"
 msgstr "huidige stap"
+
+#: src/drafts/share-dialog.tsx
+msgid "Custom link"
+msgstr "Eigen link"
 
 #: src/connections/connector-information.tsx
 msgctxt "where a connector comes from"
@@ -7909,7 +7922,6 @@ msgid "done"
 msgstr "klaar"
 
 #: src/apps/blueprints.tsx
-#: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/settings/add-connection/words.ts
@@ -12745,7 +12757,6 @@ msgstr "Link"
 #: src/apps/app-tiles.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
-#: src/drafts/share-with-team.tsx
 msgid "Link copied"
 msgstr "Link gekopieerd"
 
@@ -12887,10 +12898,19 @@ msgctxt "how a workflow stands"
 msgid "Live"
 msgstr "Live"
 
+#: src/drafts/share-dialog.tsx
+msgctxt "where an App or a workflow stands"
+msgid "Live"
+msgstr "Live"
+
 #: src/workflows/workflow-rows.tsx
 msgctxt "workflows that are on"
 msgid "Live"
 msgstr "Live"
+
+#: src/drafts/share-dialog.tsx
+msgid "Live · {liveLabel}"
+msgstr "Live · {liveLabel}"
 
 #: src/drafts/share-with-team.tsx
 msgid "Live, {named}"
@@ -14942,6 +14962,7 @@ msgstr "Niet aangeboden in je organisatie. Vraag een beheerder om het in te scha
 msgid "Not out yet"
 msgstr "Nog niet verstuurd"
 
+#: src/drafts/share-dialog.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Not published yet"
 msgstr "Nog niet gepubliceerd"
@@ -15694,11 +15715,16 @@ msgstr "Alleen de bouwers openen het, en de triggers gaan niet af, tot het met h
 msgid "Only its last four characters are shown again."
 msgstr "Alleen de laatste vier tekens worden nog getoond."
 
+#: src/drafts/share-dialog.tsx
+msgid "Only its owner can open it."
+msgstr "Alleen de eigenaar heeft toegang."
+
 #: src/error-words.ts
 msgid "Only mail items can leave out similar ones."
 msgstr "Alleen e-mails kunnen vergelijkbare berichten weglaten."
 
 #: src/brain/upload-files-dialog.tsx
+#: src/drafts/share-dialog.tsx
 msgid "Only me"
 msgstr "Alleen ik"
 
@@ -15727,6 +15753,10 @@ msgstr "Alleen de eerste {runsPageSize} runs tellen mee."
 #: src/workflows/runs-panel.tsx
 msgid "Only the newest {newest} runs show here."
 msgstr "Alleen de nieuwste {newest} runs staan hier."
+
+#: src/drafts/share-dialog.tsx
+msgid "Only the owner"
+msgstr "Alleen de eigenaar"
 
 #: src/routes/decisions.$decision.tsx
 msgid "Only the people this decision is from can answer it."
@@ -15775,6 +15805,10 @@ msgstr "Alleen jij"
 msgctxt "a source nobody else may read"
 msgid "Only you"
 msgstr "Alleen jij"
+
+#: src/drafts/share-dialog.tsx
+msgid "Only you can open it."
+msgstr "Alleen jij hebt toegang."
 
 #: src/brain/sources-page.tsx
 msgid "Only you can read this upload."
@@ -16530,6 +16564,10 @@ msgctxt "Microsoft 365's contacts and directory, a group of tools"
 msgid "People"
 msgstr "Personen"
 
+#: src/drafts/share-dialog.tsx
+msgid "People & teams"
+msgstr "Mensen en teams"
+
 #: src/workflows/canvas/action-picker.tsx
 msgid "People and timing"
 msgstr "Mensen en timing"
@@ -17028,6 +17066,7 @@ msgstr "Pakketten voorgesteld"
 msgid "Providers"
 msgstr "Aanbieders"
 
+#: src/drafts/share-dialog.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Publish"
 msgstr "Publiceren"
@@ -17050,6 +17089,7 @@ msgstr "Publiceer hem met een pagina."
 
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
+#: src/drafts/share-dialog.tsx
 msgctxt "an App's status"
 msgid "Published"
 msgstr "Gepubliceerd"
@@ -19518,6 +19558,10 @@ msgstr "Stel de agent alleen voor jezelf in."
 msgid "Set its triggers"
 msgstr "Triggers instellen"
 
+#: src/drafts/share-dialog.tsx
+msgid "Set link"
+msgstr "Link instellen"
+
 #: src/apps/app-settings.tsx
 msgid "Set the link"
 msgstr "Link instellen"
@@ -19608,7 +19652,7 @@ msgctxt "a Brain page's link"
 msgid "Share"
 msgstr "Delen"
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/share-dialog.tsx
 msgid "Share {name}"
 msgstr "{name} delen"
 
@@ -20973,6 +21017,10 @@ msgstr "Niet meer delen"
 #: src/drafts/sharing.tsx
 msgid "Stop sharing with {gone}?"
 msgstr "Stoppen met delen met {gone}?"
+
+#: src/drafts/sharing.tsx
+msgid "Stop sharing with everyone?"
+msgstr "Stoppen met delen met iedereen?"
 
 #: src/interview/research.tsx
 msgid "Stop taking part"
@@ -22895,19 +22943,19 @@ msgstr "Ze gebruiken"
 msgid "They will read exactly what is below, as someone's own word, without your name. Your own memory stays yours alone, and you can take the copy back."
 msgstr "Zij lezen precies wat hieronder staat, als iemands eigen woord, zonder je naam. Je eigen herinnering blijft van jou alleen, en je kunt de kopie terugnemen."
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/share-dialog.tsx
 msgid "They'll find it under Apps once it is published."
 msgstr "Ze vinden de app onder Apps zodra die is gepubliceerd."
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/share-dialog.tsx
 msgid "They'll find it under Apps, and see it as it is now."
 msgstr "Ze vinden het onder Apps en zien het zoals het nu is."
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/share-dialog.tsx
 msgid "They'll find it under Workflows once it is published."
 msgstr "Ze vinden het onder Workflows zodra het gepubliceerd is."
 
-#: src/drafts/share-with-team.tsx
+#: src/drafts/share-dialog.tsx
 msgid "They'll find it under Workflows, and run it as it is now."
 msgstr "Ze vinden het onder Workflows en voeren het uit zoals het nu is."
 
@@ -25309,6 +25357,7 @@ msgstr "versie {version}"
 #: src/brain/brain.ts
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
+#: src/drafts/share-dialog.tsx
 #: src/drafts/share-with-team.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
@@ -26710,6 +26759,7 @@ msgstr "Wie hem mag vragen"
 msgid "Who can change them?"
 msgstr "Wie kan ze wijzigen?"
 
+#: src/drafts/share-dialog.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Who can open it"
 msgstr "Wie de app kan openen"

@@ -38,6 +38,7 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
@@ -381,6 +382,116 @@ const ShareWith = ({
                 }
                 setRemoving(undefined);
               }}
+              variant="destructive"
+            >
+              {t`Stop sharing`}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+};
+
+/**
+ * The order to take everyone's access away in: whoever does it last, and
+ * the access that lets them do it last of all, as core refuses the rest
+ * once a builder it was shared with no longer has it.
+ */
+const viewerLast = (
+  members: readonly SubjectMember[],
+  viewer: Pick<Identity, "userId" | "teams">
+): SubjectMember[] => {
+  const rank = ({ type, id, role }: SubjectMember): number => {
+    const theirs =
+      type === "person"
+        ? id === viewer.userId
+        : viewer.teams.some((team) => team.id === id);
+    if (!theirs) {
+      return 0;
+    }
+    return role === "builder" ? 2 : 1;
+  };
+  return members.toSorted((one, other) => rank(one) - rank(other));
+};
+
+/**
+ * Asks, then takes away everyone's access but its owner's and the admins',
+ * one after another, for Share's dialog. Whom it is shared with is read
+ * again whatever came of it: one that failed may follow others that didn't.
+ */
+export const StopSharingWithEveryone = ({
+  subject,
+  members,
+  viewer,
+  open,
+  onOpenChange,
+  onChanged,
+  onStopped,
+}: {
+  subject: ChatSubject;
+  members: readonly SubjectMember[];
+  /** Who is signed in, whose own access goes last. */
+  viewer: Pick<Identity, "userId" | "teams">;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Told whom it is shared with may have changed, to read it again. */
+  onChanged: () => void;
+  /** Told once nobody it was shared with has access. */
+  onStopped: () => void;
+}) => {
+  const { t } = useLingui();
+  const router = useRouter();
+  const { failure, run } = useCoreAction();
+  const count = members.length;
+  const stop = async (): Promise<void> => {
+    let done = false;
+    await run(async (session) => {
+      await changeThenRefresh(
+        async () => {
+          const api = membersOf(session, subject.kind);
+          for (const { type, id } of viewerLast(members, viewer)) {
+            // oxlint-disable-next-line no-await-in-loop -- the viewer's own access goes last
+            await api.remove(subject.id, { type, id });
+          }
+          done = true;
+        },
+        async () => {
+          await router.invalidate({ sync: true });
+        }
+      );
+    });
+    onChanged();
+    if (!done) {
+      throw new Error("Still shared.");
+    }
+    onStopped();
+    onOpenChange(false);
+  };
+  return (
+    <>
+      {failure === undefined ? null : (
+        <Alert variant="destructive">
+          <AlertTitle>{failure}</AlertTitle>
+        </Alert>
+      )}
+      <AlertDialog onOpenChange={onOpenChange} open={open}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t`Stop sharing with everyone?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t`${plural(count, {
+                one: "# person or team can no longer open it, and their open pages of it stop within seconds. You can share it with them again.",
+                other:
+                  "# people and teams can no longer open it, and their open pages of it stop within seconds. You can share it with them again.",
+              })}`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel />
+            <Button
+              errorText={t`Couldn't stop sharing`}
+              onClick={stop}
               variant="destructive"
             >
               {t`Stop sharing`}

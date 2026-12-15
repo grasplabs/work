@@ -649,6 +649,43 @@ const dialogTitled = (title: string): HTMLElement | null =>
 /** The dialog Share opens, once open. */
 const sheet = (): HTMLElement | null => dialogTitled("Share");
 
+/** The button in Share's dialog called `name`. */
+const sheetButton = (name: string): HTMLButtonElement => {
+  const found = [...(sheet()?.querySelectorAll("button") ?? [])].find(
+    (each) => nameOf(each) === name
+  );
+  if (found === undefined) {
+    throw new Error(`No button ${name} in Share's dialog`);
+  }
+  return found;
+};
+
+/** Who Share's dialog says can open the App, and whether it offers to add someone. */
+const audience = () => ({
+  chosen: ["Only me", "Only the owner", "People & teams"].filter((name) =>
+    [...(sheet()?.querySelectorAll("[aria-pressed=true]") ?? [])].some(
+      (each) => each.textContent === name
+    )
+  ),
+  adds:
+    sheet()?.querySelector("input[aria-label='Add people or teams']") !== null,
+});
+
+/** The question on top of Share's dialog, once asked. */
+const stopQuestion = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[role="alertdialog"]');
+
+/** Answers the question with the button called `name`. */
+const answerStop = async (name: string): Promise<void> => {
+  const found = [...(stopQuestion()?.querySelectorAll("button") ?? [])].find(
+    (each) => nameOf(each) === name
+  );
+  if (found === undefined) {
+    throw new Error(`No answer ${name}`);
+  }
+  await press(found);
+};
+
 /** Picks `name` in Share's dialog and adds them, as its list does. */
 const shareWith = async (name: string): Promise<void> => {
   const box = sheet()?.querySelector<HTMLInputElement>(
@@ -3101,21 +3138,30 @@ describe(AppWorkspace, () => {
     const before = { highlighted: highlighted(shareButton()) };
 
     await press(shareButton());
+    const first = audience();
+    await press(sheetButton("People & teams"));
     const shown = {
       title: sheet()?.querySelector("h2")?.textContent,
+      audience: audience(),
       sees: says("They'll find it under Apps, and see it as it is now."),
     };
     await shareWith("Finance team");
 
     expect({
       before,
+      first,
       shown,
       published,
       calls: fake.calls,
     }).toStrictEqual({
       // Publish is the page's main action, never Share.
       before: { highlighted: false },
-      shown: { title: "Share Invoices", sees: true },
+      first: { chosen: ["Only me"], adds: false },
+      shown: {
+        title: "Share Invoices",
+        audience: { chosen: ["People & teams"], adds: true },
+        sees: true,
+      },
       published: [],
       calls: ["share team:t-fin as user"],
     });
@@ -3135,10 +3181,144 @@ describe(AppWorkspace, () => {
     await settled();
 
     await press(shareButton());
+    const alone = says("Only you can open it.");
+    await press(sheetButton("People & teams"));
+    const found = says("They'll find it under Apps once it is published.");
+    // Nobody was added: back at once, with nothing to ask.
+    await press(sheetButton("Only me"));
 
-    expect(
-      says("They'll find it under Apps once it is published.")
-    ).toBeTruthy();
+    expect({
+      alone,
+      found,
+      back: audience(),
+      asked: stopQuestion() !== null,
+    }).toStrictEqual({
+      alone: true,
+      found: true,
+      back: { chosen: ["Only me"], adds: false },
+      asked: false,
+    });
+  });
+
+  it("asks before Only me takes everyone's access away, and takes it only on a yes", async () => {
+    const fake = fakeApps({
+      sharedWith: [memberOf("team", "t-fin"), memberOf("person", "p-bo")],
+    });
+    await opened(fake.apps, builder, "chat-unsharing");
+    await settled();
+
+    await press(shareButton());
+    const first = audience();
+    await press(sheetButton("Only me"));
+    const asks = {
+      title: stopQuestion()?.querySelector("h2")?.textContent,
+      says: says("2 people and teams can no longer open it"),
+    };
+    await answerStop("Cancel");
+    const kept = { ...audience(), calls: [...fake.calls] };
+    await press(sheetButton("Only me"));
+    await answerStop("Stop sharing");
+    await settled();
+
+    expect({
+      first,
+      asks,
+      kept,
+      calls: fake.calls,
+      after: audience(),
+    }).toStrictEqual({
+      first: { chosen: ["People & teams"], adds: true },
+      asks: { title: "Stop sharing with everyone?", says: true },
+      kept: { chosen: ["People & teams"], adds: true, calls: [] },
+      calls: ["unshare team:t-fin", "unshare person:p-bo"],
+      after: { chosen: ["Only me"], adds: false },
+    });
+  });
+
+  it("takes a builder's own access away last, as core refuses them the rest without it, and says the App is its owner's then", async () => {
+    const fake = fakeApps({
+      sharedWith: [
+        { ...memberOf("person", "p-bo"), role: "builder" },
+        memberOf("team", "t-fin"),
+      ],
+    });
+    await opened(
+      fake.apps,
+      { ...builder, userId: "p-bo", email: "bo@acme.test", name: "Bo" },
+      "chat-unsharing-builder"
+    );
+    await settled();
+
+    await press(shareButton());
+    await press(sheetButton("Only the owner"));
+    await answerStop("Stop sharing");
+    await settled();
+
+    expect({ calls: fake.calls, after: audience() }).toStrictEqual({
+      calls: ["unshare team:t-fin", "unshare person:p-bo"],
+      after: { chosen: ["Only the owner"], adds: false },
+    });
+  });
+
+  it("copies the App's address from Share, and says so on the button", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {
+      await Promise.resolve();
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    await opened(fakeApps().apps, builder, "chat-copying");
+    await settled();
+
+    await press(shareButton());
+    const shown = sheet()?.textContent.includes(
+      `${window.location.host}/apps/invoice-desk`
+    );
+    await press(sheetButton("Copy link"));
+
+    expect({
+      shown,
+      copied: writeText.mock.calls,
+      says: nameOf(sheetButton("Copied")),
+    }).toStrictEqual({
+      shown: true,
+      copied: [[`${window.location.origin}/apps/invoice-desk`]],
+      says: "Copied",
+    });
+  });
+
+  it("leads from Share to the App's own link, and to Publish while it is not live", async () => {
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-share-options"
+    );
+    await settled();
+
+    await press(shareButton());
+    await press(sheetButton("Set link"));
+    const linking = {
+      link: dialogTitled("Link to Invoices") !== null,
+      share: sheet() !== null,
+    };
+    takenDown();
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-share-publish"
+    );
+    await settled();
+    await press(shareButton());
+    await press(sheetButton("Publish"));
+
+    expect({
+      linking,
+      publishing: { publish: panel() !== null, share: sheet() !== null },
+    }).toStrictEqual({
+      linking: { link: true, share: false },
+      publishing: { publish: true, share: false },
+    });
   });
 
   it("publishes the App's version as it is, with nothing live yet and changes that change nothing, as an App made from a blueprint has", async () => {

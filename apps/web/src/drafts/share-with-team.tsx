@@ -38,7 +38,6 @@ import {
   DatabaseIcon,
   Icon,
   KeyIcon,
-  LinkIcon,
   SparklesIcon,
   TriangleAlertIcon,
   UploadIcon,
@@ -65,22 +64,23 @@ import {
 import type { FileGroup } from "../apps/draft-changes.tsx";
 import { fixQuestion } from "../apps/fix-with-grasp.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
-import { copyText } from "../copy.ts";
 import type { Session } from "../core.ts";
 import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { ConfirmChange, useDraftChange } from "./draft-history.tsx";
 import type { Asked } from "./draft-history.tsx";
 import { isConflict, publishFailureText, settled } from "./publish-errors.ts";
-import { memberNames, ShareMembersAccess } from "./sharing.tsx";
+import { ShareDialog } from "./share-dialog.tsx";
+import type { Shared } from "./share-dialog.tsx";
+import { memberNames } from "./sharing.tsx";
 import { hasChanges } from "./use-draft.ts";
 
 // The end of the bar of an App's workspace and of a workflow's page alike
 // (`ShareWithTeam`): Share, then Publish, highlighted when there are changes. A
 // workflow's bar keeps Publish alone: its sidebar has Sharing.
 //
-// Share opens a dialog of whom it is shared with, as its Sharing settings
-// list them (sharing.tsx), with Copy link.
+// Share opens its own dialog (share-dialog.tsx): who can open it, its link,
+// and whom it is shared with, as its Sharing settings list them.
 //
 // Publish opens a dialog that says where it stands (live and at which
 // version, or not yet), an App's address, who can open it, and how the
@@ -429,18 +429,6 @@ const versionToPublish = (
   (live === null || draft.liveOutdated)
     ? draft.base
     : undefined;
-
-/** What is shared: the subject, its name, owner and live version. */
-interface Shared {
-  subject: ChatSubject;
-  name: string;
-  /** Its owner, who has it always: never offered. */
-  owner: string;
-  /** The version live now; null before the first. */
-  live: number | null;
-  /** The live version's label (`YY.MM.N`); null before the first. */
-  liveLabel: string | null;
-}
 
 /** Once core made the version live, a failed refresh cannot undo it. */
 const refreshedAfterPublish = async (
@@ -804,76 +792,6 @@ const PublishDialog = ({
   );
 };
 
-/** What Share's dialog says they'll find, for its kind, live or not yet. */
-const useFoundUnder = ({ subject, live }: Shared): string => {
-  const { t } = useLingui();
-  if (subject.kind === "app") {
-    return live === null
-      ? t`They'll find it under Apps once it is published.`
-      : t`They'll find it under Apps, and see it as it is now.`;
-  }
-  return live === null
-    ? t`They'll find it under Workflows once it is published.`
-    : t`They'll find it under Workflows, and run it as it is now.`;
-};
-
-/** Share's dialog: whom it is shared with, as its Sharing settings list them, with Copy link and Done. */
-const ShareDialog = ({
-  shared,
-  members,
-  open,
-  onOpenChange,
-  onShared,
-}: {
-  shared: Shared;
-  members: readonly SubjectMember[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onShared: () => void;
-}) => {
-  const { t } = useLingui();
-  const { subject, name, owner } = shared;
-  const found = useFoundUnder(shared);
-  const path =
-    subject.kind === "app" ? `/apps/${subject.id}` : `/workflows/${subject.id}`;
-  return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t`Share ${name}`}</DialogTitle>
-          <DialogDescription>{found}</DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          <ShareMembersAccess
-            members={members}
-            onChanged={onShared}
-            owner={owner}
-            subject={subject}
-          />
-        </DialogBody>
-        <DialogFooter>
-          <Button
-            onClick={() => {
-              void (async () => {
-                if (await copyText(`${window.location.origin}${path}`)) {
-                  toast.success(t`Link copied`);
-                  return;
-                }
-                toast.error(t`Copying didn't work`);
-              })();
-            }}
-            variant="outline"
-          >
-            <Icon icon={LinkIcon} />
-            {t`Copy link`}
-          </Button>
-          <DialogClose>{t`Done`}</DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-};
-
 // A fresh review supersedes the canvas's check of the same draft. The
 // button still opens the review when it explains why publishing has to wait.
 const publishBlocked = (
@@ -1023,8 +941,17 @@ export const ShareWithTeam = ({
         shared={shared}
       />
       <ShareDialog
+        app={app}
         members={members}
+        onLink={() => {
+          setSharing(false);
+          setLinking(true);
+        }}
         onOpenChange={setSharing}
+        onOpenPublish={() => {
+          setSharing(false);
+          openPublish();
+        }}
         onShared={told}
         open={sharing}
         shared={shared}
