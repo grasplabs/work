@@ -1,3 +1,4 @@
+import { brainOf } from "@grasp-os/brain-next/contract";
 import { mailAbout } from "@grasp-os/runtime/connector";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { homeBriefSchema } from "@grasp-os/shared/home-preferences";
@@ -13,15 +14,19 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { addSource, removeSource } from "../src/brain-next.ts";
+import {
+  addSource,
+  ownSyncedReaderAs,
+  removeSource,
+} from "../src/brain-next.ts";
 import { runSync } from "../src/brain-sync.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
+  drainDueHomeBriefs,
   homeBriefAutoMinIntervalMs,
   homeBriefMailWindowMs,
   makeHomeBrief,
-  refreshAffectedHomes,
 } from "../src/home-brief.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
@@ -3707,7 +3712,8 @@ describe("a person's Home brief", slow, () => {
     const sourceId = crypto.randomUUID();
     const optOutSourceId = crypto.randomUUID();
 
-    // User with no brief and no saved preferences is NOT auto-refreshed.
+    // User with no brief and no saved preferences: `runSync` queues them, then
+    // `home.auto_refresh` (`drainDueHomeBriefs`) sees they are ineligible and drops the row.
     await runSync(
       makeSyncEnv(
         optOutMail,
@@ -3717,13 +3723,17 @@ describe("a person's Home brief", slow, () => {
         "msg-optout-1",
         "Opt-out mail",
         "thr-optout-1"
-      ),
-      undefined,
-      refreshAffectedHomes
+      )
     );
+    await drainDueHomeBriefs(env, new Date());
     const optOutBrief = await optOut.api.home.brief();
+    const optOutDueLeft = await env.DB.prepare(
+      "SELECT count(*) AS count FROM home_brief_due WHERE user_id = ?"
+    )
+      .bind(optOut.userId)
+      .first<{ count: number }>();
 
-    // First incoming mail for `me` triggers automatic background Home brief refresh!
+    // First incoming mail for `me`: `runSync` only marks `home_brief_due` (0 model calls in `brain.sync`).
     await runSync(
       makeSyncEnv(
         gmail,
@@ -3733,14 +3743,16 @@ describe("a person's Home brief", slow, () => {
         "msg-auto-1",
         "First auto mail",
         "thr-auto-1"
-      ),
-      undefined,
-      refreshAffectedHomes
+      )
     );
+    const t0 = new Date();
+    const callsInsideSync = asked().length;
+    await drainDueHomeBriefs(env, t0);
     const afterFirstAuto = await me.api.home.brief();
     const callsAfterFirstAuto = asked().length;
 
-    // Second incoming mail seconds later is debounced (within 5 min): 0 extra LLM calls.
+    // Second incoming mail 1 minute later (during 5-min cooldown): `drainDueHomeBriefs`
+    // reschedules `due_at` instead of dropping the email!
     await runSync(
       makeSyncEnv(
         gmail,
@@ -3750,27 +3762,75 @@ describe("a person's Home brief", slow, () => {
         "msg-auto-2",
         "Second auto mail",
         "thr-auto-2"
-      ),
-      undefined,
-      refreshAffectedHomes
+      )
     );
+    const tDuringCooldown = new Date(t0.getTime() + 60_000);
+    await drainDueHomeBriefs(env, tDuringCooldown);
     const afterDebounced = await me.api.home.brief();
     const callsAfterDebounced = asked().length;
+    const rescheduledRow = await env.DB.prepare(
+      "SELECT due_at AS dueAt FROM home_brief_due WHERE user_id = ?"
+    )
+      .bind(me.userId)
+      .first<{ dueAt: number }>();
 
-    // Manual "Look again" is NOT blocked by the 5-minute auto-refresh debounce.
-    const manualAfterDebounce = await me.api.home.makeBrief();
+    // Once the 5-minute cooldown elapses, the queued 2nd email automatically refreshes!
+    const tAfterCooldown = new Date(
+      t0.getTime() + homeBriefAutoMinIntervalMs + 1000
+    );
+    await drainDueHomeBriefs(env, tAfterCooldown);
+    const afterCooldownDrain = await me.api.home.brief();
+    const callsAfterCooldownDrain = asked().length;
+
+    // Manual "Look again" is NOT blocked even right after an auto-refresh cooldown starts.
+    const manualDuringCooldown = await me.api.home.makeBrief();
     const callsAfterManual = asked().length;
 
-    // Once 5 minutes elapse, auto-refresh runs cleanly again (with 0 extra LLM calls since both threads are cached!).
-    const laterOutcome = await autoRefreshHomeBrief(
-      env,
-      me.userId,
-      new Date(Date.now() + homeBriefAutoMinIntervalMs + 1000)
+    // L1: For a prefs-only user (no brief yet) whose model fails during auto-refresh,
+    // `releaseHomeBrief` preserves `auto_refreshed_at` so a retry within 5 min reschedules.
+    const failingUser = await signedInApi(idp, "user");
+    const failingGmail = await gmailConnection(
+      failingUser.userId,
+      "fail@acme.test"
     );
-    const callsAfterLaterAuto = asked().length;
+    await choosing(failingUser, [failingGmail]);
+    await synced(
+      failingUser.userId,
+      failingGmail,
+      mailText({
+        from: "Client <client@partner.test>",
+        to: ["fail@acme.test"],
+        subject: "Failing auto mail",
+        body: "Can you confirm?",
+      }),
+      message({
+        at: new Date(t0.getTime() - 30_000),
+        thread: "thr-fail-auto",
+        from: "client@partner.test",
+        to: ["fail@acme.test"],
+        subject: "Failing auto mail",
+        sent: false,
+      })
+    );
+    await briefing(() => ({
+      status: 400,
+      errorType: "invalid_request_error",
+    }));
+    const firstFailOutcome = await autoRefreshHomeBrief(
+      env,
+      failingUser.userId,
+      t0
+    );
+    const retryWithinCooldown = await autoRefreshHomeBrief(
+      env,
+      failingUser.userId,
+      new Date(t0.getTime() + 60_000)
+    );
 
     expect({
       optOutHasBrief: optOutBrief.brief !== null,
+      optOutDueLeft: optOutDueLeft?.count ?? 0,
+      callsInsideSync,
       afterFirstAutoTitles: afterFirstAuto.brief?.entries.map(
         ({ text }) => text
       ),
@@ -3779,25 +3839,410 @@ describe("a person's Home brief", slow, () => {
         ({ text }) => text
       ),
       callsAfterDebounced,
-      manualAfterDebounceTitles: manualAfterDebounce.brief?.entries.map(
+      rescheduledAtLeastCooldown:
+        (rescheduledRow?.dueAt ?? 0) >=
+        t0.getTime() + homeBriefAutoMinIntervalMs,
+      afterCooldownTitles: afterCooldownDrain.brief?.entries.map(
+        ({ text }) => text
+      ),
+      callsAfterCooldownDrain,
+      manualDuringCooldownTitles: manualDuringCooldown.brief?.entries.map(
         ({ text }) => text
       ),
       callsAfterManual,
-      laterOutcome,
-      callsAfterLaterAuto,
+      firstFailOutcome,
+      retryWithinCooldownStatus: retryWithinCooldown.status,
     }).toStrictEqual({
       optOutHasBrief: false,
+      optOutDueLeft: 0,
+      callsInsideSync: 0,
       afterFirstAutoTitles: ["Reply on First auto mail"],
       callsAfterFirstAuto: 1,
       afterDebouncedTitles: ["Reply on First auto mail"],
       callsAfterDebounced: 1,
-      manualAfterDebounceTitles: [
+      rescheduledAtLeastCooldown: true,
+      afterCooldownTitles: [
+        "Reply on Second auto mail",
+        "Reply on First auto mail",
+      ],
+      callsAfterCooldownDrain: 2,
+      manualDuringCooldownTitles: [
         "Reply on Second auto mail",
         "Reply on First auto mail",
       ],
       callsAfterManual: 2,
-      laterOutcome: "refreshed",
-      callsAfterLaterAuto: 2,
+      firstFailOutcome: { status: "failed" },
+      retryWithinCooldownStatus: "reschedule",
+    });
+  });
+
+  it("invalidates per-thread cache when the organization's calendar day or active small model changes", async () => {
+    const me = await signedInApi(idp, "user");
+    const mine = "day@acme.test";
+    const gmail = await gmailConnection(me.userId, mine);
+    await worksIn("UTC");
+
+    const day1 = new Date("2027-04-10T10:00:00Z");
+    const day2 = new Date("2027-04-11T10:00:00Z");
+    await synced(
+      me.userId,
+      gmail,
+      mailText({
+        from: "Elena <elena@partner.test>",
+        to: [mine],
+        subject: "Sign before 17:00 today",
+        body: "Please sign the order form before 17:00 today.",
+      }),
+      message({
+        at: new Date("2027-04-10T09:00:00Z"),
+        thread: "thr-day-model",
+        from: "elena@partner.test",
+        to: [mine],
+        subject: "Sign before 17:00 today",
+        sent: false,
+      })
+    );
+
+    const asked = await briefing(() =>
+      answering({
+        threads: [
+          {
+            thread: 1,
+            title: "Sign the order form",
+            summary: "Elena asks for your signature.",
+          },
+        ],
+      })
+    );
+
+    const who = await me.api.whoami();
+    const prefs = reading([gmail]);
+    const usable = usableAs([{ id: gmail, account: mine }]);
+
+    // Pass 1 on Day 1: model runs and produces a cached decision.
+    const first = await makeHomeBrief(env, who, prefs, usable, day1);
+    const cache1 = new Map(
+      first.threadDecisions.map((d) => [d.threadKey, d] as const)
+    );
+
+    // Pass 2 on Day 1 (later same day): cache hit -> 0 extra LLM calls.
+    await makeHomeBrief(
+      env,
+      who,
+      prefs,
+      usable,
+      new Date("2027-04-10T15:00:00Z"),
+      first.brief,
+      cache1
+    );
+    const callsSameDay = asked().length;
+
+    // Pass 3 on Day 2 (new companyDay): cache miss -> LLM re-evaluates.
+    const onDay2 = await makeHomeBrief(
+      env,
+      who,
+      prefs,
+      usable,
+      day2,
+      first.brief,
+      cache1
+    );
+    const callsNewDay = asked().length;
+    const cache2 = new Map(
+      onDay2.threadDecisions.map((d) => [d.threadKey, d] as const)
+    );
+
+    // Pass 4 on Day 2 after switching the organization's small model: cache miss -> LLM re-evaluates.
+    await env.DB.prepare(
+      "INSERT INTO org_settings (kind, value, updated_at) VALUES ('ai_small_model', ?, ?) ON CONFLICT (kind) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    )
+      .bind(
+        JSON.stringify({ model: "anthropic/claude-sonnet-4-5" }),
+        Date.now()
+      )
+      .run();
+    await makeHomeBrief(env, who, prefs, usable, day2, onDay2.brief, cache2);
+    const callsAfterModelSwitch = asked().length;
+    const modelChanged =
+      modelOf(asked()[1]?.body) !== modelOf(asked()[2]?.body);
+
+    expect({
+      callsSameDay,
+      callsNewDay,
+      callsAfterModelSwitch,
+      modelChanged,
+    }).toStrictEqual({
+      callsSameDay: 1,
+      callsNewDay: 2,
+      callsAfterModelSwitch: 3,
+      modelChanged: true,
+    });
+  });
+
+  it("does not index about facts for HTML attachments, non-HTML files, HTML events, or shared connections", async () => {
+    const me = await signedInApi(idp, "user");
+    const mine = "neg@acme.test";
+    const gmail = await gmailConnection(me.userId, mine);
+    const { id: sharedConn } = await connectorConnection([]);
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'google', server_kind = 'native', server = 'google-workspace' WHERE id = ?"
+      )
+      .bind(sharedConn)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, 'test-admin', ?)"
+    )
+      .bind(sharedConn, Date.now())
+      .run();
+
+    const sentAt = new Date(Date.now() - 60_000);
+    const sampleMailAbout = message({
+      at: sentAt,
+      thread: "thr-neg",
+      from: "sender@partner.test",
+      to: [mine],
+      subject: "Negative test",
+      sent: false,
+    });
+    const sampleEventAbout = event(sentAt.toISOString(), "HTML event");
+    const htmlBase64 = toBase64(
+      new TextEncoder().encode("<p>Some HTML body content</p>")
+    );
+    const csvBase64 = toBase64(new TextEncoder().encode("col1,col2\n1,2\n"));
+    const gmailSource = crypto.randomUUID();
+    const calSource = crypto.randomUUID();
+    const sharedSource = crypto.randomUUID();
+    let offered = [
+      {
+        id: crypto.randomUUID(),
+        createdAt: Date.now(),
+        triggered: false,
+        event: JSON.stringify({
+          id: "evt-neg-mail",
+          connection: gmail,
+          owner: me.userId,
+          action: "gmail_list",
+          type: "google-workspace/gmail",
+          payload: {
+            sequence: 1,
+            part: 1,
+            parts: 1,
+            stream: "changes",
+            more: false,
+            complete: false,
+            source: gmailSource,
+            records: [
+              {
+                id: "att-html",
+                kind: "mail",
+                title: "attachment.html",
+                partOf: "msg-parent",
+                version: "v1",
+                changedAt: sentAt.toISOString(),
+                changedBy: null,
+                readers: [],
+              },
+              {
+                id: "file-csv",
+                kind: "mail",
+                title: "report.csv",
+                partOf: null,
+                version: "v1",
+                changedAt: sentAt.toISOString(),
+                changedBy: null,
+                readers: [],
+              },
+            ],
+            deleted: [],
+          },
+        }),
+      },
+      {
+        id: crypto.randomUUID(),
+        createdAt: Date.now(),
+        triggered: false,
+        event: JSON.stringify({
+          id: "evt-neg-cal",
+          connection: gmail,
+          owner: me.userId,
+          action: "calendar_list",
+          type: "google-workspace/calendar",
+          payload: {
+            sequence: 1,
+            part: 1,
+            parts: 1,
+            stream: "changes",
+            more: false,
+            complete: false,
+            source: calSource,
+            records: [
+              {
+                id: "ev-html",
+                kind: "event",
+                title: "HTML event",
+                partOf: null,
+                version: "v1",
+                changedAt: sentAt.toISOString(),
+                changedBy: null,
+                readers: [],
+              },
+            ],
+            deleted: [],
+          },
+        }),
+      },
+      {
+        id: crypto.randomUUID(),
+        createdAt: Date.now(),
+        triggered: false,
+        event: JSON.stringify({
+          id: "evt-neg-shared",
+          connection: sharedConn,
+          owner: null,
+          action: "gmail_list",
+          type: "google-workspace/gmail",
+          payload: {
+            sequence: 1,
+            part: 1,
+            parts: 1,
+            stream: "changes",
+            more: false,
+            complete: false,
+            source: sharedSource,
+            records: [
+              {
+                id: "shared-html",
+                kind: "mail",
+                title: "Shared HTML mail",
+                partOf: null,
+                version: "v1",
+                changedAt: sentAt.toISOString(),
+                changedBy: null,
+                readers: [],
+              },
+            ],
+            deleted: [],
+          },
+        }),
+      },
+    ];
+
+    const syncEnv: Env = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown => {
+          if (name === "syncBrainSources") {
+            return () => ({ picks: [], listed: [], held: [] });
+          }
+          if (name === "takeBrainPages") {
+            return () => offered;
+          }
+          if (name === "ackBrainPages") {
+            return () => {
+              offered = [];
+            };
+          }
+          if (name === "readSyncContent") {
+            return (request: { ids: string[] }) => ({
+              contents: request.ids.flatMap((id) => {
+                if (id === "att-html" || id === "shared-html") {
+                  return [
+                    {
+                      id,
+                      about: sampleMailAbout,
+                      content: {
+                        type: "file",
+                        contentType: "text/html",
+                        base64: htmlBase64,
+                      },
+                    },
+                  ];
+                }
+                if (id === "file-csv") {
+                  return [
+                    {
+                      id,
+                      about: sampleMailAbout,
+                      content: {
+                        type: "file",
+                        contentType: "text/csv",
+                        base64: csvBase64,
+                      },
+                    },
+                  ];
+                }
+                if (id === "ev-html") {
+                  return [
+                    {
+                      id,
+                      about: sampleEventAbout,
+                      content: {
+                        type: "file",
+                        contentType: "text/html",
+                        base64: htmlBase64,
+                      },
+                    },
+                  ];
+                }
+                return [];
+              }),
+              notHeld: [],
+            });
+          }
+          const value: unknown = Reflect.get(target, name);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      }),
+    };
+
+    await runSync(syncEnv);
+
+    const reader = await ownSyncedReaderAs(env, me.userId);
+    const sharedStore = brainOf(inJurisdiction(env, env.BRAIN_STORE));
+    const windowFrom = new Date(sentAt.getTime() - 60_000);
+    const windowUntil = new Date(sentAt.getTime() + 60_000);
+    const [mailAbouts, eventAbouts, sharedOwnAbouts, sharedStoreAbouts] =
+      await Promise.all([
+        reader.about(gmail, {
+          kind: "mail",
+          from: windowFrom,
+          until: windowUntil,
+        }),
+        reader.about(gmail, {
+          kind: "event",
+          from: windowFrom,
+          until: windowUntil,
+        }),
+        reader.about(sharedConn, {
+          kind: "mail",
+          from: windowFrom,
+          until: windowUntil,
+        }),
+        sharedStore.listAbout({
+          reader: { person: me.userId, groups: [] },
+          kind: "mail",
+          prefixes: [`sync:${sharedConn}/`],
+          from: windowFrom,
+          until: windowUntil,
+        }),
+      ]);
+
+    expect({
+      offeredLeft: offered.length,
+      mailAboutCount: mailAbouts.sources.length,
+      eventAboutCount: eventAbouts.sources.length,
+      sharedOwnAboutCount: sharedOwnAbouts.sources.length,
+      sharedStoreAboutCount: sharedStoreAbouts.sources.length,
+    }).toStrictEqual({
+      offeredLeft: 0,
+      mailAboutCount: 0,
+      eventAboutCount: 0,
+      sharedOwnAboutCount: 0,
+      sharedStoreAboutCount: 0,
     });
   });
 });

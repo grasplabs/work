@@ -61,6 +61,7 @@ import {
   channelAccounts,
   directoryPeople,
   directoryReads,
+  homeBriefDue,
   homeItemState,
   invitations,
   members,
@@ -436,6 +437,9 @@ const recordRemoval = async (
           db
             .delete(homeItemState)
             .where(and(eq(homeItemState.userId, userId), removed)),
+          db
+            .delete(homeBriefDue)
+            .where(and(eq(homeBriefDue.userId, userId), removed)),
           // The asks of theirs that wait: nobody decides a removed person's
           // ask.
           db

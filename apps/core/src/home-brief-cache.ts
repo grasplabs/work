@@ -34,3 +34,10 @@ export const homeBriefThreadDecisionSchema = z.discriminatedUnion("verdict", [
 export type HomeBriefThreadDecision = z.output<
   typeof homeBriefThreadDecisionSchema
 >;
+
+/** Result of attempting to atomically claim a debounced background Home brief refresh. */
+export type AutoBriefClaim =
+  | { status: "claimed" }
+  | { status: "ineligible" }
+  | { status: "busy"; retryAt: number }
+  | { status: "cooldown"; retryAt: number };

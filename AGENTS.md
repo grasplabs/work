@@ -83,7 +83,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 
 - **Each entity owns its state in its own Durable Object.** A chat keeps its transcript in its `ChatSession`, an App its draft in its own object (`AppPreview`), a workflow its draft in its draft object (`DraftWatch`), and each run its checkpoints in its run object. D1 holds only what is queried across entities: lists, roles, versions, grants. New entities follow this pattern.
 - Content only one person may read (their chats, their personal documents) is stored only where that person alone can reach it, such as their own Workspace object.
-- Store a fact once and change it only by an explicit act. Never derive state from build status, timing or another store's rows. Content never changes under a person because something in the background changed.
+- Store a fact once and change it only by an explicit act. Never derive state from build status, timing or another store's rows. Content never changes under a person because something in the background changed (except a person's Home brief, which refreshes from newly synced mail and calendar once they have set up Home).
 - A check that guards a write is part of that write: compare-and-set in the same statement or transaction. Never read a set and write to its members in a later statement.
 - An audited change writes its audit event in the same transaction, to its database's or object's outbox (`apps/core/src/audit-outbox.ts`, `object-outbox.ts`); drains deliver it to the audit log at least once. One event per action, with who, what and counts, not one per affected item.
 - References use stable IDs; a rename changes only a label.

@@ -25,13 +25,14 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SyncAbout } from "@grasp-os/shared/sync";
-import { and, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { defaultTreeAdapter, parse } from "parse5";
 import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
 import { z } from "zod";
 
+import { aiRoutesOf, readAiSettings, smallModelOf } from "./ai-model-choice.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain-next.ts";
 import type {
@@ -47,7 +48,11 @@ import {
   offeredConnections,
   personOf,
 } from "./connections.ts";
-import { homeItemState, personErasures } from "./db/core/schema.ts";
+import {
+  homeBriefDue,
+  homeItemState,
+  personErasures,
+} from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
 import {
@@ -55,7 +60,7 @@ import {
   homeBriefMailWindowMs,
 } from "./home-brief-cache.ts";
 import type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
-import { modelSettings, models } from "./models.ts";
+import { models } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 
@@ -65,10 +70,15 @@ export {
 } from "./home-brief-cache.ts";
 export type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
 
-// A person's Home brief, made when they press for one (home-rpc.ts): their
-// meetings today and tomorrow, and the mail that waits for their answer,
-// from the connections they chose for Home and can still use. Theirs
-// alone, kept only in their own Workspace object.
+// A person's Home brief, refreshed when they ask ("Look again", preceded by a
+// bounded live delta sync in home-rpc.ts) and proactively in the background on
+// the dedicated `home.auto_refresh` clock task when `brain.sync` ingests new
+// personal mail or calendar items for people who already have a brief or saved
+// Home preferences (debounced to `homeBriefAutoMinIntervalMs`): their meetings
+// today and tomorrow, and the mail that waits for their answer, from the
+// connections they chose for Home and can still use. Theirs alone, kept only
+// in their own Workspace object alongside its per-thread triage cache
+// (`home_brief_threads`).
 //
 // What it reads: the facts a person's own mail and calendar syncs keep
 // with each item (`SyncAbout`: a message's thread, sender, recipients,
@@ -215,6 +225,21 @@ const briefReads = {
   eventTexts: 48,
   mailPages: 40,
 } as const;
+
+/**
+ * Worst-case subrequests of one brief + surrounding RPC/D1 work, derived
+ * directly from `briefReads` and `shortlistMax` (matching the accounting
+ * comment above): reader/owners/settings/days (~20) + `ownConnections` +
+ * `eventPages` + `eventTexts` + `mailPages` + `shortlistMax` + model call
+ * (~15) + workspace/D1 writes (~10).
+ */
+const maxSubrequestsPerBrief =
+  45 +
+  briefReads.ownConnections +
+  briefReads.eventPages +
+  briefReads.eventTexts +
+  briefReads.mailPages +
+  shortlistMax;
 
 /** What a brief may still read (`briefReads`), taken as it reads. */
 type Budget = { -readonly [Read in keyof typeof briefReads]: number };
@@ -1764,23 +1789,55 @@ const fitted = (head: Head, bytes: number): Head => {
   return fits(fewer) ? fewer : { ...fewer, subject: "" };
 };
 
-/** Hashes active Home rules and the triage prompt version so rule edits invalidate cached verdicts. */
-const rulesHashOf = async (
-  focusRules: readonly string[],
-  muteRules: readonly string[]
-): Promise<string> =>
+/** Formats `at` as `YYYY-MM-DD` in `timeZone`, for day-scoped triage cache invalidation. */
+const companyDayOf = (at: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at);
+
+/** The organization's active small model ID right now, or undefined when no model is configured. */
+const activeSmallModel = async (env: Env): Promise<string | undefined> => {
+  const [routes, { choice, source, small, grasp }] = await Promise.all([
+    aiRoutesOf(env),
+    readAiSettings(env),
+  ]);
+  return smallModelOf(routes, choice, source, small, grasp);
+};
+
+/**
+ * Hashes the triage context that can change a thread's verdict or wording
+ * without the thread itself changing: active Home rules, the organization's
+ * current calendar day (so relative deadlines like "before 17:00 today"
+ * re-evaluate on a new day), the person's own addresses, the active small
+ * model ID, and the prompt version.
+ */
+const triageContextHashOf = async (context: {
+  focusRules: readonly string[];
+  muteRules: readonly string[];
+  companyDay: string;
+  own: ReadonlySet<string>;
+  modelId: string;
+}): Promise<string> =>
   await sha256Hex(
     JSON.stringify({
       v: briefPromptVersion,
-      focusRules: topicsWithin(focusRules),
-      muteRules: topicsWithin(muteRules),
+      focusRules: topicsWithin(context.focusRules),
+      muteRules: topicsWithin(context.muteRules),
+      companyDay: context.companyDay,
+      ownAddressesHash: await sha256Hex(
+        JSON.stringify([...context.own].toSorted())
+      ),
+      modelId: context.modelId,
     })
   );
 
-/** Stable fingerprint of a shortlisted thread under the active rules. */
+/** Stable fingerprint of a shortlisted thread under the active triage context. */
 const threadFingerprintOf = async (
   thread: Thread,
-  rulesHash: string
+  contextHash: string
 ): Promise<string> =>
   await sha256Hex(
     JSON.stringify({
@@ -1788,7 +1845,7 @@ const threadFingerprintOf = async (
       messages: thread.messages,
       latestCiteKey: thread.cites[0] ?? "",
       latestVersion: thread.latest.source.version,
-      rulesHash,
+      contextHash,
     })
   );
 
@@ -1966,6 +2023,8 @@ const repliesOf = async (
   fixed: {
     now: string;
     timeZone: string;
+    companyDay: string;
+    modelId: string;
     own: ReadonlySet<string>;
     show: readonly string[];
     leaveOut: readonly string[];
@@ -1980,11 +2039,17 @@ const repliesOf = async (
   if (listed.length === 0) {
     return { replies: [], decisions: [] };
   }
-  const rulesHash = await rulesHashOf(fixed.show, fixed.leaveOut);
+  const contextHash = await triageContextHashOf({
+    focusRules: fixed.show,
+    muteRules: fixed.leaveOut,
+    companyDay: fixed.companyDay,
+    own: fixed.own,
+    modelId: fixed.modelId,
+  });
   const fingerprinted = await Promise.all(
     listed.map(async (thread) => ({
       thread,
-      fingerprint: await threadFingerprintOf(thread, rulesHash),
+      fingerprint: await threadFingerprintOf(thread, contextHash),
     }))
   );
   const { cachedReplies, decisions, uncached } = partitionCachedThreads(
@@ -2165,8 +2230,8 @@ export const makeHomeBrief = async (
   // model exactly when the organization has any. So none is made while it
   // has none, whatever there is to brief on, and nothing is read first:
   // the rule `HomeBriefView.canMake` shows.
-  const settings = await modelSettings(env);
-  if (settings.models.length === 0) {
+  const modelId = await activeSmallModel(env);
+  if (modelId === undefined) {
     throw modelErrors.create("model.no_provider");
   }
   const ids = preferences.enabledConnectionIds.filter((id) => usable.has(id));
@@ -2263,6 +2328,8 @@ export const makeHomeBrief = async (
     {
       now: now.toISOString(),
       timeZone: days.timeZone,
+      companyDay: companyDayOf(now, days.timeZone),
+      modelId,
       own: new Set(chosen.flatMap(({ own }) => [...own])),
       show: preferences.focusRules,
       leaveOut: preferences.muteRules,
@@ -2443,43 +2510,50 @@ const checkAutoBriefErasure = async (
   return true;
 };
 
+/** Outcome of one person's background Home brief auto-refresh attempt. */
+export type AutoRefreshOutcome =
+  | { status: "refreshed" }
+  | { status: "ineligible" }
+  | { status: "failed" }
+  | { status: "reschedule"; retryAt: number };
+
 /**
- * Debounced background refresh of `personId`'s Home brief triggered by
- * `brain-sync` after ingesting new/changed personal mail or calendar items.
- * Runs only when the org has models configured, the person is an active
- * non-erased member, they already have an existing Home brief or saved Home
- * preferences, no other brief run holds a live claim, and at least
- * `homeBriefAutoMinIntervalMs` has elapsed since the last background refresh.
- * Strictly non-fatal: logs and swallows errors so `brain-sync` never fails.
+ * Debounced background refresh of `personId`'s Home brief triggered by the
+ * dedicated `home.auto_refresh` clock task. Runs only when the org has models
+ * configured, the person is an active non-erased member, they already have an
+ * existing Home brief or saved Home preferences, no other brief run holds a
+ * live claim, and at least `homeBriefAutoMinIntervalMs` has elapsed since the
+ * last background refresh. Strictly non-fatal.
  */
 export const autoRefreshHomeBrief = async (
   env: Env,
   personId: string,
   now: Date = new Date()
-): Promise<"refreshed" | "skipped"> => {
+): Promise<AutoRefreshOutcome> => {
   try {
-    const settings = await modelSettings(env);
-    if (settings.models.length === 0) {
-      return "skipped";
+    if ((await activeSmallModel(env)) === undefined) {
+      return { status: "ineligible" };
     }
     if (!(await standing(env, personId))) {
-      return "skipped";
+      return { status: "ineligible" };
     }
     const resolved = await memberOf(env, personId);
     if (resolved === null) {
-      return "skipped";
+      return { status: "ineligible" };
     }
     const own = workspace(env, personalWorkspaceId(personId));
     const claim = crypto.randomUUID();
-    if (
-      !(await own.claimAutoHomeBrief(
-        personId,
-        claim,
-        homeBriefAutoMinIntervalMs,
-        now.getTime()
-      ))
-    ) {
-      return "skipped";
+    const claimed = await own.claimAutoHomeBrief(
+      personId,
+      claim,
+      homeBriefAutoMinIntervalMs,
+      now.getTime()
+    );
+    if (claimed.status === "ineligible") {
+      return { status: "ineligible" };
+    }
+    if (claimed.status === "busy" || claimed.status === "cooldown") {
+      return { status: "reschedule", retryAt: claimed.retryAt };
     }
     let published:
       | { status: "kept"; itemIds: string[] }
@@ -2521,45 +2595,85 @@ export const autoRefreshHomeBrief = async (
       }
       await checkAutoBriefErasure(env, personId, claim);
       log.warn("home.auto_refresh_failed", errorFields(error));
-      return "skipped";
+      return { status: "failed" };
     }
     const alive = await checkAutoBriefErasure(env, personId, claim);
     if (!alive || published.status !== "kept") {
-      return "skipped";
+      return { status: "failed" };
     }
     await pruneBriefStates(env, personId, published.itemIds);
-    return "refreshed";
+    return { status: "refreshed" };
   } catch (error) {
     log.warn("home.auto_refresh_failed", errorFields(error));
-    return "skipped";
+    return { status: "failed" };
   }
 };
 
-/** Minimum remaining `runSync` budget required before starting a background Home brief auto-refresh. */
-const homeAutoRefreshBudgetReserve = 220;
+/** Per-tick subrequest budget for `home.auto_refresh`, well under Cloudflare's 1,000 limit. */
+const autoRefreshTickBudget = 600;
+/** Conservative subrequest charge for an ineligible/cooldown/busy check. */
+const autoRefreshCheckCost = 5;
+/** Most due users read per `home.auto_refresh` minute tick. */
+const autoRefreshBatchMax = 25;
 
 /**
- * Runs debounced background Home brief refreshes for people whose personal
- * mail or calendar received new/changed items during `runSync`, respecting
- * the remaining tick budget and never failing `runSync`.
+ * Clock task `home.auto_refresh`: drains due rows from `home_brief_due`
+ * bounded by `autoRefreshTickBudget` and `maxSubrequestsPerBrief`. Users in
+ * their 5-minute cooldown or with a brief already running are rescheduled in
+ * place (`due_at = max(due_at, retryAt)`) so mail arriving during cooldown is
+ * never dropped.
  */
-export const refreshAffectedHomes = async (
+export const drainDueHomeBriefs = async (
   env: Env,
-  people: ReadonlySet<string>,
-  budget: { left: number }
+  now: Date = new Date()
 ): Promise<void> => {
-  for (const personId of people) {
-    if (budget.left < homeAutoRefreshBudgetReserve) {
+  const db = drizzle(env.DB);
+  const due = await db
+    .select({ userId: homeBriefDue.userId, dueAt: homeBriefDue.dueAt })
+    .from(homeBriefDue)
+    .where(lte(homeBriefDue.dueAt, now))
+    .orderBy(asc(homeBriefDue.dueAt))
+    .limit(autoRefreshBatchMax);
+  if (due.length === 0) {
+    return;
+  }
+  if ((await activeSmallModel(env)) === undefined) {
+    return;
+  }
+  let budgetLeft = autoRefreshTickBudget;
+  for (const { userId, dueAt } of due) {
+    if (budgetLeft < maxSubrequestsPerBrief) {
       log.info("home.auto_refresh_budget_deferred", {
-        pending: people.size,
+        pending: due.length,
       });
       return;
     }
     // oxlint-disable-next-line no-await-in-loop -- one person at a time within tick budget
-    const outcome = await autoRefreshHomeBrief(env, personId);
-    budget.left = Math.max(
-      0,
-      budget.left - (outcome === "refreshed" ? 200 : 5)
-    );
+    const outcome = await autoRefreshHomeBrief(env, userId, now);
+    if (outcome.status === "reschedule") {
+      // oxlint-disable-next-line no-await-in-loop -- preserve queued refresh until cooldown/claim clears
+      await db
+        .update(homeBriefDue)
+        .set({
+          dueAt: sql`max(${homeBriefDue.dueAt}, ${outcome.retryAt})`,
+        })
+        .where(eq(homeBriefDue.userId, userId));
+      budgetLeft = Math.max(0, budgetLeft - autoRefreshCheckCost);
+    } else {
+      // Only remove the row if no newer mail moved `due_at` forward while this run ran.
+      // oxlint-disable-next-line no-await-in-loop -- one person at a time
+      await db
+        .delete(homeBriefDue)
+        .where(
+          and(eq(homeBriefDue.userId, userId), lte(homeBriefDue.dueAt, dueAt))
+        );
+      budgetLeft = Math.max(
+        0,
+        budgetLeft -
+          (outcome.status === "ineligible"
+            ? autoRefreshCheckCost
+            : maxSubrequestsPerBrief)
+      );
+    }
   }
 };

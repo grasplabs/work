@@ -101,7 +101,10 @@ import {
   homeBriefMailWindowMs,
   homeBriefThreadDecisionSchema,
 } from "./home-brief-cache.ts";
-import type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
+import type {
+  AutoBriefClaim,
+  HomeBriefThreadDecision,
+} from "./home-brief-cache.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
   acceptPersonSocket,
@@ -2647,11 +2650,14 @@ export class Workspace extends CoreObject {
 
   /**
    * Atomically claims a debounced background auto-refresh of `personId`'s Home
-   * brief, only if:
-   * - they already have an existing Home brief or saved Home preferences,
-   * - no other brief run holds a live claim, and
-   * - at least `minIntervalMs` has elapsed since the last background
-   *   auto-refresh claim (`auto_refreshed_at`).
+   * brief, returning why it was not claimed so the caller (`home.auto_refresh`)
+   * can drop ineligible users or reschedule cooldown/busy users without losing
+   * mail that arrived during the cooldown window:
+   * - `ineligible`: neither an existing Home brief nor saved Home preferences;
+   * - `busy`: another run holds a live claim (`retryAt` in one minute);
+   * - `cooldown`: within `minIntervalMs` of `auto_refreshed_at` (`retryAt` at
+   *   `auto_refreshed_at + minIntervalMs`);
+   * - `claimed`: claim taken and `auto_refreshed_at` stamped to `now`.
    * Never blocks manual "Look again" (`claimHomeBrief`).
    */
   claimAutoHomeBrief(
@@ -2659,18 +2665,22 @@ export class Workspace extends CoreObject {
     claim: string,
     minIntervalMs: number = homeBriefAutoMinIntervalMs,
     now: number = Date.now()
-  ): boolean {
+  ): AutoBriefClaim {
     this.#ownPersonal(personId);
     const claimCutoff = new Date(now - homeBriefClaimMs);
     const autoCutoff = new Date(now - minIntervalMs);
-    return this.ctx.storage.transactionSync(() => {
-      const existingBrief = this.#db
-        .select({ brief: homeBriefs.brief })
+    return this.ctx.storage.transactionSync((): AutoBriefClaim => {
+      const existing = this.#db
+        .select({
+          brief: homeBriefs.brief,
+          claim: homeBriefs.claim,
+          claimedAt: homeBriefs.claimedAt,
+          autoRefreshedAt: homeBriefs.autoRefreshedAt,
+        })
         .from(homeBriefs)
         .where(eq(homeBriefs.id, 1))
         .get();
-      const hasBrief =
-        existingBrief?.brief !== null && existingBrief !== undefined;
+      const hasBrief = existing !== undefined && existing.brief !== null;
       if (!hasBrief) {
         const hasPrefs =
           this.#db
@@ -2679,8 +2689,26 @@ export class Workspace extends CoreObject {
             .where(eq(homePreferences.id, 1))
             .get() !== undefined;
         if (!hasPrefs) {
-          return false;
+          return { status: "ineligible" };
         }
+      }
+      if (
+        existing?.claim !== null &&
+        existing?.claimedAt !== null &&
+        existing !== undefined &&
+        existing.claimedAt.getTime() > claimCutoff.getTime()
+      ) {
+        return { status: "busy", retryAt: now + 60_000 };
+      }
+      if (
+        existing?.autoRefreshedAt !== null &&
+        existing !== undefined &&
+        existing.autoRefreshedAt.getTime() > autoCutoff.getTime()
+      ) {
+        return {
+          status: "cooldown",
+          retryAt: existing.autoRefreshedAt.getTime() + minIntervalMs,
+        };
       }
       const taken = this.#db
         .insert(homeBriefs)
@@ -2710,7 +2738,9 @@ export class Workspace extends CoreObject {
         })
         .returning({ id: homeBriefs.id })
         .all();
-      return taken.length > 0;
+      return taken.length > 0
+        ? { status: "claimed" }
+        : { status: "busy", retryAt: now + 60_000 };
     });
   }
 
@@ -2824,11 +2854,21 @@ export class Workspace extends CoreObject {
     });
   }
 
-  /** Lets go of `claim`, as `releaseHomeBrief`, inside the caller's transaction. */
+  /**
+   * Lets go of `claim`, as `releaseHomeBrief`, inside the caller's transaction.
+   * Preserves `auto_refreshed_at` even when no brief has been published yet, so
+   * a failing auto-refresh for a prefs-only user still respects its cooldown.
+   */
   #letGo(claim: string): void {
     this.#db
       .delete(homeBriefs)
-      .where(and(eq(homeBriefs.claim, claim), isNull(homeBriefs.brief)))
+      .where(
+        and(
+          eq(homeBriefs.claim, claim),
+          isNull(homeBriefs.brief),
+          isNull(homeBriefs.autoRefreshedAt)
+        )
+      )
       .run();
     this.#db
       .update(homeBriefs)
@@ -2861,7 +2901,13 @@ export class Workspace extends CoreObject {
       }
       this.#db
         .delete(homeBriefs)
-        .where(and(isNull(homeBriefs.brief), isNull(homeBriefs.claim)))
+        .where(
+          and(
+            isNull(homeBriefs.brief),
+            isNull(homeBriefs.claim),
+            isNull(homeBriefs.autoRefreshedAt)
+          )
+        )
         .run();
     });
   }

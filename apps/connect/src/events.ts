@@ -3467,8 +3467,9 @@ export const syncBrainDelta = async (
     WHERE ${connectorEvents.triggeredAt} IS NULL
       AND ${sourceOfEventSql} = ${eventSources.id})`;
 
-  // Wake healthy sources waiting only on quiet/normal poll timers, never
-  // rate-limited (`limited_since`), failing (`failures > 0`), or paused ones.
+  // Wake healthy sources waiting on quiet backoff past `readLeaseMs`, never
+  // rate-limited (`limited_since`), failing (`failures > 0`), paused, or
+  // currently leased by a regular sync (`poll_at <= now + readLeaseMs`).
   await db
     .update(eventSources)
     .set({
@@ -3484,7 +3485,7 @@ export const syncBrainDelta = async (
         isSyncSql(),
         eq(eventSources.failures, 0),
         isNull(eventSources.limitedSince),
-        gt(eventSources.pollAt, new Date(now)),
+        gt(eventSources.pollAt, new Date(now + readLeaseMs)),
         consumerMayRead("brain", sourceAtSql),
         activePersonalOwner,
         notPaused,

@@ -88,6 +88,9 @@ import {
   brainSyncSources,
   connectionAudiences,
   connectionBrainErasures,
+  homeBriefDue,
+  personErasures,
+  users,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
@@ -4862,24 +4865,44 @@ export const syncPersonalHomeDelta = async (
 };
 
 /**
+ * Records durably in `home_brief_due` that each person in `people` received
+ * new or changed personal mail/calendar items during `brain.sync`, so the
+ * dedicated `home.auto_refresh` clock task refreshes their Home brief on its
+ * own lease without stalling `brain.sync` or dropping mail arriving during
+ * the 5-minute cooldown. Strictly non-fatal.
+ */
+const markHomeBriefsDue = async (
+  db: Database,
+  people: ReadonlySet<string>
+): Promise<void> => {
+  if (people.size === 0) {
+    return;
+  }
+  const now = Date.now();
+  try {
+    await db.run(
+      sql`INSERT INTO ${homeBriefDue} (user_id, due_at)
+        SELECT value, ${now} FROM json_each(${JSON.stringify([...people])})
+        WHERE EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = value)
+          AND NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = value)
+        ON CONFLICT (user_id) DO UPDATE SET due_at = max(due_at, excluded.due_at)`
+    );
+  } catch (error) {
+    log.warn("home.mark_due_failed", errorFields(error));
+  }
+};
+
+/**
  * One run of native sync on core's clock: owed erasures first, then the
  * sources connect lists, then pages of the sources due, each claimed in
  * turn, the one due longest first, until none is due or the run's
  * `budget` (`syncCallsPerTick`) is spent. A source whose page failed is
- * logged and left due again later; the others go on. When `onHomeChanged`
- * is supplied (clock.ts), invokes it once at the end with the set of people
- * whose personal mail or calendar received new/changed items and the
- * remaining tick budget.
+ * logged and left due again later; the others go on. Any person whose
+ * personal mail or calendar received new/changed items is marked in
+ * `home_brief_due` in `finally` (even if the tick stopped on budget) for the
+ * dedicated `home.auto_refresh` clock task.
  */
-export const runSync = async (
-  env: Env,
-  given?: Budget,
-  onHomeChanged?: (
-    env: Env,
-    people: ReadonlySet<string>,
-    budget: Budget
-  ) => Promise<void>
-): Promise<void> => {
+export const runSync = async (env: Env, given?: Budget): Promise<void> => {
   const budget = given ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
   const leaseId = crypto.randomUUID();
@@ -4946,14 +4969,13 @@ export const runSync = async (
         );
       }
     }
-    if (onHomeChanged !== undefined && homeRefreshPeople.size > 0) {
-      await onHomeChanged(env, homeRefreshPeople, budget);
-    }
   } catch (error) {
     if (!stoppedFor(error, "budget")) {
       throw error;
     }
     // Spent before any page was claimed: what is owed waits for the next.
     log.info("brain.sync.budget_spent", {});
+  } finally {
+    await markHomeBriefsDue(db, homeRefreshPeople);
   }
 };

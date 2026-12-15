@@ -1830,6 +1830,19 @@ describe("the Brain's sources", () => {
       syncs: [notes],
     });
 
+    // Source currently leased by an in-flight regular sync (`poll_at <= now + readLeaseMs`):
+    // delta MUST NOT break the active lease or double-poll it.
+    await env.DB.prepare(
+      "UPDATE event_sources SET poll_at = ?, limited_since = NULL, failures = 0, quiet = 0 WHERE connection_id = ? AND type = ?"
+    )
+      .bind(now + 90_000, personal, notes)
+      .run();
+    const whileLeased = await exports.default.syncBrainDelta({
+      ownerUserId: owner.userId,
+      connections: [personal],
+      syncs: [notes],
+    });
+
     expect({
       wokenPolled: woken.polled,
       wokenParts,
@@ -1841,11 +1854,16 @@ describe("the Brain's sources", () => {
         polled: whileFailing.polled,
         pages: whileFailing.pages.length,
       },
+      whileLeased: {
+        polled: whileLeased.polled,
+        pages: whileLeased.pages.length,
+      },
     }).toStrictEqual({
       wokenPolled: 1,
       wokenParts: [["changes", false, ["n4"], []]],
       whileLimited: { polled: 0, pages: 0 },
       whileFailing: { polled: 0, pages: 0 },
+      whileLeased: { polled: 0, pages: 0 },
     });
   });
 });
