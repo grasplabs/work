@@ -21,6 +21,7 @@ import { useOwnSidebarTrigger } from "./header-presence.tsx";
 // centering without a mid-width jump); below 30rem (a phone's bar) centered
 // preview controls hide and the bar switches to flex spacing.
 const BAR = "@container bar";
+const COMPACT_BAR = `${BAR} (width < 56rem)`;
 const PHONE_BAR = `${BAR} (width < 30rem)`;
 
 // The sidebar folded away, read from the sidebar's attributes alone (matches
@@ -159,6 +160,24 @@ const styles = stylex.create({
     flexShrink: 0,
     minWidth: 0,
   },
+  // Keep the version switch reachable even when the preview controls
+  // collapse into More. A narrow studio gives the center its own line.
+  wrappingBar: {
+    display: { default: "grid", [COMPACT_BAR]: "flex" },
+    flexWrap: { default: "nowrap", [COMPACT_BAR]: "wrap" },
+    height: { default: size.appShellBar, [COMPACT_BAR]: "auto" },
+  },
+  wrappingStart: {
+    flexGrow: { default: 0, [COMPACT_BAR]: 1 },
+    minHeight: { default: 0, [COMPACT_BAR]: size.appShellBar },
+  },
+  wrappingCenter: {
+    display: "flex",
+    columnGap: space[2],
+    order: { default: 0, [COMPACT_BAR]: 1 },
+    flexBasis: { default: "auto", [COMPACT_BAR]: "100%" },
+    paddingBlockEnd: { default: 0, [COMPACT_BAR]: space[2] },
+  },
   end: {
     display: "flex",
     flexShrink: 0,
@@ -235,16 +254,19 @@ const barProps = ({
   centered,
   away,
   seamless,
+  wrapCenter,
 }: {
   centered: boolean;
   away: boolean;
   seamless: boolean;
+  wrapCenter: boolean;
 }) =>
   stylex.props(
     styles.bar,
     seamless && styles.seamless,
     centered && styles.centeredBar,
-    centered && away && styles.centeredBarWithTrigger
+    centered && away && styles.centeredBarWithTrigger,
+    wrapCenter && styles.wrappingBar
   );
 
 /**
@@ -264,6 +286,7 @@ export const SiteHeader = ({
   center,
   status,
   seamless = false,
+  wrapCenter = false,
 }: {
   back: LinkedCrumb;
   /** The page's name, after the way back. */
@@ -279,6 +302,8 @@ export const SiteHeader = ({
   trailing?: ReactNode;
   /** Controls centered horizontally across the bar (such as preview controls). */
   center?: ReactNode;
+  /** Move the center below the start and end on narrow bars. */
+  wrapCenter?: boolean;
   /** Live status: in the end track beside `actions` when `center` is present, otherwise after `trailing`. */
   status?: ReactNode;
   /** Whether it stands on a studio's surface, with no ground or line of its own. */
@@ -295,14 +320,15 @@ export const SiteHeader = ({
   return (
     <header
       data-slot="app-shell-header"
-      {...barProps({ centered, away, seamless })}
+      {...barProps({ centered, away, seamless, wrapCenter })}
     >
       <div
         data-slot="site-header-start"
         {...stylex.props(
           styles.start,
           centered && styles.centeredStart,
-          centered && away && styles.centeredStartWithTrigger
+          centered && away && styles.centeredStartWithTrigger,
+          wrapCenter && styles.wrappingStart
         )}
       >
         <span inert={!away} {...stylex.props(styles.trigger)}>
@@ -315,7 +341,10 @@ export const SiteHeader = ({
         </div>
       </div>
       {centered ? (
-        <div data-slot="site-header-center" {...stylex.props(styles.center)}>
+        <div
+          data-slot="site-header-center"
+          {...stylex.props(styles.center, wrapCenter && styles.wrappingCenter)}
+        >
           {center}
         </div>
       ) : null}

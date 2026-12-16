@@ -104,6 +104,20 @@ const slots = (message: string): string[] => {
 const english = catalog("en");
 
 describe("translations", () => {
+  it.each(["en", ...translated])(
+    "%s gives the two app preview versions distinct accessible names",
+    (locale) => {
+      const messages = new Map(
+        catalog(locale).map(({ key, str }) => [key, str.trim()])
+      );
+      const draft = messages.get("Draft");
+      const live = messages.get("where an App stands | Live");
+      expect(draft).toBeTruthy();
+      expect(live).toBeTruthy();
+      expect(draft).not.toBe(live);
+    }
+  );
+
   it.each(translated)(
     "%s has every message, and nothing the English hasn't",
     (locale) => {

@@ -55,8 +55,6 @@ export const DraftPreview = ({
   onReload,
   onFix,
   onStatus,
-  focused = false,
-  onFocused,
   onCalled,
   onPages,
   startWhy = "opened",
@@ -82,10 +80,6 @@ export const DraftPreview = ({
   onFix?: FrameFix;
   /** Told what the frame is doing besides showing the App (`PreviewFrame`). */
   onStatus?: (status?: FrameStatus) => void;
-  /** Whether keyboard focus comes to it as it shows (`PreviewCanvas`). */
-  focused?: boolean;
-  /** Told once keyboard focus came to it (`PreviewCanvas`). */
-  onFocused?: () => void;
   /** Told of each call of its page answered (`PreviewFrame`). */
   onCalled?: () => void;
   /** Told the pages of the build it shows (`PreviewFrame`). */
@@ -99,12 +93,7 @@ export const DraftPreview = ({
   const version =
     shown !== undefined && "version" in shown ? shown.version : undefined;
   return (
-    <PreviewCanvas
-      focused={focused}
-      {...(onFocused === undefined ? {} : { onFocused })}
-      label={t`${name}, your version`}
-      width={width ?? "desktop"}
-    >
+    <PreviewCanvas label={t`${name}, your version`} width={width ?? "desktop"}>
       <PreviewFrame
         app={app}
         at={at}

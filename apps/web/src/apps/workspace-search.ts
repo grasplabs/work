@@ -26,6 +26,12 @@ export interface AppSearch {
   width?: SearchPreviewWidth | undefined;
 }
 
+/** Switching versions keeps the view and preview width, leaving History and any chat handoff. */
+export const versionSearch = (
+  { view, width }: AppSearch,
+  version: "draft" | "live"
+): AppSearch => ({ view, width, env: version === "live" ? "live" : undefined });
+
 /** What the workspace reads under `pages/`: nothing. */
 export const noSearch: AppSearch = {};
 
