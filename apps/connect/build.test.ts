@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -13,6 +14,7 @@ import path from "node:path";
 import { inspect } from "node:util";
 
 import {
+  connectorManifestSchema,
   declarationMethod,
   recordedFixtures,
 } from "@grasp-os/runtime/connector";
@@ -23,15 +25,16 @@ import type {
   Fixtures,
 } from "@grasp-os/runtime/connector";
 import { afterAll, describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import {
   buildConnectors,
   connectorEntries,
   importRefusal,
-  readReleaseBundle,
   oldKitConnector,
   refuseUnwordedEvents,
 } from "./build.ts";
+import type { ContractBaseline } from "./build.ts";
 
 // Connect's build holds a connector to its recorded vendor answers
 // (fixtures.json beside its entry): each case replayed on workerd, in the
@@ -855,6 +858,24 @@ export default defineConnector({
 });
 `;
 
+const readReleaseBundle = (file: string) => {
+  const source = readFileSync(file, "utf-8");
+  const prefix = "export default ";
+  const end = source.indexOf(";\n");
+  if (!source.startsWith(prefix) || end === -1) {
+    throw new Error("Expected a connector bundle");
+  }
+  return z
+    .array(
+      z.object({
+        manifest: connectorManifestSchema,
+        code: z.string().optional(),
+      })
+    )
+    .min(1)
+    .parse(JSON.parse(source.slice(prefix.length, end)));
+};
+
 /**
  * Builds the connectors at `entries` and `sources`, each written to a file
  * of its own, as one release: what it wrote of them.
@@ -862,7 +883,7 @@ export default defineConnector({
 const buildRelease = async (
   entries: readonly string[],
   sources: readonly string[],
-  against?: string
+  contracts?: ContractBaseline
 ) => {
   mkdirSync(scratch, { recursive: true });
   const folder = mkdtempSync(path.join(scratch, "release-"));
@@ -874,11 +895,7 @@ const buildRelease = async (
     return path.join(own, "connector.ts");
   });
   const outFile = path.join(folder, "connectors.js");
-  await buildConnectors(
-    [...entries, ...written],
-    outFile,
-    against === undefined ? {} : { against }
-  );
+  await buildConnectors([...entries, ...written], outFile, { contracts });
   return readReleaseBundle(outFile);
 };
 
@@ -888,26 +905,21 @@ describe(
   () => {
     afterAll(removeFolders);
 
-    it("compares public actions with an earlier bundle before writing a release", async () => {
+    it("checks the reviewed connection and action contracts before writing a release", async () => {
       const mailSuite = suiteApp.replace(
         "readOnly: true,",
         "readOnly: true, mail: true,"
       );
-      const previous = await buildRelease([], [mailSuite]);
-      const file = path.join(
-        mkdtempSync(path.join(scratch, "previous-")),
-        "connectors.js"
-      );
-      folders.push(path.dirname(file));
-      writeFileSync(
-        file,
-        `export default ${JSON.stringify(previous)};\nthrow Error("Never import me");\n`
-      );
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "contracts-"));
+      folders.push(folder);
+      const file = path.join(folder, "contracts.txt");
+      await buildRelease([], [mailSuite], { file, update: true });
       await expect(
         buildRelease(
           [],
           [mailSuite.replace("Gets an item", "Reads one item")],
-          file
+          { file }
         )
       ).resolves.toHaveLength(1);
       const withAddresses = mailSuite.replace(
@@ -927,8 +939,8 @@ describe(
           withAddresses,
           mailSuite.replace('provider: "suite"', 'provider: "other-suite"'),
         ].map(async (changed) => {
-          await expect(buildRelease([], [changed], file)).rejects.toThrow(
-            "suite-app connection changed"
+          await expect(buildRelease([], [changed], { file })).rejects.toThrow(
+            "suite-app.connection changed"
           );
         })
       );
@@ -941,18 +953,70 @@ describe(
               "returns: v.object({ id: v.string(), extra: v.string() })"
             ),
           ],
-          file
+          { file }
         )
-      ).rejects.toThrow("suite-app.items.get changed");
+      ).rejects.toThrow("suite-app.actions.items.get changed");
       await expect(
         buildRelease(
           connectorEntries().filter((entry) =>
             entry.endsWith("vendor-servers.ts#linear")
           ),
           [],
-          file
+          { file }
         )
-      ).rejects.toThrow("suite-app removed");
+      ).rejects.toThrow("suite-app.connection removed");
+    });
+
+    it("requires review when a write loses its confirmation card", async () => {
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "contracts-"));
+      folders.push(folder);
+      const file = path.join(folder, "contracts.txt");
+      const write = suiteApp
+        .replace("items.get", "items.update")
+        .replace("GET /v1/items", "PATCH /v1/items")
+        .replace("readOnly: true,", "readOnly: false,");
+      const confirmed = write.replace(
+        "readOnly: false,",
+        `readOnly: false,
+        describe: { title: "Update item", fields: [{ label: "Item", arg: "id" }] },`
+      );
+      await buildRelease([], [confirmed], { file, update: true });
+      await expect(buildRelease([], [write], { file })).rejects.toThrow(
+        "suite-app.actions.items.update changed"
+      );
+    });
+
+    it("keeps the release and baseline intact until an addition is reviewed", async () => {
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "contracts-"));
+      folders.push(folder);
+      const file = path.join(folder, "contracts.txt");
+      const out = path.join(folder, "connectors.js");
+      const entry = path.join(folder, "connector.ts");
+      writeFileSync(entry, suiteApp);
+      await buildConnectors([entry], out, {
+        contracts: { file, update: true },
+      });
+      const baseline = readFileSync(file, "utf-8");
+      const release = readFileSync(out, "utf-8");
+      const entries = [
+        entry,
+        ...connectorEntries().filter((each) =>
+          each.endsWith("vendor-servers.ts#linear")
+        ),
+      ];
+      await expect(
+        buildConnectors(entries, out, { contracts: { file } })
+      ).rejects.toThrow("linear.connection added");
+      expect(readFileSync(file, "utf-8")).toBe(baseline);
+      expect(readFileSync(out, "utf-8")).toBe(release);
+      await buildConnectors(entries, out, {
+        contracts: { file, update: true },
+      });
+      await expect(
+        buildConnectors(entries.toReversed(), out, { contracts: { file } })
+      ).resolves.toHaveLength(2);
     });
 
     it("ships a vendor's MCP server as its manifest alone, and a connector with tools of its own with the code connect runs", async () => {

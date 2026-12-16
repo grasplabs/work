@@ -25,9 +25,13 @@ import {
 import path from "node:path";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { setTimeout as delay } from "node:timers/promises";
-import { isDeepStrictEqual, parseArgs } from "node:util";
+import { parseArgs } from "node:util";
 
-import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
+import {
+  checkIsolateModules,
+  connectorBuilder,
+  isolateCondition,
+} from "@grasp-os/compiler/build-connectors";
 import {
   importsAsItRunsRefusal,
   isolateEntry,
@@ -75,6 +79,7 @@ import {
   ownEventTypes,
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
+import { canonicalText } from "@grasp-os/shared/json";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { MiniflareOptions, Request as MiniflareRequest } from "miniflare";
@@ -911,12 +916,7 @@ const chunksOf = (
     .flatMap((output) => ("output" in output ? output.output : []))
     .filter((file) => file.type === "chunk");
 
-/**
- * The condition a connector is bundled for its isolate under: the
- * runtime's modules that only connect and its build need there take an
- * isolate's form under it (the runtime's `#connector-manifest`).
- */
-const isolateCondition = "connector-isolate";
+const runnerEntry = path.join(root, "src/http-runner.ts");
 
 /**
  * One module for the platform GET runner or a legacy connector entry.
@@ -958,6 +958,12 @@ const isolateBundle = async (
   const [chunk] = chunks;
   if (chunk === undefined || chunks.length !== 1) {
     throw new Error(`${entry} didn't bundle into one module`);
+  }
+  if (entry === runnerEntry) {
+    checkIsolateModules(chunks);
+    if (importsAsItRuns(chunk.code)) {
+      throw new Error(`${entry} doesn't build:\n${importsAsItRunsRefusal}`);
+    }
   }
   return chunk.code;
 };
@@ -1199,31 +1205,11 @@ export const refuseUnwordedEvents = async (
   }
 };
 
-// Read only the JSON export, never execute a previous release's JavaScript.
-export const readReleaseBundle = (file: string) => {
-  const source = readFileSync(file, "utf-8");
-  const prefix = "export default ";
-  const end = source.indexOf(";\n");
-  if (!source.startsWith(prefix) || end === -1) {
-    throw new Error("Expected a connector bundle");
-  }
-  return z
-    .array(
-      z.object({
-        manifest: connectorManifestSchema,
-        code: z.string().optional(),
-      })
-    )
-    .min(1)
-    .parse(JSON.parse(source.slice(prefix.length, end)));
-};
-
-// Compare public contracts and access constraints, ignoring display copy
-// and the choice of executor. An addition leaves existing callers intact.
+// Keep confirmation cards, including their input fields and structured previews.
+// Descriptions, derived argument names and the executor can change independently.
 const publishedAction = (action: ActionManifest) => {
   const {
     description: _description,
-    describe: _describe,
     http: _http,
     input: _argumentNames,
     ...published
@@ -1231,61 +1217,73 @@ const publishedAction = (action: ActionManifest) => {
   return published;
 };
 
-const connectionContract = (manifest: ConnectorManifest) => {
-  const {
+const sha256 = (text: string): string =>
+  createHash("sha256").update(text).digest("hex");
+
+export interface ContractBaseline {
+  file: string;
+  update?: boolean;
+}
+
+/** One line per public contract, so a change names exactly what to review. */
+const checkContracts = (
+  manifests: readonly ConnectorManifest[],
+  { file, update = false }: ContractBaseline
+): void => {
+  const lines = new Map<string, string>();
+  const add = (id: string, value: unknown): void => {
+    lines.set(id, `${id} ${sha256(canonicalText(value))}`);
+  };
+  for (const {
     title: _title,
     catalog: _catalog,
-    actions: _actions,
-    events: _events,
-    syncs: _syncs,
+    actions,
+    events,
+    syncs,
     ...connection
-  } = manifest;
-  return connection;
-};
+  } of manifests) {
+    const { name } = connection;
+    add(`${name}.connection`, connection);
+    for (const [action, definition] of Object.entries(actions)) {
+      add(`${name}.actions.${action}`, publishedAction(definition));
+    }
+    for (const [group, definitions] of Object.entries({ events, syncs })) {
+      for (const [key, definition] of Object.entries(definitions ?? {})) {
+        add(`${name}.${group}.${key}`, definition);
+      }
+    }
+  }
 
-const checkPrevious = (
-  file: string,
-  current: readonly { manifest: ConnectorManifest }[]
-) => {
-  const byName = new Map(
-    current.map(({ manifest }) => [manifest.name, manifest])
-  );
+  const current = `${[...lines.values()].toSorted().join("\n")}\n`;
+  if (update) {
+    writeFileSync(file, current);
+    return;
+  }
+  const saved = existsSync(file) ? readFileSync(file, "utf-8") : "";
+  if (saved === current) {
+    return;
+  }
+  // Removing each reviewed identifier leaves only the additions.
   const changes: string[] = [];
-  for (const { manifest: previous } of readReleaseBundle(file)) {
-    const next = byName.get(previous.name);
-    if (!next) {
-      changes.push(`${previous.name} removed`);
+  for (const line of saved.split("\n")) {
+    const [id = ""] = line.split(" ", 1);
+    if (id === "") {
       continue;
     }
-    if (
-      !isDeepStrictEqual(connectionContract(previous), connectionContract(next))
-    ) {
-      changes.push(`${previous.name} connection changed`);
+    if (lines.get(id) !== line) {
+      changes.push(`- ${id} ${lines.has(id) ? "changed" : "removed"}`);
     }
-    for (const group of ["events", "syncs"] as const) {
-      for (const [name, definition] of Object.entries(previous[group] ?? {})) {
-        if (!isDeepStrictEqual(definition, next[group]?.[name])) {
-          changes.push(`${previous.name}.${group}.${name} changed or removed`);
-        }
-      }
-    }
-    for (const [name, action] of Object.entries(previous.actions)) {
-      const updated = next.actions[name];
-      if (
-        !updated ||
-        !isDeepStrictEqual(publishedAction(action), publishedAction(updated))
-      ) {
-        changes.push(
-          `${previous.name}.${name} ${updated ? "changed" : "removed"}`
-        );
-      }
-    }
+    lines.delete(id);
   }
-  if (changes.length) {
-    throw new Error(
-      `Review connector contract changes before publishing:\n${changes.join("\n")}`
-    );
+  for (const id of lines.keys()) {
+    changes.push(`- ${id} added`);
   }
+  if (changes.length > 10) {
+    changes.splice(10, changes.length, `… and ${changes.length - 10} more`);
+  }
+  throw new Error(
+    `Review connector contract changes and run node apps/connect/build.ts --update-contracts to accept them:\n${changes.join("\n") || "contracts.txt is out of order or incorrectly formatted"}`
+  );
 };
 
 /**
@@ -1305,9 +1303,13 @@ export const buildConnectors = async (
   outFile: string,
   {
     recording,
-    against,
+    contracts,
     timeoutMs = callTimeoutMs,
-  }: { recording?: string; against?: string; timeoutMs?: number } = {}
+  }: {
+    recording?: string;
+    contracts?: ContractBaseline;
+    timeoutMs?: number;
+  } = {}
 ): Promise<ConnectorManifest[]> => {
   const connectors: { manifest: ConnectorManifest; code?: string }[] = [];
   const builder = await connectorBuilder();
@@ -1362,32 +1364,29 @@ export const buildConnectors = async (
       manifest.mcp === undefined ? { manifest, code } : { manifest }
     );
   }
-  const [shadowing] = shadowingConnectors(
-    connectors.map(({ manifest }) => manifest)
-  );
+  const manifests = connectors.map(({ manifest }) => manifest);
+  const [shadowing] = shadowingConnectors(manifests);
   if (shadowing !== undefined) {
     throw new Error(
       `${shadowing} serves an MCP server under another connector's provider`
     );
   }
-  const [shared] = sharedMcpServers(connectors.map(({ manifest }) => manifest));
+  const [shared] = sharedMcpServers(manifests);
   if (shared !== undefined) {
     throw new Error(`${shared.join(" and ")} serve one MCP server`);
   }
-  const [recordless] = recordlessConnectors(
-    connectors.map(({ manifest }) => manifest)
-  );
+  const [recordless] = recordlessConnectors(manifests);
   if (recordless !== undefined) {
     throw new Error(
       `${recordless} carries no provider record, and no suite's signs in for it`
     );
   }
-  if (against !== undefined) {
-    checkPrevious(against, connectors);
+  if (contracts !== undefined) {
+    checkContracts(manifests, contracts);
   }
   mkdirSync(path.dirname(outFile), { recursive: true });
-  const runner = await isolateBundle(path.join(root, "src/http-runner.ts"));
-  const hash = createHash("sha256").update(runner).digest("hex");
+  const runner = await isolateBundle(runnerEntry);
+  const hash = sha256(runner);
   writeFileSync(
     outFile,
     `export default ${JSON.stringify(connectors)};\nexport const httpRunner = ${JSON.stringify({ code: runner, hash })};\n`
@@ -1397,12 +1396,19 @@ export const buildConnectors = async (
       `Connector ${manifest.name}: ${code === undefined ? "its manifest alone" : `${(code.length / 1e3).toFixed(0)} kB`}`
     );
   }
-  return connectors.map(({ manifest }) => manifest);
+  return manifests;
 };
 
 if (import.meta.main) {
+  const { values } = parseArgs({
+    options: { "update-contracts": { type: "boolean" } },
+  });
   const entries = connectorEntries();
   await refuseUnwordedEvents(entries);
-  const { values } = parseArgs({ options: { against: { type: "string" } } });
-  await buildConnectors(entries, connectorsFile, values);
+  await buildConnectors(entries, connectorsFile, {
+    contracts: {
+      file: path.join(root, "contracts.txt"),
+      update: values["update-contracts"],
+    },
+  });
 }

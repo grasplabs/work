@@ -26,10 +26,25 @@ const inputOf = (entry: string): string => `\0connector-sdk:${entry}`;
  * modules that only connect and its build need there take an isolate's
  * form under it (the runtime's `#connector-manifest`).
  */
-const isolateCondition = "connector-isolate";
+export const isolateCondition = "connector-isolate";
 
 /** Part of the path of each of Zod's modules. */
 const zodModule = /[\\/]node_modules[\\/]zod[\\/]/u;
+
+/** The SDK and Grasp's GET runner both use the lightweight isolate build. */
+export const checkIsolateModules = (
+  chunks: readonly Rolldown.OutputChunk[]
+): void => {
+  if (
+    chunks.some(({ modules }) =>
+      Object.keys(modules).some((id) => zodModule.test(id))
+    )
+  ) {
+    throw new Error(
+      "The connector SDK would load Zod in a connector's isolate"
+    );
+  }
+};
 
 /**
  * The SDK's entries a connector imports (`sdkEntries`), built together for
@@ -83,15 +98,7 @@ export const buildConnectorSdk = async (): Promise<SdkModules> => {
     .flat()
     .flatMap((output) => ("output" in output ? output.output : []))
     .filter((file) => file.type === "chunk");
-  if (
-    chunks.some(({ modules }) =>
-      Object.keys(modules).some((id) => zodModule.test(id))
-    )
-  ) {
-    throw new Error(
-      "The connector SDK would load Zod in a connector's isolate"
-    );
-  }
+  checkIsolateModules(chunks);
   const entries = Object.fromEntries(
     chunks.flatMap(({ facadeModuleId, fileName }) => {
       const entry =
