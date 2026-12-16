@@ -8,6 +8,9 @@
  * the result through `#connectors` and loads a connector's module into an
  * isolate of its own for each call, so adding a connector is adding a
  * package, or an entry to that list: no Worker, no wrangler.jsonc entry.
+ * A connector that serves its vendor's MCP server is built and checked as
+ * any other, and shipped as its manifest alone: connect calls the vendor's
+ * server, never its module.
  */
 import {
   existsSync,
@@ -119,19 +122,24 @@ const vendorEntry = (name: string): string =>
  * the connector a package would hold for it: one `defineConnector` of what
  * the list says, which is JSON and so JavaScript as it is.
  */
-const vendorFiles: ReadonlyMap<string, ConnectorFiles> = new Map(
-  vendorServers.map((server) => {
-    const entry = "connector.ts";
-    const source = `import { defineConnector } from ${JSON.stringify(sdkConnector)};
+const vendorFiles = new Map<string, ConnectorFiles>();
+for (const server of vendorServers) {
+  const key = vendorEntry(server.name);
+  if (vendorFiles.has(key)) {
+    throw new Error(
+      `Two entries of vendor-servers.ts are named ${server.name}`
+    );
+  }
+  const entry = "connector.ts";
+  const source = `import { defineConnector } from ${JSON.stringify(sdkConnector)};
 
 export default defineConnector(${JSON.stringify(server)});
 `;
-    return [
-      vendorEntry(server.name),
-      { entry, read: (file) => (file === entry ? source : undefined) },
-    ];
-  })
-);
+  vendorFiles.set(key, {
+    entry,
+    read: (file) => (file === entry ? source : undefined),
+  });
+}
 
 /**
  * Every connector the release ships: each package's entry module, then
@@ -248,8 +256,15 @@ const checkMirrorOf = async (
 export const fixturesFileOf = (entry: string): string =>
   path.join(path.dirname(entry), "fixtures.json");
 
-/** The recorded vendor answers beside a connector's `entry`, if it has any. */
+/**
+ * The recorded vendor answers beside a connector's `entry`, if it has any:
+ * none for a vendor's server in vendor-servers.ts, which has no folder of
+ * its own and no tools to replay.
+ */
 const fixturesBeside = (entry: string): Fixtures | undefined => {
+  if (vendorFiles.has(entry)) {
+    return undefined;
+  }
   const file = fixturesFileOf(entry);
   return existsSync(file)
     ? fixturesSchema.parse(JSON.parse(readFileSync(file, "utf-8")))
@@ -972,7 +987,7 @@ interface ReadConnector {
   manifest: ConnectorManifest;
   /** What it declares besides, if it is declared (`declarationMethod`). */
   declared: DeclaredShapes | undefined;
-  /** The module connect loads into its isolate. */
+  /** Its module, which connect loads into its isolate where it runs it. */
   code: string;
 }
 
@@ -1185,7 +1200,8 @@ export const refuseUnwordedEvents = async (
  * beside its entry must replay it (`checkFixturesOf`), but for the one at
  * `recording`, whose cases a live run is recording. Each is read within
  * `timeoutMs`, the time connect waits for a connector unless a test says
- * otherwise. Returns the manifests it wrote.
+ * otherwise. One that serves its vendor's MCP server is written without its
+ * code, which connect never runs. Returns the manifests it wrote.
  */
 export const buildConnectors = async (
   entries: readonly string[],
@@ -1195,7 +1211,7 @@ export const buildConnectors = async (
     timeoutMs = callTimeoutMs,
   }: { recording?: string; timeoutMs?: number } = {}
 ): Promise<ConnectorManifest[]> => {
-  const connectors: { manifest: ConnectorManifest; code: string }[] = [];
+  const connectors: { manifest: ConnectorManifest; code?: string }[] = [];
   const builder = await connectorBuilder();
   // Read together, each in an isolate of its own; checked one at a time.
   const reads = await eachOf(entries, async (entry) => ({
@@ -1244,7 +1260,9 @@ export const buildConnectors = async (
       // oxlint-disable-next-line no-await-in-loop -- one connector at a time
       await checkFixturesOf(entry, manifest.name, code, fixtures, timeoutMs);
     }
-    connectors.push({ manifest, code });
+    connectors.push(
+      manifest.mcp === undefined ? { manifest, code } : { manifest }
+    );
   }
   const [shadowing] = shadowingConnectors(
     connectors.map(({ manifest }) => manifest)
@@ -1270,7 +1288,7 @@ export const buildConnectors = async (
   writeFileSync(outFile, `export default ${JSON.stringify(connectors)};\n`);
   for (const { manifest, code } of connectors) {
     console.info(
-      `Connector ${manifest.name}: ${(code.length / 1e3).toFixed(0)} kB`
+      `Connector ${manifest.name}: ${code === undefined ? "its manifest alone" : `${(code.length / 1e3).toFixed(0)} kB`}`
     );
   }
   return connectors.map(({ manifest }) => manifest);

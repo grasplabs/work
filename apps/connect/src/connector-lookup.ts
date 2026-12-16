@@ -1,7 +1,7 @@
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { clientConnectorIdSchema } from "@grasp-os/shared/connect";
 
-import { nativeConnector } from "./bundled-connectors.ts";
+import { nativeConnector, releaseManifest } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import {
   liveClientConnector,
@@ -22,9 +22,8 @@ import { releaseOf } from "./connector-isolate.ts";
 
 /**
  * A native connector, whose code runs in an isolate of its own: not a
- * connection whose `serverKind` is "connector". One caller looks up such a
- * connection's server too: `reachedName` (pending.ts), for a built-in
- * served through its vendor's MCP server, whose title it shows.
+ * connection whose `serverKind` is "connector", whose built-in, served
+ * through its vendor's MCP server, is a manifest alone (`manifestFor`).
  */
 export interface Connector extends NativeConnector {
   /**
@@ -56,9 +55,10 @@ const ofRelease = async (connector: NativeConnector): Promise<Connector> => {
 };
 
 /**
- * The connector named `id`, if there is one: a release's, or a client's
- * live version where client connectors run; or a client's live version
- * that isn't run as kept, and why (a call audits it: call.ts).
+ * The connector named `id` whose code connect runs, if there is one: a
+ * release's, or a client's live version where client connectors run; or a
+ * client's live version that isn't run as kept, and why (a call audits it:
+ * call.ts).
  */
 export const connectorLookup = async (
   env: Env,
@@ -80,19 +80,16 @@ export const connectorFor = async (
   return found === undefined || "refused" in found ? undefined : found;
 };
 
-/** A connector's manifest and build, without its code. */
-export interface ConnectorManifestOf {
-  manifest: ConnectorManifest;
-  /** Its build, as `Connector` says. */
-  release: string;
-}
+/** A connector's manifest, without its code. */
+export type ConnectorManifestOf = Pick<NativeConnector, "manifest">;
 
 /**
- * The manifest of the connector `connectorFor` finds for `id`, and its
- * build, for what runs none of its code: a client's read without its code
- * (client-connectors.ts `liveClientManifest`). None where `connectorFor`
- * finds none or a refused one, but a client's version whose code changed
- * under its approval: only what runs the code reads and hashes it.
+ * The manifest of the connector named `id`, for what runs none of its
+ * code: a release's, one served through its vendor's MCP server too, or a
+ * client's, read without its code (client-connectors.ts
+ * `liveClientManifest`). None for a client's where `connectorFor` finds
+ * none or a refused one, but a version whose code changed under its
+ * approval: only what runs the code reads and hashes it.
  */
 export const manifestFor = async (
   env: Env,
@@ -102,14 +99,10 @@ export const manifestFor = async (
     const live = await liveClientManifest(env, id);
     return live === undefined || "refused" in live
       ? undefined
-      : { manifest: live.manifest, release: live.release };
+      : { manifest: live.manifest };
   }
-  const native = nativeConnector(id);
-  if (native === undefined) {
-    return undefined;
-  }
-  const { manifest, release } = await ofRelease(native);
-  return { manifest, release };
+  const manifest = releaseManifest(id);
+  return manifest === undefined ? undefined : { manifest };
 };
 
 /** Each connector's manifest by its ID, looked up once (`manifestsFor`). */

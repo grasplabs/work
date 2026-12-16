@@ -188,7 +188,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         products: catalog.products ?? [],
         toolCount: null,
         logo: null,
-        auth: "managed",
+        auth: typeof mcp.registration === "object" ? "key" : "managed",
         // Registered by each company at its vendor: none yet.
         ...(mcp.registration === "client" && { companyClient: "needed" }),
       }))

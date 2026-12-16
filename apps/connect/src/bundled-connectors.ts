@@ -16,7 +16,7 @@ import bundled from "#connectors";
 // connector carries its provider record (runtime/connector's sign-in.ts),
 // which is all connect knows of how to sign in to the app.
 
-/** A connector of this release: its manifest and its bundled module. */
+/** A connector whose code connect runs: its manifest and its bundled module. */
 export interface NativeConnector {
   manifest: ConnectorManifest;
   code: string;
@@ -31,12 +31,25 @@ export interface AppRecord {
   hosts: readonly string[];
 }
 
+/**
+ * A connector of this release that serves its vendor's own MCP server (its
+ * manifest has `mcp`): its manifest alone. Its calls go to the vendor's
+ * server (mcp-connectors.ts), so build.ts ships none of its code.
+ */
+interface VendorConnector {
+  manifest: ConnectorManifest;
+  code?: never;
+}
+
 /** The release's connectors by name. */
-const connectors = new Map<string, NativeConnector>();
+const connectors = new Map<string, NativeConnector | VendorConnector>();
 for (const { manifest, code } of bundled) {
   const parsed = connectorManifestSchema.safeParse(manifest);
   if (parsed.success) {
-    connectors.set(parsed.data.name, { manifest: parsed.data, code });
+    connectors.set(parsed.data.name, {
+      manifest: parsed.data,
+      ...(code !== undefined && { code }),
+    });
   } else {
     log.error("connectors.invalid_manifest", {});
   }
@@ -85,14 +98,23 @@ for (const [provider, claimed] of claims) {
   }
 }
 
-/** The connector named `name` in this release, if there is one. */
-export const nativeConnector = (name: string): NativeConnector | undefined =>
-  connectors.get(name);
+/**
+ * The connector named `name` in this release whose code connect runs, if
+ * there is one: none that serves its vendor's own MCP server, which is its
+ * manifest alone (`releaseManifest`).
+ */
+export const nativeConnector = (name: string): NativeConnector | undefined => {
+  const connector = connectors.get(name);
+  return connector?.code === undefined ? undefined : connector;
+};
 
-/** Every connector of this release. */
-export const nativeConnectors = (): readonly NativeConnector[] => [
-  ...connectors.values(),
-];
+/** The manifest of the connector named `name` in this release, if there is one. */
+export const releaseManifest = (name: string): ConnectorManifest | undefined =>
+  connectors.get(name)?.manifest;
+
+/** The manifest of every connector of this release. */
+export const releaseManifests = (): readonly ConnectorManifest[] =>
+  [...connectors.values()].map(({ manifest }) => manifest);
 
 /** The record of the app `provider`, if this release has its connector. */
 export const appRecord = (provider: string): AppRecord | undefined =>

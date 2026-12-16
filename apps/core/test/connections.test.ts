@@ -542,10 +542,10 @@ describe("the catalog", () => {
         group: "Other",
         auth: "key",
       },
-      ...vendorServers.map(({ name, catalog }) => ({
+      ...vendorServers.map(({ name, catalog, mcp }) => ({
         entry: `connector:${name}`,
         group: catalog.group,
-        auth: "managed",
+        auth: typeof mcp.registration === "object" ? "key" : "managed",
       })),
     ]);
   });

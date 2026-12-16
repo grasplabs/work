@@ -632,12 +632,10 @@ export default defineConnector({
 
 An MCP server an admin adds by its URL in Connectors becomes this same one-line connector, without `catalog`: Grasp generates it from the URL and the name the admin typed, builds it, and keeps that as the connector's version. The catalog lists it by its name alone.
 
-A connector of Grasp's release that only serves its vendor's MCP server is no package of its own: it is one entry in the list in `apps/connect/vendor-servers.ts`, which holds exactly what `defineConnector` takes above, and connect's build makes the connector from it. `catalog` is required there:
+A connector of Grasp's release that only serves its vendor's MCP server is no package of its own: it is one entry in the list in `apps/connect/vendor-servers.ts`. An entry is data alone, with no import of the SDK: what `defineConnector` takes above, with `catalog` required, as the file's own type `VendorServer` says. Connect's build makes the connector from it, checks it as any other, and ships its manifest alone, since every call goes to the vendor's server. Without that type, the list reads:
 
 ```ts vendor-servers.ts
-import type { ConnectorDeclaration } from "@grasp-os/sdk/connector";
-
-export const vendorServers: readonly ConnectorDeclaration[] = [
+export const vendorServers = [
   {
     name: "tracker",
     title: "Tracker",
