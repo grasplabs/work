@@ -63,8 +63,6 @@ export type { SkillAt, SkillCardAt, SkillVersion } from "./brain-next.ts";
 //   as if it weren't there, so nothing of it reaches the model.
 // - Home: `home.only` keeps a skill Home-only; `home.exclude` keeps a chat
 //   skill out of Home while leaving it available to chats.
-//   is listed, selected and read only by Home (home-skills-resolve.ts);
-//   for every chat, App and workflow it is as if it weren't there.
 // - Which, of one name: Grasp's only by the names this release ships (one
 //   a release dropped stays in the Brain as history, never selected or
 //   read); then the company's over Grasp's, a team's over both for its
@@ -262,11 +260,8 @@ const usableSkills = async (
   audience: SkillsAudience
 ): Promise<SkillListed[]> => {
   const all = await listSkillsAs(env, personOf(by), shippedNames, { reach });
-  const listed = all.filter(
-    ({ home }) =>
-      audience === "home"
-        ? !home.exclude
-        : !home.only
+  const listed = all.filter(({ home }) =>
+    audience === "home" ? !home.exclude : !home.only
   );
   const holds = listed.some(({ needs }) => needsAnything(needs))
     ? await held()

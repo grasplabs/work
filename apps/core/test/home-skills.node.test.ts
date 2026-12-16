@@ -169,10 +169,18 @@ describe("what a skill says of itself for Home", () => {
       notAList: homeSkillMetaOf(skillText("home-x", "home: yes\n")),
       only: homeSkillMetaOf(skillText("home-x", "home:\n  only: true\n")),
       exclude: homeSkillMetaOf(skillText("chat-x", "home:\n  exclude: true\n")),
-      contradictoryOnly: homeSkillMetaOf(skillText("chat-x", "home:\n  exclude: true\n  only: true\n")),
-      contradictoryRead: homeSkillMetaOf(skillText("chat-x", "home:\n  exclude: true\n  readTools: [mail.search]\n")),
-      contradictoryWrite: homeSkillMetaOf(skillText("chat-x", "home:\n  exclude: true\n  writeTools: [mail.send]\n")),
-      contradictoryPolicy: homeSkillMetaOf(skillText("chat-x", "home:\n  exclude: true\n  alwaysInclude: true\n")),
+      contradictoryOnly: homeSkillMetaOf(
+        skillText("chat-x", "home:\n  exclude: true\n  only: true\n")
+      ),
+      contradictoryRead: homeSkillMetaOf(
+        skillText("chat-x", "home:\n  exclude: true\n  readTools: [mail.search]\n")
+      ),
+      contradictoryWrite: homeSkillMetaOf(
+        skillText("chat-x", "home:\n  exclude: true\n  writeTools: [mail.send]\n")
+      ),
+      contradictoryPolicy: homeSkillMetaOf(
+        skillText("chat-x", "home:\n  exclude: true\n  alwaysInclude: true\n")
+      ),
       notASkill: homeSkillMetaOf("No frontmatter."),
     }).toStrictEqual({
       none: {
@@ -189,8 +197,20 @@ describe("what a skill says of itself for Home", () => {
         only: false,
         exclude: false,
       },
-      only: { readTools: [], writeTools: [], alwaysInclude: false, only: true, exclude: false },
-      exclude: { readTools: [], writeTools: [], alwaysInclude: false, only: false, exclude: true },
+      only: {
+        readTools: [],
+        writeTools: [],
+        alwaysInclude: false,
+        only: true,
+        exclude: false,
+      },
+      exclude: {
+        readTools: [],
+        writeTools: [],
+        alwaysInclude: false,
+        only: false,
+        exclude: true,
+      },
       contradictoryOnly: null,
       contradictoryRead: null,
       contradictoryWrite: null,

@@ -26,12 +26,12 @@ import type { ShippedSkill } from "./shipped-skills.ts";
  * need Notion's search and fetch: nobody without them is given them.
  */
 const skills: readonly ShippedSkill[] = [
-  { name: "home-attio", text: homeAttio },
-  { name: "home-draft", text: homeDraft },
-  { name: "home-triage", text: homeTriage },
   { name: "chat-meeting", text: chatMeeting },
   { name: "chat-messages", text: chatMessages },
   { name: "chat-research", text: chatResearch },
+  { name: "home-attio", text: homeAttio },
+  { name: "home-draft", text: homeDraft },
+  { name: "home-triage", text: homeTriage },
   { name: "notion-knowledge-capture", text: notionKnowledgeCapture },
   { name: "notion-meeting-intelligence", text: notionMeetingIntelligence },
   { name: "notion-research-documentation", text: notionResearchDocumentation },

@@ -109,16 +109,14 @@ describe("what a skill needs", setUpTime, () => {
     await author.api.skills.save(
       skillText("home-private", "Home only", "home:\n  only: true\n")
     );
-    for (const name of chatNames) {
+    const chatSkills = chatNames.map((name) => {
       const skill = releaseSkills.find((candidate) => candidate.name === name);
       if (skill === undefined) {
         throw new Error(`Missing shipped skill: ${name}`);
       }
-      // Save as personal skills so the chat exercises the same scope and read
-      // boundary as a shipped Grasp skill without relying on fixture installs.
-      // oxlint-disable-next-line no-await-in-loop -- one save after another
-      await author.api.skills.save(skill.text);
-    }
+      return skill;
+    });
+    await Promise.all(chatSkills.map(({ text }) => author.api.skills.save(text)));
     const agent = agentOf(author.userId);
     const listed = await skillsFor(env, agent, "person", holdsNothing);
     const names = listed.map(({ name }) => name);
@@ -136,22 +134,16 @@ describe("what a skill needs", setUpTime, () => {
     );
     const home = await homeSkillsFor(env, agent, holdsNothing);
     const homeNames = home.map(({ card }) => card.name);
-    let excludedHomeRead = "read";
-    try {
-      await readHomeSkillFor(env, agent, holdsNothing, {
+    const excludedHomeRead = await outcome(
+      readHomeSkillFor(env, agent, holdsNothing, {
         skill: { scope: "person", name: "chat-research", version: 1 },
-      });
-    } catch {
-      excludedHomeRead = "refused";
-    }
-    let homeOnlyRead = "read";
-    try {
-      await readSkillFor(env, agent, "person", holdsNothing, {
+      })
+    );
+    const homeOnlyRead = await outcome(
+      readSkillFor(env, agent, "person", holdsNothing, {
         skill: { scope: "person", name: "home-private", version: 1 },
-      });
-    } catch {
-      homeOnlyRead = "refused";
-    }
+      })
+    );
     expect({
       listed: chatNames.every((name) => names.includes(name)),
       homeOnly: names.includes("home-private"),
@@ -166,8 +158,8 @@ describe("what a skill needs", setUpTime, () => {
       reads: [true, true, true],
       homeExcluded: true,
       homePrivateListed: true,
-      excludedHomeRead: "refused",
-      homeOnlyRead: "refused",
+      excludedHomeRead: "skills.not_found",
+      homeOnlyRead: "skills.not_found",
     });
   });
 
