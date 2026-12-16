@@ -4955,6 +4955,10 @@ msgctxt "a model's tokens"
 msgid "Cache"
 msgstr "Cache"
 
+#: src/home/home-item-text.ts
+msgid "Calendar"
+msgstr "Agenda"
+
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
 msgid "Calendar"
@@ -15531,6 +15535,14 @@ msgstr "Zodra het team van Grasp de dag met je heeft gepland,"
 msgid "Once it has a version, it can be copied."
 msgstr "Zodra ze een versie heeft, kan ze gekopieerd worden."
 
+#: src/home/home-item-text.ts
+msgid "One document library"
+msgstr "Eén documentbibliotheek"
+
+#: src/home/home-item-text.ts
+msgid "One mail folder"
+msgstr "Eén e-mailmap"
+
 #: src/interview/route.tsx
 msgid "One moment"
 msgstr "Even geduld"
@@ -17405,6 +17417,10 @@ msgstr "{path} lezen"
 #: src/chat/thread.tsx
 msgid "Reading {path} in the docs"
 msgstr "{path} in de docs lezen"
+
+#: src/home/home-item-details.ts
+msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."
+msgstr "Het lezen bleef mislukken, dus er komt daarvandaan voorlopig niets nieuws in het Brain. Grasp blijft het proberen; als het niet terugkomt, controleer dan de verbinding."
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection."
@@ -22027,6 +22043,14 @@ msgstr "Het brein bewaart mogelijk, alleen voor jou, een deel van wat een agent 
 msgid "The Brain refused something handed over to it"
 msgstr "Het Brain weigerde iets wat eraan werd overgedragen"
 
+#: src/home/home-item-text.ts
+msgid "The Brain stopped syncing {name}"
+msgstr "Het Brain synchroniseert {name} niet meer"
+
+#: src/home/home-item-text.ts
+msgid "The Brain stopped syncing a connection"
+msgstr "Het Brain synchroniseert een verbinding niet meer"
+
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
 msgstr "De pagina's van het Brain"
@@ -22492,6 +22516,10 @@ msgid "The preview started again to stay fast after many changes."
 msgstr "De preview is opnieuw gestart om na veel wijzigingen snel te blijven."
 
 #: src/home/home-item-details.ts
+msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
+msgstr "De provider heeft de toegang geweigerd, dus er komt daarvandaan niets nieuws in het Brain. Meld je opnieuw aan bij de verbinding, of vraag wie haar beheert om de toegang terug te geven. Grasp vraagt het eens per dag opnieuw."
+
+#: src/home/home-item-details.ts
 msgid "The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 msgstr "De provider heeft de toegang geweigerd, dus je triggers daar starten niets nieuws. Meld je opnieuw aan bij de verbinding, of vraag wie haar beheert om de toegang terug te geven. Grasp vraagt het eens per dag opnieuw."
 
@@ -22574,6 +22602,10 @@ msgstr "De afzender moet ondertekenen met het nieuwe geheim, dat je maar één k
 #: src/error-words.ts
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "De dienst praat nu op een andere manier met Grasp, dus er is niets gedaan. Probeer het opnieuw."
+
+#: src/home/home-item-details.ts
+msgid "The service couldn't reliably tell Grasp what changed, so nothing new from there reaches the Brain for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "De dienst kon Grasp niet betrouwbaar vertellen wat er veranderd is, dus er komt daarvandaan voorlopig niets nieuws in het Brain. Grasp probeert het één keer per dag opnieuw. Opnieuw koppelen helpt niet. Als het niet terugkomt, neem dan contact op met Grasp-support."
 
 #: src/home/home-item-details.ts
 msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
