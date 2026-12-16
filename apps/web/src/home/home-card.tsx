@@ -81,6 +81,14 @@ const useCardState = (reply: MailReply | undefined, open: boolean) => {
       setHovered(false);
     }
   }
+  const previousOpen = useRef(open);
+  useEffect(() => {
+    const reopened = !previousOpen.current && open;
+    previousOpen.current = open;
+    if (reopened && reply?.work.request !== undefined) {
+      reply.onWork({ request: { busy: reply.work.request.busy } });
+    }
+  }, [open, reply]);
   return {
     hovered,
     setHovered,
