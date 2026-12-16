@@ -8,6 +8,7 @@ import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { storeHomeSkills } from "./stored-skills.ts";
 
 // What a question mentions (`ChatQuestion.mentions`), through `/rpc` as
 // the composer sends it: what the person picked with `@`, told to the
@@ -107,6 +108,93 @@ describe("a question's mentions", () => {
       // first's, kept with it.
       next: mentionNotes(sent.at(-1)),
     }).toStrictEqual({ first: [told], next: [told] });
+  });
+
+  it("pins an invoked skill, references a connector and an agent record, and keeps only visible picks in history", async () => {
+    const [owner, other] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "admin"),
+    ]);
+    const { newChat } = await personalChatsOf(owner.userId);
+    const others = await personalChatsOf(other.userId);
+    const theirs = await others.newChat();
+    const { chat } = await newChat();
+    const sent = await listeningModel();
+    const suffix = unique();
+    const name = `notes-${suffix}`;
+    const agent = await owner.api.connections.makeOwnAgent({
+      name: "Scribe",
+      face: "orb-evergreen",
+      job: "Draft notes.",
+      modelRole: null,
+    });
+    await owner.api.skills.save(
+      `---\nname: ${name}\ndescription: Draft notes.\n---\n\nKeep decisions.\n`
+    );
+    await storeHomeSkills();
+    const skills = await owner.api.skills.forChat(chat.id);
+    const connectors = await owner.api.chats.connectors();
+    expect(
+      connectors.find((connector) => connector.name === "Gmail")
+    ).toMatchObject({ id: "native:google:gmail", provider: "gmail" });
+    expect(
+      skills
+        .filter((skill) => skill.name === name || skill.name === "home-triage")
+        .map((skill) => skill.id)
+    ).toStrictEqual([`person:${name}`]);
+    const mentions: ChatMention[] = [
+      { kind: "skill", id: `person:${name}` },
+      { kind: "connector", id: "connector:notion" },
+      { kind: "agent", id: agent.id },
+      { kind: "skill", id: "company:home-triage" },
+      { kind: "agent", id: "unknown" },
+      { kind: "connector", id: "connector:unknown" },
+    ];
+    await asked(owner.api, chat.id, {
+      text: `/Notes ${suffix} with @Notion and inspect @Scribe`,
+      model,
+      mentions,
+    });
+    const note = mentionNotes(sent.at(0)).flat();
+    expect(note).toStrictEqual([
+      expect.stringContaining(
+        `tools.skillsRead({ skill: {"scope":"person","name":"${name}","version":1} })`
+      ),
+      '- the connector "Notion" (connector:notion)',
+      expect.stringContaining(`agent record "Scribe" (${agent.id})`),
+    ]);
+    const page = await owner.api.chats.history(
+      chat.id,
+      Number.MAX_SAFE_INTEGER
+    );
+    expect(
+      page.messages.find((message) => message.role === "user")?.mentions
+    ).toMatchObject([
+      { kind: "skill", label: `Notes ${suffix}` },
+      { kind: "connector", label: "Notion" },
+      { kind: "agent", label: "Scribe" },
+    ]);
+    // An admin still cannot mention someone else's personal records.
+    await asked(other.api, theirs.chat.id, {
+      text: "Inspect these",
+      model,
+      mentions,
+    });
+    await other.api.connections.setOffered("connector", "notion", false);
+    try {
+      const fresh = await newChat();
+      await asked(owner.api, fresh.chat.id, {
+        text: "Check the connector",
+        model,
+        mentions: [{ kind: "connector", id: "connector:notion" }],
+      });
+      expect(sent.slice(1).map(mentionNotes)).toStrictEqual([
+        [['- the connector "Notion" (connector:notion)']],
+        [],
+      ]);
+    } finally {
+      await other.api.connections.setOffered("connector", "notion", true);
+    }
   });
 
   it("tell someone who isn't an admin a member by name and ID alone", async () => {

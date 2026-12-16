@@ -16,6 +16,33 @@ export const skillErrors = defineErrorFamily({
     "You already have a skill with this name. Choose another name.",
 });
 
+/**
+ * A skill's name as people read it on its card: its hyphens as spaces and
+ * its first letter a capital ("chase-missing-documents" reads "Chase
+ * missing documents"). The name itself stays what is searched and edited.
+ */
+export const skillTitleOf = (name: string): string => {
+  const words = name.replaceAll(/[-_]+/gu, " ").trim();
+  return `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}`;
+};
+
+/** Show a connector once, through its mark beside the title. */
+export const chatSkillTitle = (name: string, provider?: string): string =>
+  skillTitleOf(
+    provider !== undefined && name.startsWith(`${provider}-`)
+      ? name.slice(provider.length + 1)
+      : name
+  );
+
+/** A skill available to invoke in a personal chat, at its current version. */
+export interface ChatSkill extends ListedSkill {
+  id: string;
+  scope: "grasp" | "company" | "team" | "person";
+  team?: string;
+  teamName?: string;
+  provider?: string;
+}
+
 /** A skill as the skills page lists it: its name, version and when to use it. */
 export interface ListedSkill {
   name: string;
@@ -199,6 +226,8 @@ export interface SkillProposal {
 export interface SkillsApi {
   /** Skills this member can preview for a connector, even before connecting it. */
   forConnector: (connectorId: string) => Promise<ConnectorSkill[]>;
+  /** Skills this chat can use. Omit the chat ID for a new conversation. */
+  forChat: (chatId?: string) => Promise<ChatSkill[]>;
   /** Their own skills, the company's, their shares, and for admins the requests. */
   overview: () => Promise<SkillsOverview>;
   /** One of their own skills (`own`) or the company's, at its current version. */

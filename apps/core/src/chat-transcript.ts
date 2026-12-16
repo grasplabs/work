@@ -5,6 +5,7 @@ import type {
   ChatChannel,
   ChatMessage,
   ChatRating,
+  ShownMention,
 } from "@grasp-os/shared/chat";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -62,6 +63,7 @@ export interface ShownMessage {
   message: ShownBody;
   /** For a question: the files it carries, by ID. */
   files?: string[];
+  mentions?: ShownMention[];
   /** For the person's Build it: the plan it built and what that made. */
   built?: ShownBuilt;
   /** For a question: the key its page sent it with. */
@@ -1047,6 +1049,12 @@ export class ChatTranscript {
       );
       if (message === undefined) {
         return [];
+      }
+      if (
+        (message.role === "user" || message.role === "unanswered") &&
+        each.mentions !== undefined
+      ) {
+        return [{ ...message, mentions: each.mentions }];
       }
       const rating = note?.rating ?? null;
       return message.role === "assistant" && rating !== null

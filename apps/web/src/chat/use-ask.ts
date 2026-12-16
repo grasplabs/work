@@ -342,7 +342,7 @@ export const useAsk = (
   // it stopped in may have gone (dictation.ts).
   const [stopped, setStopped] = useState<Problem>();
   const stopNote: StopNote = [stopped, setStopped];
-  // What the person mentioned in the box (`@`), each once, is the draft's
+  // What the person mentioned in the box (`/` and `@`), each once, is the draft's
   // too: what the question names exactly, beside its words, and the chips
   // the box shows.
   const [files, setFiles] = useState<readonly BoxFile[]>([]);
@@ -763,6 +763,7 @@ export const useAsk = (
   };
   return {
     composer: {
+      chatId,
       text,
       onText: (typed: string) => {
         changeDraft((now) => ({ ...now, text: typed }));

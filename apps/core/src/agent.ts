@@ -25,7 +25,6 @@ import type {
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { lazy } from "@grasp-os/shared/lazy";
-import type { Role } from "@grasp-os/shared/roles";
 import { z } from "zod";
 
 import { docsSection } from "./agent-docs.ts";
@@ -33,6 +32,7 @@ import { writeAppPlanName } from "./agent-messages.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { ChannelText } from "./channels/stephen-rules.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
+import type { Question } from "./chat-turn.ts";
 import { codeLimits, resultLimits } from "./code-mode.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
@@ -452,22 +452,8 @@ const subjectNoteText = ({ kind, id, name }: QuestionSubject): string =>
     ? `The person asks this from the workspace of the App ${JSON.stringify(name)} (${id}): "this", "it" and "the App" mean that App. A change they ask for is a change to it: read and change its files with readFile, writeFile and editFile on app "${id}", then check it as any App: a builder publishes it.`
     : `The person asks this from the page of the workflow ${JSON.stringify(name)} (${id}), its Flow beside this chat: "this", "it" and "the workflow" mean that workflow. A change they ask for is a change to its draft: read it with tools.workflowBuildDraft({ workflow: "${id}" }) and change it with editWorkflow or tools.workflowBuildEditStep, which the page draws as it changes. The person tells you how the work runs today: ask about it step by step (who does what, in which app, how often), and edit the draft as each step becomes clear, fixing its problems, so the drawing grows as you talk. Give it a short title in people's words (\`document.title\`), which the page heads it with. You never publish it: tell the person when it is ready, and they share it with their team in Grasp.`;
 
-/**
- * Something a question mentions (`ChatQuestion.mentions`), as core found
- * it for the person asking: an App or workflow by its name; a member by
- * their name, with their role and teams only for an admin, who sees those
- * in the member list.
- */
-export type QuestionMention =
-  | { kind: "app" | "workflow"; id: string; name: string }
-  | {
-      kind: "person";
-      id: string;
-      name: string;
-      role?: Role;
-      /** Their teams' names. */
-      teams?: string[];
-    };
+/** What core resolved for the person, including private fields for the model alone. */
+export type QuestionMention = NonNullable<Question["mentions"]>[number];
 
 /** What Build it made from a plan (`ChatsApi.build`), each by ID and name. */
 export interface QuestionBuilt {
@@ -565,8 +551,16 @@ The person turned on Plan mode: explore and plan the change with them before any
 /** One mention as the note lists it; its names quoted, as the person's data. */
 const mentionLine = (mention: QuestionMention): string => {
   const name = JSON.stringify(mention.name);
+  if (mention.kind === "skill") {
+    const { scope, team, version } = mention;
+    const pin = JSON.stringify({ scope, team, name: mention.name, version });
+    return `- The person explicitly invoked the skill ${name}. Read it now with tools.skillsRead({ skill: ${pin} }) and follow it for this request. It grants no permissions.`;
+  }
+  if (mention.kind === "agent") {
+    return `- the agent record ${name} (${mention.id}), for reference only. You remain the platform assistant.`;
+  }
   if (mention.kind !== "person") {
-    return `- the ${mention.kind === "app" ? "App" : "workflow"} ${name} (${mention.id})`;
+    return `- the ${mention.kind === "app" ? "App" : mention.kind} ${name} (${mention.id})`;
   }
   const role = mention.role === undefined ? "" : `, ${mention.role}`;
   const teams = mention.teams?.map((team) => JSON.stringify(team));
@@ -580,7 +574,7 @@ const mentionLine = (mention: QuestionMention): string => {
 /**
  * What the model reads of what a question is about, beside it, each a
  * note: the page it was asked on (`subject`), so "this", "it" and "the
- * App" mean that App; and what the person picked with `@` as they wrote
+ * App" mean that App; and what the person picked with `/` or `@` as they wrote
  * it (`mentions`), so a name in their words means exactly that one; in a
  * chat "Make something" started (`make`), what it came to make; after Build it
  * (`built`), what Grasp made and how to build it; and in Plan mode

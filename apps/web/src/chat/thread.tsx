@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   ChatPartial,
   ChatQueued,
+  ShownMention,
   ChatToolCall,
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
@@ -89,6 +90,8 @@ import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
 import { CutOff } from "./cut-off.tsx";
 import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
 import { pendingCard } from "./make-card.tsx";
+import { MentionText } from "./mention-pills.tsx";
+import { shownMentionsOf } from "./mentions.tsx";
 import { ChatNote } from "./note.tsx";
 import type { PendingQuestion } from "./pending-question.ts";
 import { QuestionRail } from "./question-rail.tsx";
@@ -767,6 +770,7 @@ type Row =
       id: string;
       at?: undefined;
       text: string;
+      mentions?: readonly ShownMention[] | undefined;
       /** Only on the newest: has Grasp take them all now. */
       onSendNow: (() => void) | undefined;
       /** A change waits for the person: it is answered once they decide. */
@@ -1246,7 +1250,12 @@ const Question = ({
   waits = false,
   unanswered = false,
 }: {
-  message: { text: string; files?: readonly CardFile[]; at: string };
+  message: {
+    text: string;
+    mentions?: readonly ShownMention[];
+    files?: readonly CardFile[];
+    at: string;
+  };
   asked: Answer["asked"];
   waits?: boolean;
   unanswered?: boolean;
@@ -1266,7 +1275,7 @@ const Question = ({
         <Bubble align="end" variant="tinted">
           <BubbleContent>
             {answered === undefined ? (
-              words
+              <MentionText text={words} mentions={message.mentions} />
             ) : (
               <dl {...stylex.props(styles.answered)}>
                 {answered.map(({ question, answer }) => (
@@ -1301,7 +1310,7 @@ const Question = ({
 
 /** Like a timestamp, Queued shows beside the bubble. The action or decision stays in view. */
 const QueuedQuestion = ({
-  row: { text, onSendNow, waits },
+  row: { text, mentions, onSendNow, waits },
   style,
 }: {
   row: Extract<Row, { kind: "queued" }>;
@@ -1311,7 +1320,9 @@ const QueuedQuestion = ({
     <MessageContent>
       <div {...stylex.props(styles.queuedLine)}>
         <Bubble align="end" variant="outline">
-          <BubbleContent>{quoteOf(text).words}</BubbleContent>
+          <BubbleContent>
+            <MentionText text={quoteOf(text).words} mentions={mentions} />
+          </BubbleContent>
         </Bubble>
         <MessageFooter style={styles.queuedLabel}>
           <Trans>Queued</Trans>
@@ -1949,7 +1960,8 @@ const queuedRowsOf = (
     onSendNow,
   }: { running: boolean; waits: boolean; onSendNow: (() => void) | undefined }
 ): Row[] =>
-  queued.map(({ id, text }, index) => ({
+  queued.map(({ id, text, mentions }, index) => ({
+    mentions,
     kind: "queued",
     id: `queued:${id}`,
     text,
@@ -2002,6 +2014,7 @@ const withLast = (
       kind: "queued",
       id: "pending",
       text: pending.text,
+      mentions: shownMentionsOf(pending.mentions),
       onSendNow: undefined,
       waits: false,
     };
@@ -2037,7 +2050,8 @@ const withLast = (
 };
 
 /** The question on its way as the person's bubble shows it. */
-const pendingMessage = ({ text, files, at }: PendingQuestion) => ({
+const pendingMessage = ({ text, files, at, mentions }: PendingQuestion) => ({
+  mentions: shownMentionsOf(mentions),
   text,
   at,
   files: files.map(({ id, file }) => ({

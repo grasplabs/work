@@ -143,6 +143,16 @@ const shown = async ({
   const reached = { reach: "reachable", watchers: new Set<() => void>() };
   let modelReads = 0;
   const chats = {
+    connectors: async () =>
+      await Promise.resolve([
+        {
+          id: "native:google",
+          name: "Google Workspace",
+          provider: "google",
+          hasLogo: false,
+        },
+      ]),
+    people: async () => await Promise.resolve([{ id: "ruben", name: "Ruben" }]),
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       await listed;
       onUpdate({ kind: "first", chats: [], archived, searchComplete: true });
@@ -226,13 +236,32 @@ const shown = async ({
           thinking: async () =>
             await Promise.resolve({ statements: ["A note"], teams: [] }),
         },
+        skills: {
+          forChat: async () =>
+            await Promise.resolve([
+              {
+                id: "grasp:notion-knowledge-capture",
+                name: "notion-knowledge-capture",
+                provider: "notion",
+                description: "Save a decision.",
+              },
+              {
+                id: "company:book-a-trip",
+                name: "book-a-trip",
+                description: "Plan a trip.",
+              },
+            ]),
+        },
         connections: {
+          ownAgents: async () =>
+            await Promise.resolve([{ id: "agent-1", name: "Scribe" }]),
           catalog: async () =>
             await Promise.resolve({
               entries: [
                 {
                   id: "google",
                   name: "Google Workspace",
+                  logo: null,
                   source: "native",
                   suite: true,
                   offered: true,
@@ -249,7 +278,15 @@ const shown = async ({
               },
             ]),
         },
-        apps: { overview },
+        apps: {
+          overview,
+          list: async () =>
+            await Promise.resolve([{ id: "app-1", name: "Invoices" }]),
+        },
+        workflowResources: {
+          list: async () =>
+            await Promise.resolve([{ id: "flow-1", name: "Close month" }]),
+        },
       })(action, signal, repeat);
     },
     get reach() {
@@ -547,6 +584,17 @@ const write = async (words: string) => {
   });
 };
 
+// Advance the trigger menu's debounced search before choosing a result.
+const showResults = async () => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(200);
+  });
+};
+
+const mentionRows = () => [
+  ...document.querySelectorAll('[data-slot="trigger-menu-item"]'),
+];
+
 describe("Chat's start", () => {
   afterEach(() => {
     act(() => {
@@ -590,6 +638,96 @@ describe("Chat's start", () => {
       ]);
     }
   );
+
+  it("invokes a filtered skill as a token and shows its mark in the sent question", async () => {
+    const { questions } = await shown();
+    vi.useFakeTimers();
+    await write("/notion");
+    await showResults();
+    const menu = document.querySelector('[data-slot="trigger-menu-list"]');
+    expect(menu?.textContent).toBe("SkillsKnowledge captureSave a decision.");
+    await press(menu?.querySelector('[data-slot="trigger-menu-item"]'));
+    await showResults();
+    expect(box().textContent).toContain("/Knowledge capture");
+
+    vi.useRealTimers();
+    await press(submit());
+    await settled();
+    expect(questions[0]?.question).toMatchObject({
+      text: "/Knowledge capture ",
+      mentions: [{ kind: "skill", id: "grasp:notion-knowledge-capture" }],
+    });
+    const bubble = document.querySelector('[data-slot="bubble-content"]');
+    expect(bubble?.textContent).toContain("/Knowledge capture");
+    expect(bubble?.querySelector("svg")).toBeTruthy();
+  });
+
+  it("offers five context groups and sends a connector by catalog key", async () => {
+    const { questions } = await shown();
+    vi.useFakeTimers();
+    await write("@");
+    await showResults();
+    expect(mentionRows().map((row) => row.textContent)).toStrictEqual([
+      "Connectors",
+      "Apps",
+      "Workflows",
+      "Agents",
+      "People",
+    ]);
+    await press(mentionRows()[0]);
+    await showResults();
+    expect(mentionRows()[0]?.textContent).toBe("Google Workspace");
+    await press(mentionRows()[0]);
+    await showResults();
+    vi.useRealTimers();
+    await press(submit());
+    await settled();
+    expect(questions[0]?.question).toMatchObject({
+      text: "@Google Workspace ",
+      mentions: [{ kind: "connector", id: "native:google" }],
+    });
+  });
+
+  it.each([
+    ["app", "app-1", "Invoices"],
+    ["workflow", "flow-1", "Close month"],
+    ["agent", "agent-1", "Scribe"],
+    ["person", "ruben", "Ruben"],
+  ])(
+    "inserts a matching %s from across all context groups",
+    async (kind, id, label) => {
+      const { questions } = await shown();
+      vi.useFakeTimers();
+      await write(`@${label.slice(0, 3).toLowerCase()}`);
+      await showResults();
+      expect(mentionRows()).toHaveLength(1);
+      await press(mentionRows()[0]);
+      await showResults();
+      vi.useRealTimers();
+      await press(submit());
+      await settled();
+      expect(questions[0]?.question).toMatchObject({
+        text: `@${label} `,
+        mentions: [{ kind, id }],
+      });
+      const bubble = document.querySelector('[data-slot="bubble-content"]');
+      expect(bubble?.textContent).toContain(label);
+      expect(bubble?.querySelector("svg")).toBeTruthy();
+      expect(bubble?.querySelector("svg text")?.textContent).toBe(
+        kind === "person" ? "R" : undefined
+      );
+    }
+  );
+
+  it("keeps typed names and commands as plain words when no token was picked", async () => {
+    await shown();
+    const text = "Typed @Ruben and /Knowledge capture";
+    await asks(text);
+    await settled();
+    expect(
+      document.querySelector('[data-slot="bubble-content"]')?.textContent
+    ).toBe(text);
+  });
 
   it("asks the typed question in an ordinary chat", async () => {
     const { asked } = await shown();
@@ -1620,7 +1758,7 @@ describe("Chat's start", () => {
         empty: ["Dictate", "Send"],
         // Nothing to send: out of use as it says, never dimmed.
         quiet: "true",
-        menu: ["Add files or photos", "Mention an App, workflow or person"],
+        menu: ["Add files or photos", "Add a mention"],
         typed: ["Dictate", "Send"],
       });
     } finally {

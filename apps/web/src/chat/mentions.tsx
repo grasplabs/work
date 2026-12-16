@@ -1,208 +1,315 @@
 import { chatMentionKinds } from "@grasp-os/shared/chat";
-import type { ChatMention, ChatMentionKind } from "@grasp-os/shared/chat";
+import type {
+  ChatMention,
+  ChatMentionKind,
+  ShownMention,
+} from "@grasp-os/shared/chat";
+import { chatSkillTitle } from "@grasp-os/shared/skills";
 import type {
   PromptInputMentionData,
-  PromptInputMentionTrigger,
+  PromptInputMentionProps,
   PromptInputProps,
 } from "@grasp-os/ui/components/prompt-input";
-import {
-  AppWindowIcon,
-  CircleUserIcon,
-  WorkflowIcon,
-} from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
+import type { CoreConnection } from "../core-connection.ts";
+import type { Session } from "../core.ts";
 import { roleLabel } from "../labels.ts";
 import { loadFromCore } from "../load-from-core.tsx";
+import { useAdmin } from "../use-admin.ts";
 import { useCore } from "../use-core.ts";
+import {
+  marks,
+  MentionRow,
+  partsOf,
+  tokenMark,
+  triggerOf,
+} from "./mention-pills.tsx";
 
-// What a question can mention, typed after `@` in the box to ask in: the
-// organization's Apps, workflows and people, each kind with its mark. Damsko's PromptInputMention keeps the menu, the search and the
-// keys and makes a pick a token in the text; Grasp gives it the kinds and
-// the things of each. A mention goes with the question by its ID
-// (`ChatQuestion.mentions`), so core tells the agent exactly which.
-
-/** What the box holds: its words and its mention tokens, in order. */
 export type BoxValue = NonNullable<PromptInputProps["value"]>;
-
 type BoxToken = Exclude<BoxValue[number], string>;
 
-/** A mention in the box: what it names, how it reads, and the character it was typed after. */
 export interface BoxMention {
   kind: string;
   id: string;
   label: string;
   trigger: string;
+  provider?: string;
+  hasLogo?: boolean;
 }
 
-/** Something a question can mention, as core lists it. */
-export interface Mentionable {
-  kind: ChatMentionKind;
-  id: string;
-  label: string;
+export interface Mentionable extends ShownMention {
   description?: string;
+  keyword?: string;
+  group?: string;
 }
 
-/** How each kind shows: its name in the menu and its mark, in this order. */
 export const useMentionKinds = (): Record<
   ChatMentionKind,
   { label: string; icon: IconData }
 > => {
   const { t } = useLingui();
   return {
-    app: { label: t`Apps`, icon: AppWindowIcon },
-    workflow: { label: t`Workflows`, icon: WorkflowIcon },
-    person: { label: t`People`, icon: CircleUserIcon },
+    skill: { label: t`Skills`, icon: marks.skill },
+    connector: { label: t`Connectors`, icon: marks.connector },
+    app: { label: t`Apps`, icon: marks.app },
+    workflow: { label: t`Workflows`, icon: marks.workflow },
+    agent: { label: t`Agents`, icon: marks.agent },
+    person: { label: t`People`, icon: marks.person },
   };
 };
-
-/**
- * What can be mentioned, as core lists it for the person: their Apps,
- * workflows and the organization's people (by role, for an admin), read once the box is shown; none before. A kind core
- * refused or couldn't read is left out.
- */
-export const useMentionables = (): readonly Mentionable[] | undefined => {
-  const core = useCore();
-  const [read, setRead] = useState<readonly Mentionable[]>();
-  useEffect(() => {
-    const left = new AbortController();
-    const readNow = async (): Promise<void> => {
-      const [apps, workflows, people] = await Promise.all([
-        loadFromCore(
-          core,
-          async (session) => await session.apps.list(),
-          left.signal
-        ),
-        loadFromCore(
-          core,
-          async (session) => await session.workflowResources.list(),
-          left.signal
-        ),
-        loadFromCore(
-          core,
-          async (session) => await session.chats.people(),
-          left.signal
-        ),
-      ]);
-      if (left.signal.aborted) {
-        return;
-      }
-      setRead([
-        ...(apps.state === "ready" ? apps.data : []).map(
-          ({ id, name }): Mentionable => ({ kind: "app", id, label: name })
-        ),
-        ...(workflows.state === "ready" ? workflows.data : []).map(
-          ({ id, name }): Mentionable => ({ kind: "workflow", id, label: name })
-        ),
-        ...(people.state === "ready" ? people.data : []).map(
-          ({ id, name, role }): Mentionable => ({
-            kind: "person",
-            id,
-            label: name,
-            ...(role === undefined ? {} : { description: roleLabel(role) }),
-          })
-        ),
-      ]);
-    };
-    void readNow();
-    return () => {
-      left.abort();
-    };
-  }, [core]);
-  return read;
-};
-
-/** What of `mentionables` matches `query`: by a word of its name, case aside. */
-export const matching = (
-  mentionables: readonly Mentionable[],
-  query: string
-): Mentionable[] => {
-  const wanted = query.trim().toLocaleLowerCase();
-  return mentionables.filter(({ label }) =>
-    label.toLocaleLowerCase().includes(wanted)
-  );
-};
-
-/** The kinds `@` offers, in this order. */
-const offeredKinds: readonly ChatMentionKind[] = ["app", "workflow", "person"];
 
 const isMentionKind = (kind: string): kind is ChatMentionKind =>
   chatMentionKinds.some((each) => each === kind);
 
-/** A token's value: its kind and its ID, as one. */
-const valueOf = ({ kind, id }: Pick<Mentionable, "kind" | "id">): string =>
-  `${kind}:${id}`;
+const valueOf = ({ kind, id }: ChatMention): string => `${kind}:${id}`;
 
-/**
- * `@`, which offers the kinds first and searches every kind as the person
- * types after it; the things of a kind once one is picked.
- */
-export const useMentionTriggers = (
-  mentionables: readonly Mentionable[] | undefined
-): PromptInputMentionTrigger[] => {
-  const { t } = useLingui();
-  const kinds = useMentionKinds();
-  const itemOf = (mentionable: Mentionable): PromptInputMentionData => ({
-    value: valueOf(mentionable),
-    label: mentionable.label,
-    icon: kinds[mentionable.kind].icon,
-    group: kinds[mentionable.kind].label,
-    ...(mentionable.description === undefined
-      ? {}
-      : { description: mentionable.description }),
-  });
-  return [
-    {
-      char: "@",
-      type: "mention",
-      description: t`mention`,
-      kinds: offeredKinds.map((kind) => ({
-        value: kind,
-        label: kinds[kind].label,
-        icon: kinds[kind].icon,
-      })),
-      items: (query, { kind }) =>
-        matching(mentionables ?? [], query)
-          .filter((each) => kind === undefined || each.kind === kind)
-          .map(itemOf),
+/** Only read the lists a menu actually needs. Keep a pending read across
+ * keystrokes so typing during a slow lookup still shows the results. */
+const mentionSource = (
+  core: CoreConnection,
+  admin: boolean,
+  chatId: string | undefined
+) => {
+  const byValue = new Map<string, Mentionable>();
+  const lists = new Map<ChatMentionKind, Promise<Mentionable[]>>();
+  const read = async <T,>(
+    load: (session: Session) => Promise<T[]>
+  ): Promise<T[]> => {
+    const result = await loadFromCore(core, load);
+    return result.state === "ready" ? result.data : [];
+  };
+  const load = async (kind: ChatMentionKind): Promise<Mentionable[]> => {
+    if (kind === "skill") {
+      const skills = await read(
+        async (session) => await session.skills.forChat(chatId)
+      );
+      return skills.map(({ id, name, description, provider, teamName }) => ({
+        kind,
+        id,
+        label: chatSkillTitle(name, provider),
+        description,
+        keyword: name,
+        ...(provider === undefined ? {} : { provider }),
+        ...(teamName === undefined ? {} : { group: teamName }),
+      }));
+    }
+    if (kind === "connector") {
+      const connectors = await read(
+        async (session) => await session.chats.connectors()
+      );
+      return connectors.map(({ name, ...entry }) => ({
+        kind,
+        ...entry,
+        label: name,
+      }));
+    }
+    if (kind === "person") {
+      const people = await read(
+        async (session) => await session.chats.people()
+      );
+      return people.map(({ id, name, role }) => ({
+        kind,
+        id,
+        label: name,
+        ...(role === undefined ? {} : { description: roleLabel(role) }),
+      }));
+    }
+    if (kind === "agent") {
+      const [mine, company] = await Promise.all([
+        read(async (session) => await session.connections.ownAgents()),
+        admin
+          ? read(async (session) => await session.connections.agents())
+          : [],
+      ]);
+      return [...mine, ...company].map(({ id, name }) => ({
+        kind,
+        id,
+        label: name,
+      }));
+    }
+    const items =
+      kind === "app"
+        ? await read(async (session) => await session.apps.list())
+        : await read(async (session) => await session.workflowResources.list());
+    return items.map(({ id, name }) => ({ kind, id, label: name }));
+  };
+  return {
+    core,
+    admin,
+    chatId,
+    find: (value: string) => byValue.get(value),
+    list: async (kind: ChatMentionKind) => {
+      const known = lists.get(kind);
+      if (known !== undefined) {
+        return await known;
+      }
+      const pending = load(kind);
+      lists.set(kind, pending);
+      const entries = await pending;
+      for (const entry of entries) {
+        byValue.set(valueOf(entry), entry);
+      }
+      if (entries.length === 0) {
+        lists.delete(kind);
+      }
+      return entries;
     },
-  ];
+  };
 };
 
-const isToken = (segment: BoxValue[number]): segment is BoxToken =>
-  typeof segment !== "string";
+/** Drafts and picked items use the same token format. Damsko draws the label verbatim. */
+const tokenOf = (mention: ShownMention): BoxToken => ({
+  type: mention.kind === "skill" ? "skill" : "mention",
+  value: valueOf(mention),
+  label: mention.kind === "skill" ? `/${mention.label}` : mention.label,
+  data: {
+    ...tokenMark(mention),
+    trigger: triggerOf(mention.kind),
+    ...(mention.provider === undefined ? {} : { provider: mention.provider }),
+    ...(mention.hasLogo === true ? { hasLogo: true } : {}),
+  },
+});
 
-/** The mentions in the box, in order: each token, by its kind and ID. */
+export const useMentionTriggers = (
+  chatId: string | undefined
+): PromptInputMentionProps => {
+  const { t } = useLingui();
+  const kinds = useMentionKinds();
+  const core = useCore();
+  const admin = useAdmin();
+  const [source, setSource] = useState(() =>
+    mentionSource(core, admin, chatId)
+  );
+  if (
+    source.chatId !== chatId ||
+    source.core !== core ||
+    source.admin !== admin
+  ) {
+    setSource(mentionSource(core, admin, chatId));
+  }
+  const items = async (
+    char: string,
+    query: string,
+    kind?: string
+  ): Promise<PromptInputMentionData[]> => {
+    const wanted = query.trim().toLocaleLowerCase();
+    const matching = chatMentionKinds.filter(
+      (each) =>
+        triggerOf(each) === char && (kind === undefined || kind === each)
+    );
+    const groups = await Promise.all(matching.map(source.list));
+    return groups
+      .flat()
+      .filter((each) =>
+        [each.label, each.keyword, each.provider].some(
+          (word) => word?.toLocaleLowerCase().includes(wanted) === true
+        )
+      )
+      .map((each) => ({
+        value: valueOf(each),
+        label: each.label,
+        group: each.group ?? kinds[each.kind].label,
+        ...(each.description === undefined
+          ? {}
+          : { description: each.description }),
+      }));
+  };
+  const toToken = ({ value, label }: PromptInputMentionData) => {
+    const mention = source.find(value);
+    return mention === undefined ? { value, label } : tokenOf(mention);
+  };
+  return {
+    triggers: [
+      {
+        char: "/",
+        type: "skill",
+        description: kinds.skill.label,
+        items: async (query) => await items("/", query),
+        toToken,
+      },
+      {
+        char: "@",
+        type: "mention",
+        description: t`mention`,
+        kinds: chatMentionKinds
+          .filter((kind) => kind !== "skill")
+          .map((kind) => ({
+            value: kind,
+            label: kinds[kind].label,
+            icon: kinds[kind].icon,
+          })),
+        items: async (query, { kind }) => await items("@", query, kind),
+        toToken,
+      },
+    ],
+    renderItem: ({ value, description }) => {
+      const mention = source.find(value);
+      return mention === undefined ? null : (
+        <MentionRow mention={mention} description={description} />
+      );
+    },
+  };
+};
+
+const kindOf = (token: BoxToken) => token.value.split(":", 1)[0] ?? "";
+const labelOf = (token: BoxToken) =>
+  kindOf(token) === "skill" ? token.label.replace(/^\//u, "") : token.label;
+
 export const mentionsOf = (value: BoxValue): BoxMention[] =>
-  value.filter(isToken).flatMap((token) => {
-    const at = token.value.indexOf(":");
-    if (at === -1) {
+  value.flatMap((token) => {
+    if (typeof token === "string" || !token.value.includes(":")) {
       return [];
     }
+    const kind = kindOf(token);
     return [
       {
-        kind: token.value.slice(0, at),
-        id: token.value.slice(at + 1),
-        label: token.label,
-        trigger: "@",
+        kind,
+        id: token.value.slice(kind.length + 1),
+        label: labelOf(token),
+        trigger: triggerOf(kind),
+        ...(typeof token.data?.provider === "string"
+          ? { provider: token.data.provider }
+          : {}),
+        ...(token.data?.hasLogo === true ? { hasLogo: true } : {}),
       },
     ];
   });
 
-/** What the box says, as it is sent: its words, each mention as `@` and its name. */
 export const textOf = (value: BoxValue): string =>
   value
     .map((segment) =>
-      typeof segment === "string" ? segment : `@${segment.label}`
+      typeof segment === "string"
+        ? segment
+        : `${triggerOf(kindOf(segment))}${labelOf(segment)}`
     )
     .join("");
 
-/** The mentions in the box that go with the question: an App, a workflow or a person, by ID. */
+export const shownMentionsOf = (
+  mentions: readonly BoxMention[]
+): ShownMention[] =>
+  mentions.filter((mention): mention is BoxMention & ShownMention =>
+    isMentionKind(mention.kind)
+  );
+
+export const valueFor = (
+  text: string,
+  mentions: readonly BoxMention[]
+): BoxValue =>
+  partsOf(text, shownMentionsOf(mentions)).map((part) =>
+    typeof part === "string" ? part : tokenOf(part)
+  );
+
+/** Core takes each reference once, even when it is repeated in the question. */
 export const chatMentionsOf = (
   mentions: readonly BoxMention[]
-): ChatMention[] =>
-  mentions.flatMap(({ kind, id }) =>
-    isMentionKind(kind) ? [{ kind, id }] : []
-  );
+): ChatMention[] => [
+  ...new Map(
+    shownMentionsOf(mentions).map(({ kind, id }) => [
+      valueOf({ kind, id }),
+      { kind, id },
+    ])
+  ).values(),
+];

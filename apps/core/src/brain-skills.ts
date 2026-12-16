@@ -8,7 +8,7 @@ import {
 } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
-import type { ConnectorSkill } from "@grasp-os/shared/skills";
+import type { ChatSkill, ConnectorSkill } from "@grasp-os/shared/skills";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -380,6 +380,26 @@ export const skillsFor = async (
 ): Promise<SkillCard[]> => {
   const usable = await usableSkills(env, by, reach, held, "everywhere", member);
   return usable.map((skill) => cardOf(skill));
+};
+
+/** The personal chat picker needs the provider for its mark, never the list
+ * of tools. Two teams can publish the same name, so key those by team too. */
+export const chatSkillsFor = async (
+  env: Env,
+  by: Authority,
+  held: HeldNow
+): Promise<ChatSkill[]> => {
+  const skills = await usableSkills(env, by, "person", held, "everywhere");
+  return skills.map((skill) => {
+    const { scope, name, needs } = skill;
+    const provider =
+      needs.connections.length === 1 ? needs.connections[0] : undefined;
+    return {
+      ...cardOf(skill),
+      id: scope === "team" ? `team:${skill.team}:${name}` : `${scope}:${name}`,
+      ...(provider === undefined ? {} : { provider }),
+    };
+  });
 };
 
 /** A skill as Home lists it: its card, and what it says of itself for Home. */

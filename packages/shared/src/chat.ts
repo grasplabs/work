@@ -74,9 +74,16 @@ export type ChatChannel = z.infer<typeof chatChannelSchema>;
 
 /**
  * The kinds of thing a question may mention: what the person picks with
- * `@` in the composer, an App, a workflow or a member of the organization.
+ * `/` (skills) or `@` (context) in the composer.
  */
-export const chatMentionKinds = ["app", "workflow", "person"] as const;
+export const chatMentionKinds = [
+  "skill",
+  "connector",
+  "app",
+  "workflow",
+  "agent",
+  "person",
+] as const;
 export type ChatMentionKind = (typeof chatMentionKinds)[number];
 
 /** One thing a question mentions: of a kind, by its ID (a person's user ID). */
@@ -95,6 +102,21 @@ export interface MentionablePerson {
   id: string;
   name: string;
   role?: Role;
+}
+
+/** Only the fields a question needs to draw its tokens, as resolved when sent. */
+export const shownMentionSchema = chatMentionSchema.extend({
+  label: z.string(),
+  provider: z.string().optional(),
+  hasLogo: z.boolean().optional(),
+});
+export type ShownMention = z.infer<typeof shownMentionSchema>;
+
+export interface MentionableConnector {
+  id: string;
+  name: string;
+  provider: string;
+  hasLogo: boolean;
 }
 
 /** Most things one question mentions. */
@@ -1077,6 +1099,7 @@ export type ChatMessage =
       id: number;
       role: "user";
       text: string;
+      mentions?: ShownMention[];
       /** The files the question carried, in the order they were attached. */
       files?: ChatFile[];
       /**
@@ -1107,6 +1130,7 @@ export type ChatMessage =
        */
       role: "unanswered";
       text: string;
+      mentions?: ShownMention[];
       /** The files it carried, in the order they were attached. */
       files?: ChatFile[];
       /** The key the page sent it with (`ChatQuestion.key`), as a question's. */
@@ -1308,6 +1332,7 @@ export const chatToolEventsKept = 200;
  * then stored as a question like any other (`ChatsApi.send`).
  */
 export interface ChatQueued {
+  mentions?: ShownMention[];
   /** Stable while it waits. */
   id: string;
   /** The person's own words. */
@@ -1554,11 +1579,10 @@ export interface ChatQuestion {
    */
   subject?: ChatSubject;
   /**
-   * What the person picked with `@` as they wrote it, at most
+   * What the person picked with `/` or `@` as they wrote it, at most
    * {@link chatMentionsMax}, each once: core tells the agent each by name
    * and ID with the question, so it knows which one they mean rather than
-   * guessing from a name. Each must be one the person may see: an App or
-   * workflow they have a role in, a member of the organization.
+   * guessing from a name. Core resolves each with the same access as the list.
    */
   mentions?: ChatMention[];
   /**
@@ -1756,6 +1780,8 @@ export interface ChatsApi {
    * (`ChatQuestion.mentions`): whoever asks needn't be an admin.
    */
   people: () => Promise<MentionablePerson[]>;
+  /** Visible connector names only, without any account details. */
+  connectors: () => Promise<MentionableConnector[]>;
   /** Renames one of the person's chats. */
   rename: (chatId: string, title: string) => Promise<void>;
   /**
@@ -1816,7 +1842,7 @@ export interface ChatsApi {
    * watching. One sent while the agent works on another is queued
    * (`ChatUpdate.queued`): the agent takes it once its current step ends,
    * in the same turn and with the same model, and answers both in order.
-   * Not one that addresses another agent (`mentions`): `agent.busy`. One
+   * An agent mention only references its record. One
    * that starts its chat (`start`) makes it first; a read of that chat on
    * the same connection sent after it (`watch`, `summary`) waits until it
    * is made, so the page follows it at once.
