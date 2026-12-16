@@ -7144,7 +7144,7 @@ msgstr "Hochladen fehlgeschlagen"
 
 #: src/connections/descriptions.ts
 msgid "Create and edit forms and analyze responses"
-msgstr "Formulare erstellen und bearbeiten und Antworten auswerten"
+msgstr "Formulare erstellen und bearbeiten sowie Antworten auswerten"
 
 #: src/connections/descriptions.ts
 msgid "Create and manage business proposals"

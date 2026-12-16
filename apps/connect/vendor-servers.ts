@@ -935,7 +935,6 @@ export const vendorServers: readonly VendorServer[] = [
           "read_docs",
           "schema_type_get",
           "search_docs",
-          "semantic_search",
           "usage_history_get",
           "usage_snapshot_get",
         ],
