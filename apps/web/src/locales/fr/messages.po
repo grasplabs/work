@@ -4972,6 +4972,10 @@ msgid "Build deal rooms, track proposals, and chase signatures"
 msgstr "Créer des espaces de vente, suivre les propositions et relancer les signatures"
 
 #: src/connections/descriptions.ts
+msgid "Build email campaigns and analyze their results"
+msgstr "Créer des campagnes e-mail et analyser leurs résultats"
+
+#: src/connections/descriptions.ts
 msgid "Build interactive demos and see how they perform"
 msgstr "Créer des démos interactives et suivre leurs résultats"
 
@@ -4979,6 +4983,10 @@ msgstr "Créer des démos interactives et suivre leurs résultats"
 #: src/chat/plan-card.tsx
 msgid "Build it"
 msgstr "Construire"
+
+#: src/connections/descriptions.ts
+msgid "Build landing pages and review their leads"
+msgstr "Créer des pages de destination et consulter leurs leads"
 
 #: src/chat/home-starters.ts
 msgid "Build your first App"
@@ -6311,6 +6319,10 @@ msgstr "Données de l'entreprise, après confirmation"
 msgid "Company-wide, connected by an admin"
 msgstr "Pour toute l'entreprise, connecté par un administrateur"
 
+#: src/connections/descriptions.ts
+msgid "Compare website traffic and market trends"
+msgstr "Comparer le trafic des sites et les tendances du marché"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
@@ -7143,6 +7155,10 @@ msgid "Create and manage business proposals"
 msgstr "Créer et gérer des propositions commerciales"
 
 #: src/connections/descriptions.ts
+msgid "Create content for AI search visibility"
+msgstr "Créer du contenu visible dans la recherche par IA"
+
+#: src/connections/descriptions.ts
 msgid "Create documents, send them for signature, and track them"
 msgstr "Créer des documents, les envoyer pour signature et les suivre"
 
@@ -7157,6 +7173,10 @@ msgstr "Créer un ticket"
 #: src/connections/descriptions.ts
 msgid "Create sales proposals and see how buyers respond"
 msgstr "Créer des propositions de vente et voir comment réagissent les acheteurs"
+
+#: src/connections/descriptions.ts
+msgid "Create short links and track clicks"
+msgstr "Créer des liens courts et suivre les clics"
 
 #: src/apps/app-data-model.tsx
 msgid "Create table"
@@ -8400,10 +8420,30 @@ msgstr "Rédiger un e-mail"
 msgid "Draft an onboarding checklist for our next new hire"
 msgstr "Rédige une checklist d’intégration pour notre prochaine recrue"
 
+#: src/connections/descriptions.ts
+msgid "Draft and schedule posts and threads"
+msgstr "Rédiger et programmer des posts et des threads"
+
+#: src/connections/descriptions.ts
+msgid "Draft and schedule social media posts"
+msgstr "Rédiger et programmer des publications sociales"
+
+#: src/connections/descriptions.ts
+msgid "Draft email broadcasts and manage subscribers"
+msgstr "Préparer des envois d'e-mails et gérer les abonnés"
+
+#: src/connections/descriptions.ts
+msgid "Draft newsletters and manage email contacts"
+msgstr "Préparer des newsletters et gérer les contacts e-mail"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "drafts a skill from an opportunity"
 msgid "Draft skill"
 msgstr "Rédiger un skill"
+
+#: src/connections/descriptions.ts
+msgid "Draft social posts for team review"
+msgstr "Préparer des publications sociales à faire relire par l'équipe"
 
 #: src/connections/connector-prompts.ts
 msgid "Draft three subject lines for our next campaign, each in a different tone"
@@ -13441,6 +13481,10 @@ msgid "Look up meetings, notes, and call insights"
 msgstr "Retrouver réunions, notes et analyses d'appels"
 
 #: src/connections/descriptions.ts
+msgid "Look up text and email campaign results"
+msgstr "Consulter les résultats des campagnes SMS et e-mail"
+
+#: src/connections/descriptions.ts
 msgid "Look up training, processes, and who completed them"
 msgstr "Consulter formations et processus, et voir qui les a terminés"
 
@@ -13654,6 +13698,10 @@ msgstr "Gérer événements, tâches et notes de réunion"
 #: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Gérer contacts, affaires et pipelines"
+
+#: src/connections/descriptions.ts
+msgid "Manage contacts, email campaigns, and deals"
+msgstr "Gérer les contacts, les campagnes e-mail et les affaires"
 
 #: src/connections/descriptions.ts
 msgid "Manage deals and pipelines from Gmail"
@@ -17228,6 +17276,14 @@ msgctxt "what Grasp will build, before it builds it"
 msgid "Plan"
 msgstr "Plan"
 
+#: src/connections/descriptions.ts
+msgid "Plan social posts and answer comments"
+msgstr "Planifier des publications sociales et répondre aux commentaires"
+
+#: src/connections/descriptions.ts
+msgid "Plan social posts and check their results"
+msgstr "Planifier des publications sociales et voir leurs résultats"
+
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
 msgstr "Planifier la journée"
@@ -17654,6 +17710,10 @@ msgstr "Requêtes de {app}"
 #: src/activity/pending.tsx
 msgid "Queries, mutations and actions of {app}"
 msgstr "Requêtes, mutations et actions de {app}"
+
+#: src/connections/descriptions.ts
+msgid "Query marketing data across ad platforms"
+msgstr "Interroger les données marketing des plateformes publicitaires"
 
 #: src/workflows/step-inspector.tsx
 msgid "Question"
@@ -18739,8 +18799,16 @@ msgid "Research companies, contacts, and buyer intent"
 msgstr "Rechercher entreprises, contacts et intentions d'achat"
 
 #: src/connections/descriptions.ts
+msgid "Research keywords, backlinks, and competitors"
+msgstr "Étudier les mots-clés, les backlinks et les concurrents"
+
+#: src/connections/descriptions.ts
 msgid "Research startups and the people behind them"
 msgstr "Se renseigner sur les start-up et leurs équipes"
+
+#: src/connections/descriptions.ts
+msgid "Research, write, and optimize search content"
+msgstr "Rechercher, rédiger et optimiser du contenu SEO"
 
 #: ../research/client/words.ts
 msgid "Reserved"
@@ -19638,6 +19706,14 @@ msgstr "Approbation de l’horaire"
 msgid "Schedule for {workflow}"
 msgstr "Planning de {workflow}"
 
+#: src/connections/descriptions.ts
+msgid "Schedule social posts and compare their results"
+msgstr "Programmer des publications sociales et comparer leurs résultats"
+
+#: src/connections/descriptions.ts
+msgid "Schedule social posts and track performance"
+msgstr "Programmer des publications sociales et suivre leurs performances"
+
 #: src/onboarding/team-step.tsx
 msgid "Schedule the interviews"
 msgstr "Planifiez les entretiens"
@@ -19803,6 +19879,10 @@ msgstr "Rechercher des modèles"
 #: src/brain/memories-page.tsx
 msgid "Search names and what they hold"
 msgstr "Rechercher noms et contenus"
+
+#: src/connections/descriptions.ts
+msgid "Search news and social media mentions"
+msgstr "Rechercher des mentions dans la presse et les réseaux sociaux"
 
 #: src/connections/descriptions.ts
 msgid "Search notes, meetings, and tasks, and save new ones"
@@ -20508,6 +20588,10 @@ msgstr "Sheets"
 #: src/workflows/step-inspector.tsx
 msgid "Short error label"
 msgstr "Libellé d’erreur court"
+
+#: src/connections/descriptions.ts
+msgid "Shorten links and see their clicks"
+msgstr "Raccourcir des liens et voir leurs clics"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
@@ -25440,6 +25524,10 @@ msgid "Total: {total}. Largest: {largest}. Smallest: {smallest}."
 msgstr "Total : {total}. Valeur la plus grande : {largest}. La plus petite : {smallest}."
 
 #: src/connections/descriptions.ts
+msgid "Track brand visibility in AI answers"
+msgstr "Suivre la visibilité de votre marque dans les réponses d'IA"
+
+#: src/connections/descriptions.ts
 msgid "Track deals, leads, and sales activities"
 msgstr "Suivre affaires, leads et activités de vente"
 
@@ -28034,6 +28122,10 @@ msgstr "Rédige un court bilan de santé de notre dernière version : nouvelles 
 msgid "Write a short report each week on what got done, what is late and what needs a decision."
 msgstr "Rédige chaque semaine un court rapport sur ce qui a été fait, ce qui est en retard et ce qui demande une décision."
 
+#: src/connections/descriptions.ts
+msgid "Write and optimize articles for search"
+msgstr "Rédiger et optimiser des articles pour la recherche"
+
 #: src/brain/skills-page.tsx
 msgid "Write down how something is done here, and Grasp follows it."
 msgstr "Écrivez comment une chose se fait ici, et Grasp la suit."
@@ -28041,6 +28133,18 @@ msgstr "Écrivez comment une chose se fait ici, et Grasp la suit."
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Write in a friendly, businesslike tone. Sign off client emails with “Kind regards” and the company name. Never promise a delivery date."
 msgstr "Écris sur un ton aimable et professionnel. Termine les e-mails aux clients par « Cordialement » et le nom de l’entreprise. Ne promets jamais de date de livraison."
+
+#: src/connections/descriptions.ts
+msgid "Write marketing content in your brand voice"
+msgstr "Rédiger du contenu marketing dans le ton de votre marque"
+
+#: src/connections/descriptions.ts
+msgid "Write newsletters and manage email subscribers"
+msgstr "Rédiger des newsletters et gérer les abonnés"
+
+#: src/connections/descriptions.ts
+msgid "Write newsletters and track their growth"
+msgstr "Rédiger des newsletters et suivre leur croissance"
 
 #: src/connections/connector-prompts.ts
 msgid "Write short release notes from this week's work"
