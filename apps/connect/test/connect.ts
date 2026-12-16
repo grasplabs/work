@@ -365,8 +365,9 @@ export const choose = async (
 /**
  * What an admin or owner allowing `tool` of `connection` as what it is
  * would choose: Read for a tool that only reads, Write for one that may
- * change something. A suite's as its release declares it; a connector's
- * by the rules over its list as kept; nothing for a tool not kept.
+ * change something or is paid, which can't be Read. A suite's as its
+ * release declares it; a connector's by the rules over its list as kept;
+ * nothing for a tool not kept.
  */
 const naturalChoice = async (
   connection: typeof connections.$inferSelect,
@@ -381,7 +382,7 @@ const naturalChoice = async (
     if (declared === undefined) {
       return undefined;
     }
-    return declared.readOnly ? "read" : "write";
+    return declared.readOnly && declared.paid !== true ? "read" : "write";
   }
   // As kept when it was added. A test of a tool not kept chooses it with
   // `choose`.

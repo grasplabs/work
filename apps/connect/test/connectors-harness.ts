@@ -134,16 +134,16 @@ export const connectionOf = async (
     api.sent.length = 0;
     return { id: connectionId, person };
   }
-  // The app that declares events: a shared connection an admin gives a
-  // key the app takes.
-  if (provider === "sample-deals") {
+  // The app that declares events, and the one with a paid tool: a shared
+  // connection an admin gives a key the app takes.
+  if (provider === "sample-deals" || provider === "sample-paid") {
     const person = someone("admin");
     const { connectionId } = await exports.default.connectWithKey({
       classes: classesNow.classes,
       person,
       provider,
       scope: "shared",
-      key: "a-deals-key",
+      key: "an-app-key",
     });
     // Its account lookup isn't what the test reads back.
     api.sent.length = 0;

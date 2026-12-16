@@ -25,6 +25,7 @@ import {
   sampleLoginApiHost,
   sampleLoginPath,
 } from "./fixtures/sample-login-connector.ts";
+import { samplePaidHost } from "./fixtures/sample-paid-connector.ts";
 import { fakeInternet } from "./internet.ts";
 
 /** The host an admin gives the sample app on a host of its own. */
@@ -328,6 +329,10 @@ export const fakeSampleApi = () => {
           won_time: null,
         },
       });
+    }
+    // The app with a paid tool (sample-paid): its account lookup.
+    if (url.hostname === samplePaidHost && url.pathname === "/me") {
+      return Response.json({ id: "paid-api", email: "api@sample-paid.test" });
     }
     // An app on a host of its own (sample-host): its account lookup.
     if (url.hostname === sampleHostHost && url.pathname === "/v1/whoami") {

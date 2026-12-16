@@ -27,6 +27,7 @@ import {
   sent,
   servers,
 } from "./mcp-connectors-harness.ts";
+import { toolError } from "./tool-calls.ts";
 
 // A paid tool (runtime's manifest.ts `paid` and `mcp.paid`): each call of
 // it spends the company's money at the vendor, so none runs with nobody
@@ -425,6 +426,40 @@ describe("the chat agent's call of a paid tool", () => {
       onServer: "connect.tool_paid",
       spentStale: 0,
       asked: true,
+    });
+  });
+
+  it("reaches no further than its call may: refused for another resource before anyone is asked, and for a second selector once it is confirmed, with nothing spent", async () => {
+    const { id, person } = await toPaidApp();
+    await choose(id, "matches.list", "write");
+    const agent = chatAgent(person);
+    const call: Call = {
+      connectionId: id,
+      action: "matches.list",
+      input: search,
+    };
+    // For one resource, where the tool names no field that selects one.
+    const scoped: Call = { ...call, resource: "list-1" };
+
+    const asked = await outcome(callAsIs(agent, scoped));
+    const granted = await outcome(callAsIs(appFor(person.userId), scoped));
+    const waiting = await exports.default.listPendingActions(person, "grasp");
+    const second: Call = { ...call, input: { ...search, target: "list-2" } };
+    await callAsIs(agent, second);
+    const confirmed = await toolError(confirmHeld(person, agent, second));
+
+    expect({
+      asked,
+      granted,
+      waiting,
+      secondSelector: String(confirmed).includes("value.unknown_key"),
+      spent: spent(),
+    }).toStrictEqual({
+      asked: "connect.resource_out_of_scope",
+      granted: "connect.resource_out_of_scope",
+      waiting: [],
+      secondSelector: true,
+      spent: 0,
     });
   });
 

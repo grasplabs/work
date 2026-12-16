@@ -2,9 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { filePart } from "../../../scripts/test-file-parts.ts";
 import { nativeConnector } from "../src/bundled-connectors.ts";
-import { outcome } from "./connect.ts";
+import { appFor, callAsIs, outcome } from "./connect.ts";
 import { api, connectionOf, tenantApp, tools } from "./connectors-harness.ts";
 import { callTool as call, toolError } from "./tool-calls.ts";
+import type { Input } from "./tool-calls.ts";
 
 // The check of every native tool's input, which
 // native-tools-<part>-of-<parts>.test.ts share out: it took longer than
@@ -78,18 +79,29 @@ export const everyNativeTool = (file: string): void => {
         // Pointed at its mailbox, so the tool's own check answers, not
         // connect's of the mailbox (src/mailboxes.ts).
         const pointed = ["a@acme.test"];
+        const paid = tool?.paid === true;
+        const asAgent = async (input: Input) =>
+          await call(
+            connection,
+            action,
+            input,
+            { idempotencyKey: crypto.randomUUID() },
+            pointed
+          );
+        // Where the tool runs, so its own check answers: a paid one runs for
+        // an App by its grant, never for an agent with nobody asked (below).
+        const called = async (input: Input) =>
+          paid
+            ? await callAsIs(appFor(connection.person.userId), {
+                connectionId: connection.id,
+                action,
+                input,
+                idempotencyKey: crypto.randomUUID(),
+              })
+            : await asAgent(input);
         const refusals = await Promise.all(
           [...undeclared, ...nested].map(
-            async (input) =>
-              await toolError(
-                call(
-                  connection,
-                  action,
-                  input,
-                  { idempotencyKey: crypto.randomUUID() },
-                  pointed
-                )
-              )
+            async (input) => await toolError(called(input))
           )
         );
         expect(
@@ -106,19 +118,23 @@ export const everyNativeTool = (file: string): void => {
           filesField === undefined
             ? undefined
             : await outcome(
-                call(
-                  connection,
-                  action,
-                  {
-                    [field]: "a@acme.test",
-                    [filesField]: { [field]: "b@acme.test" },
-                  },
-                  { idempotencyKey: crypto.randomUUID() },
-                  pointed
-                )
+                called({
+                  [field]: "a@acme.test",
+                  [filesField]: { [field]: "b@acme.test" },
+                })
               );
         expect(refusedByConnect).toBe(
           filesField === undefined ? undefined : "connect.invalid"
+        );
+        // An agent's call of a paid tool that nobody is asked about is
+        // refused as that, whatever else it names.
+        const unasked = await Promise.all(
+          (paid ? undeclared : []).map(
+            async (input) => await outcome(asAgent(input))
+          )
+        );
+        expect(new Set(unasked)).toStrictEqual(
+          new Set(paid ? ["connect.tool_paid"] : [])
         );
         expect({ sample: api.sent, tenant: tenantApp.calls }).toStrictEqual({
           sample: [],
