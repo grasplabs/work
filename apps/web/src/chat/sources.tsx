@@ -1,15 +1,8 @@
+import { Badge } from "@grasp-os/ui/components/badge";
 import { MessageAfter } from "@grasp-os/ui/components/message";
-import { Icon, LinkIcon } from "@grasp-os/ui/lib/icons";
+import { LinkIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { tileEdge } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  font,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
-import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -38,22 +31,8 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  chip: {
-    [iconVars.size]: space["3"],
-    [iconVars.stroke]: size.iconStroke,
-    display: "flex",
-    alignItems: "center",
-    gap: space["1"],
+  listItem: {
     minWidth: 0,
-    paddingInline: space["2"],
-    paddingBlock: space["1"],
-    borderRadius: radius.full,
-    backgroundColor: colors.card,
-    color: colors.mutedForeground,
-    fontFamily: font.sans,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    overflowWrap: "anywhere",
   },
 });
 
@@ -92,9 +71,10 @@ export const useSourceList = (
 };
 
 const SourceChip = ({ icon, name }: { icon: IconData; name: string }) => (
-  <li {...stylex.props(styles.chip, tileEdge)}>
-    <Icon icon={icon} />
-    {name}
+  <li {...stylex.props(styles.listItem)}>
+    <Badge size="sm" variant="outline" icon={icon}>
+      {name}
+    </Badge>
   </li>
 );
 
