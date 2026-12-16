@@ -2777,6 +2777,30 @@ export interface BrainSourcesHeld {
 }
 
 /**
+ * Where one source of the Brain's stands at connect (`brainSyncStates`),
+ * as connect keeps it: the connection, its provider, the sync (`feed`, as
+ * core keeps it) and the place (`''` for the whole connection). Counts
+ * and times alone (ms since the epoch), never what a vendor said: when
+ * the latest of its failed reads in a row was (`failedAt`, null while
+ * none); when its connection came to need connecting again
+ * (`inactiveAt`, null while it doesn't), which connect counts as no
+ * failed read of the source's; since when the vendor's rate limit has had it wait
+ * (`limitedSince`); and when it is read next (`pollAt`).
+ * Never when its daily relist was due: connect keeps that in each
+ * source's own index, and one answer for every source reads none of them.
+ */
+export interface BrainSyncState {
+  connectionId: string;
+  provider: string;
+  feed: string;
+  place: string;
+  failedAt: number | null;
+  inactiveAt: number | null;
+  limitedSince: number | null;
+  pollAt: number;
+}
+
+/**
  * Which stream of its source a page of the Brain's was read from, as its
  * parts say (`brainPagePartSchema`): a listing from the start
  * (`listing`), the daily relist included, which reads the source in full
@@ -3459,6 +3483,13 @@ export interface ConnectApi
    * pages for those connections and syncs alone.
    */
   syncBrainDelta: (request: BrainDeltaRequest) => Promise<BrainDeltaResult>;
+  /**
+   * Where each source of the Brain's stands, every one of them in one
+   * call (`BrainSyncState`), for the staff's view of the Brain (core's
+   * brain-sync.ts `syncForStaff`): never a workflow's source, nor one of
+   * a disconnected connection.
+   */
+  brainSyncStates: () => Promise<BrainSyncState[]>;
   /**
    * The oldest events of the Brain's sources' pages that are due, at most
    * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:

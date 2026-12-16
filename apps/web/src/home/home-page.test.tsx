@@ -1755,6 +1755,7 @@ describe("Home", () => {
           notification: {
             id: "stop",
             type: "events_stopped",
+            readFor: "triggers",
             connection: "mail",
             event: "mail.received",
             resource: null,
@@ -1773,6 +1774,64 @@ describe("Home", () => {
     expect(asked.markRead).toStrictEqual([
       { ids: ["stop", "newer"], upTo: at },
     ]);
+  });
+
+  it("names a stop of the Brain's sync as the Brain's, says what it read and what to do with no word of triggers nor the provider's ID of it, and marks it done", async () => {
+    const stopped = "2026-11-17T08:00:00.000Z";
+    const { asked } = await openHome({
+      items: [
+        {
+          kind: "stoppedEvents",
+          id: "stoppedEvents:brain",
+          urgent: true,
+          at: stopped,
+          account: {
+            name: "ops@acme.test",
+            source: "native",
+            provider: "microsoft",
+          },
+          waitsOn: question.waitsOn,
+          verdicts: [],
+          notification: {
+            id: "brain",
+            type: "events_stopped",
+            readFor: "brain",
+            connection: "shared",
+            event: "microsoft-365/libraries",
+            // The library's drive ID, as its connector lists it.
+            resource: "b!t5Yk0dXn",
+            reason: "refused",
+            at: stopped,
+            read: false,
+          },
+        },
+      ],
+    });
+    const body = card("stoppedEvents:brain");
+    const shown = {
+      name: nameOf("stoppedEvents:brain").trim(),
+      says: body.textContent.includes(
+        "The provider refused access, so nothing new from there reaches the Brain."
+      ),
+      place: body.textContent.includes("One document library"),
+      id: body.textContent.includes("b!t5Yk0dXn"),
+      triggers: /trigger/iu.test(body.textContent),
+    };
+    await press(buttonIn(body, "Mark done"));
+    await vi.waitFor(() => {
+      expect(said()).toMatch(/^Marked done: /u);
+    });
+
+    expect({ shown, dismissed: asked.dismiss }).toStrictEqual({
+      shown: {
+        name: "The Brain stopped syncing ops@acme.test",
+        says: true,
+        place: true,
+        id: false,
+        triggers: false,
+      },
+      dismissed: [{ itemId: "stoppedEvents:brain", kind: "stoppedEvents" }],
+    });
   });
 
   it("renders brief meetings and mail replies as ordinary Home rows and cards alongside approvals, and supports Mark done", async () => {
