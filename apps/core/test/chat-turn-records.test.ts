@@ -12,10 +12,10 @@ import {
   says,
   turnEnded,
 } from "./agent-chat.ts";
-import { setObjectDb } from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { turnRecordsOf } from "./model-usage.ts";
+import { setObjectDb } from "./object-db.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 // One record per chat turn (src/turn-records.ts), written as the turn

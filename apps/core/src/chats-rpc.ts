@@ -375,9 +375,14 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * each until that call is done, by ID: a call about one of them that
    * came after it waits for it (`#idOf`), so the page that named a new
    * chat follows and reads it at once, from its next call, as a
-   * connection's reads see its own writes.
+   * connection's reads see its own writes. A follow of it waits only
+   * until it is made (`made`, `#made`), not for the call's question to
+   * be in pi, which waits on the turn's setup and recall.
    */
-  readonly #starts = new Map<string, Promise<true>>();
+  readonly #starts = new Map<
+    string,
+    { made: Promise<true>; done: Promise<true> }
+  >();
   /**
    * Whether this connection may still follow chats, before each push: its
    * session holds, as the connection's own check last read it, the same
@@ -407,18 +412,25 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   async #starting<T>(
     chatId: unknown,
     start: unknown,
-    call: Promise<T>
+    call: (made: () => void) => Promise<T>
   ): Promise<T> {
     if (start === undefined || typeof chatId !== "string") {
-      return await call;
+      return await call(() => {
+        // Starts no chat: nothing waits on it.
+      });
     }
+    const made = Promise.withResolvers<true>();
     const done = Promise.withResolvers<true>();
-    this.#starts.set(chatId, done.promise);
+    const starting = { made: made.promise, done: done.promise };
+    this.#starts.set(chatId, starting);
     try {
-      return await call;
+      return await call(() => {
+        made.resolve(true);
+      });
     } finally {
+      made.resolve(true);
       done.resolve(true);
-      if (this.#starts.get(chatId) === done.promise) {
+      if (this.#starts.get(chatId) === starting) {
         this.#starts.delete(chatId);
       }
     }
@@ -427,7 +439,18 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   /** Once no call on this connection is starting chat `chatId` (`#starts`). */
   async #started(chatId: unknown): Promise<void> {
     if (typeof chatId === "string") {
-      await this.#starts.get(chatId);
+      await this.#starts.get(chatId)?.done;
+    }
+  }
+
+  /**
+   * Once no call on this connection is making chat `chatId` (`#starts`):
+   * made, or refused. What a follow of it waits for, so a new chat's page
+   * follows it while its first question is still being set up.
+   */
+  async #made(chatId: unknown): Promise<void> {
+    if (typeof chatId === "string") {
+      await this.#starts.get(chatId)?.made;
     }
   }
 
@@ -646,71 +669,73 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     return await this.#starting(
       chatId,
       start,
-      withPerson(this.#check, async (person) => {
-        const id =
-          start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
-        const keyed = requestKeySchema.optional().safeParse(key);
-        const starts = chatStartSchema.optional().safeParse(start);
-        if (!keyed.success || !starts.success) {
-          throw agentErrors.create("agent.invalid_request");
-        }
-        if (starts.data !== undefined) {
-          await this.#start(person, id, starts.data);
-        }
-        const ref = refOf(person.userId, id);
-        const chat = chatSession(this.#env, ref);
-        // A repeat is answered before its bytes are read again: a page
-        // sends one when the connection broke before it heard the first.
-        const repeated =
-          keyed.data === undefined
-            ? undefined
-            : await chat.attachedWith(person.userId, keyed.data);
-        if (repeated !== undefined) {
-          return repeated;
-        }
-        const read =
-          readChatPicture(file) ?? (await readChatFile(this.#env, file));
-        const bytes =
-          "picture" in read
-            ? read.picture
-            : new TextEncoder().encode(read.text);
-        const sha256 = await sha256HexOfBytes(bytes);
-        const begun = await chat.beginFile(
-          person.userId,
-          {
-            name: read.name,
-            type: read.type,
-            bytes: read.bytes,
-            storedBytes: bytes.byteLength,
-            sha256,
-          },
-          keyed.data
-        );
-        if (begun.ready !== undefined) {
-          return begun.ready;
-        }
-        await putChatFile(this.#env, ref, begun.id, bytes, sha256);
-        try {
-          return await chat.fileStored(
-            person.userId,
-            begun.id,
-            actorOf(person)
-          );
-        } catch (error) {
-          // The chat or the file went meanwhile (removed while this put of
-          // a second attach under its key was on its way), its bytes
-          // deleted maybe before these landed: this put is the last, so
-          // they go after it.
-          const code = agentErrors.codeOf(error);
-          if (
-            code === "agent.chat_not_found" ||
-            code === "agent.file_not_found"
-          ) {
-            await deleteChatFile(this.#env, ref, begun.id);
+      async (made) =>
+        await withPerson(this.#check, async (person) => {
+          const id =
+            start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
+          const keyed = requestKeySchema.optional().safeParse(key);
+          const starts = chatStartSchema.optional().safeParse(start);
+          if (!keyed.success || !starts.success) {
+            throw agentErrors.create("agent.invalid_request");
           }
-          throw error;
-        }
-      })
+          if (starts.data !== undefined) {
+            await this.#start(person, id, starts.data);
+            made();
+          }
+          const ref = refOf(person.userId, id);
+          const chat = chatSession(this.#env, ref);
+          // A repeat is answered before its bytes are read again: a page
+          // sends one when the connection broke before it heard the first.
+          const repeated =
+            keyed.data === undefined
+              ? undefined
+              : await chat.attachedWith(person.userId, keyed.data);
+          if (repeated !== undefined) {
+            return repeated;
+          }
+          const read =
+            readChatPicture(file) ?? (await readChatFile(this.#env, file));
+          const bytes =
+            "picture" in read
+              ? read.picture
+              : new TextEncoder().encode(read.text);
+          const sha256 = await sha256HexOfBytes(bytes);
+          const begun = await chat.beginFile(
+            person.userId,
+            {
+              name: read.name,
+              type: read.type,
+              bytes: read.bytes,
+              storedBytes: bytes.byteLength,
+              sha256,
+            },
+            keyed.data
+          );
+          if (begun.ready !== undefined) {
+            return begun.ready;
+          }
+          await putChatFile(this.#env, ref, begun.id, bytes, sha256);
+          try {
+            return await chat.fileStored(
+              person.userId,
+              begun.id,
+              actorOf(person)
+            );
+          } catch (error) {
+            // The chat or the file went meanwhile (removed while this put of
+            // a second attach under its key was on its way), its bytes
+            // deleted maybe before these landed: this put is the last, so
+            // they go after it.
+            const code = agentErrors.codeOf(error);
+            if (
+              code === "agent.chat_not_found" ||
+              code === "agent.file_not_found"
+            ) {
+              await deleteChatFile(this.#env, ref, begun.id);
+            }
+            throw error;
+          }
+        })
     );
   }
 
@@ -739,56 +764,60 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       typeof question === "object" && question !== null
         ? Reflect.get(question, "start")
         : undefined,
-      withPerson(this.#check, async (person) => {
-        // Its strings and effort only: whatever else the page passed goes
-        // no further.
-        const parsed = askedSchema().safeParse(question);
-        if (!parsed.success) {
-          throw agentErrors.create("agent.invalid_question");
-        }
-        const {
-          subject: named,
-          mentions: picked,
-          key,
-          start,
-          ...asked
-        } = parsed.data;
-        // Plan mode only about an App, whose page shows the plan.
-        if (asked.planMode === true && named?.kind !== "app") {
-          throw agentErrors.create("agent.invalid_question");
-        }
-        const id =
-          start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
-        const chats = this.#chatsOf(person.userId);
-        if (start !== undefined) {
-          await this.#start(person, id, start);
-        }
-        // A repeat is answered before anything it names is looked up: what
-        // the first call found may be gone since, and that refuses only a
-        // new question.
-        if (
-          key !== undefined &&
-          (await chats.sentBefore(id, person.userId, key))
-        ) {
-          return;
-        }
-        const [subject, mentions] = await Promise.all([
-          named === undefined ? undefined : this.#subjectOf(person, named),
-          picked === undefined || picked.length === 0
-            ? undefined
-            : mentionsOf(this.#env, person, picked),
-        ]);
-        await chats.send(
-          id,
-          person.userId,
-          {
-            ...asked,
-            ...(subject === undefined ? {} : { subject }),
-            ...(mentions === undefined ? {} : { mentions }),
-          },
-          key
-        );
-      })
+      async (made) => {
+        await withPerson(this.#check, async (person) => {
+          // Its strings and effort only: whatever else the page passed goes
+          // no further.
+          const parsed = askedSchema().safeParse(question);
+          if (!parsed.success) {
+            throw agentErrors.create("agent.invalid_question");
+          }
+          const {
+            subject: named,
+            mentions: picked,
+            key,
+            start,
+            ...asked
+          } = parsed.data;
+          // Plan mode only about an App, whose page shows the plan.
+          if (asked.planMode === true && named?.kind !== "app") {
+            throw agentErrors.create("agent.invalid_question");
+          }
+          const id =
+            start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
+          const chats = this.#chatsOf(person.userId);
+          if (start !== undefined) {
+            await this.#start(person, id, start);
+            // Made: its page may follow it now, while its question is set up.
+            made();
+          }
+          // A repeat is answered before anything it names is looked up: what
+          // the first call found may be gone since, and that refuses only a
+          // new question.
+          if (
+            key !== undefined &&
+            (await chats.sentBefore(id, person.userId, key))
+          ) {
+            return;
+          }
+          const [subject, mentions] = await Promise.all([
+            named === undefined ? undefined : this.#subjectOf(person, named),
+            picked === undefined || picked.length === 0
+              ? undefined
+              : mentionsOf(this.#env, person, picked),
+          ]);
+          await chats.send(
+            id,
+            person.userId,
+            {
+              ...asked,
+              ...(subject === undefined ? {} : { subject }),
+              ...(mentions === undefined ? {} : { mentions }),
+            },
+            key
+          );
+        });
+      }
     );
   }
 
@@ -1111,7 +1140,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     onUpdate: (update: ChatUpdate) => void
   ): Promise<Subscription> {
     return await withPerson(this.#check, async ({ userId }) => {
-      const id = await this.#idOf(chatId);
+      // A chat this connection is starting is followed once it is made,
+      // not once its first question is in pi (`#made`): its page sees the
+      // question set up and answered from the start.
+      await this.#made(chatId);
+      const id = chatIdOf(chatId);
       const since = watchAfterSchema.safeParse(after);
       if (!since.success) {
         throw agentErrors.create("agent.invalid_request");

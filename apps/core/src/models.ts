@@ -80,6 +80,7 @@ import {
   usableModels,
 } from "./ai-model-choice.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
+import { allInOrder } from "./in-order.ts";
 import { catalogWindowOf, parseModelRef } from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
 import { usageCost } from "./model-prices.ts";
@@ -2181,17 +2182,23 @@ const routingOf = async (
 
 /**
  * Checks a request against the deployment's rules and the organization's
- * providers, before anything is sent, and routes it to the model.
+ * providers, before anything is sent, and routes it to the model. Its
+ * route and the rules' verdict read nothing of each other (the rules judge
+ * where the call works, never its model), so both are read at once, and
+ * refused in the order they were read one after the other: a route
+ * refused is said, and audited, before the rules' word.
  */
 const admit = async (
   env: Env,
   asked: Asked,
   via: Via = chosenVia
 ): Promise<Route> => {
-  const { call, ref, routing } =
+  const [{ call, ref, routing }, verdict] = await allInOrder([
     via.kind === "opportunityMap"
-      ? await mapRoutingOf(env, asked)
-      : await routingOf(env, asked, via);
+      ? mapRoutingOf(env, asked)
+      : routingOf(env, asked, via),
+    judgeCall(env, asked),
+  ]);
   const { endpoint } = routing;
   try {
     createAuditEvent(
@@ -2212,7 +2219,6 @@ const admit = async (
   ) {
     return await refuse(env, call, { code: "model.answer_too_long" });
   }
-  const verdict = await judgeCall(env, call);
   if (!verdict.ok) {
     return await refuse(env, call, verdict);
   }
@@ -4089,18 +4095,52 @@ export type AgentSession = ModelNamed<
   }
 >;
 
-const agentModel = async (
+/**
+ * An agent loop's session as the gateway admitted it (`models(env).admit`),
+ * for the loop it is set up for (`models(env).loopOf`): only the gateway
+ * makes one, and it holds nothing a caller could change.
+ */
+export interface AdmittedSession {
+  /** The model as a call names it: the session's, or the default. */
+  readonly name: string;
+}
+
+/** What the gateway admitted for each session it handed out (`AdmittedSession`). */
+const admittedSessions = new WeakMap<
+  AdmittedSession,
+  { session: Session; model: Model<Api> }
+>();
+
+/** Admits `fields` for an agent loop, refused before the loop keeps or sends anything. */
+const admitSession = async (
   env: Env,
-  fields: AgentSession,
-  provenance: () => readonly string[],
-  onWait: Route["onWait"]
-): Promise<AgentModel> => {
-  // Refused up front, before the loop keeps or sends anything; each
-  // request goes to the model admitted here.
+  fields: AgentSession
+): Promise<AdmittedSession> => {
   const { call: session, model } = await admit(
     env,
     parseCall(sessionSchema, fields)
   );
+  const admitted: AdmittedSession = Object.freeze({ name: session.model });
+  admittedSessions.set(admitted, { session, model });
+  return admitted;
+};
+
+/**
+ * The agent loop of `admitted`, a session the gateway admitted up front:
+ * each request goes to the model admitted, and is admitted again by the
+ * rules as they stand then.
+ */
+const loopOf = (
+  env: Env,
+  admitted: AdmittedSession,
+  provenance: () => readonly string[],
+  onWait: Route["onWait"]
+): AgentModel => {
+  const held = admittedSessions.get(admitted);
+  if (held === undefined) {
+    throw modelErrors.create("model.invalid_call");
+  }
+  const { session, model } = held;
   return {
     model,
     name: session.model,
@@ -4134,6 +4174,15 @@ const agentModel = async (
   };
 };
 
+/** An agent loop on a session admitted now (`admitSession`, `loopOf`). */
+const agentModel = async (
+  env: Env,
+  fields: AgentSession,
+  provenance: () => readonly string[],
+  onWait: Route["onWait"]
+): Promise<AgentModel> =>
+  loopOf(env, await admitSession(env, fields), provenance, onWait);
+
 /**
  * The model gateway for core: `await models(env).call({ model, input,
  * purpose, trigger })`, to the organization's default model when it names
@@ -4151,7 +4200,9 @@ const agentModel = async (
  * and audited like a call's. A request fails once its
  * provider goes silent for too long, never for how long it streams, and
  * `onWait` is told while one waits on a rate limit or another model
- * answers instead (`ModelWait`).
+ * answers instead (`ModelWait`). `admit` and `loopOf` are the same
+ * in two: the session admitted up front, then its loop, for a caller that
+ * admits before it sets the loop up (a chat's turn, agent-conversation.ts).
  *
  * `await models(env).speak({ model, text, voice, language, purpose,
  * trigger, work }, signal)` has a speech model say a line, with Grasp's
@@ -4195,6 +4246,15 @@ export const models = (env: Env) => ({
     provenance: () => readonly string[] = () => [],
     onWait?: (wait: ModelWait | null) => void
   ): Promise<AgentModel> => await agentModel(env, session, provenance, onWait),
+  /** An agent loop's session, admitted now, for `loopOf` (`agent` in two). */
+  admit: async (session: AgentSession): Promise<AdmittedSession> =>
+    await admitSession(env, session),
+  /** The loop of a session `admit` admitted: the rest of `agent`. */
+  loopOf: (
+    admitted: AdmittedSession,
+    provenance: () => readonly string[] = () => [],
+    onWait?: (wait: ModelWait | null) => void
+  ): AgentModel => loopOf(env, admitted, provenance, onWait),
   /**
    * A call writing the opportunity map (onboarding/opportunity-map.ts):
    * to its one model (src/platform-ai.ts), on Grasp's key, whatever the

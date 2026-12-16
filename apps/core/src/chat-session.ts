@@ -36,6 +36,7 @@ import {
   readChatFile,
   storedAs,
 } from "./chat-file-store.ts";
+import type { TurnRequest } from "./chat-harness.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import { withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
@@ -1646,8 +1647,10 @@ export class ChatSession extends ConversationObject {
     this.conversation.markDeleting(...args);
   }
 
-  async run(...args: Parameters<AgentConversation["run"]>) {
-    return await this.conversation.run(...args);
+  // Without an admitted model: one is taken only from a turn this object
+  // starts itself (agent-conversation.ts `turn`), never from a caller.
+  async run(request: TurnRequest, taken?: () => void) {
+    return await this.conversation.run(request, taken);
   }
 
   async note(...args: Parameters<AgentConversation["note"]>) {

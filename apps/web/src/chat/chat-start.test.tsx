@@ -1494,6 +1494,7 @@ describe("Chat's start", () => {
     await clickWithMouse(modelRow("Claude"));
     const closedOnClick = modelRow("Claude") === undefined;
     const clicked = modelControl()?.getAttribute("aria-label");
+    await asks("At its own default.");
 
     expect({
       atFirst,
@@ -1543,7 +1544,12 @@ describe("Chat's start", () => {
       ],
       sent: [{ model: "anthropic/claude", effort: "max" }],
       reloaded: "Model: Claude, thinking max. Change model or thinking",
-      sentAgain: [{ model: "anthropic/claude", effort: "max" }],
+      // At the model's own default, no effort is named: core applies it
+      // (and lowers it for a chat's first question that only greets).
+      sentAgain: [
+        { model: "anthropic/claude", effort: "max" },
+        { model: "anthropic/claude", effort: undefined },
+      ],
       closedOnClick: true,
       clicked: "Model: Claude, thinking medium. Change model or thinking",
     });

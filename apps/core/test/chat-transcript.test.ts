@@ -23,10 +23,10 @@ import {
   storedInChat,
   transcriptIn,
 } from "./agent-chat.ts";
-import { setObjectDb } from "./agent-code-runs.ts";
 import { openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { turnRecordsOf } from "./model-usage.ts";
+import { setObjectDb } from "./object-db.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
 // A chat's transcript as its person reads it, from pi's log in the chat's

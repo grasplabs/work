@@ -54,6 +54,7 @@ import { ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening, MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { piTablePrefix } from "./chat-entries.ts";
+import { isBareGreeting } from "./chat-greetings.ts";
 import type {
   ChatHarness,
   ChatHost,
@@ -83,6 +84,7 @@ import {
   answersAlone,
   liveTurnOf,
   mayTakeTurn,
+  memberTakingTurn,
   questionSchema,
   turnContext,
   turnQuestion,
@@ -116,6 +118,7 @@ import {
 import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
+import type { AdmittedSession } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { PendingWrite } from "./pending-write.ts";
 import type { PendingWriteRow } from "./pending-write.ts";
@@ -2639,9 +2642,16 @@ export class AgentConversation {
    * by its ID: its caller waits on, rather than see it fail, for as many
    * failures as an open may fail (`opensMost`). Past that, or when pi
    * can't open, the caller hears it in our words, never pi's. `taken` is
-   * called once pi has its question (`ChatHarness.run`).
+   * called once pi has its question (`ChatHarness.run`). `admitted` is
+   * the model its asker admitted for it just before (`turn`), which pi's
+   * setup of it takes: in this object only, never from another's call
+   * (chat-session.ts `run` passes none).
    */
-  async run(request: TurnRequest, taken?: () => void): Promise<SessionTurnEnd> {
+  async run(
+    request: TurnRequest,
+    taken?: () => void,
+    admitted?: AdmittedSession
+  ): Promise<SessionTurnEnd> {
     // A turn never starts in a chat its object doesn't hold.
     if ((await this.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
@@ -2662,7 +2672,7 @@ export class AgentConversation {
         // oxlint-disable-next-line no-await-in-loop -- again only once pi failed
         const end = await this.work(async (harness) => {
           used = harness;
-          return await harness.run(request, taken);
+          return await harness.run(request, taken, admitted);
         });
         return {
           ...end,
@@ -3210,7 +3220,7 @@ export class AgentConversation {
     try {
       // The checks before anything is prepared, each only a read, at once
       // and refused in this order, as one after another would be.
-      const [, role] = await allInOrder([
+      const [, member] = await allInOrder([
         // Refused while pi has a turn under way: one a restart left there,
         // which pi refuses again as it claims the turn. A continue only of
         // a turn cut off, which pi checks again as it claims it.
@@ -3239,7 +3249,7 @@ export class AgentConversation {
             throw agentErrors.create("agent.nothing_to_continue");
           }
         })(),
-        mayTakeTurn(this.#env, personId),
+        memberTakingTurn(this.#env, personId),
       ]);
       // Before anything is kept: a chat that holds all it may, or a file
       // the question names that the chat hasn't or another question
@@ -3263,18 +3273,24 @@ export class AgentConversation {
       // Whether the turn's answer reaches its person alone: the one gate
       // for their own content, whatever reads it (`answersAlone`).
       const personal = answersAlone(chat);
+      // How hard the model thinks: as its person chose, else, for a chat's
+      // first question that only greets, the least (`greetingEffort`).
+      const effort =
+        parsed.data.effort ??
+        (continues ? undefined : await this.#greetingEffort(parsed.data.text));
       // What the model reads besides the question, and the model admitted,
       // at once: neither reads the other. A refusal of the context's is
       // said first, as before.
       // Refuses a model the deployment or its rules don't allow before
-      // anything is kept or shown as started. pi admits it again for its
-      // turn, as it sets up a turn a restart cut short on its own, with
-      // nobody here to admit it; and every request by the rules then. A
-      // question that names none (a chat app's) has the default admitted
-      // first: with no AI provider, nothing of its context is read.
+      // anything is kept or shown as started. pi's setup of the turn takes
+      // this admission (`run`); it admits on its own only a turn it sets
+      // up with nobody here to admit it, as after a restart; and every
+      // request by the rules then. A question that names none (a chat
+      // app's) has the default admitted first: with no AI provider,
+      // nothing of its context is read.
       const admitting = this.#admitModel(
         parsed.data.model,
-        parsed.data.effort,
+        effort,
         authority,
         work,
         via
@@ -3289,15 +3305,18 @@ export class AgentConversation {
           scope,
           authority,
           { shared, personal, setsUp: listed.make?.kind === "agent" },
-          role
+          member
         ),
         admitting,
       ]);
-      // Under way: its list shows it running before its asker hears it
-      // started, once pi has its question (`run`).
+      // Under way: its list is told it runs, in the background, as it is
+      // told all else (chat-session.ts `#tellList`): one call after the
+      // other, so the tell of its end always comes after this one. Its
+      // question waits on none of it: what it waits on is pi's setup and
+      // recall, far longer than one call to the list.
       live.started = true;
       live.underWay.resolve(true);
-      await this.#surface.tellList?.();
+      void this.#surface.tellList?.();
       await this.#surface.turnStarted?.(parsed.data.text, listed, scope);
       const end = await this.run(
         {
@@ -3305,7 +3324,11 @@ export class AgentConversation {
           sentAt,
           scope,
           question: turnQuestion(
-            { ...parsed.data, model: asked },
+            {
+              ...parsed.data,
+              model: asked.name,
+              ...(effort === undefined ? {} : { effort }),
+            },
             files,
             listed.make,
             key
@@ -3317,7 +3340,8 @@ export class AgentConversation {
           // What its prompt holds of the docs goes by it (chat-guides.ts).
           context: { ...context, worked: this.#worked.list().length > 0 },
         },
-        started
+        started,
+        asked
       );
       if (end.stopped !== undefined) {
         throw turnStopError(end.stopped);
@@ -3331,7 +3355,8 @@ export class AgentConversation {
   /**
    * Admits `model` for a turn of the chat as `authority`, in `work`, by the
    * deployment's and its rules' say, with what the chat read so far
-   * (`ChatCodeRuns.sources`); the model, once admitted, the default for none.
+   * (`ChatCodeRuns.sources`): the session admitted, for pi's setup of the
+   * same turn (`run`), which names the model, the default for none.
    */
   async #admitModel(
     model: string | undefined,
@@ -3339,19 +3364,28 @@ export class AgentConversation {
     authority: Authority,
     work: WorkContext,
     via: ChatChannel
-  ): Promise<string> {
-    const { name } = await models(this.#env).agent(
-      {
-        ...(model === undefined ? {} : { model }),
-        effort,
-        purpose: chatTurnPurpose,
-        trigger: delegateActorOf(authority, via),
-        provenance: this.runs.sources(),
-        work: { authority, context: work },
-      },
-      () => this.runs.sources()
-    );
-    return name;
+  ): Promise<AdmittedSession> {
+    return await models(this.#env).admit({
+      ...(model === undefined ? {} : { model }),
+      effort,
+      purpose: chatTurnPurpose,
+      trigger: delegateActorOf(authority, via),
+      provenance: this.runs.sources(),
+      work: { authority, context: work },
+    });
+  }
+
+  /**
+   * The effort for a question that names none: the least (`low`) for the
+   * chat's first question, when it only greets (`isBareGreeting`), so a
+   * "hi" is answered at once; else none, the model's own default. Never a
+   * later question, whatever it says.
+   */
+  async #greetingEffort(text: string): Promise<"low" | undefined> {
+    if (!isBareGreeting(text)) {
+      return undefined;
+    }
+    return (await this.transcript.lastId()) === 0 ? "low" : undefined;
   }
 
   /**

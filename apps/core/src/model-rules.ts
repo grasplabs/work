@@ -62,7 +62,7 @@ export interface Refusal {
  */
 export const judgeCall = async (
   env: WorkContextEnv,
-  { work }: RulesInput
+  { work }: Pick<RulesInput, "work">
 ): Promise<{ ok: true } | ({ ok: false } & Refusal)> => {
   if (work === undefined) {
     return { ok: false, code: "permission.context_invalid" };

@@ -14,7 +14,6 @@ import {
   says,
   toolStep,
 } from "./agent-chat.ts";
-import { withMembershipReads } from "./agent-code-runs.ts";
 import {
   answered,
   ask,
@@ -33,6 +32,7 @@ import { mockIdp } from "./idp.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
+import { withMembershipReads } from "./object-db.ts";
 import { outcome } from "./sign-in.ts";
 
 // A turn that ended short of an answer, picked up where it stopped with
@@ -315,13 +315,13 @@ describe("a turn cut off", slow, () => {
     const chatId = await startChat(ann.api.chats, "Hi?");
     const tab = await openTab(ann.api.chats, chatId);
     await cutOff(tab);
-    // Admission and connection discovery each check membership first.
+    // Connection discovery reads the role first. Admission reads it with teams.
     // Fail the turn guard's own read before pi takes the Continue.
     await withMembershipReads(
       objectOf(ann, chatId),
       async (read) => {
         await Promise.resolve();
-        if (read === 3) {
+        if (read === 2) {
           throw new Error("D1 is out of reach for a moment");
         }
       },
