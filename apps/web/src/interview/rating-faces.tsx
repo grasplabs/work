@@ -61,7 +61,7 @@ export const ratingScenes = {
   5: expression(5),
 };
 
-/** Decorative. The rating button supplies its accessible name and pressed state. */
+/** Decorative. The rating radio supplies its accessible name and checked state. */
 export const StephenRatingFace = ({
   value,
   selected,

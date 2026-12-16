@@ -124,8 +124,7 @@ const styles = stylex.create({
     // As much again below as the header takes above, so the block stands on the window's middle.
     paddingBlockEnd: { default: space["8"], [media.sm]: space["10"] },
   },
-  // The setup's language cards, as wide as its column (onboarding/calm-frame.tsx).
-  cards: { width: "100%", maxWidth: "40rem" },
+  cards: { width: "100%", maxWidth: "28rem" },
   // The one button: the whole width on a phone, its own width on a wider window.
   agree: { width: { default: "100%", [media.sm]: "auto" } },
   agreeRoom: {
@@ -291,6 +290,7 @@ export const PickLanguage = ({
         </Heading>
         <div {...stylex.props(styles.cards)}>
           <LanguageCards
+            compact
             picture={InterviewFlag}
             chosen={research?.locale ?? null}
             onPick={(code) => {

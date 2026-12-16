@@ -233,6 +233,11 @@ const button = (name: string): HTMLButtonElement | undefined =>
       each.textContent === name || each.getAttribute("aria-label") === name
   );
 
+const rating = (name: string) =>
+  document.querySelector<HTMLInputElement>(
+    `[role="radiogroup"] input[type="radio"][aria-label="${name}"]`
+  );
+
 const sendButton = (): HTMLButtonElement | undefined => button("Send");
 
 /** Whether their words are on their way: the button says so. */
@@ -310,7 +315,7 @@ const opened = async (
 /** They press the face named `face`, then write `words` in the box it opens. */
 const rateAndWrite = async (face: string, words: string): Promise<void> => {
   await act(async () => {
-    button(face)?.click();
+    rating(face)?.click();
     await Promise.resolve();
   });
   await until(() => sendButton() !== undefined, "the box");
@@ -370,6 +375,22 @@ describe("their words with the rating, at the end of the interview", () => {
     document.body.replaceChildren();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("keeps the comment while changing the score on the thank-you card", async () => {
+    core.completed = true;
+    await opened(approved(readBack));
+    await rateAndWrite("Okay", "More time please");
+    const good = rating("Good");
+    await act(async () => {
+      good?.focus();
+      good?.click();
+      await Promise.resolve();
+    });
+    expect(document.activeElement).toBe(good);
+    expect(good?.checked).toBeTruthy();
+    expect(rating("Okay")?.checked).toBeFalsy();
+    expect(field().value).toBe("More time please");
   });
 
   it("sends them once core keeps it completed, though the save of their agreeing waits behind another, and only once however often they press", async () => {
@@ -601,7 +622,7 @@ describe("their words with the rating, at the end of the interview", () => {
     await until(() => text().includes("Thank you, Oli."), "his thanks again");
 
     expect({
-      askedAgain: button("Good") !== undefined,
+      askedAgain: rating("Good") !== null,
       feedbacks: count("feedback"),
       kept: core.feedback,
     }).toStrictEqual({

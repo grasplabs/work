@@ -63,6 +63,7 @@ const styles = stylex.create({
     },
     boxShadow: size.borderStrong,
   },
+  compact: { minHeight: "3rem", paddingInline: space[4] },
   current: {
     backgroundImage: `linear-gradient(${colors.accentActive}, ${colors.accentActive})`,
   },
@@ -82,8 +83,10 @@ export const LanguageCards = ({
   chosen,
   onPick,
   picture: Picture = FlagPicture,
+  compact = false,
 }: {
   picture?: typeof FlagPicture;
+  compact?: boolean;
   /** The language in use, when they come back to the step; never on a first visit. */
   chosen: Locale | null;
   onPick: (locale: Locale) => void;
@@ -119,6 +122,7 @@ export const LanguageCards = ({
             type="button"
             {...stylex.props(
               styles.card,
+              compact && styles.compact,
               chosen === code && styles.current,
               focusRing
             )}

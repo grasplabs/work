@@ -353,6 +353,8 @@ const goes = async (online: boolean): Promise<void> => {
   });
 };
 
+const prompt = () => document.querySelector("main h1")?.textContent;
+
 /** The transcript, while it stands on the page. */
 const transcript = (): Element | null =>
   document.querySelector(`#${transcriptId}`);
@@ -856,15 +858,21 @@ describe("the interview page in its live conversation", () => {
       });
     };
     await opened(underWay);
-    expect(transcript()).toBeNull();
+    const question = "Ready to continue?";
+    expect(prompt()).toBe(question);
     await widens(true);
+    expect(transcript()?.textContent).toContain(question);
+    expect(prompt()).toBeUndefined();
     expect(transcript()?.textContent).toContain(
       "I check the invoices in Exact."
     );
     await press("Transcript");
-    expect(transcript()).toBeNull();
+    const afterClose = prompt();
     await widens(false);
     await widens(true);
-    expect(transcript()).toBeNull();
+    expect({ afterClose, open: transcript() }).toStrictEqual({
+      afterClose: question,
+      open: null,
+    });
   });
 });

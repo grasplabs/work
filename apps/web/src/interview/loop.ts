@@ -10,7 +10,6 @@ import type { VoiceLine } from "@grasp-os/shared/interview-voice";
 import { useSyncExternalStore } from "react";
 
 import { wait } from "../core.ts";
-import { readingSeconds } from "../onboarding/setup.ts";
 import { answerMeter } from "./answer-meter.ts";
 import type { Measured } from "./answer-meter.ts";
 import { inLab, interviewCall, isRefused } from "./api.ts";
@@ -173,8 +172,6 @@ export interface Said {
 
 /** How long the pen shows beside him once he wrote something down. */
 const penMs = 1400;
-/** The shortest a line takes on screen, however short. */
-const leastMs = 700;
 
 /** The little he feels, by how he says a line. */
 const feelings: Partial<Record<VoiceTag, DotSign>> = {
@@ -242,10 +239,6 @@ const announce = (event: LoopEvent): void => {
 const meter = answerMeter((answer) => {
   announce({ measured: answer });
 });
-
-/** How long a line stands before he goes on: the time it takes to say it. */
-export const sayingMs = (line: string): number =>
-  Math.max(leastMs, readingSeconds(line) * 1000);
 
 /** The sign for what he does now. */
 const signFor = (doing: LoopState["doing"]): DotSign | null => {

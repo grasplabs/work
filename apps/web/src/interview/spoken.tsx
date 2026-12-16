@@ -1,30 +1,4 @@
-import { colors, duration, media } from "@grasp-os/ui/lib/tokens.stylex";
-import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
-
 import { readingSeconds } from "../onboarding/setup.ts";
-
-// Stephen's words lighting up as he says them (prototype
-// `onboarding/spoken-text.tsx`): said words in ink, the word being said
-// in jade, the rest waiting in grey; when the line is over, every word eases
-// back to the text around it. When the voice says a line (speech.ts), its
-// words light up as they are said; a line he says without it here, at the
-// pace of speech.
-
-const looks = stylex.create({
-  // Back to the text around it, slowly, once the line is over.
-  rest: { transitionDuration: duration.open },
-  said: { color: colors.foreground, transitionDuration: duration.ui },
-  saying: { color: colors.mintDeep, transitionDuration: duration.hover },
-  waiting: { color: colors.subtleForeground, transitionDuration: duration.ui },
-});
-
-const styles = stylex.create({
-  word: {
-    transitionProperty: { default: "color", [media.reducedMotion]: "none" },
-    transitionTimingFunction: duration.ease,
-  },
-});
 
 const wordPattern = /\S+\s*/gu;
 
@@ -58,79 +32,6 @@ export const scheduleOf = (
     };
   });
 };
-
-/**
- * How many characters of `line` are said by now, while it is `speaking`:
- * from `from` on, a word at a time, at the pace of speech. -1 once it is
- * not being said, when its words rest.
- */
-export const useSaid = ({
-  line,
-  saying,
-  from,
-  speaking,
-}: {
-  line: string;
-  saying: number;
-  from: number;
-  speaking: boolean;
-}): number => {
-  // The word being said is warm: the count stands one past its first letter.
-  const [said, setSaid] = useState({ saying, at: from + 1 });
-  useEffect(() => {
-    const timers = speaking
-      ? scheduleOf(line, from).map(({ after, reached }) =>
-          window.setTimeout(() => {
-            setSaid({ saying, at: reached });
-          }, after)
-        )
-      : [];
-    return () => {
-      for (const timer of timers) {
-        window.clearTimeout(timer);
-      }
-    };
-  }, [line, saying, from, speaking]);
-  if (!speaking) {
-    return -1;
-  }
-  return said.saying === saying ? Math.max(said.at, from + 1) : from + 1;
-};
-
-/** `text` as it stands in a line being said: it starts at `from` in that line, and `said` of it are said. */
-export const SpokenText = ({
-  text,
-  from = 0,
-  said,
-}: {
-  text: string;
-  from?: number;
-  said: number;
-}) => (
-  <>
-    {wordsOf(text).map(({ word, start, end }) => {
-      const first = from + start;
-      const last = from + end;
-      let look: keyof typeof looks = "waiting";
-      if (said < 0) {
-        look = "rest";
-      } else if (said >= last) {
-        look = "said";
-      } else if (said > first) {
-        look = "saying";
-      }
-      return (
-        <span
-          data-said={look}
-          key={start}
-          {...stylex.props(styles.word, looks[look])}
-        >
-          {word}
-        </span>
-      );
-    })}
-  </>
-);
 
 /** A first sentence shorter than this is a word of thanks before the question: they stand large together. */
 const titleAtLeast = 32;

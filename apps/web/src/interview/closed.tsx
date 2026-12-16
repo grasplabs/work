@@ -23,7 +23,7 @@ import { Icon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
@@ -31,11 +31,9 @@ import { TopError } from "../frame/top-error.tsx";
 import { SaveTrouble } from "./composer.tsx";
 import { StephenDoneMorph } from "./done-morph.tsx";
 import { tool } from "./frame.tsx";
-import { sayingMs } from "./loop.ts";
 import { Rating } from "./rating.tsx";
 import { useRecordingStatus } from "./research-audio.ts";
 import { recordingHold, useNextCall, useResearch } from "./research.tsx";
-import { SpokenText, useSaid } from "./spoken.tsx";
 
 const styles = stylex.create({
   page: {
@@ -53,6 +51,8 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
+    width: "100%",
+    overflowWrap: "anywhere",
     gap: space["4"],
     textWrap: "balance",
   },
@@ -149,18 +149,6 @@ export const Closed = ({
   const { t } = useLingui();
   const title = t`Thank you, ${name}.`;
   const message = useClosingNote(readOnly);
-  const line = message === "" ? title : `${title} ${message}`;
-  // He says his thanks once, as the screen comes.
-  const [saying, setSaying] = useState(true);
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      setSaying(false);
-    }, sayingMs(line));
-    return () => {
-      window.clearTimeout(id);
-    };
-  }, [line]);
-  const said = useSaid({ line, saying: 1, from: 0, speaking: saying });
   return (
     // His orb opens into the card as the interview closes (done-morph.tsx).
     <StephenDoneMorph>
@@ -168,11 +156,10 @@ export const Closed = ({
         <div {...stylex.props(styles.page)}>
           <div {...stylex.props(styles.words)}>
             <Heading level={1} size="xl">
-              <SpokenText said={said} text={title} />
+              {title}
             </Heading>
             {message === "" ? null : (
               <Text aria-live="polite" color="muted">
-                {/* The line stands still: only the title is drawn as he says it. */}
                 {message}
               </Text>
             )}

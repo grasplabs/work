@@ -11,8 +11,9 @@ import {
 } from "@grasp-os/ui/components/dialog";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { focusWithin, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
+  colors,
   duration,
   font,
   media,
@@ -21,7 +22,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { reportError } from "../error-reports.ts";
 import { useInterviewer } from "./kept.ts";
@@ -42,6 +43,7 @@ const styles = stylex.create({
   fold: {
     display: "grid",
     gridTemplateRows: "1fr",
+    gridTemplateColumns: "minmax(0, 1fr)",
     width: "100%",
     transitionProperty: {
       default: "grid-template-rows, margin-block-start, opacity, transform",
@@ -52,53 +54,61 @@ const styles = stylex.create({
   },
   folded: {
     gridTemplateRows: "0fr",
-    marginBlockStart: `calc(-1 * ${space["8"]})`,
+    marginBlockStart: `calc(-1 * ${space["4"]})`,
     opacity: 0,
     transform: "scale(0.96)",
   },
   folding: { minHeight: 0, overflow: "hidden" },
   open: { minHeight: 0 },
   rating: {
-    position: "relative",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     width: "100%",
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
   },
   faces: {
     display: "flex",
+    // Use 8px of the card's padding on each side so five 48px faces fit at 320px.
+    width: `calc(100% + ${space[4]})`,
+    alignItems: "center",
+    justifyContent: "center",
     gap: { default: space[1], [media.sm]: space[2] },
     marginBlockStart: space[4],
   },
-  // Round as he is, a finger's width on a phone too. Damsko's Button would put its fill behind him.
+  // The face is the radio's label. The browser owns arrow keys and the tab stop.
   face: {
+    position: "relative",
     display: "grid",
     placeItems: "center",
-    boxSizing: "border-box",
+    minWidth: 0,
     width: "3.25rem",
-    height: "3.25rem",
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
+    aspectRatio: "1",
     borderRadius: radius.circle,
-    backgroundColor: "transparent",
-    cursor: "pointer",
     transitionProperty: {
-      default: "transform, opacity",
+      default: "background-color, transform, opacity",
       [media.reducedMotion]: "none",
     },
     transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
   },
-  // The one they chose, or the one they point at: a step closer.
-  near: {
-    transform: { default: "scale(1.12)", [media.reducedMotion]: "none" },
+  native: {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    margin: 0,
+    opacity: 0,
+    cursor: "pointer",
   },
-  // Another is chosen: this one steps back, still there to change to.
-  other: { opacity: 0.55 },
+  near: {
+    backgroundColor: colors.successSubtle,
+    transform: { default: "scale(1.06)", [media.reducedMotion]: "none" },
+  },
+  selected: {
+    boxShadow: `inset 0 0 0 2px ${colors.mintDeep}`,
+    border: { default: null, [media.forcedColors]: "2px solid Highlight" },
+  },
+  other: { opacity: 0.65 },
   // The name of the face they point at or chose; its line is kept, so nothing moves as it comes.
   name: { minHeight: font.textSmLine, marginBlock: space[2] },
   card: {
@@ -168,15 +178,9 @@ export const Rating = ({
   const [draft, setDraft] = useState(feedback ?? "");
   const [writing, setWriting] = useState(false);
   // Preview the score under the pointer or keyboard focus.
+  const group = useId();
   const [over, setOver] = useState<number | null>(null);
   const box = useId();
-  const field = useRef<HTMLTextAreaElement>(null);
-  // Opened by their own press: their words go straight in.
-  useEffect(() => {
-    if (writing) {
-      field.current?.focus();
-    }
-  }, [writing]);
   const asks = askedFor(value, {
     good: t`What made it good? Anything that could be better?`,
     middling: t`What would have made it better?`,
@@ -267,55 +271,70 @@ export const Rating = ({
     >
       {thanks}
       <div {...stylex.props(leaving ? styles.folding : styles.open)}>
-        <fieldset {...stylex.props(styles.rating)}>
-          <legend {...stylex.props(visuallyHidden)}>{question}</legend>
+        <div {...stylex.props(styles.rating)}>
           <Text aria-live="polite" as="span" color="muted">
             {heading}
           </Text>
-          <span {...stylex.props(styles.faces)}>
+          <div
+            role="radiogroup"
+            aria-label={question}
+            {...stylex.props(styles.faces)}
+          >
             {ratings.map((rating) => {
               const chosen = value === rating;
               const pointed = over === rating;
               return (
-                <button
-                  aria-label={names[rating - 1]}
-                  aria-pressed={chosen}
+                <label
                   key={rating}
-                  onBlur={() => {
-                    setOver(null);
-                  }}
-                  onClick={() => {
-                    onRate(rating);
-                    setWriting(true);
-                  }}
-                  onFocus={() => {
-                    setOver(rating);
-                  }}
-                  onPointerEnter={() => {
-                    setOver(rating);
-                  }}
-                  onPointerLeave={() => {
-                    setOver(null);
-                  }}
-                  type="button"
                   {...stylex.props(
                     styles.face,
                     (chosen || pointed) && styles.near,
+                    chosen && styles.selected,
                     value !== undefined && !chosen && !pointed && styles.other,
-                    focusRing
+                    focusWithin
                   )}
                 >
+                  <input
+                    aria-label={names[rating - 1]}
+                    checked={chosen}
+                    name={group}
+                    onBlur={() => {
+                      setOver(null);
+                    }}
+                    onChange={() => {
+                      onRate(rating);
+                      setWriting(true);
+                    }}
+                    onClick={() => {
+                      // Selecting an already saved score again opens the comment too.
+                      if (chosen) {
+                        setWriting(true);
+                      }
+                    }}
+                    onFocus={() => {
+                      setOver(rating);
+                    }}
+                    onPointerEnter={() => {
+                      setOver(rating);
+                    }}
+                    onPointerLeave={() => {
+                      setOver(null);
+                    }}
+                    type="radio"
+                    value={rating}
+                    {...stylex.props(styles.native)}
+                  />
                   <StephenRatingFace
                     hovered={pointed}
                     selected={chosen}
                     size={48}
                     value={rating}
                   />
-                </button>
+                </label>
               );
             })}
-          </span>
-          {/* Only seen: each face is named by its button. */}
+          </div>
+          {/* Each radio already has its accessible name. */}
           <span aria-hidden="true" {...stylex.props(styles.name)}>
             <Text as="span" size="sm">
               {named === undefined ? "" : names[named - 1]}
@@ -338,7 +357,6 @@ export const Rating = ({
                   setDraft(next);
                 }}
                 placeholder={asks}
-                ref={field}
                 // Held as sent while they go: nothing typed meanwhile is lost.
                 readOnly={sending}
                 rows={3}
@@ -355,7 +373,7 @@ export const Rating = ({
               </Button>
             </form>
           ) : null}
-        </fieldset>
+        </div>
       </div>
     </div>
   );

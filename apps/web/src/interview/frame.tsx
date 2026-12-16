@@ -27,7 +27,16 @@ const watchViewport = (resize: () => void) => {
 const touch = "@media (pointer: coarse) and (min-width: 23rem)";
 const short = "@container interview (max-height: 32rem)";
 
+// Mist's two soft corners, in Stephen's mint regardless of the account accent.
+const mist = `color-mix(in oklch, ${colors.brandMint} 15%, transparent)`;
+
 const styles = stylex.create({
+  languages: {
+    backgroundImage: {
+      default: `radial-gradient(75% 95% at 94% 0%, ${mist}, transparent), radial-gradient(70% 85% at 4% 100%, ${mist}, transparent)`,
+      [media.forcedColors]: "none",
+    },
+  },
   visible: (height: number) => ({ maxHeight: height }),
   frame: {
     display: "grid",
@@ -129,7 +138,11 @@ export const Frame = ({
   const height = useSyncExternalStore(watchViewport, visibleHeight, () => null);
   return (
     <div
-      {...stylex.props(styles.frame, height !== null && styles.visible(height))}
+      {...stylex.props(
+        styles.frame,
+        !language && styles.languages,
+        height !== null && styles.visible(height)
+      )}
     >
       <div {...stylex.props(styles.errors)}>
         <TopErrorBar />

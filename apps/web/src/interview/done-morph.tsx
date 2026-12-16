@@ -1,4 +1,9 @@
-import { colors, duration, media } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -7,20 +12,34 @@ import type { ReactNode } from "react";
 import { AgentOrb } from "../agents/orb/agent-orb.tsx";
 import { stephensPalette } from "../agents/orb/palette.ts";
 
-// The 128px Orb's silhouette is 88px across. Open from that disc to the
-// card's own bounds, leaving the content at its final size throughout.
+// Grow only the mint surface, starting at the 128px Orb's 88px silhouette.
+// The finished card fades in at its full size, including its type and shadow.
 const open = stylex.keyframes({
-  from: { clipPath: "inset(calc(50% - 44px) round 44px)" },
-  to: { clipPath: "inset(0 round 0px)" },
+  from: { opacity: 0 },
+  "30%": { opacity: 0 },
+  "76%": { opacity: 1 },
+  to: { opacity: 1 },
 });
 const reveal = stylex.keyframes({
-  from: { opacity: 1, backgroundColor: colors.brandMint },
-  "48%": { opacity: 1, backgroundColor: colors.successSubtle },
-  to: { opacity: 0, backgroundColor: colors.card },
+  from: {
+    clipPath: "inset(calc(50% - 44px) round 44px)",
+    backgroundColor: colors.brandMint,
+    opacity: 1,
+  },
+  "46%": {
+    clipPath: `inset(0 round ${radius.xl})`,
+    backgroundColor: colors.successSubtle,
+    opacity: 1,
+  },
+  to: {
+    clipPath: `inset(0 round ${radius.xl})`,
+    backgroundColor: colors.card,
+    opacity: 0,
+  },
 });
 const unfold = stylex.keyframes({
   from: { transform: "scale(1)", opacity: 1 },
-  "60%": { transform: "scale(1.6)", opacity: 0 },
+  "76%": { transform: "scale(1.6)", opacity: 0 },
   to: { transform: "scale(1.6)", opacity: 0 },
 });
 
@@ -39,6 +58,7 @@ const styles = stylex.create({
     pointerEvents: "none",
     overflow: "hidden",
     animationName: reveal,
+    animationTimingFunction: duration.ease,
     animationDuration: duration.open,
     animationFillMode: "both",
   },
@@ -59,15 +79,17 @@ export const StephenDoneMorph = ({ children }: { children: ReactNode }) => {
     setOpened(true);
   }
   return (
-    <div
-      {...stylex.props(styles.frame, !opened && styles.opening)}
-      onAnimationEnd={(event) => {
-        if (event.target === event.currentTarget) {
-          setOpened(true);
-        }
-      }}
-    >
-      {children}
+    <div {...stylex.props(styles.frame)}>
+      <div
+        {...stylex.props(!opened && styles.opening)}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget) {
+            setOpened(true);
+          }
+        }}
+      >
+        {children}
+      </div>
       {!opened && (
         <div aria-hidden="true" {...stylex.props(styles.veil)}>
           <div {...stylex.props(styles.orb)}>

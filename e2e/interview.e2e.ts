@@ -138,21 +138,21 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   // and say they're ready.
   await page.getByRole("button", { name: "Type instead" }).click();
   // He asks; they answer by typing, and what he wrote down is marked in their words.
+  const transcript = page.getByRole("complementary", { name: "Transcript" });
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "I’m ready" }),
-    first: page.getByText("Hi Noor, I'm Stephen. What do you do most?"),
+    first: transcript.getByText("Hi Noor, I'm Stephen. What do you do most?"),
   });
   const answer = page.getByLabel("Your answer");
   await answer.fill("I check it in Exact, then I send it to Sam.");
   await answer.press("Enter");
   await expect(
-    page.getByText("Thanks. And what happens after Sam has it?")
+    transcript.getByText("Thanks. And what happens after Sam has it?")
   ).toBeVisible();
   // The transcript stands beside the stage where there is room for it.
   await expect(
     page.getByRole("button", { name: "Transcript" })
   ).toHaveAttribute("aria-expanded", "true");
-  const transcript = page.getByRole("complementary", { name: "Transcript" });
   await expect(transcript.locator("mark")).toHaveText([
     "check it in Exact",
     "send it to Sam",
@@ -162,7 +162,7 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   await answer.fill("Sorry, I have to go now.");
   await answer.press("Enter");
   await expect(
-    page.getByText("Do you want to stop for now? What you said is kept.")
+    transcript.getByText("Do you want to stop for now? What you said is kept.")
   ).toBeVisible();
   await answer.fill("Yes, please.");
   await answer.press("Enter");
@@ -182,6 +182,21 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   await expect(
     page.getByRole("heading", { name: "Thank you, Noor." })
   ).toBeVisible();
+
+  const ratings = page.getByRole("radiogroup", {
+    name: "How was talking to Stephen?",
+  });
+  const good = ratings.getByRole("radio", { name: "Good", exact: true });
+  await good.press("Space");
+  await good.press("ArrowRight");
+  const great = ratings.getByRole("radio", { name: "Great", exact: true });
+  await expect(great).toBeChecked();
+  await great.press("Tab");
+  await expect(
+    page.getByRole("textbox", {
+      name: "What made it good? Anything that could be better?",
+    })
+  ).toBeFocused();
 
   // Core keeps it agreed to, with both facts. Grasp's admin sees its
   // numbers, never its words (GRA-329).
@@ -292,19 +307,19 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   await page.getByRole("button", { name: "English" }).click();
   await page.getByRole("button", { name: "Let’s start" }).click();
   await page.getByRole("button", { name: "Type instead" }).click();
+  const transcript = page.getByRole("complementary", { name: "Transcript" });
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "I’m ready" }),
-    first: page.getByText("Hi Ria, I'm Stephen. What do you do most?"),
+    first: transcript.getByText("Hi Ria, I'm Stephen. What do you do most?"),
   });
   const answer = page.getByLabel("Your answer");
   await answer.fill(`Only Ria knows ${run}, in Exact.`);
   await answer.press("Enter");
-  await expect(
-    page.getByRole("heading", { name: "What do you do first with an invoice?" })
-  ).toBeVisible();
+  await expect(transcript).toContainText(
+    "What do you do first with an invoice?"
+  );
 
   // Their own line, in the transcript only they read, removed once confirmed.
-  const transcript = page.getByRole("complementary", { name: "Transcript" });
   await transcript
     .getByRole("button", {
       name: `Remove your message: Only Ria knows ${run},`,
@@ -334,9 +349,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   // Back from the same tab to add something: what they add is written
   // down and kept, and what they removed doesn't come back.
   await page.getByRole("button", { name: "Forgot something? Add it" }).click();
-  await expect(
-    page.getByRole("heading", { name: "What would you like to add?" })
-  ).toBeVisible();
+  await expect(transcript).toContainText("What would you like to add?");
   await answer.fill("Then I book it in Exact.");
   await answer.press("Enter");
   await expect(summary).toContainText("you book each of them in Exact");
