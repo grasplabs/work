@@ -661,6 +661,26 @@ describe("a client connector's versions", () => {
       { ...manifest, provider: "microsoft" },
       { ...manifest, provider: `mcp_${"a".repeat(32)}` },
       { ...manifest, mcp: { url: "https://mcp.acme.test/mcp" } },
+      // Grasp's own app at a vendor, pinned as a built-in's is, with
+      // nothing else a server's connector may not have.
+      {
+        name: id,
+        title: "Acme CRM",
+        provider: id,
+        scopes: [],
+        hosts: [],
+        credentialHosts: [],
+        actions: {},
+        mcp: {
+          url: "https://mcp.acme.test/mcp",
+          registration: "grasp",
+          oauth: {
+            issuer: "https://mcp.acme.test",
+            authorizationEndpoint: "https://mcp.acme.test/authorize",
+            tokenEndpoint: "https://mcp.acme.test/token",
+          },
+        },
+      },
       { ...manifest, catalog: { group: "crm" } },
       // Events as the schema doesn't take them.
       { ...manifest, events: { "item.created": { action: "items.list" } } },

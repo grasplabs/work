@@ -1138,9 +1138,11 @@ describe("a connector's definition", () => {
     expect(() => login({ url: "https://files.stock.test/api/login" })).toThrow(
       "The login goes to one of the hosts the credential goes to"
     );
-    expect(() => login({ url: `https://${host}/api/login?as=admin` })).toThrow(
-      "without a query string"
-    );
+    for (const end of ["?as=admin", "?", "#as", "#"]) {
+      expect(() => login({ url: `https://${host}/api/login${end}` })).toThrow(
+        "without a query string or fragment"
+      );
+    }
     expect(() =>
       login({
         fields: { user: v.string(), password: v.string(), code: v.string() },
@@ -1464,6 +1466,8 @@ describe("a connector's definition", () => {
       issuerPort: takes({ issuer: "https://auth.tracker.test:8443" }),
       issuerQuery: takes({ issuer: "https://auth.tracker.test/?a=1" }),
       issuerFragment: takes({ issuer: "https://auth.tracker.test/#a" }),
+      issuerEmptyQuery: takes({ issuer: "https://auth.tracker.test/?" }),
+      issuerEmptyFragment: takes({ issuer: "https://auth.tracker.test/#" }),
       issuerIp: takes({ issuer: "https://203.0.113.7" }),
       issuerBareName: takes({ issuer: "auth.tracker.test" }),
       userinfo: each("https://me:pw@auth.tracker.test/token"),
@@ -1471,6 +1475,8 @@ describe("a connector's definition", () => {
       defaultPort: each("https://auth.tracker.test:443/token"),
       query: each("https://auth.tracker.test/token?a=1"),
       fragment: each("https://auth.tracker.test/token#a"),
+      emptyQuery: each("https://auth.tracker.test/token?"),
+      emptyFragment: each("https://auth.tracker.test/token#"),
       ipv4: each("https://203.0.113.7/token"),
       ipv6: each("https://[2001:db8::7]/token"),
       capitals: each("https://AUTH.tracker.test/token"),
@@ -1482,6 +1488,8 @@ describe("a connector's definition", () => {
       issuerPort: false,
       issuerQuery: false,
       issuerFragment: false,
+      issuerEmptyQuery: false,
+      issuerEmptyFragment: false,
       issuerIp: false,
       issuerBareName: false,
       userinfo: [false, false, false],
@@ -1489,6 +1497,8 @@ describe("a connector's definition", () => {
       defaultPort: [false, false, false],
       query: [false, false, false],
       fragment: [false, false, false],
+      emptyQuery: [false, false, false],
+      emptyFragment: [false, false, false],
       ipv4: [false, false, false],
       ipv6: [false, false, false],
       capitals: [false, false, false],

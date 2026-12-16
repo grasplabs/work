@@ -42,6 +42,7 @@ describe("the catalog", () => {
       ["connector", "sample-tracker", "Sample tracker"],
       ["connector", "sample-chat", "Sample chat"],
       ["connector", "sample-notes", "Sample notes"],
+      ["connector", "sample-wiki", "Sample wiki"],
     ]);
     // The suites, as their connectors say they are: no other entry.
     expect(
@@ -96,6 +97,7 @@ describe("the catalog", () => {
       ["sample-tracker", undefined, "Other"],
       ["sample-chat", [], "Chat"],
       ["sample-notes", [], "Files and documents"],
+      ["sample-wiki", [], "Files and documents"],
     ]);
   });
 

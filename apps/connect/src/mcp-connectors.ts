@@ -174,12 +174,14 @@ const generatedFields = (
   id: string
 ): McpConnectorFields | undefined => {
   const { name, title, mcp } = manifest;
+  const registration = mcp?.registration;
   // Grasp's own app is a built-in's alone (connector-providers.ts).
   return name === id &&
     title !== undefined &&
     mcp !== undefined &&
-    mcp.registration !== "grasp"
-    ? { name, title, mcp }
+    registration !== undefined &&
+    registration !== "grasp"
+    ? { name, title, mcp: { ...mcp, registration } }
     : undefined;
 };
 
