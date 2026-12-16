@@ -7,13 +7,16 @@ import {
   agentPrivacyProblem,
   agentRetentionDays,
   agentVersionInput,
+  interviewChoiceSchema,
   labInviteDays,
-  labNoticeFor,
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
   AnonymousBenchmark,
+  InterviewChoice,
   InterviewerVersion,
+  StaffInvite,
+  PersonaVersion,
   LabCommand,
   LabInvite,
   LabSession,
@@ -51,6 +54,7 @@ import {
   sendInvitation,
   verifyEnrollment,
 } from "./invitations.ts";
+import type { MailOutcome } from "./invitations.ts";
 import {
   approveProgress,
   emptyProgress,
@@ -176,6 +180,9 @@ const resumed = (record: StudyInterview): LabSession => {
   };
 };
 
+const interviewFailure = (error: unknown) =>
+  error instanceof Error ? error : new Error("Interview unavailable");
+
 const noInterview = () => interviewErrors.create("interview.closed");
 
 const refuseWithdrawn = (record: StudyInterview) => {
@@ -200,6 +207,10 @@ const paused = {
 } satisfies LabResult;
 const instruction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("open") }),
+  z.strictObject({
+    action: z.literal("chooseInterview"),
+    input: interviewChoiceSchema,
+  }),
   z.strictObject({
     action: z.literal("participate"),
     input: z.int(),
@@ -248,6 +259,32 @@ export interface Participant {
   session: string;
 }
 
+// Never copy a staff label or the private fact sheet into Stephen's profile.
+const personaProfile = ({
+  name,
+  company,
+  team,
+  title,
+  kind,
+}: PersonaVersion) => ({ name, company, team, title, kind });
+
+const pendingInvite = ({
+  persona,
+  version,
+  retentionDays,
+}: StaffInvite): LabInvite => ({
+  persona,
+  version,
+  retentionDays,
+  // Mail and the initial language picker use English until the participant chooses.
+  locale: "en",
+  name: "Participant",
+  team: "",
+  title: "",
+  company: "",
+  kind: "own",
+});
+
 interface Prepared {
   invite: LabInvite;
   version: InterviewerVersion;
@@ -264,6 +301,9 @@ export class InterviewLab extends DurableObject<Settings> {
   readonly #versions: InterviewerVersions;
   readonly #interviews: InterviewStore;
   readonly #joining = new Set<string>();
+  // The interviews whose invitation this object is sending now. Lost on
+  // restart, when their stored `unconfirmed` shows instead.
+  readonly #sending = new Set<string>();
   #reviewing: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Settings) {
@@ -394,12 +434,12 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     return {
       type: "list",
-      ...this.#interviews.page(before, Date.now(), pageSize),
+      ...this.#interviews.page(before, Date.now(), pageSize, this.#sending),
     };
   }
 
   #prepareInvite(
-    input: LabInvite,
+    input: StaffInvite | LabInvite,
     staff: string | null,
     publicVersions: readonly string[] = []
   ): Prepared | Extract<LabResult, { type: "error" }> {
@@ -415,18 +455,11 @@ export class InterviewLab extends DurableObject<Settings> {
         message: "Choose a current persona and try again.",
       };
     }
-    // Only the role's public profile goes to the interviewer. The immutable
-    // fact sheet belongs to the participant and the separate grader.
+    const base =
+      staff === null && "locale" in input ? input : pendingInvite(input);
     const invite = personaVersion
-      ? {
-          ...input,
-          name: personaVersion.name,
-          company: personaVersion.company,
-          team: personaVersion.team,
-          title: personaVersion.title,
-          kind: personaVersion.kind,
-        }
-      : input;
+      ? { ...base, ...personaProfile(personaVersion) }
+      : base;
     const version = this.#versions.get(invite.version);
     if (version === undefined) {
       return {
@@ -447,8 +480,7 @@ export class InterviewLab extends DurableObject<Settings> {
       version,
       activeVersions,
       personaVersion,
-      participantName:
-        staff !== null && personaVersion ? input.name : undefined,
+      participantName: staff === null ? undefined : input.name,
       staff,
     };
   }
@@ -470,11 +502,12 @@ export class InterviewLab extends DurableObject<Settings> {
     const createdAt = Date.now();
     this.#write({
       ...mail,
+      awaitingChoice: staff !== null,
       participantName,
       returning: mail
         ? this.#interviews.hasOpen(mail.email, createdAt)
         : undefined,
-      delivery: mail ? "pending" : undefined,
+      delivery: mail ? "unconfirmed" : undefined,
       personaVersion,
       id,
       invite,
@@ -574,20 +607,32 @@ export class InterviewLab extends DurableObject<Settings> {
     return reserved;
   }
 
-  async #send(id: string, url: string, previous?: string) {
+  // A link replaced for a resend goes back, with what became of its own
+  // email, only when the new email surely never left. One that may have
+  // arrived stays the only usable link.
+  async #send(
+    id: string,
+    url: string,
+    previous?: Pick<StudyInterview, "invitation" | "delivery">
+  ) {
     const record = this.#read(id);
     if (
       record?.email === undefined ||
       record.revoked ||
       record.invitation === null
     ) {
-      return false;
+      return "failed";
     }
-    const sent = await sendInvitation(this.env, {
+    // A resend waits out the cooldown, far longer than a send can take,
+    // so no other send of this interview is under way.
+    this.#sending.add(id);
+    const outcome = await sendInvitation(this.env, {
       email: record.email,
       message: record.message ?? "",
       locale: record.invite.locale,
       url,
+    }).finally(() => {
+      this.#sending.delete(id);
     });
     // Neither a revocation nor the erasure of its contact details while
     // the mail was under way may be undone by its outcome.
@@ -598,13 +643,18 @@ export class InterviewLab extends DurableObject<Settings> {
       current.email !== undefined &&
       (current.invitation === record.invitation || current.session !== null)
     ) {
-      current.delivery = sent ? "sent" : "failed";
-      if (!sent && previous !== undefined && current.session === null) {
-        current.invitation = previous;
+      current.delivery = outcome;
+      if (
+        outcome === "failed" &&
+        previous !== undefined &&
+        current.session === null
+      ) {
+        current.invitation = previous.invitation;
+        current.delivery = previous.delivery;
       }
       this.#write(current);
     }
-    return sent;
+    return outcome;
   }
 
   async enroll(input: PublicEnrollment, ip: string): Promise<number> {
@@ -663,13 +713,56 @@ export class InterviewLab extends DurableObject<Settings> {
     return 202;
   }
 
+  async #invitationSetup() {
+    return {
+      voice: await this.#voiceReady(),
+      audio: !!this.env.RESEARCH_AUDIO,
+      email: typeof this.env.RESEARCH_MAIL?.send === "function",
+    };
+  }
+
+  async #invitationError(
+    action: "create" | "email" | "resend"
+  ): Promise<LabResult | null> {
+    const setup = await this.#invitationSetup();
+    if (!setup.voice || !setup.audio) {
+      return {
+        type: "error",
+        message:
+          "Configure voice and recording storage before inviting participants.",
+      };
+    }
+    if (action !== "create" && !setup.email) {
+      return {
+        type: "error",
+        message: "Configure email before sending invitations.",
+      };
+    }
+    return null;
+  }
+
+  async #create(staff: string, invite: StaffInvite): Promise<LabResult> {
+    const error = await this.#invitationError("create");
+    if (error) {
+      return error;
+    }
+    const link = await newLink();
+    const prepared = this.#prepareInvite(invite, staff);
+    return "type" in prepared ? prepared : this.#issue(prepared, link);
+  }
+
   async #email(
     staff: string,
     command: Extract<LabCommand, { action: "email" }>
   ): Promise<LabResult> {
+    const error = await this.#invitationError(command.action);
+    if (error) {
+      return error;
+    }
     const { invite, emails, message } = command;
+    const unique = new Map(emails.map((email) => [email.toLowerCase(), email]));
     const batch = await Promise.all(
-      emails.map(async (email) => ({
+      [...unique.values()].map(async (email) => ({
         email,
         keys: await emailLimitKeys(email, null),
         link: await newLink(),
@@ -679,16 +772,37 @@ export class InterviewLab extends DurableObject<Settings> {
     if ("type" in prepared) {
       return prepared;
     }
-    const issued = batch.flatMap(({ email, keys, link }) =>
-      this.#reserve(keys) === "reserved"
-        ? [this.#issue(prepared, link, { email, message })]
-        : []
-    );
+    const skipped: Record<"cooldown" | "limited", string[]> = {
+      cooldown: [],
+      limited: [],
+    };
+    const issued = batch.flatMap(({ email, keys, link }) => {
+      const reservation = this.#reserve(keys);
+      if (reservation !== "reserved") {
+        skipped[reservation].push(email);
+        return [];
+      }
+      return [{ email, ...this.#issue(prepared, link, { email, message }) }];
+    });
     const deliveries = await Promise.all(
-      issued.map(async ({ id, url }) => await this.#send(id, url))
+      issued.map(async ({ id, url, email }) => ({
+        email,
+        outcome: await this.#send(id, url),
+      }))
     );
-    const sent = deliveries.filter(Boolean).length;
-    return { type: "delivery", sent, failed: emails.length - sent };
+    const addressesOf = (wanted: MailOutcome) =>
+      deliveries.flatMap(({ email, outcome }) =>
+        outcome === wanted ? [email] : []
+      );
+    const failedAddresses = addressesOf("failed");
+    return {
+      type: "delivery",
+      sent: addressesOf("sent").length,
+      failed: failedAddresses.length,
+      failedAddresses,
+      unconfirmedAddresses: addressesOf("unconfirmed"),
+      ...skipped,
+    };
   }
 
   async #resend(staff: string, id: string): Promise<LabResult> {
@@ -699,6 +813,10 @@ export class InterviewLab extends DurableObject<Settings> {
       before.revoked
     ) {
       return unavailable;
+    }
+    const error = await this.#invitationError("resend");
+    if (error) {
+      return error;
     }
     const [keys, link] = await Promise.all([
       emailLimitKeys(before.email, null),
@@ -712,32 +830,50 @@ export class InterviewLab extends DurableObject<Settings> {
     if ("type" in prepared) {
       return prepared;
     }
-    if (this.#reserve(keys) !== "reserved") {
+    const reservation = this.#reserve(keys);
+    if (reservation !== "reserved") {
       return {
         type: "error",
-        message: "The email limit has been reached. Try again later.",
+        message:
+          reservation === "cooldown"
+            ? "Wait 15 minutes after the last email before sending another to this address."
+            : "The daily email limit has been reached. It resets at midnight UTC.",
       };
     }
     this.#log(staff, "resend", id);
+    const previous = {
+      invitation: record.invitation,
+      delivery: record.delivery,
+    };
     record.invitation = link.invitation;
-    record.delivery = "pending";
+    record.delivery = "unconfirmed";
     this.#write(record);
-    return (await this.#send(
+    const outcome = await this.#send(
       id,
       invitationUrl(this.env, id, link.token),
-      before.invitation
-    ))
-      ? { type: "done" }
-      : {
-          type: "error",
-          message: "The invitation could not be sent. Try again later.",
-        };
+      previous
+    );
+    // Revoked or deleted while under way: its link no longer opens anything.
+    const after = this.#read(id);
+    if (!after || after.revoked) {
+      return unavailable;
+    }
+    if (outcome === "failed") {
+      return {
+        type: "error",
+        message:
+          after.invitation === previous.invitation
+            ? "The new email was not sent. The previous link still works. This attempt counts toward the daily limit. Wait 15 minutes before trying again."
+            : "The new email was not sent. Refresh to check the invitation before trying again.",
+      };
+    }
+    return { type: outcome === "sent" ? "done" : "unconfirmed" };
   }
 
   async #research(staff: string): Promise<LabResult> {
-    const [config, voiceReady] = await Promise.all([
+    const [config, invitationSetup] = await Promise.all([
       enrollmentConfig(this.env),
-      this.#voiceReady(),
+      this.#invitationSetup(),
     ]);
     this.#log(staff, "research", null);
     return {
@@ -758,8 +894,12 @@ export class InterviewLab extends DurableObject<Settings> {
             JSON.parse(data) as AnonymousBenchmark
         ),
       versions: this.#versions.list(),
+      invitationSetup: {
+        ...invitationSetup,
+        verification: config.verification,
+      },
       enrollmentConfigured:
-        config.enabled && voiceReady && !!this.env.RESEARCH_AUDIO,
+        config.enabled && invitationSetup.voice && invitationSetup.audio,
     };
   }
 
@@ -838,9 +978,7 @@ export class InterviewLab extends DurableObject<Settings> {
         return this.#list(staff, command.before);
       }
       case "create": {
-        const link = await newLink();
-        const prepared = this.#prepareInvite(command.invite, staff);
-        return "type" in prepared ? prepared : this.#issue(prepared, link);
+        return await this.#create(staff, command.invite);
       }
       case "research": {
         return await this.#research(staff);
@@ -939,7 +1077,12 @@ export class InterviewLab extends DurableObject<Settings> {
           .orderBy(desc(accessLog.accessedAt), desc(accessLog.id))
           .limit(10)
           .all();
-        const interview = detailOf(record, access, this.#reviewing === id);
+        const interview = detailOf(
+          record,
+          access,
+          this.#reviewing === id,
+          this.#sending.has(id)
+        );
         if (record.recordingConsent !== undefined) {
           interview.recording = {
             consentedAt: record.recordingConsent,
@@ -1036,7 +1179,17 @@ export class InterviewLab extends DurableObject<Settings> {
       record.invitation = null;
       this.#write(record);
     }
-    const session = {
+    return { session: this.#session(record), cookieUntil: retainUntil(record) };
+  }
+
+  #session(record: StudyInterview) {
+    return {
+      ...(record.awaitingChoice === false && { languageChosen: true }),
+      ...(record.awaitingChoice === true && {
+        choice: record.personaVersion
+          ? { personas: [] }
+          : this.#catalog.catalog(),
+      }),
       locale: record.invite.locale,
       recordingRequired: requiresRecording(record),
       participating: participating(record),
@@ -1069,7 +1222,39 @@ export class InterviewLab extends DurableObject<Settings> {
           },
         }),
     };
-    return { session, cookieUntil: retainUntil(record) };
+  }
+
+  #chooseInterview(record: StudyInterview, input: InterviewChoice) {
+    if (
+      record.awaitingChoice !== true ||
+      record.state.consentAt !== null ||
+      (input.role === "assigned") !== (record.personaVersion !== undefined)
+    ) {
+      throw interviewErrors.create("interview.invalid");
+    }
+    const { invite } = record;
+    invite.locale = input.locale;
+    if (input.role === "self") {
+      invite.name = input.name;
+      invite.kind = input.kind;
+      invite.team = input.team ?? "";
+      invite.title = input.title ?? "";
+      invite.company = input.company ?? "";
+    } else if (input.role !== "assigned") {
+      const persona = this.#catalog.choose(
+        input.role === "persona" ? input.personaId : undefined
+      );
+      const revision = persona && this.#catalog.resolve(persona);
+      if (!persona || !revision || !record.configuration) {
+        throw interviewErrors.create("interview.invalid");
+      }
+      record.invite = { ...invite, persona, ...personaProfile(revision) };
+      record.personaVersion = revision;
+      record.configuration.rubricRevision = rubricFor(revision);
+    }
+    record.awaitingChoice = false;
+    this.#write(record);
+    return this.#session(record);
   }
 
   results(who: Participant) {
@@ -1412,27 +1597,23 @@ export class InterviewLab extends DurableObject<Settings> {
     now: number
   ) {
     const { state } = record;
+    const agreed = participating(record);
+    // New participants must explicitly agree to both uses. A retry must
+    // match the stored agreement, including any later withdrawal.
     if (
       notice !== noticeFor(record) ||
       (requiresRecording(record) && !recordAudio) ||
-      (training &&
-        (!recordAudio ||
-          notice !== labNoticeFor(record.personaVersion, "benchmarked")))
-    ) {
-      throw interviewErrors.create("interview.notice_changed");
-    }
-    // A stale tab must never change either choice or undo a withdrawal.
-    if (
-      participating(record) &&
-      (recordAudio !== (record.recordingConsent !== undefined) ||
-        training !== (record.configuration?.trainingAllowed === true))
+      (!agreed && !training) ||
+      (agreed &&
+        (recordAudio !== (record.recordingConsent !== undefined) ||
+          training !== (record.configuration?.trainingAllowed === true)))
     ) {
       throw interviewErrors.create("interview.notice_changed");
     }
     if (recordAudio && !this.env.RESEARCH_AUDIO) {
       throw interviewErrors.create("interview.invalid");
     }
-    if (!participating(record)) {
+    if (!agreed) {
       // A new choice only covers future calls. Never make clips from
       // an earlier notice available under this consent.
       if (record.notice !== null) {
@@ -1469,6 +1650,27 @@ export class InterviewLab extends DurableObject<Settings> {
     }
   }
 
+  #forAction(who: Participant, action: Instruction["action"]) {
+    const record = this.#authorized(
+      who,
+      ![
+        "chooseInterview",
+        "open",
+        "participate",
+        "withdraw",
+        "delete",
+      ].includes(action),
+      afterRevocation.has(action)
+    );
+    if (
+      record.awaitingChoice === true &&
+      (action === "open" || action === "participate")
+    ) {
+      throw interviewErrors.create("interview.invalid");
+    }
+    return record;
+  }
+
   async act(who: Participant, data: unknown) {
     const call = interviewErrors.parse("interview.invalid", instruction, data);
     if (call.action === "openVoice") {
@@ -1488,14 +1690,13 @@ export class InterviewLab extends DurableObject<Settings> {
     // of the gate and throw them only after it has opened again.
     const result = await this.ctx.blockConcurrencyWhile(async () => {
       try {
-        const record = this.#authorized(
-          who,
-          !["open", "participate", "withdraw", "delete"].includes(call.action),
-          afterRevocation.has(call.action)
-        );
+        const record = this.#forAction(who, call.action);
         const { state } = record;
         const now = Date.now();
         switch (call.action) {
+          case "chooseInterview": {
+            return this.#chooseInterview(record, call.input);
+          }
           case "open": {
             return resumed(record);
           }
@@ -1554,9 +1755,7 @@ export class InterviewLab extends DurableObject<Settings> {
           }
         }
       } catch (error) {
-        return error instanceof Error
-          ? error
-          : new Error("Interview unavailable");
+        return interviewFailure(error);
       }
     });
     if (result instanceof Error) {

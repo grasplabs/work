@@ -96,6 +96,7 @@ const render = async (
     results?: string;
     agree?: () => Promise<null>;
     agreeToAdd?: () => Promise<null>;
+    languageChosen?: boolean;
     participating?: boolean;
     trainingAllowed?: boolean;
     recording?: {
@@ -121,6 +122,7 @@ const render = async (
               inviteId={inviteId}
               api={api}
               agreeToAdd={extra.agreeToAdd}
+              languageChosen={extra.languageChosen === true}
               locale="en"
               expiresAt={expiresAt}
               persona={extra.persona}
@@ -286,13 +288,34 @@ describe("lab participation", () => {
     history.replaceState(null, "", "/");
   });
 
+  it("goes straight from choosing a language and role to the agreement", async () => {
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+    });
+    const mic = browserMic({ given: true });
+    await render(api, { persona, languageChosen: true });
+    expect(document.body.textContent).toContain(
+      "I’m 18 or older and agree to take part"
+    );
+    expect(asked.map(({ method }) => method)).toStrictEqual(["open"]);
+    expect(mic).not.toHaveBeenCalled();
+  });
+
+  it("links to the full privacy notice without sharing the interview address", async () => {
+    await openRole();
+    const privacy = document.querySelector('a[href="/privacy"]');
+    expect(privacy?.getAttribute("target")).toBe("_blank");
+    expect(privacy?.getAttribute("rel")).toContain("noreferrer");
+    expect(privacy?.parentElement?.parentElement?.children).toHaveLength(3);
+  });
+
   it("discloses staff estimates and records the guided role notice only for guided roles", async () => {
     const { asked } = await openRole({
       ...persona,
       factGuides: [{ topic: "workflow" }],
     });
     expect(document.body.textContent).toContain(
-      "Only Grasp researchers see these estimates"
+      "only Grasp staff see AI estimates of how you played it"
     );
     await press("I’m 18 or older and agree to take part");
     expect(asked[1]).toStrictEqual({
@@ -308,10 +331,10 @@ describe("lab participation", () => {
     });
     // Adults only, by their own statement: the agreement says so and no birth date is asked.
     expect(document.body.textContent).toMatch(
-      /18 or older.*never to train AI models.*ElevenLabs processes your voice in real time in the United States.*Mistral reviews the transcript.*Grasp keeps no audio.*measurements contain no audio.*unaccepted invitations and contact details.*within 30 days of invitation.*up to five years from invitation.*stay in the transcript.*anonymous statistics.*device type, language and invitation month.*info@joingrasp\.com.*No statistics are kept.*30 days after deletion/su
+      /voluntary .*18\+.*employer.*ElevenLabs.*US.*Mistral.*EU.*30 days.*keeps no audio.*never trains AI.*up to 5 years.*anonymous statistics.*private link.*delete your interview.*no statistics/su
     );
     expect(document.body.textContent).not.toContain(
-      "Only Grasp researchers see these estimates"
+      "only Grasp staff see AI estimates of how you played it"
     );
     expect(document.querySelector("input")).toBeNull();
     expect(asked).toStrictEqual([{ method: "open", args: [] }]);
@@ -572,7 +595,7 @@ describe("lab participation", () => {
     await render(api, { recording: { host, consent: false } });
     await press("English");
     expect(document.body.textContent).toContain(
-      "ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Both providers may keep transcript data for up to 30 days."
+      "ElevenLabs processes your live voice in the US with your first name, role, team and company. Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days."
     );
     const box = document.querySelector('[role="checkbox"]');
     expect({
@@ -903,7 +926,7 @@ describe("research that needs recording", () => {
     history.replaceState(null, "", "/");
   });
 
-  it("takes part only after its own unticked yes to recording, on the recorded notice", async () => {
+  it("requires explicit agreement to both recording and training before joining", async () => {
     noNetwork();
     browserMic({ given: true });
     const host = recordingHost();
@@ -913,13 +936,13 @@ describe("research that needs recording", () => {
     await render(api, { recording: { host, consent: false, required: true } });
     await press("English");
     expect(document.body.textContent).toContain(
-      "ElevenLabs processes your voice in real time in the United States."
+      "ElevenLabs processes your live voice in the US"
     );
     expect(document.body.textContent).toContain(
-      "Grasp stores recordings in the EU with Cloudflare."
+      "Grasp stores recordings in the EU."
     );
     expect(document.body.textContent).toContain(
-      "Recording is required. Audio training is your choice."
+      "record both voices and use my interview audio to train and improve Stephen (required)"
     );
     const box = document.querySelector('[role="checkbox"]');
     expect({
@@ -938,14 +961,14 @@ describe("research that needs recording", () => {
       recorder: document.body.textContent.includes("recorder:ready"),
       soundCheck: document.body.textContent.includes("Check your sound"),
     }).toStrictEqual({
-      participate: [[labNoticeFor(undefined, "benchmarked"), true, false]],
+      participate: [[labNoticeFor(undefined, "benchmarked"), true, true]],
       asked: ["open"],
       recorder: true,
       soundCheck: true,
     });
   });
 
-  it("requires recording even when training is selected and lets the participant opt out immediately", async () => {
+  it("uses one unchecked agreement for a guided role and supports later training withdrawal", async () => {
     noNetwork();
     const host = recordingHost();
     const { api } = fakeInterview({
@@ -964,23 +987,24 @@ describe("research that needs recording", () => {
     expect({
       choices: boxes.map((box) => box.getAttribute("aria-checked")),
       date: document.body.textContent.includes(formatDate(expiresAt)),
-      optional: document.body.textContent.includes(
-        "train and improve Stephen, its AI interviewer (optional)"
+      withdrawal: document.body.textContent.includes(
+        "stop future training without ending your interview"
       ),
     }).toStrictEqual({
-      choices: ["false", "false"],
+      choices: ["false"],
       date: true,
-      optional: true,
+      withdrawal: true,
     });
-    const toggle = async (index: number) => {
+    const toggle = async () => {
       await act(async () => {
-        boxes[index]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        boxes[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         await Promise.resolve();
       });
     };
-    await toggle(1);
+    await toggle();
+    await toggle();
     expect(agreeButton()?.disabled).toBeTruthy();
-    await toggle(0);
+    await toggle();
     await press("I’m 18 or older and agree to take part");
     expect(host.participate.mock.calls).toStrictEqual([
       [labNoticeFor(guided, "benchmarked"), true, true],

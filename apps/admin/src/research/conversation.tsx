@@ -15,30 +15,41 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@grasp-os/ui/components/accordion";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
+import { Badge } from "@grasp-os/ui/components/badge";
+import { Button } from "@grasp-os/ui/components/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@grasp-os/ui/components/table";
 import { Text } from "@grasp-os/ui/components/text";
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  Icon,
+  XIcon,
+} from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatTime } from "../admin/format.ts";
 import { EmptyPart, PagePart, PartNote } from "../admin/page-part.tsx";
-import { duration, formatList, formatMonth, plural } from "../admin/words.ts";
+import {
+  duration,
+  formatList,
+  formatMonth,
+  formatPercent,
+  plural,
+} from "../admin/words.ts";
 import {
   compare,
   deviceWords,
@@ -50,291 +61,399 @@ import {
   matching,
   measuresOf,
   monthsOf,
+  orderWords,
+  roleItems,
   roleNote,
+  sampleKey,
 } from "./comparison.ts";
-import type { Filters } from "./comparison.ts";
+import type { Filters, Group } from "./comparison.ts";
 import { readFromResearch, RecordingPlayer } from "./playback.tsx";
-import type { AskResearch, ReadClip } from "./playback.tsx";
+import type { AskResearch, RecordingPlayback } from "./playback.tsx";
 import {
   channelWords,
+  clock,
   leadMs,
   linesNearAudio,
   marksOf,
   recordingOf,
 } from "./recording.ts";
 import type { RecordingState } from "./recording.ts";
-import type { Outcome } from "./summary.ts";
 import {
-  anyValue,
-  estimateNote,
-  languages,
-  playedAsAssigned,
-  variantWords,
-} from "./words.ts";
+  ChoiceField,
+  ComboboxField,
+  FigureMatrix,
+  MeterChart,
+  ScoreChart,
+} from "./result-parts.tsx";
+import type { Outcome } from "./summary.ts";
+import { anyValue, languages, variantWords } from "./words.ts";
 
 const styles = stylex.create({
+  controls: { display: "grid", gap: space["3"], minWidth: 0 },
+  // Mobile first: the group on a row of its own, then two choices to a
+  // row; on a wide page every one on a single row, the group widest and
+  // More filters at its end, level with the fields' boxes.
   filters: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 11rem), 1fr))",
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "flex-end",
     gap: space["4"],
+    minWidth: 0,
   },
-  cell: { display: "grid", justifyItems: "end" },
-  notes: { display: "grid", gap: space["1"] },
+  group: { flexGrow: 2, flexShrink: 1, flexBasis: "16rem", minWidth: 0 },
+  choice: { flexGrow: 1, flexShrink: 1, flexBasis: "7.5rem", minWidth: 0 },
+  more: { flexShrink: 0 },
+  // The rarer filters, under the row once opened.
+  rare: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "flex-end",
+    gap: space["4"],
+    maxWidth: "32rem",
+  },
+  sample: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["3"],
+  },
+  chosen: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+  },
+  measured: { display: "grid", gap: space["4"] },
+  notes: { display: "grid", gap: space["2"] },
+  list: {
+    display: "grid",
+    gap: space["2"],
+    margin: 0,
+    paddingInlineStart: 0,
+    listStyleType: "none",
+  },
 });
 
-const Choice = ({
-  label,
-  value,
-  onChange,
-  options,
+// The filters that narrow a group, as they are before anyone narrows it.
+const unfiltered = {
+  variant: anyValue,
+  locale: anyValue,
+  device: anyValue,
+  month: anyValue,
+  role: anyValue,
+} as const;
+
+/**
+ * The comparison's filters: the group, variant, role play and language in
+ * view, on one row where the page is wide enough; screen size and month,
+ * seldom used, folded under More filters, each one set showing as a chip
+ * that takes it away while folded; and how many interviews are shown,
+ * with Clear filters once any is narrowed. Focus that a chip or Clear
+ * filters held moves to More filters as they go.
+ */
+const ComparisonFilters = ({
+  filters,
+  set,
+  groups,
+  group,
+  inGroup,
+  showRole,
+  sample,
 }: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: readonly (readonly [string, string])[];
-}) => (
-  <Field>
-    <FieldLabel>{label}</FieldLabel>
-    <NativeSelect
-      value={value}
-      onChange={(event) => {
-        onChange(event.target.value);
-      }}
-    >
-      {options.map(([option, words]) => (
-        <NativeSelectOption key={option} value={option}>
-          {words}
-        </NativeSelectOption>
-      ))}
-    </NativeSelect>
-  </Field>
-);
-
-const Value = ({ value, basis }: { value: string; basis?: string }) => (
-  <span {...stylex.props(styles.cell)}>
-    <span>{value}</span>
-    {basis === undefined || basis === "" ? null : (
-      <Text size="xs" color="muted">
-        {basis}
-      </Text>
-    )}
-  </span>
-);
-
-const howMeasured = [
-  "Conversation figures are estimated in the participant’s browser while they speak, not from any recording. Background noise, the detector’s delay and the voice service’s own delay all shift them.",
-  "Response gap: from the end of the participant’s words to the interviewer starting to speak, averaged over every measured response. Overlaps don’t count.",
-  "Interviewer share of speech: of the time one side alone spoke. Both speaking: of all measured time.",
-  "Interruptions: the participant starting to speak while the interviewer speaks, per 10 minutes measured. A rough sign only.",
-  "Screen size is a rough category of the browser’s width, not the device itself.",
-  "Discovery scores count only facts the interviewer noted and the participant approved unchanged. The participant’s browser supplies the notes. Check unusual scores against the conversation.",
-  "The raw score counts each fact once. The weighted score counts surface facts once, operational facts twice and hidden facts three times. Revisions without depths have no weighted score.",
-  `${estimateNote} Interviews without a role review are excluded from these estimates.`,
-  "“Played as assigned only” includes interviews where the AI found that both the speaking style and the facts matched the assigned role. A different style or a contradiction triggers the “Off script” flag.",
-  "The review estimates whether the participant volunteered each fact, shared it after a direct question or waited for a follow-up.",
-  "The review checks each distinct note against what the participant said. The accuracy figure excludes uncertain notes. Check possibly unsupported notes against the transcript.",
-  "Corrections include facts the participant edited, took out or added during read-back.",
-  "Audio kept: of the current interviews that started, those with audio saved, and the length kept. New interviews require recording to take part; earlier ones kept audio only with a separate opt-in. Audio has gaps, so its length is not the length of the conversation. Grasp uses audio for research and quality review and deletes it with the interview. Training Stephen requires separate permission for each interview.",
-  "Small groups vary a lot by chance. Compare versions only once each has a fair number of completed interviews.",
-];
+  /** The filters as they apply: a filter the group can't take is `anyValue`. */
+  filters: Filters;
+  set: (change: Partial<Filters>) => void;
+  groups: readonly Group[];
+  group: Group;
+  inGroup: readonly Outcome[];
+  showRole: boolean;
+  /** How many interviews and versions are shown, in words. */
+  sample: string;
+}) => {
+  const [more, setMore] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const screens = [
+    { value: anyValue, label: "All sizes" },
+    ...devices.map((device) => ({ value: device, label: deviceWords[device] })),
+  ];
+  const months = [
+    { value: anyValue, label: "Any month" },
+    ...monthsOf(inGroup).map((month) => ({
+      value: month,
+      label: formatMonth(month),
+    })),
+  ];
+  const narrowed = [
+    filters.variant,
+    filters.locale,
+    filters.device,
+    filters.month,
+    filters.role,
+  ].some((value) => value !== anyValue);
+  // Each rarer filter set, as its chip says it, and what takes it away.
+  const chips = [
+    ...(filters.device === anyValue
+      ? []
+      : [
+          {
+            words: `Screen size: ${screens.find((item) => item.value === filters.device)?.label ?? filters.device}`,
+            clear: { device: anyValue },
+          },
+        ]),
+    ...(filters.month === anyValue
+      ? []
+      : [
+          {
+            words: `Invited in: ${formatMonth(filters.month)}`,
+            clear: { month: anyValue },
+          },
+        ]),
+  ];
+  return (
+    <Collapsible asChild open={more} onOpenChange={setMore}>
+      <div {...stylex.props(styles.controls)}>
+        <div {...stylex.props(styles.filters)}>
+          <ComboboxField
+            label="Group"
+            name="compare-group"
+            search="groups"
+            style={styles.group}
+            value={group.key}
+            onChange={(value) => {
+              set({ group: value, ...unfiltered });
+            }}
+            items={groups.map(({ key, label }) => ({ value: key, label }))}
+          />
+          {group.persona ? (
+            <ChoiceField
+              label="Variant"
+              name="compare-variant"
+              style={styles.choice}
+              value={filters.variant}
+              onChange={(value) => {
+                set({ variant: value });
+              }}
+              items={[
+                { value: anyValue, label: "All variants" },
+                ...personaVariants.map((variant) => ({
+                  value: variant,
+                  label: variantWords[variant].label,
+                })),
+              ]}
+            />
+          ) : null}
+          {showRole ? (
+            <ChoiceField
+              label="Role play"
+              name="compare-role"
+              style={styles.choice}
+              value={filters.role}
+              onChange={(value) => {
+                set({ role: value });
+              }}
+              items={roleItems}
+            />
+          ) : null}
+          <ChoiceField
+            label="Language"
+            name="compare-language"
+            style={styles.choice}
+            value={filters.locale}
+            onChange={(value) => {
+              set({ locale: value });
+            }}
+            items={[
+              { value: anyValue, label: "All languages" },
+              ...localesOf(inGroup).map((locale) => ({
+                value: locale,
+                label: languages[locale],
+              })),
+            ]}
+          />
+          <CollapsibleTrigger asChild>
+            <Button ref={moreButton} variant="outline" style={styles.more}>
+              {chips.length === 0
+                ? "More filters"
+                : `More filters (${chips.length})`}
+              <Icon icon={more ? ChevronUpIcon : ChevronDownIcon} />
+            </Button>
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent>
+          <div {...stylex.props(styles.rare)}>
+            <ChoiceField
+              label="Screen size"
+              name="compare-screen"
+              style={styles.choice}
+              value={filters.device}
+              onChange={(value) => {
+                set({ device: value });
+              }}
+              items={screens}
+            />
+            <ChoiceField
+              label="Invited in"
+              name="compare-month"
+              style={styles.choice}
+              value={filters.month}
+              onChange={(value) => {
+                set({ month: value });
+              }}
+              items={months}
+            />
+          </div>
+        </CollapsibleContent>
+        <div {...stylex.props(styles.sample)}>
+          <Text size="sm" color="muted">
+            <output>{sample}</output>
+          </Text>
+          {narrowed ? (
+            <div {...stylex.props(styles.chosen)}>
+              {more
+                ? null
+                : chips.map(({ words, clear }) => (
+                    <Badge
+                      key={words}
+                      variant="secondary"
+                      onRemove={() => {
+                        set(clear);
+                        if (chips.length === 1) {
+                          moreButton.current?.focus();
+                        }
+                      }}
+                    >
+                      {words}
+                    </Badge>
+                  ))}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  set(unfiltered);
+                  moreButton.current?.focus();
+                }}
+              >
+                <Icon icon={XIcon} />
+                Clear filters
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </Collapsible>
+  );
+};
 
 /**
  * Every interviewer version side by side, within one persona revision or
- * own work, with optional filters. For the results page.
+ * own work, with optional filters (ComparisonFilters). For the results
+ * page.
  */
 export const ConversationComparison = ({
   rows,
+  added,
 }: {
   rows: readonly Outcome[];
+  /** Every interviewer version's label, archived ones too, oldest added first. */
+  added: readonly string[];
 }) => {
   const groups = groupsOf(rows);
   const [filters, setFilters] = useState<Filters>({
     group: groups[0]?.key ?? "",
-    variant: anyValue,
-    locale: anyValue,
-    device: anyValue,
-    month: anyValue,
-    role: anyValue,
+    ...unfiltered,
   });
   // A refresh can take away the chosen group: the newest one stands in.
   const group =
     groups.find((option) => option.key === filters.group) ?? groups[0];
   if (group === undefined) {
     return (
-      <PagePart title="Interviewer versions compared">
+      <PagePart title="Compare interviewer versions">
         <EmptyPart>No interviews to compare yet.</EmptyPart>
       </PagePart>
     );
   }
-  const set = (change: Partial<Filters>) => {
-    setFilters((current) => ({ ...current, ...change }));
-  };
   const inGroup = rows.filter((row) => groupOf(row) === group.key);
-  const showRoleReview = inGroup.some((row) => row.roleReview !== undefined);
-  const versions = compare(
-    matching(rows, {
-      ...filters,
-      group: group.key,
-      role: showRoleReview ? filters.role : anyValue,
-    })
-  );
+  const showRoleReview =
+    group.persona && inGroup.some((row) => row.roleReview !== undefined);
+  const effective: Filters = {
+    ...filters,
+    group: group.key,
+    variant: group.persona ? filters.variant : anyValue,
+    role: showRoleReview ? filters.role : anyValue,
+  };
+  const shown = matching(rows, effective);
+  const versions = compare(shown, added);
   const role = showRoleReview
     ? roleNote(
-        matching(rows, { ...filters, group: group.key, role: anyValue }),
-        filters.role
+        matching(rows, { ...effective, role: anyValue }),
+        filters.role,
+        "across all versions"
       )
     : null;
   const limits = [
-    ...limitsOf(versions, filters, group.persona),
+    ...limitsOf(versions, effective, group.persona),
     ...(role === null ? [] : [role]),
   ];
   return (
     <PagePart
-      title="Interviewer versions compared"
-      description="Every version that interviewed one persona revision, or participants’ own work. Figures are never combined across revisions."
+      title="Compare interviewer versions"
+      description="Side-by-side results within one persona revision or own work."
     >
-      <div {...stylex.props(styles.filters)}>
-        <Choice
-          label="Interviews"
-          value={group.key}
-          onChange={(value) => {
-            set({
-              group: value,
-              role: anyValue,
-              variant: anyValue,
-              locale: anyValue,
-              month: anyValue,
-            });
-          }}
-          options={groups.map((option) => [option.key, option.label])}
-        />
-        {group.persona ? (
-          <Choice
-            label="Variant"
-            value={filters.variant}
-            onChange={(value) => {
-              set({ variant: value });
-            }}
-            options={[
-              [anyValue, "All variants"],
-              ...personaVariants.map(
-                (variant) => [variant, variantWords[variant].label] as const
-              ),
-            ]}
-          />
-        ) : null}
-        {showRoleReview ? (
-          <Choice
-            label="Role play"
-            value={filters.role}
-            onChange={(value) => {
-              set({ role: value });
-            }}
-            options={[
-              [anyValue, "All interviews"],
-              [playedAsAssigned, "Played as assigned only"],
-            ]}
-          />
-        ) : null}
-        <Choice
-          label="Language"
-          value={filters.locale}
-          onChange={(value) => {
-            set({ locale: value });
-          }}
-          options={[
-            [anyValue, "All languages"],
-            ...localesOf(inGroup).map(
-              (locale) => [locale, languages[locale]] as const
-            ),
-          ]}
-        />
-        <Choice
-          label="Screen size"
-          value={filters.device}
-          onChange={(value) => {
-            set({ device: value });
-          }}
-          options={[
-            [anyValue, "All screen sizes"],
-            ...devices.map((device) => [device, deviceWords[device]] as const),
-          ]}
-        />
-        <Choice
-          label="Invited in"
-          value={filters.month}
-          onChange={(value) => {
-            set({ month: value });
-          }}
-          options={[
-            [anyValue, "Any month"],
-            ...monthsOf(inGroup).map(
-              (month) => [month, formatMonth(month)] as const
-            ),
-          ]}
-        />
-      </div>
-      {versions.length === 0 ? (
-        <EmptyPart>No interviews match these filters.</EmptyPart>
-      ) : (
-        <Table caption="Each column is one interviewer version, the first one used on the left. Small grey words say what a figure rests on.">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Measure</TableHead>
-              {versions.map((figures) => (
-                <TableHead key={figures.version} align="end">
-                  {figures.version}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {measuresOf(versions, group.persona).flatMap(
-              ({ title, measures }) => [
-                <TableRow key={title}>
-                  <TableCell rowHeader colSpan={versions.length + 1}>
-                    <Text size="sm" weight="medium">
-                      {title}
-                    </Text>
-                  </TableCell>
-                </TableRow>,
-                ...measures.map(({ label, cells }) => (
-                  <TableRow key={`${title}-${label}`}>
-                    <TableCell rowHeader>{label}</TableCell>
-                    {cells.map((cell, index) => (
-                      <TableCell
-                        key={versions[index]?.version ?? index}
-                        align="end"
-                      >
-                        <Value {...cell} />
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                )),
-              ]
-            )}
-          </TableBody>
-        </Table>
-      )}
+      <ComparisonFilters
+        filters={effective}
+        set={(change) => {
+          setFilters((current) => ({ ...current, ...change }));
+        }}
+        groups={groups}
+        group={group}
+        inGroup={inGroup}
+        showRole={showRoleReview}
+        sample={
+          versions.length === 0
+            ? "No interviews match these filters."
+            : `${shown.length} of ${inGroup.length} ${plural(inGroup.length, "interview", "interviews")} · ${versions.length} ${plural(versions.length, "version", "versions")}`
+        }
+      />
       {limits.length === 0 ? null : (
-        <div {...stylex.props(styles.notes)}>
-          {limits.map((limit) => (
-            <PartNote key={limit}>{limit}</PartNote>
-          ))}
-        </div>
+        <Alert variant="info">
+          <AlertTitle>Read with care</AlertTitle>
+          <AlertDescription>
+            {limits.length === 1 ? (
+              limits[0]
+            ) : (
+              <ul {...stylex.props(styles.list)}>
+                {limits.map((limit) => (
+                  <li key={limit}>{limit}</li>
+                ))}
+              </ul>
+            )}
+          </AlertDescription>
+        </Alert>
       )}
-      <Accordion>
-        <AccordionItem value="measured">
-          <AccordionTrigger>How these are measured</AccordionTrigger>
-          <AccordionContent>
-            <div {...stylex.props(styles.notes)}>
-              {howMeasured.map((line) => (
-                <PartNote key={line}>{line}</PartNote>
-              ))}
-            </div>
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
+      {versions.length === 0 ? null : (
+        <>
+          {group.persona ? (
+            <ScoreChart
+              label="Average raw score by version"
+              bars={versions.map(({ version, summary }) => ({
+                name: version,
+                score: summary.score,
+                scored: summary.scored,
+              }))}
+            />
+          ) : null}
+          <FigureMatrix
+            caption={orderWords(versions, added)}
+            sampleKey={sampleKey({ persona: group.persona, timing: true })}
+            columns={versions.map(({ version, interviews }) => ({
+              name: version,
+              detail: `${interviews} ${plural(interviews, "interview", "interviews")}`,
+            }))}
+            groups={measuresOf(versions, group.persona)}
+          />
+        </>
+      )}
     </PagePart>
   );
 };
@@ -358,75 +477,77 @@ const item = (
 
 const metricItems = (
   metrics: NonNullable<LabRow["metrics"]>
-): KeyValueItem[] => {
-  const measured =
-    metrics.participantMs +
-    metrics.interviewerMs +
-    metrics.silenceMs +
-    metrics.overlapMs;
-  const time = (ms: number) =>
-    measured === 0
-      ? duration(ms)
-      : `${duration(ms)} (${Math.round((ms / measured) * 100)}%)`;
-  return [
-    {
-      id: "device",
-      label: "Screen size",
-      value: deviceWords[metrics.device],
-      group: "where",
-    },
-    {
-      id: "participant",
-      label: "Participant speaking",
-      value: time(metrics.participantMs),
-      group: "time",
-    },
-    {
-      id: "interviewer",
-      label: "Interviewer speaking",
-      value: time(metrics.interviewerMs),
-      group: "time",
-    },
-    {
-      id: "silence",
-      label: "Neither speaking",
-      value: time(metrics.silenceMs),
-      group: "time",
-    },
-    {
-      id: "overlap",
-      label: "Both speaking",
-      value: time(metrics.overlapMs),
-      group: "time",
-    },
-    {
-      id: "gap",
-      label: "Average response gap",
-      value:
-        metrics.responses === 0
-          ? "No responses measured"
-          : `${duration(metrics.responseMs / metrics.responses)} over ${metrics.responses} ${plural(metrics.responses, "response", "responses")}`,
-      group: "turns",
-    },
-    {
-      id: "interruptions",
-      label: "Interruptions",
-      value: countWords(metrics.interruptions),
-      group: "turns",
-    },
-    {
-      id: "connection",
-      label: "Failed voice connections",
-      value: countWords(metrics.connectionFailures),
-      group: "problems",
-    },
-    {
-      id: "microphone",
-      label: "Microphone failures",
-      value: countWords(metrics.microphoneFailures),
-      group: "problems",
-    },
-  ];
+): KeyValueItem[] => [
+  {
+    id: "device",
+    label: "Screen size",
+    value: deviceWords[metrics.device],
+    group: "where",
+  },
+  {
+    id: "gap",
+    label: "Average response gap",
+    value:
+      metrics.responses === 0
+        ? "No responses measured"
+        : `${duration(metrics.responseMs / metrics.responses)} (${metrics.responses} ${plural(metrics.responses, "response", "responses")})`,
+    group: "turns",
+  },
+  {
+    id: "interruptions",
+    label: "Interruptions",
+    value: countWords(metrics.interruptions),
+    group: "turns",
+  },
+  {
+    id: "connection",
+    label: "Failed voice connections",
+    value: countWords(metrics.connectionFailures),
+    group: "problems",
+  },
+  {
+    id: "microphone",
+    label: "Microphone failures",
+    value: countWords(metrics.microphoneFailures),
+    group: "problems",
+  },
+];
+
+/**
+ * Who spoke for how long, in a fixed order, each as its share of all
+ * measured time: every track is the whole of it, so the shares add up to
+ * the full scale. With no time measured, a line that says so.
+ */
+const SpeakingTime = ({
+  metrics,
+}: {
+  metrics: NonNullable<LabRow["metrics"]>;
+}) => {
+  const parts = [
+    ["Participant speaking", metrics.participantMs],
+    ["Stephen speaking", metrics.interviewerMs],
+    ["Silence", metrics.silenceMs],
+    ["Both speaking", metrics.overlapMs],
+  ] as const;
+  const measured = parts.reduce((total, [, ms]) => total + ms, 0);
+  if (measured === 0) {
+    return <PartNote>No speaking time measured.</PartNote>;
+  }
+  const shareOf = (ms: number) => formatPercent(ms / measured);
+  return (
+    <MeterChart
+      title="Speaking time"
+      scale={`Share of the ${duration(measured)} measured by the browser.`}
+      max={measured}
+      rows={parts.map(([name, ms]) => ({
+        name,
+        value: ms,
+        shown: `${duration(ms)} (${shareOf(ms)})`,
+        spoken: `${duration(ms)}, ${shareOf(ms)} of measured time`,
+      }))}
+      note="When both spoke at once, that time counts only under “Both speaking”."
+    />
+  );
 };
 
 const recordingWords = (recording: RecordingState): string => {
@@ -435,20 +556,20 @@ const recordingWords = (recording: RecordingState): string => {
       return notRecorded;
     }
     case "declined": {
-      return "Off, no audio kept";
+      return "Off — no audio kept";
     }
     case "awaiting": {
-      return "Required, not agreed yet";
+      return "Required — awaiting consent";
     }
     case "removed": {
       return recording.required
-        ? "Removed by the participant, which ended the interview"
-        : "Removed by the participant";
+        ? "Removed by participant (interview ended)"
+        : "Removed by participant";
     }
     case "kept": {
       return recording.required
-        ? "Required to take part, for staff quality review"
-        : "On by opt-in, for staff quality review";
+        ? "Required to take part"
+        : "Optional opt-in (staff quality review)";
     }
     default: {
       return recording satisfies never;
@@ -456,13 +577,14 @@ const recordingWords = (recording: RecordingState): string => {
   }
 };
 
+const trainingAllowed = (interview: LabDetail) =>
+  interview.configuration?.trainingAllowed === true;
+
 const trainingPermission = (interview: LabDetail): KeyValueItem =>
   item(
     "training",
     "Audio training for Stephen",
-    interview.configuration?.trainingAllowed === true
-      ? "Allowed"
-      : "Not allowed",
+    trainingAllowed(interview) ? "Allowed" : "Not allowed",
     "uses"
   );
 
@@ -502,13 +624,13 @@ const configurationItems = (
           ),
           item(
             "assignment",
-            "How the version was chosen",
+            "Version assignment",
             assignmentWords[configuration.assignmentMode],
             "assignment"
           ),
           item(
             "active",
-            "Versions in use then",
+            "Active versions at invite",
             configuration.activeVersions.length === 0
               ? notRecorded
               : formatList(configuration.activeVersions),
@@ -524,18 +646,18 @@ const recordingNote = (
 ): string => {
   switch (recording.kind) {
     case "unknown": {
-      return "Held before audio could be recorded. No audio is kept.";
+      return "Held before audio recording was available. No audio is kept.";
     }
     case "declined": {
-      return "The participant didn’t opt in to audio recording, which was optional when they agreed. No audio is kept.";
+      return "The participant declined optional audio recording under an earlier notice. No audio is kept.";
     }
     case "awaiting": {
-      return "Audio recording is required to take part. The participant hasn’t agreed to the current notice, so the interview can’t go on until they do. No audio is kept.";
+      return "The participant hasn’t agreed to the current notice yet (recording and Stephen audio training required). No audio is kept.";
     }
     case "removed": {
       return recording.required
-        ? "The participant removed the recording, which ended the interview. Its audio is deleted and nothing more is recorded. The transcript stays until the interview is deleted."
-        : "The participant removed the recording. Its audio is deleted and nothing more is recorded.";
+        ? "The participant stopped recording, which ended the interview. All audio is deleted, and the transcript stays until deletion or expiry."
+        : "The participant removed the recording. All audio is deleted and nothing more is recorded.";
     }
     default: {
       return recording satisfies never;
@@ -543,18 +665,32 @@ const recordingNote = (
   }
 };
 
-// Never promise the audio holds the whole conversation: say where it can't.
+// Never promise the audio holds the whole conversation: keep the core caveat in view
+// and place the secondary details inside the recording disclosure.
 const whenRecorded =
-  "Audio is recorded only while the participant talks with Stephen: not the sound check, the guide or pauses, nor after they leave. While they’re muted, their microphone isn’t recorded. A dropped connection or a clip that didn’t upload leaves a gap, and at most an hour of audio is kept, so check the transcript for what the audio misses.";
+  "Up to 1 hour of live audio with Stephen. Check the transcript for gaps.";
+const recordingGaps =
+  "The sound check, guide and pauses are excluded. Muting silences only the participant. Connection or upload failures can leave gaps.";
 
 const unfinished =
-  "The interview isn’t finished. The audio holds only what was uploaded so far: the participant may have left early, or the last clips may still be on their way.";
+  "Interview in progress. Only clips uploaded so far appear here. Final clips may still arrive.";
+const endedEarly =
+  "Interview ended early. Only clips uploaded before the link was revoked appear here.";
+
+// The player is the only way in: clips are read as they play and let go
+// after (playback.tsx), so say so without promising more than that.
+const privacy = (allowed: boolean) =>
+  `Only Grasp staff can stream clips for research and quality review. The player has no download option. ${
+    allowed
+      ? "Grasp may also train Stephen on this audio."
+      : "Grasp can’t use this audio to train Stephen."
+  }`;
 
 const keptItems = (
   interview: LabDetail,
   recording: Extract<RecordingState, { kind: "kept" }>
 ): KeyValueItem[] => {
-  const { clips, total } = recording.session;
+  const { clips } = recording.session;
   const near = linesNearAudio(
     recording.session,
     interview.lineTimes,
@@ -563,10 +699,10 @@ const keptItems = (
   return [
     item(
       "terms",
-      "Recording",
+      "Recording terms",
       recording.required
         ? "Required to take part"
-        : "Optional, opted in on an earlier notice",
+        : "Optional (earlier notice opt-in)",
       "consent"
     ),
     item(
@@ -576,17 +712,9 @@ const keptItems = (
       "consent"
     ),
     item(
-      "kept",
-      "Audio kept",
-      clips.length === 0
-        ? "None"
-        : `${duration(total)} in ${clips.length} ${plural(clips.length, "clip", "clips")}`,
-      "audio"
-    ),
-    item(
       "time",
-      "Time in the interview",
-      interview.durationMs === 0 ? "Not timed" : duration(interview.durationMs),
+      "Active interview time",
+      interview.durationMs === 0 ? "Not timed" : clock(interview.durationMs),
       "audio"
     ),
     ...(near === null
@@ -594,7 +722,7 @@ const keptItems = (
       : [
           item(
             "lines",
-            "Lines saved near audio",
+            "Transcript lines near audio",
             `${near.near} of ${near.timed}`,
             "audio"
           ),
@@ -604,30 +732,49 @@ const keptItems = (
       : [item("channels", "Channels", channelWords(clips), "audio")]),
     item(
       "deleted",
-      "Deleted",
-      `With the interview, by ${formatTime(new Date(interview.expiresAt))} UTC`,
+      "Scheduled deletion",
+      `With interview, by ${formatTime(new Date(interview.expiresAt))} UTC`,
       "uses"
     ),
-    trainingPermission(interview),
   ];
 };
 
-/** An interview's audio: what its participant agreed to, what is kept, and the player. */
-const Recording = ({
+const recordingStyles = stylex.create({
+  // The player and what is heard with it, the transcript after them: a
+  // block of its own, so the player can stay docked while it scrolls.
+  review: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["6"],
+    minWidth: 0,
+  },
+  details: { display: "grid", gap: space["3"] },
+});
+
+/**
+ * An interview's audio: the player first, then what its participant
+ * agreed to and what is kept, folded. `children` (the transcript) come
+ * after the player, which stays in view while they scroll.
+ */
+export const InterviewRecording = ({
   interview,
-  read,
+  ask,
+  onPlayer,
+  children,
 }: {
   interview: LabDetail;
-  read: ReadClip;
+  /** How the recording's clips are asked of Research: `requestLab` by default. */
+  ask?: AskResearch;
+  /** Hears the player once it is there, and null once it goes. */
+  onPlayer?: (player: RecordingPlayback | null) => void;
+  children?: ReactNode;
 }) => {
   const recording = recordingOf(interview);
   if (recording.kind !== "kept") {
     return (
-      <PagePart
-        title="Recording"
-        description="Grasp staff can listen for research and quality review."
-      >
+      <PagePart id="recording" title="Recording">
         <PartNote>{recordingNote(recording)}</PartNote>
+        {children}
       </PagePart>
     );
   }
@@ -635,40 +782,152 @@ const Recording = ({
   const lines = interview.progress?.lines ?? [];
   const marks = marksOf(session, interview.lineTimes, lines).map((mark) => ({
     ...mark,
-    speaker: lines[mark.line]?.from === "person" ? interview.name : "Stephen",
+    speaker: lines[mark.line]?.from === "person" ? "Participant" : "Stephen",
   }));
   const last = session.clips.at(-1)?.clip.id ?? "";
+  const { clips, total } = session;
+  const allowed = trainingAllowed(interview);
   return (
     <PagePart
+      id="recording"
       title="Recording"
-      description="Grasp staff can listen for research and quality review."
+      description={[
+        clips.length === 0
+          ? "No audio yet"
+          : `${clock(total)} (${clips.length} ${plural(clips.length, "clip", "clips")})`,
+        recording.required ? "required to take part" : "optional opt-in",
+        allowed ? "audio training allowed" : "audio training not allowed",
+      ].join(" · ")}
     >
-      <KeyValueList
-        orientation="horizontal"
-        divided
-        items={keptItems(interview, recording)}
-      />
       {interview.completedAt === null ? (
-        <PartNote>{unfinished}</PartNote>
+        <PartNote>
+          {interview.status === "revoked" ? endedEarly : unfinished}
+        </PartNote>
       ) : null}
-      {session.clips.length === 0 ? (
-        <PartNote>{`No audio kept. ${whenRecorded}`}</PartNote>
-      ) : (
-        <>
+      <div {...stylex.props(recordingStyles.review)}>
+        {clips.length === 0 ? null : (
           <RecordingPlayer
-            key={`${interview.id}-${session.clips.length}-${last}`}
+            key={`${interview.id}-${clips.length}-${last}`}
             session={session}
-            read={read}
+            read={readFromResearch(interview.id, ask)}
             marks={marks}
+            onPlayer={onPlayer}
           />
+        )}
+        <div {...stylex.props(recordingStyles.details)}>
           <PartNote>
-            {`${whenRecorded} The player joins the clips and skips what wasn’t recorded. Lines are timed when they were saved, not when spoken, and clip times come from the participant’s device, so a line plays from about ${leadMs / 1000} seconds before it was saved.`}
+            {clips.length === 0
+              ? `No audio clips saved yet. ${whenRecorded}`
+              : whenRecorded}
           </PartNote>
-        </>
-      )}
+          <Accordion>
+            <AccordionItem value="recording">
+              <AccordionTrigger>
+                Recording terms and what’s kept
+              </AccordionTrigger>
+              <AccordionContent>
+                <div {...stylex.props(styles.measured)}>
+                  <KeyValueList
+                    orientation="horizontal"
+                    divided
+                    items={keptItems(interview, recording)}
+                  />
+                  <div {...stylex.props(styles.notes)}>
+                    <PartNote>{privacy(allowed)}</PartNote>
+                    <PartNote>{recordingGaps}</PartNote>
+                    {clips.length > 0 ? (
+                      <PartNote>
+                        {`Clips play back to back. To allow for delays, playback starts about ${leadMs / 1000} seconds before the selected line was saved.`}
+                      </PartNote>
+                    ) : null}
+                  </div>
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </div>
+        {children}
+      </div>
     </PagePart>
   );
 };
+
+/**
+ * How one interview's conversation went, by the participant's browser's
+ * estimate, and which version ran it and what its record may be used
+ * for: reference for a review, each folded under what it holds.
+ */
+export const ConversationMeasures = ({
+  interview,
+}: {
+  interview: LabDetail;
+}) => (
+  <>
+    <PagePart
+      id="timing"
+      title="Conversation timing (browser estimate)"
+      description="Estimated in the browser while speaking, not from the recording."
+    >
+      {interview.metrics === undefined ? (
+        <PartNote>
+          Not measured. Available only for consented voice interviews after
+          timing began. Typed and older interviews have no timing.
+        </PartNote>
+      ) : (
+        <Accordion>
+          <AccordionItem value="timing">
+            <AccordionTrigger>
+              Speaking time, response gaps and connection problems
+            </AccordionTrigger>
+            <AccordionContent>
+              <div {...stylex.props(styles.measured)}>
+                <SpeakingTime metrics={interview.metrics} />
+                <KeyValueList
+                  orientation="horizontal"
+                  divided
+                  items={metricItems(interview.metrics)}
+                />
+                <PartNote>
+                  Noise and delays can affect these estimates. The totals
+                  include time after reconnecting.
+                </PartNote>
+              </div>
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
+      )}
+    </PagePart>
+    <PagePart
+      id="version"
+      title="Version and allowed uses"
+      description="Configuration snapshot and consent terms."
+    >
+      <Accordion>
+        <AccordionItem value="version">
+          <AccordionTrigger>
+            {`${interview.version} · prompt, model, voice and audio uses`}
+          </AccordionTrigger>
+          <AccordionContent>
+            <div {...stylex.props(styles.measured)}>
+              <KeyValueList
+                orientation="horizontal"
+                divided
+                items={configurationItems(interview, recordingOf(interview))}
+              />
+              <PartNote>
+                Current interviews require recording and Stephen audio training.
+                Earlier agreements keep their original terms. Participants can
+                stop future training without ending the interview. Removing
+                audio, revoking the link, or deleting the interview also ends
+                training permission.
+              </PartNote>
+            </div>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    </PagePart>
+  </>
+);
 
 /**
  * What one interview measured and kept, which version ran it and what it
@@ -683,50 +942,7 @@ export const ConversationDetails = ({
   ask?: AskResearch;
 }) => (
   <>
-    <Recording
-      interview={interview}
-      read={readFromResearch(interview.id, ask)}
-    />
-    <PagePart
-      title="Conversation measurements"
-      description="Estimated in the participant’s browser while they spoke, not from the recording."
-    >
-      {interview.metrics === undefined ? (
-        <PartNote>
-          Not measured. Measurements exist only for voice interviews the
-          participant agreed to, held after measuring began.
-        </PartNote>
-      ) : (
-        <>
-          <KeyValueList
-            orientation="horizontal"
-            divided
-            items={metricItems(interview.metrics)}
-          />
-          <PartNote>
-            Rough estimates: background noise and the detector’s delay shift
-            them, and interruptions are only a sign. Reconnects count in the
-            same totals.
-          </PartNote>
-        </>
-      )}
-    </PagePart>
-    <PagePart
-      title="Version and allowed uses"
-      description="What ran this interview, and what its record may be used for."
-    >
-      <KeyValueList
-        orientation="horizontal"
-        divided
-        items={configurationItems(interview, recordingOf(interview))}
-      />
-      <PartNote>
-        Recording is required for new interviews. Grasp may use audio to train
-        and improve Stephen only with separate permission. Earlier agreements
-        don’t qualify. Participants can withdraw training permission and still
-        take part. Removing audio or deleting the interview also stops future
-        training use.
-      </PartNote>
-    </PagePart>
+    <InterviewRecording interview={interview} ask={ask} />
+    <ConversationMeasures interview={interview} />
   </>
 );

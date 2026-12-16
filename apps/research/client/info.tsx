@@ -40,7 +40,7 @@ const Methodology = () => {
             {t`Grasp researchers compare interviewer versions using results, feedback, transcripts and recordings. If the review can’t give a score, we leave it blank.`}
           </Text>
           <Text>
-            {t`Recording is required for research and quality review. Only if you agree separately may Grasp use your interview recordings to train and improve Stephen, our AI interviewer. You can withdraw that permission for future use from your private link and still take part.`}
+            {t`Joining a new interview requires agreeing to audio recording and to Grasp using the audio to train and improve Stephen, our AI interviewer. You can stop future training from your private link anytime and still take part.`}
           </Text>
         </Prose>
       </Section>
@@ -84,13 +84,13 @@ const Privacy = () => {
       <Section title={t`Recordings`}>
         <Prose>
           <Text>
-            {t`Taking part means being recorded: you confirm it with its own tick box before the interview starts. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on.`}
+            {t`Joining a new interview requires agreeing, with a required tick box before you start, that Grasp may record both voices and use the audio to train and improve Stephen. Muting stops recording your microphone, not Stephen’s voice. The sound check, guide and pauses are excluded. A sign shows while recording is on.`}
           </Text>
           <Text>
-            {t`Grasp stores recordings privately in the EU with Cloudflare. Grasp researchers listen to them for research and quality review.`}
+            {t`Grasp stores recordings privately in the EU with Cloudflare. Only Grasp may use them for research, quality review and training Stephen.`}
           </Text>
           <Text>
-            {t`Only with your separate, optional consent may Grasp use your interview recordings to train and improve Stephen, Grasp’s AI interviewer. Earlier agreements don’t give this permission.`}
+            {t`Earlier agreements don’t grant training permission unless you explicitly chose it.`}
           </Text>
           <Text>
             {t`You can withdraw training consent at any time from your private link. This stops future use for training without ending your interview or changing research and quality review. Removing your recordings or deleting your interview also stops future use for training.`}

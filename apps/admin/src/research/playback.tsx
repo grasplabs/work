@@ -14,23 +14,36 @@ import type {
 } from "@grasp-os/shared/interview-lab";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import { Slider } from "@grasp-os/ui/components/slider";
+import { Slider, SliderLabel } from "@grasp-os/ui/components/slider";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, PauseIcon, PlayIcon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  GoBackward10Icon,
+  GoForward10Icon,
+  Icon,
+  PauseIcon,
+  PlayIcon,
+} from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { requestLab } from "./manage.ts";
-import { clock, leadMs, locate, wavOf } from "./recording.ts";
+import { clock, locate, wavOf } from "./recording.ts";
 import type { LineMark, Session } from "./recording.ts";
 
 /** One clip's audio, or why there is none. */
 export type ClipRead = { wav: Blob } | { error: string };
 export type ReadClip = (clip: LabRecordingClip) => Promise<ClipRead>;
 
-const unplayable = "This part of the recording couldn’t be played.";
+const unplayable = "Couldn’t play this clip. Try again.";
 
 /** How the admin asks Research: `requestLab`. */
 export type AskResearch = (command: LabCommand) => Promise<LabResult>;
@@ -252,7 +265,7 @@ export class RecordingPlayback {
       }
       this.#fail(
         error instanceof DOMException && error.name === "NotAllowedError"
-          ? "The browser didn’t allow playing. Press play again."
+          ? "Your browser blocked playback. Press play again."
           : unplayable
       );
     }
@@ -370,61 +383,135 @@ export class RecordingPlayback {
 }
 
 const styles = stylex.create({
-  bar: {
-    display: "flex",
-    alignItems: "center",
+  // Docked a step under the page's bar while what follows it (the
+  // transcript) scrolls, so play and pause stay in reach while reading.
+  // The page's own ground round it hides what scrolls past above and
+  // beside it, the gap to the bar included.
+  player: {
+    position: "sticky",
+    insetBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
+    zIndex: 1,
+    display: "grid",
     gap: space["3"],
     minWidth: 0,
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    boxShadow: `0 0 0 ${space["3"]} ${colors.sidebarCard}`,
   },
-  timeline: { flexGrow: 1, minWidth: 0 },
-  stack: { display: "grid", gap: space["3"], minWidth: 0 },
-  marks: { display: "flex", flexWrap: "wrap", gap: space["2"] },
+  bar: {
+    display: "flex",
+    flexWrap: { default: "nowrap", [media.maxSm]: "wrap" },
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
+    fontVariantNumeric: "tabular-nums",
+  },
+  // On a phone the timeline takes a row of its own, under the buttons.
+  timeline: {
+    flexGrow: 1,
+    flexBasis: { default: "auto", [media.maxSm]: "100%" },
+    minWidth: 0,
+    marginInline: space["2"],
+  },
+  time: { flexShrink: 0, marginInlineStart: space["1"] },
+  // The line heard now: it gives way to the timeline, cut short.
+  heard: { flexShrink: 1, minWidth: 0, maxWidth: "14rem" },
 });
 
 const seconds = (ms: number) => Math.floor(ms / 1000);
+
+/** What a button that plays from transcript line `line` (from 0) does. */
+export const playFromWords = (line: number, at: number) =>
+  `Play from ${clock(at)} for line ${line + 1}`;
+
+/** How far the skip buttons move, in ms. */
+const skipMs = 10_000;
 
 /** A transcript line the player can go to, with who said it. */
 export interface Mark extends LineMark {
   speaker: string;
 }
 
+const idle: PlayerState = {
+  playing: false,
+  loading: false,
+  position: 0,
+  error: null,
+};
+const idleState = () => idle;
+const unheard = () => () => {
+  // No player: nothing to stop hearing.
+};
+
+/** What `player` does now, or that nothing plays while there is none. */
+export const usePlayerState = (player: RecordingPlayback | null) =>
+  useSyncExternalStore(
+    player?.subscribe ?? unheard,
+    player?.snapshot ?? idleState,
+    player?.snapshot ?? idleState
+  );
+
 /**
- * The recording's controls: play or pause, the time and a timeline to
- * seek on, then the transcript lines to hear from. Give it a `key` of its
- * clips: a new recording is a new player.
+ * The transcript line heard now: the last one whose place has been
+ * reached, once the recording has been played; none before.
+ */
+export const heardLine = (
+  marks: readonly LineMark[],
+  state: PlayerState
+): number | undefined =>
+  state.position > 0 || state.playing
+    ? marks.findLast((mark) => mark.at <= state.position)?.line
+    : undefined;
+
+/**
+ * The recording's controls: play or pause, skip back and on, the time, the
+ * transcript line heard now and a timeline to seek on, docked while the
+ * page scrolls. Give it a `key` of its clips: a new recording is a new
+ * player. `onPlayer` hears the player once it is there, so the page's
+ * transcript plays from each line and marks the one heard, and null once
+ * it goes.
  */
 export const RecordingPlayer = ({
   session,
   read,
   marks,
+  onPlayer,
 }: {
   session: Session;
   read: ReadClip;
   marks: readonly Mark[];
+  onPlayer?: (player: RecordingPlayback | null) => void;
 }) => {
   // oxlint-disable-next-line react/hook-use-state -- one player for the recording's life, never set
   const [player] = useState(() => new RecordingPlayback(session, read));
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    onPlayer?.(player);
+    return () => {
+      onPlayer?.(null);
       player.release();
-    },
-    [player]
-  );
-  const state = useSyncExternalStore(
-    player.subscribe,
-    player.snapshot,
-    player.snapshot
-  );
+    };
+  }, [player, onPlayer]);
+  const state = usePlayerState(player);
   // While a thumb is dragged it shows where it is; the clip is read only once it is let go.
   const [scrub, setScrub] = useState<number | null>(null);
   const total = seconds(session.total);
   const shown = scrub ?? seconds(state.position);
   const label = state.playing ? "Pause recording" : "Play recording";
+  const line = heardLine(marks, state);
+  const heard = marks.find((mark) => mark.line === line);
+  const skip = (by: number) => {
+    player.seek(Math.min(Math.max(0, state.position + by), session.total));
+  };
   return (
-    <div {...stylex.props(styles.stack)}>
+    <div {...stylex.props(styles.player)}>
       <div {...stylex.props(styles.bar)}>
         <Button
-          variant="ghost"
+          variant="default"
           size="icon-sm"
           aria-label={state.loading ? "Loading recording" : label}
           aria-busy={state.loading || undefined}
@@ -438,12 +525,38 @@ export const RecordingPlayer = ({
             <Icon icon={state.playing ? PauseIcon : PlayIcon} />
           )}
         </Button>
-        <Text
-          size="sm"
-          color="muted"
-        >{`${clock(shown * 1000)} / ${clock(session.total)}`}</Text>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Back ${skipMs / 1000} seconds`}
+          disabled={state.position <= 0}
+          onClick={() => {
+            skip(-skipMs);
+          }}
+        >
+          <Icon icon={GoBackward10Icon} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Forward ${skipMs / 1000} seconds`}
+          disabled={state.position >= session.total}
+          onClick={() => {
+            skip(skipMs);
+          }}
+        >
+          <Icon icon={GoForward10Icon} />
+        </Button>
+        <Text size="sm" color="muted" as="span" style={styles.time}>
+          {`${clock(shown * 1000)} / ${clock(session.total)}`}
+        </Text>
+        {heard === undefined ? null : (
+          <Text size="sm" as="span" truncate style={styles.heard}>
+            {`Line ${heard.line + 1} · ${heard.speaker}`}
+          </Text>
+        )}
         <Slider
-          thumbLabels={["Place in recording"]}
+          showValue={false}
           min={0}
           max={Math.max(total, 1)}
           step={1}
@@ -461,33 +574,16 @@ export const RecordingPlayer = ({
             );
           }}
           style={styles.timeline}
-        />
+        >
+          <SliderLabel>
+            <span {...stylex.props(visuallyHidden)}>Playback position</span>
+          </SliderLabel>
+        </Slider>
       </div>
       {state.error === null ? null : (
         <Alert variant="destructive">
           <AlertTitle>{state.error}</AlertTitle>
         </Alert>
-      )}
-      {marks.length === 0 ? null : (
-        <div {...stylex.props(styles.stack)}>
-          <Text size="sm" weight="medium">
-            Hear a transcript line
-          </Text>
-          <div {...stylex.props(styles.marks)}>
-            {marks.map((mark) => (
-              <Button
-                key={mark.line}
-                variant="outline"
-                size="xs"
-                aria-label={`Play from ${leadMs / 1000} seconds before line ${mark.line + 1} was saved`}
-                onClick={() => {
-                  player.seek(mark.at);
-                  player.play();
-                }}
-              >{`Line ${mark.line + 1} · ${mark.speaker} · ${clock(mark.at)}`}</Button>
-            ))}
-          </div>
-        </div>
       )}
     </div>
   );

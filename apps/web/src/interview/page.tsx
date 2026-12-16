@@ -463,10 +463,13 @@ let readying: "role" | "check" | null = null;
 // A language change remounts the page with the same API. A different
 // invitation must start with its own language, role and consent.
 let currentVisit: object | undefined;
-export const enterResearchVisit = (visit: object): void => {
+export const enterResearchVisit = (
+  visit: object,
+  languageChosen = false
+): void => {
   if (visit !== currentVisit) {
     currentVisit = visit;
-    languagePicked = false;
+    languagePicked = languageChosen;
     readying = null;
   }
 };

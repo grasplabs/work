@@ -2,14 +2,41 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { PageLoading } from "../../admin/failure.tsx";
-import { Interviews, loadInterviews } from "../../research/interviews.tsx";
+import {
+  Interviews,
+  linkedStages,
+  loadInterviews,
+} from "../../research/interviews.tsx";
+import type { LinkedStage } from "../../research/interviews.tsx";
 
-const Page = () => <Interviews loaded={Route.useLoaderData()} />;
+const Page = () => {
+  const { stage } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  return (
+    <Interviews
+      loaded={Route.useLoaderData()}
+      stage={stage}
+      clearStage={() => {
+        void navigate({ search: {}, replace: true });
+      }}
+    />
+  );
+};
 
+// The address holds an interview's id, and the list's stage only as one of
+// a few fixed codes: never a name, an address or a search. Both keys are
+// always set, so a value that isn't one never passes through from the
+// root's search unchecked.
 export const Route = createFileRoute("/research/interviews")({
-  validateSearch: (search: Record<string, unknown>): { interview?: string } => {
+  validateSearch: (
+    search: Record<string, unknown>
+  ): { interview?: string; stage?: LinkedStage } => {
     const id = z.uuid().safeParse(search.interview);
-    return id.success ? { interview: id.data } : {};
+    const stage = z.enum(linkedStages).safeParse(search.stage);
+    return {
+      interview: id.success ? id.data : undefined,
+      stage: !id.success && stage.success ? stage.data : undefined,
+    };
   },
   loaderDeps: ({ search }) => ({ interview: search.interview }),
   loader: async ({ deps, preload }) =>

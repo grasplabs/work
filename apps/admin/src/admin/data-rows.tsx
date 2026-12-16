@@ -13,6 +13,7 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import type { ItemSize } from "@grasp-os/ui/components/item";
 import {
   Table,
   TableBody,
@@ -39,7 +40,7 @@ const styles = stylex.create({
     marginBlockStart: space["1"],
   },
   facts: {
-    display: "flex",
+    display: { default: "flex", ":empty": "none" },
     flexWrap: "wrap",
     columnGap: space["4"],
     rowGap: space["1"],
@@ -80,6 +81,8 @@ export interface DataRowsProps<Row> {
   /** The first column's head, over each row's name. */
   nameHead: string;
   name: (row: Row) => string;
+  /** Use tighter spacing for a list with several lines per card. */
+  cardSize?: ItemSize;
   /** Under the name on a card: how it stands, before its facts. */
   lead?: (row: Row) => ReactNode;
   /** The link a row and a card open by, given its words and look: a router `Link` with `{...look}`. */
@@ -101,6 +104,7 @@ export const DataRows = <Row,>({
   rowKey,
   nameHead,
   name,
+  cardSize,
   lead,
   link,
   columns,
@@ -139,7 +143,7 @@ export const DataRows = <Row,>({
     <div {...stylex.props(styles.cards)}>
       <ItemGroup aria-label={label} separated>
         {rows.map((row) => (
-          <Item asChild key={rowKey(row)}>
+          <Item asChild size={cardSize} key={rowKey(row)}>
             {link(row, {
               children: (
                 <ItemContent>

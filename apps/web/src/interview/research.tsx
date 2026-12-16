@@ -1,5 +1,10 @@
 import type { PersonaBrief } from "@grasp-os/shared/interview-lab";
 import type { InterviewParticipation } from "@grasp-os/shared/interview-links";
+import {
+  interviewLabHost,
+  legacyInterviewHost,
+  stages,
+} from "@grasp-os/shared/names";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import {
   AlertDialog,
@@ -19,7 +24,7 @@ import {
   FieldDescription,
   FieldLabel,
 } from "@grasp-os/ui/components/field";
-import { Heading } from "@grasp-os/ui/components/heading";
+import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { CircleAlertIcon, CircleIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -78,7 +83,7 @@ export interface ResearchRecording {
   on: boolean;
   /** Why deleting the recordings didn't work, when it didn't. */
   failed: string | null;
-  /** Only a separate opt-in allows future training. */
+  /** Future training consent: granted on the current notice, withdrawable anytime. */
   training: "off" | "allowed" | "saving" | "failed" | "withdrawn";
   withdrawTraining: () => Promise<void>;
   /** They agree to take part, recorded or not. */
@@ -108,8 +113,7 @@ export const useResearch = (): Research | null => use(ResearchContext);
 const styles = stylex.create({
   // The choice reads as a form row, from the start, in the centred column.
   choice: { textAlign: "start" },
-  choices: { display: "grid", gap: space["5"] },
-  section: { display: "grid", gap: space["3"], textAlign: "start" },
+  copy: { display: "grid", gap: space["3"], textAlign: "start" },
   dot: {
     display: "inline-flex",
     color: colors.destructive,
@@ -119,6 +123,22 @@ const styles = stylex.create({
   label: { display: { default: "none", [media.sm]: "inline" } },
   gap: { display: "inline-flex", alignItems: "center", gap: space["2"] },
 });
+
+const privacyPath = "/privacy";
+
+/**
+ * Where the research privacy page lives for this host. Legacy private-link
+ * hosts (`interviews.*`) serve issued links only, so they point to their
+ * stage's research site (`research.*`).
+ */
+const privacyHref = (origin: string): string => {
+  const stage = stages.find(
+    (each) => origin === `https://${legacyInterviewHost(each)}`
+  );
+  return stage === undefined
+    ? privacyPath
+    : `https://${interviewLabHost(stage)}${privacyPath}`;
+};
 
 /** The optional, unticked choice to be recorded: separate from taking part. */
 const RecordChoice = ({
@@ -146,7 +166,7 @@ const RecordChoice = ({
         <FieldContent>
           <FieldLabel>{t`Also record my conversation (optional)`}</FieldLabel>
           <FieldDescription>
-            {t`Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. Recordings are stored privately in the EU, heard only by Grasp researchers to check interview quality, never used to train AI and deleted by ${date}. You can stop recording and delete the recordings at any time and keep your interview.`}
+            {t`Grasp records both voices during the interview, excluding the sound check and pauses. Muting stops your microphone, not Stephen’s voice. Kept until ${date}, never for AI training.`}
           </FieldDescription>
         </FieldContent>
       </Field>
@@ -154,51 +174,34 @@ const RecordChoice = ({
   );
 };
 
-/** Recording and training are two independent choices on the current notice. */
+/** Single required acknowledgement for recording both voices and training Stephen. */
 const AudioConsent = ({
-  record,
-  training,
-  onRecord,
-  onTraining,
+  agreed,
+  onAgreeChange,
   disabled,
 }: {
-  record: boolean;
-  training: boolean;
-  onRecord: (record: boolean) => void;
-  onTraining: (training: boolean) => void;
+  agreed: boolean;
+  onAgreeChange: (agreed: boolean) => void;
   disabled: boolean;
 }) => {
   const { t } = useLingui();
   return (
-    <div {...stylex.props(styles.choice, styles.choices)}>
+    <div {...stylex.props(styles.choice)}>
       <Field orientation="horizontal">
         <Checkbox
           required
-          checked={record}
+          checked={agreed}
           disabled={disabled}
           onCheckedChange={(checked) => {
-            onRecord(checked === true);
+            onAgreeChange(checked === true);
           }}
         />
         <FieldContent>
-          <FieldLabel>{t`I agree to audio recording (required)`}</FieldLabel>
+          <FieldLabel>
+            {t`I agree that Grasp may record both voices and use my interview audio to train and improve Stephen (required)`}
+          </FieldLabel>
           <FieldDescription>
-            {t`Grasp records both voices during the interview. Muting stops recording your microphone, but Stephen’s voice is still recorded. The sound check, guide and pauses are excluded.`}
-          </FieldDescription>
-        </FieldContent>
-      </Field>
-      <Field orientation="horizontal">
-        <Checkbox
-          checked={training}
-          disabled={disabled}
-          onCheckedChange={(checked) => {
-            onTraining(checked === true);
-          }}
-        />
-        <FieldContent>
-          <FieldLabel>{t`I agree that Grasp may use my interview audio to train and improve Stephen, its AI interviewer (optional)`}</FieldLabel>
-          <FieldDescription>
-            {t`Leave this unchecked to take part without training. This permission excludes transcripts and training by other companies. Choose “Stop audio training” on your private link at any time to prevent future use for training. Your interview, recording and quality review continue.`}
+            {t`Excludes the sound check and pauses. Muting stops your microphone, not Stephen’s voice. Only Grasp may use the audio for training.`}
           </FieldDescription>
         </FieldContent>
       </Field>
@@ -251,15 +254,182 @@ const RecordingUnavailable = () => {
   );
 };
 
+/** Paragraph 1: who handles the interview, tailored to own work vs fictional role. */
+const OverviewParagraph = ({
+  ownWork,
+  guidedRole,
+}: {
+  ownWork: boolean;
+  guidedRole: boolean;
+}) => {
+  if (ownWork) {
+    return (
+      <Text>
+        <Trans>
+          Taking part is voluntary (18+). Grasp staff review your interview and
+          never share it with your employer. ElevenLabs processes your live
+          voice in the US with your first name, role, team and company. Mistral
+          reviews the transcript in the EU, and both may keep transcripts up to
+          30 days. Leave out confidential information and other people’s
+          personal details.
+        </Trans>
+      </Text>
+    );
+  }
+  if (guidedRole) {
+    return (
+      <Text>
+        <Trans>
+          Taking part is voluntary (18+). Grasp staff review your interview and
+          never share it with your employer. ElevenLabs processes your live
+          voice in the US, Mistral reviews the transcript in the EU, and both
+          may keep transcripts up to 30 days. For this fictional role, only
+          Grasp staff see AI estimates of how you played it, never to judge you.
+          Keep confidential and personal details out.
+        </Trans>
+      </Text>
+    );
+  }
+  return (
+    <Text>
+      <Trans>
+        Taking part is voluntary (18+). Grasp staff review your interview and
+        never share it with your employer. ElevenLabs processes your live voice
+        in the US, Mistral reviews the transcript in the EU, and both may keep
+        transcripts up to 30 days. Keep confidential and personal details out.
+      </Trans>
+    </Text>
+  );
+};
+
+/** Paragraph 2: storage, retention until the exact date, anonymous stats and AI training. */
+const StorageParagraph = ({
+  date,
+  recordingAvailable,
+  recordingRequired,
+}: {
+  date: string;
+  recordingAvailable: boolean;
+  recordingRequired: boolean;
+}) => {
+  if (recordingRequired) {
+    return (
+      <Text>
+        <Trans>
+          Grasp stores recordings in the EU. We keep your interview, audio and
+          visit measurements, such as speaking time and screen size category,
+          until {date} (up to 5 years). After that, anonymous statistics remain
+          only for completed interviews. We delete contact details within 30
+          days of the invite.
+        </Trans>
+      </Text>
+    );
+  }
+  if (recordingAvailable) {
+    return (
+      <Text>
+        <Trans>
+          If you allow recording below, Grasp stores it in the EU. We keep your
+          interview until {date} (up to 5 years), with only anonymous statistics
+          kept afterward, and never train AI on it.
+        </Trans>
+      </Text>
+    );
+  }
+  return (
+    <Text>
+      <Trans>
+        Grasp keeps no audio and never trains AI on your interview. We keep your
+        interview until {date} (up to 5 years), with only anonymous statistics
+        kept afterward.
+      </Trans>
+    </Text>
+  );
+};
+
+/** Paragraph 3: private-link control, stopping vs deleting consequences, and privacy page link. */
+const ControlParagraph = ({
+  date,
+  privacy,
+  recordingAvailable,
+  recordingRequired,
+}: {
+  date: string;
+  privacy: string;
+  recordingAvailable: boolean;
+  recordingRequired: boolean;
+}) => {
+  if (recordingRequired) {
+    return (
+      <Text>
+        <Trans>
+          Use your private link to stop future training without ending your
+          interview. You can also stop recording or delete the interview,
+          leaving no statistics. Stopping recording ends the interview and
+          deletes the audio, while the transcript stays until {date} unless you
+          delete it. See our{" "}
+          <Link
+            href={privacy}
+            rel="noopener noreferrer"
+            target="_blank"
+            variant="underline"
+          >
+            privacy page
+          </Link>
+          .
+        </Trans>
+      </Text>
+    );
+  }
+  if (recordingAvailable) {
+    return (
+      <Text>
+        <Trans>
+          Use your private link anytime to stop recording and delete the audio
+          while keeping your interview, or delete your whole interview with no
+          statistics kept. Read our{" "}
+          <Link
+            href={privacy}
+            rel="noopener noreferrer"
+            target="_blank"
+            variant="underline"
+          >
+            privacy page
+          </Link>
+          .
+        </Trans>
+      </Text>
+    );
+  }
+  return (
+    <Text>
+      <Trans>
+        Use your private link anytime to delete your interview. We keep no
+        statistics if you do. Read our{" "}
+        <Link
+          href={privacy}
+          rel="noopener noreferrer"
+          target="_blank"
+          variant="underline"
+        >
+          privacy page
+        </Link>
+        .
+      </Trans>
+    </Text>
+  );
+};
+
 /**
  * Keep the disclosure in step with the "benchmarked" notice (labNoticeFor),
  * and the research site's Privacy page in step with this. No voice requests
  * until they agree.
- * Taking part is limited to adults by choice of this research; the button
- * is their own statement of age, so ask for no birth date. Recording is a
- * second, separate yes: unticked, and offered only where it is kept. Someone
- * playing a guided role also reads what Stephen is told of it and that the
- * review's estimates of their play stay with researchers.
+ * Taking part is limited to adults by choice of this research. The button
+ * is their own statement of age, so ask for no birth date. On the current
+ * notice, recording both voices and using audio to train Stephen share a
+ * single unchecked required acknowledgement. Legacy notices keep optional or
+ * no recording. Someone playing a guided role also reads that the review's
+ * estimates of their play stay with researchers.
  */
 export const ResearchConsent = ({
   expiresAt,
@@ -279,7 +449,7 @@ export const ResearchConsent = ({
 }) => {
   const { t } = useLingui();
   const date = formatDate(expiresAt);
-  const [training, setTraining] = useState(false);
+  const privacy = privacyHref(window.location.origin);
   const [record, setRecord] = useState(false);
   // Only a guided role is reviewed for how it was played (labNoticeFor).
   const persona = useResearch()?.persona;
@@ -289,150 +459,47 @@ export const ResearchConsent = ({
   }
   return (
     <Page wide>
-      <Words
-        title={t`Help Grasp improve its AI interviewer`}
-        line={
-          recordingRequired
-            ? t`Taking part is optional and for people aged 18 or older. Recording is required. Audio training is your choice.`
-            : t`Taking part is optional and for people aged 18 or older. Grasp uses what you share only for this research, never to train AI models.`
-        }
-      />
-      <section {...stylex.props(styles.section)}>
-        <Heading level={2} size="lg">{t`Who uses your interview`}</Heading>
-        <Text>
-          <Trans>
-            You need a microphone. ElevenLabs processes your voice in real time
-            in the United States. Mistral reviews the transcript. Both providers
-            may keep transcript data for up to 30 days. Cloudflare hosts this
-            site and delivers your invitation email.
-          </Trans>
-        </Text>
-        <Text>
-          {recordingRequired &&
-            t`Grasp stores recordings in the EU with Cloudflare. Grasp researchers listen for research and quality review. Grasp can train Stephen with your audio only if you agree separately below.`}
-          {!recordingRequired &&
-            recordingAvailable &&
-            t`If you choose to be recorded below, Grasp stores the recordings in the EU with Cloudflare.`}
-          {!recordingAvailable && t`Grasp keeps no audio.`}
-        </Text>
-        <Text>
-          <Trans>
-            Grasp researchers read your transcript, facts and feedback. Nothing
-            goes to your employer or any company’s Grasp. Please leave out
-            confidential information and other people’s personal details.
-          </Trans>
-        </Text>
-        <Text>
-          <Trans>
-            For your latest visit, Grasp measures screen size category, speaking
-            time, pauses, overlap, response delays and microphone or connection
-            problems. These measurements contain no audio.
-          </Trans>
-        </Text>
-        {persona === undefined ? (
-          <Text>
-            <Trans>
-              You’ll talk about your own work, so ElevenLabs also receives your
-              first name, role, team and company, for Stephen to ask about them.
-            </Trans>
-          </Text>
-        ) : null}
-        {role ? (
-          <Text>
-            <Trans>
-              You’ll play a fictional person. Stephen is told only who they are
-              and where they work, never their background or notes. After the
-              interview, an AI review estimates whether your answers followed
-              the role and its style, how each fact came up and whether
-              Stephen’s notes match what you said. Only Grasp researchers see
-              these estimates. They can be wrong and are never used to judge
-              you.
-            </Trans>
-          </Text>
-        ) : null}
-      </section>
-      <section {...stylex.props(styles.section)}>
-        <Heading
-          level={2}
-          size="lg"
-        >{t`How long Grasp keeps your data`}</Heading>
-        <Text>
-          <Trans>
-            Grasp deletes unaccepted invitations and contact details, including
-            your email and invite details, within 30 days of invitation. If you
-            agree, Grasp keeps your interview, transcript, recordings, feedback,
-            review notes and measurements until {date}, up to five years from
-            invitation. Names, job titles, teams and companies you or Stephen
-            mention stay in the transcript and any audio until then unless
-            deleted sooner.
-          </Trans>
-        </Text>
-        <Text>
-          <Trans>
-            When a completed interview expires, Grasp keeps only anonymous
-            statistics to compare interviewer versions. Grasp keeps none if you
-            stop taking part or Grasp revokes your link. These include scores,
-            ratings, review grades, counts of facts found and corrected,
-            duration, conversation measurements, device type, language and
-            invitation month. They contain no audio, transcript or personal
-            details and can’t be linked to you.
-          </Trans>
-        </Text>
-        <Text>
-          <Trans>
-            Earlier agreements keep their original retention and statistics
-            terms and allow no training.
-          </Trans>
-        </Text>
-      </section>
-      <section {...stylex.props(styles.section)}>
-        <Heading level={2} size="lg">{t`Your choices`}</Heading>
-        <Text>
-          <Trans>
-            Use your private link in this browser or email info@joingrasp.com to
-            change your choices. Deleting your interview withdraws consent and
-            removes the interview and recordings. No statistics are kept.
-            Backups may keep a copy for up to 30 days after deletion.
-          </Trans>
-        </Text>
-        {recordingRequired ? (
-          <>
-            <Text>
-              <Trans>
-                Stopping recording ends your participation, deletes all
-                recordings and stops future training with your audio. No
-                statistics are kept. Your transcript stays until {date} unless
-                you delete your interview sooner.
-              </Trans>
-            </Text>
-            <AudioConsent
-              disabled={asking}
-              onRecord={setRecord}
-              record={record}
-              training={training}
-              onTraining={setTraining}
-            />
-          </>
-        ) : null}
-        {!recordingRequired && recordingAvailable ? (
-          <RecordChoice
-            date={date}
-            disabled={asking}
-            onRecord={setRecord}
-            record={record}
-          />
-        ) : null}
-      </section>
+      <Words title={t`Help Grasp improve Stephen`} />
+      <div {...stylex.props(styles.copy)}>
+        <OverviewParagraph guidedRole={role} ownWork={persona === undefined} />
+        <StorageParagraph
+          date={date}
+          recordingAvailable={recordingAvailable}
+          recordingRequired={recordingRequired}
+        />
+        <ControlParagraph
+          date={date}
+          privacy={privacy}
+          recordingAvailable={recordingAvailable}
+          recordingRequired={recordingRequired}
+        />
+      </div>
+      {recordingRequired ? (
+        <AudioConsent
+          agreed={record}
+          disabled={asking}
+          onAgreeChange={setRecord}
+        />
+      ) : null}
+      {!recordingRequired && recordingAvailable ? (
+        <RecordChoice
+          date={date}
+          disabled={asking}
+          onRecord={setRecord}
+          record={record}
+        />
+      ) : null}
       <Actions>
         <TopError>{refusal}</TopError>
         <Button
           // Where recording is a condition, taking part waits for its own yes.
           disabled={asking || (recordingRequired && !record)}
           onClick={() => {
-            onAgree(
-              recordingAvailable && record,
-              recordingRequired && training
-            );
+            if (recordingRequired && !record) {
+              return;
+            }
+            const recorded = recordingAvailable && record;
+            onAgree(recorded, recordingRequired && recorded);
           }}
           size="lg"
         >{t`I’m 18 or older and agree to take part`}</Button>

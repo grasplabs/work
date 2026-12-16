@@ -17,6 +17,8 @@ import type { LabProgress } from "./progress.ts";
 import { unknownConfiguration } from "./providers.ts";
 
 export interface StudyInterview {
+  // Staff invites start pending. Public sign-ups already chose. Older links omit this flag.
+  awaitingChoice?: boolean;
   // Staff can find a participant by name while the live interviewer sees only the role.
   participantName?: string;
   recordingConsent?: number;
@@ -67,6 +69,7 @@ const termsOf = (record: StudyInterview): LabTerms => {
       "recorded",
       "previousBenchmarked",
       "usVoice",
+      "optionalTraining",
     ] as const) {
       if (agreed(terms)) {
         return terms;
@@ -88,6 +91,7 @@ export const retainsAnonymousStats = (record: StudyInterview) =>
   (record.notice ===
     labNoticeFor(record.personaVersion, "previousBenchmarked") ||
     record.notice === labNoticeFor(record.personaVersion, "usVoice") ||
+    record.notice === labNoticeFor(record.personaVersion, "optionalTraining") ||
     record.notice === labNoticeFor(record.personaVersion, "benchmarked"));
 
 export const participating = (record: StudyInterview) =>
@@ -96,6 +100,7 @@ export const participating = (record: StudyInterview) =>
 export const needsVoiceConsent = (record: StudyInterview) =>
   participating(record) &&
   termsOf(record) !== "usVoice" &&
+  termsOf(record) !== "optionalTraining" &&
   termsOf(record) !== "benchmarked" &&
   record.voiceProcessingConsentAt === undefined;
 
@@ -180,6 +185,25 @@ export const resultsOf = (record: StudyInterview, reviewing = false) => {
 };
 
 /**
+ * The delivery staff see. A send is stored as `unconfirmed` until its
+ * outcome is: it may arrive whether or not the object lives to hear back.
+ * It shows as `pending` only while this object is `sending` it. A stored
+ * `pending` was written by an older version.
+ */
+export const shownDelivery = (
+  delivery: LabRow["delivery"],
+  sending: boolean
+): LabRow["delivery"] => {
+  if (delivery === undefined) {
+    return undefined;
+  }
+  if (sending) {
+    return "pending";
+  }
+  return delivery === "pending" ? "unconfirmed" : delivery;
+};
+
+/**
  * The revision of `rowOf`: bump it whenever a row it makes would differ,
  * and the list makes every stored row again as it next reads it.
  */
@@ -190,6 +214,7 @@ export const rowOf = (
   assessment = resultsOf(record)
 ): LabRow => ({
   ...record.invite,
+  ...(record.awaitingChoice === true && { awaitingChoice: true }),
   name: record.participantName ?? record.invite.name,
   metrics: record.metrics,
   recordingRequired: requiresRecording(record),
@@ -215,12 +240,16 @@ export const rowOf = (
 export const detailOf = (
   record: StudyInterview,
   access: LabDetail["access"],
-  reviewing = false
+  reviewing = false,
+  sending = false
 ): LabDetail => {
   const assessment = resultsOf(record, reviewing);
+  const row = rowOf(record, assessment);
+  const delivery = shownDelivery(row.delivery, sending);
   return {
     access,
-    ...rowOf(record, assessment),
+    ...row,
+    ...(delivery !== undefined && { delivery }),
     personaVersion: record.personaVersion,
     assessment: assessment ?? undefined,
     build: record.build,
