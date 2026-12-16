@@ -3795,6 +3795,10 @@ msgstr "Application {app}"
 msgid "App not found"
 msgstr "Application introuvable"
 
+#: src/apps/app-workspace.tsx
+msgid "App version"
+msgstr "Version de l’app"
+
 #: src/frame/person-menu.tsx
 #: src/settings/sections.ts
 msgid "Appearance"
@@ -5479,6 +5483,10 @@ msgstr "Les modifications demandent toujours d’abord dans le chat."
 #: src/connections/connector-information.tsx
 msgid "Changes ask first"
 msgstr "Les modifications demandent d'abord"
+
+#: src/apps/app-workspace.tsx
+msgid "Changes here affect the app’s live data."
+msgstr "Les modifications apportées ici affectent les données réelles de l’app."
 
 #: src/drafts/share-with-team.tsx
 msgid "Changes only you see"
@@ -8120,6 +8128,7 @@ msgid "Downloaded the export of their own Brain"
 msgstr "A téléchargé l’export de son propre Brain"
 
 #: src/apps/app-tiles.tsx
+#: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
@@ -12911,6 +12920,7 @@ msgctxt "how a workflow stands"
 msgid "Live"
 msgstr "En service"
 
+#: src/apps/app-workspace.tsx
 #: src/drafts/publish-popover.tsx
 msgctxt "where an App stands"
 msgid "Live"
@@ -21565,10 +21575,6 @@ msgstr "Conditions"
 msgid "Test"
 msgstr "Tester"
 
-#: src/apps/app-workspace.tsx
-msgid "Test data"
-msgstr "Données de test"
-
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
 msgstr "Données de test vidées"
@@ -23655,10 +23661,6 @@ msgstr "Cette demande ne vous attend plus : elle a déjà reçu une réponse, ou
 #: src/error-words.ts
 msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "Ceci ne vous attend plus : cela a déjà été confirmé ou refusé."
-
-#: src/apps/app-workspace.tsx
-msgid "This is the App's real data. What you change here is real."
-msgstr "Ce sont les vraies données de l’App. Ce que vous modifiez ici est réellement modifié."
 
 #: src/apps/app-workspace.tsx
 msgid "This is your new App."
@@ -28169,14 +28171,6 @@ msgstr "Vos déclencheurs ne reçoivent plus de nouveaux e-mails de {name}"
 #: src/routes/apps.$app.draft.tsx
 msgid "Your version of the App"
 msgstr "Votre version de l’App"
-
-#: src/apps/app-workspace.tsx
-msgid "Your version runs on test data that only its builders see."
-msgstr "Votre version fonctionne avec des données de test que seules les personnes qui créent l’App voient."
-
-#: src/apps/app-workspace.tsx
-msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
-msgstr "Votre version fonctionne avec des données de test que seules les personnes qui créent l’App voient. Ce que voit votre équipe, sous Plus, fonctionne avec les vraies données de l’App."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

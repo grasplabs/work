@@ -75,7 +75,7 @@ import {
   DataChanges,
   FileChanges,
 } from "../apps/draft-changes.tsx";
-import { useWorkspaceSearch } from "../apps/workspace-search.ts";
+import { useWorkspaceSearch, versionSearch } from "../apps/workspace-search.ts";
 import { formatList } from "../format.ts";
 import { checkUnfinished } from "./publish-review.ts";
 import type { Publishable, Review } from "./publish-review.ts";
@@ -294,6 +294,13 @@ const ChangesNotes = ({
 const LiveMenu = ({ app, onLeave }: { app: string; onLeave: () => void }) => {
   const { t } = useLingui();
   const held = useWorkspaceSearch();
+  if (
+    held.env === "live" &&
+    held.point === undefined &&
+    held.version === undefined
+  ) {
+    return null;
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -310,8 +317,7 @@ const LiveMenu = ({ app, onLeave }: { app: string; onLeave: () => void }) => {
         <DropdownMenuItem asChild icon={ArrowUpRightIcon} onSelect={onLeave}>
           <Link
             params={{ app }}
-            replace
-            search={{ view: held.view, width: held.width, env: "live" }}
+            search={versionSearch(held, "live")}
             to="/apps/$app"
           >
             {t`View live app`}

@@ -815,24 +815,16 @@ const placeholder = (): string | null | undefined =>
 const changesLine = (): HTMLElement | null =>
   document.querySelector('section[aria-label="Changes only you see"]');
 
-/** Where each "See what your team sees" leads: on the line of changes, and under "…" opened. */
-const teamViewLinks = async (): Promise<(string | null)[]> => {
-  const more = [...document.querySelectorAll("button")].find(
-    (each) => nameOf(each) === "More"
+/** The versions available in Preview, with the selected one marked. */
+const previewVersions = (): string[] =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      'header [aria-label="App version"] button'
+    ),
+  ].map(
+    (each) =>
+      `${nameOf(each)}${each.getAttribute("aria-pressed") === "true" ? "*" : ""}`
   );
-  if (more !== undefined) {
-    await press(more);
-  }
-  return [...document.querySelectorAll("a")]
-    .filter((each) => each.textContent?.trim() === "See what your team sees")
-    .map((each) => each.getAttribute("href"));
-};
-
-/** Where "See what your team sees" leads, if offered. */
-const teamViewLink = async (): Promise<string | null | undefined> => {
-  const [first] = await teamViewLinks();
-  return first;
-};
 
 /** The button named `name` the person can reach: none under what covers it (`inert`). */
 const reachable = (name: string): HTMLButtonElement | undefined =>
@@ -1085,17 +1077,6 @@ const appRegion = (name: string) => {
 const yours = (): Element | null =>
   document.querySelector('section[aria-label="Invoices, your version"]');
 
-/** The strip's way back from what the team sees to the builders' version. */
-const backLink = (): HTMLElement => {
-  const found = [...document.querySelectorAll<HTMLElement>("a")].find(
-    (each) => each.textContent.trim() === "Back to your version"
-  );
-  if (found === undefined) {
-    throw new Error("No way back to your version");
-  }
-  return found;
-};
-
 /** The line in the workspace's bar that says what the preview is doing. */
 const barStatus = (): Element | null =>
   document.querySelector('[data-slot="app-shell-header"] output');
@@ -1263,7 +1244,7 @@ const barLayout = () => {
     wayBack:
       bar.querySelector('a[aria-label^="Back to"]')?.getAttribute("href") ??
       null,
-    testDataInStart: start?.textContent.includes("Test data") ?? false,
+    versions: previewVersions(),
     controlsInStart: controls !== null && Boolean(start?.contains(controls)),
     controlsInCenter: controls !== null && Boolean(center?.contains(controls)),
     statusInEnd: end?.querySelector("output") !== null,
@@ -1533,54 +1514,17 @@ describe(AppWorkspace, () => {
     ]);
   });
 
-  it("shows the builders' own version, and what the team sees once the team has a version, with the way back", async () => {
-    // Set up, as its draft passes its check: nothing shared yet.
-    await opened(
-      fakeApps({ currentVersion: null }).apps,
-      builder,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      async () => await Promise.resolve(changesOf())
-    );
+  it("keeps a new app on its working preview until it has a published version", async () => {
+    socketsTo(new PreviewingCore());
+    await opened(fakeApps({ currentVersion: null }).apps);
     await settled();
-    const nothingShared = await teamViewLink();
-    takenDown();
-    await opened(fakeApps({ sharedWith: [memberOf("team", "t-fin")] }).apps);
-    await settled();
-    const link = await teamViewLink();
-    takenDown();
-    await opened(
-      fakeApps().apps,
-      builder,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      "live"
-    );
-    const back = [...document.querySelectorAll("a")]
-      .find((each) => each.textContent?.trim() === "Back to your version")
-      ?.getAttribute("href");
-
     expect({
-      switch: document.querySelector('nav[aria-label="Draft or live"]'),
-      nothingShared,
-      link,
-      back,
-      // Said where it shows: what is changed there is the App's own.
-      real: says("This is the App's real data. What you change here is real."),
-    }).toStrictEqual({
-      switch: null,
-      nothingShared: undefined,
-      link: "/apps/invoice-desk?env=live",
-      back: "/apps/invoice-desk",
-      real: true,
-    });
+      draft: yours() !== null,
+      versions: previewVersions(),
+      badge: document
+        .querySelector("header")
+        ?.textContent.includes("Test data"),
+    }).toStrictEqual({ draft: true, versions: [], badge: false });
   });
 
   it("shows its builder their own version whether or not anything is only theirs, so the chat's first change comes into its frame, and offers what the team sees whenever the team has a version", async () => {
@@ -1590,7 +1534,7 @@ describe(AppWorkspace, () => {
       ["changes", ["src/routes/index.tsx"], false, false],
       // Its data model changed, and no file: changes all the same.
       ["definitionOnly", [], true, false],
-      // Shared, the line of its changes holds the way there.
+      // Shared, even when the line of changes is present.
       ["changesShared", ["src/routes/index.tsx"], false, true],
     ] as const) {
       const core = new PreviewingCore();
@@ -1611,45 +1555,26 @@ describe(AppWorkspace, () => {
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      const links = await teamViewLinks();
       seen[state] = {
         teams:
           document.querySelector(
             '[aria-label="Invoices, as your team sees it"]'
           ) !== null,
         previews: core.asked.length,
-        // Offered once, wherever it stands.
-        offered: links.length,
+        versions: previewVersions(),
       };
       takenDown();
     }
-    // Not where the team's version already shows.
-    await opened(
-      fakeApps().apps,
-      builder,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      "live"
-    );
-    await settled();
-    const theirs = await teamViewLinks();
-    seen.theirs = theirs.length;
-
+    const working = { teams: false, previews: 1, versions: ["Draft*", "Live"] };
     expect(seen).toStrictEqual({
-      nothingOnlyTheirs: { teams: false, previews: 1, offered: 1 },
-      changes: { teams: false, previews: 1, offered: 1 },
-      definitionOnly: { teams: false, previews: 1, offered: 1 },
-      changesShared: { teams: false, previews: 1, offered: 1 },
-      theirs: 0,
+      nothingOnlyTheirs: working,
+      changes: working,
+      definitionOnly: working,
+      changesShared: working,
     });
   });
 
-  it("offers in \u2026 only what leads somewhere: what the team sees where versions differ, and on a phone's bar Reload and the open page at full size", async () => {
+  it("keeps the phone menu for preview actions and offers Live in the Data menu", async () => {
     socketsTo(new PreviewingCore());
     const { router } = await opened(
       fakeApps().apps,
@@ -1665,48 +1590,23 @@ describe(AppWorkspace, () => {
       "desktop"
     );
     await settled();
-    const go = async (to: string, on: typeof router = router) => {
+    const go = async (to: string) => {
       await act(async () => {
-        on.history.push(to);
-        await on.load();
+        router.history.push(to);
+        await router.load();
       });
       await settled();
     };
     const preview = await moreMenus();
     await go("/apps/invoice-desk?width=desktop&env=live");
     const theirs = await moreMenus();
-    await go("/apps/invoice-desk?width=desktop");
-    takenDown();
-    // With no version of the team's, only the phone bar's.
-    socketsTo(new PreviewingCore());
-    const second = await opened(
-      fakeApps({ currentVersion: null }).apps,
-      builder,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      "draft",
-      undefined,
-      "desktop"
-    );
-    await go("/apps/invoice-desk?width=desktop", second.router);
-    const noVersion = await moreMenus();
+    await go("/apps/invoice-desk?view=data");
+    const data = await moreMenus();
 
-    expect({ preview, theirs, noVersion }).toStrictEqual({
-      // The wide bar's, then the phone bar's.
-      preview: [
-        ["See what your team sees /apps/invoice-desk?env=live"],
-        [
-          "Reload",
-          "Open full page /apps/invoice-desk/draft",
-          "See what your team sees /apps/invoice-desk?env=live",
-        ],
-      ],
+    expect({ preview, theirs, data }).toStrictEqual({
+      preview: [["Reload", "Open full page /apps/invoice-desk/draft"]],
       theirs: [["Reload", "Open full page /apps/invoice-desk/full"]],
-      noVersion: [["Reload", "Open full page /apps/invoice-desk/draft"]],
+      data: [["See what your team sees /apps/invoice-desk?view=data&env=live"]],
     });
   });
 
@@ -1720,7 +1620,7 @@ describe(AppWorkspace, () => {
       socketsTo(new PreviewingCore());
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await opened(
-        fakeApps({ currentVersion: null }).apps,
+        fakeApps().apps,
         builder,
         undefined,
         undefined,
@@ -1735,6 +1635,7 @@ describe(AppWorkspace, () => {
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
       seen[name] = {
+        versions: previewVersions(),
         // The bar's own controls, then the phone bar's "…".
         tab: [
           ...document.querySelectorAll<HTMLElement>(
@@ -1749,11 +1650,12 @@ describe(AppWorkspace, () => {
 
     expect(seen).toStrictEqual({
       draft: {
+        versions: ["Draft*", "Live"],
         tab: ["Open in a new tab /apps/invoice-desk/draft"],
         more: [["Reload", "Open full page /apps/invoice-desk/draft"]],
       },
-      point: { tab: [], more: [["Reload"]] },
-      version: { tab: [], more: [["Reload"]] },
+      point: { versions: [], tab: [], more: [["Reload"]] },
+      version: { versions: [], tab: [], more: [["Reload"]] },
     });
   });
 
@@ -1790,7 +1692,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("brings keyboard focus to the builders' preview as they come back from what the team sees, once, and never to one hidden behind Code", async () => {
+  it("switches the preview in place, keeping width, keyboard focus and browser history", async () => {
     socketsTo(new PreviewingCore(undefined, deskOfVersion1));
     const { router } = await opened(
       fakeApps().apps,
@@ -1801,63 +1703,66 @@ describe(AppWorkspace, () => {
       undefined,
       undefined,
       undefined,
-      "live",
+      "draft",
       undefined,
-      "desktop"
+      "tablet"
     );
-    // Each step waits for what it changes, never for a while.
-    await press(await vi.waitFor(backLink));
     await vi.waitFor(() => {
       expect(yours()).not.toBeNull();
     });
-    const cameBack = document.activeElement === yours();
-    // Focus elsewhere, then the preview starts afresh: it takes none.
-    const focused = document.activeElement;
-    if (focused instanceof HTMLElement) {
-      focused.blur();
-    }
-    const beforeReload = yours();
-    await press(button("Reload"));
-    await vi.waitFor(() => {
-      expect(yours()).not.toBe(beforeReload);
+    const draft = button("Draft");
+    const live = button("Live");
+    const state = () => ({
+      address: router.state.location.href,
+      versions: previewVersions(),
+      draft: yours() !== null,
+      live:
+        document.querySelector(
+          'section[aria-label="Invoices, as your team sees it"]'
+        ) !== null,
+      warning: says("Changes here affect the app’s live data."),
+      badge: document
+        .querySelector("header")
+        ?.textContent.includes("Test data"),
     });
-    const reloaded = document.activeElement === yours();
-    // Back from what the team sees while Code shows: nothing hidden
-    // takes focus, then or as the preview shows again.
+    const working = {
+      address: "/apps/invoice-desk?width=tablet",
+      versions: ["Draft*", "Live"],
+      draft: true,
+      live: false,
+      warning: false,
+      badge: false,
+    };
+    const published = {
+      address: "/apps/invoice-desk?width=tablet&env=live",
+      versions: ["Draft", "Live*"],
+      draft: false,
+      live: true,
+      warning: true,
+      badge: false,
+    };
+    const steps = [state()];
+    await press(live);
+    steps.push(state());
+    await press(live);
+    steps.push(state());
+    draft.focus();
+    await press(draft);
+    steps.push(state());
+    const keptFocus = document.activeElement === draft;
     await act(async () => {
-      router.history.push(
-        "/apps/invoice-desk?env=live&view=code&width=desktop"
-      );
+      router.history.back();
       await router.load();
     });
-    await vi.waitFor(backLink);
-    // Back as the strip's link goes, keeping the view: Code.
+    steps.push(state());
     await act(async () => {
-      router.history.push("/apps/invoice-desk?view=code&width=desktop");
+      router.history.back();
       await router.load();
     });
-    await vi.waitFor(() => {
-      expect(yours()).not.toBeNull();
-    });
-    const behindCode = document.activeElement === yours();
-    await act(async () => {
-      router.history.push("/apps/invoice-desk?width=desktop");
-      await router.load();
-    });
-    await vi.waitFor(() => {
-      expect(router.state.location.searchStr).toBe("?width=desktop");
-    });
-
-    expect({
-      cameBack,
-      reloaded,
-      behindCode,
-      shownAgain: document.activeElement === yours(),
-    }).toStrictEqual({
-      cameBack: true,
-      reloaded: false,
-      behindCode: false,
-      shownAgain: false,
+    steps.push(state());
+    expect({ steps, keptFocus }).toStrictEqual({
+      steps: [working, published, published, working, published, working],
+      keptFocus: true,
     });
   });
 
@@ -2490,31 +2395,6 @@ describe(AppWorkspace, () => {
       order: ["notice", "app"],
       app: { said: "", frame: "shown" },
     });
-  });
-
-  it("marks the builders' version as test data in the bar, never the team's version", async () => {
-    const seen: Record<string, boolean> = {};
-    for (const env of ["draft", "live"] as const) {
-      socketsTo(new PreviewingCore(undefined, deskOfVersion1));
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      await opened(
-        fakeApps().apps,
-        builder,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        env
-      );
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      await settled();
-      seen[env] = says("Test data");
-      takenDown();
-    }
-
-    expect(seen).toStrictEqual({ draft: true, live: false });
   });
 
   it("logs a start the person asked for with Reload as started again", async () => {
@@ -5156,7 +5036,7 @@ describe(AppWorkspace, () => {
         views: ["Preview*", "Code", "Data", "General"],
         slots: ["site-header-start", "site-header-center", "site-header-end"],
         wayBack: null,
-        testDataInStart: true,
+        versions: ["Draft*", "Live"],
         controlsInStart: false,
         controlsInCenter: true,
         statusInEnd: true,
@@ -5166,7 +5046,7 @@ describe(AppWorkspace, () => {
         views: ["Preview*", "Code", "Data", "General"],
         slots: ["site-header-start", "site-header-center", "site-header-end"],
         wayBack: null,
-        testDataInStart: false,
+        versions: ["Draft", "Live*"],
         controlsInStart: false,
         controlsInCenter: true,
         statusInEnd: true,
@@ -5177,7 +5057,7 @@ describe(AppWorkspace, () => {
           views: ["Preview", "Code*", "Data", "General"],
           slots: ["site-header-start", "site-header-end"],
           wayBack: null,
-          testDataInStart: false,
+          versions: [],
           controlsInStart: false,
           controlsInCenter: false,
           statusInEnd: false,
@@ -5188,7 +5068,7 @@ describe(AppWorkspace, () => {
           views: ["Preview", "Code", "Data*", "General"],
           slots: ["site-header-start", "site-header-end"],
           wayBack: null,
-          testDataInStart: false,
+          versions: [],
           controlsInStart: false,
           controlsInCenter: false,
           statusInEnd: false,
@@ -5199,7 +5079,7 @@ describe(AppWorkspace, () => {
           views: ["Preview", "Code", "Data", "General*"],
           slots: ["site-header-start", "site-header-end"],
           wayBack: null,
-          testDataInStart: false,
+          versions: [],
           controlsInStart: false,
           controlsInCenter: false,
           statusInEnd: false,

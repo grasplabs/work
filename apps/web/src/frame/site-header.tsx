@@ -21,6 +21,7 @@ import { useOwnSidebarTrigger } from "./header-presence.tsx";
 // centering without a mid-width jump); below 30rem (a phone's bar) centered
 // preview controls hide and the bar switches to flex spacing.
 const BAR = "@container bar";
+const COMPACT_BAR = `${BAR} (width < 56rem)`;
 const PHONE_BAR = `${BAR} (width < 30rem)`;
 
 // The sidebar folded away, read from the sidebar's attributes alone (matches
@@ -159,6 +160,34 @@ const styles = stylex.create({
     flexShrink: 0,
     minWidth: 0,
   },
+  // Keep the version switch reachable even when the preview controls
+  // collapse into More. A narrow studio gives the center its own line,
+  // keeping outer padding symmetric so the wrapped row stays centered.
+  wrappingBar: {
+    display: { default: "grid", [COMPACT_BAR]: "flex" },
+    flexWrap: { default: "nowrap", [COMPACT_BAR]: "wrap" },
+    height: { default: size.appShellBar, [COMPACT_BAR]: "auto" },
+    paddingInlineEnd: size.appShellPageInline,
+  },
+  wrappingStart: {
+    flexGrow: { default: 0, [COMPACT_BAR]: 1 },
+    minHeight: { default: 0, [COMPACT_BAR]: size.appShellBar },
+  },
+  wrappingCenter: {
+    display: "flex",
+    columnGap: space[2],
+    order: { default: 0, [COMPACT_BAR]: 1 },
+    flexBasis: { default: "auto", [COMPACT_BAR]: "100%" },
+    paddingBlockEnd: { default: 0, [COMPACT_BAR]: space[2] },
+  },
+  wrappingEnd: {
+    paddingInlineEnd: appShellVars.barEndRoom,
+  },
+  wrappingEndStatus: {
+    flexGrow: { default: 1, [COMPACT_BAR]: 0 },
+    flexBasis: { default: 0, [COMPACT_BAR]: "auto" },
+    contain: { default: "inline-size", [COMPACT_BAR]: "none" },
+  },
   end: {
     display: "flex",
     flexShrink: 0,
@@ -218,16 +247,39 @@ const styles = stylex.create({
 const EndStatus = ({
   children,
   beforeActions,
+  wraps,
 }: {
   children: ReactNode;
   beforeActions: boolean;
+  wraps: boolean;
 }) =>
   children === undefined ? null : (
     <div
-      {...stylex.props(styles.endStatus, beforeActions && styles.endStatusGap)}
+      {...stylex.props(
+        styles.endStatus,
+        wraps && styles.wrappingEndStatus,
+        beforeActions && styles.endStatusGap
+      )}
     >
       {children}
     </div>
+  );
+
+/** The end track's own look: grid balancing, wrapped room, and hiding when empty on phones. */
+const endProps = ({
+  centered,
+  wraps,
+  empty,
+}: {
+  centered: boolean;
+  wraps: boolean;
+  empty: boolean;
+}) =>
+  stylex.props(
+    styles.end,
+    centered && styles.centeredEnd,
+    wraps && styles.wrappingEnd,
+    centered && empty && styles.emptyCenteredEnd
   );
 
 /** The bar's own look: its ground or none, and its grid where it centers controls. */
@@ -235,16 +287,19 @@ const barProps = ({
   centered,
   away,
   seamless,
+  wraps,
 }: {
   centered: boolean;
   away: boolean;
   seamless: boolean;
+  wraps: boolean;
 }) =>
   stylex.props(
     styles.bar,
     seamless && styles.seamless,
     centered && styles.centeredBar,
-    centered && away && styles.centeredBarWithTrigger
+    centered && away && styles.centeredBarWithTrigger,
+    wraps && styles.wrappingBar
   );
 
 /**
@@ -264,6 +319,7 @@ export const SiteHeader = ({
   center,
   status,
   seamless = false,
+  wrapCenter = false,
 }: {
   back: LinkedCrumb;
   /** The page's name, after the way back. */
@@ -279,6 +335,8 @@ export const SiteHeader = ({
   trailing?: ReactNode;
   /** Controls centered horizontally across the bar (such as preview controls). */
   center?: ReactNode;
+  /** Move the center below the start and end on narrow bars. */
+  wrapCenter?: boolean;
   /** Live status: in the end track beside `actions` when `center` is present, otherwise after `trailing`. */
   status?: ReactNode;
   /** Whether it stands on a studio's surface, with no ground or line of its own. */
@@ -287,6 +345,7 @@ export const SiteHeader = ({
   useOwnSidebarTrigger();
   const away = useSidebarAway();
   const centered = center !== undefined;
+  const wraps = centered && wrapCenter;
   const endStatus = centered ? status : undefined;
   const startStatus = centered ? undefined : status;
   const hasEndContent = actions !== undefined || endStatus !== undefined;
@@ -295,14 +354,15 @@ export const SiteHeader = ({
   return (
     <header
       data-slot="app-shell-header"
-      {...barProps({ centered, away, seamless })}
+      {...barProps({ centered, away, seamless, wraps })}
     >
       <div
         data-slot="site-header-start"
         {...stylex.props(
           styles.start,
           centered && styles.centeredStart,
-          centered && away && styles.centeredStartWithTrigger
+          centered && away && styles.centeredStartWithTrigger,
+          wraps && styles.wrappingStart
         )}
       >
         <span inert={!away} {...stylex.props(styles.trigger)}>
@@ -315,20 +375,19 @@ export const SiteHeader = ({
         </div>
       </div>
       {centered ? (
-        <div data-slot="site-header-center" {...stylex.props(styles.center)}>
+        <div
+          data-slot="site-header-center"
+          {...stylex.props(styles.center, wraps && styles.wrappingCenter)}
+        >
           {center}
         </div>
       ) : null}
       {hasEnd ? (
         <div
           data-slot="site-header-end"
-          {...stylex.props(
-            styles.end,
-            centered && styles.centeredEnd,
-            centered && !hasEndContent && styles.emptyCenteredEnd
-          )}
+          {...endProps({ centered, wraps, empty: !hasEndContent })}
         >
-          <EndStatus beforeActions={actions !== undefined}>
+          <EndStatus beforeActions={actions !== undefined} wraps={wraps}>
             {endStatus}
           </EndStatus>
           {actions === undefined ? null : (
