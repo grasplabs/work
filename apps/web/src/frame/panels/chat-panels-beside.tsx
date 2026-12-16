@@ -77,6 +77,7 @@ export const ChatPanelsBeside = ({
     onHeightChange: handleHeightChange,
     onPlacementChange: handlePlacementChange,
     onClose: handleClose,
+    onExpand: handleExpand,
   } = panels;
   return (
     <div {...stylex.props(styles.room)}>
@@ -115,6 +116,7 @@ export const ChatPanelsBeside = ({
         {...(panels.height === undefined ? {} : { height: panels.height })}
         onHeightChange={handleHeightChange}
         onClose={handleClose}
+        onExpand={handleExpand}
       />
     </div>
   );

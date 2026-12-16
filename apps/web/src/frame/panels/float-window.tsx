@@ -80,8 +80,8 @@ const still: PanelPlaceValue = {
   pullable: false,
 };
 
-/** The shell's panels as a panel's head sees them (AppShellPanelHead). */
-export const PanelPlaceContext = createContext<PanelPlaceValue>(still);
+/** The actual place on screen: even a docked panel can cover the page for lack of room. */
+export const PanelPlaceContext = createContext({ ...still, beside: true });
 
 // The resize corner's square, which the edges leave free at their ends: its
 // own size, not the card's corner (a squircle's radius is larger than the

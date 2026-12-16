@@ -895,8 +895,46 @@ const reviewed = async (): Promise<void> => {
 const cardOf = (title: string): HTMLElement | null =>
   document.querySelector(`section[aria-label="Plan: ${title}"]`);
 
-/** The App chat's Plan toggle. */
-const planToggle = (): HTMLButtonElement => button("Plan");
+const modeShortcut = (target: Element, options: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+    altKey: true,
+    code: "KeyP",
+    key: "π",
+    ...options,
+  });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  return event.defaultPrevented;
+};
+
+/** Choose the other mode, checking what the menu says the current one does. */
+const changeMode = async (current: "Build" | "Plan") => {
+  const trigger = button(current);
+  await press(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  const choices = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+  ];
+  expect(
+    choices.map((item) => [wordsOf(item), item.getAttribute("aria-checked")])
+  ).toStrictEqual([
+    ["BuildMake changes directly", String(current === "Build")],
+    ["PlanWrite a plan before changing the app", String(current === "Plan")],
+  ]);
+  expect(document.querySelector('[role="menu"] kbd')?.textContent).toContain(
+    "Alt+P"
+  );
+  const other = choices.find(
+    (item) => item.getAttribute("aria-checked") === "false"
+  );
+  if (!other) {
+    throw new Error("Missing alternative mode");
+  }
+  await press(other);
+};
 
 /**
  * Has core send the plan (`plannedUpdate`) to the chat it follows, and
@@ -2796,17 +2834,17 @@ describe(AppWorkspace, () => {
 
   it("asks in Plan mode while the person has Plan on in the App's chat, and as before once they turn it off", async () => {
     const { ask, sent } = await askingInApp("chat-plan-mode");
-    const before = planToggle().getAttribute("aria-pressed");
-    await press(planToggle());
-    const on = planToggle().getAttribute("aria-pressed");
+    const before = button("Build").getAttribute("aria-pressed");
+    await changeMode("Build");
+    const on = button("Plan").getAttribute("aria-pressed");
     await ask("Plan a board of late tasks.");
-    await press(planToggle());
+    await changeMode("Plan");
     await ask("Add a filter by customer.");
 
     expect({
       before,
       on,
-      off: planToggle().getAttribute("aria-pressed"),
+      off: button("Build").getAttribute("aria-pressed"),
       asked: sent.map(({ question }) => ({
         text: question.text,
         planMode: question.planMode,
@@ -2820,6 +2858,38 @@ describe(AppWorkspace, () => {
         { text: "Add a filter by customer.", planMode: undefined },
       ],
     });
+  });
+
+  it("keeps Option+P for text entry outside the App's chat", async () => {
+    await askingInApp("chat-mode-fields");
+    for (const tag of ["input", "textarea"]) {
+      const field = document.createElement(tag);
+      document.body.append(field);
+      expect(modeShortcut(field)).toBeFalsy();
+      expect(button("Build").getAttribute("aria-pressed")).toBe("false");
+    }
+    expect(modeShortcut(document.body)).toBeTruthy();
+    expect(button("Plan").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("switches the App's mode with Alt+P while typing, once per press", async () => {
+    await askingInApp("chat-mode-shortcut");
+    const box = document.querySelector('[data-slot="prompt-input-textarea"]');
+    if (box === null) {
+      throw new Error("No box to ask in");
+    }
+    expect(modeShortcut(box)).toBeTruthy();
+    expect(button("Plan").getAttribute("aria-pressed")).toBe("true");
+    for (const options of [
+      { repeat: true },
+      { ctrlKey: true },
+      { metaKey: true },
+    ]) {
+      modeShortcut(box, options);
+      expect(button("Plan").getAttribute("aria-pressed")).toBe("true");
+    }
+    expect(modeShortcut(box)).toBeTruthy();
+    expect(button("Build").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("shows the agent's plan as a card, full size over the preview on Review, and the preview again on Back", async () => {
@@ -2970,7 +3040,7 @@ describe(AppWorkspace, () => {
     }));
     const after = {
       plan: planView() !== null,
-      toggle: button("Plan").getAttribute("aria-pressed"),
+      toggle: button("Build").getAttribute("aria-pressed"),
     };
     // Core's transcript, with the approval after the plan.
     await act(async () => {

@@ -4938,6 +4938,11 @@ msgstr "Brussels"
 msgid "Budget for AI set"
 msgstr "Budget for AI set"
 
+#: src/chat/composer.tsx
+msgctxt "change the app directly"
+msgid "Build"
+msgstr "Build"
+
 #: src/connections/connector-prompts.ts
 msgid "Build a short weekly summary of our key metrics"
 msgstr "Build a short weekly summary of our key metrics"
@@ -13546,6 +13551,10 @@ msgstr "Make a new secret for {name}?"
 msgid "Make admin"
 msgstr "Make admin"
 
+#: src/chat/composer.tsx
+msgid "Make changes directly"
+msgstr "Make changes directly"
+
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Make it"
@@ -17158,10 +17167,6 @@ msgstr "Plan"
 msgctxt "what Grasp will build, before it builds it"
 msgid "Plan"
 msgstr "Plan"
-
-#: src/chat/composer.tsx
-msgid "Plan first: Grasp reads the app and writes a plan, and changes nothing until you approve it"
-msgstr "Plan first: Grasp reads the app and writes a plan, and changes nothing until you approve it"
 
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
@@ -21788,6 +21793,10 @@ msgstr "Switch back to voice"
 msgid "Switch languages anytime."
 msgstr "Switch languages anytime."
 
+#: src/chat/composer.tsx
+msgid "Switch modes with <0>{shortcut}</0>"
+msgstr "Switch modes with <0>{shortcut}</0>"
+
 #: src/pages/page-frame.tsx
 msgid "Switch now"
 msgstr "Switch now"
@@ -25499,10 +25508,6 @@ msgstr "Turn on access"
 msgid "Turn on again"
 msgstr "Turn on again"
 
-#: src/chat/composer.tsx
-msgid "Turn Plan mode off"
-msgstr "Turn Plan mode off"
-
 #: src/frame/ui-words.tsx
 msgid "Turn sound off"
 msgstr "Turn sound off"
@@ -27884,6 +27889,10 @@ msgstr "Write"
 #: src/connections/connector-prompts.ts
 msgid "Write a one-page brief on our biggest customer from the documents we keep on them"
 msgstr "Write a one-page brief on our biggest customer from the documents we keep on them"
+
+#: src/chat/composer.tsx
+msgid "Write a plan before changing the app"
+msgstr "Write a plan before changing the app"
 
 #: src/connections/connector-prompts.ts
 msgid "Write a short health report on our latest release: new errors, regressions and what to fix first"

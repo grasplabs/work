@@ -18,6 +18,7 @@ import { apiOf, peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { heldCalls } from "./seeded-calls.ts";
 import { chatFrom } from "./seeded-chats.ts";
+import { resizeSideChat } from "./side-chat.ts";
 import { e2eModel } from "./stack.ts";
 
 // The Chat page: a person asks in a new chat, which opens Grasp's chat full
@@ -815,6 +816,7 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
     messages.getByRole("article", { name: "You" }).first()
   ).toContainText(question);
   await expect(box).toHaveText(`Half a thought ${tag}`);
+  await resizeSideChat(chat, `Half a thought ${tag}`);
 
   // On another page it is still open, on the same chat; a new chat starts
   // afresh.

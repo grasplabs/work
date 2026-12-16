@@ -31,13 +31,20 @@ import {
   ResizablePanel as ResizablePanelPrimitive,
 } from "@ui-sdk/react/resizable";
 import type { ResizableLayoutChangeDetails } from "@ui-sdk/react/resizable";
-import { createContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { cardLine } from "./card-line.stylex.ts";
 import { CardLine } from "./card-line.tsx";
 import { PanelPlaceContext, useFloat } from "./float-window.tsx";
 import type { PanelPlacement } from "./float-window.tsx";
+import { readsBackward } from "./floating.ts";
 import type { PanelPosition } from "./floating.ts";
 import { FOCUSABLE, firstStop, placeOf } from "./focus-place.ts";
 import { useFocusReturn } from "./focus-return.ts";
@@ -80,6 +87,9 @@ const SEAM_INSET = `calc(${size.sidebarCardGap} + 22px)`;
 /** How far an arrow key resizes the panels, in pixels; with Shift, five times as far. */
 const STEP = 24;
 const LARGE_STEP = STEP * 5;
+
+/** Continued travel beyond either limit, in pixels, to commit an edge gesture. */
+const EDGE_PULL = 64;
 
 const styles = stylex.create({
   // What the cards stand in: the column beside the sidebar. What goes over the page is placed in it.
@@ -337,6 +347,22 @@ const styles = stylex.create({
     borderRadius: radius.full,
   },
   handleGone: { display: "none" },
+  pullingClosed: (distance: number) => ({
+    opacity: 1 - Math.abs(distance) * 0.28,
+    translate: { default: `${distance * 16}px`, [media.reducedMotion]: "none" },
+    transitionDuration: motionVars.hover,
+  }),
+  pullingOpen: (distance: number) => ({
+    position: "absolute",
+    insetBlock: SEAM_INSET,
+    insetInlineStart: `calc(100% - ${space["2"]})`,
+    width: space["4"],
+    backgroundImage: `linear-gradient(to right, transparent, ${colors.mint}, transparent)`,
+    opacity: distance * 0.4,
+    pointerEvents: "none",
+    transitionProperty: "opacity",
+    transitionDuration: motionVars.hover,
+  }),
   // The seam: two pixels astride the gutter's end edge, fading out toward the cards' corners; the
   // shade is its start border, so its colour eases into the accent and back.
   seam: {
@@ -491,6 +517,7 @@ interface PanelsProps {
   /** Closes the panels on Escape while they cover the page for want of room (their host's head
    * has the close button). */
   onClose?: () => void;
+  onExpand?: () => void;
   /** Where focus stood in the page's card when it was last taken down (AppShell's). */
   keep: RefObject<number>;
   /** Says whether the column is too crowded for the page beside the panels, each time that changes;
@@ -879,8 +906,13 @@ const crowdedOf = (phase: Phase, tight: boolean, floating: boolean) =>
   phase !== "closed" && tight && !floating;
 
 /** Whether the panels stand at rest beside the page, where the gutter resizes them. */
-const stillOf = (resting: boolean, cover: Cover, floating: boolean) =>
-  resting && cover === "docked" && !floating;
+const stillOf = (
+  resting: boolean,
+  cover: Cover,
+  floating: boolean,
+  crowded: boolean,
+  narrow: boolean
+) => resting && cover === "docked" && !floating && !crowded && !narrow;
 
 /** The room the two cards share, and what the panels get of it. */
 const useRoom = ({
@@ -922,6 +954,7 @@ const useRoom = ({
 };
 
 interface SideProps {
+  closePull: number;
   panels: ReactNode;
   /** The host gives panels, open or not: closed, they stay drawn out of sight. */
   given: boolean;
@@ -948,6 +981,7 @@ const openLook = (docked: boolean, measured: boolean) =>
 
 /** What stands in the panels' side: their card, held at its final width while the side moves. */
 const PanelsCard = ({
+  closePull,
   panels,
   given,
   phase,
@@ -979,6 +1013,7 @@ const PanelsCard = ({
             styles.panelsNarrow,
             ...placeLook({ measured, covered, crowded, moving, cover, shown }),
             ...openLook(docked, measured),
+            docked && closePull !== 0 && styles.pullingClosed(closePull),
             styles.panelsUnderRow,
             aside && styles.panelsAside,
             // The phone's leaving first, then the wide one: the phone's sets no opacity on a wide
@@ -990,7 +1025,9 @@ const PanelsCard = ({
             ...float.look
           )}
         >
-          <PanelPlaceContext value={float.value}>{panels}</PanelPlaceContext>
+          <PanelPlaceContext value={{ ...float.value, beside: !over }}>
+            {panels}
+          </PanelPlaceContext>
           <CardLine />
           {headLine && !docked && (
             <span
@@ -1021,6 +1058,136 @@ const floatTravelOf = (moving: boolean) => (moving ? styles.sideComing : null);
 const coverTravelOf = (cover: Cover) =>
   cover === "covering" || cover === "docking" ? styles.sideComing : null;
 
+/** The resizer captures the pointer even in its extended hit area. Its layout stops at the
+ * limits, so measure the remaining travel from the same press, including the release itself. */
+const usePanelDrag = ({
+  enabled,
+  phase,
+  cover,
+  shown,
+  min,
+  most,
+  onClose,
+  onExpand,
+  onWidthChange,
+}: {
+  min: number;
+  onClose: PanelsProps["onClose"];
+  onExpand: PanelsProps["onExpand"];
+  onWidthChange: PanelsProps["onWidthChange"];
+  enabled: boolean;
+  phase: Phase;
+  cover: Cover;
+  shown: number;
+  most: number;
+}) => {
+  const handle = useRef<HTMLDivElement>(null);
+  const [wanted, setWanted] = useState<number>();
+  const [endDirection, setEndDirection] = useState(1);
+  // Keep the edge width for the departure, including the first frame of a view transition.
+  // The next time the panels dock they take their saved width again.
+  if (
+    !enabled &&
+    phase !== "going" &&
+    cover !== "lifting" &&
+    cover !== "covering" &&
+    wanted !== undefined
+  ) {
+    setWanted(undefined);
+  }
+  const finish = useEffectEvent((width: number, start: number) => {
+    if (width <= min - EDGE_PULL && onClose) {
+      setWanted(min);
+      onClose();
+    } else if (width >= most + EDGE_PULL && onExpand) {
+      setWanted(most);
+      onExpand();
+    } else {
+      setWanted(undefined);
+      const next = clamp(width, min, most);
+      if (next !== start) {
+        onWidthChange?.(next);
+      }
+    }
+  });
+  const start = useEffectEvent((event: PointerEvent) => {
+    const grip = handle.current;
+    if (
+      !event.isPrimary ||
+      event.button !== 0 ||
+      grip?.hasPointerCapture(event.pointerId) !== true
+    ) {
+      return null;
+    }
+    const towardEnd = readsBackward(grip) ? -1 : 1;
+    setEndDirection(towardEnd);
+    const at = shown;
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const cancel = () => {
+      listeners.abort();
+      setWanted(undefined);
+    };
+    const follow = (pointer: PointerEvent) => {
+      if (event.pointerId !== pointer.pointerId) {
+        return;
+      }
+      const width = at - (pointer.clientX - event.clientX) * towardEnd;
+      if (pointer.type === "pointerup") {
+        listeners.abort();
+        finish(width, at);
+      } else if (pointer.type === "pointercancel" || pointer.buttons === 0) {
+        cancel();
+      } else {
+        setWanted(width);
+      }
+    };
+    window.addEventListener("pointermove", follow, { signal });
+    window.addEventListener("pointerup", follow, { signal });
+    window.addEventListener("pointercancel", follow, { signal });
+    // Listen alongside the resizer so it can also release pointer capture on Escape.
+    grip.ownerDocument.addEventListener(
+      "keydown",
+      (key) => {
+        if (key.key === "Escape") {
+          key.preventDefault();
+          key.stopPropagation();
+          cancel();
+        }
+      },
+      { capture: true, signal }
+    );
+    return listeners;
+  });
+  useEffect(() => {
+    let active: AbortController | null = null;
+    const down = (event: PointerEvent) => {
+      if (!active || active.signal.aborted) {
+        active = start(event);
+      }
+    };
+    if (enabled) {
+      window.addEventListener("pointerdown", down);
+    }
+    return () => {
+      active?.abort();
+      window.removeEventListener("pointerdown", down);
+    };
+  }, [enabled]);
+  const width = wanted === undefined ? shown : clamp(wanted, min, most);
+  const extra = (wanted ?? shown) - width;
+  const pull = Math.min(
+    onExpand ? 1 : 0,
+    Math.max(onClose ? -1 : 0, extra / EDGE_PULL)
+  );
+  return {
+    handle,
+    width,
+    closePull: Math.max(0, -pull) * endDirection,
+    glow: stylex.props(styles.pullingOpen(Math.max(0, pull))),
+  };
+};
+
 export const Panels = ({
   card,
   panels,
@@ -1038,6 +1205,7 @@ export const Panels = ({
   onNarrowChange,
   onCrowdedChange,
   onClose,
+  onExpand,
   keep,
   headLine = true,
   narrow,
@@ -1051,7 +1219,13 @@ export const Panels = ({
   useFocusReturn(given && open, column);
   // Floating, the panels lie over the page as a window and their side of the group has no width: the
   // page has the column, as with no panels. Never on a phone or full screen.
-  const { shared, most, measured, shown, tight } = useRoom({
+  const {
+    shared,
+    most,
+    measured,
+    shown: preferred,
+    tight,
+  } = useRoom({
     column,
     width,
     min,
@@ -1067,7 +1241,7 @@ export const Panels = ({
     min,
     max,
     onWidthChange,
-    docked: shown,
+    docked: preferred,
     morph: morph === true,
   });
   const crowded = crowdedOf(phase, tight, float.on);
@@ -1077,7 +1251,29 @@ export const Panels = ({
   const full = cover === "covering" || cover === "covered";
   const resting = phase === "open";
   // At rest beside the page: only then can the gutter resize them.
-  const still = stillOf(resting, cover, float.on || float.moving);
+  const still = stillOf(
+    resting,
+    cover,
+    float.on || float.moving,
+    crowded,
+    narrow
+  );
+  const {
+    handle,
+    width: shown,
+    closePull,
+    glow,
+  } = usePanelDrag({
+    enabled: still,
+    phase,
+    cover,
+    shown: preferred,
+    min,
+    most,
+    onClose,
+    onExpand,
+    onWidthChange,
+  });
 
   useEffect(() => {
     onCrowdedChange(measured ? crowded : undefined);
@@ -1105,6 +1301,7 @@ export const Panels = ({
     const [, share] = layout;
     if (
       details.reason === "resize" ||
+      details.reason === "drag" ||
       !measured ||
       !still ||
       onWidthChange === undefined ||
@@ -1161,6 +1358,7 @@ export const Panels = ({
         {/* Full screen by the host's word the gutter keeps its room, out of sight, so the page's card
             ends the window's margin from the column's end, as it does beside the panels. */}
         <ResizableHandlePrimitive
+          ref={handle}
           aria-label={resizeLabel}
           data-slot="app-shell-panel-handle"
           disabled={covered || !still}
@@ -1170,6 +1368,7 @@ export const Panels = ({
               the gutter is the window's margin, and the reach stood 4px past the window (F80). */}
           {still && <span aria-hidden="true" {...stylex.props(styles.reach)} />}
           <span aria-hidden="true" {...stylex.props(styles.seam)} />
+          <span aria-hidden="true" {...glow} />
           <span aria-hidden="true" {...stylex.props(styles.grip)} />
         </ResizableHandlePrimitive>
         <ResizablePanelPrimitive
@@ -1181,6 +1380,7 @@ export const Panels = ({
         >
           <div data-slot="app-shell-fit" {...stylex.props(styles.fit)}>
             <PanelsCard
+              closePull={closePull}
               panels={panels}
               given={given}
               phase={phase}

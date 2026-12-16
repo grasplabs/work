@@ -11,9 +11,10 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { bindLayer } from "@ui-sdk/core";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { use, useEffect, useEffectEvent, useRef } from "react";
 import type { ReactNode } from "react";
 
+import { PanelPlaceContext } from "../frame/panels/float-window.tsx";
 import type { PanelPlacement } from "../frame/panels/float-window.tsx";
 import type { PanelPosition } from "../frame/panels/floating.ts";
 import { PanelBody, PanelHead, PanelTitle } from "../frame/panels/head.tsx";
@@ -239,6 +240,7 @@ const focusBoxIn = (body: HTMLElement | null) => {
  */
 const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
   const body = useRef<HTMLDivElement>(null);
+  const { beside } = use(PanelPlaceContext);
   const chat = useGlobalChat();
   const { summary, words, asks } = chat;
   // Escape closes it.
@@ -317,7 +319,12 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
         </PanelBody>
         <BrainGaps />
         {/* The panel stays while it is closed: nothing listens from it then. */}
-        <ChatFooter chat={chat} inColumn={expanded} listening={open} />
+        <ChatFooter
+          chat={chat}
+          docked={beside && !expanded}
+          inColumn={expanded}
+          listening={open}
+        />
       </section>
     </div>
   );
@@ -370,6 +377,7 @@ export interface ChatPanels {
   morph: boolean;
   /** Closes the chat. */
   onClose: () => void;
+  onExpand: () => void;
 }
 
 /** Grasp's chat for the frame's panels: where it is, how large, and how to move, size and close it. */
@@ -410,5 +418,8 @@ export const useChatPanels = (): ChatPanels => {
     covered: stage.card && layout.expanded,
     morph,
     onClose: closeChat,
+    onExpand: () => {
+      expandChat(true);
+    },
   };
 };
