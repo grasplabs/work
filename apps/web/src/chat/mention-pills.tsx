@@ -20,6 +20,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { brands, isBrand } from "../connections/brands.ts";
@@ -120,20 +121,18 @@ const providerOf = ({ kind, id, provider, hasLogo }: ShownMention) => {
   };
 };
 
+const iconOf = (mention: ShownMention, id: string | undefined) => {
+  if (id !== undefined && isBrand(id)) {
+    return brands[id].logo;
+  }
+  return mention.kind === "person" || mention.kind === "connector"
+    ? initial(mention.label)
+    : marks[mention.kind];
+};
+
 export const tokenMark = (mention: ShownMention) => {
   const { id, logo } = providerOf(mention);
-  if (logo !== null) {
-    return { logo };
-  }
-  if (id !== undefined && isBrand(id)) {
-    return { icon: brands[id].logo };
-  }
-  return {
-    icon:
-      mention.kind === "person" || mention.kind === "connector"
-        ? initial(mention.label)
-        : marks[mention.kind],
-  };
+  return logo === null ? { icon: iconOf(mention, id) } : { logo };
 };
 
 const Mark = ({
@@ -144,19 +143,30 @@ const Mark = ({
   menu?: boolean;
 }) => {
   const { id, logo } = providerOf(mention);
-  if (menu && id !== undefined) {
+  const [missing, setMissing] = useState<string>();
+  if (
+    menu &&
+    id !== undefined &&
+    (mention.kind !== "skill" || logo !== null || isBrand(id))
+  ) {
     return <ProviderMark id={id} logo={logo} name={mention.label} size="xs" />;
   }
-  const mark = tokenMark(mention);
   return (
     <span
       aria-hidden="true"
       {...stylex.props(styles.mark, menu && styles.menuMark)}
     >
-      {mark.logo === undefined ? (
-        <Icon icon={mark.icon} />
+      {logo === null || logo === missing ? (
+        <Icon icon={iconOf(mention, id)} />
       ) : (
-        <img alt="" src={mark.logo} {...stylex.props(styles.logo)} />
+        <img
+          alt=""
+          onError={() => {
+            setMissing(logo);
+          }}
+          src={logo}
+          {...stylex.props(styles.logo)}
+        />
       )}
     </span>
   );
@@ -182,20 +192,42 @@ export const MentionRow = ({
 
 export const triggerOf = (kind: string) => (kind === "skill" ? "/" : "@");
 
-/** Split only at the resolved names, in pick order. Keep all other text intact. */
+const triggers = /(?<![\p{L}\p{M}\p{N}_])[@/]/gu;
+const continuesName = /^[\p{L}\p{M}\p{N}_]/u;
+
+/** Prefer the longest whole name. Drafts can carry distinct picks with
+ * identical names in order, while history lists each ID only once. */
 export const partsOf = (text: string, mentions: readonly ShownMention[]) => {
+  const names = Map.groupBy(
+    mentions,
+    (mention) => `${triggerOf(mention.kind)}${mention.label}`
+  );
+  const candidates = [...names].toSorted(([a], [b]) => b.length - a.length);
   const parts: (string | ShownMention)[] = [];
   let from = 0;
-  for (const mention of mentions) {
-    const written = `${triggerOf(mention.kind)}${mention.label}`;
-    const at = text.indexOf(written, from);
-    if (at !== -1) {
-      if (at > from) {
-        parts.push(text.slice(from, at));
-      }
-      parts.push(mention);
-      from = at + written.length;
+  for (const { index: at } of text.matchAll(triggers)) {
+    if (at < from) {
+      continue;
     }
+    const match = candidates.find(
+      ([name]) =>
+        text.startsWith(name, at) &&
+        !continuesName.test(text.slice(at + name.length))
+    );
+    if (match === undefined) {
+      continue;
+    }
+    const [name, picks] = match;
+    const mention = picks.shift();
+    if (mention === undefined) {
+      continue;
+    }
+    picks.push(mention);
+    if (at > from) {
+      parts.push(text.slice(from, at));
+    }
+    parts.push(mention);
+    from = at + name.length;
   }
   if (from < text.length) {
     parts.push(text.slice(from));

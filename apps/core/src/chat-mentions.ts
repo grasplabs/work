@@ -15,7 +15,7 @@ import type { QuestionMention } from "./agent.ts";
 import { appFor } from "./apps.ts";
 import { currentMembership, mayAct, organizationId } from "./auth/auth.ts";
 import { teamsOf } from "./auth/identity.ts";
-import { catalogListing, entryKey, personOf } from "./connections.ts";
+import { catalogListing, entryKey } from "./connections.ts";
 import { members, users } from "./db/core/schema.ts";
 import { chatSkills } from "./skills-rpc.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
@@ -66,26 +66,23 @@ const mentionedMember = async (
   return { ...mention, role: role.data, teams: teams.map(({ name }) => name) };
 };
 
-/** The catalog and connected providers outside it, never accounts or tools.
+/** Only catalog entries listed to this person, never setup-only connections.
  * Only offer a suite product when the visible connector actually lists it. */
 export const mentionableConnectors = async (
   env: Env,
   by: Identity
 ): Promise<MentionableConnector[]> => {
-  const [catalog, { listedTo }, connected] = await Promise.all([
+  const [catalog, { listedTo }] = await Promise.all([
     env.CONNECT.catalog(),
     catalogListing(env, by.role),
-    personOf(env, by).then(
-      async (person) => await env.CONNECT.listConnections(person)
-    ),
   ]);
-  const entries = new Map<string, MentionableConnector>();
+  const entries: MentionableConnector[] = [];
   for (const entry of catalog.entries) {
     if (!listedTo(entry.source, entry.id)) {
       continue;
     }
     const id = entryKey(entry.source, entry.id);
-    entries.set(id, {
+    entries.push({
       id,
       provider: entry.id,
       name: entry.name,
@@ -95,21 +92,11 @@ export const mentionableConnectors = async (
       for (const name of entry.products ?? []) {
         const provider = name.toLowerCase().replaceAll(" ", "-");
         const product = `${id}:${provider}`;
-        entries.set(product, { id: product, name, provider, hasLogo: false });
+        entries.push({ id: product, name, provider, hasLogo: false });
       }
     }
   }
-  for (const { source, provider, name, status } of connected) {
-    const id = entryKey(source, provider);
-    if (
-      !entries.has(id) &&
-      status !== "disconnected" &&
-      listedTo(source, provider)
-    ) {
-      entries.set(id, { id, provider, name, hasLogo: false });
-    }
-  }
-  return [...entries.values()];
+  return entries;
 };
 
 /** Resolve a list once per question, only when that kind is mentioned. */

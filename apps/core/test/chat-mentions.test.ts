@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { newTeam } from "./admin-teams.ts";
 import { model, personalChatsOf, says } from "./agent-chat.ts";
+import { connectedDirectory } from "./directory.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
@@ -108,6 +109,30 @@ describe("a question's mentions", () => {
       // first's, kept with it.
       next: mentionNotes(sent.at(-1)),
     }).toStrictEqual({ first: [told], next: [told] });
+  });
+
+  it("offers Microsoft 365 in chat and keeps the connected admin directory in setup", async () => {
+    const { admin } = await connectedDirectory(idp);
+    const connections = await admin.api.connections.list();
+    const connectors = await admin.api.chats.connectors();
+    expect(connections.map(({ provider }) => provider)).toContain(
+      "microsoft-directory"
+    );
+    expect(
+      connectors
+        .map(({ provider }) => provider)
+        .filter(
+          (provider) =>
+            provider === "microsoft" || provider === "microsoft-directory"
+        )
+    ).toStrictEqual(["microsoft"]);
+  });
+
+  it("reports a missing chat for an invalid ID in the skill picker", async () => {
+    const { api } = await signedInApi(idp, "user");
+    await expect(outcome(api.skills.forChat(""))).resolves.toBe(
+      "agent.chat_not_found"
+    );
   });
 
   it("pins an invoked skill, references a connector and an agent record, and keeps only visible picks in history", async () => {

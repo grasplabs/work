@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId } from "@grasp-os/shared/ids";
 import type {
@@ -80,17 +81,15 @@ export class SkillsRpc extends CoreRpcTarget implements SkillsApi {
     );
   }
 
-  async forChat(chatId?: string): Promise<ChatSkill[]> {
-    // A fresh chat has no grants scoped to an existing conversation.
-    return await withPerson(
-      this.#check,
-      async ({ userId }) =>
-        await chatSkills(
-          this.#env,
-          userId,
-          chatIdSchema.parse(chatId ?? crypto.randomUUID())
-        )
-    );
+  // A fresh chat has no grants scoped to an existing conversation.
+  async forChat(chatId: string = crypto.randomUUID()): Promise<ChatSkill[]> {
+    return await withPerson(this.#check, async ({ userId }) => {
+      const parsed = chatIdSchema.safeParse(chatId);
+      if (!parsed.success) {
+        throw agentErrors.create("agent.chat_not_found");
+      }
+      return await chatSkills(this.#env, userId, parsed.data);
+    });
   }
 
   async overview(): Promise<SkillsOverview> {
