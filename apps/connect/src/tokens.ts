@@ -49,6 +49,7 @@ import {
   scopesLacking,
   renewalHolds,
   renewedAsGranted,
+  takesFields,
 } from "./providers.ts";
 import type {
   ConnectorServer,
@@ -61,8 +62,8 @@ import { minSessionMs } from "./session-login.ts";
 import { resealBatchSize, VaultError, vaultFor } from "./vault.ts";
 import type { Vault } from "./vault.ts";
 
-// The token vault: each connection's tokens, its API key, or its login's
-// fields and session, sealed (src/vault.ts), in connect's D1. Nothing
+// The token vault: each connection's tokens, its API key, its sign-in's
+// fields, or its login's fields and session, sealed (src/vault.ts), in connect's D1. Nothing
 // here is reachable over RPC: tokens and keys never leave connect, except
 // as the credential of one call, which a connector's egress handler adds
 // to the call's requests (threat model R1). A refresh token never leaves
@@ -77,7 +78,7 @@ import type { Vault } from "./vault.ts";
 const connectionHostsSchema = z.record(z.string(), z.string()).optional();
 
 /**
- * What a connection's sealed value holds: OAuth tokens, or an API key and,
+ * What a connection's sealed value holds: OAuth tokens, or a key, fields or a login and,
  * for a shared connection reached through the company network, the one
  * address its requests go to (company-network.ts): sealed with the key,
  * so the address can't be changed apart from it.
@@ -90,6 +91,12 @@ const storedTokensSchema = z.union([
   }),
   z.strictObject({
     apiKey: z.string().min(1),
+    companyNetwork: z.string().min(1).optional(),
+    hosts: connectionHostsSchema,
+  }),
+  // A sign-in's several fields, by name, as the person gave them.
+  z.strictObject({
+    fields: z.record(z.string(), z.string()),
     companyNetwork: z.string().min(1).optional(),
     hosts: connectionHostsSchema,
   }),
@@ -167,6 +174,10 @@ const sealedOf = (tokens: StoredTokens): StoredTokens => {
   if ("apiKey" in tokens) {
     const { apiKey, companyNetwork } = tokens;
     return { apiKey, companyNetwork, hosts };
+  }
+  if ("fields" in tokens) {
+    const { fields, companyNetwork } = tokens;
+    return { fields, companyNetwork, hosts };
   }
   if ("login" in tokens) {
     const { login, session, companyNetwork } = tokens;
@@ -1396,6 +1407,19 @@ export const connectorCredentialFor = async (
       credential: bearer(accessToken),
       connectionHosts,
       companyNetwork: undefined,
+    };
+  }
+  if (provider.kind === "fields") {
+    // Held to what the sign-in asks for now: a release may have changed it
+    // since they were given, and fields it doesn't put in a header would
+    // leave one without its value.
+    if (!("fields" in tokens) || !takesFields(provider, tokens.fields)) {
+      throw connectErrors.create("connect.connection_inactive");
+    }
+    return {
+      credential: provider.credential(tokens.fields),
+      connectionHosts,
+      companyNetwork: tokens.companyNetwork,
     };
   }
   if (!("apiKey" in tokens)) {

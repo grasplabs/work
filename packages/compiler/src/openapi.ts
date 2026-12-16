@@ -1,6 +1,7 @@
 import { v } from "@grasp-os/runtime/app";
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import {
+  descriptionMaxLength,
   hostSchema,
   hostTemplateOf,
   isNeverPath,
@@ -61,8 +62,8 @@ const specMethods = [
 // an answer is dropped, which makes a narrower tool, and an operation that
 // can't be called without it is skipped with the reason.
 
-/** How long a description may be; the rest is cut. */
-const descriptionMaxLength = 2000;
+/** How long an OAuth scope's description may be; the rest is cut. */
+const scopeDescriptionMaxLength = 1000;
 
 /** Where a list's answer names its next page, by the vendor's name for it. */
 const nextNames: ReadonlySet<string> = new Set([
@@ -217,7 +218,8 @@ const serverIn = (document: Node, url: string): URL => {
 /**
  * The API's host, and the path every route starts with: the spec's one
  * server's, or `given`'s, whose host may be a template filled per
- * connection (`{company}.example.com`).
+ * connection (`{company}.example.com`), always under the vendor's name: a
+ * whole host (`{host}`) would leave a spec of one API to any server.
  */
 const serverOf = (
   document: Node,
@@ -247,9 +249,11 @@ const serverOf = (
     throw new SpecError("The spec's server has a path no route may take.");
   }
   // Only the connector may say its host differs per connection.
+  const template =
+    given === undefined ? undefined : hostTemplateOf(address.host);
   const isHost =
     hostSchema.safeParse(address.host).success ||
-    (given !== undefined && hostTemplateOf(address.host) !== undefined);
+    typeof template?.suffix === "string";
   if (!isHost) {
     throw new SpecError("The spec's server isn't a host a connector may call.");
   }
@@ -271,7 +275,7 @@ const oauthOf = (scheme: Node): SpecAuth | undefined => {
   const scopes = Object.fromEntries(
     Object.entries(record(flow.scopes)).flatMap(([scope, description]) =>
       typeof description === "string"
-        ? [[scope, description.slice(0, descriptionMaxLength)]]
+        ? [[scope, description.slice(0, scopeDescriptionMaxLength)]]
         : []
     )
   );

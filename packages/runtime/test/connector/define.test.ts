@@ -1223,7 +1223,7 @@ describe("a connector's definition", () => {
         { fields: { user: v.string() }, headers: { "x-user": "{user}" } },
         "another is secret",
       ],
-      [{ headers: { cookie: basic } }, "Not a header an API key may go in"],
+      [{ headers: { cookie: basic } }, "Not a header a sign-in may set"],
       [
         { check: { url: "https://files.stock.test/me", holds: "/id" } },
         "The sign-in's check goes to one of the hosts the credential goes to",
@@ -3069,6 +3069,9 @@ describe("what a request sends", () => {
       "x-http-method-override",
       "x-original-url",
       "x-rewrite-url",
+      "x-method-override",
+      "keep-alive",
+      "trailer",
       "grasp-egress",
       "If-Match",
       "if match",

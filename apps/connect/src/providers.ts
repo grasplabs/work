@@ -1,4 +1,6 @@
 import {
+  areItsFields,
+  fieldsFit,
   filledHost,
   hostTemplateOf,
   openIdScopes,
@@ -306,12 +308,7 @@ export interface ApiKeyProviderConfig {
   kind: "api_key";
   id: string;
   server: string;
-  /**
-   * For a sign-in with several fields (`auth.fields`), what is given in
-   * place of one key: kept, and checked, as the key they are together,
-   * their JSON (`keyOfFields`).
-   */
-  typed?: TypedFields;
+  typed?: never;
   /**
    * For a connector's MCP server, the row it was read from: where
    * `account` checks a key, and the header the key goes in.
@@ -354,6 +351,36 @@ export interface ApiKeyProviderConfig {
 }
 
 /**
+ * An app people connect with several fields they give (`auth.fields`),
+ * which every request carries in its headers.
+ */
+export interface FieldsProviderConfig {
+  kind: "fields";
+  id: string;
+  server: string;
+  typed: TypedFields;
+  /** Whether each field can go where its sign-in puts it (`fieldsFit`). */
+  fits: (fields: Readonly<Record<string, string>>) => boolean;
+  /** The fields, as a call's requests carry them. */
+  credential: (fields: Readonly<Record<string, string>>) => Credential;
+  /**
+   * The account the fields name, once the app takes them, asked the
+   * connection's way out (`send`) at its `hosts`; `null` if it refused.
+   */
+  account: (
+    fields: Readonly<Record<string, string>>,
+    send: Outbound,
+    hosts: Readonly<Record<string, string>>
+  ) => Promise<ProviderAccount | null>;
+  /** As an API key's (`ApiKeyProviderConfig`). */
+  hostTemplates?: readonly string[];
+  /** Always: an account a field names has no address to prove whose it is. */
+  sharedOnly: true;
+  connector?: never;
+  companyNetwork?: never;
+}
+
+/**
  * An app people connect with the fields its login asks for (a user name
  * and a password, say), which connect logs in with, and logs in with again
  * when the session runs out (session-login.ts, tokens.ts).
@@ -385,7 +412,19 @@ export interface LoginProviderConfig {
 export type ProviderConfig =
   | OAuthProviderConfig
   | ApiKeyProviderConfig
+  | FieldsProviderConfig
   | LoginProviderConfig;
+
+/**
+ * Whether `fields` are what `provider`'s sign-in asks for now: each of its
+ * fields, no other, and each able to go where it puts them. Asked as they
+ * are given, and again as they are read from a connection, which a release
+ * before this one may have made by another sign-in.
+ */
+export const takesFields = (
+  { typed, fits }: FieldsProviderConfig,
+  fields: Readonly<Record<string, string>>
+): boolean => areItsFields(typed, fields) && fits(fields);
 
 const credentials = (
   id: string | undefined,
@@ -638,16 +677,6 @@ const userinfoAddress = async (
   }
 };
 
-const keyFieldsSchema = z.record(z.string(), z.string());
-
-/** The key several fields are together (`ApiKeyProviderConfig.typed`). */
-export const keyOfFields = (fields: Readonly<Record<string, string>>): string =>
-  JSON.stringify(fields);
-
-/** The fields `keyOfFields` made a key of. */
-const fieldsOfKey = (key: string): Record<string, string> =>
-  keyFieldsSchema.parse(JSON.parse(key));
-
 /** An app, as its record describes it. */
 export const appProvider = ({
   provider,
@@ -694,28 +723,28 @@ export const appProvider = ({
   }
   if (signIn.kind === "fields") {
     const { fields, check } = signIn;
-    const credential = (key: string): Credential =>
-      signInHeaders(signIn, fieldsOfKey(key));
+    const credential = (values: Readonly<Record<string, string>>): Credential =>
+      signInHeaders(signIn, values);
     return {
-      kind: "api_key",
+      kind: "fields",
       id: provider,
       server,
       typed: { fields, account: signIn.account },
+      fits: (values) => fieldsFit(signIn, values),
       credential,
-      account: async (key, _owner, send, given = {}) => {
+      account: async (values, send, given) => {
         const taken = await accountAt(
           { url: check.url, id: check.holds },
-          credential(key),
+          credential(values),
           send,
           given
         );
-        const name = fieldsOfKey(key)[signIn.account];
+        const name = values[signIn.account];
         return taken === null || name === undefined
           ? null
           : atHosts({ id: name, name, email: null }, given);
       },
       hostTemplates: templates,
-      // An account a field names has no address to prove a person's own.
       sharedOnly: true,
     };
   }

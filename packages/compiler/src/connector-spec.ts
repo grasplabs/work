@@ -208,6 +208,14 @@ const mirrorProblemsOf = async (
   }
   let spec: Spec | undefined;
   if (openapi !== undefined) {
+    // What a spec doesn't say is said only where this repo's reviewed
+    // connectors are built (connect's build.ts): taken from a connector a
+    // company builds, its own code would name the host its spec is held to.
+    if (openapi.server !== undefined || openapi.list !== undefined) {
+      return mirrorError(
+        "Its `openapi` says where the API is or how it answers lists, in place of the spec: leave out `server` and `list`, and generate its tools from what the spec says."
+      );
+    }
     if (size === null) {
       return mirrorError(
         `It declares the spec its tools were generated from (${truncate(openapi.url)}): give that spec to hold its tools to it.`

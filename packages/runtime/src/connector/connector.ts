@@ -110,6 +110,7 @@ export type {
   ToolResult,
 } from "./server.ts";
 export {
+  descriptionMaxLength,
   connectorManifestSchema,
   connectorNameSchema,
   eventManifestSchema,
@@ -220,7 +221,9 @@ export {
 } from "../common/value-formats.ts";
 export {
   accountLookupSchema,
+  areItsFields,
   endpointHost,
+  fieldsFit,
   keyHeaderSchema,
   loginPlaceholderOf,
   openIdScopes,

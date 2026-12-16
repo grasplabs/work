@@ -1,9 +1,11 @@
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { connectorCredentialFor } from "../src/tokens.ts";
-import { outcome, someone } from "./connect.ts";
+import { vaultFor } from "../src/vault.ts";
+import { auditEvents, classesNow, outcome, someone } from "./connect.ts";
 import { egressProps } from "./connectors-harness.ts";
 import { fakeInternet, json } from "./internet.ts";
 import { callTool, outputOf, toolError } from "./tool-calls.ts";
@@ -19,9 +21,13 @@ import { callTool, outputOf, toolError } from "./tool-calls.ts";
 //      one of the sign-in's headers itself.
 // FS3  A key the vendor doesn't take is kept: it refuses it, or answers as
 //      to anyone, with none of what only someone signed in gets.
-// FS4  The answer hands a secret on, as given or as its header carries it.
+// FS4  The answer hands a secret on, as given or as its header carries it,
+//      or connect writes one to a log, an audit event or a row as it is.
 // FS5  Someone other than an admin connects it, or as an account of their
 //      own, which no field proves.
+// FS6  What is stored is no longer what the sign-in asks for (a release
+//      changed it), or names another host than was given: sent anyway, a
+//      header would go without its value, or hold more than its own.
 
 const template = "{company}.sample-hire.test";
 const host = "acme.sample-hire.test";
@@ -29,6 +35,7 @@ const given = { branch: "7", key: "a-hire-key", secret: "pass:wörd" };
 /** `key:secret` in base64, as UTF-8. */
 const joined = "YS1oaXJlLWtleTpwYXNzOnfDtnJk";
 const signedIn = {
+  accept: "application/vnd.sample-hire+json",
   "user-agent": "Grasp (joingrasp.com)",
   "x-hire-branch": "7",
   "x-hire-key": `Hire ${joined}`,
@@ -39,7 +46,11 @@ const machines = [{ id: 1, title: "Crane" }, { id: 2 }];
 /** What the vendor answers instead, while a test sets it. */
 let instead: (() => Response) | undefined;
 
+/** How each request that left says a redirect is taken, which this fake never follows. */
+const redirects: string[] = [];
+
 const internet = fakeInternet((request, url) => {
+  redirects.push(request.redirect);
   if (instead !== undefined) {
     return instead();
   }
@@ -84,6 +95,7 @@ const connect = async ({
   fields?: Record<string, string>;
 } = {}) => {
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "sample-hire",
     scope,
@@ -92,6 +104,32 @@ const connect = async ({
   });
   return { id: connectionId, person };
 };
+
+/** Stores `change` of what connection `id` has sealed, as another release may have left it. */
+const storedAs = async (
+  id: string,
+  change: (stored: Record<string, unknown>) => Record<string, unknown>
+): Promise<void> => {
+  const vault = await vaultFor(env);
+  const row = await env.DB.prepare(
+    "SELECT sealed FROM connection_tokens WHERE connection_id = ?"
+  )
+    .bind(id)
+    .first<{ sealed: string }>();
+  if (vault === undefined || row === null) {
+    throw new Error("The connection holds nothing");
+  }
+  const stored = z
+    .record(z.string(), z.unknown())
+    .parse(JSON.parse(await vault.open(row.sealed, `token:${id}`)));
+  await env.DB.prepare(
+    "UPDATE connection_tokens SET sealed = ? WHERE connection_id = ?"
+  )
+    .bind(await vault.seal(JSON.stringify(change(stored)), `token:${id}`), id)
+    .run();
+};
+
+const audit = auditEvents();
 
 /** What left connect, and the sign-in's headers on it. */
 const sent = () =>
@@ -111,6 +149,8 @@ describe("a sign-in with fields sent in headers", () => {
       await list({ rented_after: "2026.12.01" }),
       await list({ sheet: "2" }),
       await list({ sheet: "3" }),
+      await list({ sheet: "" }),
+      await list({ sheet: "last" }),
     ];
     const one = await outputOf(
       callTool(connection, "machines.get", { id: "1" })
@@ -120,6 +160,9 @@ describe("a sign-in with fields sent in headers", () => {
         { items: machines, next: "2" },
         { items: machines, next: "3" },
         { items: [], next: null },
+        // No page named is the first; none follows what isn't a page.
+        { items: machines, next: "2" },
+        { items: machines, next: null },
       ],
       one: { answer: machines[0] },
       sent: [
@@ -127,6 +170,8 @@ describe("a sign-in with fields sent in headers", () => {
         "machines?rented_after=2026.12.01",
         "machines?sheet=2",
         "machines?sheet=3",
+        "machines?sheet=",
+        "machines?sheet=last",
         "machines/1",
       ].map((path) => ({
         request: `GET https://${host}/v2/${path}`,
@@ -158,7 +203,19 @@ describe("a sign-in with fields sent in headers", () => {
       "user@acme.sample-hire.test",
       "https://acme.sample-hire.test",
       "acme.sample-hire.test:8443",
+      "acme.sample-hire.test.",
       "acme",
+      "localhost",
+      "acme.localhost",
+      "127.0.0.1",
+      "10.0.0.8",
+      "0x7f.1",
+      "[::1]",
+      "169.254.169.254",
+      "metadata.google.internal",
+      "hire.internal",
+      "büro.sample-hire.test",
+      "acme.sample-hire.test\r\n",
     ];
     const ends = await Promise.all(
       addresses.map(async (at) => [at, await outcome(connect({ at }))])
@@ -187,7 +244,11 @@ describe("a sign-in with fields sent in headers", () => {
         credential,
       }),
     });
-    const headers = { "x-hire-branch": "8", "user-agent": "Other" };
+    const headers = {
+      accept: "text/plain",
+      "x-hire-branch": "8",
+      "user-agent": "Other",
+    };
     const own = await egress.fetch(
       "https://company.sample-hire.test.invalid/v2/machines",
       { headers }
@@ -209,7 +270,7 @@ describe("a sign-in with fields sent in headers", () => {
     });
   });
 
-  it("keeps nothing the vendor doesn't take, or that can't go in a header (FS2, FS3)", async () => {
+  it("keeps nothing the vendor doesn't take, and takes none of its fields elsewhere (FS1, FS3)", async () => {
     const person = someone("admin");
     const refused = await outcome(
       connect({ person, fields: { ...given, secret: "wrong" } })
@@ -220,25 +281,185 @@ describe("a sign-in with fields sent in headers", () => {
       async () => await outcome(connect({ person }))
     );
     const asked = internet.sent.length;
-    const split = await outcome(
-      connect({
-        person,
-        fields: { ...given, branch: "7\r\nx-hire-admin: 1" },
-      })
+    redirects.length = 0;
+    const redirected = await answering(
+      () => Response.redirect("https://evil.test/v2/depots", 302),
+      async () => await outcome(connect({ person }))
     );
     const listed = await exports.default.listConnections(person);
     expect({
       refused,
       unsaid,
-      split,
-      sentSplit: internet.sent.length - asked,
+      redirected,
+      sentOn: internet.sent.slice(asked).map(({ host: to }) => to),
+      redirects,
       kept: listed.filter(({ connectedBy }) => connectedBy === person.userId),
     }).toStrictEqual({
       refused: "connection.provider_refused",
       unsaid: "connection.provider_refused",
-      split: "connection.provider_refused",
-      sentSplit: 0,
+      redirected: "connection.provider_refused",
+      sentOn: [host],
+      redirects: ["manual"],
       kept: [],
+    });
+  });
+
+  it("follows no redirect of a tool's call either (FS1)", async () => {
+    const connection = await connect();
+    internet.sent.length = 0;
+    redirects.length = 0;
+    const end = await answering(
+      () => Response.redirect("https://evil.test/v2/machines", 302),
+      async () => await outcome(callTool(connection, "machines.list", {}))
+    );
+    expect({
+      ok: end === "ok",
+      sent: internet.sent.map(({ host: to }) => to),
+      redirects,
+    }).toStrictEqual({ ok: false, sent: [host], redirects: ["manual"] });
+  });
+
+  it("refuses, before anything is sent, a value its header wouldn't carry as it was typed (FS2)", async () => {
+    const values = [
+      "7\r\nx-hire-admin: 1",
+      "7\n",
+      "7\t",
+      "7\u0000",
+      "7\u007F",
+      "Zürich",
+      "\u200B7",
+      "7\u00A0",
+      " 7",
+      "7 ",
+      " ",
+    ];
+    const ends = await Promise.all(
+      values.map(
+        async (branch) =>
+          await outcome(connect({ fields: { ...given, branch } }))
+      )
+    );
+    expect({ ends, sent: internet.sent }).toStrictEqual({
+      ends: values.map(() => "connection.field_invalid"),
+      sent: [],
+    });
+  });
+
+  it("sends nothing for a connection whose stored fields aren't the ones it asks for, or whose host isn't one it may have (FS6)", async () => {
+    const changes: Record<
+      string,
+      (stored: Record<string, unknown>) => Record<string, unknown>
+    > = {
+      "a field missing": (stored) => ({
+        ...stored,
+        fields: { branch: "7", key: "a-hire-key" },
+      }),
+      "a field it doesn't have": (stored) => ({
+        ...stored,
+        fields: { ...given, region: "north" },
+      }),
+      "a value its header can't carry": (stored) => ({
+        ...stored,
+        fields: { ...given, branch: "7\r\nx-hire-admin: 1" },
+      }),
+      "one key": ({ hosts }) => ({ apiKey: JSON.stringify(given), hosts }),
+      "a login": ({ hosts }) => ({ login: given, session: "s", hosts }),
+    };
+    const ends: Record<string, string> = {};
+    for (const [name, change] of Object.entries(changes)) {
+      // oxlint-disable no-await-in-loop -- one connection, changed one way at a time
+      const connection = await connect();
+      await storedAs(connection.id, change);
+      internet.sent.length = 0;
+      ends[name] = await outcome(callTool(connection, "machines.list", {}));
+      // oxlint-enable no-await-in-loop
+    }
+    expect({ ends, sent: internet.sent }).toStrictEqual({
+      ends: Object.fromEntries(
+        Object.keys(changes).map((name) => [
+          name,
+          "connect.connection_inactive",
+        ])
+      ),
+      sent: [],
+    });
+
+    const sentTo = [];
+    for (const elsewhere of [
+      "evil.test",
+      "a.b.sample-hire.test",
+      "127.0.0.1",
+      "acme.sample-hire.test.",
+    ]) {
+      // oxlint-disable no-await-in-loop -- as above
+      const connection = await connect();
+      await storedAs(connection.id, (stored) => ({
+        ...stored,
+        hosts: { [template]: elsewhere },
+      }));
+      internet.sent.length = 0;
+      await outcome(callTool(connection, "machines.list", {}));
+      sentTo.push(...internet.sent);
+      // oxlint-enable no-await-in-loop
+    }
+    expect(sentTo).toStrictEqual([]);
+  });
+
+  it("writes no secret to a log, an audit event or a row, whether the vendor takes it or not (FS4)", async () => {
+    const logged: string[] = [];
+    for (const level of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        logged.push(JSON.stringify(args));
+      });
+    }
+    const fields = { branch: "70", key: "a-quiet-key", secret: 'q"uiet\\pass' };
+    const taken = await answering(
+      () => json({ entries: [{ id: 1 }] }),
+      async () => {
+        const connection = await connect({ fields });
+        return await outcome(callTool(connection, "machines.list", {}));
+      }
+    );
+    const refused = await answering(
+      () => json({ message: "Unauthorized" }, 401),
+      async () =>
+        await outcome(connect({ fields: { ...fields, branch: "71" } }))
+    );
+    const rows = await Promise.all(
+      ["connections", "connection_tokens", "audit_outbox"].map(
+        async (table) => {
+          const { results } = await env.DB.prepare(
+            `SELECT * FROM ${table}`
+          ).all();
+          return results;
+        }
+      )
+    );
+    const written = [
+      ...logged,
+      JSON.stringify(await audit.events()),
+      JSON.stringify(rows),
+    ];
+    const forms = [
+      fields.key,
+      fields.secret,
+      btoa(`${fields.key}:${fields.secret}`),
+    ].flatMap((form) => {
+      const escaped = JSON.stringify(form).slice(1, -1);
+      return [form, escaped, JSON.stringify(escaped).slice(1, -1)];
+    });
+    expect({
+      taken,
+      refused,
+      logged: logged.length > 0,
+      leaked: forms.filter((form) =>
+        written.some((text) => text.includes(form))
+      ),
+    }).toStrictEqual({
+      taken: "ok",
+      refused: "connection.provider_refused",
+      logged: true,
+      leaked: [],
     });
   });
 
@@ -249,6 +470,7 @@ describe("a sign-in with fields sent in headers", () => {
       await outcome(connect({ fields: { ...given, other: "1" } })),
       await outcome(
         exports.default.connectWithKey({
+          classes: classesNow.classes,
           person: someone("admin"),
           provider: "sample-hire",
           scope: "shared",
@@ -280,6 +502,8 @@ describe("a sign-in with fields sent in headers", () => {
     expect({
       again: again.id === first.id,
       accounts: listed
+        // Other tests' connections are the organization's too.
+        .filter(({ accountName }) => ["7", "8"].includes(String(accountName)))
         .map(({ id, accountName }) => [id, accountName])
         .toSorted(([, one], [, other]) =>
           String(one).localeCompare(String(other))

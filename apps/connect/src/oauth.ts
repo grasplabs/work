@@ -1,4 +1,5 @@
 import {
+  areItsFields,
   fitsTemplate,
   typedHostOf,
   hostTemplateOf,
@@ -85,15 +86,11 @@ import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
 import { holdsClassRights, rightsFor } from "./provider-rights.ts";
-import {
-  atHosts,
-  grantedAsAsked,
-  keyOfFields,
-  renewedAsGranted,
-} from "./providers.ts";
+import { atHosts, grantedAsAsked, renewedAsGranted } from "./providers.ts";
 import type {
   ApiKeyProviderConfig,
   ConnectorServer,
+  FieldsProviderConfig,
   LoginProviderConfig,
   OAuthClientCredentials,
   OAuthProviderConfig,
@@ -1801,7 +1798,10 @@ const keyCompanyNetwork = async (
 };
 
 /** A provider whose sign-in the person types: a key, or fields. */
-type TypedProviderConfig = ApiKeyProviderConfig | LoginProviderConfig;
+type TypedProviderConfig =
+  | ApiKeyProviderConfig
+  | FieldsProviderConfig
+  | LoginProviderConfig;
 
 /**
  * Whether the person gave what `provider`'s sign-in asks for: a key, or
@@ -1816,14 +1816,13 @@ const givesWhatItAsks = (
   typed === undefined
     ? key !== undefined
     : fields !== undefined &&
-      Object.keys(fields).length === typed.fields.length &&
-      typed.fields.every((name) => Object.hasOwn(fields, name)) &&
+      areItsFields(typed, fields) &&
       (fields[typed.account] ?? "").length <= maxAccountField;
 
 /**
- * Signs in with what the person typed: a key, or the fields that are one
- * together, checked by the app's own lookup; or a login's fields, logged in with,
- * the account the one its record names, at the connection's hosts. What
+ * Signs in with what the person typed: a key, or a sign-in's fields,
+ * checked by the app's own lookup; or a login's fields, logged in with, the
+ * account the one its record names, at the connection's hosts. What
  * is kept, or why nothing is: the app refused it, couldn't answer, or
  * speaks no protocol version connect does.
  */
@@ -1843,24 +1842,29 @@ const typedSignIn = async (
     }
 > => {
   if (provider.kind === "api_key") {
-    const given = fields === undefined ? key : keyOfFields(fields);
     let account: ProviderAccount | null = null;
     try {
       account =
-        given === undefined
+        key === undefined
           ? null
-          : await provider.account(given, owner, send, hosts);
+          : await provider.account(key, owner, send, hosts);
     } catch (error) {
       if (connectErrors.codeOf(error) === "connect.server_unsupported") {
         return { refused: "connect.server_unsupported" };
       }
       throw error;
     }
-    return account === null || given === undefined
+    return account === null || key === undefined
       ? { refused: "connection.provider_refused" }
-      : { account, kept: { apiKey: given, expiresAt: apiKeyExpiresAt } };
+      : { account, kept: { apiKey: key, expiresAt: apiKeyExpiresAt } };
   }
   const given = fields ?? {};
+  if (provider.kind === "fields") {
+    const account = await provider.account(given, send, hosts);
+    return account === null
+      ? { refused: "connection.provider_refused" }
+      : { account, kept: { fields: given, expiresAt: apiKeyExpiresAt } };
+  }
   const answer = await provider.logIn(given, send, hosts);
   if ("refused" in answer) {
     return {
@@ -2019,6 +2023,12 @@ export const connectWithKey = async (
   if (!givesWhatItAsks(provider, key, fields)) {
     await refuse("connection.invalid");
     throw connectionErrors.create("connection.invalid");
+  }
+  // One the sign-in can't send as it was typed is the person's to put
+  // right, before anything is sent.
+  if (provider.kind === "fields" && !provider.fits(fields ?? {})) {
+    await refuse("connection.field_invalid");
+    throw connectionErrors.create("connection.field_invalid");
   }
   // The HR platform's connection reads the whole company, and a client's
   // connector's lookup proves no person's account: the organization's,

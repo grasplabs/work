@@ -10,6 +10,12 @@ export const hosts = ["{company}.sample-hire.test"];
 
 export const base = "/v2";
 
+/** The page after `page`, counted from 1; none after what isn't a page. */
+const pageAfter = (page: unknown): string | null => {
+  const at = page === undefined || page === "" ? 1 : Number(page);
+  return Number.isSafeInteger(at) && at > 0 ? String(at + 1) : null;
+};
+
 const items = {
   get "machines.list"() {
     return v.json();
@@ -50,7 +56,7 @@ export const tools = {
       returns: page(items["machines.list"]),
       handler: async (args, api) => {
         const answer = await api.get("/machines", { query: { sheet: args.sheet, rented_after: args.rented_after }, returns: schema });
-        return { items: answer.entries ?? [], next: (answer.entries ?? []).length === 0 ? null : String(Number(args.sheet ?? 1) + 1) };
+        return { items: answer.entries ?? [], next: (answer.entries ?? []).length === 0 ? null : pageAfter(args.sheet) };
       },
     });
   },

@@ -3,7 +3,8 @@
  * downloads the spec, or reads it from `--file` where its address takes a
  * sign-in, keeps it in `folder` as it came, and writes `tools.gen.ts`
  * beside it with the compiler's generator. The generated file records the
- * spec's address (never its query, which may hold a key), its hash and
+ * spec's address (never its query or a user name and password in it,
+ * which may be a key), its hash and
  * what it was read with, and connect's build holds the tools to the spec
  * beside the connector's entry, so a changed spec is a regeneration and a
  * review, never a silent drift. Regeneration replaces the file: the
@@ -64,6 +65,8 @@ if (values.page !== undefined && values.list === undefined) {
 }
 
 const address = new URL(given);
+address.username = "";
+address.password = "";
 address.search = "";
 address.hash = "";
 const url = specUrlSchema.parse(address.href);

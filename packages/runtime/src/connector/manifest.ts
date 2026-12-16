@@ -57,6 +57,12 @@ import { declarationProblem, isDeliveringPath } from "./tool-rules.ts";
 // provider's token a call gets, and where that call may go (threat model
 // R9, Q11): the connector's code can't widen either.
 
+/**
+ * Longest description of a tool or an event: a model is given every one it
+ * may choose among, so none may take its context for itself.
+ */
+export const descriptionMaxLength = 2000;
+
 /** How a caller wants a file's content (`readAs`). */
 export const readAsSchema = z.enum(readAs);
 
@@ -251,7 +257,7 @@ const jsonSchemaObject = z.record(z.string(), z.json());
  */
 const actionManifestSchema = z.strictObject({
   /** What it does, as the tool says: what the chat's agent searches. */
-  description: z.string(),
+  description: z.string().max(descriptionMaxLength),
   routes: z.array(routeSchema).max(maxRoutes),
   readOnly: z.boolean(),
   /**
@@ -500,7 +506,7 @@ export type PlacesManifest = z.infer<typeof placesManifestSchema>;
  */
 export const eventManifestSchema = z
   .strictObject({
-    description: z.string().min(1),
+    description: z.string().min(1).max(descriptionMaxLength),
     action: permissionActionSchema,
     input: z.array(z.string().min(1).max(128)).max(128),
     contract: z

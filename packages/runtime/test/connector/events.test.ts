@@ -197,6 +197,15 @@ const itemEvent = (action: string, args: ValueShape) =>
 
 const onBoard = { board: v.string() };
 
+/** Each of `all`, by name, described as `description`. */
+const describing = <Each extends object>(
+  all: Readonly<Record<string, Each>>,
+  description: string
+) =>
+  Object.fromEntries(
+    Object.entries(all).map(([name, each]) => [name, { ...each, description }])
+  );
+
 describe("an event's definition", () => {
   it("is carried by one of the connector's own read-only tools: never a write, nor a tool it doesn't have", () => {
     expect(() =>
@@ -210,6 +219,25 @@ describe("an event's definition", () => {
     expect(() =>
       boards({ "item.added": itemEvent("items.get", onBoard) })
     ).toThrow("which items.get isn't");
+  });
+
+  it("describes itself, and each tool, in what a model can be given of every one", () => {
+    const { manifest } = boards({
+      "item.added": itemEvent("items.list", onBoard),
+    });
+    const { actions, events = {} } = manifest;
+    const said = (ofTools: string, ofEvents: string) =>
+      connectorManifestSchema.safeParse({
+        ...manifest,
+        actions: describing(actions, ofTools),
+        events: describing(events, ofEvents),
+      }).success;
+    const most = "a".repeat(2000);
+    expect([
+      said(most, most),
+      said(`${most}a`, most),
+      said(most, `${most}a`),
+    ]).toStrictEqual([true, false, false]);
   });
 
   it("refuses, in the manifest connect decides by, an event carried by a write or by an action the connector doesn't have", () => {

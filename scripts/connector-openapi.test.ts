@@ -56,9 +56,14 @@ const folderOf = () => {
 describe("the connector generator's script", () => {
   it("reads a spec already downloaded, keeps it as it came, and records its address without what may hold a key", async () => {
     const { folder, file } = folderOf();
+    const address = new URL(
+      "https://docs.hire.invalid/spec.yml?token=s3cret#depots"
+    );
+    address.username = "s3cret";
+    address.password = "s3cret";
     const { stdout } = await run([
       folder,
-      "https://docs.hire.invalid/spec.yml?token=s3cret#depots",
+      address.href,
       "--file",
       file,
       "--methods",

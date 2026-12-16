@@ -418,10 +418,8 @@ export const lookupAccount = async (
     response = await send(
       new Request(lookup.url, {
         method: "GET",
-        headers: {
-          Accept: "application/json",
-          ...credential.headers,
-        },
+        // In lower case, as the sign-in's are: one of its own replaces it.
+        headers: { accept: "application/json", ...credential.headers },
         redirect: "manual",
         signal: AbortSignal.timeout(timeoutMs),
       })

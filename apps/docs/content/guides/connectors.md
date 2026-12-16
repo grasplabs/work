@@ -91,7 +91,7 @@ A connector of the release says how the catalog shows it with `catalog`: its `gr
 
 `tool` declares one tool:
 
-- `description`: what it does, for whoever picks a tool.
+- `description`: what it does, for whoever picks a tool, in at most 2000 characters.
 - `args`: its arguments, in `v`'s words, as a strict object: a call with any other argument is refused.
 - `returns`: what it answers, an object. The answer is checked against it before anyone sees it: one that doesn't fit fails the call, and its caller gets the failure, never the answer.
 - `readOnly`: `true` for a tool that only reads, `false` for one that changes something at the vendor.
@@ -544,7 +544,10 @@ export const billingFields = auth.fields({
 ```
 
 - `fields`: what the person gives, each a plain `v.string()`. `account` names the one that names the account, which is shown; every other field is a secret. The account is that field's value, so the same administration at the same host is the same connection.
-- `headers`: what every request carries, by lowercase header name. A value is a field's placeholder, such as `"{administration}"`, replaced by the whole of what the person gave; a constant without braces, such as the name a vendor asks its callers to give in `user-agent`; or `{ prefix, base64 }`, text with fields in it, sent as base64 (of its UTF-8) after `prefix`. Every field is in some header. A field is never spliced into a header as plain text. A request of the connector's that sets one of these headers itself goes with connect's. Without a `user-agent` here, a connector's own requests may set one; connect adds none.
+- `headers`: what every request carries, by lowercase header name. A value is a field's placeholder, such as `"{administration}"`, replaced by the whole of what the person gave; a constant without braces, such as the name a vendor asks its callers to give in `user-agent`; or `{ prefix, base64 }`, text with fields in it, sent as base64 (of its UTF-8) after `prefix`. Every field is in some header, and there are at most 16. None may be a header that routes a request or describes its body, such as `x-http-method-override`, `x-original-url`, `host` or `content-type`; the same goes for the `header` of `auth.apiKey`. A field is never spliced into a header as plain text. A request of the connector's that sets one of these headers itself goes with connect's. Without a `user-agent` here, a connector's own requests may set one; connect adds none.
+
+  What a person types for a field that is a header as it is, or that names the account, must be visible ASCII, with spaces only inside it: Grasp refuses anything else before it sends a request, and says so. A field that only goes out in `base64` may be any text.
+
 - `check`: one GET with those headers, to a URL on a host the credential goes to, made as the admin connects. The connection is kept only if the vendor answers it with a success whose JSON holds text or a number at `holds`. Point it at something only an answer to a signed-in caller has: some vendors answer a wrong key with a `200` and an error in it.
 
 Its connections are shared ones, made by an admin on the app's page in Grasp's Connectors, in the same form as a [session login](#session-logins)'s: an input for each [host template](#hosts-set-per-connection)'s host, then one per field, labelled with its name as declared. A vendor that later answers `401` refuses that call. The fields stay until an admin gives new ones.
@@ -702,15 +705,15 @@ node scripts/connector-openapi.ts packages/connectors/acme-billing/src \
 
 Where a spec can't be fetched, or leaves something out, say it:
 
-- `--file <path>`: the spec, already downloaded, for one published behind a sign-in. Nothing is fetched. The URL is still the address it is published at; its query and fragment are never recorded, as they may hold a key.
-- `--server <URL>`: the API's address, in place of the spec's servers. Its host may be a [template](#hosts-set-per-connection), such as `'https://{company}.acme-billing.test/v1'`. Where every path in the spec starts with the server's path, that path is taken as the base, and isn't in the tools' names.
+- `--file <path>`: the spec, already downloaded, for one published behind a sign-in. Nothing is fetched. The URL is still the address it is published at; its query, its fragment and a user name and password in it are never recorded, as they may be a key.
+- `--server <URL>`: the API's address, in place of the spec's servers. Its host may be a [template](#hosts-set-per-connection), such as `'https://{company}.acme-billing.test/v1'`, under the vendor's own name: a whole host (`{host}`) is refused. Where every path in the spec starts with the server's path, that path is taken as the base, and isn't in the tools' names.
 - `--list <property>`: where the API's answers hold a list, such as `entries`, when the spec gives an answer no shape or names no cursor in it. A GET on a collection whose answer has no shape, or has a list there, then answers a [page](#lists) of it.
-- `--page <parameter>`: with `--list`, the query parameter that counts pages from 1. `next` is then the number of the page after this one, until a page holds nothing.
+- `--page <parameter>`: with `--list`, the query parameter that counts pages from 1. `next` is then the number of the page after this one, until a page holds nothing. An argument that isn't a page number gets no `next`.
 - `--scheme` with an HTTP scheme other than `bearer`, such as `basic` or one of the vendor's own: the spec can't say in full what goes in its header, so there is no `signIn`, and the connector declares its own, often [`auth.fields`](#sign-ins-with-several-fields).
 
 The generator keeps the spec beside the connector as it was fetched (`openapi.yaml` or `openapi.json`) and writes `tools.gen.ts`, which exports:
 
-- `openapi`: the spec's URL, the SHA-256 of its text, and the `--scheme`, `--server`, `--list` and `--page` it was given, with which connect's build reads the spec again.
+- `openapi`: the spec's URL, the SHA-256 of its text, and the `--scheme`, `--server`, `--list` and `--page` it was given, with which connect's build reads the spec again. A connector a company builds in Grasp can't declare `server` or `list`: it is held to what its spec says itself.
 - `hosts` and `base`: from `--server`, or the first server the spec names.
 - `signIn`: OAuth 2.0's authorization code, asking only for the scopes its tools need; a key in a header; or a bearer token, sent as a key in `authorization` after `Bearer `. A spec whose key goes in a query or a cookie gets no `signIn`, and the operations that need that key are skipped.
 - `tools`: one getter per operation. A GET or a HEAD reads only, unless the rules find a change in it. A generated tool declares no `resource`. Its description is the operation's summary and what the spec says of its parameters, such as how a date is written.
@@ -794,7 +797,7 @@ An event is what a workflow can start on, such as a deal won or a contact added.
 
 `event` declares one event:
 
-- `description`: what happened, in a short English sentence, such as "A deal is won". A builder picks the event by it when they add a trigger, and the trigger keeps it as it was then, so its row and an admin's request show those words.
+- `description`: what happened, in a short English sentence, such as "A deal is won", of at most 2000 characters. A builder picks the event by it when they add a trigger, and the trigger keeps it as it was then, so its row and an admin's request show those words.
 - `action`: one of the connector's own read-only tools, which carries the event. Only a workflow's trigger whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built. A trigger keeps the tool its event had when it was made: a release that gives the event another tool, or drops the event, leaves that trigger hearing nothing, and its row says it no longer listens until someone adds it again.
 - `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event requires it too, as a string argument, so a permission held to one customer holds every poll of the event to it. A poll is sent that resource only: any other argument must be optional, and an event that requires one isn't built.
 - `payload`: what each occurrence says, a strict object that spells out every field: no free-form `v.json()`. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
@@ -933,7 +936,7 @@ A sync keeps the records of one kind in step with the vendor's, such as a custom
 
 `sync` declares one sync:
 
-- `description`: what it keeps, for whoever reads the connector's manifest.
+- `description`: what it keeps, for whoever reads the connector's manifest, in at most 2000 characters.
 - `action`: one of the connector's own read-only tools, which carries the sync, as an event's does: its permission is the sync's, a read sends that tool's requests, and the connection's credential goes where that tool's calls get it. A sync carried by a write, or by a tool the connector doesn't have, isn't built.
 - `routes`: reads of its own besides the tool's, such as a change feed the tool doesn't read, as `"GET /path"`: GETs and HEADs only, on the connector's hosts, never one that delivers to people. Where the tool has a `resource`, each names it as its only path parameter (`{customer}`), and connect's egress holds that parameter to the sync's place, as it holds the tool's own routes. Where the tool has routes and none of them names its resource in the path, because the vendor takes it elsewhere (Google Drive takes a shared drive in the query: `?driveId=...`), the egress can't hold the tool to it, and the tool's code does. The sync's routes then need not name it either, name no other path parameter, and a route that leaves it out stays on the hosts the tool's own routes are on. On such a route the egress ties nothing to the place or to the tool's paths: only the sync's code holds each request to its place, and the manifest, which lists the route, is what whoever reviews or approves the connector relies on. Where the tool has no `resource`, they name no parameter, and nothing ties them to what the tool reads: they are any reads on the connector's hosts, which its manifest shows whoever reviews or approves the connector, so declare only what the sync reads. The one exception reads under one of the tool's `GET` routes: its path is that route's, letter for letter, and then fixed segments alone, on the same host, such as `GET /files/{file}/permissions` under the tool's `GET /files/{file}`. The egress lets `{file}` through there as it does on the tool's route, so the sync reaches by it only fixed parts of what the tool reaches. A read sends the tool's routes and these, and nothing else. A route that writes, or that names another parameter than the place's (or, without a place, any parameter beyond such a route under the tool's), isn't built.
 - `place`: which of the tool's resources it reads, such as a customer, as `v.string()`. Declared exactly when the tool has a `resource`, and never otherwise, so a permission held to one customer holds every page to it. A read gets it as `args.place`. A sync takes no other argument: it reads all of its place.

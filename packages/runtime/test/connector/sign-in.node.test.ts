@@ -5,7 +5,11 @@ import {
   isSuite,
   recordlessConnectors,
 } from "../../src/connector/manifest.ts";
-import { signInSchema, tenantKinds } from "../../src/connector/sign-in.ts";
+import {
+  fieldsFit,
+  signInSchema,
+  tenantKinds,
+} from "../../src/connector/sign-in.ts";
 import type { SignInInput } from "../../src/connector/sign-in.ts";
 
 // An app's provider record, as connect takes it: data that can't send a
@@ -816,5 +820,111 @@ describe("a suite's extra grants", () => {
         },
       ].filter((extraGrants) => accepts({ extraGrants }))
     ).toStrictEqual([]);
+  });
+});
+
+const fields = {
+  kind: "fields",
+  name: "Example",
+  fields: ["branch", "key", "note"],
+  account: "branch",
+  headers: {
+    "x-key": { base64: "{key}" },
+    "x-branch": "{branch}",
+    "x-note": "{note}",
+  },
+  check: { url: `https://${apiHost}/v1/me`, holds: "/id" },
+} satisfies SignInInput;
+
+/** Whether the sign-in is taken with `count` more headers, each of `value`. */
+const withHeaders = (count: number, value = "Grasp") =>
+  signInSchema.safeParse({
+    ...fields,
+    headers: {
+      ...fields.headers,
+      ...Object.fromEntries(
+        Array.from({ length: count }, (_, at) => [`x-${at}`, value])
+      ),
+    },
+  }).success;
+
+describe("the headers a sign-in sets", () => {
+  it("are none that routes the request or describes its body, for one key or several fields", () => {
+    const refused = [
+      "x-http-method-override",
+      "x-http-method",
+      "x-method-override",
+      "x-original-url",
+      "x-rewrite-url",
+      "x-forwarded-host",
+      "connection",
+      "content-length",
+      "content-type",
+      "cookie",
+      "forwarded",
+      "grasp-egress",
+      "host",
+      "keep-alive",
+      "proxy-authorization",
+      "te",
+      "trailer",
+      "transfer-encoding",
+      "upgrade",
+    ];
+    const taken = [...refused, "x-api-key", "accept"].filter(
+      (header) =>
+        signInSchema.safeParse({ ...apiKey, header }).success ||
+        signInSchema.safeParse({
+          ...fields,
+          headers: { ...fields.headers, [header]: "DELETE" },
+        }).success
+    );
+    expect(taken).toStrictEqual(["x-api-key", "accept"]);
+  });
+
+  it("are at most 16, each with a value that arrives as it is written", () => {
+    expect({
+      most: withHeaders(13),
+      more: withHeaders(14),
+      spaced: withHeaders(1, "Grasp (joingrasp.com)"),
+      blank: withHeaders(1, "  "),
+      before: withHeaders(1, " Grasp"),
+      after: withHeaders(1, "Grasp "),
+    }).toStrictEqual({
+      most: true,
+      more: false,
+      spaced: true,
+      blank: false,
+      before: false,
+      after: false,
+    });
+  });
+
+  it("take what is typed only as a header carries it, unless it goes in base64", () => {
+    const signIn = signInSchema.parse(fields);
+    const fits = (given: Record<string, string>) =>
+      signIn.kind === "fields" &&
+      fieldsFit(signIn, { branch: "7", key: "k", note: "n", ...given });
+    const unsent = [
+      " 7",
+      "7 ",
+      "7\t",
+      "7\r\nx-a: 1",
+      "\u0000",
+      "\u007F",
+      "é",
+      "",
+    ];
+    expect({
+      inside: fits({ branch: "North 7", note: "a b" }),
+      key: unsent.map((key) => fits({ key })),
+      branch: unsent.map((branch) => fits({ branch })),
+      note: unsent.map((note) => fits({ note })),
+    }).toStrictEqual({
+      inside: true,
+      key: unsent.map(() => true),
+      branch: unsent.map(() => false),
+      note: unsent.map(() => false),
+    });
   });
 });

@@ -28,6 +28,7 @@ import {
 import type { PackageRegistryApi } from "./packages.ts";
 import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
 import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
+import { isRoutingHeader } from "./request-headers.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
 import { eventTypeSchema, recordsChangedSchema } from "./workflows.ts";
@@ -251,18 +252,14 @@ export const connectorClientMetadataPath =
 /** Longest server URL an admin may enter. */
 export const connectorUrlMaxLength = 2048;
 
-/** Headers a connector's key may not go in: connect and HTTP set them. */
+/**
+ * Headers a connector's key may not go in, beside those that route a
+ * request (`isRoutingHeader`): connect sets them, as it does every `mcp-*`.
+ */
 const forbiddenKeyHeaders: ReadonlySet<string> = new Set([
   "accept",
-  "connection",
   "content-length",
   "content-type",
-  "cookie",
-  "host",
-  "mcp-method",
-  "mcp-name",
-  "mcp-protocol-version",
-  "transfer-encoding",
 ]);
 
 /**
@@ -285,7 +282,10 @@ export const connectorKeyHeaderSchema = z
   .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/u)
   .transform((header) => header.toLowerCase())
   .refine(
-    (header) => !forbiddenKeyHeaders.has(header) && !header.startsWith("mcp-"),
+    (header) =>
+      !forbiddenKeyHeaders.has(header) &&
+      !header.startsWith("mcp-") &&
+      !isRoutingHeader(header),
     "A header connect sets itself"
   );
 
@@ -3560,6 +3560,8 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.host_invalid":
     "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used.",
+  "connection.field_invalid":
+    "Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters.",
   /** Core's clock asks again until no revoke of theirs is owed. */
   "connection.erase_pending":
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",

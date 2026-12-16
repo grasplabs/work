@@ -15,6 +15,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { EgressKind, Route } from "@grasp-os/runtime/connector";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { isRoutingHeader } from "@grasp-os/shared/request-headers";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -151,27 +152,15 @@ const egressAnswer = (
 };
 
 /**
- * Request headers the connector can't send: credentials (the token is
- * connect's to add); method overrides, which some providers (Google)
- * honour on a POST, turning it into a method the action doesn't declare
- * (Q11); path rewrites, which some servers and proxies (IIS) honour,
- * turning it into a path the action doesn't declare; and hop-by-hop
- * headers that could change the connection itself.
+ * Whether the connector can't send the header `name`: a credential (the
+ * token is connect's to add), or one that routes the request
+ * (`isRoutingHeader`), which some providers (Google) and servers (IIS)
+ * honour, turning it into a method or a path the action doesn't declare
+ * (Q11). No sign-in may set one of the latter either (runtime's
+ * sign-in.ts), as its headers are added after these are stripped.
  */
-const connectorHeadersRefused = [
-  "authorization",
-  "proxy-authorization",
-  "cookie",
-  "host",
-  "x-http-method-override",
-  "x-http-method",
-  "x-method-override",
-  "x-original-url",
-  "x-rewrite-url",
-  "upgrade",
-  "connection",
-  "te",
-];
+const isRefusedHeader = (name: string): boolean =>
+  name === "authorization" || isRoutingHeader(name);
 
 /**
  * Response headers never passed on: cookies, which may hold a session
@@ -719,15 +708,14 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
       if (remainingMs <= 0) {
         return undefined;
       }
-      const headers = new Headers(request.headers);
       // The credential's own headers too: the connector can't send another
       // key there, or a second copy that a provider might read first.
-      for (const name of [
-        ...connectorHeadersRefused,
-        ...Object.keys(sent.headers),
-      ]) {
-        headers.delete(name);
-      }
+      const headers = new Headers(
+        [...request.headers].filter(
+          ([name]) =>
+            !isRefusedHeader(name) && !Object.hasOwn(sent.headers, name)
+        )
+      );
       if (carries) {
         for (const [name, value] of Object.entries(sent.headers)) {
           headers.set(name, value);

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { headerCredential } from "./credential.ts";
+import type { Credential } from "./credential.ts";
 import { postToProvider, providerJson, requestBudget } from "./event-kinds.ts";
 import type { ProviderAccess } from "./event-kinds.ts";
 
@@ -31,10 +33,14 @@ const peopleFields = [
 ] as const;
 
 /** The key as HiBob's API takes it: Basic auth of `<id>:<token>`. */
-export const hibobCredential = (key: string) => ({
-  headers: { authorization: `Basic ${btoa(key)}` },
-  secrets: [btoa(key), key],
-});
+export const hibobCredential = (key: string): Credential => {
+  const { headers, secrets } = headerCredential(
+    "authorization",
+    btoa(key),
+    "Basic "
+  );
+  return { headers, secrets: [...secrets, key] };
+};
 
 const searchSchema = z.object({ employees: z.array(z.unknown()) });
 

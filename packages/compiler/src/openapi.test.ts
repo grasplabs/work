@@ -563,8 +563,11 @@ describe("a spec as tools", () => {
     expect(source).toContain(
       `scheme: "words", server: ${JSON.stringify(reading.server)}, list: ${JSON.stringify(reading.list)} } as const;`
     );
-    // Its statements are any connector's, but for the sign-in it has none of.
-    expect(statements(source)).toHaveLength(sourceStatements.length - 1);
+    // Its statements are any connector's, but for the sign-in it has none
+    // of, and the page after one, as its lists count theirs.
+    expect(statements(source)).toStrictEqual(
+      sourceStatements.toSpliced(4, 1, "VariableDeclaration")
+    );
   });
 
   it("refuses an API's address no connector may call, whoever gives it", async () => {
@@ -578,6 +581,9 @@ describe("a spec as tools", () => {
       "https://{company}.example.test/{version}",
       "https://{company}.example.test/v2?key=1",
       "https://127.0.0.1",
+      // A whole host: nothing of it would be the vendor's.
+      "https://{host}",
+      "https://{host}/v2",
     ];
     const ends = await Promise.allSettled(
       servers.map(async (server) => await readSpec(text, url, { server }))
@@ -1186,6 +1192,38 @@ describe("a hostile spec", () => {
       list?.page?.item.kind === "object" && Object.keys(list.page.item.fields)
     ).toStrictEqual([quote, "ok"]);
     expect(statements(source)).toStrictEqual(sourceStatements);
+  });
+
+  it("can't write code through what a parameter says, or what the generator is told of its lists", async () => {
+    const breakout = `"'\`\${globalThis.pwned}\`\n*/ }); globalThis.pwned = 1; //\u2028`;
+    const items = breakout.slice(0, 64);
+    const page = `p${breakout}`.slice(0, 64);
+    const text = specText({
+      "/deals": {
+        get: {
+          summary: breakout,
+          parameters: [
+            {
+              name: page,
+              in: "query",
+              description: breakout,
+              schema: { type: "string" },
+            },
+          ],
+          responses: ok({}),
+        },
+      },
+    });
+    const { source, spec } = await generateConnector(text, url, {
+      list: { items, page },
+    });
+    expect(
+      spec.operations.map(({ page: paged }) => [paged?.items, paged?.counted])
+    ).toStrictEqual([[[items], page]]);
+    // One more than any source's: the page after one, where they are counted.
+    expect(statements(source)).toStrictEqual(
+      sourceStatements.toSpliced(5, 0, "VariableDeclaration")
+    );
   });
 
   it("can't name a route outside the API or with what a path may not hold", async () => {

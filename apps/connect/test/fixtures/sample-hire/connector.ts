@@ -29,6 +29,7 @@ export default defineConnector({
     headers: {
       "x-hire-key": { prefix: "Hire ", base64: "{key}:{secret}" },
       "x-hire-branch": "{branch}",
+      accept: "application/vnd.sample-hire+json",
       "user-agent": "Grasp (joingrasp.com)",
     },
     check: {
