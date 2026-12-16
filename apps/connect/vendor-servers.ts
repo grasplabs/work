@@ -915,7 +915,7 @@ export const vendorServers: readonly VendorServer[] = [
   {
     name: "jam",
     title: "Jam",
-    catalog: { group: "Developer tools", categories: ["Bug reports"] },
+    catalog: { group: "Developer tools", categories: ["Bug reporting"] },
     mcp: { url: "https://mcp.jam.dev/mcp", registration: "dcr" },
   },
   {
@@ -2313,7 +2313,7 @@ export const vendorServers: readonly VendorServer[] = [
     // The tools that read generate nothing.
     name: "v0",
     title: "v0",
-    catalog: { group: "Developer tools", categories: ["App building"] },
+    catalog: { group: "Developer tools", categories: ["App builder"] },
     mcp: { url: "https://v0.app/api/mcp", registration: "dcr" },
   },
   {
