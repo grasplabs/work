@@ -121,6 +121,12 @@ const renderCard = async (
     await router.load();
   });
   await settled();
+  if (proposal.kind === "add_mcp") {
+    act(() => {
+      button("Review")?.click();
+    });
+    await settled();
+  }
   return { sent, router };
 };
 
@@ -133,6 +139,26 @@ describe(ConnectorProposalCard, () => {
       root = undefined;
     }
     document.body.innerHTML = "";
+  });
+
+  it("discards edits on Cancel and lets the person review the original server again", async () => {
+    const { sent } = await renderCard({
+      kind: "add_mcp",
+      name: "Granola",
+      url: "https://mcp.granola.ai/mcp",
+      auth: { kind: "oauth" },
+    });
+    await type(field("Server URL"), "https://other.example/mcp");
+    act(() => {
+      button("Cancel")?.click();
+    });
+    await settled();
+    act(() => {
+      button("Review")?.click();
+    });
+    await settled();
+    expect(field("Server URL").value).toBe("https://mcp.granola.ai/mcp");
+    expect(sent).toStrictEqual([]);
   });
 
   it("shows Name, Server URL and sign-in method for add_mcp, calls addConnector on click, and flips to Connect link", async () => {

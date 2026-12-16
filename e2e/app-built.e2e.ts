@@ -57,6 +57,12 @@ test("a builder makes an App from what they want done, shares it with their team
     name: "Here's what Grasp will make",
   });
   await expect(plan.getByText(appPlanned)).toBeVisible(agentTurn);
+  const review = plan.getByRole("button", { name: "Review", exact: true });
+  await review.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Plan", exact: true });
+  await expect(sheet.getByText("The sales team")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(review).toBeFocused();
   // Build it lands on the App once core made it and started the chat's
   // turn (a read from core: on a loaded stack, past the 5 s an assertion
   // waits by default), its bar naming it, while the chat beside it builds

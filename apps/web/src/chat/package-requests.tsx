@@ -136,7 +136,7 @@ const PackageRequest = ({
   const count = Object.keys(request.lock.packages).length;
   const removed = formatList(request.removed);
   return (
-    <ChatCard narrow label={t`The agent asks for npm packages for ${subject}`}>
+    <ChatCard label={t`Packages for ${subject}`}>
       {pause.held ? <PauseNote id={pauseId} /> : null}
       <CardHead
         mark={
@@ -145,7 +145,7 @@ const PackageRequest = ({
           </CardDisc>
         }
       >
-        <Trans>The agent asks for npm packages for {subject}</Trans>
+        <Trans>Packages for {subject}</Trans>
       </CardHead>
       <Text size="sm" wrap="anywhere">
         {request.purpose}
@@ -164,33 +164,25 @@ const PackageRequest = ({
               ]),
           {
             id: "count",
-            label: t`With what they bring`,
+            label: t`Total`,
             value: plural(count, { one: "# package", other: "# packages" }),
           },
         ]}
       />
       <Findings findings={request.findings} />
-      <Text color="muted" size="sm">
-        <Trans>
-          Nothing uses them until you approve. Known malware is always refused.
-        </Trans>
-      </Text>
       <FailureLine>{failure}</FailureLine>
-      <CardFoot
-        end={
-          <DecisionButton
-            disabled={busy}
-            label={t`Deny the packages for ${subject}`}
-            onPress={async () => {
-              await decide(false);
-            }}
-            pausedBy={pausedBy}
-            variant="ghost"
-          >
-            <Trans>Deny</Trans>
-          </DecisionButton>
-        }
-      >
+      <CardFoot>
+        <DecisionButton
+          disabled={busy}
+          label={t`Cancel the package request for ${subject}`}
+          onPress={async () => {
+            await decide(false);
+          }}
+          pausedBy={pausedBy}
+          variant="ghost"
+        >
+          <Trans>Cancel</Trans>
+        </DecisionButton>
         <DecisionButton
           disabled={busy}
           label={t`Approve the packages for ${subject}`}

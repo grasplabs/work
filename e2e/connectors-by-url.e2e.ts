@@ -124,7 +124,7 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   await expect(messages.getByText(linearAsked)).toBeVisible({
     timeout: 30_000,
   });
-  await person.getByRole("button", { name: /^Grant /u }).click();
+  await person.getByRole("button", { name: /^Allow /u }).click();
   const box = person.getByRole("textbox", { name: "Ask Grasp" });
   await box.fill("Now look.");
   await box.press("Enter");

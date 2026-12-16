@@ -1,19 +1,18 @@
 import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@grasp-os/ui/components/card";
-import { KeyValueList } from "@grasp-os/ui/components/key-value";
-import { ArrowRightIcon, CircleCheckIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@grasp-os/ui/components/sheet";
+import { Text } from "@grasp-os/ui/components/text";
+import { CableIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
@@ -21,7 +20,10 @@ import {
   ConnectorForm,
   useConnectorForm,
 } from "../connections/connector-form.tsx";
+import type { TypedConnector } from "../connections/connector-form.tsx";
 import { integrationKey } from "../connections/integrations.ts";
+import { ProviderMark } from "../connections/provider-mark.tsx";
+import { CardDisc, CardHead, CardFoot, ChatCard } from "./chat-card.tsx";
 
 // Inline chat cards for adding a custom MCP server or connecting an offered
 // app from Grasp's web chat (`proposeAddMcp` / `proposeConnectApp`).
@@ -42,67 +44,43 @@ type ConnectAppProposal = Extract<
   { kind: "connect_app" }
 >;
 
-const styles = stylex.create({
-  headerRow: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space["2"],
-  },
-});
-
-/** Shown once the admin has added the custom MCP server from the card. */
-const AddedMcpCard = ({
+/** A proposed or existing connection always opens its own page. */
+const ConnectionLink = ({
   id,
   name,
-  url,
+  title,
+  action,
+  detail,
+  source = "connector",
 }: {
   id: string;
   name: string;
-  url: string;
-}) => {
-  const { t } = useLingui();
-  return (
-    <Card asChild>
-      <section aria-label={t`Custom MCP added`}>
-        <CardHeader>
-          <div {...stylex.props(styles.headerRow)}>
-            <CardTitle>{name}</CardTitle>
-            <Badge icon={CircleCheckIcon} variant="success">
-              {t`Added`}
-            </Badge>
-          </div>
-          <CardDescription>
-            {t`This MCP server is now in your catalog. Connect it on its page to start using its tools.`}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <KeyValueList
-            items={[
-              {
-                id: "url",
-                label: t`Server URL`,
-                value: url,
-                mono: true,
-              },
-            ]}
-          />
-        </CardContent>
-        <CardFooter>
-          <Button asChild>
-            <Link
-              params={{ integration: integrationKey("connector", id) }}
-              to="/connectors/$integration"
-            >
-              {t`Connect ${name}`}
-              <Icon icon={ArrowRightIcon} />
-            </Link>
-          </Button>
-        </CardFooter>
-      </section>
-    </Card>
-  );
-};
+  title: string;
+  action: string;
+  detail?: string | undefined;
+  source?: ConnectAppProposal["source"];
+}) => (
+  <ChatCard label={title}>
+    <CardHead mark={<ProviderMark size="xs" id={id} name={name} logo={null} />}>
+      {title}
+    </CardHead>
+    {detail === undefined ? null : (
+      <Text size="sm" color="muted" wrap="anywhere">
+        {detail}
+      </Text>
+    )}
+    <CardFoot>
+      <Button asChild size="sm">
+        <Link
+          params={{ integration: integrationKey(source, id) }}
+          to="/connectors/$integration"
+        >
+          {action}
+        </Link>
+      </Button>
+    </CardFoot>
+  </ChatCard>
+);
 
 /** Admin confirmation card for adding a custom MCP server by URL. */
 const AddMcpCard = ({ proposal }: { proposal: AddMcpProposal }) => {
@@ -116,41 +94,83 @@ const AddMcpCard = ({ proposal }: { proposal: AddMcpProposal }) => {
     name: string;
     url: string;
   }>();
-  const form = useConnectorForm(
-    {
-      name: proposal.name,
-      url: proposal.url,
-      companyNetwork: proposal.companyNetwork === true,
-      kind: auth.kind,
-      header: auth.kind === "header" ? auth.header : "",
-      clientId: auth.kind === "oauth" ? (auth.clientId ?? "") : "",
-      clientSecret: "",
-    },
-    (id, { name, url }) => {
-      setAdded({ id, name, url });
-      void router.invalidate();
-    }
-  );
+  const initial: TypedConnector = {
+    name: proposal.name,
+    url: proposal.url,
+    companyNetwork: proposal.companyNetwork === true,
+    kind: auth.kind,
+    header: auth.kind === "header" ? auth.header : "",
+    clientId: auth.kind === "oauth" ? (auth.clientId ?? "") : "",
+    clientSecret: "",
+  };
+  const form = useConnectorForm(initial, (id, { name, url }) => {
+    setAdded({ id, name, url });
+    void router.invalidate();
+  });
 
   if (added !== undefined) {
-    return <AddedMcpCard id={added.id} name={added.name} url={added.url} />;
+    const { id, name, url } = added;
+    return (
+      <ConnectionLink
+        id={id}
+        name={name}
+        detail={url}
+        title={t`Added ${name}`}
+        action={t`Connect ${name}`}
+      />
+    );
   }
 
+  const { name, url } = proposal;
+  const title = t`Add ${name} as a custom MCP server`;
+  const method =
+    auth.kind === "oauth"
+      ? t`OAuth (sign in with account)`
+      : t`API key (HTTP header)`;
   return (
-    <Card asChild>
-      <section aria-label={t`Add a custom MCP`}>
-        <CardHeader>
-          <div {...stylex.props(styles.headerRow)}>
-            <CardTitle>{t`Add a custom MCP`}</CardTitle>
-            {form.typed.companyNetwork ? (
-              <Badge variant="secondary">{t`Company network`}</Badge>
-            ) : null}
-          </div>
-          <CardDescription>
-            {t`Review the server URL and sign-in method. Nothing is added until you click Add MCP.`}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+    <Sheet
+      onOpenChange={(open, details) => {
+        if (open) {
+          return;
+        }
+        if (form.busy) {
+          details.cancel();
+          return;
+        }
+        // Cancelling discards the edits, including any client secret.
+        form.change(initial);
+        form.setAdvanced(initial.companyNetwork || initial.clientId !== "");
+      }}
+    >
+      <ChatCard label={title}>
+        <CardHead
+          mark={
+            <CardDisc>
+              <Icon icon={CableIcon} />
+            </CardDisc>
+          }
+        >
+          {title}
+        </CardHead>
+        <Text size="sm" wrap="anywhere">
+          {url}
+        </Text>
+        <Text size="sm" color="muted" wrap="anywhere">
+          {proposal.companyNetwork === true
+            ? t`Private company network`
+            : method}
+        </Text>
+        <CardFoot>
+          <SheetTrigger asChild>
+            <Button size="sm">{t`Review`}</Button>
+          </SheetTrigger>
+        </CardFoot>
+      </ChatCard>
+      <SheetContent>
+        <SheetHeader>
+          <SheetTitle>{t`Add a custom MCP`}</SheetTitle>
+        </SheetHeader>
+        <SheetBody>
           <ConnectorForm
             form={form}
             id={formId}
@@ -161,9 +181,11 @@ const AddMcpCard = ({ proposal }: { proposal: AddMcpProposal }) => {
               });
             }}
           />
-        </CardContent>
-        <CardFooter>
+        </SheetBody>
+        <SheetFooter>
+          <SheetClose disabled={form.busy}>{t`Cancel`}</SheetClose>
           <Button
+            size="sm"
             disabled={form.busy}
             form={formId}
             status={form.busy ? "loading" : "idle"}
@@ -171,114 +193,51 @@ const AddMcpCard = ({ proposal }: { proposal: AddMcpProposal }) => {
           >
             {t`Add MCP`}
           </Button>
-        </CardFooter>
-      </section>
-    </Card>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
   );
 };
 
-/** Card for an MCP server URL that is already present in the catalog. */
+/** Keep the exact address visible, even for an existing server. */
 const ExistingMcpCard = ({ proposal }: { proposal: ExistingMcpProposal }) => {
   const { t } = useLingui();
-  const { name } = proposal;
-  let description = t`This MCP server is already in your catalog. Open its page to connect it.`;
-  if (proposal.connected) {
-    description = t`This MCP server is already added and connected.`;
-  } else if (!proposal.offered) {
-    description = t`This MCP server is already in your catalog, though it is currently hidden.`;
+  const { name, id, connected, offered, url } = proposal;
+  let title = t`${name} is already added`;
+  if (connected) {
+    title = t`${name} is connected`;
+  } else if (!offered) {
+    title = t`${name} is hidden from the catalog`;
   }
   return (
-    <Card asChild>
-      <section aria-label={t`${name} is already added`}>
-        <CardHeader>
-          <div {...stylex.props(styles.headerRow)}>
-            <CardTitle>{t`${name} is already added`}</CardTitle>
-            {proposal.connected ? (
-              <Badge icon={CircleCheckIcon} variant="success">
-                {t`Connected`}
-              </Badge>
-            ) : (
-              <Badge variant="secondary">{t`In catalog`}</Badge>
-            )}
-          </div>
-          <CardDescription>{description}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <KeyValueList
-            items={[
-              {
-                id: "url",
-                label: t`Server URL`,
-                value: proposal.url,
-                mono: true,
-              },
-            ]}
-          />
-        </CardContent>
-        <CardFooter>
-          <Button asChild>
-            <Link
-              params={{
-                integration: integrationKey("connector", proposal.id),
-              }}
-              to="/connectors/$integration"
-            >
-              {proposal.connected ? t`Open ${name}` : t`Open and connect`}
-              <Icon icon={ArrowRightIcon} />
-            </Link>
-          </Button>
-        </CardFooter>
-      </section>
-    </Card>
+    <ConnectionLink
+      id={id}
+      name={name}
+      title={title}
+      detail={url}
+      action={connected || !offered ? t`Open ${name}` : t`Open and connect`}
+    />
   );
 };
 
-/** Card linking straight to an offered catalog app's connector page. */
 const ConnectAppCard = ({ proposal }: { proposal: ConnectAppProposal }) => {
   const { t } = useLingui();
-  const { name } = proposal;
-  let description = t`Open its page to check how this app is connected for your organization.`;
-  if (proposal.connected) {
-    description = t`Open its page to manage accounts, permissions, or tools.`;
-  } else if (!proposal.offered) {
-    description = t`This app is currently hidden from the catalog. Open its page to manage its availability.`;
-  } else if (proposal.canConnect) {
-    description = t`Open its page to sign in and connect it to Grasp.`;
+  const { name, id, connected, offered, canConnect, source } = proposal;
+  const connect = !connected && offered && canConnect;
+  let title = name;
+  if (connected) {
+    title = t`${name} is connected`;
+  } else if (!offered) {
+    title = t`${name} is hidden from the catalog`;
   }
-  const title = proposal.connected
-    ? t`${name} is connected`
-    : t`Connect ${name}`;
   return (
-    <Card asChild>
-      <section aria-label={title}>
-        <CardHeader>
-          <div {...stylex.props(styles.headerRow)}>
-            <CardTitle>{title}</CardTitle>
-            {proposal.connected ? (
-              <Badge icon={CircleCheckIcon} variant="success">
-                {t`Connected`}
-              </Badge>
-            ) : null}
-          </div>
-          <CardDescription>{description}</CardDescription>
-        </CardHeader>
-        <CardFooter>
-          <Button asChild>
-            <Link
-              params={{
-                integration: integrationKey(proposal.source, proposal.id),
-              }}
-              to="/connectors/$integration"
-            >
-              {proposal.connected || !proposal.canConnect
-                ? t`Open ${name}`
-                : t`Connect ${name}`}
-              <Icon icon={ArrowRightIcon} />
-            </Link>
-          </Button>
-        </CardFooter>
-      </section>
-    </Card>
+    <ConnectionLink
+      id={id}
+      name={name}
+      source={source}
+      title={title}
+      action={connect ? t`Connect ${name}` : t`Open ${name}`}
+    />
   );
 };
 

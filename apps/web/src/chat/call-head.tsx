@@ -7,6 +7,7 @@ import {
   font,
   media,
   size,
+  radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
@@ -22,13 +23,8 @@ import type { CardCall } from "./approval-parts.tsx";
 import { tellingOf } from "./held-summary.ts";
 import type { Editing } from "./held-text.tsx";
 
-// The head of a held call's card: the mark of the product it acts in, one
-// line of what it is (who an email goes to and its subject; a call's
-// sentence and the value that says most of it), the chevron that opens
-// and closes the card, and at its end the one press it takes, or how it
-// stands. It stays where it is through all of that: only its ground turns
-// and its chevron, so nothing under the pointer moves.
-
+// Show the action and account above the open draft. When collapsed,
+// identify it by recipient and subject, event time or most telling value.
 const styles = stylex.create({
   head: {
     [iconVars.size]: size.iconSm,
@@ -36,21 +32,8 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     boxSizing: "border-box",
-    // As tall as two of the card's corners, so a closed card is a pill,
-    // and a press at its end lies in that corner, one step in.
     minHeight: space["12"],
     paddingInlineEnd: space["2"],
-    borderRadius: space["6"],
-    transitionProperty: "background-color",
-    transitionDuration: duration.ui,
-    transitionTimingFunction: duration.ease,
-  },
-  // Open: a ground of its own over what it holds.
-  open: {
-    borderEndStartRadius: 0,
-    borderEndEndRadius: 0,
-    backgroundColor: colors.muted,
-    boxShadow: `0 1px 0 ${colors.borderStrongColor}`,
   },
   // The line, the whole of it a press where there is something to open.
   line: {
@@ -63,10 +46,10 @@ const styles = stylex.create({
     minHeight: space["12"],
     margin: 0,
     paddingBlock: 0,
-    paddingInlineStart: space["3"],
+    paddingInlineStart: space["4"],
     paddingInlineEnd: space["2"],
     borderWidth: 0,
-    borderRadius: space["6"],
+    borderRadius: radius.xl,
     backgroundColor: "transparent",
     color: "inherit",
     fontFamily: font.sans,
@@ -104,7 +87,6 @@ const styles = stylex.create({
     display: "inline-flex",
     flexShrink: 0,
     alignItems: "center",
-    // How it stands is a smaller pill than a press: as far in as it is high.
     paddingInlineEnd: {
       default: 0,
       ":has(output)": space["1"],
@@ -112,7 +94,7 @@ const styles = stylex.create({
   },
 });
 
-/** The mark of where a call acts, named: nothing else of its card says so. */
+/** The mark of where a call acts, named even when closed. */
 const WhereMark = ({ call: { where, makes } }: { call: CardCall }) => {
   const product = productOf(where.provider, makes);
   return (
@@ -131,11 +113,22 @@ const WhereMark = ({ call: { where, makes } }: { call: CardCall }) => {
 /** A call on one line: what it is first, then what tells it from another like it. */
 const useLine = (
   call: CardCall,
-  editing: Editing
+  editing: Editing,
+  open: boolean
 ): { lead: string; rest: string | undefined } => {
   const { t } = useLingui();
   const minute = useMinute();
   const { draft } = call;
+  if (open) {
+    return {
+      lead: call.what,
+      rest:
+        call.where.provider === "" || call.appWrite === true
+          ? undefined
+          : (productOf(call.where.provider, call.makes)?.name ??
+            call.where.name),
+    };
+  }
   if (draft === undefined) {
     return {
       lead: call.what,
@@ -209,7 +202,7 @@ export const CallHead = ({
   end?: ReactNode;
 }) => {
   const { t } = useLingui();
-  const { lead, rest } = useLine(call, editing);
+  const { lead, rest } = useLine(call, editing, open);
   const line = (
     <>
       <WhereMark call={call} />
@@ -229,7 +222,7 @@ export const CallHead = ({
     </>
   );
   return (
-    <div {...stylex.props(styles.head, open && styles.open)}>
+    <div {...stylex.props(styles.head)}>
       {opens ? (
         <CollapsibleTrigger asChild>
           <button

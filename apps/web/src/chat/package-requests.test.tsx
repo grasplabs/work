@@ -262,7 +262,7 @@ describe("the chat's package requests", () => {
 
   it("carries nothing on when the packages are denied, or the approval is refused", async () => {
     const denied = await shown();
-    await press("Deny the packages for Invoice Manager");
+    await press("Cancel the package request for Invoice Manager");
     const deniedOn = denied.carriedOn();
     act(() => {
       root?.unmount();

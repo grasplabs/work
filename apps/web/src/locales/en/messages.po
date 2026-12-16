@@ -1224,6 +1224,10 @@ msgstr "{name} is empty."
 msgid "{name} is erased."
 msgstr "{name} is erased."
 
+#: src/chat/connector-proposal-card.tsx
+msgid "{name} is hidden from the catalog"
+msgstr "{name} is hidden from the catalog"
+
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} is live"
@@ -2458,6 +2462,7 @@ msgstr "Accepted"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-settings.tsx
+#: src/chat/connection-requests.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -2482,6 +2487,10 @@ msgstr "Access & connections"
 #: src/apps/app-settings.tsx
 msgid "Access and ownership"
 msgstr "Access and ownership"
+
+#: src/chat/connection-requests.tsx
+msgid "Access ends when you delete this chat. You still confirm what Grasp sends or changes."
+msgstr "Access ends when you delete this chat. You still confirm what Grasp sends or changes."
 
 #: src/drafts/share-access.tsx
 msgid "Access for {name}"
@@ -2645,6 +2654,10 @@ msgstr "Add {appName}"
 #: src/frame/ui-words.tsx
 msgid "Add {model} to favourites"
 msgstr "Add {model} to favourites"
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Add {name} as a custom MCP server"
+msgstr "Add {name} as a custom MCP server"
 
 #: src/activity/audit-event.tsx
 msgid "Add {section}"
@@ -2892,10 +2905,6 @@ msgstr ""
 msgid "Add your teams and people first."
 msgstr "Add your teams and people first."
 
-#: src/chat/connector-proposal-card.tsx
-msgid "Added"
-msgstr "Added"
-
 #: src/frame/ui-words.tsx
 msgctxt "a changed line"
 msgid "Added"
@@ -2921,6 +2930,10 @@ msgstr "Added"
 msgctxt "note property: what a source added"
 msgid "Added"
 msgstr "Added"
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Added {name}"
+msgstr "Added {name}"
 
 #: src/apps/app-integrations.tsx
 msgid "Added {name} to the list"
@@ -3255,6 +3268,7 @@ msgstr "All steps done"
 msgid "All workflows"
 msgstr "All workflows"
 
+#: src/chat/connection-requests.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Allow"
 msgstr "Allow"
@@ -3264,6 +3278,11 @@ msgctxt "let a workflow's trigger start it"
 msgid "Allow"
 msgstr "Allow"
 
+#: src/chat/connection-requests.tsx
+msgid "Allow {app} in this chat"
+msgstr "Allow {app} in this chat"
+
+#: src/chat/connection-requests.tsx
 #: src/connections/app/words.ts
 msgid "Allow {name}"
 msgstr "Allow {name}"
@@ -3769,6 +3788,7 @@ msgstr "Anyone in your company"
 msgid "Anyone who builds and has a role in {name} can now start a new app from it. {name} itself stays as it is."
 msgstr "Anyone who builds and has a role in {name} can now start a new app from it. {name} itself stays as it is."
 
+#: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "API key (HTTP header)"
 msgstr "API key (HTTP header)"
@@ -3814,6 +3834,10 @@ msgstr "Applications"
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Applications and systems across teams"
+
+#: src/chat/call-foot.tsx
+msgid "Apply"
+msgstr "Apply"
 
 #: src/settings/ai-providers.tsx
 msgid "Approaching monthly limit"
@@ -4536,6 +4560,7 @@ msgstr "Awaiting approval"
 #: src/apps/app-plan-view.tsx
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
+#: src/chat/plan-card.tsx
 #: src/connections/integrations-sidebar.tsx
 #: src/frame/app-sidebar.tsx
 #: src/frame/ui-words.tsx
@@ -4843,6 +4868,7 @@ msgid "Build an App to onboard new hires: each person's start date, their checkl
 msgstr "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
 
 #: src/chat/build-progress.tsx
+#: src/chat/plan-card.tsx
 msgid "Build it"
 msgstr "Build it"
 
@@ -5029,8 +5055,12 @@ msgstr "Can't be shown right now."
 #: src/brain/upload-files-dialog.tsx
 #: src/chat/answer-words.tsx
 #: src/chat/brain-questions.tsx
+#: src/chat/call-foot.tsx
 #: src/chat/chat-window.tsx
+#: src/chat/connection-requests.tsx
+#: src/chat/connector-proposal-card.tsx
 #: src/chat/delete-chat-dialog.tsx
+#: src/chat/package-requests.tsx
 #: src/connections/add-connector.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/frame/ui-words.tsx
@@ -5061,6 +5091,18 @@ msgstr "Cancel"
 #: src/frame/ui-words.tsx
 msgid "Cancel dictation"
 msgstr "Cancel dictation"
+
+#: src/chat/package-requests.tsx
+msgid "Cancel the package request for {subject}"
+msgstr "Cancel the package request for {subject}"
+
+#: src/chat/connection-requests.tsx
+msgid "Cancel: {name}"
+msgstr "Cancel: {name}"
+
+#: src/chat/call-foot.tsx
+msgid "Cancel: {what}"
+msgstr "Cancel: {what}"
 
 #: src/home/home-page.tsx
 msgid "Cards"
@@ -5178,6 +5220,10 @@ msgstr "Change name and look"
 msgid "Change picture"
 msgstr "Change picture"
 
+#: src/chat/plan-card.tsx
+msgid "Change plan"
+msgstr "Change plan"
+
 #: src/interview/summary.tsx
 msgid "Change something"
 msgstr "Change something"
@@ -5198,10 +5244,6 @@ msgstr "Change the link /{link}"
 #: src/settings/workspace-name.tsx
 msgid "Change the logo"
 msgstr "Change the logo"
-
-#: src/chat/build-progress.tsx
-msgid "Change the plan"
-msgstr "Change the plan"
 
 #: src/settings/stephen-settings.tsx
 msgid "Change their own"
@@ -6113,10 +6155,6 @@ msgstr "Company facts"
 msgid "Company Knowledge"
 msgstr "Company Knowledge"
 
-#: src/chat/connector-proposal-card.tsx
-msgid "Company network"
-msgstr "Company network"
-
 #: src/agents/new-agent-steps.tsx
 msgid "Company records, once confirmed"
 msgstr "Company records, once confirmed"
@@ -6372,7 +6410,6 @@ msgstr "connected"
 
 #: src/agents/new-agent-steps.tsx
 #: src/brain/brain.ts
-#: src/chat/connector-proposal-card.tsx
 #: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
@@ -7062,10 +7099,6 @@ msgstr "current step"
 msgid "Custom link"
 msgstr "Custom link"
 
-#: src/chat/connector-proposal-card.tsx
-msgid "Custom MCP added"
-msgstr "Custom MCP added"
-
 #: src/connections/connector-information.tsx
 msgctxt "where a connector comes from"
 msgid "Custom MCP server"
@@ -7220,7 +7253,6 @@ msgstr "Decision not found"
 
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/chat/call-foot.tsx
 #: src/home/home-mail-body.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
@@ -7230,10 +7262,6 @@ msgstr "Decline"
 msgctxt "a workflow's decision"
 msgid "Decline"
 msgstr "Decline"
-
-#: src/chat/call-foot.tsx
-msgid "Decline: {what}"
-msgstr "Decline: {what}"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/frame/ui-words.tsx
@@ -7541,19 +7569,6 @@ msgstr "Denied"
 msgid "Denied packages"
 msgstr "Denied packages"
 
-#: src/chat/connection-requests.tsx
-#: src/chat/package-requests.tsx
-msgid "Deny"
-msgstr "Deny"
-
-#: src/chat/connection-requests.tsx
-msgid "Deny {name}"
-msgstr "Deny {name}"
-
-#: src/chat/package-requests.tsx
-msgid "Deny the packages for {subject}"
-msgstr "Deny the packages for {subject}"
-
 #: ../research/client/results.tsx
 msgid "Dependencies"
 msgstr "Dependencies"
@@ -7608,6 +7623,7 @@ msgstr "Desktop"
 #: src/activity/audit-event.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
+#: src/chat/connection-requests.tsx
 #: src/home/home-yes-no.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/identity-card.tsx
@@ -10265,14 +10281,6 @@ msgstr "Got it, I’ll start with them."
 msgid "Got it."
 msgstr "Got it."
 
-#: src/chat/connection-requests.tsx
-msgid "Grant"
-msgstr "Grant"
-
-#: src/chat/connection-requests.tsx
-msgid "Grant {name}"
-msgstr "Grant {name}"
-
 #: src/activity/pending.tsx
 msgid "Grant {who}?"
 msgstr "Grant {who}?"
@@ -11589,10 +11597,6 @@ msgstr "In {teams} documents"
 msgid "In an hour"
 msgstr "In an hour"
 
-#: src/chat/connector-proposal-card.tsx
-msgid "In catalog"
-msgstr "In catalog"
-
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
 msgstr "In one chat only, for {requester}"
@@ -11621,10 +11625,6 @@ msgstr "In the company's documents"
 #: src/agents/agent-wakes.tsx
 msgid "In the company's time zone"
 msgstr "In the company's time zone"
-
-#: src/chat/connection-requests.tsx
-msgid "In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm."
-msgstr "In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm."
 
 #: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
@@ -11988,10 +11988,6 @@ msgstr "It isn’t shared with anyone."
 #: src/brain/gap-actions.tsx
 msgid "It leaves the open questions, with no answer, and nobody is asked about it any more. It can't be opened again."
 msgstr "It leaves the open questions, with no answer, and nobody is asked about it any more. It can't be opened again."
-
-#: src/chat/connection-requests.tsx
-msgid "It may"
-msgstr "It may"
 
 #: src/brain/brain-not-found.tsx
 #: src/frame/page-states.tsx
@@ -13232,10 +13228,6 @@ msgstr "Main model"
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
 msgstr "Make {name} an admin?"
-
-#: src/chat/approvals.tsx
-msgid "Make a change in this app"
-msgstr "Make a change in this app"
 
 #: src/settings/event-sources.tsx
 msgid "Make a new secret"
@@ -15197,10 +15189,6 @@ msgstr "Nothing is kept yet."
 msgid "Nothing is left to check."
 msgstr "Nothing is left to check."
 
-#: src/chat/plan-card.tsx
-msgid "Nothing is made until you say Build it. You can change any of it first."
-msgstr "Nothing is made until you say Build it. You can change any of it first."
-
 #: src/brain/skills-page.tsx
 msgid "Nothing is proposed to you right now."
 msgstr "Nothing is proposed to you right now."
@@ -15305,10 +15293,6 @@ msgstr "Nothing to pick documents from is connected yet."
 msgid "Nothing to run yet"
 msgstr "Nothing to run yet"
 
-#: src/chat/package-requests.tsx
-msgid "Nothing uses them until you approve. Known malware is always refused."
-msgstr "Nothing uses them until you approve. Known malware is always refused."
-
 #: src/apps/app-data.tsx
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "Nothing was added. Fix these rows and try again."
@@ -15388,6 +15372,7 @@ msgctxt "a kind of value"
 msgid "Number"
 msgstr "Number"
 
+#: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "OAuth (sign in with account)"
 msgstr "OAuth (sign in with account)"
@@ -15948,18 +15933,6 @@ msgstr "Open it on a phone or computer with a microphone, in a quiet place. Read
 msgid "Open it to them"
 msgstr "Open it to them"
 
-#: src/chat/connector-proposal-card.tsx
-msgid "Open its page to check how this app is connected for your organization."
-msgstr "Open its page to check how this app is connected for your organization."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Open its page to manage accounts, permissions, or tools."
-msgstr "Open its page to manage accounts, permissions, or tools."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Open its page to sign in and connect it to Grasp."
-msgstr "Open its page to sign in and connect it to Grasp."
-
 #: src/workflows/run-page.tsx
 msgid "Open its steps"
 msgstr "Open its steps"
@@ -16322,6 +16295,10 @@ msgstr "Package requests"
 #: src/chat/package-requests.tsx
 msgid "Packages"
 msgstr "Packages"
+
+#: src/chat/package-requests.tsx
+msgid "Packages for {subject}"
+msgstr "Packages for {subject}"
 
 #: src/home/home-item-text.ts
 msgid "Packages of {name} were revoked as malware"
@@ -16807,6 +16784,7 @@ msgstr "Plan"
 #: src/apps/app-plan-view.tsx
 #: src/chat/app-plan-card.tsx
 #: src/chat/composer.tsx
+#: src/chat/plan-card.tsx
 msgctxt "what Grasp will build, before it builds it"
 msgid "Plan"
 msgstr "Plan"
@@ -17036,6 +17014,7 @@ msgstr "Print or save as PDF"
 msgid "Privacy"
 msgstr "Privacy"
 
+#: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "Private company network"
 msgstr "Private company network"
@@ -18448,6 +18427,8 @@ msgid "Returns"
 msgstr "Returns"
 
 #: src/chat/app-plan-card.tsx
+#: src/chat/connector-proposal-card.tsx
+#: src/chat/plan-card.tsx
 #: src/home/home-decision-body.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Review"
@@ -18470,12 +18451,9 @@ msgid "Review the plan in chat."
 msgstr "Review the plan in chat."
 
 #: src/chat/app-plan-card.tsx
+#: src/chat/plan-card.tsx
 msgid "Review the plan: {title}"
 msgstr "Review the plan: {title}"
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Review the server URL and sign-in method. Nothing is added until you click Add MCP."
-msgstr "Review the server URL and sign-in method. Nothing is added until you click Add MCP."
 
 #: src/workflows/item-test.tsx
 msgid "Revision {draftRevision} on it"
@@ -18701,8 +18679,8 @@ msgid "Run"
 msgstr "Run"
 
 #: src/chat/approvals.tsx
-msgid "Run an action in this app"
-msgstr "Run an action in this app"
+msgid "Run an action in {name}"
+msgstr "Run an action in {name}"
 
 #: src/agents/agent-status.tsx
 msgid "Run history"
@@ -19622,7 +19600,6 @@ msgstr "Served by"
 msgid "Server address"
 msgstr "Server address"
 
-#: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "Server URL"
 msgstr "Server URL"
@@ -21931,10 +21908,6 @@ msgstr "The address of the MCP server inside your network."
 msgid "The agent already has another document with that name. Remove it first, or rename the file."
 msgstr "The agent already has another document with that name. Remove it first, or rename the file."
 
-#: src/chat/package-requests.tsx
-msgid "The agent asks for npm packages for {subject}"
-msgstr "The agent asks for npm packages for {subject}"
-
 #: src/activity/audit-words.ts
 msgid "The agent looked something up"
 msgstr "The agent looked something up"
@@ -23241,10 +23214,6 @@ msgstr "This App is archived. Someone who builds it can restore it."
 msgid "This App is busy. Try again in a moment."
 msgstr "This App is busy. Try again in a moment."
 
-#: src/chat/connector-proposal-card.tsx
-msgid "This app is currently hidden from the catalog. Open its page to manage its availability."
-msgstr "This app is currently hidden from the catalog. Open its page to manage its availability."
-
 #: src/error-words.ts
 msgid "This App is still shutting down after it was archived. Try restoring it again in a few minutes."
 msgstr "This App is still shutting down after it was archived. Try restoring it again in a few minutes."
@@ -23398,10 +23367,6 @@ msgid "This chat already made its agent. Change that one, or start a new agent."
 msgstr "This chat already made its agent. Change that one, or start a new agent."
 
 #: src/chat/approval-parts.tsx
-msgid "This chat has read private information or something other people wrote. Check every value before you approve it."
-msgstr "This chat has read private information or something other people wrote. Check every value before you approve it."
-
-#: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "This chat has read private information, and this could share it with others."
 
@@ -23417,6 +23382,10 @@ msgstr "This chat no longer exists."
 #: src/home/home-held-write-body.tsx
 msgid "This chat read private data: this may send it out"
 msgstr "This chat read private data: this may send it out"
+
+#: src/chat/approval-parts.tsx
+msgid "This chat read private information or content from others. Check each value."
+msgstr "This chat read private information or content from others. Check each value."
 
 #: src/error-words.ts
 msgid "This code package doesn't exist. Ask Grasp in the chat to use another."
@@ -23802,10 +23771,6 @@ msgstr "This loop"
 msgid "This mail can't be answered from Home. Answer it in your mailbox."
 msgstr "This mail can't be answered from Home. Answer it in your mailbox."
 
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is already added and connected."
-msgstr "This MCP server is already added and connected."
-
 #: src/connections/connector-form.tsx
 msgid "This MCP server is already added as {name}."
 msgstr "This MCP server is already added as {name}."
@@ -23814,18 +23779,6 @@ msgstr "This MCP server is already added as {name}."
 #: src/error-words.ts
 msgid "This MCP server is already added."
 msgstr "This MCP server is already added."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is already in your catalog, though it is currently hidden."
-msgstr "This MCP server is already in your catalog, though it is currently hidden."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is already in your catalog. Open its page to connect it."
-msgstr "This MCP server is already in your catalog. Open its page to connect it."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is now in your catalog. Connect it on its page to start using its tools."
-msgstr "This MCP server is now in your catalog. Connect it on its page to start using its tools."
 
 #: src/brain/memory-document.tsx
 #: src/brain/memory-share.tsx
@@ -24712,6 +24665,7 @@ msgstr "Tool access"
 
 #: ../research/client/results.tsx
 #: src/brain/brain.ts
+#: src/chat/connection-requests.tsx
 msgid "Tools"
 msgstr "Tools"
 
@@ -24726,6 +24680,7 @@ msgstr "Tools used here"
 
 #: src/chat/chat-chart-parts.tsx
 #: src/chat/chat-chart-series.tsx
+#: src/chat/package-requests.tsx
 msgid "Total"
 msgstr "Total"
 
@@ -25170,6 +25125,10 @@ msgstr "Up to {maxSize}"
 msgid "Up to {most}."
 msgstr "Up to {most}."
 
+#: src/chat/approvals.tsx
+msgid "Update {name}"
+msgstr "Update {name}"
+
 #: src/brain/brain-overview.tsx
 msgid "Updated {date}"
 msgstr "Updated {date}"
@@ -25269,10 +25228,6 @@ msgstr "Use {app} in Grasp through its connected tools. Grasp reads on its own a
 #: src/connections/integration-facts.ts
 msgid "Use {app} in Grasp to read data and take approved actions directly from chat."
 msgstr "Use {app} in Grasp to read data and take approved actions directly from chat."
-
-#: src/chat/connection-requests.tsx
-msgid "Use {name} in this chat"
-msgstr "Use {name} in this chat"
 
 #: src/connections/request-app-dialog.tsx
 msgid "Use an address that starts with http:// or https://."
@@ -27071,10 +27026,6 @@ msgstr "With the board"
 #: src/frame/ui-words.tsx
 msgid "With the chosen {many}"
 msgstr "With the chosen {many}"
-
-#: src/chat/package-requests.tsx
-msgid "With what they bring"
-msgstr "With what they bring"
 
 #: src/interview/lab.tsx
 msgid "Withdraw"

@@ -200,10 +200,8 @@ const useWords = () => {
         other: `Open web pages on ${where}`,
       })}`;
     },
-    app: (kind: string) =>
-      kind === "mutation"
-        ? t`Make a change in this app`
-        : t`Run an action in this app`,
+    app: (kind: string, name: string) =>
+      kind === "mutation" ? t`Update ${name}` : t`Run an action in ${name}`,
     start: (name: string) => t`Start ${name}?`,
   };
 };
@@ -347,7 +345,8 @@ const appCall = (
         };
   return {
     id: seen.id,
-    what: words.app(seen.kept),
+    what: words.app(seen.kept, shown.where.name),
+    appWrite: true,
     // Held because the chat read what only its person may read, or what
     // others wrote (core's private-reads.ts).
     warning: "privateOrOutside",
