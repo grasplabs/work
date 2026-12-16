@@ -351,7 +351,7 @@ const turnMenu = (button: string, show: () => void, target: string) => {
       : document.querySelector<HTMLElement>(`#${CSS.escape(content)}`);
   menu?.focus({ preventScroll: true });
   flushSync(show);
-  menu?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+  menu?.querySelector<HTMLElement>(target)?.focus();
 };
 
 /** A fact taken out, with where it stood, to put back as it was. */

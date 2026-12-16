@@ -399,7 +399,7 @@ describe("role play in the comparison", () => {
       rows[0],
     ]);
     expect(roleNote(rows, "all", "with Stephen v1")).toBe(
-      "AI flagged 1 of 4 interviews with Stephen v1 as off script. Choose “Played as assigned” to narrow the comparison."
+      "AI flagged 1 of 4 interviews with Stephen v1 as off script. “Played as assigned” excludes them and may bias the results."
     );
     expect(roleNote(rows, "assigned", "with Stephen v1")).toBe(
       "Excludes 3 of 4 interviews with Stephen v1 (1 off script, 1 mixed or unclear, and 1 unreviewed). This filter may bias figures because interviewers can influence role play."
@@ -712,7 +712,7 @@ describe("the role filter on the page", () => {
         ?.getAttribute("aria-label"),
       headings: headings(),
       warning: document.body.textContent.includes(
-        "AI flagged 1 of 2 interviews across all versions as off script. Choose “Played as assigned” to narrow the comparison."
+        "AI flagged 1 of 2 interviews across all versions as off script. “Played as assigned” excludes them and may bias the results."
       ),
       repeatsFilter: document.body.textContent.includes("Set Role play to"),
     };
@@ -891,7 +891,6 @@ describe("one interview's measurements", () => {
         "Audio captures only live conversation with Stephen (up to 1 hour) — check the transcript for missing moments."
       ),
       expanded: trigger?.getAttribute("aria-expanded"),
-      permission: allowedPanel.includes("Audio training for StephenAllowed"),
       privacy: allowedPanel.includes(
         "Only Grasp staff can play these clips for research and quality review. Clips stream on playback with no download option. The participant also allows Grasp to use this audio to train Stephen."
       ),
@@ -900,7 +899,6 @@ describe("one interview's measurements", () => {
       summary: true,
       caveat: true,
       expanded: "false",
-      permission: true,
       privacy: true,
       contradicts: false,
     });
@@ -920,15 +918,11 @@ describe("one interview's measurements", () => {
       summary: document.body.textContent.includes(
         "0:12 (1 clip) · optional opt-in · audio training not allowed"
       ),
-      permission: disallowedPanel.includes(
-        "Audio training for StephenNot allowed"
-      ),
       privacy: disallowedPanel.includes(
         "Only Grasp staff can play these clips for research and quality review. Clips stream on playback with no download option. Grasp can’t use this audio to train Stephen."
       ),
     }).toStrictEqual({
       summary: true,
-      permission: true,
       privacy: true,
     });
     await unmount(disallowedRoot);

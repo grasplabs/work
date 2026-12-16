@@ -431,6 +431,10 @@ const Transcript = ({
   const places = new Map(marks.map(({ line, at }) => [line, at]));
   const state = usePlayerState(player);
   const heard = player === null ? undefined : heardLine(marks, state);
+  const hint =
+    player !== null && places.size > 0
+      ? "Play from a line’s time, or add a private staff note to it."
+      : "Add a private staff note to a line.";
   const turns = lines.map((line, index) => ({
     line,
     index,
@@ -448,9 +452,9 @@ const Transcript = ({
         id="transcript-heading"
         title="Transcript"
         description={
-          lines.length === 0
-            ? undefined
-            : `${lines.length} ${plural(lines.length, "line", "lines")}. Play from a line’s time, or add a private staff note to it.`
+          lines.some((line) => !line.removed)
+            ? `${lines.length} ${plural(lines.length, "line", "lines")}. ${hint}`
+            : undefined
         }
       >
         {lines.length === 0 ? (
@@ -825,6 +829,9 @@ const pendingChoice = (interview: LabDetail) =>
     ? "their language and role"
     : "their language";
 
+const linkExpiry = (interview: LabDetail) =>
+  `Link expires ${utc(interview.expiresAt)} if not accepted.`;
+
 // The participant, never by the interview's name: a personal link's name
 // is staff's own label, not who opens it.
 /** Where the interview stands, in one sentence, and when it goes. */
@@ -832,7 +839,7 @@ const standingOf = (interview: LabDetail): string => {
   const { status, delivery, email, consentAt, completedAt } = interview;
   const ends =
     consentAt === null
-      ? `Link expires ${utc(interview.expiresAt)} if not accepted.`
+      ? linkExpiry(interview)
       : `Interview and any audio deleted by ${utc(interview.expiresAt)}.`;
   switch (status) {
     case "revoked": {
@@ -920,8 +927,7 @@ const Standing = ({
               <AlertTitle>Resend not confirmed</AlertTitle>
               <AlertDescription>
                 The email may have arrived. Check with the recipient before
-                resending. If unused, the link expires on{" "}
-                {utc(interview.expiresAt)}.
+                resending. {linkExpiry(interview)}
               </AlertDescription>
             </Alert>
           ) : (

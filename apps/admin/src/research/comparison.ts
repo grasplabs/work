@@ -593,7 +593,7 @@ export const roleNote = (
   const off = persona.filter((row) => rolePlayOf(row) === "off").length;
   return off === 0
     ? null
-    : `AI flagged ${off} ${of} as off script. Choose “Played as assigned” to narrow the comparison.`;
+    : `AI flagged ${off} ${of} as off script. “Played as assigned” excludes them and may bias the results.`;
 };
 
 const notMeasured: Cell = { value: "Not measured" };

@@ -179,7 +179,7 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  // Reserve a full line for the count, Clear filters and Refresh on small
+  // Reserve a full line for the count, Clear all and Refresh on small
   // phones.
   compactCount: {
     gridColumn: { default: 2, [NARROW]: "1 / -1" },
@@ -197,7 +197,7 @@ const styles = stylex.create({
     gridColumn: 2,
     fontVariantNumeric: "tabular-nums",
   },
-  // Clear filters and Refresh together at the line's end.
+  // Clear all and Refresh together at the line's end.
   shownActions: { display: "flex", alignItems: "center", gap: space["1"] },
   inline: {
     display: "inline-flex",
@@ -644,10 +644,12 @@ const filtered = (filters: Filters) =>
 const Stages = ({
   rows,
   stage,
+  size,
   onChange,
 }: {
   rows: readonly LabRow[];
   stage: string;
+  size: "default" | "lg";
   onChange: (stage: string) => void;
 }) => {
   const failed = rows.filter(failedEmail).length;
@@ -673,6 +675,7 @@ const Stages = ({
   return (
     <Choice
       label="Filter by stage"
+      size={size}
       items={options.map(({ value, label, count }) => ({
         value,
         label: `${label} · ${count}`,
@@ -769,7 +772,7 @@ const FilterSummary = ({
     <span {...stylex.props(styles.shownActions)}>
       {clear && (
         <Button variant="ghost" size="sm" onClick={clear}>
-          Clear filters
+          Clear all
         </Button>
       )}
       <Button
@@ -888,6 +891,7 @@ const FilterMenus = ({
     >
       <Labelled label="Stage" labelled={labelled}>
         <Stages
+          size={labelled ? "lg" : "default"}
           rows={others}
           stage={filters.stage}
           onChange={(stage) => {
@@ -898,6 +902,7 @@ const FilterMenus = ({
       <Labelled label="Sort" labelled={labelled}>
         <Choice
           label="Sort interviews"
+          size={labelled ? "lg" : "default"}
           items={sorts}
           value={filters.sort}
           onValueChange={(sort) => {
@@ -917,6 +922,7 @@ const FilterMenus = ({
         <Labelled label="Persona" labelled={labelled}>
           <Combobox
             aria-label="Filter by persona"
+            size={labelled ? "lg" : "default"}
             triggerLabel="Show the personas"
             placeholder="Search personas"
             items={personaItems}
@@ -930,6 +936,7 @@ const FilterMenus = ({
       <Labelled label="Version" labelled={labelled}>
         <Combobox
           aria-label="Filter by version"
+          size={labelled ? "lg" : "default"}
           triggerLabel="Show the versions"
           placeholder="Search versions"
           items={versionItems}
@@ -1174,7 +1181,7 @@ const Directory = ({
                     <DialogTitle>Filter interviews</DialogTitle>
                     {filters.query.trim() === "" ? null : (
                       <DialogDescription>
-                        “Clear filters” also clears your search.
+                        “Clear all” also clears your search.
                       </DialogDescription>
                     )}
                   </DialogHeader>
@@ -1193,7 +1200,7 @@ const Directory = ({
                       focusableWhenDisabled
                       onClick={clear}
                     >
-                      Clear filters
+                      Clear all
                     </Button>
                     <DialogClose variant="default">
                       {showWords(shown.length)}
@@ -1210,7 +1217,7 @@ const Directory = ({
               <FilterSummary
                 count={shown.length}
                 total={rows.length}
-                // One Clear filters at a time: the dialog's, while it is open.
+                // One Clear all at a time: the dialog's, while it is open.
                 clear={filtered(filters) && !inDialog ? clear : undefined}
                 refresh={refresh}
               />

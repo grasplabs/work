@@ -139,7 +139,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await filters.click();
   const matches = page.getByRole("button", { name: /^Show \d+ interviews?$/u });
   await expect(matches).toBeInViewport({ ratio: 1 });
-  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByRole("button", { name: "Clear all" }).click();
   await matches.click();
   await expect(interviewSearch).toHaveValue("");
   await interviewSearch.fill(name);

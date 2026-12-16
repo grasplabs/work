@@ -406,6 +406,7 @@ describe("playing an interview's recording", () => {
     expect(document.querySelector(`[id="${label}"]`)?.textContent).toBe(
       "Playback position"
     );
+    expect(text()).toContain("Play from a line’s time");
     // Line 2 was saved 33 s in: it plays from 23 s, 3 s into the third clip.
     await press("Play from 0:23 for line 2");
     await lab.answer();
@@ -669,6 +670,7 @@ describe("playing an interview's recording", () => {
       const root = await show(detail);
       shown.push(
         text().includes(words) &&
+          text().includes("Add a private staff note to a line.") &&
           document.querySelector('[aria-label="Play recording"]') === null
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time

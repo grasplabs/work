@@ -604,7 +604,6 @@ const keptItems = (
     ...(clips.length === 0
       ? []
       : [item("channels", "Channels", channelWords(clips), "audio")]),
-    trainingPermission(interview),
     item(
       "deleted",
       "Scheduled deletion",

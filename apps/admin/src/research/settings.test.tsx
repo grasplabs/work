@@ -334,8 +334,12 @@ describe("Research settings", () => {
     expect({
       sevenDay: page
         .main()
-        .includes("ElevenLabs: recording off · kept up to 7 days"),
-      zeroDay: page.main().includes("ElevenLabs: recording off · 0 days kept"),
+        .includes(
+          "ElevenLabs: recording off · interview data kept up to 7 days"
+        ),
+      zeroDay: page
+        .main()
+        .includes("ElevenLabs: recording off · no interview data kept"),
       retentionNote: page
         .main()
         .includes(

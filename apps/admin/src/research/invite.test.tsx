@@ -791,7 +791,7 @@ describe("The interview list", () => {
       footer: footer(),
       heard: document.querySelector('[role="dialog"] output')?.textContent,
       behind: listed(),
-      clear: named(/^Clear filters$/u),
+      clear: named(/^Clear all$/u),
     }).toStrictEqual({
       opened: {
         name: "Filter interviews",
@@ -801,10 +801,10 @@ describe("The interview list", () => {
           ["Persona", "Filter by persona"],
           ["Version", "Filter by version"],
         ],
-        footer: ["Clear filters", "Show 3 interviews"],
+        footer: ["Clear all", "Show 3 interviews"],
         stages: 1,
       },
-      footer: ["Clear filters", "Show 1 interview"],
+      footer: ["Clear all", "Show 1 interview"],
       heard: "1 interview matches",
       behind: ["Ines y@acme.test"],
       clear: 1,
@@ -874,8 +874,8 @@ describe("The interview list", () => {
       list: document.querySelector('[role="option"]'),
       dialog: dialogName(),
     };
-    // Both Clear filters buttons reset the same search and menus.
-    await press("Clear filters");
+    // Both Clear all buttons reset the same search and menus.
+    await press("Clear all");
     const cleared = footer();
     await key("Escape");
     expect({
@@ -894,7 +894,7 @@ describe("The interview list", () => {
       afterMenu: { menu: null, dialog: "Filter interviews", focus: true },
       personas: ["All personas", "Own work", "Ines"],
       afterList: { list: null, dialog: "Filter interviews" },
-      cleared: ["Clear filters", "Show 2 interviews"],
+      cleared: ["Clear all", "Show 2 interviews"],
       dialog: null,
       focus: true,
       search: "",
@@ -961,7 +961,7 @@ describe("The interview list", () => {
     });
     await settle();
     expect(names(page.main())).toStrictEqual(["Fay"]);
-    await press("Clear filters");
+    await press("Clear all");
     expect({
       search: page.router.state.location.searchStr,
       shown: names(page.main()),
@@ -1029,7 +1029,7 @@ describe("The interview list", () => {
       sortShown: badges.includes("Name A to Z"),
       folded: folded(),
       filters: filtersButton(),
-      clear: page.main().includes("Clear filters"),
+      clear: page.main().includes("Clear all"),
       count: page.main().includes("3 of 3 shown"),
     }).toStrictEqual({
       newestFirst: ["Bea", "Cy", "ada"],

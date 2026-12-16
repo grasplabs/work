@@ -71,7 +71,7 @@ export interface ChoiceProps {
   name?: string;
   disabled?: boolean;
   /** @default "default" */
-  size?: "sm" | "default";
+  size?: "sm" | "default" | "lg";
   /** The button's id, for a label outside a Field (`htmlFor`). */
   id?: string;
   /** Drawn as a wrong field; the Field's error says why. */

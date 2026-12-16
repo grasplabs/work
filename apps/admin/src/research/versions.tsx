@@ -105,8 +105,8 @@ const privacyOf = ({
   providerRetentionDays: days,
 }: Pick<InterviewerVersion, "providerRetentionDays">): string =>
   days === 0
-    ? "ElevenLabs: recording off · 0 days kept"
-    : `ElevenLabs: recording off · kept up to ${days} ${plural(days, "day", "days")}`;
+    ? "ElevenLabs: recording off · no interview data kept"
+    : `ElevenLabs: recording off · interview data kept up to ${days} ${plural(days, "day", "days")}`;
 
 const dateOf = (at: number) => formatDate(new Date(at).toISOString());
 
