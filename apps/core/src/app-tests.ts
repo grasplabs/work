@@ -36,7 +36,7 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
-import { waitUntil } from "cloudflare:workers";
+import { tracing, waitUntil } from "cloudflare:workers";
 import { eq, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -2095,7 +2095,7 @@ const suiteFailures = async (
       // own server code, which needs the App's slot.
       const load = await packages.load();
       try {
-        const entry = quietLoader(env.LOADER)
+        const entry = quietLoader(env.LOADER, { tracing, purpose: "appTest" })
           .get(null, () => {
             try {
               return {

@@ -26,21 +26,14 @@ import {
   startRoute,
 } from "./drive-feed.ts";
 import type { DriveFeed, FileEntry } from "./drive-feed.ts";
+import { driveTools } from "./drive.ts";
 import { apisHost, nextOf } from "./google.ts";
 
 // A shared connection's picked shared drives, as the Brain's items
 // (GRA-1758): each shared drive an admin picked is a place, read through
-// its own change feed. It reads nothing of the connected account's own
-// Drive: the person's own Drive waits for its own decision.
-//
-// It replaces shared-drive-sync.ts, and keeps what that sync says of each
-// item exactly (its ID, Drive's `version`, its title, when it changed,
-// who changed it, no readers), so the cutover neither adds the Brain's
-// items again nor leaves old ones behind. Until that cutover (GRA-2311,
-// which deletes shared-drive-sync.ts) it is named `shared-drives-declared`,
-// as no declared sync that lists places may share a native sync's name;
-// GRA-2311 renames it to `shared-drives`, the name the admins' picks are
-// kept by. The listing of places below is a copy of shared-drive-sync.ts's.
+// its own change feed. The feed name `shared-drives` identifies the admin's
+// picks. Each item's ID, version, title, change time, author and readers
+// stay the same when the Brain lists the drive again.
 //
 // Where it is held. Drive has no path per drive: it takes a shared drive
 // in the query (`corpora=drive&driveId=…`) and a file by its ID alone, so
@@ -49,10 +42,10 @@ import { apisHost, nextOf } from "./google.ts";
 // code alone too, so this sync's own routes may leave the drive out
 // (connect's `ownRouteProblem`), and this code holds them there:
 //
-// - Every page first reads the drive itself (`drives.get`,
+// - Every page and content read first checks the drive (`drives.get`,
 //   `/drive/v3/drives/{driveId}`, which connect's egress binds to the
 //   place): a drive the account can no longer see, or an ID that is no
-//   shared drive, answers 404 and fails the page before any file of it
+//   shared drive, answers 404 and fails the read before any file of it
 //   is asked for.
 // - Every listing and change feed call names the place (`driveId`, with
 //   `corpora=drive` where Google asks for it), as Google documents for
@@ -192,17 +185,24 @@ export const driveContent = async (
     deadline,
   }: { ids: readonly string[]; args: { place: string }; deadline: number },
   api: Api
-): Promise<BrainContent[]> =>
-  await scopeContent(
+): Promise<BrainContent[]> => {
+  if (Date.now() >= deadline || ids.length === 0) {
+    return [];
+  }
+  // Membership may have ended since the page was staged. A file shared
+  // separately can still be readable by ID even after the drive is gone.
+  await requireDrive(api, args.place);
+  return await scopeContent(
     api,
     {
       fields: stateFields,
       holds: (found) => isHeld(args.place, found),
     },
-    { ids, deadline }
+    { ids, deadline, requestsUsed: 1 }
   );
+};
 
-/** A place the engine takes, as shared-drive-sync.ts's choices were (`syncPlaceSchema`). */
+/** A shared drive ID must also be a valid place (`syncPlaceSchema`). */
 const placePattern = /^[^/\\?#%;:\p{Cc}]+$/u;
 
 const isPlace = (id: string): boolean => {
@@ -316,14 +316,19 @@ const choicesOf = async (
 export const sharedDriveItems = sync({
   description:
     "The files of the shared drives an admin picked, with their changes and deletions",
-  action: "drive.files.list",
+  action: driveTools["drive.files.list"],
   place: driveId,
-  choices: { routes: [`GET ${drivesRoute}`], list: choicesOf },
+  choices: {
+    membership: true,
+    routes: [`GET ${drivesRoute}`],
+    list: choicesOf,
+  },
   // The drive itself, bound to the place by connect's egress, and its
   // change feed, which takes the drive in the query: this code holds it.
   routes: [`GET ${driveRoute}`, `GET ${startRoute}`, `GET ${changesRoute}`],
   record: brainItem,
-  read: async ({ checkpoint, mode, args }, api) =>
+  confirmEmpty: true,
+  handler: async ({ api, checkpoint, mode }, args) =>
     await drivePage(api, sharedDriveFeed(api, args.place), {
       checkpoint,
       mode,

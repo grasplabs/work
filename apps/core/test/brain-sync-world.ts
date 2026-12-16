@@ -11,7 +11,6 @@ import { askedAnd, consentCode } from "./connect-providers.ts";
 import { driveSyncControlUrl } from "./drive-sync-fake.ts";
 import type { DriveFile, DriveWorld } from "./drive-sync-fake.ts";
 import { createIdp } from "./fake-idp.ts";
-import { sampleSyncControlUrl } from "./sample-sync-fake.ts";
 import { sharePointControlUrl } from "./sharepoint-libraries-fake.ts";
 import type { SharePointWorld } from "./sharepoint-libraries-fake.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
@@ -22,8 +21,7 @@ import { connectDb, testBinding } from "./test-env.ts";
 // The Brain's sync runs (src/brain-sync.ts, GRA-1758), through the real
 // connect and its connectors: a person's own Google Drive by the Google
 // Workspace connector's declared sync, Google Drive mocked at its host
-// (test/drive-sync-fake.ts), and native syncs by connect's sample sync
-// connector (test/sample-sync-fake.ts). The ways it can fail come first
+// (test/drive-sync-fake.ts), and the Microsoft 365 connector with Graph mocked at its host. The ways it can fail come first
 // (the threat model on GRA-1758): a page's adds landing before what it
 // took away; a sharing change, which moves no timestamp, lost; a file
 // deleted while the cursor was lost kept after a relist; a stopped or
@@ -67,67 +65,28 @@ export const driveHolds = async (subject: string, drive: DriveWorld) => {
   });
 };
 
-/**
- * The connections the test under way made (`connectSampleFeed`,
- * `connectDrive`): the only ones whose sources its runs read.
- */
 const ours = new Set<string>();
 
-/** A time no fake clock of these tests reaches: a source due then is never due in them. */
-const neverDue = Date.parse("2100-01-01T00:00:00.000Z");
-
-/**
- * Parks every source but the test's own (`ours`), due only at `neverDue`.
- * Core's test files share their worker's database (`isolate: false`), and
- * every personal connection any of them made there is a source a run
- * reads; parked, a test's runs read its own connections alone, whatever
- * else lives in the worker.
- */
-const parkOthers = async (): Promise<void> => {
-  await env.DB.prepare(
-    "UPDATE brain_sync_sources SET due_at = ?, relist_at = ? WHERE connection_id NOT IN (SELECT value FROM json_each(?))"
-  )
-    .bind(neverDue, neverDue, JSON.stringify([...ours]))
+/** Make just this test's connections due in connect's clock. */
+export const dueNow = async (): Promise<void> => {
+  await connectDb()
+    .prepare(
+      "UPDATE event_sources SET poll_at = 0 WHERE connection_id IN (SELECT value FROM json_each(?))"
+    )
+    .bind(JSON.stringify([...ours]))
     .run();
 };
 
-/**
- * Before a file's tests (`beforeAll`): the sources of every connection the
- * worker holds so far listed once, by a run, then parked.
- */
-export const parkWorkerSources = async (): Promise<void> => {
-  await runSync(env);
-  await parkOthers();
-};
-
-/** Before each test (`beforeEach`): nothing yet its own, everything else parked. */
-export const ownSourcesOnly = async (): Promise<void> => {
+export const ownSourcesOnly = (): void => {
   ours.clear();
-  await parkOthers();
 };
 
-/**
- * `person`'s own Microsoft 365 account connected, read by connect's sample
- * sync connector (built into core's test bundle, test/build-connect.ts),
- * whose change feed is `pages` (test/sample-sync-fake.ts): a mailbox
- * whose items name what they are part of.
- */
-export const connectSampleFeed = async (
+/** Connect the person's own Microsoft 365 account through the suite's sign-in. */
+export const connectMicrosoft = async (
   person: Person,
-  pages: Record<string, unknown>
+  scope = "Mail.ReadWrite"
 ) => {
   const subject = String(person.person.oid);
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (!isFetcher(providers)) {
-    throw new TypeError("Expected the providers Worker");
-  }
-  const post = async (feed: Record<string, unknown>) => {
-    await providers.fetch(sampleSyncControlUrl, {
-      method: "POST",
-      body: JSON.stringify({ subject, pages: feed }),
-    });
-  };
-  await post(pages);
   const { url } = await person.api.connections.start({
     provider: "microsoft",
     scope: "personal",
@@ -140,7 +99,7 @@ export const connectSampleFeed = async (
       subject,
       askedAnd(
         authorization,
-        "openid profile email offline_access User.Read Mail.ReadWrite"
+        `openid profile email offline_access User.Read ${scope}`
       )
     ),
     state: authorization.searchParams.get("state") ?? "",
@@ -155,128 +114,8 @@ export const connectSampleFeed = async (
   if (connection === undefined) {
     throw new Error(`Expected ${subject}'s connection`);
   }
-  // Read by the sample sync connector instead of the suite's own.
-  await connectDb()
-    .prepare("UPDATE connections SET server = 'sample-sync' WHERE id = ?")
-    .bind(connection.id)
-    .run();
-  /** Replaces the parts of the account's world `parts` names (test/sample-sync-fake.ts). */
-  const world = async (parts: Record<string, unknown>) => {
-    await providers.fetch(sampleSyncControlUrl, {
-      method: "POST",
-      body: JSON.stringify({ subject, ...parts }),
-    });
-  };
-  /** How many times the folder list was asked for. */
-  const listsOf = async (): Promise<number> => {
-    const asked = new URLSearchParams({ subject, lists: "" });
-    const answer = await providers.fetch(
-      `${sampleSyncControlUrl}?${asked.toString()}`
-    );
-    return z.number().parse(await answer.json());
-  };
-  /** How many times the `files` feed was read. */
-  const changesOf = async (): Promise<number> => {
-    const asked = new URLSearchParams({ subject, changes: "" });
-    const answer = await providers.fetch(
-      `${sampleSyncControlUrl}?${asked.toString()}`
-    );
-    return z.number().parse(await answer.json());
-  };
-  /** The items requests that reached `folder`, each its IDs. */
-  const fetchedOf = async (folder: string): Promise<unknown> => {
-    const asked = new URLSearchParams({ subject, folder });
-    const answer = await providers.fetch(
-      `${sampleSyncControlUrl}?${asked.toString()}`
-    );
-    return await answer.json();
-  };
   ours.add(connection.id);
-  return {
-    connectionId: connection.id,
-    post,
-    world,
-    fetchedOf,
-    listsOf,
-    changesOf,
-  };
-};
-
-/**
- * A file of a shared site, as a sync item, with who may open it at the
- * source (`readers`; null: unread, as a shared drive's are).
- */
-const siteFileOf = (
-  id: string,
-  text: string,
-  version: string,
-  readers: readonly unknown[] | null
-) => ({
-  gone: false,
-  id,
-  kind: "file",
-  version,
-  changedAt: "2026-11-18T09:00:00.000Z",
-  title: id,
-  content: { type: "text", text },
-  readers,
-  changedBy: null,
-  partOf: null,
-});
-
-/**
- * Has the account `subject` hold the sites `sites` to pick, each one file
- * with its marker, in its `version`, which `readers` may open at the
- * source (unread unless named), as the sample sync connector's sync of
- * picked places (`sites`) reads them (test/sample-sync-fake.ts).
- */
-export const sitesHeld = async (
-  subject: string,
-  sites: Record<string, string>,
-  version = "1",
-  readers: readonly unknown[] | null = null
-): Promise<void> => {
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (!isFetcher(providers)) {
-    throw new TypeError("Expected the providers Worker");
-  }
-  await providers.fetch(sampleSyncControlUrl, {
-    method: "POST",
-    body: JSON.stringify({
-      subject,
-      sites: Object.keys(sites).map((id) => ({ id, name: id })),
-      siteFeeds: Object.fromEntries(
-        Object.entries(sites).map(([site, marker]) => [
-          site,
-          {
-            "": {
-              changes: [
-                siteFileOf(`${site}-plan`, `Plan ${marker}`, version, readers),
-              ],
-              next: "1",
-              more: false,
-            },
-            "1": { changes: [], next: "1", more: false },
-          },
-        ])
-      ),
-    }),
-  });
-};
-
-/** Has the account `subject`'s sites `sites` fail every read (500), and the others answer. */
-export const sitesFailing = async (
-  subject: string,
-  sites: readonly string[]
-): Promise<void> => {
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (!isFetcher(providers)) {
-    throw new TypeError("Expected the providers Worker");
-  }
-  await providers.fetch(sampleSyncControlUrl, {
-    method: "POST",
-    body: JSON.stringify({ subject, failing: sites }),
-  });
+  return { connectionId: connection.id, subject };
 };
 
 /**
@@ -318,29 +157,6 @@ export const signInShared = async (
   return { id: connection.id, status: connection.status };
 };
 
-/**
- * A Microsoft 365 account `admin` connects for the company (GRA-1719),
- * read by the sample sync connector, whose sites to pick are `sites`
- * (`sitesHeld`, their files opened at the source by `readers`): its
- * connection, one of the test's own, and the account's subject.
- */
-export const connectSharedSites = async (
-  admin: Person,
-  sites: Record<string, string>,
-  readers: readonly unknown[] | null = null
-): Promise<{ connectionId: string; subject: string }> => {
-  const subject = `shared-${unique()}`;
-  await sitesHeld(subject, sites, "1", readers);
-  const connection = await signInShared(admin, subject);
-  // Read by the sample sync connector instead of the suite's own.
-  await connectDb()
-    .prepare("UPDATE connections SET server = 'sample-sync' WHERE id = ?")
-    .bind(connection.id)
-    .run();
-  ours.add(connection.id);
-  return { connectionId: connection.id, subject };
-};
-
 /** Has the Microsoft account `subject`'s SharePoint hold `world` (test/sharepoint-libraries-fake.ts). */
 export const sharePointHolds = async (
   subject: string,
@@ -376,8 +192,10 @@ export const connectSharedLibraries = async (
  * A Google account `admin` connects for the company, which reads files:
  * its connection, one of the test's own.
  */
-export const connectSharedGoogle = async (admin: Person): Promise<string> => {
-  const subject = `shared-${unique()}`;
+export const connectSharedGoogle = async (
+  admin: Person,
+  subject = `shared-${unique()}`
+): Promise<string> => {
   const { url } = await admin.api.connections.start({
     provider: "google",
     scope: "shared",
@@ -408,39 +226,6 @@ export const connectSharedGoogle = async (admin: Person): Promise<string> => {
   ours.add(connection.id);
   return connection.id;
 };
-
-/** A message in a mailbox, or a part of one (`partOf`), as a sync item. */
-export const mailItem = (
-  id: string,
-  text: string | null,
-  more: {
-    kind?: "mail" | "file";
-    partOf?: string;
-    readers?: unknown;
-    version?: string;
-  } = {}
-) => ({
-  gone: false,
-  id,
-  kind: more.kind ?? "mail",
-  version: more.version ?? "1",
-  changedAt: "2026-11-12T09:00:00.000Z",
-  title: id,
-  content: text === null ? null : { type: "text", text },
-  readers: more.readers ?? null,
-  changedBy: null,
-  partOf: more.partOf ?? null,
-});
-
-/** A message that went away, as a sync item. */
-export const goneItem = (id: string) => ({ gone: true, id, kind: "mail" });
-
-/** A page of a feed: `changes`, read on from `next`, nothing more. */
-export const feedPage = (changes: unknown[], next: string) => ({
-  changes,
-  next,
-  more: false,
-});
 
 /** A Drive nobody changes: nothing to list, nothing changing. */
 export const emptyDrive = (): DriveWorld => ({
@@ -501,20 +286,6 @@ export const driveContentReads = async (subject: string): Promise<number> => {
     .object({ contentReads: z.number() })
     .parse(await answer.json());
   return contentReads;
-};
-
-/**
- * Lifts the pause a rate limit began on `connectionId` in connect, which
- * runs on connect's own clock, one the fake clock doesn't move: core's own
- * wait is then all that keeps a read off the provider.
- */
-export const unpause = async (connectionId: string): Promise<void> => {
-  await connectDb()
-    .prepare(
-      "UPDATE connection_tokens SET paused_until = NULL WHERE connection_id = ?"
-    )
-    .bind(connectionId)
-    .run();
 };
 
 /** A Google Doc the person owns, shared as `permissions`. */
@@ -582,7 +353,6 @@ export const later = (ms: number): void => {
 
 /** Runs the sync as the clock does, at the fake clock's time, on `given`. */
 export const syncOn = async (given: Env): Promise<void> => {
-  await parkOthers();
   vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
   try {
     await runSync(given);
@@ -591,11 +361,10 @@ export const syncOn = async (given: Env): Promise<void> => {
   }
 };
 
-/** Another run, inside one under way, a poll later: as overlapping runs meet. */
+/** Another run takes the same page while the first is still applying it. */
 export const overlappingRun = async (): Promise<void> => {
   later(pollMs);
   vi.setSystemTime(clockAt());
-  await parkOthers();
   await runSync(env);
 };
 
@@ -608,47 +377,11 @@ export const takeKeysStatement = /"leaving" = "brain_sync_items"\."key"/u;
 /** A delete of synced items: a dropped place's page of rows, or a disconnect's. */
 export const deleteItemsStatement = /^delete from "brain_sync_items"/u;
 
-/** A page's commit: its source's cursor moved (`commit`). */
-export const commitStatement = /^update "brain_sync_sources" set "cursor"/u;
-
-/** Due at once: the daily listing of `connectionId`'s folders. */
-export const listFoldersNow = async (connectionId: string): Promise<void> => {
-  await env.DB.prepare(
-    "UPDATE brain_sync_sources SET due_at = 0 WHERE connection_id = ? AND place = ':places'"
-  )
-    .bind(connectionId)
-    .run();
-};
-
-/**
- * `connectionId`'s next daily relists at `time`: each place's own, and its
- * places listing's next listing (`due_at`, as it has no relist), but none
- * already due or under way. Each comes at a time of day of its own, hashed
- * from the connection's ID, sync and place together (`nextRelistAt`) and
- * read on a fake clock that starts at the wall clock (`later`): anywhere
- * in the day after it was listed, or after a relist ends, so now and then
- * within the minutes a test's clock moves, whatever the ID. Set right
- * after a test's first run, before any of them can come due, or between
- * runs; a test lists or relists on purpose (`listFoldersNow`, a day on) as
- * it means to.
- */
-export const relistsAt = async (
-  connectionId: string,
-  time: number
-): Promise<void> => {
-  await env.DB.prepare(
-    "UPDATE brain_sync_sources SET relist_at = CASE WHEN place <> ':places' AND relisting = 0 AND relist_at > ?1 THEN ?2 ELSE relist_at END, due_at = CASE WHEN place = ':places' AND due_at > ?1 THEN ?2 ELSE due_at END WHERE connection_id = ?3"
-  )
-    .bind(clockAt(), time, connectionId)
-    .run();
-};
+/** A page's commit records its sequence before releasing the lease. */
+export const commitStatement = /^insert into "brain_sync_sequences"/u;
 
 /** The end of a dropped place's erase: its source deleted (`eraseDroppedPlace`). */
 export const placeGoneStatement = /^delete from "brain_sync_sources"/u;
-
-/** An item taken out (`leave`): the key it leaves named. */
-export const leaveStatement =
-  /^update "brain_sync_items" set .*"leaving" = \?/u;
 
 /**
  * Runs the sync as the clock does at `time`, a time of the test's own
@@ -656,7 +389,6 @@ export const leaveStatement =
  * sources alone.
  */
 export const syncAt = async (time: number, given?: Budget): Promise<void> => {
-  await parkOthers();
   vi.useFakeTimers({ toFake: ["Date"], now: time });
   try {
     await runSync(env, given);
@@ -667,7 +399,6 @@ export const syncAt = async (time: number, given?: Budget): Promise<void> => {
 
 /** Runs the sync as the clock does, at the fake clock's time. */
 export const sync = async (): Promise<void> => {
-  await parkOthers();
   vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
   try {
     await runSync(env);
@@ -683,12 +414,7 @@ export const sync = async (): Promise<void> => {
  * the run, and core takes the pages it read.
  */
 export const syncDrives = async (): Promise<void> => {
-  await connectDb()
-    .prepare(
-      "UPDATE event_sources SET poll_at = 0 WHERE connection_id IN (SELECT value FROM json_each(?))"
-    )
-    .bind(JSON.stringify([...ours]))
-    .run();
+  await dueNow();
   later(pollMs);
   await sync();
 };

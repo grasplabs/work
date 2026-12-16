@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildConnectorSdk, connectorBuilder } from "./build-connectors.ts";
+import { releaseEgress } from "./src/connector.ts";
 import type { ConnectorFiles } from "./src/connector.ts";
 import { generateConnector } from "./src/openapi-source.ts";
 
@@ -59,7 +60,7 @@ export default defineConnector({
       routes: ["GET /pages/{id}"],
       args: { html: v.string() },
       returns: v.object({ elements: v.number() }),
-      handler: async ({ html }) => ({ elements: ${read} }),
+      handler: async (_ctx, { html }) => ({ elements: ${read} }),
     }),
   },
 });
@@ -67,8 +68,11 @@ export default defineConnector({
 
 const isModule = (
   value: unknown
-): value is { default: { fetch: (request: Request) => Promise<Response> } } =>
-  typeof value === "object" && value !== null && "default" in value;
+): value is {
+  default: {
+    fetch: (request: Request, env?: object, ctx?: object) => Promise<Response>;
+  };
+} => typeof value === "object" && value !== null && "default" in value;
 
 /** A vendor's spec of three operations, as the OpenAPI generator reads it. */
 const dealsSpec = JSON.stringify({
@@ -191,6 +195,47 @@ const importing = (source: string): string =>
 // Each builder bundles the SDK and starts esbuild's WebAssembly, which
 // took past the default 5 seconds cold.
 describe("a connector's build", { timeout: 120_000 }, () => {
+  it("passes only the request unless a release build opts in and the call supplies egress", async () => {
+    const build = await connectorBuilder();
+    const request = new Request("https://connector.internal/mcp");
+    const files = folder({
+      [entry]: `export default {
+        fetch: (request, ...extra) => Response.json([request.url, ...extra]),
+      };`,
+      releaseEgress: "true",
+    });
+    const load = async (input: ConnectorFiles) => {
+      const built = await build(input);
+      if (!built.ok) {
+        throw new Error(built.refusals.join("\n"));
+      }
+      const loaded: unknown = await import(
+        `data:text/javascript,${encodeURIComponent(built.code)}`
+      );
+      if (!isModule(loaded)) {
+        throw new Error("Expected a connector module");
+      }
+      return async (env?: object, ctx?: object) => {
+        const answer = await loaded.default.fetch(request, env, ctx);
+        return await answer.json();
+      };
+    };
+    const client = await load(files);
+    const retained = await load({ ...files, [releaseEgress]: true });
+    const env = { egress: "environment" };
+    const props = { egress: "call", expiresAt: 123 };
+    const ctx = { props, other: "context" };
+    await expect(client(env, ctx)).resolves.toStrictEqual([request.url]);
+    await expect(retained()).resolves.toStrictEqual([request.url]);
+    await expect(
+      retained(env, { props: { expiresAt: 123 } })
+    ).resolves.toStrictEqual([request.url]);
+    await expect(retained(env, ctx)).resolves.toStrictEqual([
+      request.url,
+      props,
+    ]);
+  });
+
   it("is one module of the SDK and its own files, whose server answers its manifest, and refuses every other import", async () => {
     const build = await connectorBuilder();
     const built = await build(folder({ [entry]: connector, ...ownFiles }));

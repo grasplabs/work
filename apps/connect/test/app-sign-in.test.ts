@@ -10,9 +10,12 @@ import { startConnection } from "../src/oauth.ts";
 import { connectApp, fakeApps, startApp } from "./app-provider.ts";
 import type { AppAccount } from "./app-provider.ts";
 import {
+  agentFor,
   auditEvents,
+  callAs,
   classesNow,
   clientOrigin,
+  connectWith,
   outcome,
   someone,
   stateOf,
@@ -28,7 +31,7 @@ import {
 import { fakeInternet, json } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 import { appClients } from "./provider-config.ts";
-import { callTool } from "./tool-calls.ts";
+import { callTool, outputOf } from "./tool-calls.ts";
 
 // Signing in to an app that isn't a suite, as its connector's provider
 // record describes it: OAuth 2.0 (sample-oauth) or an API key
@@ -63,6 +66,7 @@ import { callTool } from "./tool-calls.ts";
 fakeProviders();
 const apps = fakeApps();
 const items = [{ id: "item-1", title: "First" }];
+const lastItems = [{ id: "item-2", title: "Second" }];
 const closedBoard = "board-closed";
 // The apps' APIs, for the connectors' calls: they answer only a token or
 // key the app issued, in the header the app takes it in.
@@ -77,6 +81,11 @@ const internet = fakeInternet((request, url) => {
   // A board the account may not open.
   if (url.pathname.startsWith(`/v1/boards/${closedBoard}/`)) {
     return json({ message: "Forbidden" }, 403);
+  }
+  if (url.pathname === "/v1/boards/east/items") {
+    return url.searchParams.get("cursor") === "page-2"
+      ? json({ items: lastItems })
+      : json({ items, next_cursor: "page-2" });
   }
   return json({ items });
 });
@@ -673,16 +682,61 @@ describe("threat model", () => {
     expect(seen).not.toContain(key);
   });
 
-  it("AP7: a person's key is used only for their own calls", async () => {
+  it("AP7: the shared GET runner keeps each board and key with its caller across pages", async () => {
     const { person, account } = personWithAccount("sample-key");
     const connectionId = await connectApp(apps, person, account);
-    const colleague = someone();
+    const colleague = personWithAccount("sample-key");
+    const otherId = await connectApp(apps, colleague.person, colleague.account);
+    const [key, otherKey] = apps.issued;
+    const get = vi.fn<WorkerLoader["get"]>(env.LOADER.get.bind(env.LOADER));
+    const via = connectWith({
+      LOADER: {
+        get,
+        load: () => {
+          throw new Error("Unexpected connector code");
+        },
+      },
+    });
+    const list = async (
+      caller: ConnectionPerson,
+      id: string,
+      input: { board: string; cursor?: string },
+      resource = input.board
+    ) =>
+      await callAs(
+        agentFor(caller.userId),
+        { connectionId: id, action: "boards.items.list", input, resource },
+        {},
+        via
+      );
+
+    const east = { board: "east" };
+    const west = { board: "west" };
+    const first = await outputOf(list(person, connectionId, east));
     await expect(
-      outcome(
-        listItems({ id: connectionId, person: colleague }, "boards.items.list")
-      )
-    ).resolves.not.toBe("ok");
-    expect(internet.sent).toStrictEqual([]);
+      outcome(list(colleague.person, connectionId, east))
+    ).resolves.toBe("connect.not_owner");
+    await expect(
+      outcome(list(person, connectionId, west, east.board))
+    ).resolves.toBe("connect.resource_out_of_scope");
+    const other = await outputOf(list(colleague.person, otherId, west));
+    const last = await outputOf(
+      list(person, connectionId, { ...east, cursor: "page-2" })
+    );
+    expect([first, other, last]).toStrictEqual([
+      { items, next: "page-2" },
+      { items, next: null },
+      { items: lastItems, next: null },
+    ]);
+    const runners = get.mock.calls.map(([name]) => name);
+    expect(runners).toStrictEqual([expect.any(String), runners[0], runners[0]]);
+    expect(
+      internet.sent.map(({ path, headers }) => [path, headers[sampleKeyHeader]])
+    ).toStrictEqual([
+      ["/v1/boards/east/items", key],
+      ["/v1/boards/west/items", otherKey],
+      ["/v1/boards/east/items?cursor=page-2", key],
+    ]);
   });
 
   it("AP8: the account is the one the app's lookup names, never an ID token's", async () => {

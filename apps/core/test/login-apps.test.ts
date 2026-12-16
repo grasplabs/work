@@ -422,11 +422,11 @@ describe("an app that signs in with a login", () => {
 
 describe("a connector the catalog leaves out", () => {
   it(
-    "is in no catalog, has no tools to list, and is neither connected nor offered nor hidden: one of the release that is no app of its own, which runs on a suite's connections",
+    "cannot be listed, connected, offered or hidden once removed from the release",
     slow,
     async () => {
       const admin = await signedInApi(idp, "admin");
-      const id = "sample-sync";
+      const id = "retired-app";
       const { entries } = await admin.api.connections.catalog();
       const reached = {
         tools: await outcome(admin.api.connections.catalogTools("native", id)),
@@ -470,7 +470,7 @@ describe("a connector the catalog leaves out", () => {
     slow,
     async () => {
       const admin = await signedInApi(idp, "admin");
-      const id = "sample-sync";
+      const id = "retired-app";
       // As an admin hid it while a release listed it.
       await env.DB.prepare(
         "INSERT INTO hidden_connectors (source, connector_id, hidden_by, hidden_at) VALUES ('native', ?, 'an-admin', 0)"

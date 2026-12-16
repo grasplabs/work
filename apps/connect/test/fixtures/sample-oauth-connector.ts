@@ -3,9 +3,7 @@
  * connector, its provider record (`signIn`) included, and no change to
  * connect. Its provider is test/app-provider.ts's fake.
  */
-import { defineConnector, defineTool } from "@grasp-os/connector-kit/connector";
-import { ToolError } from "@grasp-os/runtime/connector";
-import { z } from "zod";
+import { defineConnector, tool, ToolError, v } from "@grasp-os/sdk/connector";
 
 /** Where the app signs people in and issues tokens. */
 export const sampleOAuthAuthHost = "auth.sample-oauth.test";
@@ -15,49 +13,44 @@ export const sampleOAuthApiHost = "api.sample-oauth.test";
 
 const api = `https://${sampleOAuthApiHost}`;
 
-const itemSchema = z.object({ id: z.string(), title: z.string() });
+const Item = v.object({ id: v.string(), title: v.string() });
+const Items = v.object({ items: v.array(Item) });
 
 export default defineConnector({
   name: "sample-oauth",
-  provider: "sample-oauth",
-  signIn: {
-    kind: "oauth2",
-    name: "Sample OAuth app",
-    authorizationEndpoint: `https://${sampleOAuthAuthHost}/oauth/authorize`,
-    tokenEndpoint: `https://${sampleOAuthAuthHost}/oauth/token`,
-    revocationEndpoint: `https://${sampleOAuthAuthHost}/oauth/revoke`,
-    revokeByHand: `https://${sampleOAuthAuthHost}/account/apps`,
-    scopes: ["items:read", "items:write", "offline"],
-    // As some apps have it: a comma, and the client in HTTP Basic.
-    scopeSeparator: ",",
-    clientAuthentication: "client_secret_basic",
-    authorizationParams: { access_type: "offline" },
-    account: {
-      url: `${api}/v1/me`,
-      id: "/data/id",
-      name: "/data/name",
-      email: "/data/email",
+  title: "Sample OAuth app",
+  auth: {
+    signIn: {
+      kind: "oauth2",
+      authorizationEndpoint: `https://${sampleOAuthAuthHost}/oauth/authorize`,
+      tokenEndpoint: `https://${sampleOAuthAuthHost}/oauth/token`,
+      revocationEndpoint: `https://${sampleOAuthAuthHost}/oauth/revoke`,
+      revokeByHand: `https://${sampleOAuthAuthHost}/account/apps`,
+      scopes: ["items:read", "items:write", "offline"],
+      // As some apps have it: a comma, and the client in HTTP Basic.
+      scopeSeparator: ",",
+      clientAuthentication: "client_secret_basic",
+      authorizationParams: { access_type: "offline" },
+      account: {
+        url: `${api}/v1/me`,
+        id: "/data/id",
+        name: "/data/name",
+        email: "/data/email",
+      },
     },
   },
-  scopes: ["items:read", "items:write"],
   hosts: [sampleOAuthApiHost],
-  tools: [
-    defineTool({
-      name: "items.list",
+  tools: {
+    "items.list": tool({
       description: "Lists the items on a board",
-      input: z.strictObject({ board: z.string().min(1) }),
-      output: z.strictObject({ items: z.array(itemSchema) }),
+      args: { board: v.string().min(1) },
+      returns: Items,
       readOnly: true,
       reach: "own",
+      scopes: ["items:read", "items:write"],
       resource: "board",
-      routes: [
-        {
-          method: "GET",
-          host: sampleOAuthApiHost,
-          path: "/v1/boards/{board}/items",
-        },
-      ],
-      run: async ({ board }) => {
+      routes: ["GET /v1/boards/{board}/items"],
+      handler: async (_ctx, { board }) => {
         const response = await fetch(
           `${api}/v1/boards/${encodeURIComponent(board)}/items`
         );
@@ -71,11 +64,12 @@ export default defineConnector({
             notPerformed: response.status >= 500,
           });
         }
-        const { items } = z
-          .object({ items: z.array(itemSchema) })
-          .parse(await response.json());
-        return { output: { items }, provenance: items.map(({ id }) => id) };
+        const checked = Items["~standard"].validate(await response.json());
+        if (checked.issues !== undefined) {
+          throw new Error("The provider returned invalid items");
+        }
+        return checked.value;
       },
     }),
-  ],
+  },
 });

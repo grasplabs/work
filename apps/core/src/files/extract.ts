@@ -4,8 +4,9 @@ import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase, withNode } from "@grasp-os/shared/runtime";
 import { transcriptSchema } from "@grasp-os/shared/transcripts";
 import type { TranscriptInput } from "@grasp-os/shared/transcripts";
-import { uploadErrors } from "@grasp-os/shared/uploads";
+import { uploadErrors, uploadTypes } from "@grasp-os/shared/uploads";
 import type { UploadMediaType } from "@grasp-os/shared/uploads";
+import { tracing } from "cloudflare:workers";
 import { z } from "zod";
 
 import { LoadSlots } from "../load-slots.ts";
@@ -23,6 +24,7 @@ import {
 } from "../sandbox-session.ts";
 import { sessionHost } from "../sandboxed.ts";
 import { extractedPart, extractorAsset } from "./extractor/asset.ts";
+import { markdownMaxBytes, strictUtf8 } from "./extractor/plain-text.ts";
 import type ExtractorWorker from "./extractor/worker.ts";
 
 // Extracting an uploaded file's text as Markdown. Every upload core reads
@@ -30,10 +32,10 @@ import type ExtractorWorker from "./extractor/worker.ts";
 // through the local extractor (`localExtractor`), in a sandbox on the
 // deployment: nothing is sent out.
 
-// The local extractor (extractor/worker.ts, with the parsers in
-// extractor/formats.ts) never runs in core's isolate: core starts a
-// Dynamic Worker for each extraction, with its code from core's static
-// assets (build-extractor.ts), no bindings, no network and a CPU limit,
+// The parsers (extractor/formats.ts) never run in core's isolate.
+// Core starts a fresh Dynamic Worker for each file that needs one,
+// with code from core's static assets (build-extractor.ts),
+// no bindings, no network and a CPU limit,
 // and calls it over RPC. A file crafted to exhaust a parser (a PDF whose
 // one stream inflates to gigabytes, an archive of millions of tags) kills
 // that isolate, and the upload fails for good as `upload.too_complex`;
@@ -158,13 +160,6 @@ const extractorSource = async (assets: Fetcher): Promise<string> => {
   }
   return await response.text();
 };
-
-/**
- * The most Markdown core takes from the sandbox, in bytes of UTF-8: a
- * document's limit (documents.ts). Checked here, whatever the sandbox
- * says of itself.
- */
-const markdownMaxBytes = 1024 * 1024;
 
 /**
  * What the sandbox may answer. Its code is core's, but it runs what it was
@@ -340,13 +335,12 @@ export type LocalExtractorEnv = Pick<
 >;
 
 /**
- * Extracts in a fresh sandbox, whatever the file's collection: on the
- * sandbox host where `SANDBOX_HOST` is bound, otherwise in a Dynamic
- * Worker of core's own, only where the runtime bounds its CPU or the
- * deployment accepts that nothing does (`sessionHost`).
+ * Sync already takes text directly. On Cloudflare, a bounded UTF-8 file
+ * needing only a decode and trim can take the same path. Every upload
+ * and anything needing a parser still gets a fresh sandbox.
  */
 export const localExtractor =
-  (env: LocalExtractorEnv): Extractor =>
+  (env: LocalExtractorEnv, origin: "upload" | "sync" = "upload"): Extractor =>
   async ({ mediaType, bytes }) => {
     let host: Fetcher | undefined;
     try {
@@ -356,13 +350,34 @@ export const localExtractor =
       log.error("extractor.unbounded", {});
       throw new ExtractorUnavailableError({ cause: error });
     }
+    if (
+      origin === "sync" &&
+      host === undefined &&
+      env.RUNTIME_PROFILE === "cloudflare" &&
+      (mediaType === uploadTypes.txt || mediaType === uploadTypes.md) &&
+      bytes.byteLength <= markdownMaxBytes
+    ) {
+      // As in textMarkdown, trimming strict UTF-8 cannot increase its
+      // byte length. Other encodings and larger files need the sandbox.
+      const text = strictUtf8(bytes);
+      if (text !== undefined) {
+        return { markdown: text.trim() };
+      }
+    }
     const source = await cachedSource(env.ASSETS);
     const answer =
       host === undefined
-        ? await extractedInCore(quietLoader(env.LOADER), source, {
-            mediaType,
-            bytes,
-          })
+        ? await extractedInCore(
+            quietLoader(env.LOADER, {
+              tracing,
+              purpose: origin === "sync" ? "extractSync" : "extract",
+            }),
+            source,
+            {
+              mediaType,
+              bytes,
+            }
+          )
         : await extractedOnHost(
             host,
             platformWallMs(env, extractorWallMs),

@@ -12,6 +12,7 @@ import {
 } from "../src/files/extract.ts";
 import { extractorAsset } from "../src/files/extractor/asset.ts";
 import { lookAgainMs } from "../src/load-slots.ts";
+import { sandboxStopping } from "./sandbox-stopping.ts";
 import { outcome } from "./sign-in.ts";
 
 // Core's extractor (src/files/extract.ts), as every file core reads goes
@@ -263,6 +264,101 @@ describe("core's extractor", { timeout: 60_000 }, () => {
       html: "# Handbook\n\n## Leave\n\nAsk your lead first.\n\n- Two weeks ahead\n\n```\nleave:\n  days: 25\n```",
       deck: "## Slide 1\n\nWho decides\n\n## Slide 2\n\nFirst & foremost",
     });
+  });
+
+  it("reads synced UTF-8 directly on Cloudflare and gives each other file its own sandbox", async () => {
+    const cloudflare = { ...env, RUNTIME_PROFILE: "cloudflare" };
+    const sync = localExtractor(cloudflare, "sync");
+    const notes = {
+      name: "notes.txt",
+      mediaType: uploadTypes.txt,
+      bytes: bytesOf("\uFEFF  Café ☕\n"),
+    };
+    const loading = vi.spyOn(env.LOADER, "load");
+    try {
+      const direct = await Promise.all([
+        sync(notes),
+        sync({
+          name: "prices.md",
+          mediaType: uploadTypes.md,
+          bytes: bytesOf("  # Prices\n\n*Today*  "),
+        }),
+      ]);
+      expect(direct).toStrictEqual([
+        { markdown: "Café ☕" },
+        { markdown: "# Prices\n\n*Today*" },
+      ]);
+      expect(loading).toHaveBeenCalledTimes(0);
+
+      const sandboxed = await Promise.all([
+        localExtractor(cloudflare)(notes),
+        localExtractor(env, "sync")(notes),
+        sync({ ...notes, bytes: new Uint8Array([0x43, 0x61, 0x66, 0xe9]) }),
+        sync({
+          ...notes,
+          bytes: new Uint8Array([0xff, 0xfe, 0x48, 0, 0x69, 0]),
+        }),
+        sync({
+          name: "message.html",
+          mediaType: uploadTypes.html,
+          bytes: bytesOf("<b>Quote</b><script>hidden</script>"),
+        }),
+      ]);
+      expect(sandboxed).toStrictEqual([
+        { markdown: "Café ☕" },
+        { markdown: "Café ☕" },
+        { markdown: "Café" },
+        { markdown: "Hi" },
+        { markdown: "Quote" },
+      ]);
+      expect(loading).toHaveBeenCalledTimes(sandboxed.length);
+    } finally {
+      loading.mockRestore();
+    }
+  });
+
+  it("keeps a bound sandbox host in charge of synced text", async () => {
+    const { host } = sandboxStopping("busy");
+    const sync = localExtractor(
+      { ...env, RUNTIME_PROFILE: "cloudflare", SANDBOX_HOST: host },
+      "sync"
+    );
+    await expect(
+      sync({
+        name: "notes.txt",
+        mediaType: uploadTypes.txt,
+        bytes: bytesOf("Hi"),
+      })
+    ).rejects.toMatchObject({ name: "ExtractorUnavailableError", busy: true });
+  });
+
+  it("bounds direct decoding by input bytes and sandboxed text by trimmed output bytes", async () => {
+    const sync = localExtractor(
+      { ...env, RUNTIME_PROFILE: "cloudflare" },
+      "sync"
+    );
+    const read = async (text: string) =>
+      await sync({
+        name: "notes.txt",
+        mediaType: uploadTypes.txt,
+        bytes: bytesOf(text),
+      });
+    const limit = 1024 * 1024;
+    const atLimit = "é".repeat(limit / 2);
+    const loading = vi.spyOn(env.LOADER, "load");
+    try {
+      await expect(read(atLimit)).resolves.toStrictEqual({ markdown: atLimit });
+      expect(loading).toHaveBeenCalledTimes(0);
+      await expect(read(` ${atLimit}`)).resolves.toStrictEqual({
+        markdown: atLimit,
+      });
+      await expect(outcome(read(`x${atLimit}`))).resolves.toBe(
+        "upload.text_too_large"
+      );
+      expect(loading).toHaveBeenCalledTimes(2);
+    } finally {
+      loading.mockRestore();
+    }
   });
 
   it("reads a sheet of thousands of rows", async () => {

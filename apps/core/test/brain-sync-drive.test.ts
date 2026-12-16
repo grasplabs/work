@@ -2,7 +2,6 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -25,7 +24,6 @@ import {
   clockAt,
   later,
   ownSourcesOnly,
-  parkWorkerSources,
   setUpTime,
   syncAt,
   syncDrives,
@@ -216,7 +214,6 @@ const cutOver = async (): Promise<void> => {
 };
 
 describe("a person's own Google Drive in the Brain", () => {
-  beforeAll(parkWorkerSources, setUpTime.timeout);
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();

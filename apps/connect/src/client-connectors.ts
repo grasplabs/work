@@ -1,7 +1,9 @@
 import { importsAsItRuns } from "@grasp-os/compiler/connector-imports";
 import {
+  clientManifestMaxBytes as manifestMaxBytes,
   connectorManifestSchema,
   hostTemplateOf,
+  storedConnectorManifestSchema,
 } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
@@ -101,11 +103,12 @@ import {
 //   is hashed again as it is read, and runs only while that hash is the
 //   one it was proposed and approved with, under its version's ID.
 // - A stored manifest a later release no longer takes: held to the
-//   manifest's schema and v1's rules again as it is read, as a release's
-//   connectors are as connect loads them; one that fails doesn't run.
+//   manifest's schema and v1's rules again as it is read. Only GET plan
+//   reconstruction waits until nativeAction selects that tool. Every plan
+//   was checked at proposal and the stored version is immutable.
 // - Code that reaches what it doesn't declare, reads another connection's
 //   credential or connect's env, or keeps state from one call for the
-//   next: run as a release's connector is, in a fresh isolate per call
+//   next: client code runs in a fresh isolate per call
 //   with an empty env and the same limits, its egress held to the routes
 //   its kept manifest declares and given only that call's connection's
 //   credential, on a connection to it alone (connectors.ts
@@ -149,12 +152,6 @@ import {
 //   repeat or a recovery, and why a version kept wasn't run (index.ts
 //   `versionAudited`).
 
-/**
- * Most bytes of a version's manifest as kept: with its code (at most
- * `connectorCodeMaxLength`), a row stays within D1's 2 MB.
- */
-const manifestMaxBytes = 512 * 1024;
-
 const encoder = new TextEncoder();
 
 /**
@@ -188,7 +185,6 @@ const issues = {
   mcp: "manifest.mcp: A connector built in Grasp can't serve its vendor's MCP server yet.",
   catalog:
     "manifest.catalog: A connector built in Grasp has no catalog entry: leave it out.",
-  syncs: "manifest.syncs: A connector built in Grasp can't sync yet.",
   events: "manifest.events: A connector built in Grasp can't take events yet.",
   mail: "manifest.actions: A connector built in Grasp can't declare a tool as reading, changing or sending email: Grasp holds only its own connectors' mail tools to its mail rules. Leave mail out.",
   accountEmail:
@@ -252,7 +248,6 @@ const rulesBroken = (manifest: ConnectorManifest, id: string): string[] =>
       issues.accountEmail,
     manifest.mcp !== undefined && issues.mcp,
     manifest.catalog !== undefined && issues.catalog,
-    Object.keys(manifest.syncs ?? {}).length > 0 && issues.syncs,
     Object.keys(manifest.events ?? {}).length > 0 && issues.events,
     reachedNames(manifest).some(offInternet) && issues.hostOffInternet,
   ].filter((issue) => issue !== false);
@@ -275,12 +270,13 @@ const codeIssues = (code: string): string[] => {
  */
 const manifestOrIssues = (
   answered: unknown,
-  id: string
+  id: string,
+  schema = connectorManifestSchema
 ): { manifest: ConnectorManifest } | { issues: string[] } => {
   if (answered === undefined) {
     return { issues: [issues.noManifest] };
   }
-  const read = connectorManifestSchema.safeParse(answered);
+  const read = schema.safeParse(answered);
   if (!read.success) {
     return { issues: issuesOf(read.error, "manifest") };
   }
@@ -335,7 +331,7 @@ const keptManifestOf = (
   } catch {
     kept = undefined;
   }
-  const read = manifestOrIssues(kept, id);
+  const read = manifestOrIssues(kept, id, storedConnectorManifestSchema);
   if ("issues" in read) {
     log.error("client_connector.manifest_refused", { version });
     return { refused: "manifest_refused", version };

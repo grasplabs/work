@@ -1,12 +1,12 @@
 import { v } from "@grasp-os/runtime/app";
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { toolContractOf } from "@grasp-os/runtime/connector";
+import { readRoute } from "@grasp-os/runtime/connector/names";
 import { describe, expect, it } from "vite-plus/test";
 
 import { checkMirror } from "./mirror.ts";
 import type { MirrorProblem, MirrorTool } from "./mirror.ts";
 import { readSpec } from "./openapi.ts";
-import { readRoute } from "./tool-names.ts";
 import type { RuledShape } from "./tool-names.ts";
 
 /**

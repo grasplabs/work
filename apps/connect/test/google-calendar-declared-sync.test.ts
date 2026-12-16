@@ -20,6 +20,7 @@ import { declaredSyncOf } from "../src/declared-events.ts";
 import { McpError } from "../src/mcp.ts";
 import { rightsFor } from "../src/provider-rights.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { checkCalendarRuns } from "./calendar-runs.ts";
 import { connectAccount, ownAccount, someone } from "./connect.ts";
 import { scopeRefusal, syncGrant } from "./google-scopes.ts";
 import { fakeInternet } from "./internet.ts";
@@ -27,7 +28,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 
 // Google Workspace's calendar as the Brain's items on the declared sync
 // (calendar-items.ts), read through connect against a Calendar mocked at
-// its host: through a poll in a fresh isolate of the connector and the
+// its host: through a poll in the isolate of the connector and the
 // egress, with each event's content read by ID as core reads it. Core
 // took the Brain's items over from the native sync this replaced under
 // the same IDs, so the ways it can go wrong come first: an item, a
@@ -270,13 +271,14 @@ const owner = (): string => calendar.owner.toLowerCase();
 
 /**
  * What the declared sync on `connectionId` answers a poll in `mode` from
- * `checkpoint`, unchecked: through a fresh isolate and the egress, as
+ * `checkpoint`, unchecked: through the isolate and the egress, as
  * connect polls it, on the whole connection.
  */
 const poll = async (
   connectionId: string,
   mode: "listing" | "changes",
-  checkpoint: string | null
+  checkpoint: string | null,
+  loader = env.LOADER
 ) => {
   const [connection] = await drizzle(env.DB)
     .select()
@@ -297,7 +299,7 @@ const poll = async (
     throw new Error(`No ${declaredType} to poll on ${connectionId}`);
   }
   const server = await eventServer(
-    env,
+    { ...env, LOADER: loader },
     connection,
     connector,
     { action, declared },
@@ -317,10 +319,11 @@ const poll = async (
 const declaredPage = async (
   connectionId: string,
   mode: "listing" | "changes",
-  checkpoint: string | null
+  checkpoint: string | null,
+  loader = env.LOADER
 ) =>
   syncPollResultSchemaOf({ mode, cursor: checkpoint }).parse(
-    await poll(connectionId, mode, checkpoint)
+    await poll(connectionId, mode, checkpoint, loader)
   );
 
 /** How a poll of the declared sync was refused: its JSON-RPC code and data. */
@@ -533,6 +536,28 @@ const standup = {
 };
 
 describe("the person's own calendar as the Brain's items", () => {
+  it("uses one Worker across two accounts' calendar pages and content, each with its own token", async () => {
+    const loads = await checkCalendarRuns({
+      type: declaredType,
+      sent,
+      page: declaredPage,
+      held,
+      connect: async () => {
+        const { connectionId, address } = await connected();
+        return { connectionId, owner: address };
+      },
+      publish: (from, next, id, title) => {
+        publish({
+          [`${from}/`]: {
+            items: [{ ...review, id, summary: title }],
+            nextSyncToken: next,
+          },
+        });
+      },
+    });
+    expect(loads).toStrictEqual({ kept: 1, fresh: 0 });
+  });
+
   it("lists every event page by page, with the items, readers and text the native sync gave", async () => {
     const { connectionId, address } = await connected();
     publish({

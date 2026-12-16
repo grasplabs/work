@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { brainListingDayMs } from "../src/brain-listings.ts";
 import { pollTimeoutMs } from "../src/declared-events.ts";
+import { requestsPerSync } from "../src/events.ts";
 import { syncIndex } from "../src/sync-index.ts";
 import { auditEvents, connectWith, someone, classesNow } from "./connect.ts";
 import {
@@ -251,6 +252,39 @@ describe("the Brain's places a personal connection's account lists", () => {
   afterEach(() => {
     folderPages = {};
     vi.useRealTimers();
+  });
+
+  it("charges listings across ranges to one request budget and one listing window", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const accountsToList = [
+      await connected("personal", "first"),
+      await connected("personal", "second"),
+      await connected("personal", "last"),
+    ];
+    const [first, second, last] = z
+      .tuple([connectionIdSchema, connectionIdSchema, connectionIdSchema])
+      .parse(accountsToList.toSorted());
+    const page = async (id: string, progress?: BrainSourcesHeld["next"]) =>
+      await exports.default.syncBrainSources({
+        connections: [id],
+        range: {
+          after: progress?.after ?? null,
+          through: id === last ? null : id,
+          progress,
+        },
+        syncs: [folders],
+        dropped: [],
+      });
+    const one = await page(first);
+    const two = await page(second, one.next);
+    expect(two.next?.left).toBe(requestsPerSync - 4);
+    later(pollTimeoutMs);
+    const three = await page(last, two.next);
+    expect(three.listed).toStrictEqual([]);
+    expect(folderReads()).toHaveLength(2);
+    const resumed = await syncBrain([first, second, last]);
+    expect(resumed.listed).toHaveLength(3);
+    expect(folderReads()).toHaveLength(3);
   });
 
   it("reads each folder the account lists as a source of its own, tells core the list and its version, and lists again only a day later", async () => {

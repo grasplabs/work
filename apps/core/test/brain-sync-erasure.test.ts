@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -11,15 +10,13 @@ import {
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { runSync } from "../src/brain-sync.ts";
+import { oneDrivePages, run } from "./brain-sync-outbox.ts";
 import {
   idp,
   setUpTime,
   pollMs,
   markerOf,
-  connectSampleFeed,
-  mailItem,
-  goneItem,
-  feedPage,
+  connectMicrosoft,
   finds,
   syncEvents,
   clockAt,
@@ -28,7 +25,6 @@ import {
   deleteItemsStatement,
   sync,
   ownSourcesOnly,
-  parkWorkerSources,
 } from "./brain-sync-world.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
@@ -40,43 +36,28 @@ mockIdpWith(idp);
 /** Everyone in the company's Microsoft tenant who proved they are. */
 const tenant = [{ kind: "tenant", id: acmeTenant }];
 
-/**
- * A file of the account, as a sync item, which `readers` may open at the
- * source (null: its owner alone).
- */
-const fileOf = (id: string, text: string, readers: unknown = null) =>
-  mailItem(id, text, { kind: "file", readers });
+const fileOf = (id: string, text: string, readers: unknown = null) => ({
+  id,
+  text,
+  readers,
+});
 
-/** A feed with nothing more, read on from `next`. */
-const still = (next: string) => feedPage([], next);
-
-// Native sync (src/brain-sync.ts, GRA-1758): erasure: an erase a stopped run owed, a person's erasure, and a disconnect's erase. The shared world,
-// fakes and clock are in test/brain-sync-world.ts.
-
-describe("native sync", () => {
-  beforeAll(parkWorkerSources, setUpTime.timeout);
+describe("erasing a person's OneDrive sync", () => {
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();
   });
 
   it(
-    "finishes an erase a stopped run owed, even while the provider fails every read",
+    "finishes an erase a stopped run owed, without another provider read",
     setUpTime,
     async () => {
       const owner = await signedInApi(idp, "user");
       const marker = markerOf();
-      const { connectionId, post, world } = await connectSampleFeed(owner, {
-        "": feedPage([mailItem("memo", `Memo ${marker}`)], "m1"),
-        m1: feedPage([], "m1"),
-      });
-      later(pollMs);
-      await sync();
-      await post({
-        "": feedPage([mailItem("memo", `Memo ${marker}`)], "m1"),
-        m1: feedPage([goneItem("memo")], "m2"),
-        m2: feedPage([], "m2"),
-      });
+      const { connectionId, offer, box } = await oneDrivePages(owner);
+      offer([fileOf("memo", `Memo ${marker}`)]);
+      await run(box);
+      offer([], ["memo"]);
       // Runs stopped at each step in turn, until one stops between the
       // removal's record and its erase: all at one time, so a source whose
       // page is done isn't due again, and each run's stop moves on by a call.
@@ -87,7 +68,7 @@ describe("native sync", () => {
         vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
         try {
           // oxlint-disable-next-line no-await-in-loop -- one run after another
-          await runSync(env, { left });
+          await runSync(box.given, { left });
         } finally {
           vi.useRealTimers();
         }
@@ -100,10 +81,8 @@ describe("native sync", () => {
         owed = (leaving?.count ?? 0) > 0;
       }
       const owedFound = await finds(owner.userId, marker);
-      // The provider fails every read from now on.
-      await world({ failing: ["files"] });
-      later(pollMs);
-      await sync();
+      // The outbox holds the deletion, with no further provider content.
+      await run(box);
 
       expect({
         owed,
@@ -123,26 +102,15 @@ describe("native sync", () => {
       ]);
       const oid = String(person.person.oid);
       const email = `${oid}@acme.test`;
-      const page = {
-        changes: [
-          mailItem("rota", `Rota ${markerOf()}`, {
-            kind: "file",
-            readers: [
-              { kind: "account", id: oid },
-              { kind: "tenant", id: acmeTenant },
-            ],
-          }),
-          mailItem("note", `Note ${markerOf()}`),
-        ],
-        next: "n",
-        more: false,
-      };
-      await connectSampleFeed(person, {
-        "": page,
-        n: { changes: [], next: "n", more: false },
-      });
-      later(pollMs);
-      await sync();
+      const { offer, box } = await oneDrivePages(person);
+      offer([
+        fileOf("rota", `Rota ${markerOf()}`, [
+          { kind: "account", id: oid },
+          ...tenant,
+        ]),
+        fileOf("note", `Note ${markerOf()}`),
+      ]);
+      await run(box);
       await admin.api.members.remove(person.userId);
 
       const erased = await admin.api.members.erase(
@@ -175,23 +143,14 @@ describe("native sync", () => {
       ]);
       // The colleague holds the company's Microsoft tenant by their own
       // connection.
-      await connectSampleFeed(colleague, {
-        "": still("80"),
-        "80": still("80"),
-      });
+      await connectMicrosoft(colleague);
       const [first, second] = [markerOf(), markerOf()];
-      const { connectionId } = await connectSampleFeed(owner, {
-        "": feedPage(
-          [
-            fileOf("first", `Plan ${first}`, tenant),
-            fileOf("second", `Plan ${second}`, tenant),
-          ],
-          "80"
-        ),
-        "80": still("80"),
-      });
-      later(pollMs);
-      await sync();
+      const { connectionId, box, offer } = await oneDrivePages(owner);
+      offer([
+        fileOf("first", `Plan ${first}`, tenant),
+        fileOf("second", `Plan ${second}`, tenant),
+      ]);
+      await run(box);
       await owner.api.connections.disconnect(connectionId);
       await drainAuditOutboxes(env);
       later(pollMs);
@@ -228,23 +187,14 @@ describe("native sync", () => {
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
-      await connectSampleFeed(colleague, {
-        "": still("70"),
-        "70": still("70"),
-      });
+      await connectMicrosoft(colleague);
       const [mine, everyones] = [markerOf(), markerOf()];
-      const { connectionId } = await connectSampleFeed(owner, {
-        "": feedPage(
-          [
-            fileOf("mine", `Notes ${mine}`),
-            fileOf("everyones", `Guide ${everyones}`, tenant),
-          ],
-          "70"
-        ),
-        "70": still("70"),
-      });
-      later(pollMs);
-      await sync();
+      const { connectionId, box, offer } = await oneDrivePages(owner);
+      offer([
+        fileOf("mine", `Notes ${mine}`),
+        fileOf("everyones", `Guide ${everyones}`, tenant),
+      ]);
+      await run(box);
       const before = [
         await finds(owner.userId, mine),
         await finds(colleague.userId, everyones),

@@ -63,7 +63,7 @@ export const checkpoints = sqliteTable("checkpoints", {
  * clock), when the one under way began (`listing_began`), the sequence
  * of the relist's first page (`relist_since`), whether its next page is
  * the relist's (`relist_turn`), its failures since it began, whether a
- * page of it left out a record it couldn't name (`relist_cut`), and the
+ * page of the listing or relist was incomplete (`relist_cut`), and the
  * time before which none begins once one was given up (`relist_after`).
  */
 export const state = sqliteTable("state", {
@@ -82,10 +82,18 @@ export const state = sqliteTable("state", {
     .notNull()
     .default(false),
   relistFailures: integer("relist_failures").notNull().default(0),
-  relistCut: integer("relist_cut", { mode: "boolean" })
+  listingCut: integer("relist_cut", { mode: "boolean" })
     .notNull()
     .default(false),
   relistAfter: integer("relist_after"),
+  /** Every page in this listing has verified all its records so far. */
+  allVerified: integer("all_verified", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  /** A whole empty listing committed, with no records read since. */
+  lastListingEmpty: integer("last_listing_empty", { mode: "boolean" })
+    .notNull()
+    .default(false),
 });
 
 /**
@@ -125,11 +133,16 @@ export const staged = sqliteTable("staged", {
   checkpoint: text(),
   checkpointDigest: text("checkpoint_digest"),
   hasMore: integer("has_more", { mode: "boolean" }).notNull(),
-  /**
-   * Whether the page named every record its connector's server left out
-   * (runtime/connector's `isWhole`); none of deletions leaves any out.
-   */
+  /** Whether every record left out has a known ID (`isWhole`). */
   whole: integer({ mode: "boolean" }).notNull().default(true),
+  /** A record was identified but could not be validated. */
+  namedDrops: integer("named_drops", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  /** Whether a second whole empty listing can confirm this place is empty. */
+  confirmEmpty: integer("confirm_empty", { mode: "boolean" })
+    .notNull()
+    .default(false),
   /**
    * When the lease of the read that staged it ends (connect's events.ts),
    * so an older read never replaces it.

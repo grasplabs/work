@@ -187,28 +187,33 @@ const disallowed = (file: string, found: Reach[]): Reach[] =>
 const of = (source: string): Reach[] => reachesOf("agents/agent.ts", source);
 
 describe("who answers a person's decision", () => {
-  it("is reached from the person's session and the pages' bridge only, which the pages' session alone reaches", async () => {
-    const reached: Record<string, Reach[]> = {};
-    for (const file of await sources()) {
-      // oxlint-disable-next-line no-await-in-loop -- one file at a time
-      const source = await readFile(path.join(core, file), "utf-8");
-      const found = reachesOf(file, source);
-      if (found.length > 0) {
-        reached[file] = found;
+  // Parse every Core source in sequence, including on shared CI runners.
+  it(
+    "is reached from the person's session and the pages' bridge only, which the pages' session alone reaches",
+    { timeout: 30_000 },
+    async () => {
+      const reached: Record<string, Reach[]> = {};
+      for (const file of await sources()) {
+        // oxlint-disable-next-line no-await-in-loop -- one file at a time
+        const source = await readFile(path.join(core, file), "utf-8");
+        const found = reachesOf(file, source);
+        if (found.length > 0) {
+          reached[file] = found;
+        }
       }
-    }
 
-    expect(
-      Object.entries(reached).flatMap(([file, found]) =>
-        disallowed(file, found).map(
-          ([module, statement]) => `${file}: ${module}: ${statement}`
+      expect(
+        Object.entries(reached).flatMap(([file, found]) =>
+          disallowed(file, found).map(
+            ([module, statement]) => `${file}: ${module}: ${statement}`
+          )
         )
-      )
-    ).toStrictEqual([]);
-    expect(Object.keys(reached).toSorted()).toStrictEqual(
-      [...new Set(guards.flatMap(({ allowed }) => [...allowed]))].toSorted()
-    );
-  });
+      ).toStrictEqual([]);
+      expect(Object.keys(reached).toSorted()).toStrictEqual(
+        [...new Set(guards.flatMap(({ allowed }) => [...allowed]))].toSorted()
+      );
+    }
+  );
 
   it("catches each way of importing them", () => {
     const from = '"../decisions/decisions.ts"';

@@ -6,7 +6,7 @@ import type {
   SyncPage,
 } from "@grasp-os/sdk/connector";
 
-import { primaryEvents } from "./calendar.ts";
+import { calendarTools, primaryEvents } from "./calendar.ts";
 import { apisHost } from "./google.ts";
 
 // A person's own calendar as the Brain's items (GRA-2311), on the declared
@@ -558,10 +558,10 @@ const contentsOf = async (
  */
 export const calendarItems = sync({
   description: "The events of a person's own calendar, for the Brain",
-  action: "calendar.calendars.primary.events.list",
+  action: calendarTools["calendar.calendars.primary.events.list"],
   routes: [`GET ${primaryEntry}`],
   record: brainItem,
-  read: async ({ checkpoint, mode }, api) => {
+  handler: async ({ api, checkpoint, mode }) => {
     const position = checkpoint === null ? null : positionOf(checkpoint);
     if (mode === "listing") {
       // A checkpoint of changes, read as a listing's: the caller asked wrong.

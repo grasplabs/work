@@ -1,14 +1,19 @@
-import { connectionErrors } from "@grasp-os/shared/connect";
-import { roleErrors } from "@grasp-os/shared/roles";
-import { syncErrors } from "@grasp-os/shared/sync";
-import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { brainPagePartSchema } from "@grasp-os/shared/connect";
+import { relistDueAt } from "@grasp-os/shared/source-readers";
+import { deliveredConnectorEventSchema } from "@grasp-os/shared/workflows";
+import { env, exports } from "cloudflare:workers";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { brainListings } from "../src/db/schema.ts";
+import { pollIntervalMs } from "../src/events.ts";
 import {
   connectAccount,
   heldPicks,
   mailboxAccount,
   someone,
+  trackRunners,
 } from "./connect.ts";
 import {
   fileIn,
@@ -22,14 +27,11 @@ import {
 import { syncGrant } from "./google-scopes.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
-// The Google Workspace connector's sync of a shared connection's picked
-// shared drives (shared-drive-sync.ts), through connect's real read
-// (src/sync.ts) with Google mocked at its host (google-drive.ts). The
-// ways it can fail come first: a drive
-// nobody picked read; the connected account's own Drive read through a
-// shared connection; a file that left the drive, went to the bin or was
-// deleted kept; a drive the account no longer sees read at all; the
-// drive's own members taken as the readers.
+// A picked drive must be in both the admin's picks and the last whole
+// listing of the shared account's drives. Its files have the connection's
+// Brain audience. Neither a personal drive nor an unpicked one may be
+// read. A staged page can outlive membership, even when individual files
+// remain readable. Test through the same page and content RPCs core uses.
 
 const providers = fakeProviders();
 const { sentToGoogle } = googleDrive(providers);
@@ -63,44 +65,50 @@ const pick = async (
     audience: { kind: "everyone" },
   });
 
-const read = async (
-  connectionId: string,
-  place: string,
-  cursor: string | null
-) => await exports.default.readSyncPage({ connectionId, feed, place, cursor });
+const type = `google-workspace/${feed}`;
 
-/** The code a call was refused with, or "ok". */
-const outcomeOf = async (call: () => Promise<unknown>): Promise<string> => {
-  try {
-    await call();
-    return "ok";
-  } catch (error) {
-    return (
-      syncErrors.codeOf(error) ??
-      roleErrors.codeOf(error) ??
-      connectionErrors.codeOf(error) ??
-      String(error)
-    );
-  }
+const sync = async (connectionId: string) =>
+  await exports.default.syncBrainSources({
+    connections: [connectionId],
+    syncs: [type, "google-workspace/drive"],
+    dropped: [],
+  });
+
+const take = async () => {
+  const pages = await exports.default.takeBrainPages();
+  return pages.map(({ id, event }) => {
+    const delivered = deliveredConnectorEventSchema.parse(JSON.parse(event));
+    return {
+      id,
+      type: delivered.type,
+      place: delivered.resource,
+      ...brainPagePartSchema.parse(delivered.payload),
+    };
+  });
 };
 
-/** Reads `place` from `from` (the start: null) until nothing more is due at once. */
-const readAll = async (
-  connectionId: string,
-  place: string,
-  from: string | null = null
-) => {
-  const pages = [];
-  let cursor = from;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- one page after another
-    const page = await read(connectionId, place, cursor);
-    pages.push(page);
-    ({ cursor } = page);
-    if (!page.more) {
-      return { items: pages.flatMap(({ items }) => items), cursor };
-    }
-  }
+const acknowledge = async (pages: readonly { id: string }[]) => {
+  await exports.default.ackBrainPages({
+    done: pages.map(({ id }) => id),
+    failed: [],
+    triggered: [],
+    expired: [],
+    rejected: [],
+  });
+};
+
+/** Make just the membership listing due, leaving the staged files alone. */
+const relist = async (connectionId: string) => {
+  await drizzle(env.DB)
+    .update(brainListings)
+    .set({ dueAt: new Date(0) })
+    .where(
+      and(
+        eq(brainListings.connectionId, connectionId),
+        eq(brainListings.feed, feed)
+      )
+    );
+  return await sync(connectionId);
 };
 
 describe("syncing a shared connection's picked shared drives", () => {
@@ -108,14 +116,14 @@ describe("syncing a shared connection's picked shared drives", () => {
     const { admin, connectionId } = await sharedConnection();
     await pick(admin, connectionId, [sales.id]);
 
+    const { via, loads } = trackRunners();
     expect({
-      choices: await exports.default.syncPlaceChoices({
+      choices: await via.syncPlaceChoices({
         person: admin,
         connectionId,
-        feed,
         cursor: null,
       }),
-      places: await exports.default.listSyncPlaces({
+      places: await via.listSyncPlaces({
         connectionId,
         feed,
         cursor: null,
@@ -132,6 +140,7 @@ describe("syncing a shared connection's picked shared drives", () => {
       },
       places: { places: [sales.id], cursor: null },
     });
+    expect(loads()).toStrictEqual({ kept: 1, fresh: 0 });
   });
 
   it("goes on through Google's pages of shared drives", async () => {
@@ -149,38 +158,113 @@ describe("syncing a shared connection's picked shared drives", () => {
     expect(places).toStrictEqual({ places: ["drive-149"], cursor: null });
   });
 
+  it("confirms an initially empty drive to the Brain only after a second whole listing", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    await pick(admin, connectionId, [sales.id]);
+    google.files = [];
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const due = await relistDueAt(
+      { connectionId, type, resource: sales.id },
+      Date.now()
+    );
+    await sync(connectionId);
+    const first = await take();
+    await acknowledge(first);
+    // A quiet page of changes gives the daily relist its turn.
+    vi.setSystemTime(due + pollIntervalMs);
+    await sync(connectionId);
+    vi.setSystemTime(Date.now() + pollIntervalMs);
+    await sync(connectionId);
+    const repeated = await take();
+    await acknowledge(repeated);
+    expect(first).toMatchObject([
+      {
+        type,
+        place: sales.id,
+        stream: "listing",
+        records: [],
+        complete: false,
+      },
+    ]);
+    expect(repeated).toMatchObject([
+      { type, place: sales.id, stream: "listing", records: [], complete: true },
+    ]);
+  });
+
   it("reads a picked drive whole, then its changes, with no reader copied from Google", async () => {
     const { admin, connectionId } = await sharedConnection();
     await pick(admin, connectionId, [sales.id]);
 
-    const first = await read(connectionId, sales.id, null);
-    expect(first.items).toStrictEqual([
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    // Keep both polls in one relist interval.
+    vi.setSystemTime(
+      (await relistDueAt(
+        { connectionId, type, resource: sales.id },
+        Date.now()
+      )) + pollIntervalMs
+    );
+    google.files.push(fileIn(sales.id, "memo"), fileIn(sales.id, "brief"));
+    await sync(connectionId);
+    const first = await take();
+    expect(first).toMatchObject([
       {
-        gone: false,
-        id: "price-list",
-        kind: "file",
-        version: "3",
-        changedAt: "2026-11-10T09:00:00.000Z",
-        title: "price-list.pdf",
-        content: {
-          type: "file",
-          contentType: pdf,
-          base64: btoa("Coffee 3.20"),
-        },
-        // The connection's Brain audience reads it, chosen in Grasp.
-        readers: null,
-        changedBy: "owner@acme.test",
-        partOf: null,
+        type,
+        place: sales.id,
+        stream: "listing",
+        records: [
+          {
+            id: "price-list",
+            kind: "file",
+            version: "3",
+            changedAt: "2026-11-10T09:00:00.000Z",
+            title: "price-list.pdf",
+            readers: null,
+            changedBy: "owner@acme.test",
+            partOf: null,
+          },
+          { id: "contract", readers: null },
+          { id: "memo", readers: null },
+          { id: "brief", readers: null },
+        ],
       },
-      expect.objectContaining({ id: "contract", readers: null }),
     ]);
+    await expect(
+      exports.default.readSyncContent({
+        connectionId,
+        type,
+        place: sales.id,
+        ids: ["price-list", "nda"],
+      })
+    ).resolves.toStrictEqual({
+      contents: [
+        {
+          id: "price-list",
+          version: "3",
+          content: {
+            type: "file",
+            contentType: pdf,
+            base64: btoa("Coffee 3.20"),
+          },
+        },
+      ],
+      notHeld: ["nda"],
+    });
+    await acknowledge(first);
 
     // Edited at Google: the file is at version 4 now. And a brief that
     // moved into Legal, which the account can read there.
     google.files = [
-      ...google.files.map((file) =>
-        file.id === "price-list" ? { ...file, version: "4" } : file
-      ),
+      ...google.files
+        .filter(({ id }) => id !== "brief")
+        .map((file) =>
+          file.id === "price-list" ? { ...file, version: "4" } : file
+        ),
       fileIn(legal.id, "brief"),
     ];
     google.contents.brief = "brief";
@@ -215,90 +299,133 @@ describe("syncing a shared connection's picked shared drives", () => {
         ],
       },
     };
-    const changes = await readAll(connectionId, sales.id, first.cursor);
-    expect(changes.items).toStrictEqual([
-      expect.objectContaining({ id: "price-list", version: "4", gone: false }),
-      { gone: true, id: "contract", kind: "file" },
-      { gone: true, id: "memo", kind: "file" },
-      { gone: true, id: "brief", kind: "file" },
+    vi.setSystemTime(Date.now() + 15 * pollIntervalMs);
+    await sync(connectionId);
+    const changes = await take();
+    expect(changes).toMatchObject([
+      {
+        type,
+        place: sales.id,
+        stream: "changes",
+        records: [{ id: "price-list", version: "4", readers: null }],
+        deleted: ["contract", "memo", "brief"],
+      },
     ]);
-    // Nothing it doesn't use: no permissions asked of Drive, in the
-    // listing or the change feed.
-    const asked = sentToGoogle().filter(({ pathname }) =>
-      ["/drive/v3/files", "/drive/v3/changes"].includes(pathname)
-    );
-    expect({
-      calls: asked.length > 0,
-      permissions: asked.filter((url) =>
-        (url.searchParams.get("fields") ?? "").includes("permissions")
-      ),
-    }).toStrictEqual({ calls: true, permissions: [] });
+    await acknowledge(changes);
   });
 
-  it("never reads the connected account's own Drive, nor a drive nobody picked", async () => {
+  it("refuses content of unpicked drives and the account's own Drive without asking Google", async () => {
     const { admin, connectionId } = await sharedConnection();
     await pick(admin, connectionId, [sales.id]);
-    await readAll(connectionId, sales.id);
-    const unpicked = await outcomeOf(
-      async () => await read(connectionId, legal.id, null)
-    );
-    const own = await outcomeOf(
-      async () =>
-        await exports.default.readSyncPage({
-          connectionId,
-          feed: "drive",
-          place: "own",
-          cursor: null,
-        })
-    );
-
-    const sent = sentToGoogle();
-    expect({
-      unpicked,
-      own,
-      // Every call named the picked drive, or a file of it, or the drive
-      // listing; nothing read the account's own files or another drive.
-      outsideThePick: sent.filter(
-        (url) =>
-          url.searchParams.get("driveId") !== sales.id &&
-          !url.pathname.startsWith("/drive/v3/files/") &&
-          url.pathname !== `/drive/v3/drives/${sales.id}`
-      ),
-      files: sent
-        .filter(({ pathname }) => pathname.startsWith("/drive/v3/files/"))
-        .map(({ pathname }) => pathname.split("/")[4]),
-    }).toStrictEqual({
-      unpicked: "sync.place_refused",
-      // No native sync reads an account's own Drive: its declared sync
-      // reads a person's own connection alone.
-      own: "sync.not_found",
-      outsideThePick: [],
-      files: ["price-list", "price-list", "contract", "contract"],
+    await sync(connectionId);
+    const pages = await take();
+    expect(pages.map(({ type: name, place }) => [name, place])).toStrictEqual([
+      [type, sales.id],
+    ]);
+    const before = sentToGoogle().length;
+    const read = async (syncType: string, place: string, id: string) =>
+      await exports.default.readSyncContent({
+        connectionId,
+        type: syncType,
+        place,
+        ids: [id],
+      });
+    await expect(read(type, legal.id, "nda")).rejects.toMatchObject({
+      code: "sync.not_found",
     });
+    await expect(
+      read("google-workspace/drive", "", "own-notes")
+    ).rejects.toMatchObject({ code: "sync.not_found" });
+    expect(sentToGoogle().slice(before)).toStrictEqual([]);
+    await acknowledge(pages);
   });
 
-  it("fails a drive the account no longer sees before asking for any of its files, and stops listing it", async () => {
+  it("blocks pending content as soon as the drive is missing and withdraws its source only after a complete listing", async () => {
     const { admin, connectionId } = await sharedConnection();
-    await pick(admin, connectionId, [sales.id, legal.id]);
+    const picked = await pick(admin, connectionId, [sales.id]);
+    const initial = await sync(connectionId);
+    const pending = await take();
+    const read = async () =>
+      await exports.default.readSyncContent({
+        connectionId,
+        type,
+        place: sales.id,
+        ids: ["price-list"],
+      });
+    // Drive still serves the file if asked by ID. Membership must be
+    // checked before the first file request, even on an already taken page.
     google.drives = [legal];
     const before = sentToGoogle().length;
-
-    const outcome = await outcomeOf(
-      async () => await read(connectionId, sales.id, null)
-    );
-    const asked = sentToGoogle()
+    await expect(read()).rejects.toMatchObject({
+      code: "sync.provider_failed",
+    });
+    const during = sentToGoogle()
       .slice(before)
       .map(({ pathname }) => pathname);
-    const places = await exports.default.listSyncPlaces({
-      connectionId,
-      feed,
-      cursor: null,
+
+    google.failures.push({ status: 500 });
+    const failed = await relist(connectionId);
+    // One more drive than 50 pages of 100. Absence from the first
+    // 50 pages alone is not evidence that the account lost membership.
+    google.drives = Array.from({ length: 5001 }, (_, index) => ({
+      id: `drive-${index}`,
+      name: `Drive ${index}`,
+    }));
+    const partial = await relist(connectionId);
+    const missing = await sync(connectionId);
+    const stopped = sentToGoogle().length;
+    await expect(read()).rejects.toMatchObject({ code: "sync.not_found" });
+    expect({
+      during,
+      after: sentToGoogle().slice(stopped),
+      picked: await heldPicks(connectionId, feed),
+    }).toStrictEqual({
+      during: [`/drive/v3/drives/${sales.id}`],
+      after: [],
+      picked: [sales.id],
     });
 
-    expect({ outcome, asked, places }).toStrictEqual({
-      outcome: "sync.provider_failed",
-      asked: [`/drive/v3/drives/${sales.id}`],
-      places: { places: [legal.id], cursor: null },
+    // The pick survives. Membership restored starts a new listing even
+    // when the file versions haven't changed.
+    google.drives = [sales, legal];
+    const restored = await relist(connectionId);
+    const fresh = await take();
+    const listing = [
+      {
+        type,
+        place: sales.id,
+        stream: "listing",
+        records: [{ id: "price-list" }, { id: "contract" }],
+      },
+    ];
+    expect({
+      pending,
+      fresh,
+      restarted: pending[0]?.source !== fresh[0]?.source,
+    }).toMatchObject({
+      pending: listing,
+      fresh: listing,
+      restarted: true,
     });
+    await acknowledge(fresh);
+    const active = {
+      connectionId,
+      feed,
+      version: picked.version,
+      places: [sales.id],
+    };
+    expect([
+      initial.picks,
+      failed.picks,
+      partial.picks,
+      missing.picks,
+      restored.picks,
+    ]).toStrictEqual([
+      [active],
+      [active],
+      [active],
+      [{ ...active, version: picked.version + 1, places: [] }],
+      [{ ...active, version: picked.version + 2 }],
+    ]);
   });
 });

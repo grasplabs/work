@@ -313,10 +313,19 @@ const contentOf = async (
 export const scopeContent = async (
   api: Api,
   scope: ContentScope,
-  { ids, deadline }: { ids: readonly string[]; deadline: number }
+  {
+    ids,
+    deadline,
+    requestsUsed = 0,
+  }: {
+    ids: readonly string[];
+    deadline: number;
+    /** A shared drive checks membership before reading its files. */
+    requestsUsed?: number;
+  }
 ): Promise<BrainContent[]> => {
   const read: BrainContent[] = [];
-  let requests = requestsPerRead;
+  let requests = requestsPerRead - requestsUsed;
   let room = maxReadBytes;
   for (const id of ids) {
     // Out of time, of requests for a whole file, or of room for even a

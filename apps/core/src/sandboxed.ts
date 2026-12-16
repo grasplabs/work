@@ -2,6 +2,7 @@ import { versionErrors } from "@grasp-os/shared/app-releases";
 import { isRecord } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
+import { tracing } from "cloudflare:workers";
 import { z } from "zod";
 
 import {
@@ -460,7 +461,7 @@ export const callSandboxed = async (
   const { mainModule, modules, asyncContext } = worker;
   const load = await worker.packages?.load();
   try {
-    const stub = quietLoader(env.LOADER)
+    const stub = quietLoader(env.LOADER, { tracing, purpose: "sandbox" })
       .get(null, () => {
         const started = {
           ...sandbox,

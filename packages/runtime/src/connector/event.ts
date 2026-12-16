@@ -15,11 +15,12 @@ import type {
 } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
-import type { Api, ApiConnector, RouteText } from "./api.ts";
+import type { Api, ApiConnector, RouteText, ApiTransport } from "./api.ts";
 import { brainItem, fitBrainItem, fitContents } from "./brain-item.ts";
 import type { BrainContent } from "./brain-item.ts";
 import { isClosed } from "./closed-schema.ts";
 import { maxContentBytes } from "./content.ts";
+import type { ConnectorTool } from "./define.ts";
 import type { EventManifest, PlacesManifest, Route } from "./manifest.ts";
 import {
   connectorIsolateRequests,
@@ -50,12 +51,7 @@ import {
   utf8Bytes,
 } from "./protocol.ts";
 import type { OwnRouteProblem } from "./protocol.ts";
-import {
-  contractSchemaOf,
-  issuesText,
-  outsideSync,
-  ToolError,
-} from "./server.ts";
+import { issuesText, outsideSync, ToolError } from "./server.ts";
 import type {
   JsonObject,
   PollAnswer,
@@ -63,6 +59,7 @@ import type {
   ServedEvent,
   ToolErrorDetails,
 } from "./server.ts";
+import { contractSchemaOf } from "./tool-contract.ts";
 import { isDeliveringPath } from "./tool-rules.ts";
 
 /**
@@ -89,7 +86,7 @@ export const syncPageLimits = {
 
 // An event a connector declares (MCP's Events extension, SEP-3415): what
 // a workflow can start on, read by polling. Connect polls it as it calls
-// a tool, in a fresh isolate of the connector whose only way out is the
+// a tool, in a connector isolate whose only way out is the
 // egress, holding the poll to the routes of the event's read action and
 // adding the connection's credential only where that action's calls get
 // it. A poll is stateless: everything it needs is in its cursor, which
@@ -146,7 +143,7 @@ export interface EventDeclaration<
 > {
   description: string;
   /** The connector's read-only tool whose permission carries the event. */
-  action: string;
+  action: string | ConnectorTool<true>;
   /** Strict: a poll with any other argument is refused. */
   args?: Args;
   payload: Payload;
@@ -162,23 +159,27 @@ export interface EventDeclaration<
    * vendor's 410 for a history position too old restarts the listing
    * from that time and answers its events, rather than `truncated`.
    */
-  poll: (
-    request: { cursor: string | null; args: ObjectOutput<Args> },
-    api: Api
+  handler: (
+    ctx: { api: Api; cursor: string | null },
+    args: ObjectOutput<Args>
   ) => Promise<EventPoll<Payload>>;
 }
 
 /** What an event knows of its connector, and of the tool that carries it. */
 export interface EventConnector extends ApiConnector {
   /** The event's read action: its routes, and its resource argument. */
-  read: { routes: readonly RouteText[]; resource: string | undefined };
+  read: {
+    action: string;
+    routes: readonly RouteText[];
+    resource: string | undefined;
+  };
 }
 
 /** An event or a sync, as `event` or `sync` declares it and `defineConnector` takes it. */
 export interface ConnectorEvent {
   readonly kind: "event" | "sync";
   /** The tool whose permission carries it (`EventDeclaration.action`). */
-  readonly action: string;
+  readonly action: string | ConnectorTool<true>;
   /** It as the runtime's server serves it, named `name`. */
   readonly serve: (name: string, connector: EventConnector) => ServedEvent;
 }
@@ -466,7 +467,7 @@ const readRecord = (
 /**
  * A sync's page as `events/poll` answers it, from what its read answered,
  * checked as if it came from anyone: at most `maxPollEvents` records and
- * as many deleted IDs, none in a listing; a checkpoint, at most
+ * as many deleted IDs (only Brain items on a listing); a checkpoint, at most
  * `maxEventCursorBytes`; and, where it says `hasMore`, a checkpoint other
  * than the one it was read from, or it could never get anywhere.
  * Undefined for anything else.
@@ -492,12 +493,13 @@ const pageOf = (
     return undefined;
   }
   const { records, deleted = [], checkpoint, hasMore } = answer;
+  const deletionLimit =
+    mode === "changes" || record === brainItem ? maxPollEvents : 0;
   if (
     !Array.isArray(records) ||
     records.length > maxPollEvents ||
     !Array.isArray(deleted) ||
-    deleted.length > maxPollEvents ||
-    (mode === "listing" && deleted.length > 0) ||
+    deleted.length > deletionLimit ||
     !isCursor(checkpoint) ||
     typeof hasMore !== "boolean" ||
     (hasMore && checkpoint === from)
@@ -597,7 +599,7 @@ interface DeclaredKind<Args extends ValueShape> {
    * What its manifest says of a sync besides: that its records are Brain
    * items (`record`), and that it answers their content (`content`).
    */
-  marks?: Pick<EventManifest, "record" | "content">;
+  marks?: Pick<EventManifest, "record" | "content" | "confirmEmpty">;
   /** The requests a content read may send besides a poll's. */
   contentRoutes?: readonly Route[];
   /**
@@ -702,10 +704,17 @@ const builtDeclared = <Args extends ValueShape>(
         );
   };
   /** An API held to the read action's routes, a sync's own, and `more`. */
-  const apiNow = (more: readonly Route[] = []): Api =>
-    apiFor(connector, [...routes, ...more], kind === "sync" ? "sync" : "tool")
-      .api;
-  const poll = async (params: JsonObject): Promise<PollAnswer> => {
+  const apiNow = (transport?: ApiTransport, more: readonly Route[] = []): Api =>
+    apiFor(
+      connector,
+      [...routes, ...more],
+      transport,
+      kind === "sync" ? "sync" : "tool"
+    ).api;
+  const poll = async (
+    params: JsonObject,
+    transport?: ApiTransport
+  ): Promise<PollAnswer> => {
     const option = unsupportedOptions.find(
       (each) => params[each] !== undefined
     );
@@ -727,20 +736,26 @@ const builtDeclared = <Args extends ValueShape>(
         `Not a cursor: a string of at most ${maxEventCursorBytes} bytes, or null ${declared.fromNull}`
       );
     }
-    return await declared.poll({ params, args: given.args, cursor }, apiNow());
+    return await declared.poll(
+      { params, args: given.args, cursor },
+      apiNow(transport)
+    );
   };
   const { content } = declared;
   return {
     ...(content === undefined
       ? {}
       : {
-          content: async (params: JsonObject): Promise<PollAnswer> => {
+          content: async (
+            params: JsonObject,
+            transport?: ApiTransport
+          ): Promise<PollAnswer> => {
             const given = argsOf(params);
             return "error" in given
               ? given
               : await content(
                   { params, args: given.args },
-                  apiNow(declared.contentRoutes)
+                  apiNow(transport, declared.contentRoutes)
                 );
           },
         }),
@@ -758,10 +773,10 @@ const builtDeclared = <Args extends ValueShape>(
       },
     },
     poll,
-    places: async (params) =>
+    places: async (params, transport) =>
       declared.listing === undefined
         ? refused(eventErrorCodes.notFound, `${name} lists no places`)
-        : await declared.listing.read(params),
+        : await declared.listing.read(params, transport),
   };
 };
 
@@ -793,7 +808,7 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
     kind: "event",
     answers: "payload",
     description: declaration.description,
-    action: declaration.action,
+    action: connector.read.action,
     // SAFETY: an event without `args` takes none: its `Args` is the
     // default, no properties, which the empty shape is.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -804,7 +819,7 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
     poll: async ({ args, cursor }, api) => {
       let answer: unknown;
       try {
-        answer = await declaration.poll({ cursor, args }, api);
+        answer = await declaration.handler({ cursor, api }, args);
       } catch (error) {
         return pollFailure(error, false);
       }
@@ -831,11 +846,12 @@ const servedOnce =
       get description() {
         return built().description;
       },
-      poll: async (params) => await built().poll(params),
+      poll: async (params, transport) => await built().poll(params, transport),
       get content() {
         return built().content;
       },
-      places: async (params) => await built().places(params),
+      places: async (params, transport) =>
+        await built().places(params, transport),
     };
   };
 
@@ -879,8 +895,9 @@ export interface SyncPage<Item extends AnySchema> {
    */
   records: InferInput<Item>[];
   /**
-   * The IDs of records gone since the checkpoint: in `changes` only, at
-   * most `maxPollEvents`. A listing says what there is, so it names none.
+   * The IDs of records gone since the checkpoint, at most `maxPollEvents`.
+   * In a listing only a Brain sync can name IDs here, for items the vendor
+   * explicitly refused when checked on this page. Never infer them from absence.
    * An ID also among `records` is left out of both, as left out, and
    * its reader then lists again: fold a feed that may name an ID twice
    * by ID, its last entry winning, before splitting it into these.
@@ -961,8 +978,10 @@ export interface SyncDeclaration<
   Place extends PlaceSchema | undefined,
 > {
   description: string;
+  /** Two consecutive complete empty listings confirm removal of all Brain items. */
+  confirmEmpty?: true;
   /** The connector's read-only tool whose permission carries the sync. */
-  action: string;
+  action: string | ConnectorTool<true>;
   /**
    * Which of the action's resources it reads (a board, a mailbox): a
    * string, declared exactly when the action has a `resource`.
@@ -979,7 +998,13 @@ export interface SyncDeclaration<
    * drives, document libraries), each with its name; each place picked is
    * a source of its own. Only with a `place`; not with `places`.
    */
-  choices?: PlaceListing<PlaceChoices>;
+  choices?: PlaceListing<PlaceChoices> & {
+    /**
+     * The complete listing proves the account's memberships. The Brain
+     * reads only picks in the last complete listing. Omit for search results.
+     */
+    membership?: true;
+  };
   /**
    * Reads of its own besides its action's routes, GETs and HEADs, such as
    * the vendor's change feed the tool doesn't read: `"GET /path"`, on the
@@ -1022,13 +1047,9 @@ export interface SyncDeclaration<
    * null, fails as any other failure does, as there is nowhere further
    * back to start from.
    */
-  read: (
-    request: {
-      checkpoint: string | null;
-      mode: SyncMode;
-      args: SyncArgs<Place>;
-    },
-    api: Api
+  handler: (
+    ctx: { api: Api; checkpoint: string | null; mode: SyncMode },
+    args: SyncArgs<Place>
   ) => Promise<SyncPage<Item>>;
   /**
    * For a sync of Brain items (`record: brainItem`) alone: how the Brain
@@ -1219,7 +1240,7 @@ const choicesOf = (
 interface Listing {
   manifest: PlacesManifest;
   /** One read, with a places request's params, as connect sent them. */
-  read: (params: JsonObject) => Promise<PollAnswer>;
+  read: (params: JsonObject, transport?: ApiTransport) => Promise<PollAnswer>;
 }
 
 /**
@@ -1280,17 +1301,29 @@ const listingOf = <
   if (routes.length === 0) {
     throw new Error(`${name}: a listing of places reads through its routes`);
   }
-  const kind = places === undefined ? "picked" : "listed";
+  if (places !== undefined && "membership" in places) {
+    throw new Error(`${name}: only choices can declare membership`);
+  }
+  const manifest: PlacesManifest =
+    choices === undefined
+      ? { kind: "listed", routes }
+      : {
+          kind: "picked",
+          routes,
+          ...(choices.membership === undefined
+            ? {}
+            : { membership: choices.membership }),
+        };
   return {
-    manifest: { kind, routes },
-    read: async ({ cursor = null }) => {
+    manifest,
+    read: async ({ cursor = null }, transport) => {
       if (cursor !== null && !isPlacesCursor(cursor)) {
         return refused(
           invalidParams,
           "Not a cursor: a position of at most 2,048 characters of letters, digits and _ . ~ = + ! * -, or null from the start"
         );
       }
-      const { api } = apiFor(connector, routes, "sync");
+      const { api } = apiFor(connector, routes, transport, "sync");
       let answer: unknown;
       try {
         answer = await listing.list(
@@ -1306,7 +1339,7 @@ const listingOf = <
         return pollFailure(error, cursor !== null);
       }
       return checkedAnswer("sync", () =>
-        kind === "listed"
+        manifest.kind === "listed"
           ? listedOf(place, answer, cursor)
           : choicesOf(place, answer, cursor)
       );
@@ -1588,6 +1621,11 @@ const builtSync = <
   // that doesn't fit is dropped alone (brain-item.ts).
   const declared: AnySchema = record;
   const carriesItems = declared === brainItem;
+  if (declaration.confirmEmpty !== undefined && !carriesItems) {
+    throw new Error(
+      `${name}: only a sync of Brain items can confirm empty listings`
+    );
+  }
   const { content } = declaration;
   if (content !== undefined && !carriesItems) {
     throw new Error(
@@ -1613,7 +1651,7 @@ const builtSync = <
     kind: "sync",
     answers: "record",
     description: declaration.description,
-    action: declaration.action,
+    action: connector.read.action,
     args,
     payload: record,
     fromNull: "from the start",
@@ -1622,6 +1660,9 @@ const builtSync = <
       ? {
           marks: {
             record: "brainItem",
+            ...(declaration.confirmEmpty === true
+              ? { confirmEmpty: true }
+              : {}),
             ...(content === undefined
               ? {}
               : {
@@ -1660,9 +1701,9 @@ const builtSync = <
       }
       let answer: unknown;
       try {
-        answer = await declaration.read(
-          { checkpoint: cursor, mode, args: placeArgsOf(given) },
-          api
+        answer = await declaration.handler(
+          { checkpoint: cursor, mode, api },
+          placeArgsOf(given)
         );
       } catch (error) {
         // The first page of a listing, read from null, is where a restart

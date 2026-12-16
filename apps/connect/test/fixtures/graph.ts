@@ -50,7 +50,7 @@ export const personalDrive =
  * The middle of Graph's IDs, so a message's or an event's is 152
  * characters for `invoices@` and an attachment's 180, as Graph's own
  * (its "Get attachment" reference): what fits a connector's 256-character
- * bound on a read's provenance (connector-kit's `provenanceSchema`).
+ * bound on a read's provenance (`identifierMaxLength`).
  */
 const itemPad = "iIsqMbYjsT5e-T7KzowPTAAAYbvZTAAAiQ8W967B7TKB";
 const attachmentPad = "iIsqMbYjsT5e-T7KzowPTAAAYbvZTAAAiQ8W967B7TKBjgx9rVEUR";

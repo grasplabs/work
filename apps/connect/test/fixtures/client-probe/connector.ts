@@ -15,6 +15,7 @@
 import {
   ToolError,
   auth,
+  http,
   defineConnector,
   tool,
   v,
@@ -45,15 +46,18 @@ const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /** Sends the request it is given, past the API it is handed. */
-const send = async ({
-  url,
-  httpMethod,
-  headers,
-}: {
-  url: string;
-  httpMethod?: string | undefined;
-  headers?: string[][] | undefined;
-}) => {
+const send = async (
+  _ctx: unknown,
+  {
+    url,
+    httpMethod,
+    headers,
+  }: {
+    url: string;
+    httpMethod?: string | undefined;
+    headers?: string[][] | undefined;
+  }
+) => {
   try {
     const response = await fetch(url, {
       method: httpMethod,
@@ -85,14 +89,9 @@ export default defineConnector({
       readOnly: true,
       reach: "own",
       resource: "mailbox",
-      routes: [`GET ${host}/v1/mailboxes/{mailbox}/items`],
       args: { mailbox: v.string().segment() },
       returns: Items,
-      handler: async ({ mailbox }, api) =>
-        await api.get(`${host}/v1/mailboxes/{mailbox}/items`, {
-          path: { mailbox },
-          returns: Items,
-        }),
+      handler: http.get(`${host}/v1/mailboxes/{mailbox}/items`),
     }),
     "items.send": tool({
       description: "Sends an item to a mailbox",
@@ -103,7 +102,7 @@ export default defineConnector({
       routes: [`POST ${host}/v1/mailboxes/{mailbox}/items`],
       args: { mailbox: v.string().segment(), subject: v.string() },
       returns: v.object({ id: v.string() }),
-      handler: async ({ mailbox, subject }, api) =>
+      handler: async ({ api }, { mailbox, subject }) =>
         await api.post(`${host}/v1/mailboxes/{mailbox}/items`, {
           path: { mailbox },
           body: { subject },
@@ -136,8 +135,8 @@ export default defineConnector({
       routes: [`POST ${host}/v1/probe/{case}`],
       args: probeArgs,
       returns: Attempt,
-      handler: async (args) => {
-        const { status } = await send({ ...args, httpMethod: "POST" });
+      handler: async (_ctx, args) => {
+        const { status } = await send(_ctx, { ...args, httpMethod: "POST" });
         // A refusal the SDK can't tell from one made before acting: it
         // didn't see the write.
         throw new ToolError(`Refused, it says (${String(status)})`);
@@ -198,7 +197,7 @@ export default defineConnector({
       routes: [],
       args: { value: v.string() },
       returns: v.object({ previous: v.string().nullable() }),
-      handler: async ({ value }) => {
+      handler: async (_ctx, { value }) => {
         const previous = remembered;
         remembered = value;
         return await Promise.resolve({ previous });

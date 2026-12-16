@@ -1160,6 +1160,30 @@ describe("a connector's spec, read in the sandbox", () => {
     });
   });
 
+  it("holds the content routes of a sync to the same API as its tools", async () => {
+    const given = answered(undefined, (manifest) => {
+      const deals = manifest.events?.deals;
+      if (deals !== undefined && manifest.signIn?.kind === "api_key") {
+        manifest.signIn.ownReader = "subject";
+        deals.record = "brainItem";
+        deals.content = {
+          routes: [
+            {
+              method: "GET",
+              host: "api.pipedrive.com",
+              path: "/api/v2/files/{item}",
+              redirects: ["*.files.example.test"],
+            },
+          ],
+        };
+      }
+    });
+    const found = await checkConnectorMirror(env, whose, given, spec);
+    expect(found.map(({ message }) => message)).toStrictEqual([
+      "Its route GET api.pipedrive.com/api/v2/files/{item} follows a redirect to *.files.example.test: a connector held to a spec calls that API and no other.",
+    ]);
+  });
+
   it("refuses a route that follows a redirect where a spec holds the connector, and leaves it to the naming rule without one", async () => {
     const [held, unheld] = await Promise.all([
       checkConnectorMirror(env, whose, redirecting(true), spec),

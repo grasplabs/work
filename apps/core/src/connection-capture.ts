@@ -44,7 +44,7 @@ import { markCaptured } from "./workflows/run-evidence.ts";
 //   a shared drive, another mailbox) are kept by nothing yet: a native connection may
 //   wait to be signed in again with its captures standing, so a copy
 //   could outlive the person's access at the source. They come back with
-//   native sync, which brings each item's readers.
+//   Brain sync, which brings each item's readers.
 // - Only a tool that answers one item's content, as its manifest declares
 //   (`answersItem`: Gmail's message and attachment reads, OneNote's page
 //   read), kept whole as that item's source for the tool, in the person's

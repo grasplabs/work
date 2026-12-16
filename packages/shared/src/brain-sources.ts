@@ -26,7 +26,7 @@ import { defineErrorFamily } from "./errors.ts";
  * opinion five or more people across the company hold, the company's
  * vision from the onboarding's kickoff, the company's teams from its
  * staff list, what agents read through a shared connection
- * (`connected`), or an item native sync copied from a connected system
+ * (`connected`), or an item Brain sync copied from a connected system
  * (`sync`).
  */
 export type BrainSourceProducer =

@@ -236,6 +236,18 @@ describe("a provider's failed answer", () => {
     });
   });
 
+  it.each([401, 403])(
+    "keeps a %i access refusal distinct inside the connector alone",
+    async (status) => {
+      const error = await provider.failure(
+        Response.json({ message: "private details" }, { status })
+      );
+      expect(error.accessStatus).toBe(status);
+      expect(error.details).toStrictEqual({ code: "access_denied" });
+      expect(error.message).toBe("Example refused access");
+    }
+  );
+
   it("gets a code by its status, naming the provider's code but never its message", async () => {
     const outcomes = await Promise.all(
       [401, 404, 410, 400, 409, 422, 500].map(async (status) => {

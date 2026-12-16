@@ -132,27 +132,6 @@ export const itemReadsOf = (
 };
 
 /**
- * Each native connector's syncs (native sync, GRA-1758), by its provider:
- * the names of the feeds it can list and follow the changes of. A
- * provider with none is in none.
- */
-export const syncsOf = (
-  manifests: readonly ConnectorManifest[]
-): Map<string, Set<string>> => {
-  const syncs = new Map<string, Set<string>>();
-  for (const { provider, syncs: feeds = {} } of manifests) {
-    const names = syncs.get(provider) ?? new Set<string>();
-    for (const feed of Object.keys(feeds)) {
-      names.add(feed);
-    }
-    if (names.size > 0) {
-      syncs.set(provider, names);
-    }
-  }
-  return syncs;
-};
-
-/**
  * Each native connector's declared syncs of the Brain's items (an event
  * that is a sync whose record is `brainItem`), by its provider: their
  * types as connect names them (`<connector>/<event>`). A provider with
@@ -267,12 +246,11 @@ const listSource = (table: ReadonlyMap<string, ReadonlySet<string>>): string =>
     )
     .join("\n");
 
-/** The source of src/native-tool-classes.gen.ts for `classes`, `itemReads`, `mailTools`, `syncs`, `brainSyncs` and `tenants`. */
+/** The source of src/native-tool-classes.gen.ts for `classes`, `itemReads`, `mailTools`, `brainSyncs` and `tenants`. */
 const toolClassesSource = (
   classes: ReadonlyMap<string, ReadonlyMap<string, ToolClass>>,
   itemReads: ReadonlyMap<string, ReadonlyMap<string, ItemRead>>,
   mailTools: ReadonlyMap<string, ReadonlyMap<string, MailTool>>,
-  syncs: ReadonlyMap<string, ReadonlySet<string>>,
   brainSyncs: ReadonlyMap<string, ReadonlySet<string>>,
   tenants: ReadonlyMap<string, string>
 ): string =>
@@ -337,15 +315,6 @@ ${byKey(mailTools)
 };
 
 /**
- * Each native connector's syncs, by its provider: the feeds it can list
- * and follow the changes of. Core reads each of them (brain-sync.ts
- * \`takesBrainSync\`).
- */
-export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
-${listSource(syncs)}
-};
-
-/**
  * Each native connector's declared syncs of the Brain's items, by its
  * provider: their types (\`<connector>/<event>\`). Core reads those it
  * takes (brain-sync.ts \`takesBrainSync\`).
@@ -380,7 +349,6 @@ if (import.meta.main) {
       toolClassesOf(manifests),
       itemReadsOf(manifests),
       mailToolsOf(manifests),
-      syncsOf(manifests),
       brainSyncsOf(manifests),
       tenantsOf(manifests)
     )

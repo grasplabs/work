@@ -35,7 +35,7 @@ export default defineConnector({
       routes: ["GET /orders"],
       args: {},
       returns: page(Order),
-      handler: async (_args, api) => {
+      handler: async ({ api }, _args) => {
         const answer = await api.get("/orders", { returns: Orders });
         return { items: answer.items, next: null };
       },
@@ -47,7 +47,7 @@ export default defineConnector({
       routes: ["GET /moved"],
       args: {},
       returns: page(Order),
-      handler: async (_args, api) => {
+      handler: async ({ api }, _args) => {
         const answer = await api.get("/moved", { returns: Orders });
         return { items: answer.items, next: null };
       },
@@ -59,7 +59,7 @@ export default defineConnector({
       routes: ["GET /probe"],
       args: { url: v.string() },
       returns: v.object({ status: v.number() }),
-      handler: async ({ url }) => {
+      handler: async (_ctx, { url }) => {
         try {
           const response = await fetch(url);
           await response.body?.cancel();

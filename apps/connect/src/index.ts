@@ -91,10 +91,8 @@ import type {
 } from "@grasp-os/shared/packages";
 import type {
   PersonalConnectionPage,
-  SyncPage,
   SyncPlaceChoices,
   SyncPlaces,
-  SyncSourcePage,
 } from "@grasp-os/shared/sync";
 import type { ClockRegistration } from "@grasp-os/workerflow/clock";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -228,9 +226,7 @@ import { findServer } from "./server-lookup.ts";
 import {
   listPersonalConnections,
   listSyncPlaces,
-  listSyncSources,
   pickSyncPlaces,
-  readSyncPage,
   syncPlaceChoices,
 } from "./sync.ts";
 import { microsoftTenantOf } from "./tenant-discovery.ts";
@@ -848,8 +844,7 @@ export default class Connect
     return await readPlaceFile(this.env, request);
   }
 
-  // Native sync (src/sync.ts): one page of a source's changes, for core's
-  // sync run, which applies it to the Brain and keeps the cursor.
+  // The Brain reads content by ID from its sync sources.
 
   async readSyncContent(request: unknown): Promise<SyncContents> {
     return await readSyncContent(this.env, request);
@@ -857,14 +852,6 @@ export default class Connect
 
   async withholdSyncRecords(request: unknown): Promise<void> {
     await withholdSyncRecords(this.env, request);
-  }
-
-  async readSyncPage(request: unknown): Promise<SyncPage> {
-    return await readSyncPage(this.env, request);
-  }
-
-  async syncSources(request: unknown): Promise<SyncSourcePage> {
-    return await listSyncSources(this.env, request);
   }
 
   /**

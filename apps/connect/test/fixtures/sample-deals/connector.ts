@@ -430,7 +430,7 @@ export default defineConnector({
       routes: ["GET /deals"],
       args: listArgs,
       returns: page(Deal),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const { data, additional_data: more } = await api.get("/deals", {
           query: args,
           returns: DealsAnswer,
@@ -454,7 +454,7 @@ export default defineConnector({
       ],
       args: { pipeline: v.string().segment(), ...listArgs },
       returns: page(Deal),
-      handler: async ({ pipeline, ...query }, api) => {
+      handler: async ({ api }, { pipeline, ...query }) => {
         const { data, additional_data: more } = await dealsOf(
           api,
           pipeline,
@@ -473,7 +473,7 @@ export default defineConnector({
       routes: ["GET /deals/search"],
       args: { pipeline: v.string().segment(), term: v.string().optional() },
       returns: page(Deal),
-      handler: async ({ pipeline, term }, api) => {
+      handler: async ({ api }, { pipeline, term }) => {
         const { data, additional_data: more } = await api.get("/deals/search", {
           query: { pipeline_id: pipeline, term },
           returns: DealsAnswer,
@@ -490,7 +490,7 @@ export default defineConnector({
       routes: ["GET /deals/{id}"],
       args: { id: v.string().segment() },
       returns: Deal,
-      handler: async ({ id }, api) => {
+      handler: async ({ api }, { id }) => {
         const { data } = await api.get("/deals/{id}", {
           path: { id },
           returns: v.object({ data: Deal }),
@@ -508,7 +508,7 @@ export default defineConnector({
       routes: ["GET /deals/{id}", "PATCH /deals/{id}"],
       args: { id: v.string().segment(), title: v.string() },
       returns: Deal,
-      handler: async ({ id, title }, api) => {
+      handler: async ({ api }, { id, title }) => {
         await api.get("/deals/{id}", {
           path: { id },
           returns: v.object({ data: Deal }),
@@ -527,14 +527,14 @@ export default defineConnector({
       description: "A deal is won",
       action: "deals.list",
       payload: wonPayload,
-      poll: async ({ cursor }, api) => await pollWon(cursor, undefined, api),
+      handler: async ({ api, cursor }) => await pollWon(cursor, undefined, api),
     }),
     "pipeline.deal.won": event({
       description: "A deal in a pipeline is won",
       action: "pipelines.deals.list",
       args: { pipeline: v.string().segment() },
       payload: wonPayload,
-      poll: async ({ cursor, args }, api) =>
+      handler: async ({ api, cursor }, args) =>
         await pollWon(cursor, args.pipeline, api),
     }),
     "pipeline.deals": sync({
@@ -543,7 +543,7 @@ export default defineConnector({
       place: v.string().segment(),
       routes: ["GET /pipelines/{pipeline}/changes"],
       record: Probe,
-      read: async ({ checkpoint, args: { place } }, api) =>
+      handler: async ({ api, checkpoint }, { place }) =>
         await probed(checkpoint, async () => {
           await api.get("/pipelines/{pipeline}/changes", {
             path: { pipeline: place },
@@ -560,7 +560,7 @@ export default defineConnector({
       action: "deals.get",
       routes: ["GET /deals/{id}/followers"],
       record: Probe,
-      read: async ({ checkpoint }, api) =>
+      handler: async ({ api, checkpoint }) =>
         await probed(checkpoint, async () => {
           await api.get("/deals/{id}/followers", { path: { id: "1" } });
           return "/api/v2/deals/1/followers";
@@ -576,7 +576,7 @@ export default defineConnector({
       place: v.string().segment(),
       routes: ["GET /deals/feed", "GET /pipelines/{pipeline}/summary"],
       record: Probe,
-      read: async ({ checkpoint, args: { place } }, api) =>
+      handler: async ({ api, checkpoint }, { place }) =>
         await probed(checkpoint, async () => {
           await api.get("/deals/feed", { query: { pipeline_id: place } });
           return `/api/v2/deals/feed?pipeline_id=${place}`;
@@ -592,7 +592,7 @@ export default defineConnector({
       place: v.string().segment(),
       routes: ["GET /pipelines/{pipeline}/changes"],
       record: FeedRecord,
-      read: async ({ checkpoint, mode, args: { place } }, api) => {
+      handler: async ({ api, checkpoint, mode }, { place }) => {
         if (mode === "listing") {
           return { records: [], checkpoint: "first", hasMore: false };
         }
@@ -617,7 +617,7 @@ export default defineConnector({
       place: v.string().segment(),
       routes: ["GET /pipelines/{pipeline}/changes"],
       record: FeedRecord,
-      read: async ({ checkpoint, mode, args: { place } }, api) =>
+      handler: async ({ api, checkpoint, mode }, { place }) =>
         mode === "listing"
           ? { records: [], checkpoint: "first", hasMore: false }
           : await feedAfter(api, place, checkpoint),
@@ -633,7 +633,7 @@ export default defineConnector({
       // In a listing every file there is; in changes those changed since
       // the checkpoint and the IDs deleted since; with where the app then
       // stands.
-      read: async ({ checkpoint, mode, args: { place } }, api) => {
+      handler: async ({ api, checkpoint, mode }, { place }) => {
         const { items, deleted, at } = await api.get(
           "/pipelines/{pipeline}/files",
           {
@@ -702,7 +702,7 @@ export default defineConnector({
         },
       },
       record: brainItem,
-      read: async ({ mode, args: { place } }, api) => {
+      handler: async ({ api, mode }, { place }) => {
         const { data, deleted } = await api.get("/pipelines/{pipeline}/notes", {
           path: { pipeline: place },
           returns: NotesAnswer,

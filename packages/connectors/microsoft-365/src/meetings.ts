@@ -99,7 +99,7 @@ export const meetingTools = {
         })
       ),
     }),
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       const event = await api.get(eventRoute, {
         path: { event: args.event },
         query: { $select: viewSelect },

@@ -13,13 +13,12 @@ import { isWriteMethod, ToolError } from "./server.ts";
 // declares, never by URL. The handler names a route as declared (its path
 // template, and its host where the connector has several) and gives its
 // path parameters, query and body; the client builds the URL, encodes each
-// parameter as one path segment, and sends it through `fetch`, whose only
-// way out of the isolate is connect's egress. The token is added there,
-// never here.
+// parameter as one path segment, and sends it through connect's egress.
+// The token is added there, never here.
 //
 // It sends at most one write per call, as the call's last request: a write
 // waits for no answer still out, and once it went out any further request
-// is refused. Connect's egress holds the isolate's `fetch` to the same rule,
+// is refused. Connect's egress holds the isolate to the same rule,
 // so code that goes around this client can't break it either. Connect's
 // "nothing was done" (a 429 to the one write) and "outcome unknown" rest
 // on that.
@@ -367,7 +366,12 @@ export interface ApiConnector {
   credentialHosts: readonly string[];
   base?: string;
   errors?: VendorErrors;
+  request?: (url: URL, init: RequestInit) => Promise<Response>;
 }
+
+/** A per-invocation transport replaces the definition's request function.
+ * The routes and vendor rules always come from the definition. */
+export type ApiTransport = Pick<ApiConnector, "request">;
 
 /**
  * `error` as an answer from a host the connection's credential doesn't go
@@ -406,24 +410,35 @@ const sentFailure = (name: string, write: boolean, error: unknown): unknown =>
  * a tool's, or a sync's, which reads its own besides its action's.
  */
 export const apiFor = (
-  { title: name, hosts, credentialHosts, base = "", errors = {} }: ApiConnector,
+  connector: ApiConnector,
   routes: readonly Route[],
+  transport: ApiTransport = connector,
   owner: "tool" | "sync" = "tool"
 ): { api: Api; wrote: () => boolean } => {
-  const vendor = providerFetch({
-    name,
-    errorCodeOf: errors.code ?? errorCodeOf,
-    ...(errors.isThrottled === undefined
-      ? {}
-      : { isThrottled: errors.isThrottled }),
-    ...(errors.isServiceOff === undefined
-      ? {}
-      : { isServiceOff: errors.isServiceOff }),
-    ...(errors.isOrgBlocked === undefined
-      ? {}
-      : { isOrgBlocked: errors.isOrgBlocked }),
-    invalidStatuses: errors.invalid ?? [400, 422],
-  });
+  const {
+    title: name,
+    hosts,
+    credentialHosts,
+    base = "",
+    errors = {},
+  } = connector;
+  const vendor = providerFetch(
+    {
+      name,
+      errorCodeOf: errors.code ?? errorCodeOf,
+      ...(errors.isThrottled === undefined
+        ? {}
+        : { isThrottled: errors.isThrottled }),
+      ...(errors.isServiceOff === undefined
+        ? {}
+        : { isServiceOff: errors.isServiceOff }),
+      ...(errors.isOrgBlocked === undefined
+        ? {}
+        : { isOrgBlocked: errors.isOrgBlocked }),
+      invalidStatuses: errors.invalid ?? [400, 422],
+    },
+    transport.request
+  );
   let wrote = false;
   /** Whether the write's own answer says it did nothing. */
   let writeDidNothing = false;

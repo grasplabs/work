@@ -192,7 +192,7 @@ export const todoTools = {
     routes: [`GET ${listsRoute}`],
     args: { top, next },
     returns: page(TodoList),
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       const answer = await api.get(listsRoute, {
         query: { $top: args.top ?? 25, ...positionOf(args.next) },
         returns: graphPage(TodoList),
@@ -212,7 +212,7 @@ export const todoTools = {
     routes: [`GET ${tasksRoute}`, `GET ${listRoute}`],
     args: { list: graphId, status: taskStatus.optional(), top, next },
     returns: page(Task),
-    handler: async ({ list, status, ...args }, api) => {
+    handler: async ({ api }, { list, status, ...args }) => {
       await ownList(api, list);
       const answer = await api.get(tasksRoute, {
         path: { list },
@@ -261,7 +261,7 @@ export const todoTools = {
         notes: ["body", "content"],
       },
     },
-    handler: async ({ list, title, body, dueDateTime }, api, call) => {
+    handler: async ({ api, call }, { list, title, body, dueDateTime }) => {
       checkDue(dueDateTime);
       await ownList(api, list);
       return await api.post(tasksRoute, {
@@ -304,7 +304,7 @@ export const todoTools = {
     },
     // Completing sets a state, so a call of unknown outcome is sent again.
     repeatable: true,
-    handler: async ({ list, task, status }, api) => {
+    handler: async ({ api }, { list, task, status }) => {
       await ownList(api, list);
       return await api.patch(taskRoute, {
         path: { list, task },

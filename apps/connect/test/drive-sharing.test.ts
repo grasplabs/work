@@ -1,10 +1,8 @@
 import { readersOfPermissions } from "@grasp-os/connector-microsoft-365/drive-sharing";
 import { describe, expect, it } from "vite-plus/test";
 
-// The rule both syncs of a person's own OneDrive name a file's readers by
-// (microsoft-365's drive-sharing.ts), at a time the test fixes: what a permission that
-// expires, or grants no reading, counts for. The syncs' tests through
-// connect pin the rest of it against Graph's answers.
+// A file's readers in OneDrive at a fixed time, including permissions
+// that expire or grant no reading. The sync tests cover Graph's answers.
 
 const owner = "0d33dd65-0000-4000-8000-000000000001";
 const colleague = "5d33dd65-0000-4000-8000-000000000002";

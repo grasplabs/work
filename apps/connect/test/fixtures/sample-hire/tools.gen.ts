@@ -55,7 +55,7 @@ export const tools = {
         rented_after: v.string().optional(),
       },
       returns: page(items["machines.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/machines", { query: { sheet: args.sheet, rented_after: args.rented_after }, returns: schema });
         return { items: answer.entries ?? [], next: (answer.entries ?? []).length === 0 ? null : pageAfter(args.sheet)?.toString() ?? null };
       },
@@ -72,7 +72,7 @@ export const tools = {
         id: v.string().segment(),
       },
       returns: v.object({ answer: schema }),
-      handler: async (args, api) => ({ answer: await api.get("/machines/{id}", { path: { id: args.id }, returns: schema }) }),
+      handler: async ({ api }, args) => ({ answer: await api.get("/machines/{id}", { path: { id: args.id }, returns: schema }) }),
     });
   },
   get "depots.list"() {
@@ -86,7 +86,7 @@ export const tools = {
         sheet: v.number().integer().optional(),
       },
       returns: countedPage(items["depots.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/depots", { query: { sheet: args.sheet }, returns: schema });
         return { items: answer.entries ?? [], next: (answer.entries ?? []).length === 0 ? null : pageAfter(args.sheet) };
       },

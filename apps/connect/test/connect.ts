@@ -450,6 +450,32 @@ export const callAs = async (
 export const connectWith = (vars: Partial<Env>): Connect =>
   new Connect(createExecutionContext(), { ...env, ...vars });
 
+/** Record what the real loader runs, starting with a cold cache for this test. */
+export const trackRunners = () => {
+  const prefix = crypto.randomUUID();
+  const kept: WorkerLoaderWorkerCode[] = [];
+  const fresh: WorkerLoaderWorkerCode[] = [];
+  const loader: WorkerLoader = {
+    get(key, getCode) {
+      return env.LOADER.get(
+        key === null ? null : `${prefix}:${key}`,
+        async () => {
+          const code = await getCode();
+          (key === null ? fresh : kept).push(code);
+          return code;
+        }
+      );
+    },
+    load(code) {
+      fresh.push(code);
+      return env.LOADER.load(code);
+    },
+  };
+  const via = connectWith({ RUNTIME_PROFILE: "cloudflare", LOADER: loader });
+  const loads = () => ({ kept: kept.length, fresh: fresh.length });
+  return { via, loader, kept, fresh, loads };
+};
+
 /** A method of an index, as a steered one calls on to it. */
 export type IndexMethod = (...args: unknown[]) => Promise<unknown>;
 

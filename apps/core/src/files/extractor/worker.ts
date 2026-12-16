@@ -4,6 +4,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { extractedPart } from "./asset.ts";
 import { formats } from "./formats.ts";
+import { markdownMaxBytes } from "./plain-text.ts";
 import { TooLargeError } from "./too-large.ts";
 import type { VttExtraction } from "./vtt.ts";
 
@@ -12,12 +13,6 @@ import type { VttExtraction } from "./vtt.ts";
 // (build-extractor.ts). It gets no bindings, no network and a CPU limit,
 // so a file crafted to exhaust a parser (a PDF with a stream that inflates
 // to gigabytes, say) exhausts this isolate, never core's.
-
-/**
- * The most Markdown it hands back, in bytes of UTF-8. Anything longer
- * isn't sent back to core.
- */
-const markdownMaxBytes = 1024 * 1024;
 
 /**
  * What an extraction returns: the Markdown, with the transcript of a file

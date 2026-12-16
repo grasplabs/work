@@ -211,7 +211,7 @@ export const routineFacts = (routine: RoutineDrawing): RoutineFact[] => {
       line: title,
     },
     // What it rests on, never how many: described in its team's
-    // interviews. Observed activity comes with native sync.
+    // interviews. Observed activity comes with Brain sync.
     {
       attribute: "evidence",
       value: "described in interviews",

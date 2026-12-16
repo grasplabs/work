@@ -3,7 +3,6 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -24,20 +23,26 @@ import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { leave, newTeam } from "./brain-next-leaks-harness.ts";
 import { inStoreOf } from "./brain-next-out-reads.ts";
 import {
+  asNativeKeptIt,
+  cutOver,
+  connectWith,
+  versionsOf,
+} from "./brain-sync-libraries-world.ts";
+import {
   claimStatement,
   clockAt,
-  connectSharedSites,
+  connectSharedGoogle,
+  docFile,
+  driveHolds,
+  emptyDrive,
+  dueNow,
   finds,
   idp,
   later,
   markerOf,
   ownSourcesOnly,
-  parkWorkerSources,
   pollMs,
   setUpTime,
-  signInShared,
-  sitesFailing,
-  sitesHeld,
   syncOn,
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
@@ -49,10 +54,10 @@ import { connectDb, testBinding } from "./test-env.ts";
 
 mockIdpWith(idp);
 
-// What native sync copies from the places an admin picked on a shared
+// What the Brain copies from the places an admin picked on a shared
 // connection (brain-sync.ts, GRA-1719), through core's RPC, the real
-// connect and its sample sync connector, with the provider mocked at its
-// host (test/sample-sync-fake.ts); the shared world, fakes and clock are
+// connect and Google Workspace connector, with Google mocked at its
+// host (test/drive-sync-fake.ts); the shared world, fakes and clock are
 // in test/brain-sync-world.ts. These start from the threat model on
 // GRA-1719: a place's files, whose permissions aren't read, kept for
 // whoever connected it; kept for anyone outside the connection's Brain
@@ -62,12 +67,47 @@ mockIdpWith(idp);
 // disconnect leaves; and another producer or connection writing for a
 // place's group.
 
-/** The sample connector's sync of picked places (its `sites`). */
-const feed = "sites";
+const feed = "shared-drives";
 
-/** An un-pick's hide taking the sync's places listing (brain-sync.ts `droppedExcept`). */
-const takeListingStatement =
-  /^update "brain_sync_sources" set "lease_id" = \?, "lease_until" = \?, "picks_version"/u;
+/** Each shared drive holds one document. Its readers at Google do not set its Brain audience. */
+const sharedDrivesHeld = async (
+  subject: string,
+  drives: Record<string, string>,
+  version = "1",
+  failingDrives: string[] = []
+) => {
+  await driveHolds(subject, {
+    ...emptyDrive(),
+    drives: Object.keys(drives),
+    failingDrives,
+    owned: Object.keys(drives).map((driveId) =>
+      docFile(`${driveId}-plan`, "outside@example.com", {
+        driveId,
+        version,
+        ownedByMe: false,
+      })
+    ),
+    contents: Object.fromEntries(
+      Object.entries(drives).map(([id, marker]) => [
+        `${id}-plan`,
+        `Plan ${marker}`,
+      ])
+    ),
+  });
+};
+
+const connectSharedDrives = async (
+  admin: Person,
+  drives: Record<string, string>
+) => {
+  const subject = `shared-${unique()}`;
+  await sharedDrivesHeld(subject, drives);
+  const connectionId = await connectSharedGoogle(admin, subject);
+  return { connectionId, subject };
+};
+
+/** The first write in an admin's versioned save. */
+const savePicksStatement = /^insert into "brain_sync_picks"/u;
 
 /** The end of an erasure of a connection's records (shared-reads.ts `ended`). */
 const erasureEndStatement =
@@ -104,6 +144,14 @@ const heldBy = async (
   return Object.fromEntries(results.map(({ place, count }) => [place, count]));
 };
 
+/** The effective picks behind Core's visibility checks, including their order of arrival. */
+const effectivePicks = async (connectionId: string) =>
+  await env.DB.prepare(
+    "SELECT version, places FROM brain_sync_picks WHERE connection_id = ? AND feed = ?"
+  )
+    .bind(connectionId, feed)
+    .first<{ version: number; places: string }>();
+
 /** How many events the shared store holds. */
 const eventsHeld = async (): Promise<number> =>
   await inStoreOf(
@@ -120,6 +168,7 @@ const run = async (queries: readonly string[]): Promise<void> => {
 
 /** One run of the sync as the clock does, a poll after the last, on `given`. */
 const sync = async (given: Env = env): Promise<void> => {
+  await dueNow();
   later(pollMs);
   await syncOn(given);
 };
@@ -130,12 +179,90 @@ const syncAll = async (given: Env = env): Promise<void> => {
   await sync(given);
 };
 
-describe("native sync of a shared connection's picked places", () => {
-  beforeAll(parkWorkerSources, setUpTime.timeout);
+describe("a shared connection’s picked Google drives", () => {
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "keeps a picked drive's files and audience through the migration, then follows only complete membership listings",
+    setUpTime,
+    async () => {
+      const [admin, member] = await Promise.all([
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "user"),
+      ]);
+      const drive = `drive-${unique()}`;
+      const other = `drive-${unique()}`;
+      const text = markerOf();
+      const { connectionId, subject } = await connectSharedDrives(admin, {
+        [drive]: text,
+        [other]: markerOf(),
+      });
+      await chooseAudience(admin.api, connectionId, {
+        kind: "team",
+        teamId: await newTeam(member.userId),
+      });
+      await pick(admin, connectionId, [drive]);
+      await syncAll();
+      const before = await versionsOf(connectionId);
+      expect(before).toHaveLength(1);
+      await asNativeKeptIt(feed);
+      await cutOver("drive_sync");
+      await syncAll();
+      const after = await versionsOf(connectionId);
+      const audience = [
+        await finds(admin.userId, text),
+        await finds(member.userId, text),
+      ];
+      const listAgain = async () => {
+        await connectDb()
+          .prepare(
+            "UPDATE brain_listings SET due_at = 0 WHERE connection_id = ? AND feed = ?"
+          )
+          .bind(connectionId, feed)
+          .run();
+        await syncAll();
+      };
+      await driveHolds(subject, { ...emptyDrive(), failing: true });
+      await listAgain();
+      const duringFailure = await finds(member.userId, text);
+      const otherText = markerOf();
+      await sharedDrivesHeld(subject, { [other]: otherText });
+      await listAgain();
+      const afterRemoval = await finds(member.userId, text);
+      // Saving another pick must not restore the drive Google removed.
+      await pick(admin, connectionId, [drive, other]);
+      const held = await admin.api.connections.syncPlaces(connectionId);
+      const atSave = await effectivePicks(connectionId);
+      // A new pick needs a new complete listing, even if Google named it
+      // before. The save makes that listing due without waiting a day.
+      await syncAll();
+      const confirmed = await effectivePicks(connectionId);
+      expect({
+        after,
+        audience,
+        duringFailure,
+        afterRemoval,
+        picks: held?.picks.toSorted(),
+        atSave: atSave?.places,
+        effective: confirmed?.places,
+        removed: await finds(member.userId, text),
+        added: await finds(member.userId, otherText),
+      }).toStrictEqual({
+        after: before,
+        audience: [false, true],
+        duringFailure: true,
+        afterRemoval: false,
+        picks: [drive, other].toSorted(),
+        atSave: "[]",
+        effective: JSON.stringify([other]),
+        removed: false,
+        added: true,
+      });
+    }
+  );
 
   it(
     "keeps a picked place for the connection's audience, whatever the source lets each open, never for whoever connected it, nothing while the audience is nobody, and no one's steps",
@@ -150,13 +277,11 @@ describe("native sync of a shared connection's picked places", () => {
       const [picked, unpicked] = [markerOf(), markerOf()];
       const site = `site-${unique()}`;
       const other = `site-${unique()}`;
-      // At the source, only the outsider may open the files: the seller
-      // may not, and reads them all the same, as one of the audience.
-      const { connectionId } = await connectSharedSites(
-        admin,
-        { [site]: picked, [other]: unpicked },
-        [{ kind: "account", id: String(outsider.person.oid) }]
-      );
+      // Google grants the seller no access. The Brain audience does.
+      const { connectionId } = await connectSharedDrives(admin, {
+        [site]: picked,
+        [other]: unpicked,
+      });
       await pick(admin, connectionId, [site]);
 
       // Nobody may read it yet: nothing is read or kept.
@@ -205,7 +330,7 @@ describe("native sync of a shared connection's picked places", () => {
       const sales = await newTeam(seller.userId);
       const marker = markerOf();
       const site = `site-${unique()}`;
-      const { connectionId } = await connectSharedSites(admin, {
+      const { connectionId } = await connectSharedDrives(admin, {
         [site]: marker,
       });
       await chooseAudience(admin.api, connectionId, { kind: "everyone" });
@@ -251,7 +376,7 @@ describe("native sync of a shared connection's picked places", () => {
       ]);
       const marker = markerOf();
       const site = `site-${unique()}`;
-      const { connectionId, subject } = await connectSharedSites(admin, {
+      const { connectionId, subject } = await connectSharedDrives(admin, {
         [site]: marker,
       });
       await chooseAudience(admin.api, connectionId, { kind: "everyone" });
@@ -278,14 +403,14 @@ describe("native sync of a shared connection's picked places", () => {
       };
       // Signing in to another account is another connection: the hidden
       // one stays hidden.
-      const other = await signInShared(admin, `shared-${unique()}`);
+      const other = await connectSharedGoogle(admin, `shared-${unique()}`);
       const afterOther = await finds(member.userId, marker);
-      const again = await signInShared(admin, subject);
+      const again = await connectSharedGoogle(admin, subject);
 
       expect({
         before,
         whileRefused,
-        otherIsNew: other.id !== connectionId,
+        otherIsNew: other !== connectionId,
         afterOther,
         again,
         after: await finds(member.userId, marker),
@@ -296,7 +421,7 @@ describe("native sync of a shared connection's picked places", () => {
         whileRefused: { member: false, admin: false },
         otherIsNew: true,
         afterOther: false,
-        again: { id: connectionId, status: "active" },
+        again: connectionId,
         after: true,
         kept: { [site]: 1 },
       });
@@ -313,7 +438,7 @@ describe("native sync of a shared connection's picked places", () => {
       ]);
       const [first, second] = [markerOf(), markerOf()];
       const [one, two] = [`site-${unique()}`, `site-${unique()}`];
-      const { connectionId } = await connectSharedSites(admin, {
+      const { connectionId } = await connectSharedDrives(admin, {
         [one]: first,
         [two]: second,
       });
@@ -356,15 +481,16 @@ describe("native sync of a shared connection's picked places", () => {
     async () => {
       const admin = await signedInApi(idp, "admin");
       const [one, two] = [`site-${unique()}`, `site-${unique()}`];
-      const { connectionId, subject } = await connectSharedSites(admin, {
-        [one]: markerOf(),
-        [two]: markerOf(),
-      });
+      const drives = { [one]: markerOf(), [two]: markerOf() };
+      const { connectionId, subject } = await connectSharedDrives(
+        admin,
+        drives
+      );
       await chooseAudience(admin.api, connectionId, { kind: "everyone" });
       await pick(admin, connectionId, [one, two]);
       await syncAll();
       // The second place's reads fail from now on.
-      await sitesFailing(subject, [two]);
+      await sharedDrivesHeld(subject, drives, "1", [two]);
       await sync();
       const hashed = await sha256Hex(connectionId);
       const hash = hashed.slice(0, 12);
@@ -389,22 +515,22 @@ describe("native sync of a shared connection's picked places", () => {
 
       expect({ failing, unpicked, erased: await rowOf() }).toStrictEqual({
         failing: {
-          provider: "microsoft",
+          provider: "google",
           feed,
           items: 2,
           failing: true,
-          error: "sync.provider_failed",
+          error: "sync.failed",
         },
         // Dropped at the save: read no more, so neither failing nor late.
         unpicked: {
-          provider: "microsoft",
+          provider: "google",
           feed,
           items: 2,
           failing: false,
           error: null,
         },
         erased: {
-          provider: "microsoft",
+          provider: "google",
           feed,
           items: 1,
           failing: false,
@@ -424,7 +550,7 @@ describe("native sync of a shared connection's picked places", () => {
       ]);
       const [first, second] = [markerOf(), markerOf()];
       const [one, two] = [`site-${unique()}`, `site-${unique()}`];
-      const { connectionId } = await connectSharedSites(admin, {
+      const { connectionId } = await connectSharedDrives(admin, {
         [one]: first,
         [two]: second,
       });
@@ -433,42 +559,20 @@ describe("native sync of a shared connection's picked places", () => {
       await syncAll();
       const before = await finds(member.userId, first);
 
-      // A listing is due again (the picks changed), and reads both places;
-      // the admin un-picks the first between connect's answer and the
-      // listing's write.
-      await pick(admin, connectionId, [one, two, `site-${unique()}`]);
+      // A save overtakes the copy of the previous picks returned to core.
       let raced = false;
-      const listSyncPlaces = async (request: {
-        connectionId: string;
-        feed: string;
-        cursor: string | null;
-      }) => {
-        const answer = await env.CONNECT.listSyncPlaces(request);
-        if (!raced && request.connectionId === connectionId) {
-          raced = true;
-          // The admin acts now, not at the run's clock, which other files
-          // in the worker may have moved past their session's end.
-          vi.useRealTimers();
-          await pick(admin, connectionId, [two]);
-          vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
-        }
-        return answer;
-      };
-      const racing = new Proxy(env.CONNECT, {
-        get: (target, key) => {
-          if (key === "listSyncPlaces") {
-            return listSyncPlaces;
-          }
-          const value: unknown = Reflect.get(target, key);
-          // An RPC stub's method, called on the stub: never its `bind`,
-          // which the stub would take for a method of connect's.
-          return typeof value === "function"
-            ? (...args: unknown[]): unknown =>
-                Reflect.apply(value, target, args)
-            : value;
-        },
-      });
-      await sync({ ...env, CONNECT: racing });
+      await sync(
+        connectWith({
+          syncBrainSources: async (request) => {
+            const answer = await env.CONNECT.syncBrainSources(request);
+            raced = true;
+            vi.useRealTimers();
+            await pick(admin, connectionId, [two]);
+            vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
+            return answer;
+          },
+        })
+      );
       const afterRace = await finds(member.userId, first);
       await syncAll();
 
@@ -498,7 +602,7 @@ describe("native sync of a shared connection's picked places", () => {
       ]);
       const marker = markerOf();
       const site = `site-${unique()}`;
-      const { connectionId } = await connectSharedSites(admin, {
+      const { connectionId } = await connectSharedDrives(admin, {
         [site]: marker,
       });
       await chooseAudience(admin.api, connectionId, { kind: "everyone" });
@@ -546,7 +650,7 @@ describe("native sync of a shared connection's picked places", () => {
       ]);
       const [old, fresh] = [markerOf(), markerOf()];
       const site = `site-${unique()}`;
-      const { connectionId, subject } = await connectSharedSites(admin, {
+      const { connectionId, subject } = await connectSharedDrives(admin, {
         [site]: old,
       });
       await chooseAudience(admin.api, connectionId, { kind: "everyone" });
@@ -554,7 +658,7 @@ describe("native sync of a shared connection's picked places", () => {
       await syncAll();
       const before = await finds(member.userId, old);
       // The file changes at the source meanwhile.
-      await sitesHeld(subject, { [site]: fresh }, "2");
+      await sharedDrivesHeld(subject, { [site]: fresh }, "2");
 
       await admin.api.connections.eraseBrainReads(connectionId);
       const atErase = await finds(member.userId, old);
@@ -612,7 +716,7 @@ describe("native sync of a shared connection's picked places", () => {
       ]);
       const marker = markerOf();
       const site = `site-${unique()}`;
-      const { connectionId } = await connectSharedSites(admin, {
+      const { connectionId } = await connectSharedDrives(admin, {
         [site]: marker,
       });
       await chooseAudience(admin.api, connectionId, { kind: "everyone" });
@@ -651,7 +755,7 @@ describe("native sync of a shared connection's picked places", () => {
         change: (connectionId: string) => Promise<void>
       ): Promise<Record<string, number>> => {
         const site = `site-${unique()}`;
-        const { connectionId } = await connectSharedSites(admin, {
+        const { connectionId } = await connectSharedDrives(admin, {
           [site]: markerOf(),
         });
         await chooseAudience(admin.api, connectionId, {
@@ -661,8 +765,7 @@ describe("native sync of a shared connection's picked places", () => {
         await pick(admin, connectionId, [site]);
         // The run lists the place, then reads its page: the change lands
         // as that page claims its item.
-        later(pollMs);
-        await syncOn(
+        await syncAll(
           interleaving(
             { pattern: claimStatement, bound: connectionId },
             async () => {
@@ -698,7 +801,7 @@ describe("native sync of a shared connection's picked places", () => {
       ]);
       const [a, b] = [`site-${unique()}`, `site-${unique()}`];
       const kept = markerOf();
-      const { connectionId } = await connectSharedSites(one, {
+      const { connectionId } = await connectSharedDrives(one, {
         [a]: markerOf(),
         [b]: kept,
       });
@@ -715,34 +818,38 @@ describe("native sync of a shared connection's picked places", () => {
         staff: false,
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
       };
-      // The first admin saves `a` alone; between connect's save and its
-      // hide, the second admin picks `a` and `b` again, hide and all.
-      let landed = false;
+      // The first admin saves `a` alone. Before its hide, another admin
+      // re-picks `b`. The new save itself hides `b` until Google confirms
+      // membership. Let that listing finish before the stale hide lands.
+      let confirmed: Awaited<ReturnType<typeof effectivePicks>> = null;
       await pickSyncPlaces(
         interleaving(
-          { pattern: takeListingStatement, bound: connectionId },
+          { pattern: savePicksStatement, bound: connectionId },
           async () => {
-            landed = true;
             await pick(two, connectionId, [a, b]);
+            const atSave = await effectivePicks(connectionId);
+            expect(atSave?.places).toBe(JSON.stringify([a]));
+            await expect(finds(member.userId, kept)).resolves.toBeFalsy();
+            await syncAll();
+            confirmed = await effectivePicks(connectionId);
+            expect(confirmed?.version).toBeGreaterThan(atSave?.version ?? 0);
+            expect(confirmed?.places).toBe(JSON.stringify([a, b].toSorted()));
+            await expect(finds(member.userId, kept)).resolves.toBeTruthy();
           }
         ),
         identity,
         async () => await personOf(env, identity),
         { connectionId, feed, from: [a, b], places: [a] }
       );
-      const atSave = await finds(member.userId, kept);
-      await syncAll();
-
+      expect(confirmed).not.toBeNull();
       expect({
-        landed,
         before,
-        atSave,
+        effective: await effectivePicks(connectionId),
         after: await finds(member.userId, kept),
         kept: await heldBy(connectionId),
       }).toStrictEqual({
-        landed: true,
         before: true,
-        atSave: true,
+        effective: confirmed,
         after: true,
         kept: { [a]: 1, [b]: 1 },
       });
@@ -755,7 +862,7 @@ describe("native sync of a shared connection's picked places", () => {
     async () => {
       const admin = await signedInApi(idp, "admin");
       const site = `site-${unique()}`;
-      const { connectionId } = await connectSharedSites(admin, {
+      const { connectionId } = await connectSharedDrives(admin, {
         [site]: markerOf(),
       });
       await chooseAudience(admin.api, connectionId, { kind: "everyone" });
@@ -842,7 +949,7 @@ describe("native sync of a shared connection's picked places", () => {
         [first, last].map((connectionId) =>
           connectDb()
             .prepare(
-              "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'microsoft', 'shared', NULL, 'active', 'native', 'sample-sync', ?, ?)"
+              "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'google', 'shared', NULL, 'active', 'native', 'google-workspace', ?, ?)"
             )
             .bind(connectionId, now, now)
         )
@@ -854,7 +961,7 @@ describe("native sync of a shared connection's picked places", () => {
             "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, ?, ?)"
           ).bind(connectionId, reader.userId, now),
           env.DB.prepare(
-            "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, cursor, listing, listing_open, due_at, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relist_cursor, relisting, relist_at, relist_since, leaves_owed, kind, dropped, relist_catch_up, seen_in) SELECT ?, 'sites', value, NULL, 'microsoft', NULL, NULL, NULL, 1, 0, ?, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ?, NULL, 0, 'file', 0, 0, NULL FROM json_each(?)"
+            "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, cursor, listing, listing_open, due_at, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relist_cursor, relisting, relist_at, relist_since, leaves_owed, kind, dropped, relist_catch_up, seen_in) SELECT ?, 'shared-drives', value, NULL, 'google', NULL, NULL, NULL, 1, 0, ?, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ?, NULL, 0, NULL, 0, 0, NULL FROM json_each(?)"
           ).bind(
             connectionId,
             neverDue,
@@ -1015,7 +1122,7 @@ describe("native sync of a shared connection's picked places", () => {
     }
   });
 
-  it("keeps a place's group for what native sync copies from that place of that connection alone", async () => {
+  it("keeps a place's group for what the Brain copies from that place of that connection alone", async () => {
     const [connectionId, other] = [
       `connection-${unique()}`,
       `connection-${unique()}`,

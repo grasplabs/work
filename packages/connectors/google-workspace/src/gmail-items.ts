@@ -18,6 +18,7 @@ import type {
 import { addressesOf } from "@grasp-os/sdk/connector/formats";
 
 import {
+  gmailTools,
   ownMailbox,
   ownMessage as messageRoute,
   ownMessages as messagesRoute,
@@ -995,12 +996,13 @@ export const gmailItems = sync({
   description: "The mail of a person's own mailbox, for the Brain",
   // The tool that names no mailbox: the sync takes no place, and is read
   // on a person's own connection alone.
-  action: "gmail.users.me.messages.list",
+  action: gmailTools["gmail.users.me.messages.list"],
   // The mailbox's profile and its history, the connected account's own,
   // as the action's routes are.
   routes: [`GET ${profileRoute}`, `GET ${historyRoute}`],
   record: brainItem,
-  read: gmailPagesOn(() => Date.now()),
+  handler: async ({ api, checkpoint, mode }) =>
+    await gmailPagesOn(() => Date.now())({ checkpoint, mode }, api),
   // A message by its ID through the action's own route
   // (`messages/{message}`), which connect's egress holds to the messages
   // asked for, as it holds the attachment route; an attachment through the

@@ -273,7 +273,7 @@ const listed = async (
         await api.get(filesRoute, {
           query: {
             ...feed.listing,
-            // An order no edit changes, as the native syncs list.
+            // An order no edit changes.
             orderBy: "createdTime",
             pageSize,
             pageToken: token ?? undefined,
