@@ -3,6 +3,7 @@
  * for a test: an object's method answered otherwise (`answering`), the
  * chat's env set for a while (`withEnv`), and connect's listing failed or delayed.
  */
+import type { ConnectionSummary } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 
 import { setObjectEnv } from "./agent-chat.ts";
@@ -75,11 +76,15 @@ export const withEnv = async <T>(
   }
 };
 
-/** Delay the actual listing until the turn ends or fail it outright.
+/** Change what the listing returns, delay it until the turn ends or fail it.
  * Other calls, including history checks, still run against Connect. */
 export const withListing = async (
   chat: Parameters<typeof withEnv>[0],
-  answer: "fails" | "never" | "normal",
+  answer:
+    | "fails"
+    | "never"
+    | "normal"
+    | ((connection: ConnectionSummary) => ConnectionSummary),
   work: () => Promise<unknown>
 ): Promise<number> => {
   const released = Promise.withResolvers<boolean>();
@@ -98,7 +103,8 @@ export const withListing = async (
             await released.promise;
             return [];
           }
-          return await target.listConnections(...args);
+          const listed = await target.listConnections(...args);
+          return answer === "normal" ? listed : listed.map(answer);
         };
       }
       const value: unknown = Reflect.get(target, property);
