@@ -656,6 +656,12 @@ const rows = (): string[] =>
     (each) => each.textContent
   );
 
+/** Under how many shared connections the page says opening it gives its one read. */
+const readsGiven = (): number =>
+  document.body.textContent.split(
+    "Everyone you open it to can use its 1 tool that only reads."
+  ).length - 1;
+
 const notice =
   "A connection that works has taken its place, so this one can be disconnected now.";
 
@@ -1484,6 +1490,50 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("says a new shared connection's reads are allowed, in the toast it ends on and under who may use it, and stands it at Read only", async () => {
+    // What connecting allowed: the one read it could.
+    choiceAsks.choices.set("list_issues", "read");
+    const fresh = mailbox("sales@example.com", "active");
+    await shown(
+      `/connectors/native:microsoft?connection=${fresh.id}&tab=settings`,
+      [fresh]
+    );
+    const postures = [
+      ...document.querySelectorAll<HTMLInputElement>(
+        '[data-slot="postures"] input[type="radio"]'
+      ),
+    ].flatMap((each) =>
+      each.checked
+        ? [
+            each
+              .closest("label")
+              ?.querySelector("span span:nth-child(2)")
+              ?.textContent.trim(),
+          ]
+        : []
+    );
+
+    expect({
+      toast:
+        /Microsoft 365 is connected.*Its tools that only read are allowed; choose who may use it\./u.test(
+          document.querySelector('[data-slot="toast"]:not([inert])')
+            ?.textContent ?? ""
+        ),
+      audience: document.body.textContent.includes(
+        "Everyone you open it to can use its 1 tool that only reads."
+      ),
+      nothingYet: notes().some((each) =>
+        each.startsWith("Nothing here can be used in chats yet")
+      ),
+      postures,
+    }).toStrictEqual({
+      toast: true,
+      audience: true,
+      nothingYet: false,
+      postures: ["Read only"],
+    });
+  });
+
   it("shows a person's own connection's choices, says nothing works in chats until they allow it, and allows every read it can in one press", async () => {
     await shown(
       `/connectors/connector:${linear.id}?tab=settings`,
@@ -1983,6 +2033,33 @@ describe("the Connectors pages, back from a sign-in", () => {
       blocked: "Blocked for your companyManage in Settings",
       refused: "Blocked for your companyManage in Settings",
       unblocked: "Reads only, and they run on their ownManage in Settings",
+    });
+  });
+
+  it("says under each shared connection how many reads opening it gives, as they stand once one is turned off on it or blocked over all of them", async () => {
+    choiceAsks.only = ["create_issue", "list_issues"];
+    choiceAsks.apart.set("c-shared", new Map([["list_issues", "read"]]));
+    choiceAsks.apart.set("c-second", new Map([["list_issues", "read"]]));
+    await shown(`/connectors/connector:${linear.id}?tab=settings`, [
+      sharedLinear,
+      { ...sharedLinear, id: "c-second", accountName: "second@example.com" },
+    ]);
+    const before = readsGiven();
+    await pick("Connection shown", "Block tools");
+    await press(control("Allow List issues"));
+    const blocked = readsGiven();
+    await press(control("Allow List issues"));
+    const unblocked = readsGiven();
+    // Core holds it off on one of them now, as a press there leaves it.
+    choiceAsks.apart.set("c-second", new Map());
+    await pick("Connection shown", "second@example.com");
+    await press(control("Allow Create issue"));
+
+    expect({ before, blocked, unblocked, off: readsGiven() }).toStrictEqual({
+      before: 2,
+      blocked: 0,
+      unblocked: 2,
+      off: 1,
     });
   });
 

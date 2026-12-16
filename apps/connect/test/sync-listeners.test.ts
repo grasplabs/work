@@ -64,6 +64,7 @@ const connected = async (
   scope: "personal" | "shared"
 ): Promise<string> => {
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person: owner,
     provider,
     scope,

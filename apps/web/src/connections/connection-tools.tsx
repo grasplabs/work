@@ -25,11 +25,11 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
-import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
+import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import type { AppTool, AppToolChoice } from "./app/model.ts";
@@ -39,7 +39,9 @@ import { useAppIntegrationWords } from "./app/words.ts";
 import { canReconnect } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
 import type { Integration } from "./integrations.ts";
-import { changeInTurn, inTurn, useChanging } from "./tool-choice-turns.ts";
+import { useChoicesOf } from "./tool-choice-reads.ts";
+import type { PageChoices } from "./tool-choice-reads.ts";
+import { changeInTurn, useChanging } from "./tool-choice-turns.ts";
 import { blockToolsOf, choosesTools, chosenToolsOf } from "./tool-choices.ts";
 import { useChange } from "./use-change.ts";
 
@@ -72,19 +74,6 @@ const styles = stylex.create({
 
 /** The picker's entry for the block view: never a connection's ID. */
 const BLOCKS = ":blocks";
-
-/** `connectionId`'s tools with their choices, as core has them now. */
-const readChoices = async (
-  core: Parameters<typeof loadFromCore>[0],
-  connectionId: string,
-  signal?: AbortSignal
-): Promise<Loaded<ConnectionToolChoice[]>> =>
-  await loadFromCore(
-    core,
-    async (session) =>
-      await session.connections.connectionToolChoices(connectionId),
-    signal
-  );
 
 /** What "What Grasp may do" draws for a connector's or a suite's page. */
 export interface ConnectionTools {
@@ -443,43 +432,6 @@ const shownOf = (
 };
 
 /**
- * What core answers of `reading`'s choices, read in turn with the tab's
- * changes of them (tool-choice-turns.ts): none while it is read, or for no
- * connection. `keep` holds a read made after a change.
- */
-const useChoiceReads = (reading: string | undefined) => {
-  const core = useCore();
-  // What was read of each connection, by its ID: a read that lands late,
-  // after another connection was picked, keeps to its own.
-  const [read, setRead] = useState<
-    Readonly<Record<string, Loaded<ConnectionToolChoice[]>>>
-  >({});
-  useEffect(() => {
-    const left = new AbortController();
-    if (reading !== undefined) {
-      void inTurn(core, reading, async () => {
-        if (left.signal.aborted) {
-          return;
-        }
-        const tools = await readChoices(core, reading, left.signal);
-        if (!left.signal.aborted) {
-          setRead((had) => ({ ...had, [reading]: tools }));
-        }
-      });
-    }
-    return () => {
-      left.abort();
-    };
-  }, [core, reading]);
-  return {
-    choices: reading === undefined ? undefined : read[reading],
-    keep: (connectionId: string, tools: Loaded<ConnectionToolChoice[]>) => {
-      setRead((had) => ({ ...had, [connectionId]: tools }));
-    },
-  };
-};
-
-/**
  * `connection`'s tools with their choices, as read: none while they are,
  * and null for no connection, or where the read failed.
  */
@@ -524,12 +476,14 @@ export const useConnectionTools = ({
   identity,
   blockable,
   audiences,
+  pageChoices,
 }: {
   integration: Integration;
   identity: Identity;
   /** Its tools as its admin blocks them; none for anyone else. */
   blockable: Loaded<ConnectorToolView[]> | undefined;
   audiences: PageAudiences;
+  pageChoices: PageChoices;
 }): ConnectionTools => {
   const { t } = useLingui();
   const core = useCore();
@@ -552,7 +506,7 @@ export const useConnectionTools = ({
   const only = onlyOf(integration, choosable);
   // The connection shown, or the only one while the block view is: one
   // read for both, the section's and the overview's, whichever is picked.
-  const { choices, keep } = useChoiceReads(reading ?? only?.id);
+  const choices = useChoicesOf(pageChoices, reading ?? only?.id);
   // Whether the connection read has a change on its way, in this tab.
   const changing = useChanging(core, reading);
   // A change, then what core has now, never a copy of it. One made while
@@ -570,7 +524,7 @@ export const useConnectionTools = ({
       await change(make, (reason) => {
         toast.error(reason);
       });
-      keep(reading, await readChoices(core, reading));
+      await pageChoices.readNow(reading);
     });
   };
   const picking = choosable.length + (blocks === undefined ? 0 : 1) > 1;
@@ -634,14 +588,9 @@ export const useConnectionTools = ({
           throw new Error("The blocks were not saved.");
         }
         saving.saved(changes);
-        // What the only connection allows changed with them: read it again
-        // for the overview, in turn with the tab's changes of its choices.
-        if (only !== undefined) {
-          const { id } = only;
-          await inTurn(core, id, async () => {
-            keep(id, await readChoices(core, id));
-          });
-        }
+        // What the connections allow changed with them: those the page shows
+        // something of are read again, for its overview and who may use them.
+        await pageChoices.readHeld();
       },
     };
   }

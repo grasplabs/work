@@ -61,6 +61,7 @@ import { ConnectorFacts, useConnectorMeta } from "./connector-information.tsx";
 import { FollowLinks } from "./follow-links.tsx";
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
+import type { PageChoices } from "./tool-choice-reads.ts";
 import { useChange } from "./use-change.ts";
 
 // An app's own page, as its app page (app/page.tsx) draws it, in one column
@@ -389,6 +390,7 @@ export const IntegrationAppPage = ({
   uses,
   blockable,
   audiences,
+  pageChoices,
   brain,
   notices,
   children,
@@ -403,6 +405,8 @@ export const IntegrationAppPage = ({
   blockable: Loaded<ConnectorToolView[]> | undefined;
   /** The shared connections' audiences, read once for the page. */
   audiences: PageAudiences;
+  /** Its connections' tool choices, read once for the page. */
+  pageChoices: PageChoices;
   /** Which workflows use each connection, once read. */
   uses: Loaded<ConnectionWorkflows[]> | undefined;
   /** What the Brain keeps of the shared connections this person may read, once read; none if it can't be. */
@@ -427,6 +431,7 @@ export const IntegrationAppPage = ({
     identity,
     blockable,
     audiences,
+    pageChoices,
   });
   const { onToolsChange, onBlock } = chosen;
   // In the catalog's order, as the card shows them before anything is

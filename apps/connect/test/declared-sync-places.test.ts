@@ -5,7 +5,7 @@ import type { PickSyncPlaces, SyncPlacesRequest } from "@grasp-os/shared/sync";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { auditEvents, heldPicks, someone } from "./connect.ts";
+import { auditEvents, heldPicks, someone, classesNow } from "./connect.ts";
 import { samplePlacesHost } from "./fixtures/sample-places-connector.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -92,6 +92,7 @@ const connected = async (
 ): Promise<string> => {
   account.email = person.email;
   const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
     person,
     provider: "sample-places",
     scope,

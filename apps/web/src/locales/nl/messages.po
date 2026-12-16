@@ -1521,6 +1521,10 @@ msgstr "{quiet, plural, one {# stil team} other {# stille teams}}"
 msgid "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
 msgstr "{reads, plural, one {De # tool toestaan die alleen leest} other {De # tools toestaan die alleen lezen}}"
 
+#: src/connections/connection-audience.tsx
+msgid "{reads, plural, one {Everyone you open it to can use its # tool that only reads.} other {Everyone you open it to can use its # tools that only read.}}"
+msgstr "{reads, plural, one {Iedereen voor wie je hem openstelt, kan de # tool gebruiken die alleen leest.} other {Iedereen voor wie je hem openstelt, kan de # tools gebruiken die alleen lezen.}}"
+
 #. How many of an app's tools only read, and how many change something.
 #: src/connections/app/words.ts
 msgid "{reads} read · {writes} change"
@@ -10568,6 +10572,10 @@ msgstr "Grasp laat het nog één keer versturen, precies zoals eerder, en een ru
 msgid "Grasp looks for these first."
 msgstr "Grasp zoekt hier eerst naar."
 
+#: src/connections/connected-toast.tsx
+msgid "Grasp may read with it in your chats; changes stay off until you allow them."
+msgstr "Grasp mag ermee lezen in je chats; wijzigingen blijven uit tot je ze toestaat."
+
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp verwijdert, deelt of stuurt nooit iets door, wijzigt nooit regels of instellingen en doet nooit betalingen, dus dit is niet uitgevoerd."
@@ -12155,6 +12163,10 @@ msgstr "De tools verschijnen hier zodra Grasp ze heeft geladen."
 #: src/connections/connection-tools.tsx
 msgid "Its tools show here once someone connects it."
 msgstr "De tools verschijnen hier zodra iemand hem koppelt."
+
+#: src/connections/connected-toast.tsx
+msgid "Its tools that only read are allowed; choose who may use it."
+msgstr "De tools die alleen lezen zijn toegestaan; kies wie het mag gebruiken."
 
 #: src/workflows/trigger-block.ts
 msgid "Its trigger can't start it"

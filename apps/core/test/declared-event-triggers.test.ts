@@ -98,6 +98,7 @@ const crm = async () => {
   // Core has no route yet that connects an app signing in with an API
   // key: the admin's connection is made at connect, as core would ask it.
   const { connectionId } = await env.CONNECT.connectWithKey({
+    classes: await classesOn(env),
     person: await personOf(env, await admin.api.whoami()),
     provider: "sample-deals",
     scope: "shared",

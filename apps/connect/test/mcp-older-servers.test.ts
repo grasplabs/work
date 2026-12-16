@@ -4,7 +4,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callTimeoutMs } from "../src/mcp.ts";
-import { callAs, callAsIs, connectWith, outcome, someone } from "./connect.ts";
+import {
+  callAs,
+  callAsIs,
+  connectWith,
+  outcome,
+  someone,
+  classesNow,
+} from "./connect.ts";
 import {
   admin,
   chatAgent,
@@ -258,6 +265,7 @@ const connected = async (
   for (const person of people) {
     // oxlint-disable-next-line no-await-in-loop -- one person at a time
     const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
       person,
       provider,
       scope,

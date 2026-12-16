@@ -1521,6 +1521,10 @@ msgstr "{quiet, plural, one {# stilles Team} other {# stille Teams}}"
 msgid "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
 msgstr "{reads, plural, one {Das # Tool erlauben, das nur liest} other {Die # Tools erlauben, die nur lesen}}"
 
+#: src/connections/connection-audience.tsx
+msgid "{reads, plural, one {Everyone you open it to can use its # tool that only reads.} other {Everyone you open it to can use its # tools that only read.}}"
+msgstr "{reads, plural, one {Alle, für die Sie sie öffnen, können ihr # Tool nutzen, das nur liest.} other {Alle, für die Sie sie öffnen, können ihre # Tools nutzen, die nur lesen.}}"
+
 #. How many of an app's tools only read, and how many change something.
 #: src/connections/app/words.ts
 msgid "{reads} read · {writes} change"
@@ -10568,6 +10572,10 @@ msgstr "Grasp lässt es noch einmal senden, genau wie zuvor, und eine Ausführun
 msgid "Grasp looks for these first."
 msgstr "Grasp sucht zuerst danach."
 
+#: src/connections/connected-toast.tsx
+msgid "Grasp may read with it in your chats; changes stay off until you allow them."
+msgstr "Grasp darf damit in Ihren Chats lesen; Änderungen bleiben aus, bis Sie sie erlauben."
+
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp löscht, teilt und leitet nie etwas weiter, ändert nie Regeln oder Einstellungen und tätigt nie Zahlungen, deshalb wurde das nicht ausgeführt."
@@ -12155,6 +12163,10 @@ msgstr "Seine Tools erscheinen hier, sobald Grasp sie geladen hat."
 #: src/connections/connection-tools.tsx
 msgid "Its tools show here once someone connects it."
 msgstr "Die Werkzeuge erscheinen hier, sobald jemand die App verbindet."
+
+#: src/connections/connected-toast.tsx
+msgid "Its tools that only read are allowed; choose who may use it."
+msgstr "Seine Tools, die nur lesen, sind erlaubt; wählen Sie, wer es nutzen darf."
 
 #: src/workflows/trigger-block.ts
 msgid "Its trigger can't start it"

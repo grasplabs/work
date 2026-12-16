@@ -51,7 +51,11 @@ import type { ReactNode } from "react";
 
 import { connectionErrorMessage } from "../connection-errors.ts";
 import { AddConnector } from "../connections/add-connector.tsx";
-import { ConnectedToast, returnedOf } from "../connections/connected-toast.tsx";
+import {
+  ConnectedToast,
+  returnedOf,
+  startedWithReads,
+} from "../connections/connected-toast.tsx";
 import {
   ConnectorRow,
   ConnectorRows,
@@ -75,6 +79,10 @@ import { RequestAppDialog } from "../connections/request-app-dialog.tsx";
 import { RequestedApps } from "../connections/requested-apps.tsx";
 import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
+import {
+  usePageChoices,
+  useReadsAllowed,
+} from "../connections/tool-choice-reads.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
@@ -436,11 +444,19 @@ const Returned = ({
         );
   // Only one that works, and "again" where it took a stopped one's place.
   const returned = returnedOf(connectedTo?.connections ?? [], connection);
+  const pageChoices = usePageChoices();
+  const reads = useReadsAllowed(
+    pageChoices,
+    startedWithReads(returned.connection, returned.again)
+      ? returned.connection.id
+      : undefined
+  );
   return (
     <ConnectedToast
       again={returned.again}
       app={connectedTo?.name ?? ""}
       connection={returned.connection}
+      reads={reads}
       onShown={() => {
         void navigate({
           replace: true,

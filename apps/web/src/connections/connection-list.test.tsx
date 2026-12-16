@@ -26,6 +26,7 @@ import {
   ConnectionsAccess,
 } from "./connection-list.tsx";
 import type { Integration } from "./integrations.ts";
+import { usePageChoices } from "./tool-choice-reads.ts";
 
 // What an app's page says of each connection besides its account row:
 // the disconnect dialog of a person's connection says what the Brain kept
@@ -45,12 +46,14 @@ const Access = ({
   const audiences = useConnectionAudiences(
     integration.connections.some((each) => choosesAudience(each, identity))
   );
+  const pageChoices = usePageChoices();
   return (
     <ConnectionsAccess
       audiences={audiences}
       held={undefined}
       identity={identity}
       integration={integration}
+      pageChoices={pageChoices}
     />
   );
 };

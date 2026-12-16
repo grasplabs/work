@@ -20,6 +20,40 @@ export const racingDb = (first: (db: D1Database) => unknown): D1Database =>
     },
   });
 
+/**
+ * Connect's database, with `first` run once just before the first batch
+ * holding a statement `query` matches lands: someone else's write between
+ * a request's checks and the one batch they allowed.
+ */
+export const racingBatch = (
+  query: RegExp,
+  first: () => Promise<unknown>
+): D1Database => {
+  let raced = false;
+  return new Proxy(env.DB, {
+    get: (target, property) => {
+      if (property === "batch") {
+        return async (statements: D1PreparedStatement[]) => {
+          if (
+            !raced &&
+            statements.some((statement) =>
+              query.test(String(Reflect.get(statement, "statement")))
+            )
+          ) {
+            raced = true;
+            await first();
+          }
+          return await target.batch(statements);
+        };
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+};
+
 /** `statement`, and what binding it makes, read only after `race`. */
 const racingStatement = (
   statement: D1PreparedStatement,

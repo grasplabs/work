@@ -6,7 +6,12 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { signInConfig } from "../auth/config.ts";
 import { onOrigin, personOf, tenantOf } from "../connections.ts";
 import { startOAuthConnection } from "../oauth-relay.ts";
-import { consentAsked } from "../tool-classes.ts";
+import {
+  classesOnIn,
+  consentAsked,
+  readToolClasses,
+  withdrawReadsChangedSince,
+} from "../tool-classes.ts";
 
 // What the onboarding connects, from one of its steps: the admin starts a
 // flow at connect, consents at the provider, and the browser comes back
@@ -76,10 +81,16 @@ export const connectOnboardingWithKey = async (
   { provider, key }: Pick<ConnectWithKey, "provider"> & { key: string }
 ): Promise<{ connectionId: string }> => {
   requireAdmin(identity);
-  return await env.CONNECT.connectWithKey({
+  // As the connections page connects with a key (connections.ts).
+  const before = await readToolClasses(env);
+  const classes = classesOnIn(before);
+  const connected = await env.CONNECT.connectWithKey({
     person: await personOf(env, identity),
     provider,
     scope: "shared",
     key,
+    classes,
   });
+  await withdrawReadsChangedSince(env, connected, before, classes);
+  return { connectionId: connected.connectionId };
 };
