@@ -627,46 +627,121 @@ const withdraw = async (
   });
 };
 
+/** Record what the real loader runs, starting with a cold cache for this test. */
+const trackRunners = () => {
+  const prefix = crypto.randomUUID();
+  const kept: WorkerLoaderWorkerCode[] = [];
+  const fresh: WorkerLoaderWorkerCode[] = [];
+  const via = connectWith({
+    RUNTIME_PROFILE: "cloudflare",
+    LOADER: {
+      get(key, getCode) {
+        return env.LOADER.get(
+          key === null ? null : `${prefix}:${key}`,
+          async () => {
+            const code = await getCode();
+            kept.push(code);
+            return code;
+          }
+        );
+      },
+      load(code) {
+        fresh.push(code);
+        return env.LOADER.load(code);
+      },
+    },
+  });
+  return { via, kept, fresh };
+};
+
 describe("a client's connector", { timeout: 60_000 }, () => {
   it("shares only the platform GET runner, with a different credential per entrypoint", async () => {
     const id = clientConnectorId();
     await live(id);
     const first = await connectTo(id);
     const second = await connectTo(id);
-    const keys: string[] = [];
-    const LOADER = new Proxy(env.LOADER, {
-      get: (target, property): unknown => {
-        if (property === "load") {
-          return () => {
-            throw new Error("Unexpected connector code");
-          };
-        }
-        if (property === "get") {
-          return (key: string, getCode: Parameters<WorkerLoader["get"]>[1]) => {
-            keys.push(key);
-            return target.get(key, getCode);
-          };
-        }
-        return Reflect.get(target, property, target);
-      },
-    });
-    const via = connectWith({ RUNTIME_PROFILE: "cloudflare", LOADER });
-    await Promise.all([
-      outputOf(list(first.connection, "east", via)),
-      outputOf(list(second.connection, "west", via)),
-    ]);
-    expect(keys).toHaveLength(2);
-    expect(new Set(keys).size).toBe(1);
-    expect(
-      api.sent
-        .filter(({ path }) => path.endsWith("/items"))
-        .map(({ headers, path }) => [path, headers.authorization])
-    ).toStrictEqual(
-      expect.arrayContaining([
-        ["/v1/mailboxes/east/items", `Bearer ${first.secret}`],
-        ["/v1/mailboxes/west/items", `Bearer ${second.secret}`],
-      ])
+    const { via, kept, fresh } = trackRunners();
+    api.failingReads = 1;
+    await expect(outcome(list(first.connection, "east", via))).resolves.toBe(
+      "connect.server_unavailable"
     );
+    await expect(
+      outputOf(list(second.connection, "west", via))
+    ).resolves.toStrictEqual({
+      items: [{ id: "west/item-1", subject: "Invoice" }],
+    });
+    expect(fresh).toHaveLength(0);
+    expect(kept).toHaveLength(1);
+    expect(
+      api.sent.map(({ headers, path }) => [path, headers.authorization])
+    ).toStrictEqual([
+      ["/v1/mailboxes/east/items", `Bearer ${first.secret}`],
+      ["/v1/mailboxes/west/items", `Bearer ${second.secret}`],
+    ]);
+  });
+
+  it("finishes a second large GET in its own runner while the first is still reading", async ({
+    signal,
+  }) => {
+    const id = clientConnectorId();
+    await live(id);
+    const first = await connectTo(id);
+    const second = await connectTo(id);
+    const { via, fresh, kept } = trackRunners();
+    const sent: [string, string | null][] = [];
+    const gate = { reading: false, release: false };
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      sent.push([path, request.headers.get("authorization")]);
+      const east = path === "/v1/mailboxes/east/items";
+      const items = [{ id: east ? "east" : "west", subject: "Invoice" }];
+      // Withhold the first response's last bytes until the other call has
+      // finished. JSON whitespace keeps the tool result itself small.
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(8 * 1024 * 1024).fill(32));
+        },
+        async pull(controller) {
+          if (east) {
+            gate.reading = true;
+            while (!gate.release) {
+              // oxlint-disable-next-line no-await-in-loop -- wait for the other call
+              await scheduler.wait(5);
+            }
+          }
+          controller.enqueue(
+            new TextEncoder().encode(JSON.stringify({ items }))
+          );
+          controller.close();
+        },
+      });
+      return await Promise.resolve(new Response(body));
+    });
+    const east = outputOf(list(first.connection, "east", via));
+    try {
+      while (!gate.reading) {
+        signal.throwIfAborted();
+        // oxlint-disable-next-line no-await-in-loop -- wait for the first body read
+        await scheduler.wait(5);
+      }
+      await expect(
+        outputOf(list(second.connection, "west", via))
+      ).resolves.toStrictEqual({
+        items: [{ id: "west", subject: "Invoice" }],
+      });
+    } finally {
+      gate.release = true;
+      await expect(east).resolves.toStrictEqual({
+        items: [{ id: "east", subject: "Invoice" }],
+      });
+    }
+    expect(kept).toHaveLength(1);
+    expect(fresh).toStrictEqual(kept);
+    expect(sent).toStrictEqual([
+      ["/v1/mailboxes/east/items", `Bearer ${first.secret}`],
+      ["/v1/mailboxes/west/items", `Bearer ${second.secret}`],
+    ]);
   });
 
   it("runs its live version, as approved, on its own connections", async () => {

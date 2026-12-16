@@ -29,7 +29,7 @@ Release connectors with their own tools live as packages under `packages/connect
 Connect runs custom TypeScript in a fresh isolate for each tool call, event poll or sync read. For a declarative GET with standard error handling, Connect can reuse a network-isolated Grasp runner. It receives the validated operation and a request function scoped to the current call. It never loads the connector's JavaScript. Both paths use the same permission checks, request limits and credential handling.
 
 - **Allowed imports:** `@grasp-os/sdk/connector`, `@grasp-os/sdk/connector/formats`, and the connector's own bundled modules. Dynamic runtime imports (`import()`) are refused.
-- **Zero credential visibility:** Connector code never sees tokens, API keys, passwords or session cookies. Connect injects credentials on egress only for declared credential hosts, strips `Set-Cookie` and `Set-Cookie2` from responses, and replaces exact, bare or JSON-escaped copies of the credential in response headers with `[credential]`. Response bodies are passed through as returned by the vendor.
+- **Credential handling.** Connect injects credentials only when sending a request to a declared credential host. It strips `Set-Cookie` and `Set-Cookie2` and redacts exact, bare and JSON-escaped copies of credentials in response headers. Vendor response bodies pass through unchanged. Before approving a connector, check that the vendor never echoes credentials in a response body, including error messages.
 - **Strict egress allowlist:** Every request goes through connect's egress and must match a route declared by the active tool (or event/sync) on one of the connector's declared `hosts`. Any other host, method or path is refused before leaving.
 
 ### Release connectors vs client connectors
@@ -215,7 +215,7 @@ For direct `GET` reads with no custom logic, pass `http.get(...)` as `handler` a
 - **Exact output:** `handler: http.get("/contacts/{id}")` with `returns: Contact` fetches the route (binding `{id}` from `args`), drops unknown vendor fields, and validates the response against `returns`.
 - **Paged list:** `handler: http.get("/customers/{customer}/contacts", { query: ["cursor"], items: "data", next: "next_cursor" })` with `returns: page(Contact)` forwards the named query args and maps the vendor's envelope fields into `{ items, next }` (requires `page(...)` with distinct `items` and `next` field names).
 
-Declarative handlers support direct `GET` reads only — no writes, no redirects, no custom headers, no multi-request orchestration, and no arbitrary response transforms. Bind every argument to a path parameter or a query field. Path parameters take required strings or numbers. Use `v.string().segment()` for a path segment. Query fields take strings, numbers, booleans or arrays of those types. For enum or literal arguments, use a function handler.
+Declarative handlers support direct `GET` reads only — no writes, no redirects, no custom headers, no multi-request orchestration, and no arbitrary response transforms. Bind every argument to a path parameter or a query field. A resource identifier must match the value authorized for the call exactly. Avoid transformations such as `trim()` on that argument. Path parameters take required strings or numbers. Use `v.string().segment()` for a path segment. Query fields take strings, numbers, booleans or arrays of those types. For enum or literal arguments, use a function handler.
 
 ### Function handlers
 

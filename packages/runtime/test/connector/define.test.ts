@@ -333,6 +333,11 @@ const call = async (
 const key = "a".repeat(64);
 
 describe("registered GETs", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    asked.length = 0;
+  });
+
   const request = http.get("/v2/warehouses/{warehouse}/stock", {
     query: ["cursor"],
     items: "data",
@@ -469,6 +474,10 @@ describe("registered GETs", () => {
       "tools.length",
       40
     );
+    const item = tool({ ...options, answersItem: true, handler: request });
+    expect(() =>
+      defineConnector({ ...client, tools: { ...tools, "stock.get": item } })
+    ).toThrow("identifier at the top level");
   });
 
   it("allows an item GET with a numeric id, and refuses a list passed off as one item", () => {
@@ -486,6 +495,98 @@ describe("registered GETs", () => {
     expect(() => defineConnector({ ...base, tools: [wrong] })).toThrow(
       "identifier at the top level"
     );
+    expect(() =>
+      defineConnector({
+        ...base,
+        tools: [wrong],
+        errors: { code: () => "custom" },
+      })
+    ).toThrow("identifier at the top level");
+    const withDefault = tool({
+      ...options,
+      answersItem: true,
+      args: { ...options.args, cursor: v.string().default("start") },
+      handler: request,
+    });
+    expect(() => defineConnector({ ...base, tools: [withDefault] })).toThrow(
+      "identifier at the top level"
+    );
+  });
+
+  it.each([
+    {
+      handler: http.get("/stock", { query: ["warehouse", "cursor"] }),
+      path: "/stock?warehouse=west&cursor=next",
+    },
+    {
+      handler: http.get("/stock/{warehouse}", { query: ["cursor"] }),
+      path: "/stock/west?cursor=next",
+    },
+  ])(
+    "keeps the authorized warehouse unchanged on $handler.path in both runners",
+    async ({ handler, path }) => {
+      const read = tool({
+        ...options,
+        resource: "warehouse",
+        args: { warehouse: v.string().trim(), cursor: v.string().trim() },
+        returns: Stock,
+        handler,
+      });
+      const tools = { [name]: read };
+      const fresh = defineConnector({
+        ...base,
+        tools,
+        errors: { code: () => "custom" },
+      });
+      const connector = defineConnector({ ...base, tools }).manifest;
+      const action = connector.actions[name];
+      if (!action?.http) {
+        throw new Error("Missing GET");
+      }
+      const stockItem = { sku: "a", onHand: 2 };
+      vendorAnswers(Response.json(stockItem), Response.json(stockItem));
+      const shared = httpServer({ connector, name, action }, fetch);
+      const checkRead = async (runner: Pick<Connector, "fetch">) => {
+        const readStock = async (warehouse: string) =>
+          await rpc(runner, "tools/call", {
+            name,
+            arguments: { warehouse, cursor: " next " },
+          });
+        await expect(readStock(" west ")).resolves.toMatchObject({
+          isError: true,
+        });
+        await expect(readStock("west\uD800")).resolves.toMatchObject({
+          isError: true,
+        });
+        await expect(readStock("west")).resolves.toMatchObject({
+          structuredContent: stockItem,
+        });
+      };
+      await checkRead(fresh);
+      await checkRead(shared);
+      expect(asked.map(({ url }) => url)).toStrictEqual([
+        `https://${host}${path}`,
+        `https://${host}${path}`,
+      ]);
+    }
+  );
+
+  it("keeps a function handler's own resource normalization", async () => {
+    const manual = tool({
+      ...options,
+      resource: "warehouse",
+      routes: ["GET /stock"],
+      args: { warehouse: v.string().trim() },
+      returns: v.object({ warehouse: v.string() }),
+      handler: async (_, args) => await Promise.resolve(args),
+    });
+    const connector = defineConnector({ ...base, tools: { [name]: manual } });
+    await expect(
+      rpc(connector, "tools/call", {
+        name,
+        arguments: { warehouse: " west " },
+      })
+    ).resolves.toMatchObject({ structuredContent: { warehouse: "west" } });
   });
 
   it("rechecks the plan against the declared operation when a manifest is read", () => {

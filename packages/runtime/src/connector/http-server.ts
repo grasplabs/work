@@ -16,7 +16,7 @@ export interface HttpCall {
 /** Rebuild only the approved GET, using the SDK's own argument, result,
  * error and provenance checks. Neither the connector module nor its
  * sign-in configuration enters the shared runner. */
-export const httpServer = (
+const readTool = (
   { connector, name, action }: HttpCall,
   send: (request: Request) => Promise<Response>
 ) => {
@@ -37,7 +37,7 @@ export const httpServer = (
   const args = Object.fromEntries(
     Object.entries(input.fields).map(([key, value]) => [key, schemaOf(value)])
   );
-  const read = tool({
+  return tool({
     description: action.description,
     readOnly: true,
     reach: action.reach,
@@ -56,5 +56,9 @@ export const httpServer = (
     title: connector.title ?? connector.name,
     request: async (url, init) => await send(new Request(url, init)),
   });
-  return serveRead(connector.name, read);
 };
+
+export const httpServer = (
+  call: HttpCall,
+  send: (request: Request) => Promise<Response>
+) => serveRead(call.connector.name, () => readTool(call, send));

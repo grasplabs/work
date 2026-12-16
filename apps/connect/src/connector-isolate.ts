@@ -8,6 +8,7 @@ import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
+import { httpRunnerBusy } from "./http-runner.ts";
 import type { ReadProps } from "./http-runner.ts";
 import { mcpServer } from "./mcp.ts";
 
@@ -98,17 +99,47 @@ export const httpEntrypoint = (
   call: HttpCall,
   egress: Fetcher
 ) => {
-  const entry = quietLoader(loader)
+  const quiet = quietLoader(loader);
+  const settings = { ...isolate, globalOutbound: null };
+  const modules = {
+    mainModule: "read.js",
+    modules: { "read.js": httpRunner.code },
+  };
+  const options = { props: { call, egress } satisfies ReadProps };
+  const kept = quiet
     .kept(
       "connector:http",
       httpRunner.hash,
-      { ...isolate, globalOutbound: null },
-      async () =>
-        await Promise.resolve({
-          mainModule: "read.js",
-          modules: { "read.js": httpRunner.code },
-        })
+      settings,
+      async () => await Promise.resolve(modules)
     )
-    .getEntrypoint(undefined, { props: { call, egress } satisfies ReadProps });
-  return entry;
+    .getEntrypoint(undefined, options);
+  let dedicated: typeof kept | undefined;
+  return {
+    async fetch(request: Request): Promise<Response> {
+      if (dedicated !== undefined) {
+        return await dedicated.fetch(request);
+      }
+      // Crossing isolates consumes the request even when the runner declines
+      // it unread. Only that private response can move this MCP exchange
+      // (including the remaining handshake and call) to its own isolate.
+      try {
+        const response = await kept.fetch(request.clone());
+        if (
+          response.status !== 503 ||
+          response.headers.get(httpRunnerBusy) !== "1"
+        ) {
+          return response;
+        }
+        dedicated = quiet
+          .load({ ...settings, ...modules })
+          .getEntrypoint(undefined, options);
+        return await dedicated.fetch(request);
+      } finally {
+        if (!request.bodyUsed) {
+          await request.body?.cancel();
+        }
+      }
+    },
+  };
 };

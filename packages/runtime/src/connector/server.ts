@@ -2,7 +2,7 @@ import type { AppProvider } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
-import { checkedManifest } from "#connector-manifest";
+import { builtOnce, checkedManifest } from "#connector-manifest";
 
 import type { DeclaredShapes } from "./declared.ts";
 import type {
@@ -534,7 +534,7 @@ const byName = <Named extends { name: string }>(
 
 const connectorFetch = (
   serverName: string,
-  tools: ReadonlyMap<string, Tool>,
+  tools: () => ReadonlyMap<string, Tool>,
   syncs: ReadonlyMap<string, Sync>,
   events: ReadonlyMap<string, ServedEvent>,
   addresses?: AddressesReader,
@@ -672,7 +672,7 @@ const connectorFetch = (
       }
       case "tools/list": {
         return answer(id, {
-          tools: [...tools.values()].map(({ description }) => description),
+          tools: [...tools().values()].map(({ description }) => description),
         });
       }
       case "tools/call": {
@@ -682,7 +682,7 @@ const connectorFetch = (
           typeof name === "string" &&
           isOptionalRecord(args) &&
           isOptionalRecord(meta)
-            ? tools.get(name)
+            ? tools().get(name)
             : undefined;
         if (tool === undefined) {
           return refusal(id, invalidParams, "No such tool");
@@ -816,7 +816,7 @@ export const serveConnector = (
     },
     fetch: connectorFetch(
       base.name,
-      tools,
+      () => tools,
       syncs,
       events,
       addresses,
@@ -826,12 +826,15 @@ export const serveConnector = (
   };
 };
 
-// The platform GET runner serves one already approved action. It has no
-// sign-in, discovery manifest, events or syncs to reconstruct.
-export const serveRead = (name: string, read: Tool) => ({
+// A handshake needs only the server name. Defer rebuilding the approved
+// GET and its schemas until a message actually reads the tool.
+export const serveRead = (name: string, build: () => Tool) => ({
   fetch: connectorFetch(
     name,
-    new Map([[read.name, read]]),
+    builtOnce(() => {
+      const read = build();
+      return new Map([[read.name, read]]);
+    }),
     new Map(),
     new Map()
   ),

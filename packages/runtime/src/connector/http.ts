@@ -95,9 +95,16 @@ export const httpRead = (
   get: HttpGet,
   input: ValueDescriptor,
   output: ValueDescriptor,
-  idField?: string
+  idField: string | undefined,
+  answersItem: boolean
 ): NonNullable<ActionManifest["http"]> | undefined => {
   const query = bindings(input, get);
+  if (
+    answersItem &&
+    (output.kind !== "object" || !Object.hasOwn(output.fields, idField ?? "id"))
+  ) {
+    throw new Error("An item GET must return its identifier at the top level");
+  }
   const page = pageIn(output);
   if (
     get.items !== undefined &&
@@ -231,19 +238,21 @@ export const httpProblem = (action: ActionManifest): string | undefined => {
     ) {
       return "Invalid GET argument, result or identifier";
     }
-    if (
-      action.answersItem &&
-      !Object.hasOwn(output.fields, plan.idField ?? "id")
-    ) {
-      return "An item GET must return its identifier at the top level";
-    }
     if (!validResource(action)) {
       return "A GET resource must be a string argument";
     }
     if (action.answersFile && !answersFileShape(input.fields.as, output)) {
       return "A GET returning a file needs the SDK file arguments and result";
     }
-    if (!httpRead(getFromPlan(route.path, plan), input, output, plan.idField)) {
+    if (
+      !httpRead(
+        getFromPlan(route.path, plan),
+        input,
+        output,
+        plan.idField,
+        action.answersItem === true
+      )
+    ) {
       return "Unsupported GET descriptor";
     }
     if (

@@ -1104,22 +1104,6 @@ const descriptorsOf = (
     Object.entries(shape).map(([name, schema]) => [name, schema.descriptor])
   );
 
-const httpPlan = (
-  connector: ApiConnector,
-  get: HttpGet | undefined,
-  input: ValueDescriptor,
-  output: ValueDescriptor,
-  idField?: string
-) => {
-  if (get === undefined) {
-    return {};
-  }
-  const plan = httpRead(get, input, output, idField);
-  return connector.errors === undefined && plan !== undefined
-    ? { http: plan }
-    : {};
-};
-
 /** A declared tool as the runtime's server serves it, built whole. */
 const builtTool = <
   Args extends ValueShape,
@@ -1166,14 +1150,20 @@ const builtTool = <
   const mail = mailOf(name, declaration.mail, properties);
   const takesFiles = declaration.takesFiles === true;
   const answersItem = declaration.answersItem === true;
+  const plan =
+    get === undefined
+      ? undefined
+      : httpRead(
+          get,
+          args.descriptor,
+          returns.descriptor,
+          declaration.idField,
+          answersItem
+        );
   const action: ActionManifest = {
-    ...httpPlan(
-      connector,
-      get,
-      args.descriptor,
-      returns.descriptor,
-      declaration.idField
-    ),
+    ...(connector.errors === undefined && plan !== undefined
+      ? { http: plan }
+      : {}),
     description: declaration.description,
     routes,
     readOnly,
@@ -1202,6 +1192,17 @@ const builtTool = <
     const parsed = args["~standard"].validate(input);
     if (parsed.issues !== undefined) {
       return failure(`Invalid input: ${issuesText(parsed.issues)}`);
+    }
+    // Connect authorized the original ID. Neither schema normalization nor
+    // URL encoding (which replaces lone surrogates) may change it.
+    if (get !== undefined && resource !== undefined) {
+      const supplied = isRecord(input) ? input[resource] : undefined;
+      if (
+        supplied !== Reflect.get(parsed.value, resource) ||
+        (typeof supplied === "string" && !supplied.isWellFormed())
+      ) {
+        return failure("Invalid input: the GET must preserve its resource ID");
+      }
     }
     const meta = callMetaOf(sent);
     const files = await callFilesOf(takesFiles, meta, parsed.value);
