@@ -37,6 +37,7 @@ import {
   tokenRevocations,
 } from "./db/schema.ts";
 import { heldDeletions } from "./held-deletions.ts";
+import { maxListedTools } from "./listed-tools.ts";
 import {
   clientFor,
   discoverSignIn,
@@ -818,9 +819,6 @@ const ownAccount = (owner: string): ProviderAccount => ({
  */
 export const networkAddressOf = (mcp: McpManifest): string | undefined =>
   mcp.network === "company" ? new URL(mcp.url).origin : undefined;
-
-/** Most tools a server may list for connect to read the list at all. */
-export const maxListedTools = 500;
 
 /**
  * Whether the server at `url` lists its tools for `key` in `header`,
