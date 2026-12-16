@@ -413,7 +413,7 @@ export const searchTools = async (
     tools.map((tool, position) => ({
       id: String(position),
       name: wordsOf(tool.action),
-      tag: wordsOf(`${tool.info.label} ${tool.tag}`),
+      tag: wordsOf(`${tool.info.label} ${tool.info.host ?? ""} ${tool.tag}`),
       description: wordsOf(tool.description ?? ""),
       args: wordsOf(Object.keys(propertiesOf(parsed(tool.input))).join(" ")),
     }))

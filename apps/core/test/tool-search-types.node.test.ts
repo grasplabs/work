@@ -144,4 +144,30 @@ describe("a tool's types", () => {
       "invoices.refund",
     ]);
   });
+
+  it("matches a connection by its host even when its label is generic", async () => {
+    const tools: SearchableTool[] = [
+      {
+        ...toolOf({}),
+        info: {
+          label: "Meeting notes",
+          host: "mcp.granola.ai",
+          scope: "personal",
+          status: "ready",
+          readTools: 1,
+          changeTools: 0,
+        },
+        connection: "conn-notes",
+        action: "notes.list",
+        tag: "notes",
+        description: "Lists recent notes.",
+      },
+    ];
+
+    const [found] = await searchTools(tools, ["Granola"]);
+
+    expect(found?.matches.map(({ action }) => action)).toStrictEqual([
+      "notes.list",
+    ]);
+  });
 });

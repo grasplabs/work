@@ -472,6 +472,31 @@ const turnConnections = async (env: Env, scope: Omit<AgentScope, "runId">) => {
   }
 };
 
+/** Bounds `<connected>` token cost when an organization has many connections. */
+const connectedNoteMaxChars = 4000;
+
+const boundedConnectionLines = (entries: readonly string[]): string[] => {
+  const intro =
+    "Current access in this chat. Call by id and never show an id to the person.";
+  const lines = [intro];
+  let used = intro.length;
+  for (const [index, entry] of entries.entries()) {
+    const remaining = entries.length - index;
+    const more = `... and ${remaining} more (call connectionsList to see all).`;
+    if (
+      lines.length > 1 &&
+      used + 1 + entry.length + (remaining > 1 ? 1 + more.length : 0) >
+        connectedNoteMaxChars
+    ) {
+      lines.push(more);
+      break;
+    }
+    lines.push(entry);
+    used += 1 + entry.length;
+  }
+  return lines;
+};
+
 const connectedNote = async (
   env: Env,
   lookup: ReturnType<typeof turnConnections>
@@ -485,10 +510,7 @@ const connectedNote = async (
       ? [
           "The live connection list could not be read right now. Check connectionsList before drawing conclusions.",
         ]
-      : [
-          "Current access in this chat. Call by id and never show an id to the person.",
-          ...found.listed.map(connectionLine).toSorted(),
-        ];
+      : boundedConnectionLines(found.listed.map(connectionLine).toSorted());
   return [
     `<connected today="${today}" tz=${quoted(timeZone)}>`,
     ...lines,
