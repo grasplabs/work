@@ -29,12 +29,14 @@ import {
 import { z } from "zod";
 
 import { leaveInterview } from "./api.ts";
+import { besideQuery } from "./conversation.tsx";
 import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
 import { noteFunction, notThemFunction, stopFunction } from "./live.ts";
 import { goOn, sendTyped, stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import { coreFailing, reachFakeInterview } from "./test-interview.ts";
+import { transcriptId } from "./transcript.tsx";
 
 // The interview page in its live conversation: core's interview faked as
 // it answers the page, and ElevenLabs faked at its conversation's socket, an outside
@@ -350,6 +352,10 @@ const goes = async (online: boolean): Promise<void> => {
     await vi.advanceTimersByTimeAsync(online ? 1000 : 0);
   });
 };
+
+/** The transcript, while it stands on the page. */
+const transcript = (): Element | null =>
+  document.querySelector(`#${transcriptId}`);
 
 /** The interview page on `progress`, its conversation open and his first line said, unless it opens paused. */
 const opened = async (
@@ -829,5 +835,31 @@ describe("the interview page in its live conversation", () => {
       opened: 1,
       timeUp: 1,
     });
+  });
+
+  it("stands the transcript beside the stage once the window has room, until they close it", async () => {
+    // Whether the window has room, as the page asks it and is told of a change.
+    const room = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === besideQuery ? room : new EventTarget()
+    );
+    const widens = async (matches: boolean): Promise<void> => {
+      await act(async () => {
+        room.matches = matches;
+        room.dispatchEvent(new Event("change"));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    };
+    await opened(underWay);
+    expect(transcript()).toBeNull();
+    await widens(true);
+    expect(transcript()?.textContent).toContain(
+      "I check the invoices in Exact."
+    );
+    await press("Transcript");
+    expect(transcript()).toBeNull();
+    await widens(false);
+    await widens(true);
+    expect(transcript()).toBeNull();
   });
 });

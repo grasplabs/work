@@ -11,15 +11,24 @@ import {
 } from "@grasp-os/ui/components/dialog";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import { Icon, StarIcon } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import {
+  duration,
+  font,
+  media,
+  radius,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { reportError } from "../error-reports.ts";
 import { useInterviewer } from "./kept.ts";
+import { StephenRatingFace } from "./rating-faces.tsx";
+
+/** The five faces, worst first, as the rating is kept. */
+const ratings = [1, 2, 3, 4, 5] as const;
 
 const open = stylex.keyframes({
   from: { opacity: 0, transform: "translateY(-0.375rem) scale(0.98)" },
@@ -59,11 +68,39 @@ const styles = stylex.create({
     padding: 0,
     borderWidth: 0,
   },
-  stars: {
+  faces: {
     display: "flex",
-    gap: space[2],
-    marginBlock: space[4],
+    gap: { default: space[1], [media.sm]: space[2] },
+    marginBlockStart: space[4],
   },
+  // Round as he is, a finger's width on a phone too. Damsko's Button would put its fill behind him.
+  face: {
+    display: "grid",
+    placeItems: "center",
+    boxSizing: "border-box",
+    width: "3.25rem",
+    height: "3.25rem",
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.circle,
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    transitionProperty: {
+      default: "transform, opacity",
+      [media.reducedMotion]: "none",
+    },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  // The one they chose, or the one they point at: a step closer.
+  near: {
+    transform: { default: "scale(1.12)", [media.reducedMotion]: "none" },
+  },
+  // Another is chosen: this one steps back, still there to change to.
+  other: { opacity: 0.55 },
+  // The name of the face they point at or chose; its line is kept, so nothing moves as it comes.
+  name: { minHeight: font.textSmLine, marginBlock: space[2] },
   card: {
     position: "relative",
     marginBlockStart: space["3"],
@@ -145,7 +182,7 @@ export const Rating = ({
     middling: t`What would have made it better?`,
     bad: t`What went wrong? Every word helps.`,
   });
-  // Their words sent: thanks in a dialog, then the stars fold away. Sent
+  // Their words sent: thanks in a dialog, then the faces fold away. Sent
   // before this screen came, there is nothing left to ask.
   const [stage, setStage] = useState<"asking" | "thanked" | "leaving" | "gone">(
     feedback === undefined ? "asking" : "gone"
@@ -193,7 +230,7 @@ export const Rating = ({
         ? t`Thank you for telling me.`
         : t`Thank you. Want to say why?`;
   }
-  const score = over ?? value ?? 0;
+  const named = over ?? value;
   const thanks = (
     <Dialog
       onOpenChange={(opened) => {
@@ -235,14 +272,15 @@ export const Rating = ({
           <Text aria-live="polite" as="span" color="muted">
             {heading}
           </Text>
-          <span {...stylex.props(styles.stars)}>
-            {names.map((name, at) => {
-              const rating = at + 1;
+          <span {...stylex.props(styles.faces)}>
+            {ratings.map((rating) => {
+              const chosen = value === rating;
+              const pointed = over === rating;
               return (
-                <Button
-                  aria-label={name}
-                  aria-pressed={value === rating}
-                  key={name}
+                <button
+                  aria-label={names[rating - 1]}
+                  aria-pressed={chosen}
+                  key={rating}
                   onBlur={() => {
                     setOver(null);
                   }}
@@ -259,13 +297,29 @@ export const Rating = ({
                   onPointerLeave={() => {
                     setOver(null);
                   }}
-                  size="icon-lg"
-                  variant={rating <= score ? "success" : "outline"}
+                  type="button"
+                  {...stylex.props(
+                    styles.face,
+                    (chosen || pointed) && styles.near,
+                    value !== undefined && !chosen && !pointed && styles.other,
+                    focusRing
+                  )}
                 >
-                  <Icon icon={StarIcon} />
-                </Button>
+                  <StephenRatingFace
+                    hovered={pointed}
+                    selected={chosen}
+                    size={48}
+                    value={rating}
+                  />
+                </button>
               );
             })}
+          </span>
+          {/* Only seen: each face is named by its button. */}
+          <span aria-hidden="true" {...stylex.props(styles.name)}>
+            <Text as="span" size="sm">
+              {named === undefined ? "" : names[named - 1]}
+            </Text>
           </span>
           {value !== undefined && writing ? (
             <form

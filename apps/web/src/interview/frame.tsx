@@ -10,7 +10,6 @@ import { LightDarkButton } from "../frame/light-dark-button.tsx";
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { LanguagePicker } from "../onboarding/language-picker.tsx";
 import { StartOver } from "../onboarding/start-over.tsx";
-import { InterviewFlag } from "./artwork.tsx";
 
 // A phone keyboard can shrink just the visual viewport, leaving svh and media
 // queries unchanged. Keep pinch zoom independent of the page layout.
@@ -144,7 +143,7 @@ export const Frame = ({
           {/* Its own box, so the guide's light can find it (guide.tsx). */}
           {language ? (
             <span data-guide="language" {...stylex.props(styles.tool)}>
-              <LanguagePicker FlagIcon={InterviewFlag} />
+              <LanguagePicker />
             </span>
           ) : null}
           <LightDarkButton owner={themeOwner} size={tool.button} />

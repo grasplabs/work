@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
+import { Card } from "@grasp-os/ui/components/card";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { HoldButton } from "@grasp-os/ui/components/hold-button";
 import { Text } from "@grasp-os/ui/components/text";
@@ -27,8 +28,8 @@ import { useEffect, useState } from "react";
 import { failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { InterviewProp } from "./artwork.tsx";
 import { SaveTrouble } from "./composer.tsx";
+import { StephenDoneMorph } from "./done-morph.tsx";
 import { tool } from "./frame.tsx";
 import { sayingMs } from "./loop.ts";
 import { Rating } from "./rating.tsx";
@@ -42,8 +43,7 @@ const styles = stylex.create({
     flexDirection: "column",
     alignItems: "center",
     gap: space["6"],
-    width: "100%",
-    maxWidth: "30rem",
+    paddingBlock: space["4"],
     textAlign: "center",
   },
   // The way back in, quiet at the foot, well apart from the rest.
@@ -162,38 +162,42 @@ export const Closed = ({
   }, [line]);
   const said = useSaid({ line, saying: 1, from: 0, speaking: saying });
   return (
-    <div {...stylex.props(styles.page)}>
-      <InterviewProp kind="envelope" />
-      <div {...stylex.props(styles.words)}>
-        <Heading level={1} size="xl">
-          <SpokenText said={said} text={title} />
-        </Heading>
-        {message === "" ? null : (
-          <Text aria-live="polite" color="muted">
-            {/* The line stands still: only the title is drawn as he says it. */}
-            {message}
-          </Text>
-        )}
-        {readOnly ? null : (
-          <Rating
-            feedback={feedback}
-            onFeedback={onFeedback}
-            onRate={onRate}
-            value={rating}
-          />
-        )}
-      </div>
-      {readOnly ? null : (
-        <>
-          {/* A rating or their words not kept, or refused, shows here too. */}
-          <SaveTrouble />
-          {/* The way back in, one quiet link at the foot (Ruben: no clutter). */}
-          <div {...stylex.props(styles.later)}>
-            <AddToInterview onAdd={onAdd} />
+    // His orb opens into the card as the interview closes (done-morph.tsx).
+    <StephenDoneMorph>
+      <Card padding="lg">
+        <div {...stylex.props(styles.page)}>
+          <div {...stylex.props(styles.words)}>
+            <Heading level={1} size="xl">
+              <SpokenText said={said} text={title} />
+            </Heading>
+            {message === "" ? null : (
+              <Text aria-live="polite" color="muted">
+                {/* The line stands still: only the title is drawn as he says it. */}
+                {message}
+              </Text>
+            )}
+            {readOnly ? null : (
+              <Rating
+                feedback={feedback}
+                onFeedback={onFeedback}
+                onRate={onRate}
+                value={rating}
+              />
+            )}
           </div>
-        </>
-      )}
-    </div>
+          {readOnly ? null : (
+            <>
+              {/* A rating or their words not kept, or refused, shows here too. */}
+              <SaveTrouble />
+              {/* The way back in, one quiet link at the foot (Ruben: no clutter). */}
+              <div {...stylex.props(styles.later)}>
+                <AddToInterview onAdd={onAdd} />
+              </div>
+            </>
+          )}
+        </div>
+      </Card>
+    </StephenDoneMorph>
   );
 };
 

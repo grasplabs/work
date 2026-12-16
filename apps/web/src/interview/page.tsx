@@ -950,29 +950,28 @@ const useClock = (progress: InterviewProgress, talkingNow: boolean) => {
 
 /** The transcript goes with the conversation, beside the stage or in its place; Escape puts it away. */
 const useTranscript = (running: boolean) => {
-  // Open from the start where it has room beside the stage (the owner's ask, 2026-11-26); on a
-  // narrow window it would take the stage's place, so there it waits to be asked for.
-  const [transcript, setTranscript] = useState(
-    () =>
-      typeof window !== "undefined" && window.matchMedia(besideQuery).matches
-  );
-  const floating = transcript && running;
   const besideStage = useSyncExternalStore(
     onBeside,
     () => window.matchMedia(besideQuery).matches
   );
+  // Until they open or close it themselves it stands wherever it has room beside the stage (the
+  // owner's ask, 2026-11-26), also once the window is widened; on a narrow window it would take
+  // the stage's place, so there it waits to be asked for.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const transcript = chosen ?? besideStage;
+  const floating = transcript && running;
   useEffect(
     () =>
       floating
         ? onEscape(() => {
-            setTranscript(false);
+            setChosen(false);
           })
         : undefined,
     [floating]
   );
   return {
     transcript,
-    setTranscript,
+    setTranscript: setChosen,
     floating,
     alone: floating && !besideStage,
   };

@@ -15,13 +15,10 @@ import {
   ItemContent,
   ItemDescription,
   ItemGroup,
-  ItemMedia,
-  ItemActions,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, ChevronRightIcon, CheckIcon } from "@grasp-os/ui/lib/icons";
 import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -29,11 +26,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { languageOptions } from "../frame/language-options.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { chooseLocale } from "../i18n.ts";
+import { LanguageCards } from "../onboarding/language-cards.tsx";
 import { smoothly } from "../onboarding/smoothly.ts";
-import { InterviewFlag } from "./artwork.tsx";
 import { Actions, Page, Quiet, Words } from "./calm.tsx";
 import { StephenOrb } from "./orb.tsx";
 import { budgetMinutes } from "./progress.ts";
@@ -127,7 +123,8 @@ const styles = stylex.create({
     // As much again below as the header takes above, so the block stands on the window's middle.
     paddingBlockEnd: { default: space["8"], [media.sm]: space["10"] },
   },
-  cards: { width: "100%", maxWidth: "26rem" },
+  // The setup's language cards, as wide as its column (onboarding/calm-frame.tsx).
+  cards: { width: "100%", maxWidth: "40rem" },
   // The one button: the whole width on a phone, its own width on a wider window.
   agree: { width: { default: "100%", [media.sm]: "auto" } },
   agreeRoom: {
@@ -291,39 +288,19 @@ export const PickLanguage = ({
             {...stylex.props(styles.titleLine, whole && styles.titleWhole)}
           >{t`Pick your language`}</span>
         </Heading>
-        <ItemGroup aria-label={t`Your language`} style={styles.cards}>
-          {languageOptions.map(({ code, name }) => (
-            <Item
-              active={research?.locale === code}
-              key={code}
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                onPicked();
-                void smoothly(async () => {
-                  await chooseLocale(code);
-                  onChosen();
-                });
-              }}
-            >
-              <ItemMedia align="center">
-                <InterviewFlag locale={code} large />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>
-                  <span lang={code}>{name}</span>
-                </ItemTitle>
-              </ItemContent>
-              <ItemActions>
-                <Icon
-                  icon={
-                    research?.locale === code ? CheckIcon : ChevronRightIcon
-                  }
-                />
-              </ItemActions>
-            </Item>
-          ))}
-        </ItemGroup>
+        <div {...stylex.props(styles.cards)}>
+          <LanguageCards
+            chosen={research?.locale ?? null}
+            onPick={(code) => {
+              onPicked();
+              // The language and the welcome in it arrive together, in one quiet fade, as in the setup.
+              void smoothly(async () => {
+                await chooseLocale(code);
+                onChosen();
+              });
+            }}
+          />
+        </div>
       </div>
     </div>
   );

@@ -28298,7 +28298,6 @@ msgstr "Le rapport de votre entretien"
 msgid "Your interview with Stephen"
 msgstr "Votre entretien avec Stephen"
 
-#: src/interview/start.tsx
 #: src/onboarding/language-cards.tsx
 msgid "Your language"
 msgstr "Votre langue"

@@ -20,7 +20,6 @@ import type { ReactNode } from "react";
 
 import { GraspLogo } from "../../web/src/connections/brand-logos.ts";
 import { LightDarkButton } from "../../web/src/frame/light-dark-button.tsx";
-import { InterviewFlag } from "../../web/src/interview/artwork.tsx";
 import { LanguagePicker } from "../../web/src/onboarding/language-picker.tsx";
 import { follow, reachedByMove } from "./router.ts";
 import { interviewPath } from "./routes.ts";
@@ -200,7 +199,7 @@ export const Site = ({ children }: { children: ReactNode }) => {
           </span>
         </Link>
         <div {...stylex.props(styles.tools)}>
-          <LanguagePicker FlagIcon={InterviewFlag} />
+          <LanguagePicker />
           <LightDarkButton owner="interview" />
         </div>
       </header>

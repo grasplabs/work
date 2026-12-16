@@ -255,7 +255,8 @@ export const Composer = ({
               />
             </PromptInputBody>
             <PromptInputFooter>
-              <PromptInputTools>
+              <PromptInputTools align="end">
+                {/* Before Send, where the chat has its microphone (chat/composer.tsx). */}
                 <PromptInputButton
                   aria-label={t`Switch back to voice`}
                   onClick={() => {
@@ -269,8 +270,8 @@ export const Composer = ({
                 >
                   <Icon icon={AudioWaveformIcon} />
                 </PromptInputButton>
+                <PromptInputSubmit />
               </PromptInputTools>
-              <PromptInputSubmit />
             </PromptInputFooter>
           </>
         )}
