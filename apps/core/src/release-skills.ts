@@ -1,3 +1,6 @@
+import chatMeeting from "../skills/chat-meeting/SKILL.md";
+import chatMessages from "../skills/chat-messages/SKILL.md";
+import chatResearch from "../skills/chat-research/SKILL.md";
 import homeAttio from "../skills/home-attio/SKILL.md";
 import homeDraft from "../skills/home-draft/SKILL.md";
 import homeTriage from "../skills/home-triage/SKILL.md";
@@ -16,12 +19,16 @@ import type { ShippedSkill } from "./shipped-skills.ts";
  *
  * Home's suite (home-skills.ts): `home-triage` and `home-draft`, the hub,
  * and `home-attio`, a spoke for whoever has Attio connected.
+ * The `chat-*` skills are for attended chats and excluded from Home.
  *
  * The Notion ones are adapted from Notion's own skills (MIT, Copyright
  * 2025 Notion Labs, Inc.; the notice is in each one's LICENSE.txt), and
  * need Notion's search and fetch: nobody without them is given them.
  */
 const skills: readonly ShippedSkill[] = [
+  { name: "chat-meeting", text: chatMeeting },
+  { name: "chat-messages", text: chatMessages },
+  { name: "chat-research", text: chatResearch },
   { name: "home-attio", text: homeAttio },
   { name: "home-draft", text: homeDraft },
   { name: "home-triage", text: homeTriage },

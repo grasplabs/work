@@ -109,6 +109,7 @@ describe("the skills the release ships for Home", () => {
           ],
           alwaysInclude: false,
           only: true,
+          exclude: false,
         },
       },
       {
@@ -122,6 +123,7 @@ describe("the skills the release ships for Home", () => {
           writeTools: [],
           alwaysInclude: false,
           only: true,
+          exclude: false,
         },
       },
       {
@@ -135,6 +137,7 @@ describe("the skills the release ships for Home", () => {
           writeTools: [],
           alwaysInclude: false,
           only: true,
+          exclude: false,
         },
       },
     ]);
@@ -165,6 +168,25 @@ describe("what a skill says of itself for Home", () => {
       ),
       notAList: homeSkillMetaOf(skillText("home-x", "home: yes\n")),
       only: homeSkillMetaOf(skillText("home-x", "home:\n  only: true\n")),
+      exclude: homeSkillMetaOf(skillText("chat-x", "home:\n  exclude: true\n")),
+      contradictoryOnly: homeSkillMetaOf(
+        skillText("chat-x", "home:\n  exclude: true\n  only: true\n")
+      ),
+      contradictoryRead: homeSkillMetaOf(
+        skillText(
+          "chat-x",
+          "home:\n  exclude: true\n  readTools: [mail.search]\n"
+        )
+      ),
+      contradictoryWrite: homeSkillMetaOf(
+        skillText(
+          "chat-x",
+          "home:\n  exclude: true\n  writeTools: [mail.send]\n"
+        )
+      ),
+      contradictoryPolicy: homeSkillMetaOf(
+        skillText("chat-x", "home:\n  exclude: true\n  alwaysInclude: true\n")
+      ),
       notASkill: homeSkillMetaOf("No frontmatter."),
     }).toStrictEqual({
       none: {
@@ -172,14 +194,33 @@ describe("what a skill says of itself for Home", () => {
         writeTools: [],
         alwaysInclude: false,
         only: false,
+        exclude: false,
       },
       policy: {
         readTools: [],
         writeTools: [],
         alwaysInclude: true,
         only: false,
+        exclude: false,
       },
-      only: { readTools: [], writeTools: [], alwaysInclude: false, only: true },
+      only: {
+        readTools: [],
+        writeTools: [],
+        alwaysInclude: false,
+        only: true,
+        exclude: false,
+      },
+      exclude: {
+        readTools: [],
+        writeTools: [],
+        alwaysInclude: false,
+        only: false,
+        exclude: true,
+      },
+      contradictoryOnly: null,
+      contradictoryRead: null,
+      contradictoryWrite: null,
+      contradictoryPolicy: null,
       unknownKey: null,
       badTool: null,
       emptyTools: null,

@@ -61,9 +61,8 @@ export type { SkillAt, SkillCardAt, SkillVersion } from "./brain-next.ts";
 // - Needs (skill-needs.ts): a skill that declares a connection or a tool
 //   the caller doesn't hold now is never listed, selected or read: it is
 //   as if it weren't there, so nothing of it reaches the model.
-// - Home alone: a skill that says it is for Home (`home: { only: true }`)
-//   is listed, selected and read only by Home (home-skills-resolve.ts);
-//   for every chat, App and workflow it is as if it weren't there.
+// - Home: `home.only` keeps a skill Home-only; `home.exclude` keeps a chat
+//   skill out of Home while leaving it available to chats.
 // - Which, of one name: Grasp's only by the names this release ships (one
 //   a release dropped stays in the Brain as history, never selected or
 //   read); then the company's over Grasp's, a team's over both for its
@@ -237,10 +236,8 @@ const cardOf = (skill: SkillListed): SkillCard =>
 
 /**
  * Who reads a listing or a skill: every chat, App and workflow, or Home
- * alone (home-skills-resolve.ts). A skill that says it is for Home alone
- * (`home: { only: true }`, skill-needs.ts) is as if it weren't there for
- * everyone else: its instructions answer Home's questions in Home's
- * shape, and would answer a chat's in that shape too.
+ * alone (home-skills-resolve.ts). `home.only` limits a skill to Home;
+ * `home.exclude` limits it away from Home while leaving it for chat.
  */
 type SkillsAudience = "everywhere" | "home";
 
@@ -263,7 +260,9 @@ const usableSkills = async (
   audience: SkillsAudience
 ): Promise<SkillListed[]> => {
   const all = await listSkillsAs(env, personOf(by), shippedNames, { reach });
-  const listed = all.filter(({ home }) => audience === "home" || !home.only);
+  const listed = all.filter(({ home }) =>
+    audience === "home" ? !home.exclude : !home.only
+  );
   const holds = listed.some(({ needs }) => needsAnything(needs))
     ? await held()
     : heldNothing;
@@ -375,8 +374,9 @@ const skillAtSchema = z.strictObject({
  * alike, for a skill or version there isn't, one the person may no longer
  * read (a team's they left), one past `reach` (their own short of the
  * person's, a team's at the company's), one of Grasp's this release
- * doesn't ship, one whose needs `held` doesn't meet, and one for Home
- * alone unless `audience` is Home;
+ * doesn't ship, one whose needs `held` doesn't meet, one for Home alone
+ * unless `audience` is Home, and one excluded from Home when `audience`
+ * is Home;
  * `skills.invalid` for input that isn't a skill at a version. A skill
  * that another of its name replaces is still read when named by its
  * scope: the replacing decides what is listed and selected, so a task
@@ -402,7 +402,11 @@ const readUsableSkill = async (
     throw skillErrors.create("skills.not_found");
   }
   const home = homeSkillMetaOf(read.text);
-  if (home === null || (home.only && audience !== "home")) {
+  if (
+    home === null ||
+    (home.only && audience !== "home") ||
+    (home.exclude && audience === "home")
+  ) {
     throw skillErrors.create("skills.not_found");
   }
   const needs = skillNeedsOf(read.text);
