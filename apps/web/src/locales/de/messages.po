@@ -3729,6 +3729,10 @@ msgstr "Antwort"
 msgid "Answer actions"
 msgstr "Aktionen zur Antwort"
 
+#: src/connections/descriptions.ts
+msgid "Answer and assign online store support tickets"
+msgstr "Supporttickets von Onlineshops beantworten und zuweisen"
+
 #: src/interview/role.tsx
 msgid "Answer as {name} would, in your own words. The interview goes on meanwhile."
 msgstr "Antworte so, wie {name} es tun würde, in deinen eigenen Worten. Das Interview läuft währenddessen weiter."
@@ -6092,6 +6096,10 @@ msgstr "Client-ID"
 #: src/connections/connector-form.tsx
 msgid "Client secret"
 msgstr "Client-Secret"
+
+#: src/connections/descriptions.ts
+msgid "Clock in, request time off, and look up colleagues"
+msgstr "Einstempeln, Urlaub beantragen und Kollegen nachschlagen"
 
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
@@ -9399,6 +9407,10 @@ msgstr "Läuft heute um {time} ab"
 msgid "Expires tomorrow at {time}"
 msgstr "Läuft morgen um {time} ab"
 
+#: src/connections/descriptions.ts
+msgid "Explore customer feedback from every channel"
+msgstr "Kundenfeedback aus allen Kanälen auswerten"
+
 #: src/chat/home-starters.ts
 msgid "Explore the Brain"
 msgstr "Das Brain erkunden"
@@ -9724,6 +9736,14 @@ msgstr "Seite suchen oder ihre Adresse eingeben"
 msgid "Find a record by its ID"
 msgstr "Datensatz nach ID suchen"
 
+#: src/connections/descriptions.ts
+msgid "Find call summaries, transcripts, and action items"
+msgstr "Gesprächszusammenfassungen, Transkripte und Aufgaben finden"
+
+#: src/connections/descriptions.ts
+msgid "Find candidates and run outreach sequences with plan credits"
+msgstr "Kandidaten finden und Outreach-Sequenzen steuern, mit Credits des Tarifs"
+
 #: src/agents/agent-templates.ts
 msgid "Find invoices that are overdue, and draft a friendly reminder for each one for me to check."
 msgstr "Finde überfällige Rechnungen und entwirf für jede eine freundliche Erinnerung, die ich prüfen kann."
@@ -9731,6 +9751,10 @@ msgstr "Finde überfällige Rechnungen und entwirf für jede eine freundliche Er
 #: src/agents/agent-templates.ts
 msgid "Find leads that went quiet, and draft a follow-up for each one for me to check."
 msgstr "Finde Leads, von denen nichts mehr kam, und entwirf für jeden eine Nachfassnachricht, die ich prüfen kann."
+
+#: src/connections/descriptions.ts
+msgid "Find meetings, transcripts, and exact quotes"
+msgstr "Besprechungen, Transkripte und genaue Zitate finden"
 
 #: src/connections/connector-prompts.ts
 msgid "Find on-brand presentation templates for a client pitch, and say which suits us best"
@@ -13307,6 +13331,22 @@ msgstr "Suchen Sie überfällige Rechnungen und nennen Sie sie."
 msgid "Look up companies and contacts, billed per record"
 msgstr "Unternehmen und Kontakte nachschlagen, pro Datensatz abgerechnet"
 
+#: src/connections/descriptions.ts
+msgid "Look up goals, reviews, feedback, and absences"
+msgstr "Ziele, Beurteilungen, Feedback und Abwesenheiten nachschlagen"
+
+#: src/connections/descriptions.ts
+msgid "Look up meeting notes, action items, and agendas"
+msgstr "Besprechungsnotizen, Aufgaben und Tagesordnungen nachschlagen"
+
+#: src/connections/descriptions.ts
+msgid "Look up meetings and group them into projects"
+msgstr "Besprechungen nachschlagen und in Projekten bündeln"
+
+#: src/connections/descriptions.ts
+msgid "Look up meetings, notes, and call insights"
+msgstr "Besprechungen, Notizen und Gesprächsanalysen nachschlagen"
+
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
 msgstr "Den von Hand zu entfernenden Zugriff angesehen"
@@ -13499,16 +13539,40 @@ msgid "Manage {label}"
 msgstr "{label} verwalten"
 
 #: src/connections/descriptions.ts
+msgid "Manage AI support agents and help desk tickets"
+msgstr "KI-Supportagenten und Helpdesk-Tickets verwalten"
+
+#: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Kontakte, Deals und Pipelines verwalten"
+
+#: src/connections/descriptions.ts
+msgid "Manage employee records, time off, and documents"
+msgstr "Mitarbeiterdaten, Abwesenheiten und Dokumente verwalten"
+
+#: src/connections/descriptions.ts
+msgid "Manage feedback, support conversations, and help articles"
+msgstr "Feedback, Supportgespräche und Hilfeartikel verwalten"
 
 #: src/connections/connector-information.tsx
 msgid "Manage in Settings"
 msgstr "In den Einstellungen verwalten"
 
+#: src/connections/descriptions.ts
+msgid "Manage jobs, applications, and candidates"
+msgstr "Stellen, Bewerbungen und Kandidaten verwalten"
+
+#: src/connections/descriptions.ts
+msgid "Manage jobs, candidates, and employee records"
+msgstr "Stellen, Kandidaten und Mitarbeiterdaten verwalten"
+
 #: src/brain/sources-page.tsx
 msgid "Manage shared uploads…"
 msgstr "Geteilte Uploads verwalten…"
+
+#: src/connections/descriptions.ts
+msgid "Manage support issues, accounts, and help articles"
+msgstr "Supportanfragen, Accounts und Hilfeartikel verwalten"
 
 #: src/brain/brain-lists.tsx
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
@@ -17637,6 +17701,10 @@ msgstr "Aus einer geteilten Verbindung gelesen, Version {version}"
 msgid "Read how knowledge is used"
 msgstr "Gelesen, wie Wissen genutzt wird"
 
+#: src/connections/descriptions.ts
+msgid "Read meeting summaries, highlights, and analytics"
+msgstr "Zusammenfassungen, Highlights und Analysen von Besprechungen lesen"
+
 #: src/frame/ui-words.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Read only"
@@ -18752,9 +18820,17 @@ msgstr "Prüfen und hinzufügen"
 msgid "Review and search meeting notes"
 msgstr "Besprechungsnotizen prüfen und durchsuchen"
 
+#: src/connections/descriptions.ts
+msgid "Review candidates, interviews, and hiring pipelines"
+msgstr "Kandidaten, Interviews und Einstellungspipelines prüfen"
+
 #: src/workflows/workflow-menu.tsx
 msgid "Review in Inbox"
 msgstr "Im Posteingang prüfen"
+
+#: src/connections/descriptions.ts
+msgid "Review recorded meetings and their summaries"
+msgstr "Aufgezeichnete Besprechungen und ihre Zusammenfassungen ansehen"
 
 #: src/apps/new-app-workspace.tsx
 msgid "Review the plan in chat."
@@ -19452,6 +19528,10 @@ msgid "Search all spaces"
 msgstr "Alle Bereiche durchsuchen"
 
 #: src/connections/descriptions.ts
+msgid "Search and summarize recorded calls and meetings"
+msgstr "Aufgezeichnete Anrufe und Besprechungen durchsuchen und zusammenfassen"
+
+#: src/connections/descriptions.ts
 msgid "Search and update pages, wikis, and databases"
 msgstr "Seiten, Wikis und Datenbanken durchsuchen und aktualisieren"
 
@@ -19471,6 +19551,10 @@ msgstr "Nach Name, E-Mail oder Team suchen"
 #: src/brain/interview-links.tsx
 msgid "Search by name, team or email"
 msgstr "Nach Name, Team oder E-Mail suchen"
+
+#: src/connections/descriptions.ts
+msgid "Search calls, summaries, and follow-up tasks"
+msgstr "Gespräche, Zusammenfassungen und Folgeaufgaben durchsuchen"
 
 #: src/chat/chat-window.tsx
 #: src/frame/ui-words.tsx
@@ -19518,6 +19602,14 @@ msgstr "Suche in {searched}"
 msgid "Search links"
 msgstr "Links durchsuchen"
 
+#: src/connections/descriptions.ts
+msgid "Search meeting notes, transcripts, and tasks"
+msgstr "Besprechungsnotizen, Transkripte und Aufgaben durchsuchen"
+
+#: src/connections/descriptions.ts
+msgid "Search meeting transcripts and summaries"
+msgstr "Besprechungstranskripte und Zusammenfassungen durchsuchen"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Search members"
 msgstr "Mitglieder suchen"
@@ -19543,6 +19635,10 @@ msgstr "Chancen durchsuchen"
 msgid "Search pages"
 msgstr "Seiten durchsuchen"
 
+#: src/connections/descriptions.ts
+msgid "Search past meetings and their reports"
+msgstr "Vergangene Besprechungen und ihre Berichte durchsuchen"
+
 #: src/onboarding/leads-step.tsx
 msgid "Search people"
 msgstr "Personen suchen"
@@ -19564,6 +19660,10 @@ msgstr "Suchergebnisse"
 #: src/brain/skills-page.tsx
 msgid "Search skills"
 msgstr "Skills durchsuchen"
+
+#: src/connections/descriptions.ts
+msgid "Search support conversations, customers, and reports"
+msgstr "Supportgespräche, Kunden und Berichte durchsuchen"
 
 #: src/activity/audit-log.tsx
 msgid "Search the archive"
@@ -20876,6 +20976,10 @@ msgstr "Etwas, das Ihr Export enthielt, wurde inzwischen gelöscht, daher wurde 
 msgid "Sort by this next"
 msgstr "Danach hiernach sortieren"
 
+#: src/connections/descriptions.ts
+msgid "Sort feedback, plan the roadmap, and share updates"
+msgstr "Feedback sortieren, Roadmap planen und Neuigkeiten teilen"
+
 #: src/frame/ui-words.tsx
 msgid "Sort high to low"
 msgstr "Absteigend sortieren"
@@ -20913,6 +21017,10 @@ msgstr "Quelldateien"
 #: src/workflows/version-source.tsx
 msgid "Source files of {label}"
 msgstr "Quelldateien von {label}"
+
+#: src/connections/descriptions.ts
+msgid "Source, review, and track candidates"
+msgstr "Kandidaten finden, prüfen und verfolgen"
 
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
@@ -25126,6 +25234,14 @@ msgstr "Issues, Zyklen und Teamprojekte verfolgen"
 msgid "Track open quotes"
 msgstr "Offene Angebote verfolgen"
 
+#: src/connections/descriptions.ts
+msgid "Track product feedback, ideas, and changelogs"
+msgstr "Produktfeedback, Ideen und Änderungsprotokolle verfolgen"
+
+#: src/connections/descriptions.ts
+msgid "Track support tickets from Slack and Teams"
+msgstr "Supporttickets aus Slack und Teams verfolgen"
+
 #: src/interview/page.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
@@ -27505,6 +27621,10 @@ msgstr "Arbeitskonten bei {hostedDomain}"
 #: src/interview/words.ts
 msgid "Work of the team"
 msgstr "Arbeit des Teams"
+
+#: src/connections/descriptions.ts
+msgid "Work through customer support threads"
+msgstr "Support-Threads von Kunden bearbeiten"
 
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"
