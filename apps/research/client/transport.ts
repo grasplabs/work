@@ -25,8 +25,7 @@ import type { ResearchInvite } from "../../web/src/interview/research.tsx";
  * What claiming a private link answers: the interview's language and
  * deadline, who the participant plays, and whether taking part means being
  * recorded (every interview agreed to under the recorded notice). Once
- * staff revoked the link, its language alone: the interview is closed,
- * and only theirs to withdraw or delete.
+ * staff revoked the link, only its language and earlier deletion options.
  *
  * A staff invitation asks first, before anything else, which language to
  * speak and, unless staff gave a fictional person, whom the participant
@@ -43,7 +42,11 @@ export type Claimed =
       needsVoiceConsent?: "resume" | "add";
       revoked?: undefined;
     })
-  | { locale: ResearchInvite["locale"]; revoked: true };
+  | {
+      locale: ResearchInvite["locale"];
+      revoked: true;
+      separateAudioDeletion?: true;
+    };
 
 /**
  * How often a live call's pass is renewed. The Worker holds a call for
@@ -59,7 +62,7 @@ const voiceGone: ReadonlySet<string | undefined> = new Set([
 ]);
 
 /** What the page asks of the Worker's interview: the shared API, and the lab's own erasure of one call. */
-type LabAction = keyof InterviewApi | "discardVoice";
+type LabAction = keyof InterviewApi | "discardVoice" | "removeRecording";
 
 /**
  * `onVoiceLost` hears of a call the Worker no longer holds, by its pass,
@@ -81,6 +84,7 @@ export const labTransport = (
   // Run before the interview's pagehide handlers, even when the browser has
   // yet to mark the document hidden. A restored page makes ordinary saves again.
   let leaving = false;
+  let requestedVoice = false;
   window.addEventListener(
     "pagehide",
     () => {
@@ -100,6 +104,9 @@ export const labTransport = (
     { capture: true }
   );
 
+  // One channel per interview. No link token, pass or interview content
+  // crosses tabs. The Worker still revokes the pass without this fast path.
+  let tabs: BroadcastChannel | undefined;
   let inFlight = 0;
   const send = async (
     path: string,
@@ -153,6 +160,15 @@ export const labTransport = (
       }
       throw new Error("Interview unavailable");
     }
+    if (
+      action === "delete" ||
+      action === "withdraw" ||
+      action === "removeRecording"
+    ) {
+      // Only after confirmation. A channel never receives its own message.
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel has no target origin
+      tabs?.postMessage("ended");
+    }
     // SAFETY: the same-origin lab Worker implements the shared InterviewApi.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return result as T;
@@ -166,7 +182,11 @@ export const labTransport = (
     }
     renewal.busy = true;
     try {
-      await post<null>("/api/interview", { action: "renewVoice", input: pass });
+      await post<null>("/api/interview", {
+        action: "renewVoice",
+        input: pass,
+        recordingProtocol: 2,
+      });
     } catch (error) {
       // Offline or busy for a moment passes; an answer after the call was closed tells nothing.
       if (
@@ -184,9 +204,14 @@ export const labTransport = (
     await post<T>(
       "/api/interview",
       // Only a save carries the measurements: a snapshot that replaces the last.
-      action === "save"
-        ? { action, input, metrics: readResearchMetrics() }
-        : { action, input },
+      {
+        action,
+        input,
+        ...((action === "save" ||
+          action === "approve" ||
+          action === "openVoice") && { recordingProtocol: 2 }),
+        ...(action === "save" && { metrics: readResearchMetrics() }),
+      },
       action
     );
 
@@ -206,6 +231,34 @@ export const labTransport = (
 
   return {
     inviteId: id,
+    onEndedElsewhere: (end: () => void) => {
+      if (typeof BroadcastChannel !== "undefined") {
+        tabs = new BroadcastChannel(`grasp-research-${id}`);
+        tabs.addEventListener("message", (event: MessageEvent<unknown>) => {
+          if (event.data === "ended") {
+            end();
+          }
+        });
+      }
+      return () => {
+        tabs?.close();
+        tabs = undefined;
+      };
+    },
+    // Returning links already include the limits. After a call, check again
+    // once the last clip is saved, before offering to reopen the interview.
+    canResume: async () => {
+      if (!requestedVoice) {
+        return true;
+      }
+      const current = await post<Claimed>("/api/session", {});
+      return (
+        !current.revoked &&
+        current.voiceLimitReached !== true &&
+        current.recordingFull !== true &&
+        (!current.recordingRequired || current.recordingConsent === true)
+      );
+    },
     claim: async (token: string) =>
       await post<Claimed>(
         "/api/session",
@@ -228,6 +281,7 @@ export const labTransport = (
     call,
     /** Opens a live call, renewed every `voiceRenewMs` until it is closed or the page goes. */
     openVoice: async (open: VoiceOpen) => {
+      requestedVoice = true;
       const join = await call<VoiceSessionJoin>("openVoice", open);
       if (!leaving) {
         const { pass } = join;
@@ -262,16 +316,17 @@ export const labTransport = (
         },
         "participate"
       ),
+    removeLegacyAudio: async () =>
+      await post<{ removed: true }>(
+        "/api/interview",
+        {
+          action: "removeRecording",
+          endInterview: true,
+        },
+        "removeRecording"
+      ),
     withdrawTraining: async () =>
       await post<null>("/api/interview", { action: "withdrawTraining" }),
-    /**
-     * Deletes every recording and ends the yes to recording. Where
-     * recording is required, that withdraws: the interview ends.
-     */
-    removeRecording: async () =>
-      await post<{ removed: true }>("/api/interview", {
-        action: "removeRecording",
-      }),
     /**
      * One clip of the conversation: the voice pass in a header, never the
      * address. Its id makes a retry land once; 204 is the only success. A

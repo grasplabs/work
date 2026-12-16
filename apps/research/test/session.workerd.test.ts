@@ -22,6 +22,7 @@ import {
   selfChoice,
   providerResponse,
   resetLab,
+  setPreviousNotice,
   storedInterview,
   storeInterview,
 } from "./interview.ts";
@@ -257,23 +258,6 @@ const storedRecord = async ({ id }: Browser) =>
     storedInterview(ctx, id)
   );
 
-const setPreviousNotice = async (
-  { id }: Browser,
-  notice: number,
-  trainingAllowed = notice >= labNotice
-) => {
-  await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
-    const record = storedInterview(ctx, id);
-    if (!record) {
-      throw new Error("Missing interview");
-    }
-    if (record.configuration) {
-      record.configuration.trainingAllowed = trainingAllowed;
-    }
-    storeInterview(ctx, { ...record, notice });
-  });
-};
-
 /** A call recorded when the given notice was current. */
 const agreed = async (notice = labNotice) => {
   const role = notice % 2 === 1 ? await startRole() : undefined;
@@ -296,6 +280,7 @@ const complete = async (browser: Browser) =>
   await success(
     await post(browser, "interview", {
       action: "save",
+      recordingProtocol: 2,
       input: { ...save, progress: { ...save.progress, person: "completed" } },
     })
   );
@@ -686,16 +671,7 @@ describe("Grasp Research sessions", () => {
   });
 
   it("prevents a stale page from completing after recording removal and permits full deletion", async () => {
-    const browser = await claim();
-    await success(
-      await post(browser, "interview", {
-        action: "participate",
-        input: labNotice,
-        training: true,
-        record: true,
-      })
-    );
-    await recordCall(browser);
+    const browser = await agreed(16);
     await success(
       await post(browser, "interview", { action: "removeRecording" })
     );
@@ -1820,6 +1796,9 @@ describe("Grasp Research sessions", () => {
       const request = globalThis.fetch;
       let interrupted: unknown;
       const secondTab = interruption === "second tab";
+      if (!secondTab) {
+        await setPreviousNotice(browser, 17);
+      }
       const provider = vi
         .spyOn(globalThis, "fetch")
         .mockImplementationOnce(async (input, init) => {
@@ -2156,7 +2135,7 @@ describe("Grasp Research sessions", () => {
     }
   );
 
-  it.each([14, 15])(
+  it.each([14, 15, 16, 17])(
     "keeps an explicit training opt-in under notice %i until withdrawn",
     async (notice) => {
       const browser = await agreed(notice);
@@ -2166,6 +2145,7 @@ describe("Grasp Research sessions", () => {
       ).resolves.toMatchObject({
         participating: true,
         trainingAllowed: true,
+        separateAudioDeletion: true,
       });
       await success(
         await post(browser, "interview", { action: "withdrawTraining" })
@@ -2183,7 +2163,7 @@ describe("Grasp Research sessions", () => {
   it("stores an explicit training choice on a guided interview", async () => {
     const { browser } = await startRole(1825);
     await expect(storedRecord(browser)).resolves.toMatchObject({
-      notice: 17,
+      notice: 19,
       configuration: { trainingAllowed: true },
     });
   });
@@ -2305,6 +2285,9 @@ describe("Grasp Research sessions", () => {
         training: true,
       };
       await success(await post(browser, "interview", optIn));
+      if (action === "removeRecording") {
+        await setPreviousNotice(browser, 16);
+      }
       await (action === "revoke"
         ? manage({ action, id: browser.id })
         : success(await post(browser, "interview", { action })));
@@ -2687,6 +2670,7 @@ describe("Grasp Research sessions", () => {
     [
       "withdrawn from by stopping the recording",
       async (browser: Browser) => {
+        await setPreviousNotice(browser, 16);
         await success(
           await post(browser, "interview", { action: "removeRecording" })
         );
@@ -2735,7 +2719,7 @@ describe("Grasp Research sessions", () => {
       await refused(
         await post(browser, "interview", {
           ...participation,
-          input: notice % 2 === 1 ? 17 : 16,
+          input: notice % 2 === 1 ? 19 : 18,
         }),
         "interview.notice_changed"
       );

@@ -22,6 +22,8 @@ export interface StudyInterview {
   // Staff can find a participant by name while the live interviewer sees only the role.
   participantName?: string;
   recordingConsent?: number;
+  // Earlier optional recording removals did not end participation.
+  endedWithAudioRemoval?: true;
   // Separate US processing agreement for participants on notices 6–11.
   voiceProcessingConsentAt?: number;
   recordedMs?: number;
@@ -70,6 +72,7 @@ const termsOf = (record: StudyInterview): LabTerms => {
       "previousBenchmarked",
       "usVoice",
       "optionalTraining",
+      "separateAudioDeletion",
     ] as const) {
       if (agreed(terms)) {
         return terms;
@@ -92,6 +95,8 @@ export const retainsAnonymousStats = (record: StudyInterview) =>
     labNoticeFor(record.personaVersion, "previousBenchmarked") ||
     record.notice === labNoticeFor(record.personaVersion, "usVoice") ||
     record.notice === labNoticeFor(record.personaVersion, "optionalTraining") ||
+    record.notice ===
+      labNoticeFor(record.personaVersion, "separateAudioDeletion") ||
     record.notice === labNoticeFor(record.personaVersion, "benchmarked"));
 
 export const participating = (record: StudyInterview) =>
@@ -101,12 +106,14 @@ export const needsVoiceConsent = (record: StudyInterview) =>
   participating(record) &&
   termsOf(record) !== "usVoice" &&
   termsOf(record) !== "optionalTraining" &&
+  termsOf(record) !== "separateAudioDeletion" &&
   termsOf(record) !== "benchmarked" &&
   record.voiceProcessingConsentAt === undefined;
 
-/** A required recording taken back ends the interview: nothing of it changes after. */
+/** Withdrawing an agreed recording ends the interview, including an older optional opt-in. */
 export const withdrawn = (record: StudyInterview) =>
-  requiresRecording(record) && record.recordingConsent === undefined;
+  record.endedWithAudioRemoval === true ||
+  (requiresRecording(record) && record.recordingConsent === undefined);
 
 const day = 86_400_000;
 // Who the participant is, rather than the role they play: their address,

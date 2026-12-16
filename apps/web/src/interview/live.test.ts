@@ -22,6 +22,7 @@ import {
   notThemFunction,
   stopFunction,
   typeFunction,
+  voiceConnecting,
   voiceLost,
 } from "./live.ts";
 import type {
@@ -32,7 +33,7 @@ import type {
 } from "./live.ts";
 import { hangUp, muteMic, reachMic } from "./mic.ts";
 import { freshProgress } from "./progress.ts";
-import { configureRecording } from "./research-audio.ts";
+import { configureRecording, stopCapture } from "./research-audio.ts";
 import { ClipRefusedError } from "./research-clip.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import {
@@ -999,6 +1000,69 @@ describe("the live interview with the ElevenLabs agent", () => {
     });
   });
 
+  it("shows a cancelled voice connection as pending until the SDK has released it", async () => {
+    await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    const { start, started } = faked();
+    const { on, segments } = handlers();
+    const release = Promise.withResolvers<null>();
+    const opened = Promise.withResolvers<null>();
+    const close = vi.fn<() => Promise<void>>(async () => {
+      await release.promise;
+    });
+    let current = true;
+    const joining = joinAgent(
+      {
+        conversationToken: "token",
+        location: "eu-residency",
+        context: "",
+        pass: "pass",
+      },
+      on,
+      false,
+      async (options) => {
+        await opened.promise;
+        return { ...(await start(options)), endSession: close };
+      },
+      { line: null, note: null, stillCurrent: () => current }
+    );
+    expect(voiceConnecting()).toBeTruthy();
+    current = false;
+    opened.resolve(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(close).toHaveBeenCalledOnce();
+    expect(voiceConnecting()).toBeTruthy();
+    release.resolve(null);
+    await expect(joining).resolves.toBeNull();
+    expect({
+      pending: voiceConnecting(),
+      sound: started.sound,
+      segments,
+    }).toStrictEqual({ pending: false, sound: [], segments: [] });
+  });
+
+  it("pauses before the first captured frame and resumes on a fresh connection", async () => {
+    const { connection, batch } = await recordable();
+    const upload = vi.fn<() => Promise<void>>(async () => {
+      await Promise.resolve();
+    });
+    configureRecording(upload, true);
+    const first = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    stopCapture();
+    await expect(first.joining).resolves.toBeNull();
+    expect(first.hungUp.times).toBe(1);
+    expect(upload).not.toHaveBeenCalled();
+    const next = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    batch();
+    const live = await next.joining;
+    expect(live).not.toBeNull();
+    await live?.close();
+  });
+
   it("plays, hears and tells nothing of a conversation until its required recording runs, then tells what it held", async () => {
     const { connection, batch } = await recordable();
     configureRecording(async () => {
@@ -1059,7 +1123,7 @@ describe("the live interview with the ElevenLabs agent", () => {
     expect(hungUp.times).toBe(1);
   });
 
-  it("keeps a resumed call when the previous clip fills the recording before the first batch", async () => {
+  it("keeps a resumed call muted when the previous clip fills the recording before the first batch", async () => {
     const { connection, batch } = await recordable();
     const previous = Promise.withResolvers<never>();
     configureRecording(async () => {
@@ -1074,43 +1138,25 @@ describe("the live interview with the ElevenLabs agent", () => {
     const { joining, started, ends, hungUp } = spokenWith(connection);
     await vi.advanceTimersByTimeAsync(200);
     started.options?.onMessage?.(lineOf("agent", "Welkom terug."));
-    previous.reject(new ClipRefusedError(429));
+    previous.reject(new ClipRefusedError(422));
     await vi.advanceTimersByTimeAsync(0);
-    const live = await joining;
-    expect(live).not.toBeNull();
-    expect(started.sound).toStrictEqual([
-      "muted",
-      "volume 0",
-      "unmuted",
-      "volume 1",
-    ]);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(joining).resolves.toBeNull();
+    expect(started.sound).toStrictEqual(["muted", "volume 0"]);
     expect(ends).toStrictEqual([]);
-    expect(hungUp.times).toBe(0);
-    await live?.close();
+    expect(hungUp.times).toBe(1);
   });
 
-  it.each([
-    { timing: "before", revoke: false, accepted: true },
-    { timing: "after", revoke: false, accepted: true },
-    { timing: "missing", revoke: false, accepted: false },
-    { timing: "blank", revoke: false, accepted: false },
-    { timing: "before", revoke: true, accepted: true },
-    { timing: "after", revoke: true, accepted: true },
-    { timing: "revoked before line", revoke: true, accepted: false },
-  ])(
-    "checks the opening against consent when a clip fills the recording: %j",
-    async ({ timing, revoke, accepted }) => {
+  it.each(["before", "after"])(
+    "closes a call that reaches the recording limit with the first line %s the upload",
+    async (timing) => {
       const { connection, batch } = await recordable();
       configureRecording(async () => {
         await Promise.reject(new ClipRefusedError(429));
       }, true);
-      const { joining, started, ends, hungUp } = spokenWith(connection);
+      const { joining, started, hungUp } = spokenWith(connection);
       await vi.advanceTimersByTimeAsync(200);
-      const transcript = (message: string) =>
-        started.options?.onMessage?.(lineOf("agent", message));
       if (timing === "before") {
-        transcript("Goedemorgen.");
+        started.options?.onMessage?.(lineOf("agent", "Goedemorgen."));
       }
       batch();
       const live = await joining;
@@ -1121,19 +1167,10 @@ describe("the live interview with the ElevenLabs agent", () => {
       document.dispatchEvent(new Event("visibilitychange"));
       visibility.mockRestore();
       await vi.advanceTimersByTimeAsync(0);
-      if (timing === "revoked before line") {
-        configureRecording(null);
-        transcript("Too late.");
+      if (timing === "after") {
+        started.options?.onMessage?.(lineOf("agent", "Hallo?"));
       }
-      if (timing === "after" || timing === "blank") {
-        transcript(timing === "after" ? "Hallo?" : "  ");
-      }
-      if (revoke && timing !== "revoked before line") {
-        configureRecording(null);
-      }
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(ends).toStrictEqual(accepted ? [] : ["failed"]);
-      expect(hungUp.times).toBe(accepted ? 0 : 1);
+      expect(hungUp.times).toBe(1);
       await live?.close();
     }
   );

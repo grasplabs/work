@@ -459,11 +459,11 @@ describe("Research voice recording", () => {
     });
   });
 
-  it("ends a required recording at the interview's full hour without pausing on it again", async () => {
+  it("blocks the next call when the final clip reaches the recording limit", async () => {
     const { conversation, batch, connected } = await setup();
     const read = statusShown();
     configureRecording(async () => {
-      await Promise.reject(new ClipRefusedError(429));
+      await Promise.reject(new ClipRefusedError(422));
     }, true);
     const recording = recordVoice(conversation, "pass", false);
     await connected;
@@ -478,7 +478,12 @@ describe("Research voice recording", () => {
       ready: readyToRecord(),
       next: recordVoice(conversation, "next", false),
       saved: await recordingSaved(),
-    }).toStrictEqual({ required: false, ready: true, next: null, saved: true });
+    }).toStrictEqual({
+      required: true,
+      ready: false,
+      next: null,
+      saved: false,
+    });
   });
 
   it("sends what is buffered as the page goes to the background, timed from where it starts", async () => {
@@ -730,7 +735,7 @@ describe("Research voice recording", () => {
     }).toStrictEqual({ started: false, saved: true });
   });
 
-  it("drops remaining queued clips on 429 full, lets completion succeed, and never flips back to failed", async () => {
+  it("stops the call and drops queued clips when there is no more recording space", async () => {
     const { conversation, batch, connected } = await setup();
     const read = statusShown();
     const sent: string[] = [];
@@ -769,9 +774,9 @@ describe("Research voice recording", () => {
       status: read(),
     }).toStrictEqual({
       sentCount: 1,
-      failures: [],
-      required: false,
-      saved: true,
+      failures: ["failed"],
+      required: true,
+      saved: false,
       status: "full",
     });
   });

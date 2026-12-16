@@ -240,7 +240,7 @@ describe("Research invitations", () => {
       headers: { "Content-Language": "nl" },
     });
     expect(send.mock.calls[0]?.[0].text).toContain(
-      `moet je toestemming geven voor een geluidsopname en voor het gebruik van de audio door Grasp om Stephen, onze AI-interviewer, te trainen en te verbeteren.\n\n${mail.url}`
+      `moet je ermee akkoord gaan dat Grasp beide stemmen opneemt en de audio later mag gebruiken om Stephen, onze AI-interviewer, te trainen en te verbeteren.\n\n${mail.url}`
     );
     expect(send.mock.calls[0]?.[0].text).toMatch(
       /^Open deze link steeds in dezelfde browser: .* mail dan naar info@joingrasp\.com\./mu

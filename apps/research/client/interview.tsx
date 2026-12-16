@@ -17,10 +17,11 @@ import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { chooseLocale } from "../../web/src/i18n.ts";
 import {
+  LabEndedElsewhere,
   LabInterview,
   LabRevoked,
   LabVoiceConsent,
@@ -176,12 +177,11 @@ export const Interviews = ({ catalog }: { catalog: ResearchCatalog }) => {
         </Text>
         <Text>
           <Trans>
-            Joining a new interview requires agreeing to audio recording and to
-            Grasp using the audio to train and improve Stephen, our AI
-            interviewer. You can stop future training anytime from your private
-            link and still take part. Stopping recording ends your interview and
-            deletes the audio. You can also delete your whole interview. Read
-            the full{" "}
+            To take part, you must agree to recording and allow Grasp to use the
+            audio for future training of Stephen, our AI interviewer. You can
+            withdraw training permission without ending the interview. Pause to
+            return later, or delete the interview, audio and transcript
+            together. Read the{" "}
             <PageLink to="/privacy" variant="underline">
               privacy page
             </PageLink>
@@ -235,9 +235,9 @@ export const privateLinkOf = (id: string): PrivateLink => {
     api: apiOf(transport),
     recording: {
       participate: transport.participate,
+      removeLegacyAudio: transport.removeLegacyAudio,
       withdrawTraining: transport.withdrawTraining,
       upload: transport.upload,
-      remove: transport.removeRecording,
       discardVoice: transport.discardVoice,
     },
     token: location.hash.slice(1),
@@ -249,6 +249,16 @@ export const InterviewVisit = ({
 }: {
   link: PrivateLink;
 }) => {
+  // Unmounting the interview releases the mic, including a pending grant,
+  // and tears down the live call and recording before any later claim can win.
+  const [endedElsewhere, setEndedElsewhere] = useState(false);
+  useEffect(
+    () =>
+      transport.onEndedElsewhere(() => {
+        setEndedElsewhere(true);
+      }),
+    [transport]
+  );
   const [session, setSession] = useState<Claimed | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<"refused" | "offline" | null>(null);
@@ -288,6 +298,9 @@ export const InterviewVisit = ({
       setFailed("offline");
     }
   };
+  if (endedElsewhere) {
+    return <LabEndedElsewhere />;
+  }
   if (session === null) {
     return (
       <LabWelcome
@@ -299,8 +312,12 @@ export const InterviewVisit = ({
       />
     );
   }
+  const removeLegacyAudio =
+    session.separateAudioDeletion === true
+      ? recording.removeLegacyAudio
+      : undefined;
   if (session.revoked) {
-    return <LabRevoked api={api} />;
+    return <LabRevoked api={api} removeLegacyAudio={removeLegacyAudio} />;
   }
   if (session.choice !== undefined) {
     return (
@@ -326,6 +343,7 @@ export const InterviewVisit = ({
       <div hidden={report !== null}>
         <LabVoiceConsent
           api={api}
+          removeLegacyAudio={removeLegacyAudio}
           agree={
             session.needsVoiceConsent === "resume"
               ? transport.agreeVoiceProcessing
@@ -340,6 +358,7 @@ export const InterviewVisit = ({
                 ? transport.agreeVoiceProcessing
                 : undefined
             }
+            canResume={transport.canResume}
             recordingHost={recording}
             languageChosen={session.languageChosen === true}
             {...session}

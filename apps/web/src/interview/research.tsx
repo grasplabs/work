@@ -6,16 +6,6 @@ import {
   stages,
 } from "@grasp-os/shared/names";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import {
@@ -26,18 +16,23 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import { CircleAlertIcon, CircleIcon, Icon } from "@grasp-os/ui/lib/icons";
+import {
+  CircleAlertIcon,
+  CircleIcon,
+  Icon,
+  PauseIcon,
+} from "@grasp-os/ui/lib/icons";
 import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createContext, use, useState } from "react";
+import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatDate } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import type { Refused } from "./api.ts";
-import { Actions, Page, Quiet, Words } from "./calm.tsx";
+import { Actions, Page, Words } from "./calm.tsx";
 import { tool } from "./frame.tsx";
 import { useRecordingStatus } from "./research-audio.ts";
 
@@ -61,6 +56,10 @@ export interface ResearchInvite {
   trainingAllowed?: boolean | undefined;
   /** Audio of this interview is kept already, from an earlier visit. */
   recorded?: boolean | undefined;
+  recordingFull?: boolean | undefined;
+  voiceLimitReached?: boolean | undefined;
+  /** Only notices that originally offered separate erasure. */
+  separateAudioDeletion?: boolean | undefined;
 }
 
 /**
@@ -71,28 +70,21 @@ export interface ResearchInvite {
 export interface ResearchRecording {
   /** The choice is offered with the consent. */
   available: boolean;
-  /** Taking part means being recorded (`ResearchInvite.recordingRequired`). */
-  required: boolean;
   /** They stopped a recording this interview needs: their taking part is over, for good. */
   ended: boolean;
-  /** Their press to stop a recording this interview needs, until the server ends it. */
-  stopping: boolean;
   /** The server keeps their yes to recording; theirs to undo. */
   chosen: boolean;
   /** Clips are captured and sent now. */
   on: boolean;
-  /** Why deleting the recordings didn't work, when it didn't. */
-  failed: string | null;
   /** Future training consent: granted on the current notice, withdrawable anytime. */
   training: "off" | "allowed" | "saving" | "failed" | "withdrawn";
   withdrawTraining: () => Promise<void>;
+  removeLegacyAudio: () => Promise<void>;
   /** They agree to take part, recorded or not. */
   participate: (
     record: boolean,
     training: boolean
   ) => Promise<InterviewParticipation | Refused>;
-  /** Stops recording at once, then deletes every recording; the interview stays. */
-  remove: () => Promise<void>;
   /** Stops recording here at once: the whole interview is being deleted. */
   halt: () => void;
   /** On their press: a recording that failed or was halted gets ready again. */
@@ -101,6 +93,7 @@ export interface ResearchRecording {
 
 /** A research interview: its invite, and what the host shows with the thanks once it is completed. */
 export interface Research extends ResearchInvite {
+  canResume?: (() => Promise<boolean>) | undefined;
   /** A completed interview can show its results before a fresh voice agreement. */
   agreeToAdd?: (() => Promise<null>) | undefined;
   renderResults?: (() => ReactNode) | undefined;
@@ -109,6 +102,48 @@ export interface Research extends ResearchInvite {
 
 export const ResearchContext = createContext<Research | null>(null);
 export const useResearch = (): Research | null => use(ResearchContext);
+/** Check before the press, so the press itself can start the microphone. */
+export const useNextCall = () => {
+  const research = useResearch();
+  const status = useRecordingStatus();
+  const check = research?.canResume;
+  const waiting = status === "saving" || status === "recording";
+  const [available, setAvailable] = useState<boolean | "failed" | null>(null);
+  useEffect(() => {
+    let current = true;
+    const refresh = async () => {
+      if (!check || waiting) {
+        return;
+      }
+      let result: boolean | "failed";
+      try {
+        result = await check();
+      } catch {
+        result = "failed";
+      }
+      if (current) {
+        setAvailable(result);
+      }
+    };
+    void refresh();
+    return () => {
+      current = false;
+    };
+  }, [check, waiting]);
+  if (
+    research?.voiceLimitReached === true ||
+    research?.recordingFull === true ||
+    available === false
+  ) {
+    return "ended";
+  }
+  if (available === "failed") {
+    return "failed";
+  }
+  return research && (waiting || (check && available === null))
+    ? "waiting"
+    : "ready";
+};
 
 const styles = stylex.create({
   // The choice reads as a form row, from the start, in the centred column.
@@ -198,7 +233,7 @@ const AudioConsent = ({
         />
         <FieldContent>
           <FieldLabel>
-            {t`I agree that Grasp may record both voices and use my interview audio to train and improve Stephen (required)`}
+            {t`I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)`}
           </FieldLabel>
           <FieldDescription>
             {t`Excludes the sound check and pauses. Muting stops your microphone, not Stephen’s voice. Only Grasp may use the audio for training.`}
@@ -222,7 +257,7 @@ export const TrainingWithdrawal = () => {
         <output>{t`Audio excluded from future training`}</output>
       )}
       {state === "failed" && (
-        <TopError>{t`We couldn’t confirm your choice. Select “Stop audio training” to try again.`}</TopError>
+        <TopError>{t`We couldn’t confirm your choice. Please try again.`}</TopError>
       )}
       {state !== "withdrawn" && (
         <Button
@@ -234,7 +269,7 @@ export const TrainingWithdrawal = () => {
             void recording.withdrawTraining();
           }}
         >
-          {state === "saving" ? t`Saving…` : t`Stop audio training`}
+          {state === "saving" ? t`Saving…` : t`Withdraw training permission`}
         </Button>
       )}
     </>
@@ -347,47 +382,22 @@ const StorageParagraph = ({
   );
 };
 
-/** Paragraph 3: private-link control, stopping vs deleting consequences, and privacy page link. */
+/** How to pause, delete and withdraw training permission. */
 const ControlParagraph = ({
-  date,
   privacy,
-  recordingAvailable,
   recordingRequired,
 }: {
-  date: string;
   privacy: string;
-  recordingAvailable: boolean;
   recordingRequired: boolean;
 }) => {
   if (recordingRequired) {
     return (
       <Text>
         <Trans>
-          Use your private link to stop future training without ending your
-          interview. You can also stop recording or delete the interview,
-          leaving no statistics. Stopping recording ends the interview and
-          deletes the audio, while the transcript stays until {date} unless you
-          delete it. See our{" "}
-          <Link
-            href={privacy}
-            rel="noopener noreferrer"
-            target="_blank"
-            variant="underline"
-          >
-            privacy page
-          </Link>
-          .
-        </Trans>
-      </Text>
-    );
-  }
-  if (recordingAvailable) {
-    return (
-      <Text>
-        <Trans>
-          Use your private link anytime to stop recording and delete the audio
-          while keeping your interview, or delete your whole interview with no
-          statistics kept. Read our{" "}
+          Pause to keep your audio and transcript and return later using your
+          private link in this browser. Deleting the interview removes both and
+          leaves no statistics. You can withdraw training permission separately.
+          See our{" "}
           <Link
             href={privacy}
             rel="noopener noreferrer"
@@ -468,9 +478,7 @@ export const ResearchConsent = ({
           recordingRequired={recordingRequired}
         />
         <ControlParagraph
-          date={date}
           privacy={privacy}
-          recordingAvailable={recordingAvailable}
           recordingRequired={recordingRequired}
         />
       </div>
@@ -508,55 +516,7 @@ export const ResearchConsent = ({
   );
 };
 
-/**
- * Asks before recording stops and its recordings are deleted. Where the
- * interview needs recording, stopping it ends their taking part; otherwise
- * the interview stays and goes on.
- */
-export const StopRecording = ({
-  open,
-  required,
-  onOpenChange,
-  onStop,
-}: {
-  open: boolean;
-  required: boolean;
-  onOpenChange: (open: boolean) => void;
-  onStop: () => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {required ? t`Stop taking part?` : t`Stop recording?`}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {required
-              ? t`This research records every interview, so stopping the recording ends your interview. The conversation stops now and Grasp deletes every recording. Your transcript stays until the interview expires or you delete it sooner.`
-              : t`Recording stops now and Grasp deletes every recording of this interview. Your interview stays, and you can go on talking.`}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t`Keep recording`}</AlertDialogCancel>
-          <AlertDialogAction onClick={onStop} variant="destructive">
-            {required
-              ? t`Stop and end interview`
-              : t`Stop and delete recordings`}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-};
-
-/**
- * In the header while their voice is recorded: a red dot, with its word
- * from a tablet up, and a press away from stopping it. Shown only while
- * clips are taken, sent or failed, so it never claims a recording that
- * isn't made.
- */
+/** The indicator describes capture. Pausing stops the entire conversation. */
 export const RecordingSign = ({
   recording,
 }: {
@@ -564,7 +524,6 @@ export const RecordingSign = ({
 }) => {
   const { t } = useLingui();
   const status = useRecordingStatus();
-  const [asking, setAsking] = useState(false);
   if (
     !recording.on ||
     (status !== "recording" && status !== "saving" && status !== "failed")
@@ -572,70 +531,67 @@ export const RecordingSign = ({
     return null;
   }
   const failed = status === "failed";
-  const label = failed ? t`Recording failed` : t`Recording`;
+  const labels = {
+    recording: t`Recording`,
+    saving: t`Saving…`,
+    failed: t`Recording failed`,
+  };
+  const label = labels[status];
   return (
-    <>
-      <Button
-        aria-label={label}
-        onClick={() => {
-          setAsking(true);
-        }}
-        size={tool.select}
-        tooltip={t`Stop recording`}
-        variant="ghost"
-      >
-        <span {...stylex.props(styles.gap)}>
-          <span {...stylex.props(!failed && styles.dot)}>
-            <Icon icon={failed ? CircleAlertIcon : CircleIcon} />
-          </span>
-          <span {...stylex.props(styles.label)}>{label}</span>
-        </span>
-      </Button>
-      <StopRecording
-        onOpenChange={setAsking}
-        onStop={() => {
-          void recording.remove();
-        }}
-        open={asking}
-        required={recording.required}
-      />
-    </>
+    <output aria-label={label} {...stylex.props(styles.gap)}>
+      <span {...stylex.props(!failed && styles.dot)}>
+        <Icon icon={failed ? CircleAlertIcon : CircleIcon} />
+      </span>
+      <span {...stylex.props(styles.label)}>{label}</span>
+    </output>
   );
 };
 
-/**
- * Why an interview that needs recording is held: the recording failed or
- * was halted (`failed`), it can't be kept here now (`unavailable`), or
- * their stop is on its way to the server (`stopping`).
- */
-export type RecordingHold = "failed" | "unavailable" | "stopping";
+export const PauseInterview = ({ onPause }: { onPause: () => void }) => {
+  const { t } = useLingui();
+  return (
+    <Button
+      size={tool.select}
+      variant="outline"
+      aria-label={t`Pause interview`}
+      tooltip={t`Pause interview`}
+      onClick={onPause}
+    >
+      <Icon icon={PauseIcon} />
+      <span {...stylex.props(styles.label)}>{t`Pause`}</span>
+    </Button>
+  );
+};
 
-/**
- * Whether an interview that needs recording must hold still now: never
- * talking unrecorded. Only once they agreed to it, and while their taking
- * part hasn't ended.
- */
+export type RecordingHold = "failed" | "unavailable" | "full" | "stale";
+
 export const recordingHold = (
-  recording: ResearchRecording | undefined,
-  status: ReturnType<typeof useRecordingStatus>
+  research: Research | null,
+  status: ReturnType<typeof useRecordingStatus>,
+  told: boolean
 ): RecordingHold | null => {
-  if (recording?.required !== true || !recording.chosen || recording.ended) {
-    return null;
+  const recording = research?.recording;
+  // Another tab can consent between this tab claiming the link and opening progress.
+  if (
+    told &&
+    research?.recordingRequired === true &&
+    recording?.chosen !== true &&
+    recording?.ended !== true
+  ) {
+    return "stale";
   }
-  if (recording.stopping) {
-    return "stopping";
+  if (recording?.chosen !== true || recording.ended) {
+    return null;
   }
   if (!recording.available) {
     return "unavailable";
   }
+  if (research?.recordingFull === true || status === "full") {
+    return "full";
+  }
   return !recording.on || status === "failed" ? "failed" : null;
 };
 
-/**
- * The conversation is held because the recording it needs isn't made: say
- * so, and let them try again on a press (which is what lets audio run in
- * a browser) or stop taking part.
- */
 export const RecordingHeld = ({
   hold,
   recording,
@@ -643,32 +599,35 @@ export const RecordingHeld = ({
 }: {
   hold: RecordingHold;
   recording: ResearchRecording;
-  /** After the recording is ready again: the conversation goes on from this press. */
   onRetry: () => void;
 }) => {
   const { t } = useLingui();
-  const [asking, setAsking] = useState(false);
-  if (hold === "stopping") {
+  if (hold === "stale") {
     return (
       <Page>
         <Words
           live
-          title={
-            recording.failed === null
-              ? t`Ending your interview…`
-              : t`Your interview couldn’t be ended`
-          }
+          title={t`This interview can't be opened`}
+          line={t`Your interview has changed. Reload the page to continue.`}
         />
-        {recording.failed === null ? null : (
-          <Actions>
-            <Button
-              onClick={() => {
-                void recording.remove();
-              }}
-              size="lg"
-            >{t`Try again`}</Button>
-          </Actions>
-        )}
+        <Actions>
+          <Button
+            onClick={() => {
+              window.location.reload();
+            }}
+          >{t`Reload`}</Button>
+        </Actions>
+      </Page>
+    );
+  }
+  if (hold === "full") {
+    return (
+      <Page>
+        <Words
+          live
+          title={t`Recording limit reached`}
+          line={t`The interview can’t continue without recording. Your saved audio and transcript are still available. You can delete the interview at any time.`}
+        />
       </Page>
     );
   }
@@ -687,8 +646,8 @@ export const RecordingHeld = ({
             : t`This research records every interview, so the interview is paused. Nothing you say now is heard or kept. Try again to go on recording.`
         }
       />
-      <Actions>
-        {hold === "failed" ? (
+      {hold === "failed" ? (
+        <Actions>
           <Button
             onClick={() => {
               recording.retry();
@@ -696,24 +655,8 @@ export const RecordingHeld = ({
             }}
             size="lg"
           >{t`Try again`}</Button>
-        ) : null}
-        <Quiet>
-          <Button
-            onClick={() => {
-              setAsking(true);
-            }}
-            variant="link"
-          >{t`Stop taking part`}</Button>
-        </Quiet>
-      </Actions>
-      <StopRecording
-        onOpenChange={setAsking}
-        onStop={() => {
-          void recording.remove();
-        }}
-        open={asking}
-        required
-      />
+        </Actions>
+      ) : null}
     </Page>
   );
 };

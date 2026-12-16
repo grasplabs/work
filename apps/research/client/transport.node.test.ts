@@ -43,13 +43,44 @@ const bodiesOf = (request: ReturnType<typeof setup>["request"]) =>
   request.mock.calls.map(([, options]) => options?.body);
 
 const renewal = (pass: string) =>
-  JSON.stringify({ action: "renewVoice", input: pass });
+  JSON.stringify({ action: "renewVoice", input: pass, recordingProtocol: 2 });
 
 describe("Interview lab transport", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     clearResearchMetrics();
+  });
+
+  it("ends only matching sibling tabs after confirmed removal, never on a refusal or a training change", async () => {
+    const sender = setup();
+    const ended = vi.fn<() => void>();
+    const sibling = vi.fn<() => void>();
+    const unrelated = vi.fn<() => void>();
+    const close = [
+      sender.onEndedElsewhere(ended),
+      labTransport("test", sender.lost).onEndedElsewhere(sibling),
+      labTransport("other", sender.lost).onEndedElsewhere(unrelated),
+    ];
+    try {
+      sender.request.mockResolvedValueOnce(Response.json({}, { status: 403 }));
+      await expect(sender.call("delete")).rejects.toThrow(
+        "Interview unavailable"
+      );
+      await sender.withdrawTraining();
+      await sender.removeLegacyAudio();
+      await sender.call("withdraw");
+      await sender.call("delete");
+      await vi.waitFor(() => {
+        expect(sibling).toHaveBeenCalledTimes(3);
+      });
+      expect(ended).not.toHaveBeenCalled();
+      expect(unrelated).not.toHaveBeenCalled();
+    } finally {
+      for (const disconnect of close) {
+        disconnect();
+      }
+    }
   });
 
   it("sends the latest measurements with saves only, once a voice attempt began", async () => {
@@ -66,10 +97,11 @@ describe("Interview lab transport", () => {
     expect(
       request.mock.calls.map(([, options]) => options?.body)
     ).toStrictEqual([
-      JSON.stringify({ action: "save", input: "before" }),
+      JSON.stringify({ action: "save", input: "before", recordingProtocol: 2 }),
       JSON.stringify({
         action: "save",
         input: "after",
+        recordingProtocol: 2,
         metrics: {
           device: "phone",
           participantMs: 0,
@@ -213,12 +245,11 @@ describe("Interview lab transport", () => {
     ]);
   });
 
-  it("asks for recording only beside taking part, takes it back alone, and sends clips with the pass in a header", async () => {
-    const { request, participate, removeRecording, upload } = setup();
+  it("asks for recording only beside taking part, and sends clips with the pass in a header", async () => {
+    const { request, participate, upload } = setup();
     request.mockResolvedValueOnce(
       Response.json({ notice: 6, at: "2026-12-13T10:00:00Z" })
     );
-    request.mockResolvedValueOnce(Response.json({ removed: true }));
     request.mockResolvedValueOnce(new Response(null, { status: 204 }));
     request.mockResolvedValueOnce(new Response(null, { status: 200 }));
     request.mockResolvedValueOnce(new Response(null, { status: 429 }));
@@ -226,7 +257,6 @@ describe("Interview lab transport", () => {
       notice: 6,
       at: "2026-12-13T10:00:00Z",
     });
-    await expect(removeRecording()).resolves.toStrictEqual({ removed: true });
     const wav = new Blob(["RIFF"], { type: "audio/wav" });
     const { signal } = new AbortController();
     await upload("p".repeat(43), "clip-1", 1_765_620_000_000, wav, signal);
@@ -242,12 +272,11 @@ describe("Interview lab transport", () => {
       full instanceof ClipRefusedError && full.status,
     ]).toStrictEqual([false, 429]);
     expect(
-      request.mock.calls.slice(0, 2).map(([, options]) => options?.body)
+      request.mock.calls.slice(0, 1).map(([, options]) => options?.body)
     ).toStrictEqual([
       JSON.stringify({ action: "participate", input: 6, record: true }),
-      JSON.stringify({ action: "removeRecording" }),
     ]);
-    const [path, options] = request.mock.calls[2] ?? [];
+    const [path, options] = request.mock.calls[1] ?? [];
     expect([
       path,
       options?.headers,
@@ -267,6 +296,23 @@ describe("Interview lab transport", () => {
     ]);
   });
 
+  it.each([
+    { voiceLimitReached: true },
+    { recordingFull: true },
+    { revoked: true },
+    { recordingRequired: true, recordingConsent: false },
+  ])("checks %j before offering a further call", async (limits) => {
+    const { request, openVoice, closeVoice, canResume } = setup();
+    await expect(canResume()).resolves.toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce(joined("last"));
+    await openVoice(voiceOpen);
+    await closeVoice("last");
+    request.mockResolvedValueOnce(Response.json(limits));
+    await expect(canResume()).resolves.toBeFalsy();
+    expect(request.mock.calls.at(-1)?.[0]).toBe("/api/session");
+  });
+
   it("renews a live call every 30 seconds through failures that pass, until it is closed", async () => {
     vi.useFakeTimers();
     const { request, lost, openVoice, closeVoice } = setup();
@@ -280,7 +326,11 @@ describe("Interview lab transport", () => {
     await closeVoice("p1");
     await vi.advanceTimersByTimeAsync(4 * voiceRenewMs);
     expect(bodiesOf(request)).toStrictEqual([
-      JSON.stringify({ action: "openVoice", input: voiceOpen }),
+      JSON.stringify({
+        action: "openVoice",
+        input: voiceOpen,
+        recordingProtocol: 2,
+      }),
       ...Array.from({ length: 4 }, () => renewal("p1")),
       JSON.stringify({ action: "closeVoice", input: "p1" }),
     ]);
@@ -335,7 +385,11 @@ describe("Interview lab transport", () => {
     expect(bodiesOf(request).slice(1)).toStrictEqual([
       renewal("p1"),
       renewal("p1"),
-      JSON.stringify({ action: "openVoice", input: voiceOpen }),
+      JSON.stringify({
+        action: "openVoice",
+        input: voiceOpen,
+        recordingProtocol: 2,
+      }),
     ]);
     expect(lost).not.toHaveBeenCalled();
   });

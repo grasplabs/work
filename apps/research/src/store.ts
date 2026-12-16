@@ -8,6 +8,7 @@ import {
   agentRetentionDays,
   agentVersionInput,
   interviewChoiceSchema,
+  labNoticeFor,
   labInviteDays,
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
@@ -129,6 +130,7 @@ const voiceLimit = 3_600_000;
 // again a minute and five minutes after a provider that was throttled,
 // down or too slow. Staff can ask again after that.
 const reviewRetries = [minute, 5 * minute] as const;
+const voiceStartLimit = 8;
 const activeVoice = ({ voice }: StudyInterview, now: number) =>
   voice && voice.until > now && voice.deadline > now ? voice : null;
 const renewVoice = (record: StudyInterview, pass: string, now: number) => {
@@ -205,6 +207,21 @@ const paused = {
   type: "error",
   message: "Resume the interview experiment first.",
 } satisfies LabResult;
+// A pre-upgrade optional recorder shuts itself off before requesting erasure.
+// That client cannot keep talking or committing answers if the request fails.
+const recordingProtocol = z.literal(2).optional();
+const staleRecorder = (record: StudyInterview, protocol: 2 | undefined) =>
+  protocol !== 2 &&
+  record.recordingConsent !== undefined &&
+  !requiresRecording(record);
+const requireCurrentRecorder = (
+  record: StudyInterview,
+  protocol: 2 | undefined
+) => {
+  if (staleRecorder(record, protocol)) {
+    throw interviewErrors.create("interview.notice_changed");
+  }
+};
 const instruction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("open") }),
   z.strictObject({
@@ -222,37 +239,56 @@ const instruction = z.discriminatedUnion("action", [
     input: z.literal(1),
   }),
   z.strictObject({ action: z.literal("withdrawTraining") }),
-  z.strictObject({ action: z.literal("removeRecording") }),
+  z.strictObject({
+    action: z.literal("removeRecording"),
+    endInterview: z.literal(true).optional(),
+  }),
   z.strictObject({
     action: z.literal("save"),
+    recordingProtocol,
     metrics: researchMetricsSchema.optional(),
     input: interviewSaveSchema.refine(
       ({ progress }) => progress.mode !== "type"
     ),
   }),
-  z.strictObject({ action: z.literal("approve"), input: approvedFactsSchema }),
+  z.strictObject({
+    action: z.literal("approve"),
+    recordingProtocol,
+    input: approvedFactsSchema,
+  }),
   z.strictObject({
     action: z.literal("giveFeedback"),
     input: interviewFeedbackSchema,
   }),
   z.strictObject({
     action: z.literal("openVoice"),
+    recordingProtocol,
     input: voiceOpenSchema.refine(({ textOnly }) => !textOnly),
   }),
   z.strictObject({
     action: z.enum(["closeVoice", "discardVoice", "renewVoice"]),
+    recordingProtocol,
     input: z.string().max(128),
   }),
   z.strictObject({ action: z.literal("withdraw") }),
   z.strictObject({ action: z.literal("delete") }),
 ]);
 type Instruction = z.output<typeof instruction>;
-// What a participant may still do once staff revoked their link: take
-// their interview back, all of it.
+// After staff revoke a link the original browser can only erase data.
+// Earlier agreements also allow erasing just the audio.
 const afterRevocation: ReadonlySet<Instruction["action"]> = new Set([
+  "removeRecording",
   "withdraw",
   "delete",
 ]);
+
+const allowsAudioDeletion = (record: StudyInterview) =>
+  record.notice !== labNoticeFor(record.personaVersion, "benchmarked");
+
+const legacyAudioOption = (record: StudyInterview) =>
+  record.recordingConsent !== undefined && allowsAudioDeletion(record)
+    ? { separateAudioDeletion: true as const }
+    : {};
 
 export interface Participant {
   id: string;
@@ -1167,7 +1203,11 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     if (record.revoked) {
       return {
-        session: { locale: record.invite.locale, revoked: true as const },
+        session: {
+          locale: record.invite.locale,
+          revoked: true as const,
+          ...legacyAudioOption(record),
+        },
         cookieUntil: retainUntil(record),
       };
     }
@@ -1183,6 +1223,8 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   #session(record: StudyInterview) {
+    const agreed = participating(record);
+    const recordingConsent = agreed && record.recordingConsent !== undefined;
     return {
       ...(record.awaitingChoice === false && { languageChosen: true }),
       ...(record.awaitingChoice === true && {
@@ -1191,8 +1233,8 @@ export class InterviewLab extends DurableObject<Settings> {
           : this.#catalog.catalog(),
       }),
       locale: record.invite.locale,
-      recordingRequired: requiresRecording(record),
-      participating: participating(record),
+      recordingRequired: requiresRecording(record) || withdrawn(record),
+      participating: agreed,
       ...(needsVoiceConsent(record) &&
         !withdrawn(record) &&
         !profileErased(record, Date.now()) && {
@@ -1203,9 +1245,11 @@ export class InterviewLab extends DurableObject<Settings> {
               : ("resume" as const),
         }),
       recordingAvailable: this.env.RESEARCH_AUDIO !== undefined,
-      recordingConsent:
-        participating(record) && record.recordingConsent !== undefined,
+      recordingConsent,
       recorded: (record.recordedMs ?? 0) > 0,
+      ...(record.voiceStarts >= voiceStartLimit && { voiceLimitReached: true }),
+      ...(this.#recordingFull(record) && { recordingFull: true }),
+      ...legacyAudioOption(record),
       trainingAllowed: record.configuration?.trainingAllowed === true,
       expiresAt:
         record.state.consentAt === null
@@ -1264,8 +1308,8 @@ export class InterviewLab extends DurableObject<Settings> {
   #canUseVoice(record: StudyInterview) {
     return (
       !needsVoiceConsent(record) &&
-      (!requiresRecording(record) ||
-        (record.recordingConsent !== undefined && !!this.env.RESEARCH_AUDIO))
+      !withdrawn(record) &&
+      (record.recordingConsent === undefined || !!this.env.RESEARCH_AUDIO)
     );
   }
 
@@ -1280,8 +1324,15 @@ export class InterviewLab extends DurableObject<Settings> {
     return record;
   }
 
-  #availableVoice(who: Participant) {
+  #recordingFull(record: StudyInterview) {
+    return (
+      record.recordingConsent !== undefined && !this.#audio.hasRoom(record.id)
+    );
+  }
+
+  #availableVoice(who: Participant, protocol: 2 | undefined) {
     const record = this.#voiceSession(who);
+    requireCurrentRecorder(record, protocol);
     const now = Date.now();
     if (activeVoice(record, now)) {
       throw interviewErrors.create("interview.voice_elsewhere");
@@ -1293,15 +1344,21 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     // Up to eight starts for a participant, including resumes and language
     // switches. Each agent must also cap its own conversation duration.
-    if (record.voiceStarts >= 8) {
+    if (record.voiceStarts >= voiceStartLimit || this.#recordingFull(record)) {
       throw interviewErrors.create("interview.limited");
     }
     return record;
   }
 
-  async #join(who: Participant, input: z.output<typeof voiceOpenSchema>) {
+  async #join(
+    who: Participant,
+    {
+      input,
+      recordingProtocol: protocol,
+    }: Extract<Instruction, { action: "openVoice" }>
+  ) {
     const config = await voiceConfig(this.env);
-    const { agent } = this.#availableVoice(who);
+    const { agent } = this.#availableVoice(who, protocol);
     // A saved attestation may predate a provider settings or region change.
     const read = await readElevenLabsAgents(config, {
       action: "inspectAgent",
@@ -1316,7 +1373,7 @@ export class InterviewLab extends DurableObject<Settings> {
       throw interviewErrors.create("interview.voice_not_started");
     }
     // Consent, the pin or the active call may have changed during inspection.
-    const record = this.#availableVoice(who);
+    const record = this.#availableVoice(who, protocol);
     if (record.agent !== agent) {
       throw interviewErrors.create("interview.voice_not_started");
     }
@@ -1366,10 +1423,17 @@ export class InterviewLab extends DurableObject<Settings> {
     }
   }
 
-  #renewVoice(record: StudyInterview, pass: string, now: number) {
+  #renewVoice(
+    record: StudyInterview,
+    pass: string,
+    now: number,
+    protocol: 2 | undefined
+  ) {
     if (
+      staleRecorder(record, protocol) ||
       profileErased(record, now) ||
       !this.#canUseVoice(record) ||
+      this.#recordingFull(record) ||
       !renewVoice(record, pass, now)
     ) {
       throw interviewErrors.create("interview.voice_not_started");
@@ -1377,9 +1441,27 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#interviews.touch(record);
   }
 
-  #removeRecording(record: StudyInterview) {
-    if (requiresRecording(record)) {
+  #removeRecording(record: StudyInterview, endInterview: boolean | undefined) {
+    // The old optional-recording dialog promised continued access.
+    // Reject a stale press until they see and confirm the new choice.
+    if (
+      record.recordingConsent !== undefined &&
+      !requiresRecording(record) &&
+      endInterview !== true
+    ) {
       record.voice = null;
+      record.finalUpload = undefined;
+      this.#write(record);
+      throw interviewErrors.create("interview.notice_changed");
+    }
+    if (!allowsAudioDeletion(record)) {
+      throw interviewErrors.create("interview.notice_changed");
+    }
+    // Older clients could remove only the audio. Respect that request without
+    // erasing a transcript they did not ask to delete or letting the call resume.
+    if (record.recordingConsent !== undefined) {
+      record.voice = null;
+      record.endedWithAudioRemoval = true;
     }
     clearTraining(record);
     record.recordingConsent = undefined;
@@ -1504,6 +1586,41 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#write(record);
   }
 
+  #canReopen(
+    record: StudyInterview,
+    now: number,
+    addition: StudyInterview["state"]["progress"],
+    previousLines: number
+  ) {
+    if (!this.#canUseVoice(record)) {
+      return false;
+    }
+    const canStart =
+      !this.#recordingFull(record) &&
+      (record.voiceStarts < voiceStartLimit ||
+        activeVoice(record, now) !== null);
+    // An earlier optional opt-in could complete without any audio. Keep
+    // that result intact until this addition has a durable first clip.
+    if (
+      record.recordingConsent !== undefined &&
+      this.#audio.recordedMs(record.id) === 0
+    ) {
+      if (canStart || (record.finalUpload?.until ?? 0) > now) {
+        throw interviewErrors.create("interview.voice_closing");
+      }
+      return false;
+    }
+    // A real addition may arrive after the last call closes if its first
+    // save needed a retry. Preserve those answers alongside the saved audio.
+    if (
+      addition?.adding === true &&
+      addition.lines.slice(previousLines).some(({ from }) => from === "person")
+    ) {
+      return true;
+    }
+    return canStart;
+  }
+
   async #save(
     who: Participant,
     state: StudyInterview["state"],
@@ -1531,16 +1648,26 @@ export class InterviewLab extends DurableObject<Settings> {
     // by starting an addition before the participant agrees.
     if (
       previous?.person === "completed" &&
-      state.progress?.person !== "completed" &&
-      needsVoiceConsent(record)
+      state.progress?.person !== "completed"
     ) {
-      throw interviewErrors.create("interview.notice_changed");
+      if (needsVoiceConsent(record)) {
+        throw interviewErrors.create("interview.notice_changed");
+      }
+      if (
+        !this.#canReopen(record, now, state.progress, previous.lines.length)
+      ) {
+        // Another tab can use the last start without changing the version.
+        // Restore the completed copy instead of retrying an impossible edit.
+        return { saved: false, version, progress: previous };
+      }
     }
     // A close can precede the last upload. Leave the version untouched so
     // the same save can succeed once the first clip is durable.
+    // Already completed interviews can still be rated without a new clip.
     if (
+      previous?.person !== "completed" &&
       state.progress?.person === "completed" &&
-      requiresRecording(record) &&
+      record.recordingConsent !== undefined &&
       (!this.env.RESEARCH_AUDIO || this.#audio.recordedMs(record.id) === 0)
     ) {
       throw interviewErrors.create("interview.voice_closing");
@@ -1681,7 +1808,7 @@ export class InterviewLab extends DurableObject<Settings> {
       }
       this.#joining.add(who.id);
       try {
-        return await this.#join(who, call.input);
+        return await this.#join(who, call);
       } finally {
         this.#joining.delete(who.id);
       }
@@ -1715,7 +1842,7 @@ export class InterviewLab extends DurableObject<Settings> {
             return null;
           }
           case "removeRecording": {
-            this.#removeRecording(record);
+            this.#removeRecording(record, call.endInterview);
             return { removed: true };
           }
           case "withdraw":
@@ -1726,9 +1853,11 @@ export class InterviewLab extends DurableObject<Settings> {
               : { withdrawn: true, at: new Date(now).toISOString() };
           }
           case "save": {
+            requireCurrentRecorder(record, call.recordingProtocol);
             return await this.#save(who, state, call, now);
           }
           case "approve": {
+            requireCurrentRecorder(record, call.recordingProtocol);
             refuseWithdrawn(record);
             return await this.#approve(who, state, call.input, now);
           }
@@ -1739,7 +1868,7 @@ export class InterviewLab extends DurableObject<Settings> {
             return { feedback: state.feedback };
           }
           case "renewVoice": {
-            this.#renewVoice(record, call.input, now);
+            this.#renewVoice(record, call.input, now, call.recordingProtocol);
             return null;
           }
           case "discardVoice": {

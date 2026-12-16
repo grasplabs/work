@@ -8,6 +8,7 @@ import type {
   VoiceOpen,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
+import { useSyncExternalStore } from "react";
 
 import {
   closeVoice,
@@ -306,10 +307,35 @@ export const warmAgent = (): void => {
  * core's context.
  */
 export interface AgentOpening {
+  /** A pause, deletion or a newer call invalidates a pending connection. */
+  stillCurrent?: () => boolean;
   line: string | null;
   note: string | null;
 }
 const noOpening: AgentOpening = { line: null, note: null };
+
+// The SDK takes its own microphone during setup and offers no abort signal.
+// Keep a cancelled join visible until the SDK gives us a handle and closes it.
+let connecting = 0;
+const connectionListeners = new Set<() => void>();
+const followConnection = (notify: () => void) => {
+  connectionListeners.add(notify);
+  return () => {
+    connectionListeners.delete(notify);
+  };
+};
+const changeConnecting = (delta: 1 | -1, textOnly: boolean) => {
+  if (textOnly) {
+    return;
+  }
+  connecting += delta;
+  for (const notify of connectionListeners) {
+    notify();
+  }
+};
+export const voiceConnecting = () => connecting > 0;
+export const useVoiceConnecting = () =>
+  useSyncExternalStore(followConnection, voiceConnecting, () => false);
 
 /**
  * Joins the conversation core opened with the agent, started by `start`;
@@ -368,14 +394,8 @@ export const joinAgent = async (
   /** What they typed last, not yet heard back from the agent, if it echoes it. */
   let typed: string | null = null;
   let heardAgent = false;
-  let receivedLine = false;
-  const receiveLine = (message: string) => {
-    receivedLine ||= !recorded || (capture.current() && message.trim() !== "");
-  };
-  // A queued clip can fill the recording after his line arrived. Only then
-  // does its transcript suffice for a call that required audio at setup.
-  const begun = () =>
-    heardAgent || (receivedLine && (!recorded || capture.reachedLimit()));
+  // The transcript can arrive while a recorded call is still muted.
+  const begun = () => heardAgent;
   /**
    * Their turns as he asks about his summary, and again at
    * every summary he says (a long line of his, well into the conversation, ending in a question
@@ -489,8 +509,16 @@ export const joinAgent = async (
   };
   /** His turn ends once the agent has been quiet this long, not at each breath. */
   let listeningSoon: number | undefined;
+  const canJoin = () =>
+    !closed &&
+    opening.stillCurrent?.() !== false &&
+    (!recorded || capture.current());
+  changeConnecting(1, textOnly);
   try {
     const startSession = start ?? (await loadAgentSdk());
+    if (!canJoin()) {
+      return null;
+    }
     const conversation = await startSession({
       // Spoken, over WebRTC with a token; typed, over a WebSocket with a signed address, which
       // ElevenLabs's text-only conversations need: over WebRTC, without a microphone published,
@@ -505,8 +533,8 @@ export const joinAgent = async (
           }),
       // Without sound the SDK asks for no microphone, and the agent sends text alone.
       textOnly,
-      // Recorded, nothing is heard either way from the moment it exists until the recording
-      // runs (below): not only once the session resolves, after the agent may have begun.
+      // Mute at the first point the SDK exposes controls. An abandoned join
+      // is closed below and never delivers a turn to the interview.
       ...(recorded
         ? {
             onConversationCreated: (created) => {
@@ -699,7 +727,9 @@ export const joinAgent = async (
           on.doing("thinking");
           return;
         }
-        receiveLine(message);
+        if (!recorded) {
+          heardAgent = true;
+        }
         if (asksAboutSummary(message.trim())) {
           summaryAt = turns;
         }
@@ -800,13 +830,12 @@ export const joinAgent = async (
       // same hang-up before telling core to settle this conversation.
       await closing;
     };
+    if (!canJoin()) {
+      await close();
+      return null;
+    }
     if (recorded) {
-      // Dropped as it started: nothing to record.
-      if (closed || !capture.current()) {
-        await close();
-        return null;
-      }
-      // Nothing is heard, either way, until it records or reaches its limit.
+      // Nothing is heard, either way, until recording starts.
       conversation.setMicMuted(true);
       conversation.setVolume({ volume: 0 });
       recording = recordVoice(conversation, join.pass, micMuted(), () => {
@@ -815,7 +844,7 @@ export const joinAgent = async (
         }
       });
       const started = await recording?.started;
-      if (closed || !capture.canUnmute(started)) {
+      if (!canJoin() || !capture.canUnmute(started)) {
         await close();
         return null;
       }
@@ -933,6 +962,8 @@ export const joinAgent = async (
   } catch {
     closed = true;
     return null;
+  } finally {
+    changeConnecting(-1, textOnly);
   }
 };
 
@@ -1138,6 +1169,9 @@ const lostBy = new Map<string, () => void>();
  * renewal was refused): the page ends it, as one that dropped.
  */
 export const voiceLost = (pass: string): void => {
+  if (warm?.pass() === pass) {
+    forgetWarmLive();
+  }
   lostBy.get(pass)?.();
 };
 
@@ -1163,9 +1197,11 @@ export const joinLive = async (
     return null;
   }
   // Asked ahead as the guide ended, it is there already; else core is asked now.
-  const opened =
-    (await takeWarm(request, textOnly)) ??
-    (await openVoice({ ...request, textOnly }));
+  const prepared = await takeWarm(request, textOnly);
+  if (!prepared && opening.stillCurrent?.() === false) {
+    return null;
+  }
+  const opened = prepared ?? (await openVoice({ ...request, textOnly }));
   if (isRefused(opened)) {
     return opened;
   }
@@ -1179,8 +1215,20 @@ export const joinLive = async (
     // Not told, core holds nothing open for it: nothing is lost.
     await closeVoice(pass);
   };
-  const live = await joinAgent(opened, on, textOnly, undefined, opening);
-  if (live === null) {
+  // Renewals start as soon as the token is issued, before the SDK or recorder is ready.
+  lostBy.set(pass, () => {
+    told = true;
+  });
+  const live =
+    opening.stillCurrent?.() === false
+      ? null
+      : await joinAgent(opened, on, textOnly, undefined, {
+          ...opening,
+          stillCurrent: () => !told && opening.stillCurrent?.() !== false,
+        });
+  if (live === null || told) {
+    lostBy.delete(pass);
+    await live?.close();
     await tellClosed();
     return null;
   }
