@@ -1,3 +1,5 @@
+import type { SpecList } from "@grasp-os/shared/connect";
+
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 
 // What the mirror rule (the compiler's mirror.ts) reads of a connector
@@ -16,14 +18,26 @@ export interface DeclaredToolShapes {
   readonly returns: ValueDescriptor;
 }
 
+/**
+ * The vendor's OpenAPI spec a connector's tools are generated from, as the
+ * generated file records it: the address it is published at, its SHA-256,
+ * and what the generator was told that the spec itself doesn't say, so
+ * whoever reads the spec again reads the same tools in it.
+ */
+export interface DeclaredSpec {
+  readonly url: string;
+  readonly sha256: string;
+  /** The spec's name for the security scheme it was read for. */
+  readonly scheme?: string;
+  /** The API's address, in place of the servers the spec names. */
+  readonly server?: string;
+  /** How the API answers its lists, where the spec doesn't say. */
+  readonly list?: SpecList;
+}
+
 /** What a declared connector says of itself for the mirror rule. */
 export interface DeclaredShapes {
   readonly base?: string;
-  /** The spec its tools were generated from: where it was read, its SHA-256, and the scheme it was read for. */
-  readonly openapi?: {
-    readonly url: string;
-    readonly sha256: string;
-    readonly scheme?: string;
-  };
+  readonly openapi?: DeclaredSpec;
   readonly tools: Readonly<Record<string, DeclaredToolShapes>>;
 }

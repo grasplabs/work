@@ -285,7 +285,10 @@ export const brainSyncConnectionSchema = z.object({
    * or its reads keep failing. Null while every place is read on time.
    */
   behindSince: isoTime.nullable(),
-  /** Whether a place's daily relist is past its day. */
+  /**
+   * Whether a place's daily relist is past its day. Never of a connector's
+   * declared sync: connect doesn't say when its relist is due.
+   */
   relistOverdue: z.boolean(),
   /**
    * Its latest failed read: the error's code (`sync.throttled`) and when,
@@ -294,6 +297,14 @@ export const brainSyncConnectionSchema = z.object({
   error: z.object({ code: codeName, at: isoTime }).nullable(),
   /** Whether a place's latest read failed, not since got through. */
   failing: z.boolean(),
+  /**
+   * Of a sync connect reads (a connector's declared sync), why where a
+   * place stands couldn't be read there: connect didn't answer
+   * (`unreachable`), or connect doesn't read a place core keeps
+   * (`not_read`). Absent while every place was read.
+   * Optional so the admin reads a core of an older release.
+   */
+  unread: z.enum(["unreachable", "not_read"]).optional(),
 });
 export type BrainSyncConnection = z.infer<typeof brainSyncConnectionSchema>;
 
@@ -437,14 +448,17 @@ export const brainReportSchema = z.object({
    * Native sync (core's brain-sync.ts): how many sources' daily full
    * relist is past its day, where a reader list can be staler than the
    * day the sync promises; and each synced connection, sync by sync
-   * (`brainSyncConnectionSchema`). Core always sends both; each is
-   * optional only so the admin reads a core of an older release, one
-   * without native sync or one whose report counts overdue relists alone.
+   * (`brainSyncConnectionSchema`). And whether connect answered how the
+   * syncs it reads stand: if not, it may read some `connections` doesn't
+   * name. Core always sends all of it; `sync` and its last two are
+   * optional only so the admin reads a core of an older release, on a
+   * slower channel: required, its whole report would be refused.
    */
   sync: z
     .object({
       overdueRelists: count,
       connections: z.array(brainSyncConnectionSchema).optional(),
+      connectAnswered: z.boolean().optional(),
     })
     .optional(),
 });

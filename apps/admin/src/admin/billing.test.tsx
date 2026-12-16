@@ -19,9 +19,12 @@ import { formatDate } from "./words.ts";
 // (test/admin-billing.test.ts: what the Worker reads of Stripe, and that
 // nothing of the key or the customer beyond it reaches the browser).
 
-/** The day `days` from now. */
+/** The day these tests count their dates from: 2 December 2026, 12:00 UTC. */
+const today = Date.UTC(2026, 11, 2, 12, 0);
+
+/** The day `days` from `today`. */
 const day = (days: number): string =>
-  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  new Date(today + days * 86_400_000).toISOString().slice(0, 10);
 
 const euros = (amount: number) => ({ amount, currency: "eur" });
 

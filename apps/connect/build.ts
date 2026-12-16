@@ -1,12 +1,13 @@
 /**
  * Builds the native connectors into dist/connectors.js, once per release at
- * connect's build time: every package in packages/connectors, each as its
+ * connect's build time: every package in packages/connectors and every
+ * vendor's MCP server in vendor-servers.ts, each as its
  * manifest and its MCP server built into one ES module by the compiler's
  * `connector` target, which core builds a connector made from a URL with
  * too (@grasp-os/compiler/connector). Connect imports
  * the result through `#connectors` and loads a connector's module into an
  * isolate of its own for each call, so adding a connector is adding a
- * package: no Worker, no wrangler.jsonc entry.
+ * package, or an entry to that list: no Worker, no wrangler.jsonc entry.
  */
 import {
   existsSync,
@@ -82,6 +83,7 @@ import {
   mcpServer,
   nativeResponseBytes,
 } from "./src/mcp.ts";
+import { vendorServers } from "./vendor-servers.ts";
 
 const root = import.meta.dirname;
 const packages = path.join(root, "../../packages/connectors");
@@ -108,16 +110,45 @@ const connectorPackages = (): {
       ),
     }));
 
-/** Every connector package's entry module. */
-export const connectorEntries = (): string[] =>
-  connectorPackages().map(({ dir, manifest }) => {
+/** The entry of the vendor's server named `name` in vendor-servers.ts. */
+const vendorEntry = (name: string): string =>
+  `${path.join(root, "vendor-servers.ts")}#${name}`;
+
+/**
+ * Each vendor's server in vendor-servers.ts, by its entry, as the files of
+ * the connector a package would hold for it: one `defineConnector` of what
+ * the list says, which is JSON and so JavaScript as it is.
+ */
+const vendorFiles: ReadonlyMap<string, ConnectorFiles> = new Map(
+  vendorServers.map((server) => {
+    const entry = "connector.ts";
+    const source = `import { defineConnector } from ${JSON.stringify(sdkConnector)};
+
+export default defineConnector(${JSON.stringify(server)});
+`;
+    return [
+      vendorEntry(server.name),
+      { entry, read: (file) => (file === entry ? source : undefined) },
+    ];
+  })
+);
+
+/**
+ * Every connector the release ships: each package's entry module, then
+ * each vendor's server in vendor-servers.ts, by its name after that file's
+ * path.
+ */
+export const connectorEntries = (): string[] => [
+  ...connectorPackages().map(({ dir, manifest }) => {
     const entry = path.resolve(dir, manifest.exports["."]);
     // A package builds only its own code, never a file outside its folder.
     if (!entry.startsWith(`${dir}${path.sep}`)) {
       throw new Error(`${dir}'s entry is outside its folder`);
     }
     return entry;
-  });
+  }),
+  ...vendorServers.map(({ name }) => vendorEntry(name)),
+];
 
 /**
  * The spec a connector declares, from the file beside its entry
@@ -137,7 +168,7 @@ const specBeside = async (
   const spec = await readSpec(
     readFileSync(file, "utf-8"),
     openapi.url,
-    openapi.scheme
+    openapi
   );
   if (spec.sha256 !== openapi.sha256) {
     throw new Error(`${file} isn't the spec ${entry} was generated from`);
@@ -1041,13 +1072,17 @@ export const readConnector = async (
   entry: string,
   timeoutMs: number = callTimeoutMs
 ): Promise<ReadConnector> => {
-  if (onOldKit(realOf(entry), realFilesOf(theOldKit.files))) {
+  const vendor = vendorFiles.get(entry);
+  if (
+    vendor === undefined &&
+    onOldKit(realOf(entry), realFilesOf(theOldKit.files))
+  ) {
     // Google Workspace's and Microsoft 365's declared ones too, whose
     // entries serve the old kit's native syncs besides
     // (`withNativeSyncs`) until GRA-2311.
     return await oldKitConnector(entry, { timeoutMs });
   }
-  const built = await builder(ownFiles(entry));
+  const built = await builder(vendor ?? ownFiles(entry));
   if (!built.ok) {
     throw new Error(`${entry} doesn't build:\n${built.refusals.join("\n")}`);
   }

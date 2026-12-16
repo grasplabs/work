@@ -74,6 +74,9 @@ const typeRules: readonly {
   { action: "connection.person_erased", type: "action" },
   // An admin adding a connector by its MCP server's URL (GRA-1375).
   { action: "connector.added", type: "config" },
+  // An admin asking what adding a server needs, which connect asks of the
+  // host the event names. Nothing changes.
+  { action: "connector.checked", type: "read" },
   // An admin entering the client their company registered for a built-in
   // that signs in with one (`registration: "client"` or `"grasp"`).
   { action: "connector.client_entered", type: "config" },

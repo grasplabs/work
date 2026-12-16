@@ -7,7 +7,11 @@ import {
   isPathSegment,
   validateValue,
 } from "@grasp-os/runtime/host";
-import { specSchemeSchema, specUrlSchema } from "@grasp-os/shared/connect";
+import {
+  specListSchema,
+  specSchemeSchema,
+  specUrlSchema,
+} from "@grasp-os/shared/connect";
 import { canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
@@ -112,6 +116,8 @@ export const declaredShapesSchema: z.ZodType<DeclaredShapes> = z.strictObject({
       url: specUrlSchema,
       sha256: z.string().regex(/^[0-9a-f]{64}$/u),
       scheme: specSchemeSchema.optional(),
+      server: specUrlSchema.optional(),
+      list: specListSchema.optional(),
     })
     .optional(),
   tools: z.record(
@@ -131,8 +137,14 @@ export type MirrorProblem =
 
 const listShape = "A list answers page(item): { items, next }.";
 
-/** The item of `page(item)`, `{ items, next }` and nothing else, if it is one. */
-const pageItem = (answer: ValueDescriptor): ValueDescriptor | undefined => {
+/**
+ * The page an answer is, if it is one: `page(item)`'s `{ items, next }` and
+ * nothing else, or `countedPage(item)`'s, whose `next` is a whole number
+ * (`counted`).
+ */
+const pageIn = (
+  answer: ValueDescriptor
+): { item: ValueDescriptor; counted: boolean } | undefined => {
   if (answer.kind !== "object" || answer.nullable) {
     return undefined;
   }
@@ -142,10 +154,12 @@ const pageItem = (answer: ValueDescriptor): ValueDescriptor | undefined => {
     items?.kind === "array" &&
     !items.nullable &&
     items.presence === "required" &&
-    next?.kind === "string" &&
+    (next?.kind === "string" || (next?.kind === "number" && next.integer)) &&
     next.nullable &&
     next.presence === "required";
-  return page ? items.item : undefined;
+  return page
+    ? { item: items.item, counted: next.kind === "number" }
+    : undefined;
 };
 
 /** A path's shape: its parameters' names left out. */
@@ -356,10 +370,18 @@ const answerAgainst = (
   if (operation.page === undefined) {
     return within(operation.returns, tool.returns, "returns", "returns");
   }
-  const item = pageItem(tool.returns);
-  return item === undefined
-    ? listShape
-    : within(operation.page.item, item, "returns", "returns.items[]");
+  const page = pageIn(tool.returns);
+  if (page === undefined) {
+    return listShape;
+  }
+  // Given back as the argument that asks for the next page, so of its type.
+  const { item, counted } = operation.page;
+  if (page.counted !== (counted?.number === true)) {
+    return page.counted
+      ? "Its next page isn't asked for with a number: it answers page(item), whose next is text."
+      : "Its next page is asked for with a number: it answers countedPage(item), whose next is one.";
+  }
+  return within(item, page.item, "returns", "returns.items[]");
 };
 
 /** A tool's name, path, arguments and answer against the vendor's operation. */
@@ -431,7 +453,7 @@ const againstUnreadable = (
       `${method} ${path} is named ${prefix}<the vendor's operation name>.`,
     ];
   }
-  return action === "list" && pageItem(tool.returns) === undefined
+  return action === "list" && pageIn(tool.returns) === undefined
     ? [listShape]
     : [];
 };
@@ -453,7 +475,7 @@ const againstRoute = (
   if (segments === undefined) {
     return againstUnreadable(tool, route);
   }
-  const pages = pageItem(tool.returns) !== undefined;
+  const pages = pageIn(tool.returns) !== undefined;
   const naming = routeName(
     { ...route, segments },
     pages,

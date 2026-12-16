@@ -1,6 +1,7 @@
 import type {
   BriefSyncIssue,
   WaitingBriefMeta,
+  WaitingItem,
 } from "@grasp-os/shared/waiting";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
@@ -14,6 +15,7 @@ import { formatList } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { arrival } from "./collapsible-section.tsx";
+import { greetingCounts } from "./home-items.ts";
 import { listStyles } from "./home-list-styles.ts";
 import { homeStyles } from "./home-styles.ts";
 
@@ -30,10 +32,10 @@ const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
 };
 
 /** The greeting, by the part of the day, and the person's first name. */
-const useGreeting = (name: string | undefined) => {
+const useGreeting = (name: string | undefined, now: Date) => {
   const { t } = useLingui();
   // Read as Home mounts and each minute, never while it renders.
-  const part = partOfDay(useMinute().getHours());
+  const part = partOfDay(now.getHours());
   return {
     first: name?.trim().split(/\s+/u)[0] ?? "",
     words: {
@@ -72,26 +74,58 @@ const useSyncNote = (
     : t`${names} haven't synced recently.`;
 };
 
-/** What waits now, in Grasp's voice, as two sentences. */
+/** What the open cards actually ask. A mail decision isn't a reply, and
+ * the calendar can still list meetings that have already started. */
 const useSummary = (
-  open: number,
+  items: readonly WaitingItem[],
+  now: Date,
+  complete: boolean,
+  looking: boolean,
   issues: readonly BriefSyncIssue[] | undefined
 ): [string, string] => {
   const { t } = useLingui();
   const syncNote = useSyncNote(issues);
+  if (!complete) {
+    return [t`Some items may be missing.`, syncNote ?? ""];
+  }
+  const { open, replies, meetings } = greetingCounts(items, now);
   if (open === 0) {
+    if (syncNote !== undefined || looking) {
+      return [syncNote ?? t`Looking for new items.`, ""];
+    }
+    return [t`You're all caught up.`, t`New tasks appear here.`];
+  }
+  const mail = plural(replies, {
+    one: "One email needs a reply.",
+    other: "# emails need a reply.",
+  });
+  const calendar = plural(meetings, {
+    one: "You have one meeting coming up.",
+    other: "You have # meetings coming up.",
+  });
+  if (replies === open || meetings === open) {
+    return [replies > 0 ? mail : calendar, syncNote ?? ""];
+  }
+  const total = plural(open, {
+    one: "One thing is waiting for you.",
+    other: "# things are waiting for you.",
+  });
+  if (syncNote !== undefined) {
+    return [total, syncNote];
+  }
+  if (meetings > 0 && replies > 0) {
     return [
-      t`There are no open tasks at the moment.`,
-      syncNote ?? t`New tasks appear here.`,
+      total,
+      plural(meetings, {
+        one: "You have mail to answer and a meeting ahead.",
+        other: "You have mail to answer and meetings ahead.",
+      }),
     ];
   }
-  return [
-    plural(open, {
-      one: "One thing is waiting for you.",
-      other: "# things are waiting for you.",
-    }),
-    syncNote ?? t`The most urgent comes first.`,
-  ];
+  if (meetings > 0 || replies > 0) {
+    return [total, replies > 0 ? mail : calendar];
+  }
+  return [total, t`The most urgent comes first.`];
 };
 
 /**
@@ -108,15 +142,22 @@ export const HomeGreeting = ({
   onLookAgain,
 }: {
   name: string | undefined;
-  open: number;
+  open: readonly WaitingItem[];
   complete: boolean;
   brief?: WaitingBriefMeta | undefined;
   looking?: boolean;
   onLookAgain?: () => void;
 }) => {
   const { t } = useLingui();
-  const { first, words } = useGreeting(name);
-  const [now, next] = useSummary(open, brief?.syncIssues);
+  const time = useMinute();
+  const { first, words } = useGreeting(name, time);
+  const [now, next] = useSummary(
+    open,
+    time,
+    complete,
+    looking,
+    brief?.syncIssues
+  );
   const canLookAgain = brief !== undefined && onLookAgain !== undefined;
   const noAiReason =
     brief !== undefined && !brief.canMake
@@ -129,51 +170,49 @@ export const HomeGreeting = ({
           {words} <span {...stylex.props(homeStyles.name)}>{first}</span>
         </Heading>
       </div>
-      {complete ? (
-        <p {...stylex.props(homeStyles.said, arrival.rise)}>
-          <Text as="span" color="muted" size="lg">
-            {now}
-          </Text>
-          <Text as="span" color="muted" size="lg">
-            {next}
-            {canLookAgain ? (
-              <>
-                {" "}
-                <Why why={noAiReason}>
-                  <button
-                    aria-busy={looking || undefined}
-                    aria-disabled={looking || !brief.canMake || undefined}
-                    aria-label={looking ? t`Checking…` : undefined}
-                    onClick={() => {
-                      if (!looking && brief.canMake) {
-                        onLookAgain();
-                      }
-                    }}
-                    type="button"
-                    {...stylex.props(
-                      listStyles.again,
-                      focusRingText,
-                      looking ? listStyles.againChecking : listStyles.againLink,
-                      !brief.canMake && listStyles.againOff
-                    )}
-                  >
-                    {looking ? (
-                      <span {...stylex.props(listStyles.checkingShimmer)}>
-                        <Shimmer>{t`Checking…`}</Shimmer>
-                      </span>
-                    ) : (
-                      t({
-                        message: "Look again",
-                        context: "Grasp checks the connected apps again",
-                      })
-                    )}
-                  </button>
-                </Why>
-              </>
-            ) : null}
-          </Text>
-        </p>
-      ) : null}
+      <p {...stylex.props(homeStyles.said, arrival.rise)}>
+        <Text as="span" color="muted" size="lg">
+          {now}
+        </Text>
+        <Text as="span" color="muted" size="lg">
+          {next}
+          {canLookAgain ? (
+            <>
+              {next === "" ? null : " "}
+              <Why why={noAiReason}>
+                <button
+                  aria-busy={looking || undefined}
+                  aria-disabled={looking || !brief.canMake || undefined}
+                  aria-label={looking ? t`Checking…` : undefined}
+                  onClick={() => {
+                    if (!looking && brief.canMake) {
+                      onLookAgain();
+                    }
+                  }}
+                  type="button"
+                  {...stylex.props(
+                    listStyles.again,
+                    focusRingText,
+                    looking ? listStyles.againChecking : listStyles.againLink,
+                    !brief.canMake && listStyles.againOff
+                  )}
+                >
+                  {looking ? (
+                    <span {...stylex.props(listStyles.checkingShimmer)}>
+                      <Shimmer>{t`Checking…`}</Shimmer>
+                    </span>
+                  ) : (
+                    t({
+                      message: "Look again",
+                      context: "Grasp checks the connected apps again",
+                    })
+                  )}
+                </button>
+              </Why>
+            </>
+          ) : null}
+        </Text>
+      </p>
     </div>
   );
 };

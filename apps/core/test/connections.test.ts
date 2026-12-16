@@ -7,6 +7,7 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { vendorServers } from "../../connect/vendor-servers.ts";
 import { requestGranted } from "./apps.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -478,6 +479,65 @@ describe("connecting an account in relay mode", () => {
       connection: "active",
     });
   });
+
+  it("signs the relay's state for a built-in that signs in with Grasp's own app, and never once it signs in with the company's client", async () => {
+    // As no one connected it before, whatever an earlier try left.
+    await connectDb()
+      .prepare("DELETE FROM connectors WHERE id = 'sample-notes'")
+      .run();
+    const { session } = await signedInWithRole(idp, "admin");
+    const { core } = await openRpc(session, {
+      origin: hostedOrigin,
+      coreEnv: relayEnv,
+    });
+    /** Where the sign-in `url` starts returns to, and what the relay makes of its state. */
+    const askedOf = async (url: string) => {
+      const asked = new URL(url).searchParams;
+      const returned = new URL(asked.get("redirect_uri") ?? "");
+      const atRelay = new URL(`${relayOrigin}/callback/connections`);
+      atRelay.searchParams.set("state", asked.get("state") ?? "");
+      const relayed = readRelayRequest(atRelay, "production");
+      return {
+        client: asked.get("client_id"),
+        returned: `${returned.origin}${returned.pathname}`,
+        signed:
+          relayed !== null &&
+          (await relayStateValid(env.ROUTER_SECRET, relayed)),
+        onward:
+          relayed === null
+            ? null
+            : new URL(relayTarget(atRelay, relayed)).origin,
+      };
+    };
+    const { connections } = core.authenticate();
+    const asked = {
+      provider: "sample-notes",
+      scope: "personal",
+      returnTo: "/connectors",
+    } as const;
+    const grasps = await connections.start(asked);
+    const companys = await connections.start({
+      ...asked,
+      client: { id: "acme-notes", secret: "acme-notes-secret" },
+    });
+    expect({
+      grasps: await askedOf(grasps.url),
+      companys: await askedOf(companys.url),
+    }).toStrictEqual({
+      grasps: {
+        client: "grasp-sample-notes",
+        returned: `${relayOrigin}/callback/connections`,
+        signed: true,
+        onward: hostedOrigin,
+      },
+      companys: {
+        client: "acme-notes",
+        returned: `${hostedOrigin}/api/connections/callback`,
+        signed: false,
+        onward: null,
+      },
+    });
+  });
 });
 
 /** Someone signed in's `connections`. */
@@ -541,44 +601,15 @@ describe("the catalog", () => {
         group: "Other",
         auth: "key",
       },
-      {
-        entry: "connector:attio",
-        group: "CRM",
+      ...vendorServers.map(({ name, catalog }) => ({
+        entry: `connector:${name}`,
+        group: catalog.group,
         auth: "managed",
-      },
+      })),
       {
-        entry: "connector:blitz",
-        group: "CRM",
-        auth: "managed",
-      },
-      {
-        entry: "connector:canva",
-        group: "Design and media",
-        auth: "managed",
-      },
-      {
-        entry: "connector:granola",
+        // Connect's sample built-in that signs in with Grasp's own app.
+        entry: "connector:sample-notes",
         group: "Files and documents",
-        auth: "managed",
-      },
-      {
-        entry: "connector:lemlist",
-        group: "CRM",
-        auth: "managed",
-      },
-      {
-        entry: "connector:linear",
-        group: "Projects and tasks",
-        auth: "managed",
-      },
-      {
-        entry: "connector:notion",
-        group: "Files and documents",
-        auth: "managed",
-      },
-      {
-        entry: "connector:sentry",
-        group: "Developer tools",
         auth: "managed",
       },
     ]);
@@ -773,14 +804,8 @@ describe("offering catalog entries", () => {
         "sample-key:true",
         "sample-host:true",
         "sample-login-host:true",
-        "attio:true",
-        "blitz:true",
-        "canva:true",
-        "granola:true",
-        "lemlist:true",
-        "linear:true",
-        "notion:true",
-        "sentry:true",
+        ...vendorServers.map(({ name }) => `${name}:true`),
+        "sample-notes:true",
       ],
       ours: false,
       anna: [
@@ -791,14 +816,8 @@ describe("offering catalog entries", () => {
         "native:sample-key",
         "native:sample-host",
         "native:sample-login-host",
-        "connector:attio",
-        "connector:blitz",
-        "connector:canva",
-        "connector:granola",
-        "connector:lemlist",
-        "connector:linear",
-        "connector:notion",
-        "connector:sentry",
+        ...vendorServers.map(({ name }) => `connector:${name}`),
+        "connector:sample-notes",
       ],
     });
     const refused = await auditedDuring(async () => {
@@ -897,14 +916,8 @@ describe("offering catalog entries", () => {
       "native:sample-key",
       "native:sample-host",
       "native:sample-login-host",
-      "connector:attio",
-      "connector:blitz",
-      "connector:canva",
-      "connector:granola",
-      "connector:lemlist",
-      "connector:linear",
-      "connector:notion",
-      "connector:sentry",
+      ...vendorServers.map(({ name }) => `connector:${name}`),
+      "connector:sample-notes",
       `connector:${connector}`,
     ]);
   });

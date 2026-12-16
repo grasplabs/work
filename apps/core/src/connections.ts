@@ -33,6 +33,7 @@ import {
   blockSuiteToolsSchema,
   connectionToolChoicesRequestSchema,
   connectorToolsRequestSchema,
+  publicServerUrlSchema,
   suiteToolsRequestSchema,
   releaseNameSchema,
   returnPathMaxLength,
@@ -52,6 +53,7 @@ import type {
   ConnectionsApi,
   ConnectionToolChoices,
   ConnectorTools,
+  ServerCheck,
   ListedConnection,
   RevocationToDo,
   OfferedCatalog,
@@ -875,11 +877,10 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     // What its manifest will hold, refused here as the manifest refuses it
     // (plain HTTP only inside the company's network, with a key in a
     // header there) rather than as a build that failed.
-    const mcp = mcpManifestSchema.safeParse(fields.mcp);
-    if (!mcp.success) {
+    if (!mcpManifestSchema.safeParse(fields.mcp).success) {
       return await refuse(connectionErrors.create("connection.invalid"));
     }
-    const source = mcpConnectorSource({ ...fields, mcp: mcp.data });
+    const source = mcpConnectorSource(fields);
     let built: z.infer<typeof connectorBuildSchema> | undefined;
     try {
       built = connectorBuildSchema.safeParse(
@@ -920,6 +921,36 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         ? { client: auth.client }
         : {}),
     });
+  }
+
+  /**
+   * What adding the MCP server at `url` needs, asked by the signed-in
+   * person before they add it: connect checks the role again, then the
+   * address as adding it does, keeps nothing and audits it; what core
+   * refuses first, it audits itself.
+   */
+  async checkServer(url: unknown): Promise<ServerCheck> {
+    const person = await this.#person();
+    const parsed = publicServerUrlSchema.safeParse(url);
+    const refuse = async (refusal: CodedError): Promise<never> => {
+      await keepAuditEvent(this.#env, drizzle(this.#env.DB), {
+        actor: actorOf(person),
+        action: "connector.checked",
+        detail: {
+          ...(parsed.success && { host: new URL(parsed.data).host }),
+          outcome: "refused",
+          reason: refusal.code,
+        },
+      });
+      throw refusal;
+    };
+    if (!isAdmin(person.role)) {
+      return await refuse(roleErrors.create("role.forbidden"));
+    }
+    if (!parsed.success) {
+      return await refuse(connectionErrors.create("connection.invalid"));
+    }
+    return await this.#env.CONNECT.checkServer({ person, url: parsed.data });
   }
 
   /**

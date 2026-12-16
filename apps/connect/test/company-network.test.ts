@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { outbound } from "../src/company-network.ts";
+import { headerCredential } from "../src/credential.ts";
 import { connections } from "../src/db/schema.ts";
 import { addConnector } from "../src/mcp-connectors.ts";
 import { connectWithKey } from "../src/oauth.ts";
@@ -299,11 +300,7 @@ describe("a shared connection reached through the company network", () => {
           redirects: ["*.storage.test"],
         },
       ],
-      credential: {
-        header: "x-api-key",
-        value: companyNetworkKey,
-        secret: companyNetworkKey,
-      },
+      credential: headerCredential("x-api-key", companyNetworkKey),
       companyNetwork: address,
     });
     const downloaded = await exports

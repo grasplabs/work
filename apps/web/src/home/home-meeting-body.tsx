@@ -571,7 +571,9 @@ const MeetingDetails = ({
 export const HomeMeetingBody = ({
   act,
   entry,
+  prep,
 }: {
+  prep: readonly string[] | undefined;
   act: CardAct;
   entry: Extract<HomeBriefEntry, { kind: "meeting" }>;
 }) => {
@@ -590,6 +592,18 @@ export const HomeMeetingBody = ({
         proximity={proximity}
         when={when}
       />
+      {prep !== undefined &&
+      entry.at !== null &&
+      Date.parse(entry.at) > now.getTime() ? (
+        <div {...stylex.props(styles.context)}>
+          <Text as="span" color="muted" size="xs">{t`From the Brain`}</Text>
+          {prep.map((fact) => (
+            <p key={fact} {...stylex.props(styles.description)}>
+              {fact}
+            </p>
+          ))}
+        </div>
+      ) : null}
       <div {...stylex.props(cardStyles.foot)}>
         {canJoin && entry.joinUrl !== null ? (
           <Button asChild>

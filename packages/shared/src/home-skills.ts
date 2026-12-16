@@ -14,6 +14,7 @@ export const homeSkillLimits = {
   title: 60,
   summary: 240,
   whyContext: 140,
+  dismissLabel: 28,
   optionLabel: 24,
   followUpLabel: 28,
   followUpSummary: 140,
@@ -69,6 +70,28 @@ const displayLine = (max: number) =>
       message: "A line shown on Home holds no address or link",
     });
 
+/** A dismiss button never carries markup, links, digits or invisible formatting.
+ * Check the raw input before any trimming, including line breaks at its ends. */
+export const homeDismissLabelSchema = z
+  .string()
+  .max(homeSkillLimits.dismissLabel)
+  .refine((value) => {
+    if (
+      value.length > homeSkillLimits.dismissLabel ||
+      /\p{Default_Ignorable_Code_Point}/u.test(value)
+    ) {
+      return false;
+    }
+    const words = value.split(" ");
+    return (
+      words.length >= 2 &&
+      words.length <= 4 &&
+      words.every((word) =>
+        /^\p{L}[\p{L}\p{M}]*(?:['’-]\p{L}[\p{L}\p{M}]*)*$/u.test(word)
+      )
+    );
+  });
+
 /** Text a draft holds: what would be sent, so several lines. */
 const draftText = z.string().trim().min(1).max(10_000);
 
@@ -112,6 +135,13 @@ export const homeTriageCardSchema = z
     priority: z.int().min(1).max(5),
     title: displayLine(homeSkillLimits.title),
     summary: displayLine(homeSkillLimits.summary),
+    // A bad button label must never cost the person the card.
+    dismissLabel: z
+      .unknown()
+      .transform(
+        (value) => homeDismissLabelSchema.safeParse(value).data ?? null
+      )
+      .default(null),
     consultSkills: z
       .array(skillNameSchema)
       .max(homeSkillLimits.consultSkills)

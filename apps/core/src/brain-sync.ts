@@ -20,8 +20,10 @@ import type {
   BrainPagePart,
   BrainSourcesHeld,
   BrainSyncPlaces,
+  BrainSyncState,
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
+import { withinTime } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
 import {
@@ -49,7 +51,7 @@ import { uploadTypes } from "@grasp-os/shared/uploads";
 import type { UploadMediaType } from "@grasp-os/shared/uploads";
 import { connectorEventSchema } from "@grasp-os/shared/workflows";
 import { clockLeaseMs, clockPeriods } from "@grasp-os/workerflow/clock";
-import { and, asc, eq, isNotNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -89,6 +91,7 @@ import {
   connectionAudiences,
   connectionBrainErasures,
   homeBriefDue,
+  notifications,
   personErasures,
   users,
 } from "./db/core/schema.ts";
@@ -2178,19 +2181,208 @@ const isoOf = (ms: number | null): string | null =>
   ms === null ? null : new Date(ms).toISOString();
 
 /**
+ * Where a declared sync's places stand at connect, for the staff's view
+ * of the Brain (`syncForStaff`): failing (a read failed, or the vendor's
+ * rate limit holds it), its latest error by code and time (a failure's
+ * when it was, a rate limit's since when it holds), behind since when (a
+ * run of the clock went by without connect reading a place due), and why
+ * a place couldn't be read there, if one couldn't
+ * (`BrainSyncConnection.unread`).
+ */
+interface SyncStanding {
+  failing: boolean;
+  error: { code: string; at: number } | null;
+  behindSince: number | null;
+  unread: BrainSyncConnection["unread"];
+}
+
+/**
+ * Where one place stands at connect at `now`, from connect's state of it
+ * (`BrainSyncState`): codes core names, never what a vendor said. A
+ * connection that needs connecting again is `sync.inactive`, a failure
+ * `sync.failed` and a rate limit `sync.throttled`, as a native source's;
+ * the first before the others, which end only once it is connected again.
+ */
+const placeAtConnect = (state: BrainSyncState, now: number): SyncStanding => {
+  let error: SyncStanding["error"] = null;
+  if (state.inactiveAt !== null) {
+    error = { code: "sync.inactive", at: state.inactiveAt };
+  } else if (state.failedAt !== null) {
+    error = { code: "sync.failed", at: state.failedAt };
+  } else if (state.limitedSince !== null) {
+    error = { code: "sync.throttled", at: state.limitedSince };
+  }
+  return {
+    failing: error !== null,
+    error,
+    behindSince: state.pollAt < now - pollMs ? state.pollAt : null,
+    unread: undefined,
+  };
+};
+
+/** A place connect couldn't say anything of, and why. */
+const unreadAtConnect = (
+  unread: NonNullable<SyncStanding["unread"]>
+): SyncStanding => ({
+  failing: false,
+  error: null,
+  behindSince: null,
+  unread,
+});
+
+/** The earlier of two times, either null for none. */
+const earlierOf = (one: number | null, other: number | null): number | null => {
+  if (one === null) {
+    return other;
+  }
+  return other === null ? one : Math.min(one, other);
+};
+
+/**
+ * Two places, or a native sync's view and connect's, as one connection's
+ * sync: failing if either is, the later error, the earlier behind, and
+ * connect unreachable over a place it doesn't read.
+ */
+const mergedAtConnect = (
+  one: SyncStanding,
+  other: SyncStanding
+): SyncStanding => {
+  let error = one.error ?? other.error;
+  if (one.error !== null && other.error !== null) {
+    error = other.error.at > one.error.at ? other.error : one.error;
+  }
+  return {
+    failing: one.failing || other.failing,
+    error,
+    behindSince: earlierOf(one.behindSince, other.behindSince),
+    unread:
+      one.unread === "unreachable" || other.unread === "unreachable"
+        ? "unreachable"
+        : (one.unread ?? other.unread),
+  };
+};
+
+/**
+ * How long staff's read waits for connect's answer: well inside the time
+ * the admin gives the whole read (its `healthTimeoutMs`, 5 s), so a slow
+ * connect leaves the rest of Brain health to show.
+ */
+export const connectStatesWithinMs = 3000;
+
+/**
+ * Where every source of the Brain's stands at connect, in one call; none
+ * when connect can't be reached or doesn't answer within
+ * {@link connectStatesWithinMs}, which is logged: the places it reads are
+ * then said to be unread, never fine.
+ */
+const statesAtConnect = async (
+  env: Pick<Env, "CONNECT">
+): Promise<BrainSyncState[] | undefined> => {
+  try {
+    return await withinTime(
+      async () => await env.CONNECT.brainSyncStates(),
+      connectStatesWithinMs
+    );
+  } catch (error) {
+    log.warn("brain.sync.staff_connect_unread", errorFields(error));
+    return undefined;
+  }
+};
+
+/** A place of a connection's sync, as a key. */
+const placeOf = (row: {
+  connectionId: string;
+  feed: string;
+  place: string;
+}): string => JSON.stringify([row.connectionId, row.feed, row.place]);
+
+/**
+ * Where each connection's declared syncs stand at connect, by
+ * `${connection}\n${feed}`: each place core keeps (`declared`, its rows
+ * without a kind), and each place connect reads that core keeps no row of
+ * yet, as before a first page applied (a library deleted before it was
+ * ever read), with its connection's provider. A place core dropped counts
+ * no more, whatever connect still reads there. A place core keeps that
+ * connect doesn't read is `not_read`; every place core keeps is
+ * `unreachable` when connect didn't answer (`states` undefined).
+ */
+const declaredAtConnect = (
+  declared: readonly {
+    connectionId: string;
+    feed: string;
+    place: string;
+    provider: string;
+    dropped: boolean;
+  }[],
+  states: readonly BrainSyncState[] | undefined,
+  now: number
+): Map<string, SyncStanding & { provider: string | undefined }> => {
+  const kept = new Set(declared.map(placeOf));
+  const read = new Map((states ?? []).map((state) => [placeOf(state), state]));
+  const synced = new Map<
+    string,
+    SyncStanding & { provider: string | undefined }
+  >();
+  const addPlace = (
+    row: { connectionId: string; feed: string },
+    at: SyncStanding,
+    provider?: string
+  ) => {
+    const key = `${row.connectionId}\n${row.feed}`;
+    const known = synced.get(key);
+    synced.set(key, {
+      ...(known === undefined ? at : mergedAtConnect(known, at)),
+      provider: known?.provider ?? provider,
+    });
+  };
+  for (const row of declared) {
+    if (row.dropped) {
+      continue;
+    }
+    const state = read.get(placeOf(row));
+    if (states === undefined) {
+      addPlace(row, unreadAtConnect("unreachable"), row.provider);
+    } else {
+      addPlace(
+        row,
+        state === undefined
+          ? unreadAtConnect("not_read")
+          : placeAtConnect(state, now),
+        row.provider
+      );
+    }
+  }
+  for (const state of states ?? []) {
+    if (!kept.has(placeOf(state))) {
+      addPlace(state, placeAtConnect(state, now), state.provider);
+    }
+  }
+  return synced;
+};
+
+/**
  * Native sync for the staff's view of the Brain (brain-report.ts,
  * GRA-1817): each synced connection, sync by sync, from its sources' rows
  * alone, never whose it is, its account, its places or anything it holds;
  * and how many sources' relists are past their day, counted over the same
- * rows. The connection is named by a hash of its ID; a dropped place
- * counts no more. Two reads, whatever the number of connections: the
- * sources, grouped, and how many items each holds in a store.
+ * rows. A connector's declared sync, which connect reads (its rows here
+ * never due), is merged with where connect says its places stand
+ * (`declaredAtConnect`), read in one call for every place: its connection
+ * to connect again, failing, rate limited or behind, as a native one says each, never its relist; a place
+ * connect reads that has no row here yet as its connection's sync too;
+ * and a place connect doesn't read, or every place when connect didn't
+ * answer, as unread, never fine. Whether connect answered is said of the
+ * whole, as it may read syncs core keeps no row of. The connection is named by a hash of its ID; a
+ * dropped place counts no more. Three reads here and one call to connect,
+ * whatever the number of connections: the sources, grouped, how many
+ * items each holds in a store, and the declared sync's places.
  */
 export const syncForStaff = async (
-  env: Pick<Env, "DB">
+  env: Pick<Env, "DB" | "CONNECT">
 ): Promise<{
   overdueRelists: number;
   connections: BrainSyncConnection[];
+  connectAnswered: boolean;
 }> => {
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -2198,7 +2390,7 @@ export const syncForStaff = async (
   const place = sql`${s.place} <> ${placesListing}`;
   const latestError = (column: SQL) =>
     sql`(SELECT ${column} FROM ${brainSyncSources} AS e WHERE e.connection_id = ${s.connectionId} AND e.feed = ${s.feed} AND e.dropped = 0 AND e.last_error_at IS NOT NULL ORDER BY e.last_error_at DESC LIMIT 1)`;
-  const [rows, held] = await Promise.all([
+  const [rows, held, declared, states] = await Promise.all([
     db
       .select({
         connectionId: s.connectionId,
@@ -2230,12 +2422,69 @@ export const syncForStaff = async (
       .where(isNotNull(brainSyncItems.store))
       .groupBy(brainSyncItems.connectionId, brainSyncItems.feed)
       .all(),
+    db
+      .select({
+        connectionId: s.connectionId,
+        feed: s.feed,
+        place: s.place,
+        // Its own, so a place added between this read and the grouped
+        // one still names its provider.
+        provider: s.provider,
+        dropped: s.dropped,
+      })
+      .from(s)
+      .where(isNull(s.kind))
+      .all(),
+    statesAtConnect(env),
   ]);
   const itemsOf = new Map(
     held.map((row) => [`${row.connectionId}\n${row.feed}`, row.items])
   );
+  const atConnect = declaredAtConnect(declared, states, now);
+  const fromRows = rows.map((row) => {
+    const key = `${row.connectionId}\n${row.feed}`;
+    const ownView: SyncStanding = {
+      failing: row.failing === 1,
+      error:
+        row.errorCode === null || row.errorAt === null
+          ? null
+          : { code: row.errorCode, at: row.errorAt },
+      behindSince: row.behindSince,
+      unread: undefined,
+    };
+    const there = atConnect.get(key);
+    atConnect.delete(key);
+    return {
+      row,
+      view: there === undefined ? ownView : mergedAtConnect(ownView, there),
+      // Native sources' relists alone: a declared sync's rows here are
+      // never due, so never late. Connect keeps when a declared place's
+      // relist is due in each source's own object, and reading thousands
+      // of them on a staff page is not acceptable, so connect's view says
+      // nothing of it; a time connect stores with the source is a later
+      // change.
+      relistsOverdue: row.relistsOverdue,
+    };
+  });
+  // Places connect reads of a connection's sync core keeps no row of yet:
+  // no page of it applied, so listing from the start, holding nothing.
+  const fromConnect = [...atConnect].map(([key, view]) => {
+    const [connectionId = "", feed = ""] = key.split("\n");
+    return {
+      row: {
+        connectionId,
+        feed,
+        provider: view.provider ?? "",
+        listing: 1,
+        relisting: 0,
+        syncedAt: null,
+      },
+      view,
+      relistsOverdue: 0,
+    };
+  });
   const connections = await Promise.all(
-    rows.map(async (row) => {
+    [...fromRows, ...fromConnect].map(async ({ row, view, relistsOverdue }) => {
       const hash = await sha256Hex(row.connectionId);
       return {
         connection: hash.slice(0, 12),
@@ -2244,23 +2493,31 @@ export const syncForStaff = async (
         phase: phaseOf(row),
         items: itemsOf.get(`${row.connectionId}\n${row.feed}`) ?? 0,
         syncedAt: isoOf(row.syncedAt),
-        behindSince: isoOf(row.behindSince),
-        relistOverdue: row.relistsOverdue > 0,
+        behindSince: isoOf(view.behindSince),
+        relistOverdue: relistsOverdue > 0,
         error:
-          row.errorCode === null || row.errorAt === null
+          view.error === null
             ? null
-            : { code: row.errorCode, at: new Date(row.errorAt).toISOString() },
-        failing: row.failing === 1,
+            : {
+                code: view.error.code,
+                at: new Date(view.error.at).toISOString(),
+              },
+        failing: view.failing,
+        ...(view.unread === undefined ? {} : { unread: view.unread }),
       };
     })
   );
   return {
-    overdueRelists: rows.reduce((sum, row) => sum + row.relistsOverdue, 0),
+    overdueRelists: [...fromRows, ...fromConnect].reduce(
+      (sum, { relistsOverdue }) => sum + relistsOverdue,
+      0
+    ),
     connections: connections.toSorted(
       (one, other) =>
         one.connection.localeCompare(other.connection) ||
         one.feed.localeCompare(other.feed)
     ),
+    connectAnswered: states !== undefined,
   };
 };
 
@@ -3272,7 +3529,9 @@ export interface SyncDisconnect {
  * for a person's own, everything synced into their own store erased at
  * once, in one call (the connection's group, closed, so a late add in it
  * is refused); then, for a shared one too, in one batch, the connection closed here (nothing
- * named under it again), its sources gone, and the erasure of what it
+ * named under it again), its sources gone, the notices that one of them
+ * stopped gone (connector-source-notices.ts, which writes none once it is
+ * closed), and the erasure of what it
  * synced into the shared store owed to the clock (`stepSyncErasure`). A
  * repeat of the same disconnect changes nothing. Throws when the Brain or
  * the database failed: the disconnect is held for the next drain.
@@ -3315,6 +3574,17 @@ export const closeSyncOfDisconnect = async (
     db
       .delete(brainSyncSequences)
       .where(eq(brainSyncSequences.connectionId, connectionId)),
+    db
+      .delete(notifications)
+      .where(
+        and(
+          eq(notifications.connectionId, connectionId),
+          inList(notifications.type, [
+            "brain_sync_stopped",
+            "company_brain_sync_stopped",
+          ])
+        )
+      ),
   ]);
 };
 

@@ -14,6 +14,7 @@ import type {
   BrainPlace,
   BrainSources,
   BrainSourcesHeld,
+  BrainSyncState,
   CompanyToolClass,
   ConnectionEvent,
   EventListener,
@@ -3635,6 +3636,56 @@ export const syncBrainDelta = async (
     })),
     behind: [...behind, ...signedOut].map(({ id }) => id),
   };
+};
+
+/**
+ * `ConnectApi.brainSyncStates`: where each source of the Brain's stands
+ * (`BrainSyncState`), for the staff's view of the Brain: its row, read in
+ * one statement with its connection's provider, never a workflow's source
+ * nor one of a disconnected connection (its source is stopping). Its
+ * index is never read: one Durable Object per source, thousands for a
+ * company, is no read for a staff page. The latest failed read is when
+ * its row was last written while it fails: each failed read writes it
+ * (`failSyncRead`, `waitedOutLimit`), as does a page its listing reads
+ * within the stretch (`failuresKept`), which goes on with it. A source
+ * whose connection needs connecting again is not read and fails no more
+ * (`pollDue`), so that is said of its connection: when its row was last
+ * written, as it was marked so (tokens.ts `markDead`). Nothing a
+ * vendor said is kept on the row, so none is answered.
+ */
+export const brainSyncStates = async (env: Env): Promise<BrainSyncState[]> => {
+  const rows = await drizzle(env.DB)
+    .select({
+      connectionId: eventSources.connectionId,
+      type: eventSources.type,
+      resource: eventSources.resource,
+      failures: eventSources.failures,
+      updatedAt: eventSources.updatedAt,
+      limitedSince: eventSources.limitedSince,
+      pollAt: eventSources.pollAt,
+      provider: connections.provider,
+      status: connections.status,
+      connectionUpdatedAt: connections.updatedAt,
+    })
+    .from(eventSources)
+    .innerJoin(connections, eq(connections.id, eventSources.connectionId))
+    .where(
+      and(
+        eq(eventSources.consumer, "brain"),
+        not(eq(connections.status, "disconnected"))
+      )
+    );
+  return rows.map((row): BrainSyncState => ({
+    connectionId: row.connectionId,
+    provider: row.provider,
+    feed: feedOfType(row.type),
+    place: row.resource,
+    failedAt: row.failures > 0 ? row.updatedAt.getTime() : null,
+    inactiveAt:
+      row.status === "active" ? null : row.connectionUpdatedAt.getTime(),
+    limitedSince: row.limitedSince?.getTime() ?? null,
+    pollAt: row.pollAt.getTime(),
+  }));
 };
 
 /**

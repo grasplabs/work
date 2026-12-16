@@ -7,6 +7,7 @@ import type { UserWorkspaceConfig } from "vite-plus";
 
 import { int8Model } from "../../packages/embed/test/test-model-files.ts";
 import { oxcParseTestConfig } from "../../packages/runtime/oxc-parse-test-config.ts";
+import { appClients } from "../connect/test/provider-config.ts";
 import { digestModuleOf, testBlueprintsModule } from "./build-blueprints.ts";
 import { buildSteps, lastBuildStep } from "./build-steps.ts";
 import { connectBundle, connectModules } from "./test/build-connect.ts";
@@ -414,10 +415,13 @@ export const coreProject = (
                 // clients are their entries here: Microsoft 365's, which
                 // Entra there knows, and Google Workspace's, which the
                 // fake Google there knows (Stephen's eval on Google
-                // connects through it).
+                // connects through it), and `sample-notes`'s, which signs
+                // in with Grasp's app at its vendor.
                 APP_OAUTH_CLIENTS: JSON.stringify({
                   microsoft: connectClient,
                   google: googleConnectClient,
+                  "connector:sample-notes":
+                    appClients["connector:sample-notes"],
                 }),
                 // The directory's own Google client (connect's providers.ts).
                 GOOGLE_DIRECTORY_CLIENT_ID: googleDirectoryClient.id,

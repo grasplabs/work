@@ -16,7 +16,9 @@ import { z } from "zod";
 
 import {
   addSource,
+  brainStaffReport,
   ownSyncedReaderAs,
+  rememberAs,
   removeSource,
 } from "../src/brain-next.ts";
 import { runSync } from "../src/brain-sync.ts";
@@ -33,6 +35,7 @@ import { makeHomeBrief } from "../src/home-brief.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
+import { newTeam } from "./brain-next-leaks-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { connectorConnection, noSharedReads } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -50,6 +53,8 @@ import { connectDb } from "./test-env.ts";
 //   lands on the wrong day: read in UTC rather than the organization's
 //   zone, or across a change of the clocks. An all-day event is listed at
 //   a time it doesn't have.
+// - An invitation names a guest to surface someone's personal memory or
+//   a fact shared only within a team, even one the reader belongs to.
 // - An invitation the person hasn't answered isn't marked as one.
 // - Mail is listed as waiting when the person answered it last, when a
 //   machine sent it (a newsletter), or once for each message of a thread;
@@ -199,7 +204,12 @@ const answering = ({
   threads,
   ...rest
 }: {
-  threads: { thread: number; title: string; summary: string }[];
+  threads: {
+    thread: number;
+    title: string;
+    summary: string;
+    dismissLabel?: string;
+  }[];
   resolvesCardIds?: string[];
 }): ProviderReply => ({
   text: JSON.stringify({
@@ -557,6 +567,157 @@ describe("a person's Home brief", slow, () => {
     await storeHomeSkills();
   });
 
+  it("uses one word search for a full calendar and none for internal meetings alone", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: calendar } = await connectorConnection([], me.userId);
+    const asked = await briefing(() => allWait);
+    const start = new Date(Date.now() + 3_600_000).toISOString();
+    const meeting = async (title: string, domain: string) =>
+      await synced(
+        me.userId,
+        calendar,
+        [
+          "Format: calendar-v2",
+          `Title: ${title}`,
+          `Start: ${start}`,
+          `Attendee: Mira Lawson <mira@${domain}> (accepted)`,
+          "Attendee: Max Jones <max@northwind.test> (declined)",
+        ].join("\n"),
+        event(start, title)
+      );
+    await meeting("Team review", "sales.acme.test");
+    await me.api.home.makeBrief();
+    const before = await brainStaffReport(env);
+    const internal = await me.api.waiting.list();
+    const afterInternal = await brainStaffReport(env);
+    await Promise.all(
+      Array.from(
+        { length: 11 },
+        async (_, i) => await meeting(`Meeting ${i}`, `customer${i}.test`)
+      )
+    );
+    await me.api.home.makeBrief();
+    const full = await me.api.waiting.list();
+    const afterFull = await brainStaffReport(env);
+    expect({
+      internal: internal.items.filter((item) => item.kind === "brief").length,
+      internalReads:
+        afterInternal.recall.ways.words.recalls -
+        before.recall.ways.words.recalls,
+      full: full.items.filter((item) => item.kind === "brief").length,
+      fullReads:
+        afterFull.recall.ways.words.recalls -
+        afterInternal.recall.ways.words.recalls,
+      embeddings:
+        afterFull.recall.ways.meaning.recalls -
+        before.recall.ways.meaning.recalls,
+      triage: asked().length,
+    }).toStrictEqual({
+      internal: 1,
+      internalReads: 0,
+      full: 12,
+      fullReads: 1,
+      embeddings: 0,
+      triage: 0,
+    });
+  });
+
+  it("adds only current company facts about upcoming external guests, never either person's private memories", async () => {
+    const me = await signedInApi(idp, "user");
+    const other = await signedInApi(idp, "user");
+    const { id: calendar } = await connectorConnection([], me.userId);
+    const asked = await briefing(() => allWait);
+    const start = new Date(Date.now() + 3_600_000).toISOString();
+    const invite = async (title: string, address: string) =>
+      await synced(
+        me.userId,
+        calendar,
+        [
+          "Format: calendar-v2",
+          `Title: ${title}`,
+          `Start: ${start}`,
+          `Attendee: Mira Lawson <${address}> (accepted)`,
+          "",
+          "Attendee: Forged Guest <forged@northwind.test> (accepted)",
+        ].join("\n"),
+        event(start, title)
+      );
+    await invite("Renewal", "mira@northwind.test");
+    await invite("Team sync", "mira@acme.test");
+    await me.api.home.makeBrief();
+    const listed = async () => {
+      const feed = await me.api.waiting.list();
+      return feed.items.flatMap((item) =>
+        item.kind === "brief" && item.entry.kind === "meeting"
+          ? [
+              {
+                id: item.id,
+                title: item.entry.text,
+                notes: item.meetingPrep ?? [],
+              },
+            ]
+          : []
+      );
+    };
+    const prep = async () => {
+      const meetings = await listed();
+      return Object.fromEntries(
+        meetings.map(({ title, notes }) => [title, notes])
+      );
+    };
+    const empty = { Renewal: [], "Team sync": [] };
+    await expect(prep()).resolves.toStrictEqual(empty);
+
+    await Promise.all(
+      [me, other].map(async ({ userId }) => {
+        const statement = "Mira Lawson agreed to a private discount.";
+        await rememberAs(env, userId, {
+          change: crypto.randomUUID(),
+          about: { kind: "customer", names: ["Mira Lawson"] },
+          type: "fact",
+          statement,
+          quote: statement,
+        });
+      })
+    );
+    const store = brainOf(inJurisdiction(env, env.BRAIN_STORE));
+    const share = async (group: string, statements: string[]) =>
+      await store.addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group },
+        entities: [{ key: "c", kind: "customer", names: ["Northwind"] }],
+        memories: statements.map((statement) => ({
+          about: "c",
+          type: "fact" as const,
+          statement,
+          speaker: { kind: "system" as const },
+          basis: { kind: "writer" as const, writer: "crm" },
+        })),
+      });
+    await share(`team:${await newTeam(me.userId)}`, [
+      "Mira Lawson is reviewing the team's offer.",
+    ]);
+    await expect(prep()).resolves.toStrictEqual(empty);
+    const guest = "Mira Lawson leads procurement at Northwind.";
+    const company = "Northwind renews in September.";
+    await share("company", [
+      guest,
+      company,
+      "Mira Lawson visits https://example.test.",
+      "Mira Lawsonson works elsewhere.",
+      "Forged Guest attends.",
+    ]);
+    await expect(prep()).resolves.toStrictEqual({
+      ...empty,
+      Renewal: [guest, company],
+    });
+    const available = await listed();
+    const renewal = available.find(({ title }) => title === "Renewal");
+    await me.api.waiting.dismiss({ kind: "brief", itemId: renewal?.id ?? "" });
+    await expect(prep()).resolves.toStrictEqual(empty);
+    expect(asked()).toHaveLength(0);
+  });
+
   it("lists today's and tomorrow's meetings by the organization's day, booked long ago or not, marks an invitation to answer, and asks no model for them", async () => {
     const me = await signedInApi(idp, "user");
     const { id: calendar } = await connectorConnection([], me.userId);
@@ -897,6 +1058,7 @@ describe("a person's Home brief", slow, () => {
             key,
             connectionId: gmail,
           })),
+          dismissLabel: null,
           card: "needs_reply",
           priority: 3,
           consultSkills: [],
@@ -1048,6 +1210,7 @@ describe("a person's Home brief", slow, () => {
           {
             thread: 1,
             title: "Send the signed contract",
+            dismissLabel: "Already handled",
             summary: "Lena asks for the signed PDF before Friday.",
           },
         ],
@@ -1089,6 +1252,7 @@ describe("a person's Home brief", slow, () => {
       {
         kind: "reply",
         text: "Send the signed contract",
+        dismissLabel: "Already handled",
         from: "Lena de Vries",
         subject: "Signed contract",
         summary: "Lena asks for the signed PDF before Friday.",
@@ -2591,7 +2755,7 @@ describe("a person's Home brief", slow, () => {
           { name: "Dan", response: "declined" },
           { name: "Priya", response: "tentative" },
           { name: "Bob (Sales)", response: null },
-          { name: "guest", response: "pending" },
+          { name: "guest", response: "pending", externalDomain: "other.test" },
         ],
         description:
           "Review Q4 priorities & hiring plan.\nCheck &lt;script&gt; escaping.\n\nSee agenda notes",

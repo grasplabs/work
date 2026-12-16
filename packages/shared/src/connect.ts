@@ -28,6 +28,7 @@ import {
 import type { PackageRegistryApi } from "./packages.ts";
 import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
 import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
+import { isRoutingHeader } from "./request-headers.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
 import { eventTypeSchema, recordsChangedSchema } from "./workflows.ts";
@@ -251,18 +252,14 @@ export const connectorClientMetadataPath =
 /** Longest server URL an admin may enter. */
 export const connectorUrlMaxLength = 2048;
 
-/** Headers a connector's key may not go in: connect and HTTP set them. */
+/**
+ * Headers a connector's key may not go in, beside those that route a
+ * request (`isRoutingHeader`): connect sets them, as it does every `mcp-*`.
+ */
 const forbiddenKeyHeaders: ReadonlySet<string> = new Set([
   "accept",
-  "connection",
   "content-length",
   "content-type",
-  "cookie",
-  "host",
-  "mcp-method",
-  "mcp-name",
-  "mcp-protocol-version",
-  "transfer-encoding",
 ]);
 
 /**
@@ -285,14 +282,28 @@ export const connectorKeyHeaderSchema = z
   .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/u)
   .transform((header) => header.toLowerCase())
   .refine(
-    (header) => !forbiddenKeyHeaders.has(header) && !header.startsWith("mcp-"),
+    (header) =>
+      !forbiddenKeyHeaders.has(header) &&
+      !header.startsWith("mcp-") &&
+      !isRoutingHeader(header),
     "A header connect sets itself"
   );
 
-/** The client a server's vendor issued for Grasp, as an admin enters it. */
+/** The ID of a client a server's vendor issued for Grasp. */
+export const connectorClientIdSchema = z.string().min(1).max(512);
+
+/**
+ * The client a server's vendor issued for Grasp, as an admin enters it,
+ * and the hosts they were shown: where it goes (`ServerCheck.tokenHost`),
+ * and where people are sent to sign in (`ServerCheck.authorizationHost`).
+ * Connect uses it at no others: a server may name another sign-in by the
+ * time it is added.
+ */
 const connectorClientSchema = z.strictObject({
-  id: z.string().min(1).max(512),
+  id: connectorClientIdSchema,
   secret: z.string().min(1).max(4096).optional(),
+  tokenHost: z.string().min(1).max(connectorUrlMaxLength),
+  authorizationHost: z.string().min(1).max(connectorUrlMaxLength),
 });
 
 /**
@@ -350,6 +361,62 @@ export const addConnectorSchema = z.strictObject({
   ]),
 });
 export type AddConnector = z.input<typeof addConnectorSchema>;
+
+/**
+ * The address of an MCP server on the public internet, as an admin enters
+ * it: what a connector made from it may hold (`addConnectorSchema`), and
+ * never plain HTTP, which only a server inside the company's network is
+ * reached by.
+ */
+export const publicServerUrlSchema = addConnectorSchema.shape.url.refine(
+  (value) => URL.parse(value)?.protocol === "https:"
+);
+
+/** An admin asking about a server before adding it (`ConnectApi.checkServer`). */
+export const checkServerSchema = z.strictObject({
+  person: connectionPersonSchema,
+  url: publicServerUrlSchema,
+});
+export type CheckServer = z.input<typeof checkServerSchema>;
+
+/**
+ * What a connector made from a server's URL needs from its admin, as the
+ * server answers now, and what to call it. Nothing is kept of it, and
+ * adding the server checks everything again.
+ */
+export interface ServerCheck {
+  /**
+   * What the server calls itself, or else its site's name: text of the
+   * server's, for the admin to correct, held to what a connector's title
+   * may be. `null` when neither gives one.
+   */
+  name: string | null;
+  /**
+   * How people sign in there:
+   * - `registers`: with their account, and it takes Grasp as it is (it
+   *   registers clients, or reads a client ID metadata document);
+   * - `client`: with their account, once an admin registered an app for
+   *   Grasp at the service and enters its client;
+   * - `key`: it says nothing of signing in, so with a key in a header;
+   * - `unsupported`: it signs people in, but not safely enough for Grasp,
+   *   so only a key in a header is left;
+   * - `unknown`: its answer doesn't say.
+   */
+  signIn: "registers" | "client" | "key" | "unsupported" | "unknown";
+  /**
+   * The host of its sign-in's token endpoint, for `registers` and
+   * `client`: where the client an admin enters goes, so they see it first
+   * and send it along (`addConnectorSchema`). `null` for the others, which
+   * name none Grasp can use.
+   */
+  tokenHost: string | null;
+  /**
+   * The host of its sign-in's authorization endpoint, where everyone who
+   * connects it is sent to sign in, which may be another: shown and sent
+   * along as `tokenHost` is, and `null` where that is.
+   */
+  authorizationHost: string | null;
+}
 
 /**
  * A tool name a connector's server may list: MCP's own rule for names (1
@@ -769,13 +836,14 @@ export const releaseNameSchema = z.string().regex(/^\d{2}\.\d{2}\.\d{1,6}$/u);
 /** Longest API key connect takes. */
 export const apiKeyMaxLength = 4096;
 
-/** Longest value a person gives a login's field (a user name, a password). */
+/** Longest value a person gives a sign-in's field (a user name, a password). */
 export const loginFieldMaxLength = 1024;
 
 /**
  * Connects an app that signs in with what the person typed: an API key,
  * which connect checks with the app (its provider record's account
- * lookup), or a login's fields, which connect logs in with. Either is
+ * lookup), or a sign-in's fields, which connect logs in with or sends in
+ * headers as a key. Either is
  * sealed in the token vault, as OAuth tokens are, never comes back out,
  * and never reaches the connector's code.
  */
@@ -802,9 +870,9 @@ export const connectWithKeySchema = z
       .regex(/^[\u0021-\u007E]+$/u, "Not an API key")
       .optional(),
     /**
-     * For an app that signs in with a call (`auth.login`), in place of a
-     * key: each field its login asks for, by name, as the person gave it.
-     * Sealed, and sent only in its login.
+     * For an app that signs in with fields (`auth.login`, `auth.fields`),
+     * in place of a key: each it asks for, by name, as the person gave it.
+     * Sealed, and sent only in its login, or in the headers it names.
      */
     fields: z
       .record(z.string().max(64), z.string().min(1).max(loginFieldMaxLength))
@@ -838,7 +906,7 @@ export const connectWithKeySchema = z
   })
   .refine(
     ({ key, fields }) => (key === undefined) !== (fields === undefined),
-    "A key or a login's fields, one of them"
+    "A key or a sign-in's fields, one of them"
   );
 export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
 
@@ -1268,6 +1336,14 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    */
   addConnector: (request: AddConnector) => Promise<{ id: string }>;
   /**
+   * Asks the MCP server at `url` what adding it needs (`ServerCheck`),
+   * through the same checks of the address as adding it: nothing is
+   * registered there or kept. Refused as adding it would be where the
+   * server is in the catalog already (`connection.connector_exists`).
+   * Admins only; audited.
+   */
+  checkServer: (url: string) => Promise<ServerCheck>;
+  /**
    * A connector's tools as its server lists them to its connections now,
    * with their classes, and the names an admin blocked
    * (`ConnectorToolView`). Admins only.
@@ -1516,7 +1592,7 @@ export const chatConnectionProposalSchema = z.discriminatedUnion("kind", [
     auth: z.discriminatedUnion("kind", [
       z.strictObject({
         kind: z.literal("oauth"),
-        clientId: z.string().min(1).max(512).optional(),
+        clientId: connectorClientIdSchema.optional(),
       }),
       z.strictObject({
         kind: z.literal("header"),
@@ -1620,7 +1696,8 @@ export interface CatalogEntry {
    */
   signInHost?: string;
   /**
-   * For a native app that signs in with a login (`auth.login`), the fields
+   * For a native app that signs in with a login (`auth.login`), or with
+   * fields sent in headers as a key is (`auth.fields`), the fields
    * it asks for, by the names its connector declares, and the one of them
    * that names the account, which is shown as it is typed; every other is
    * secret. Only an admin connects it, as a shared connection, with
@@ -1652,7 +1729,7 @@ export interface CatalogHost {
   under: string | null;
 }
 
-/** A login's fields, by name, and the one that names the account. */
+/** A sign-in's fields, by name, and the one that names the account. */
 export interface CatalogLogin {
   fields: string[];
   account: string;
@@ -1800,6 +1877,17 @@ export const specSchemeSchema = z
   .string()
   .max(specSchemeMaxLength)
   .regex(specSchemePattern);
+
+/**
+ * How an API whose spec doesn't say it answers its lists: the property of
+ * an answer that holds them (`items`), and the query parameter, if it has
+ * one, that counts their pages from 1 (`page`).
+ */
+export const specListSchema = z.strictObject({
+  items: z.string().min(1).max(64),
+  page: z.string().min(1).max(64).optional(),
+});
+export type SpecList = z.infer<typeof specListSchema>;
 
 /**
  * The classes a company turns on or off, rather than tool by tool. `never`
@@ -2825,6 +2913,30 @@ export interface BrainSourcesHeld {
 }
 
 /**
+ * Where one source of the Brain's stands at connect (`brainSyncStates`),
+ * as connect keeps it: the connection, its provider, the sync (`feed`, as
+ * core keeps it) and the place (`''` for the whole connection). Counts
+ * and times alone (ms since the epoch), never what a vendor said: when
+ * the latest of its failed reads in a row was (`failedAt`, null while
+ * none); when its connection came to need connecting again
+ * (`inactiveAt`, null while it doesn't), which connect counts as no
+ * failed read of the source's; since when the vendor's rate limit has had it wait
+ * (`limitedSince`); and when it is read next (`pollAt`).
+ * Never when its daily relist was due: connect keeps that in each
+ * source's own index, and one answer for every source reads none of them.
+ */
+export interface BrainSyncState {
+  connectionId: string;
+  provider: string;
+  feed: string;
+  place: string;
+  failedAt: number | null;
+  inactiveAt: number | null;
+  limitedSince: number | null;
+  pollAt: number;
+}
+
+/**
  * Which stream of its source a page of the Brain's was read from, as its
  * parts say (`brainPagePartSchema`): a listing from the start
  * (`listing`), the daily relist included, which reads the source in full
@@ -3084,6 +3196,12 @@ export interface ConnectApi
   offeredConnectorTools: (
     connectionIds: readonly string[]
   ) => Promise<Record<string, string[]>>;
+  /**
+   * What adding the MCP server at `url` needs, for an admin, as it answers
+   * now: its address checked as adding it checks it, and nothing kept but
+   * the event.
+   */
+  checkServer: (request: CheckServer) => Promise<ServerCheck>;
   /**
    * The connector serving the MCP server at `url` (`mcpServerKey`), if any:
    * a built-in of this release, else one made from a URL; `null` when none
@@ -3506,6 +3624,13 @@ export interface ConnectApi
    */
   syncBrainDelta: (request: BrainDeltaRequest) => Promise<BrainDeltaResult>;
   /**
+   * Where each source of the Brain's stands, every one of them in one
+   * call (`BrainSyncState`), for the staff's view of the Brain (core's
+   * brain-sync.ts `syncForStaff`): never a workflow's source, nor one of
+   * a disconnected connection.
+   */
+  brainSyncStates: () => Promise<BrainSyncState[]>;
+  /**
    * The oldest events of the Brain's sources' pages that are due, at most
    * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:
    * core settles them with `ackBrainPages`, and the ack of a page's last
@@ -3593,6 +3718,8 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.host_invalid":
     "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used.",
+  "connection.field_invalid":
+    "Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters.",
   /** Core's clock asks again until no revoke of theirs is owed. */
   "connection.erase_pending":
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",
@@ -3616,7 +3743,13 @@ export const connectionErrors = defineErrorFamily({
    * leads only to public internet addresses.
    */
   "connection.server_refused":
-    "This address can't be added. Use a public web address that starts with https://, not an IP address.",
+    "Grasp can't find this address on the public internet. Check it for typos, and use a web address that starts with https://, not an IP address. For a server inside your company's network, choose Private company network under Advanced options.",
+  /** A server at an address that may be added gave no answer, or an outage's. */
+  "connection.server_unreachable":
+    "The server at this address didn't answer. Check the address, or try again in a few minutes.",
+  /** Something answered at the address, but not an MCP server. */
+  "connection.server_not_mcp":
+    "There's no MCP server at this address. Look up the exact address in the service's documentation: it often ends in /mcp.",
   /**
    * Its sign-in doesn't follow MCP's authorization (protected-resource and
    * authorization-server metadata, PKCE with S256).
@@ -3635,6 +3768,13 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.client_refused":
     "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.",
+  /**
+   * The token or authorization endpoint a server names as it is added is
+   * on another host than the admin was shown: the client they entered was
+   * sent nowhere.
+   */
+  "connection.sign_in_changed":
+    "This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names.",
   /** Which connector holds the server is in the details (`connectorExistsSchema`). */
   "connection.connector_exists": "This MCP server is already added.",
   "connection.company_network_unavailable":

@@ -36,6 +36,7 @@ import {
   stampMetaKey,
 } from "../../src/connector/protocol.ts";
 import type { Connector } from "../../src/connector/server.ts";
+import { signInHeaders, signInSchema } from "../../src/connector/sign-in.ts";
 
 // A connector as @grasp-os/sdk/connector writes it, and the MCP server it
 // becomes: what it refuses to be defined as, and what a call of each of
@@ -1133,19 +1134,106 @@ describe("a connector's definition", () => {
     });
     expect(() =>
       login({ fields: { user: v.string(), password: v.number() } })
-    ).toThrow("password: a login field is a plain v.string()");
+    ).toThrow("password: a sign-in field is a plain v.string()");
     // The login carries the password: only where the session goes.
     expect(() => login({ url: "https://files.stock.test/api/login" })).toThrow(
       "The login goes to one of the hosts the credential goes to"
     );
-    expect(() => login({ url: `https://${host}/api/login?as=admin` })).toThrow(
-      "without a query string"
-    );
+    for (const end of ["?as=admin", "?", "#as", "#"]) {
+      expect(() => login({ url: `https://${host}/api/login${end}` })).toThrow(
+        "without a query string or fragment"
+      );
+    }
     expect(() =>
       login({
         fields: { user: v.string(), password: v.string(), code: v.string() },
       })
     ).toThrow("The login request sends each field");
+  });
+
+  it("signs in with fields sent in headers, each whole or in base64, checked only where they go", () => {
+    const signedIn = (
+      overrides: Partial<
+        Pick<Parameters<typeof auth.fields>[0], "fields" | "headers" | "check">
+      > = {}
+    ) =>
+      defineConnector({
+        name: "stock",
+        title: "Stock",
+        hosts: [host, "files.stock.test"],
+        auth: auth.fields({
+          hosts: [host],
+          fields: { user: v.string(), password: v.string() },
+          account: "user",
+          headers: {
+            authorization: { prefix: "Basic ", base64: "{user}:{password}" },
+            "user-agent": "Grasp",
+          },
+          check: { url: `https://${host}/api/me`, holds: "/id" },
+          ...overrides,
+        }),
+        tools: {},
+      });
+    const signIn = signInSchema.parse(signedIn().manifest.signIn);
+    expect(signIn).toStrictEqual({
+      kind: "fields",
+      name: "Stock",
+      fields: ["user", "password"],
+      account: "user",
+      headers: {
+        authorization: { prefix: "Basic ", base64: "{user}:{password}" },
+        "user-agent": "Grasp",
+      },
+      check: { url: `https://${host}/api/me`, holds: "/id" },
+    });
+    // A field's text is sent as it is: a placeholder in it stands for nothing.
+    expect(
+      signIn.kind === "fields" &&
+        signInHeaders(signIn, { user: "{password}", password: "pä$&" })
+    ).toStrictEqual({
+      headers: {
+        authorization: "Basic e3Bhc3N3b3JkfTpww6QkJg==",
+        "user-agent": "Grasp",
+      },
+      secrets: [
+        "Basic e3Bhc3N3b3JkfTpww6QkJg==",
+        "e3Bhc3N3b3JkfTpww6QkJg==",
+        "pä$&",
+      ],
+    });
+    const basic = { base64: "{user}:{password}" };
+    const refused: [Parameters<typeof signedIn>[0], string][] = [
+      [
+        { fields: { user: v.string(), password: v.number() } },
+        "password: a sign-in field is a plain v.string()",
+      ],
+      [{ headers: { "x-user": "{user}" } }, "The headers hold each field"],
+      [
+        { headers: { "x-key": basic, "x-other": "{other}" } },
+        "The headers hold each field",
+      ],
+      // Spliced into a header as it is, a field could end it.
+      [
+        { headers: { "x-key": basic, "x-user": "id {user}" } },
+        "A field's whole placeholder",
+      ],
+      [
+        { headers: { "x-key": "{user} {password}" } },
+        "A field's whole placeholder",
+      ],
+      [
+        { fields: { user: v.string() }, headers: { "x-user": "{user}" } },
+        "another is secret",
+      ],
+      [{ headers: { cookie: basic } }, "Not a header a sign-in may set"],
+      [
+        { check: { url: "https://files.stock.test/me", holds: "/id" } },
+        "The sign-in's check goes to one of the hosts the credential goes to",
+      ],
+    ];
+    for (const [overrides, reason] of refused) {
+      expect(() => signedIn(overrides)).toThrow(reason);
+    }
   });
 
   it("takes a host set per connection as a template, and refuses one that isn't", () => {
@@ -1204,7 +1292,8 @@ describe("a connector's definition", () => {
     expect(
       companySignIn([companyHost], { [companyHost]: "/api_domain" })
     ).not.toThrow();
-    const unfilled = "A host template is filled by an API key's sign-in";
+    const unfilled =
+      "A host template is filled by a sign-in with a key or fields";
     const notOurs = "hostsFrom names only the connector's host templates";
     const refused: [string[], Record<string, string> | undefined, string][] = [
       [[companyHost], undefined, unfilled],
@@ -1464,6 +1553,8 @@ describe("a connector's definition", () => {
       issuerPort: takes({ issuer: "https://auth.tracker.test:8443" }),
       issuerQuery: takes({ issuer: "https://auth.tracker.test/?a=1" }),
       issuerFragment: takes({ issuer: "https://auth.tracker.test/#a" }),
+      issuerEmptyQuery: takes({ issuer: "https://auth.tracker.test/?" }),
+      issuerEmptyFragment: takes({ issuer: "https://auth.tracker.test/#" }),
       issuerIp: takes({ issuer: "https://203.0.113.7" }),
       issuerBareName: takes({ issuer: "auth.tracker.test" }),
       userinfo: each("https://me:pw@auth.tracker.test/token"),
@@ -1471,6 +1562,8 @@ describe("a connector's definition", () => {
       defaultPort: each("https://auth.tracker.test:443/token"),
       query: each("https://auth.tracker.test/token?a=1"),
       fragment: each("https://auth.tracker.test/token#a"),
+      emptyQuery: each("https://auth.tracker.test/token?"),
+      emptyFragment: each("https://auth.tracker.test/token#"),
       ipv4: each("https://203.0.113.7/token"),
       ipv6: each("https://[2001:db8::7]/token"),
       capitals: each("https://AUTH.tracker.test/token"),
@@ -1482,6 +1575,8 @@ describe("a connector's definition", () => {
       issuerPort: false,
       issuerQuery: false,
       issuerFragment: false,
+      issuerEmptyQuery: false,
+      issuerEmptyFragment: false,
       issuerIp: false,
       issuerBareName: false,
       userinfo: [false, false, false],
@@ -1489,6 +1584,8 @@ describe("a connector's definition", () => {
       defaultPort: [false, false, false],
       query: [false, false, false],
       fragment: [false, false, false],
+      emptyQuery: [false, false, false],
+      emptyFragment: [false, false, false],
       ipv4: [false, false, false],
       ipv6: [false, false, false],
       capitals: [false, false, false],
@@ -2982,6 +3079,9 @@ describe("what a request sends", () => {
       "x-http-method-override",
       "x-original-url",
       "x-rewrite-url",
+      "x-method-override",
+      "keep-alive",
+      "trailer",
       "grasp-egress",
       "If-Match",
       "if match",

@@ -1,7 +1,9 @@
 import { v } from "@grasp-os/runtime/app";
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import {
+  descriptionMaxLength,
   hostSchema,
+  hostTemplateOf,
   isNeverPath,
   isNeverTool,
   keyHeaderSchema,
@@ -9,6 +11,8 @@ import {
   routeSchema,
   signInScopesSchema,
 } from "@grasp-os/runtime/connector";
+import type { DeclaredSpec } from "@grasp-os/runtime/connector";
+import type { SpecList } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 
 import { documentOf, SpecError } from "./openapi-document.ts";
@@ -58,8 +62,8 @@ const specMethods = [
 // an answer is dropped, which makes a narrower tool, and an operation that
 // can't be called without it is skipped with the reason.
 
-/** How long a description may be; the rest is cut. */
-const descriptionMaxLength = 1000;
+/** How long an OAuth scope's description may be; the rest is cut. */
+const scopeDescriptionMaxLength = 1000;
 
 /** Where a list's answer names its next page, by the vendor's name for it. */
 const nextNames: ReadonlySet<string> = new Set([
@@ -99,13 +103,18 @@ interface SpecParameter {
   readonly separator?: string;
 }
 
-/** A list's answer: where its items and its next page's cursor are. */
+/** A list's answer: where its items are, and how its next page is asked for. */
 interface SpecPage {
   readonly item: ValueDescriptor;
   /** Keys from the answer to its items; none when the answer is the list. */
   readonly items: readonly string[];
   /** Keys from the answer to the cursor; undefined when it names none. */
   readonly next: readonly string[] | undefined;
+  /**
+   * The query parameter that counts the pages, from 1, if one does, and
+   * whether it is a number: `next` is then one, to be given as it.
+   */
+  readonly counted?: { readonly name: string; readonly number: boolean };
 }
 
 /** One operation, as the tool it becomes. */
@@ -127,7 +136,16 @@ export interface SpecOperation {
   /** The answer as the tool gives it: the vendor's, or a page of it. */
   readonly returns: ValueDescriptor;
   readonly page: SpecPage | undefined;
+  /** Whether the tool gives the answer, which has no fixed shape, as `answer`. */
+  readonly wrapped: boolean;
 }
+
+/**
+ * What a spec is read with that it doesn't say, or says wrong: recorded
+ * beside its hash (`DeclaredSpec`), as the same spec read otherwise is
+ * other tools.
+ */
+export type SpecReading = Pick<DeclaredSpec, "scheme" | "server" | "list">;
 
 /** A method OpenAPI names an operation by. */
 type SpecMethod = (typeof specMethods)[number];
@@ -158,6 +176,10 @@ type Node = Readonly<Record<string, unknown>>;
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
+/** A spec's text on one line; empty where it isn't text. */
+const oneLine = (value: unknown): string =>
+  (text(value) ?? "").replaceAll(/\s+/gu, " ").trim();
+
 const quoted = (value: string): string => JSON.stringify(truncate(value));
 
 const sha256 = async (input: string): Promise<string> => {
@@ -172,11 +194,8 @@ const sha256 = async (input: string): Promise<string> => {
 
 const serverVariable = /\{(?<name>[^{}]*)\}/gu;
 
-/** The spec's one server: its host, and the path every route starts with. */
-const serverOf = (
-  document: Node,
-  url: string
-): { host: string; base: string } => {
+/** The address of the spec's one server, its variables at their defaults. */
+const serverIn = (document: Node, url: string): URL => {
   const server = record(list(document.servers)[0]);
   const template = text(server.url);
   if (template === undefined) {
@@ -196,7 +215,25 @@ const serverOf = (
   if (!URL.canParse(filled, url)) {
     throw new SpecError("The spec's server isn't a URL.");
   }
-  const address = new URL(filled, url);
+  return new URL(filled, url);
+};
+
+/**
+ * The API's host, and the path every route starts with: the spec's one
+ * server's, or `given`'s, whose host may be a template filled per
+ * connection (`{company}.example.com`), always under the vendor's name: a
+ * whole host (`{host}`) would leave a spec of one API to any server.
+ */
+const serverOf = (
+  document: Node,
+  url: string,
+  given: string | undefined
+): { host: string; base: string } => {
+  if (given !== undefined && !URL.canParse(given)) {
+    throw new SpecError("The server given isn't a URL.");
+  }
+  const address =
+    given === undefined ? serverIn(document, url) : new URL(given);
   if (
     address.protocol !== "https:" ||
     address.username !== "" ||
@@ -214,7 +251,13 @@ const serverOf = (
   ) {
     throw new SpecError("The spec's server has a path no route may take.");
   }
-  if (!hostSchema.safeParse(address.host).success) {
+  // Only the connector may say its host differs per connection.
+  const template =
+    given === undefined ? undefined : hostTemplateOf(address.host);
+  const isHost =
+    hostSchema.safeParse(address.host).success ||
+    typeof template?.suffix === "string";
+  if (!isHost) {
     throw new SpecError("The spec's server isn't a host a connector may call.");
   }
   return { host: address.host, base };
@@ -235,7 +278,7 @@ const oauthOf = (scheme: Node): SpecAuth | undefined => {
   const scopes = Object.fromEntries(
     Object.entries(record(flow.scopes)).flatMap(([scope, description]) =>
       typeof description === "string"
-        ? [[scope, description.slice(0, descriptionMaxLength)]]
+        ? [[scope, description.slice(0, scopeDescriptionMaxLength)]]
         : []
     )
   );
@@ -268,16 +311,24 @@ const preference: Readonly<Record<SpecAuth["kind"], number>> = {
   apiKey: 1,
 };
 
+/** The scheme a connector signs in with; no sign-in where it writes its own. */
+interface ChosenScheme {
+  readonly name: string;
+  readonly auth: SpecAuth | undefined;
+}
+
 /**
  * The scheme the connector signs in with: `wanted`, the name the spec
  * gives it, where the connector picks one, or else the one people sign in
- * with most easily among those the operations take.
+ * with most easily among those the operations take. An HTTP scheme other
+ * than `bearer` is taken only by its name: no spec says in full what goes
+ * in its header, so the connector writes its own sign-in.
  */
 const chosenScheme = (
   document: Node,
   requirements: readonly unknown[],
   wanted: string | undefined
-): { name: string; auth: SpecAuth } | undefined => {
+): ChosenScheme | undefined => {
   const schemes = record(record(document.components).securitySchemes);
   const used = new Set(
     requirements.flatMap((requirement) => Object.keys(record(requirement)))
@@ -292,7 +343,11 @@ const chosenScheme = (
     );
     return candidates[0];
   }
-  const named = candidates.find((candidate) => candidate.name === wanted);
+  const named =
+    candidates.find((candidate) => candidate.name === wanted) ??
+    (used.has(wanted) && record(schemes[wanted]).type === "http"
+      ? { name: wanted, auth: undefined }
+      : undefined);
   if (named === undefined) {
     throw new SpecError(
       `No operation signs in with a scheme ${quoted(wanted)} the connector can use.`
@@ -308,7 +363,7 @@ const chosenScheme = (
  */
 const scopesOf = (
   requirements: readonly unknown[],
-  scheme: { name: string; auth: SpecAuth } | undefined
+  scheme: ChosenScheme | undefined
 ): string[] => {
   if (requirements.length === 0) {
     return [];
@@ -326,7 +381,7 @@ const scopesOf = (
       const scopes = list(record(requirement)[scheme.name]).filter(
         (scope): scope is string => typeof scope === "string"
       );
-      const declared = scheme.auth.kind === "oauth2" ? scheme.auth.scopes : {};
+      const declared = scheme.auth?.kind === "oauth2" ? scheme.auth.scopes : {};
       if (scopes.some((scope) => !Object.hasOwn(declared, scope))) {
         throw new OperationError(
           "It needs a scope its sign-in doesn't declare."
@@ -459,7 +514,12 @@ const parametersOf = (
   declared: readonly unknown[],
   path: string,
   reading: Reading
-): { fields: Record<string, Schema>; parameters: SpecParameter[] } => {
+): {
+  fields: Record<string, Schema>;
+  parameters: SpecParameter[];
+  /** What the spec says of each, by name. */
+  notes: string[];
+} => {
   const byKey = new Map<string, Declared>();
   for (const node of declared) {
     const name = text(record(node).name);
@@ -478,6 +538,7 @@ const parametersOf = (
   }
   const fields: Record<string, Schema> = {};
   const parameters: SpecParameter[] = [];
+  const notes: string[] = [];
   for (const entry of byKey.values()) {
     // An argument named as an object's own (`toString`) reads as it when
     // left out: no tool takes one.
@@ -502,8 +563,12 @@ const parametersOf = (
       value: typed.field,
     });
     parameters.push(typed.parameter);
+    const note = oneLine(entry.node.description);
+    if (note !== "") {
+      notes.push(`${entry.name}: ${note}`);
+    }
   }
-  return { fields, parameters };
+  return { fields, parameters, notes };
 };
 
 const jsonMedia = /^application\/(?:[\w.-]+(?:\+[\w.-]+)*\+)?json(?:\s*;.*)?$/u;
@@ -599,8 +664,11 @@ const pageOf = (answer: ValueDescriptor): SpecPage | undefined => {
     : { item: only.item, items: [only.name], next };
 };
 
-/** `{ items, next }`: what every list answers, as `page(item)` declares it. */
-const pageDescriptor = (item: ValueDescriptor): ValueDescriptor => ({
+/**
+ * `{ items, next }`: what every list answers, as `page(item)` declares it,
+ * or `countedPage(item)` where its pages are counted in a number.
+ */
+const pageDescriptor = ({ item, counted }: SpecPage): ValueDescriptor => ({
   descriptorVersion: 1,
   nullable: false,
   presence: "required",
@@ -613,16 +681,35 @@ const pageDescriptor = (item: ValueDescriptor): ValueDescriptor => ({
       kind: "array",
       item,
     },
-    next: v.string().nullable().descriptor,
+    next: (counted?.number === true
+      ? v.number().integer()
+      : v.string()
+    ).nullable().descriptor,
   },
 });
 
-const descriptionOf = (operation: Node, fallback: string): string => {
-  const written = (text(operation.summary) ?? text(operation.description) ?? "")
-    .replaceAll(/\s+/gu, " ")
-    .trim()
+/**
+ * What a tool's description says: what the operation does, how its next
+ * page is asked for where the pages are counted, and what the spec says of
+ * its parameters, whose types don't say how a date is written or what a
+ * filter matches.
+ */
+const descriptionOf = (
+  operation: Node,
+  fallback: string,
+  counted: string | undefined,
+  notes: readonly string[]
+): string => {
+  const written = oneLine(text(operation.summary) ?? operation.description);
+  return [
+    written === "" ? fallback : written,
+    ...(counted === undefined
+      ? []
+      : [`For the next page, give \`next\` as \`${counted}\`.`]),
+    ...(notes.length === 0 ? [] : [`Arguments: ${notes.join("; ")}`]),
+  ]
+    .join("\n")
     .slice(0, descriptionMaxLength);
-  return written === "" ? fallback : written;
 };
 
 interface Candidate {
@@ -642,8 +729,69 @@ interface Source {
   readonly item: Node;
   readonly operation: Node;
   readonly security: readonly unknown[];
-  readonly scheme: { name: string; auth: SpecAuth } | undefined;
+  readonly scheme: ChosenScheme | undefined;
+  readonly list: SpecList | undefined;
 }
+
+/** Whether an answer has no fixed shape: any JSON, or an object of it. */
+const isOpen = (answer: ValueDescriptor): boolean =>
+  answer.kind === "json" ||
+  (answer.kind === "record" && !answer.nullable && isOpen(answer.value));
+
+/**
+ * Whether an argument can be a page's number: a number, or text of no
+ * format. A choice, a yes or no, or a date has no page after it.
+ */
+const takesCount = (argument: ValueDescriptor): boolean =>
+  argument.kind === "number" ||
+  (argument.kind === "string" &&
+    !argument.email &&
+    argument.date === undefined &&
+    argument.datetime === undefined &&
+    argument.url === undefined);
+
+/**
+ * The page in an answer the spec doesn't say is one, where the connector
+ * says how the API answers its lists: the answer as the list's handler
+ * reads it, its items as typed, or free-form where the answer is.
+ */
+const listedIn = (
+  answer: ValueDescriptor,
+  { items, page }: SpecList,
+  parameters: readonly SpecParameter[],
+  fields: Readonly<Record<string, Schema>>
+): { answer: ValueDescriptor; page: SpecPage } | undefined => {
+  const typed = isOpen(answer)
+    ? built(() => v.object({ [items]: v.array(v.json()) }))?.descriptor
+    : answer;
+  const held =
+    typed?.kind === "object" &&
+    !typed.nullable &&
+    Object.hasOwn(typed.fields, items)
+      ? typed.fields[items]
+      : undefined;
+  if (typed === undefined || held?.kind !== "array") {
+    return undefined;
+  }
+  const counter = parameters.some(
+    ({ name, in: where }) => where === "query" && name === page
+  )
+    ? fields[page ?? ""]?.descriptor
+    : undefined;
+  return {
+    answer: typed,
+    page: {
+      item: held.item,
+      items: [items],
+      next: undefined,
+      ...(page !== undefined &&
+        counter !== undefined &&
+        takesCount(counter) && {
+          counted: { name: page, number: counter.kind === "number" },
+        }),
+    },
+  };
+};
 
 /**
  * What an operation answers: the vendor's answer, the page in it where a
@@ -652,20 +800,44 @@ interface Source {
 const answeredBy = (
   operation: Node,
   collection: boolean,
+  {
+    parameters,
+    fields,
+  }: Pick<ReturnType<typeof parametersOf>, "parameters" | "fields">,
+  listing: SpecList | undefined,
   reading: Reading
-): Pick<SpecOperation, "answer" | "page" | "returns"> => {
+): Pick<SpecOperation, "answer" | "page" | "returns" | "wrapped"> => {
   const answer = answerOf(operation, reading)?.descriptor;
+  const wrapped = false;
   if (answer === undefined) {
-    return { answer, page: undefined, returns: v.object({}).descriptor };
+    const returns = v.object({}).descriptor;
+    return { answer, page: undefined, returns, wrapped };
   }
   const page = collection ? pageOf(answer) : undefined;
   if (page !== undefined) {
-    return { answer, page, returns: pageDescriptor(page.item) };
+    return { answer, page, returns: pageDescriptor(page), wrapped };
+  }
+  const listed =
+    collection && listing !== undefined
+      ? listedIn(answer, listing, parameters, fields)
+      : undefined;
+  if (listed !== undefined) {
+    return { ...listed, returns: pageDescriptor(listed.page), wrapped };
+  }
+  if (isOpen(answer)) {
+    // A tool answers an object whose fields it names: the vendor's answer,
+    // of whose shape the spec says nothing, is one of them.
+    return {
+      answer: v.json().descriptor,
+      page,
+      returns: v.object({ answer: v.json() }).descriptor,
+      wrapped: true,
+    };
   }
   if (answer.kind !== "object" || answer.nullable) {
     throw new OperationError("Its answer isn't an object.");
   }
-  return { answer, page, returns: answer };
+  return { answer, page, returns: answer, wrapped };
 };
 
 /** Why an operation on a server of its own makes no tool, nor any route. */
@@ -688,7 +860,7 @@ const candidateOf = (from: Source): Candidate => {
     open: new Set(),
     read: { nodes: 0 },
   };
-  const { fields, parameters } = parametersOf(
+  const { fields, parameters, notes } = parametersOf(
     [...list(item.parameters), ...list(operation.parameters)],
     path,
     request
@@ -714,6 +886,8 @@ const candidateOf = (from: Source): Candidate => {
   const answered = answeredBy(
     operation,
     method === "GET" && segments.at(-1)?.kind === "literal",
+    { parameters, fields },
+    from.list,
     { ...request, mode: "response" }
   );
   const operationId = text(operation.operationId);
@@ -739,7 +913,12 @@ const candidateOf = (from: Source): Candidate => {
       name: "",
       method,
       path,
-      description: descriptionOf(operation, `${method} ${from.key}`),
+      description: descriptionOf(
+        operation,
+        `${method} ${from.key}`,
+        answered.page?.counted?.name,
+        notes
+      ),
       readOnly: method === "GET" || method === "HEAD",
       scopes: scopesOf(from.security, from.scheme),
       parameters,
@@ -849,22 +1028,56 @@ const neededAuth = (
   return { ...auth, scopes };
 };
 
+/** `tools` without those of a method not among `methods`, which are skipped. */
+const ofMethods = (
+  tools: readonly SpecOperation[],
+  methods: readonly HttpMethod[] | undefined,
+  skipped: SkippedOperation[]
+): readonly SpecOperation[] =>
+  methods === undefined
+    ? tools
+    : tools.filter(({ method, path }) => {
+        const asked = methods.includes(method);
+        if (!asked) {
+          skipped.push({
+            method,
+            path,
+            reason: `Only ${methods.join(", ")} operations were asked for.`,
+          });
+        }
+        return asked;
+      });
+
 /**
  * Reads a spec as tools: what both the generator and the mirror check work
- * from. `url` is where the spec was read from. Throws `SpecError` for a
- * spec that can't be read as OpenAPI (openapi-document.ts) or names no
- * plain HTTPS server.
+ * from. `url` is where the spec is published, and `reading` what it is
+ * read with. `methods`, the generator's alone, are those it makes tools
+ * of: each tool is named as among all of the spec's, so the mirror check,
+ * which reads every one, names it the same. Throws `SpecError` for a spec
+ * that can't be read as OpenAPI (openapi-document.ts) or names no plain
+ * HTTPS server.
  */
 export const readSpec = async (
   input: string,
   url: string,
-  scheme?: string
+  { scheme, server, list: listed }: SpecReading = {},
+  methods?: readonly HttpMethod[]
 ): Promise<Spec> => {
   const document = documentOf(
     input,
     specMethods.map((method) => method.toLowerCase())
   );
-  const { host, base } = serverOf(document, url);
+  const { host, base } = serverOf(document, url, server);
+  const paths = Object.entries(record(document.paths)).filter(
+    // An extension, not a path (OpenAPI's Paths Object).
+    ([key]) => !key.startsWith("x-")
+  );
+  // A spec may put the API's path in front of each of its paths, not in
+  // its server: a server given with it is the base of them all.
+  const based =
+    server !== undefined &&
+    base !== "" &&
+    paths.every(([key]) => key.startsWith(`${base}/`));
   const global = list(document.security);
   const skipped: SkippedOperation[] = [];
   const operations: {
@@ -873,11 +1086,8 @@ export const readSpec = async (
     item: Node;
     operation: Node;
   }[] = [];
-  for (const [key, item] of Object.entries(record(document.paths))) {
-    // An extension, not a path (OpenAPI's Paths Object).
-    if (key.startsWith("x-")) {
-      continue;
-    }
+  for (const [written, item] of paths) {
+    const key = based ? written.slice(base.length) : written;
     for (const method of specMethods) {
       const operation = record(item)[method.toLowerCase()];
       if (!isRecord(operation)) {
@@ -921,6 +1131,7 @@ export const readSpec = async (
           operation,
           security: security(operation),
           scheme: chosen,
+          list: listed,
         })
       );
     } catch (error) {
@@ -930,12 +1141,13 @@ export const readSpec = async (
       skipped.push({ method, path: key, reason: error.message });
     }
   }
-  const tools = named(candidates, base, skipped);
+  const tools = ofMethods(named(candidates, base, skipped), methods, skipped);
   return {
     sha256: await sha256(input),
     host,
     base,
-    auth: chosen === undefined ? undefined : neededAuth(chosen.auth, tools),
+    auth:
+      chosen?.auth === undefined ? undefined : neededAuth(chosen.auth, tools),
     operations: tools,
     skipped,
   };

@@ -219,21 +219,16 @@ export const generatedConnector = (
     throw connectionErrors.create("connection.invalid");
   }
   const fields = urlConnectorFields(urlConnectorId(), parsed.data);
-  const mcp = mcpManifestSchema.safeParse(fields.mcp);
-  if (!mcp.success) {
+  if (!mcpManifestSchema.safeParse(fields.mcp).success) {
     throw connectionErrors.create("connection.invalid");
   }
   const { auth } = parsed.data;
-  return builtConnector(
-    person,
-    { ...fields, mcp: mcp.data },
-    {
-      origin,
-      ...(auth.kind === "oauth" && auth.client !== undefined
-        ? { client: auth.client }
-        : {}),
-    }
-  );
+  return builtConnector(person, fields, {
+    origin,
+    ...(auth.kind === "oauth" && auth.client !== undefined
+      ? { client: auth.client }
+      : {}),
+  });
 };
 
 /** Adds Linear's server as a connector, as `person` would: its ID. */

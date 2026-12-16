@@ -28,7 +28,7 @@ import type { DepartStage } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
-import { countOpenHomeItems } from "./home-items.ts";
+import { openWaitingItems } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
@@ -268,7 +268,9 @@ export const HomePage = ({
                 onLookAgain={() => {
                   look.lookAgain();
                 }}
-                open={countOpenHomeItems(read.feed)}
+                open={openWaitingItems(read.feed).filter(
+                  ({ id }) => !outcomes.has(id)
+                )}
               />
               {rows.length === 0 ? null : (
                 <HomeList

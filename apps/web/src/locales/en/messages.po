@@ -1063,6 +1063,14 @@ msgstr "{max, plural, one {The limit of # character is reached} other {The limit
 msgid "{max, plural, one {What was added was cut at the limit of # character} other {What was added was cut at the limit of # characters}}"
 msgstr "{max, plural, one {What was added was cut at the limit of # character} other {What was added was cut at the limit of # characters}}"
 
+#: src/home/home-greeting.tsx
+msgid "{meetings, plural, one {You have mail to answer and a meeting ahead.} other {You have mail to answer and meetings ahead.}}"
+msgstr "{meetings, plural, one {You have mail to answer and a meeting ahead.} other {You have mail to answer and meetings ahead.}}"
+
+#: src/home/home-greeting.tsx
+msgid "{meetings, plural, one {You have one meeting coming up.} other {You have # meetings coming up.}}"
+msgstr "{meetings, plural, one {You have one meeting coming up.} other {You have # meetings coming up.}}"
+
 #: src/brain/learned-section.tsx
 msgid "{memories, plural, one {# memory from an earlier version is no longer in this source.} other {# memories from earlier versions are no longer in this source.}}"
 msgstr "{memories, plural, one {# memory from an earlier version is no longer in this source.} other {# memories from earlier versions are no longer in this source.}}"
@@ -1561,6 +1569,10 @@ msgstr "{removed, plural, =0 {none removed} other {# removed}}"
 #: src/frame/ui-words.tsx
 msgid "{removed} removed"
 msgstr "{removed} removed"
+
+#: src/home/home-greeting.tsx
+msgid "{replies, plural, one {One email needs a reply.} other {# emails need a reply.}}"
+msgstr "{replies, plural, one {One email needs a reply.} other {# emails need a reply.}}"
 
 #: src/apps/app-settings.tsx
 #: src/connections/connector-row.tsx
@@ -2862,6 +2874,10 @@ msgstr "Add the address of {name}"
 msgid "Add the first step"
 msgstr "Add the first step"
 
+#: src/connections/connector-form.tsx
+msgid "Add the server only if you trust this address with them."
+msgstr "Add the server only if you trust this address with them."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Add the trigger"
 msgstr "Add the trigger"
@@ -3795,6 +3811,10 @@ msgstr "App {app}"
 msgid "App not found"
 msgstr "App not found"
 
+#: src/apps/app-workspace.tsx
+msgid "App version"
+msgstr "App version"
+
 #: src/frame/person-menu.tsx
 #: src/settings/sections.ts
 msgid "Appearance"
@@ -4290,6 +4310,10 @@ msgstr "Asked"
 msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Asked"
+
+#: src/activity/audit-words.ts
+msgid "Asked a server what adding it as a connector needs"
+msgstr "Asked a server what adding it as a connector needs"
 
 #: src/connections/requested-apps.tsx
 msgid "Asked by {asker}"
@@ -4955,6 +4979,10 @@ msgctxt "a model's tokens"
 msgid "Cache"
 msgstr "Cache"
 
+#: src/home/home-item-text.ts
+msgid "Calendar"
+msgstr "Calendar"
+
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
 msgid "Calendar"
@@ -5476,6 +5504,10 @@ msgstr "Changes always ask in chat first."
 msgid "Changes ask first"
 msgstr "Changes ask first"
 
+#: src/apps/app-workspace.tsx
+msgid "Changes here affect the app’s live data."
+msgstr "Changes here affect the app’s live data."
+
 #: src/drafts/share-with-team.tsx
 msgid "Changes only you see"
 msgstr "Changes only you see"
@@ -5604,6 +5636,10 @@ msgstr "Check the connection, then try again."
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
 msgstr "Check the instructions."
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Check the name and the server URL. Nothing is added until you click Add MCP."
+msgstr "Check the name and the server URL. Nothing is added until you click Add MCP."
 
 #: ../research/client/enroll.tsx
 msgid "Check your email address and the fields above, then try again."
@@ -5790,6 +5826,10 @@ msgstr "Choose every {one} shown"
 msgid "Choose files"
 msgstr "Choose files"
 
+#: src/connections/connector-form.tsx
+msgid "Choose it below. The service's documentation says which one it uses."
+msgstr "Choose it below. The service's documentation says which one it uses."
+
 #: src/apps/app-access-requests.tsx
 msgid "Choose one"
 msgstr "Choose one"
@@ -5919,20 +5959,14 @@ msgid "Click or drop a picture."
 msgstr "Click or drop a picture."
 
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-form.tsx
 msgid "Client ID"
 msgstr "Client ID"
 
-#: src/connections/connector-form.tsx
-msgid "Client ID (optional)"
-msgstr "Client ID (optional)"
-
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-form.tsx
 msgid "Client secret"
 msgstr "Client secret"
-
-#: src/connections/connector-form.tsx
-msgid "Client secret (optional)"
-msgstr "Client secret (optional)"
 
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
@@ -6569,6 +6603,7 @@ msgstr "Context used"
 
 #: ../research/client/choose.tsx
 #: src/agents/new-agent-steps.tsx
+#: src/connections/add-connector.tsx
 #: src/interview/conversation.tsx
 #: src/interview/rating.tsx
 #: src/interview/role.tsx
@@ -7847,6 +7882,7 @@ msgid "Disconnecting"
 msgstr "Disconnecting"
 
 #: src/agents/agents-off.tsx
+#: src/home/home-card-tools.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
@@ -8116,6 +8152,7 @@ msgid "Downloaded the export of their own Brain"
 msgstr "Downloaded the export of their own Brain"
 
 #: src/apps/app-tiles.tsx
+#: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
@@ -9059,6 +9096,10 @@ msgstr "Everyone taking part gets their link {when}."
 msgid "Everyone talked"
 msgstr "Everyone talked"
 
+#: src/connections/connector-form.tsx
+msgid "Everyone who connects it is sent to this address to sign in. Add the server only if it belongs to the service."
+msgstr "Everyone who connects it is sent to this address to sign in. Add the server only if it belongs to the service."
+
 #: src/brain/interview-links.tsx
 msgid "Everyone who takes part shows here, with their link once it is out."
 msgstr "Everyone who takes part shows here, with their link once it is out."
@@ -9891,6 +9932,10 @@ msgstr "From how a team works, version {version}"
 msgid "From SharePoint or OneDrive. I read only the files you add."
 msgstr "From SharePoint or OneDrive. I read only the files you add."
 
+#: src/home/home-meeting-body.tsx
+msgid "From the Brain"
+msgstr "From the Brain"
+
 #: src/brain/memory-words.tsx
 msgid "From the company's teams, version {version}"
 msgstr "From the company's teams, version {version}"
@@ -10284,6 +10329,10 @@ msgid "Grasp can't connect to this server safely: its sign-in doesn't meet the s
 msgstr "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that."
 
 #: src/error-words.ts
+msgid "Grasp can't find this address on the public internet. Check it for typos, and use a web address that starts with https://, not an IP address. For a server inside your company's network, choose Private company network under Advanced options."
+msgstr "Grasp can't find this address on the public internet. Check it for typos, and use a web address that starts with https://, not an IP address. For a server inside your company's network, choose Private company network under Advanced options."
+
+#: src/error-words.ts
 msgid "Grasp can't find this person. Reload the page."
 msgstr "Grasp can't find this person. Reload the page."
 
@@ -10343,6 +10392,10 @@ msgstr "Grasp can't show what this asks, so you can only reject it."
 msgid "Grasp can't store keys safely right now, so the key wasn't saved. Contact Grasp support."
 msgstr "Grasp can't store keys safely right now, so the key wasn't saved. Contact Grasp support."
 
+#: src/error-words.ts
+msgid "Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters."
+msgstr "Grasp can't use one of the values you entered. Check each for spaces before or after it, line breaks and accented letters."
+
 #: src/connections/connect-dialog.tsx
 msgid "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
 msgstr "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
@@ -10359,6 +10412,10 @@ msgstr "Grasp can't use that address. Enter your company's address at {named}, s
 #: src/connections/app/words.ts
 msgid "Grasp can't use this account."
 msgstr "Grasp can't use this account."
+
+#: src/connections/connector-form.tsx
+msgid "Grasp can't use this server's sign-in"
+msgstr "Grasp can't use this server's sign-in"
 
 #: src/connections/requested-apps.tsx
 msgid "Grasp checks what it takes to connect each app."
@@ -10453,6 +10510,10 @@ msgstr "Grasp couldn't sign you out"
 #: src/guest-sign-in.tsx
 msgid "Grasp couldn't sign you out. Try again."
 msgstr "Grasp couldn't sign you out. Try again."
+
+#: src/connections/connector-form.tsx
+msgid "Grasp couldn't tell how this server signs in"
+msgstr "Grasp couldn't tell how this server signs in"
 
 #: src/interview/page.tsx
 msgid "Grasp deleted the recordings of your interview. Your transcript is kept until {until}, unless you delete your interview first."
@@ -10572,7 +10633,6 @@ msgid "Grasp keeps anonymous statistics only if you complete the interview and n
 msgstr "Grasp keeps anonymous statistics only if you complete the interview and neither you nor Grasp ends your participation before the agreed deletion date. Withdrawing training consent alone doesn’t affect these statistics. Grasp uses these to compare interviewer versions over time. They include scores, your rating, review grades, how many facts were found and corrected, duration, conversation measurements, device type, language and the month you were invited. They contain no audio, transcript or personal details and can’t be linked to you."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connector-form.tsx
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp keeps it sealed and never shows it again."
 
@@ -11048,6 +11108,10 @@ msgstr "Hide for every admin"
 #: src/settings/add-connection/words.ts
 msgid "Hide key"
 msgstr "Hide key"
+
+#: src/home/home-card-tools.tsx
+msgid "Hide meeting"
+msgstr "Hide meeting"
 
 #: src/frame/ui-words.tsx
 msgid "Hide password"
@@ -11558,6 +11622,10 @@ msgstr "In the company's documents"
 msgid "In the company's time zone"
 msgstr "In the company's time zone"
 
+#: src/connections/connector-form.tsx
+msgid "In the service's developer settings, create an OAuth app with the redirect URL below, then enter the client ID and secret it gives you."
+msgstr "In the service's developer settings, create an OAuth app with the redirect URL below, then enter the client ID and secret it gives you."
+
 #: src/chat/connection-requests.tsx
 msgid "In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm."
 msgstr "In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm."
@@ -11834,6 +11902,14 @@ msgstr "It didn't happen: {who}"
 #: src/agents/agent-status.tsx
 msgid "It didn't run on {when}"
 msgstr "It didn't run on {when}"
+
+#: src/connections/connector-form.tsx
+msgid "It doesn't meet the security standard Grasp needs. If the service also gives out API keys, use one: its documentation says which header the key goes in."
+msgstr "It doesn't meet the security standard Grasp needs. If the service also gives out API keys, use one: its documentation says which header the key goes in."
+
+#: src/connections/connector-form.tsx
+msgid "It doesn't offer signing in with an account. The service's documentation says which header the key goes in."
+msgstr "It doesn't offer signing in with an account. The service's documentation says which header the key goes in."
 
 #: src/workflows/run-panel.tsx
 msgid "It finished in {took}."
@@ -12608,6 +12684,10 @@ msgstr "Leave it empty for the account's own mailbox or drive. Otherwise enter t
 msgid "Leave it empty for the usual limit."
 msgstr "Leave it empty for the usual limit."
 
+#: src/connections/connector-form.tsx
+msgid "Leave it empty if the service gave you none. Grasp keeps it sealed and never shows it again."
+msgstr "Leave it empty if the service gave you none. Grasp keeps it sealed and never shows it again."
+
 #: src/workflows/step-inspector.tsx
 msgid "Leave it empty to wait until someone answers."
 msgstr "Leave it empty to wait until someone answers."
@@ -12899,6 +12979,7 @@ msgctxt "how a workflow stands"
 msgid "Live"
 msgstr "Live"
 
+#: src/apps/app-workspace.tsx
 #: src/drafts/publish-popover.tsx
 msgctxt "where an App stands"
 msgid "Live"
@@ -13061,6 +13142,10 @@ msgstr "Looked up whether something was erased from the Brain"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Looking"
+
+#: src/home/home-greeting.tsx
+msgid "Looking for new items."
+msgstr "Looking for new items."
 
 #: src/workflows/step-inspector.tsx
 msgctxt "a workflow step that repeats"
@@ -15527,6 +15612,14 @@ msgstr "Once Grasp’s team has planned the day with you"
 msgid "Once it has a version, it can be copied."
 msgstr "Once it has a version, it can be copied."
 
+#: src/home/home-item-text.ts
+msgid "One document library"
+msgstr "One document library"
+
+#: src/home/home-item-text.ts
+msgid "One mail folder"
+msgstr "One mail folder"
+
 #: src/interview/route.tsx
 msgid "One moment"
 msgstr "One moment"
@@ -15641,10 +15734,6 @@ msgstr "Only mail items can leave out similar ones."
 #: src/drafts/share-dialog.tsx
 msgid "Only me"
 msgstr "Only me"
-
-#: src/connections/connector-form.tsx
-msgid "Only needed if the server doesn't support automatic OAuth registration."
-msgstr "Only needed if the server doesn't support automatic OAuth registration."
 
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
@@ -16507,6 +16596,10 @@ msgstr "People in one team"
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
 msgstr "People outside your organization, invited to what is shared with them. They reach nothing else."
+
+#: src/connections/connector-form.tsx
+msgid "People sign in at"
+msgstr "People sign in at"
 
 #: src/connections/connector-form.tsx
 msgid "People sign in with their own account at the service."
@@ -17401,6 +17494,10 @@ msgstr "Reading {path}"
 #: src/chat/thread.tsx
 msgid "Reading {path} in the docs"
 msgstr "Reading {path} in the docs"
+
+#: src/home/home-item-details.ts
+msgid "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."
+msgstr "Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection."
 
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection."
@@ -18373,10 +18470,6 @@ msgstr "Review the plan in chat."
 #: src/chat/app-plan-card.tsx
 msgid "Review the plan: {title}"
 msgstr "Review the plan: {title}"
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Review the server URL and sign-in method. Nothing is added until you click Add MCP."
-msgstr "Review the server URL and sign-in method. Nothing is added until you click Add MCP."
 
 #: src/workflows/item-test.tsx
 msgid "Revision {draftRevision} on it"
@@ -20258,6 +20351,10 @@ msgstr ""
 msgid "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 msgstr "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 
+#: src/home/home-greeting.tsx
+msgid "Some items may be missing."
+msgstr "Some items may be missing."
+
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -21541,10 +21638,6 @@ msgstr "Terms"
 msgid "Test"
 msgstr "Test"
 
-#: src/apps/app-workspace.tsx
-msgid "Test data"
-msgstr "Test data"
-
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
 msgstr "Test data emptied"
@@ -21808,8 +21901,8 @@ msgid "The address is the server's own http:// or https:// URL inside your netwo
 msgstr "The address is the server's own http:// or https:// URL inside your network, such as http://10.0.0.8:8080/mcp, with no query, fragment or user name in it."
 
 #: src/connections/connector-form.tsx
-msgid "The address is the server's own https:// URL, such as https://mcp.example.com/mcp, with no query, fragment or user name in it."
-msgstr "The address is the server's own https:// URL, such as https://mcp.example.com/mcp, with no query, fragment or user name in it."
+msgid "The address is the server's own https:// URL, such as https://mcp.example.com/mcp, with no query, fragment or user name in it. For a server inside your company's network, choose Private company network under Advanced options."
+msgstr "The address is the server's own https:// URL, such as https://mcp.example.com/mcp, with no query, fragment or user name in it. For a server inside your company's network, choose Private company network under Advanced options."
 
 #: src/frame/page-states.tsx
 #: src/interview-routes.tsx
@@ -22023,6 +22116,14 @@ msgstr "The Brain may keep, for you alone, some of what an agent reads for you t
 msgid "The Brain refused something handed over to it"
 msgstr "The Brain refused something handed over to it"
 
+#: src/home/home-item-text.ts
+msgid "The Brain stopped syncing {name}"
+msgstr "The Brain stopped syncing {name}"
+
+#: src/home/home-item-text.ts
+msgid "The Brain stopped syncing a connection"
+msgstr "The Brain stopped syncing a connection"
+
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
 msgstr "The Brain's pages"
@@ -22095,6 +22196,10 @@ msgstr "The checks, reviews and records the regulator expects from you."
 #: src/connections/connect-dialog.tsx
 msgid "The client ID {app} shows for the app you registered."
 msgstr "The client ID {app} shows for the app you registered."
+
+#: src/connections/connector-form.tsx
+msgid "The client ID and secret go to"
+msgstr "The client ID and secret go to"
 
 #: src/error-words.ts
 msgid "The code package library can't be reached right now. Try again in a minute."
@@ -22488,6 +22593,10 @@ msgid "The preview started again to stay fast after many changes."
 msgstr "The preview started again to stay fast after many changes."
 
 #: src/home/home-item-details.ts
+msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
+msgstr "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
+
+#: src/home/home-item-details.ts
 msgid "The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 msgstr "The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 
@@ -22568,8 +22677,16 @@ msgid "The sender must sign with the new secret, which you see only once."
 msgstr "The sender must sign with the new secret, which you see only once."
 
 #: src/error-words.ts
+msgid "The server at this address didn't answer. Check the address, or try again in a few minutes."
+msgstr "The server at this address didn't answer. Check the address, or try again in a few minutes."
+
+#: src/error-words.ts
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "The service changed how it talks to Grasp, so nothing was done. Try again."
+
+#: src/home/home-item-details.ts
+msgid "The service couldn't reliably tell Grasp what changed, so nothing new from there reaches the Brain for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "The service couldn't reliably tell Grasp what changed, so nothing new from there reaches the Brain for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
 
 #: src/home/home-item-details.ts
 msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
@@ -22582,6 +22699,10 @@ msgstr "The service couldn't take this, so nothing was done. Try again later, an
 #: src/error-words.ts
 msgid "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
 msgstr "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
+
+#: src/connections/connector-form.tsx
+msgid "The service didn't accept this client ID and secret. Check both at the service, then enter them again."
+msgstr "The service didn't accept this client ID and secret. Check both at the service, then enter them again."
 
 #: src/error-words.ts
 msgid "The service didn't renew Grasp's access. Try again in a few minutes."
@@ -22791,10 +22912,6 @@ msgstr "There are no apps yet."
 msgid "There are no changes to publish."
 msgstr "There are no changes to publish."
 
-#: src/home/home-greeting.tsx
-msgid "There are no open tasks at the moment."
-msgstr "There are no open tasks at the moment."
-
 #: src/brain/goals-editor.tsx
 msgid "There are no workflows to link yet."
 msgstr "There are no workflows to link yet."
@@ -22808,6 +22925,10 @@ msgstr "There is a team with this name already."
 #: src/onboarding/people-add.tsx
 msgid "There is nobody in this list."
 msgstr "There is nobody in this list."
+
+#: src/error-words.ts
+msgid "There's no MCP server at this address. Look up the exact address in the service's documentation: it often ends in /mcp."
+msgstr "There's no MCP server at this address. Look up the exact address in the service's documentation: it often ends in /mcp."
 
 #: src/error-words.ts
 msgid "There's no more room for files here. Delete files you no longer need."
@@ -23002,10 +23123,6 @@ msgstr "This action was declined or dropped, so it won't run."
 #: src/error-words.ts
 msgid "This address belongs to someone in your company or at Grasp, so it can't be a guest's."
 msgstr "This address belongs to someone in your company or at Grasp, so it can't be a guest's."
-
-#: src/error-words.ts
-msgid "This address can't be added. Use a public web address that starts with https://, not an IP address."
-msgstr "This address can't be added. Use a public web address that starts with https://, not an IP address."
 
 #: src/error-words.ts
 msgid "This address can't be used. Use a public address that starts with https://."
@@ -23617,10 +23734,6 @@ msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "This is no longer waiting for you: it was already confirmed or declined."
 
 #: src/apps/app-workspace.tsx
-msgid "This is the App's real data. What you change here is real."
-msgstr "This is the App's real data. What you change here is real."
-
-#: src/apps/app-workspace.tsx
 msgid "This is your new App."
 msgstr "This is your new App."
 
@@ -24020,10 +24133,26 @@ msgstr "This schedule no longer exists."
 msgid "This score is about how much the interviewer found out, not about you."
 msgstr "This score is about how much the interviewer found out, not about you."
 
+#: src/connections/connector-form.tsx
+msgid "This server is ready to add"
+msgstr "This server is ready to add"
+
+#: src/error-words.ts
+msgid "This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names."
+msgstr "This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names."
+
+#: src/connections/connector-form.tsx
+msgid "This server takes an API key"
+msgstr "This server takes an API key"
+
 #: src/error-words.ts
 #: src/home/home-item-details.ts
 msgid "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
 msgstr "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
+
+#: src/connections/connector-form.tsx
+msgid "This service needs an app registered for Grasp"
+msgstr "This service needs an app registered for Grasp"
 
 #: src/error-words.ts
 msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
@@ -27601,6 +27730,10 @@ msgstr "You’ll read their background and facts after you agree to take part."
 msgid "You’re about to visit an external website."
 msgstr "You’re about to visit an external website."
 
+#: src/home/home-greeting.tsx
+msgid "You're all caught up."
+msgstr "You're all caught up."
+
 #: src/error-words.ts
 msgid "You're going a bit fast. Wait a minute, then continue."
 msgstr "You're going a bit fast. Wait a minute, then continue."
@@ -28129,14 +28262,6 @@ msgstr "Your triggers stopped hearing new mail at {name}"
 #: src/routes/apps.$app.draft.tsx
 msgid "Your version of the App"
 msgstr "Your version of the App"
-
-#: src/apps/app-workspace.tsx
-msgid "Your version runs on test data that only its builders see."
-msgstr "Your version runs on test data that only its builders see."
-
-#: src/apps/app-workspace.tsx
-msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
-msgstr "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

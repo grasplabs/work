@@ -16,6 +16,7 @@ import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
 import { retryRevocations } from "../src/revocations.ts";
 import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
+import { vendorServers } from "../vendor-servers.ts";
 import {
   auditEvents,
   callAs,
@@ -51,7 +52,7 @@ import {
 import { racingDb, racingRead } from "./racing-db.ts";
 
 // A built-in of the release that serves its vendor's MCP server
-// (`defineConnector`'s `mcp`): Linear (packages/connectors/linear) at
+// (`defineConnector`'s `mcp`): Linear (vendor-servers.ts) at
 // Linear's own server, connect's faithful fake. It is in the catalog by
 // its name, connected by the same start as a connector made from a URL,
 // its sign-in learned and Grasp registered there on its first connection,
@@ -181,64 +182,18 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         ({ source, id }) => source === "connector" && !id.startsWith("sample-")
       )
     ).toStrictEqual(
-      [
-        {
-          id: "attio",
-          name: "Attio",
-          group: "CRM",
-          categories: ["CRM"],
-        },
-        {
-          id: "blitz",
-          name: "Blitz API",
-          group: "CRM",
-          categories: ["Sales intelligence"],
-        },
-        {
-          id: "canva",
-          name: "Canva",
-          group: "Design and media",
-          categories: ["Design"],
-          // Registered by each company at Canva: none yet.
-          companyClient: "needed",
-        },
-        {
-          id: "granola",
-          name: "Granola",
-          group: "Files and documents",
-          categories: ["Meeting notes"],
-        },
-        {
-          id: "lemlist",
-          name: "lemlist",
-          group: "CRM",
-          categories: ["Sales engagement"],
-        },
-        {
-          id: "linear",
-          name: "Linear",
-          group: "Projects and tasks",
-          categories: ["Issue tracking"],
-        },
-        {
-          id: "notion",
-          name: "Notion",
-          group: "Files and documents",
-          categories: ["Documents", "Wiki"],
-        },
-        {
-          id: "sentry",
-          name: "Sentry",
-          group: "Developer tools",
-          categories: ["Error monitoring"],
-        },
-      ].map((shown) => ({
+      vendorServers.map(({ name, title, catalog, mcp }) => ({
         source: "connector",
-        ...shown,
-        products: [],
+        id: name,
+        name: title,
+        group: catalog.group,
+        categories: catalog.categories ?? [],
+        products: catalog.products ?? [],
         toolCount: null,
         logo: null,
         auth: "managed",
+        // Registered by each company at its vendor: none yet.
+        ...(mcp.registration === "client" && { companyClient: "needed" }),
       }))
     );
     await expect(
@@ -367,7 +322,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     });
   });
 
-  it("is named by its ID and title when an admin adds its server by hand, for every built-in and however its URL is spelled, and nothing is sent", async () => {
+  it("is named by its ID and title when an admin checks or adds its server by hand, for every built-in and however its URL is spelled, and nothing is sent", async () => {
     const spelled = builtIns().flatMap(({ name, title, mcp }) => {
       const { host, pathname } = new URL(mcp.url);
       return [
@@ -376,10 +331,13 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         `HTTPS://${host.toUpperCase()}:443/x/..${pathname}`,
       ].map((url) => ({ url, details: { connector: name, name: title } }));
     });
-    const added = await Promise.all(
+    const refused = await Promise.all(
       spelled.map(async ({ url }) => ({
         url,
-        ...(await refusalOf(
+        checked: await refusalOf(
+          exports.default.checkServer({ person: admin(), url })
+        ),
+        added: await refusalOf(
           exports.default.addConnector(
             generatedConnector(admin(), {
               name: "Again",
@@ -387,18 +345,18 @@ describe("a built-in connector serving its vendor's MCP server", () => {
               auth: { kind: "oauth" },
             })
           )
-        )),
+        ),
       }))
     );
     const { results } = await env.DB.prepare("SELECT id FROM connectors").all();
     const { results: versions } = await env.DB.prepare(
       "SELECT id FROM connector_versions"
     ).all();
-    expect({ added, sent, rows: results, versions }).toStrictEqual({
-      added: spelled.map((each) => ({
-        ...each,
-        code: "connection.connector_exists",
-      })),
+    expect({ refused, sent, rows: results, versions }).toStrictEqual({
+      refused: spelled.map(({ url, details }) => {
+        const held = { code: "connection.connector_exists", details };
+        return { url, checked: held, added: held };
+      }),
       sent: [],
       rows: [],
       versions: [],
@@ -1658,7 +1616,11 @@ describe("a built-in serving its vendor's MCP server with a client each company 
         url: own.url,
         auth: {
           kind: "oauth",
-          client: { id: "own-client", secret: "own-secret" },
+          client: {
+            ...registered(own),
+            tokenHost: new URL(own.origin).host,
+            authorizationHost: new URL(own.origin).host,
+          },
         },
       })
     );

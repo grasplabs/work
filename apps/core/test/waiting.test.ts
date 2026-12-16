@@ -59,6 +59,7 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 /** What the triage says of a mail's card beside its words. */
 const triaged: Pick<
   Extract<HomeBrief["entries"][number], { kind: "reply" }>,
+  | "dismissLabel"
   | "card"
   | "priority"
   | "consultSkills"
@@ -71,6 +72,7 @@ const triaged: Pick<
   | "people"
   | "related"
 > = {
+  dismissLabel: null,
   card: "needs_reply",
   priority: 3,
   consultSkills: [],
@@ -808,13 +810,16 @@ describe("what waits", slow, () => {
   });
 
   it("dismisses notices alone: what waits on a decision is only snoozed", async () => {
-    const person = await signedInApi(idp, "user");
+    // An admin, whom alone a company connection's stop is for.
+    const person = await signedInApi(idp, "admin");
     const notices = [
       ["stoppedSchedule", "trigger_stopped"],
       ["workflowChanged", "trigger_workflow_changed"],
       ["packageNotice", "package_revoked"],
       ["packageNotice", "package_advisory"],
       ["stoppedEvents", "events_stopped"],
+      ["stoppedEvents", "brain_sync_stopped"],
+      ["stoppedEvents", "company_brain_sync_stopped"],
       ["droppedEvents", "events_dropped"],
       ["appMessage", "app_message"],
     ] as const;

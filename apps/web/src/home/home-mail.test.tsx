@@ -114,7 +114,7 @@ describe("Home's mail", () => {
       said: said(),
       counts: counts(),
     };
-    await press(buttonIn(shown(), "Mark done"));
+    await press(buttonIn(shown(), "Dismiss"));
 
     expect({
       first,
@@ -153,7 +153,7 @@ describe("Home's mail", () => {
     const third = briefReply("3", "Pick a date", { priority: 4 });
     await openHome({ items: [first, second, third], brief: canMake });
 
-    await press(buttonIn(shown(), "Mark done"));
+    await press(buttonIn(shown(), "Dismiss"));
     const next = shown().dataset.homeItem;
     const [done] = stack().left;
     await press(done === undefined ? undefined : buttonIn(done, "Undo"));
@@ -182,7 +182,7 @@ describe("Home's mail", () => {
     const first = briefReply("1", "Confirm the delivery", { priority: 1 });
     const second = briefReply("2", "Send the contract");
     await openHome({ items: [first, second], brief: canMake });
-    const done = buttonIn(shown(), "Mark done");
+    const done = buttonIn(shown(), "Dismiss");
     act(() => {
       done?.focus();
     });

@@ -66,8 +66,9 @@ import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
+import { withMeetingPrep } from "./home-meeting-prep.ts";
 import { modelSettings } from "./models.ts";
-import { waitingNotifications } from "./notifications.ts";
+import { waitingNotifications, withinRole } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
 import type { PendingActionsRpc } from "./pending-actions.ts";
 import type { PermissionsRpc } from "./permissions-rpc.ts";
@@ -691,7 +692,7 @@ const parts: Parts = {
   },
   // The person's own Home brief (meetings today/tomorrow, mail needing a
   // reply), kept only in their own Workspace object. Personal connections
-  // only: nothing of a shared connection or the company Brain reaches here.
+  // only. Company facts are added separately to open meetings at read time.
   brief: async ({ connections }, { env, person, forMe }) => {
     const own = workspace(env, personalWorkspaceId(person.userId));
     const readPrefs = async () => {
@@ -1385,10 +1386,15 @@ const feedOf = async (
     }
   }
   const deduped = await dedupBriefItems(env, person.userId, items);
+  const states = withoutAnswered(itemStates, deduped, now);
+  const listed = ordered(
+    await withSources(deduped, sources.connections),
+    readAt
+  );
   return {
     readAt,
-    items: ordered(await withSources(deduped, sources.connections), readAt),
-    itemStates: withoutAnswered(itemStates, deduped, now),
+    items: await withMeetingPrep(env, person.userId, listed, states, now),
+    itemStates: states,
     unread,
     unreadNotifications: counts?.unreadNotifications ?? 0,
     ...(brief === undefined ? {} : { brief }),
@@ -1410,20 +1416,35 @@ const itemIdOf = (input: unknown): string => {
 
 type NoticeKind = Exclude<z.output<typeof dismissItemSchema>["kind"], "brief">;
 
-/** A guessed prefix must not dismiss a different kind or mark a question read. */
-const noticeTypes = {
-  stoppedSchedule: ["trigger_stopped"],
-  workflowChanged: ["trigger_workflow_changed"],
-  packageNotice: ["package_revoked", "package_advisory"],
-  stoppedEvents: ["events_stopped"],
-  droppedEvents: ["events_dropped"],
-  appMessage: ["app_message"],
-} satisfies {
-  [K in NoticeKind]: Extract<
-    WaitingItem,
-    { kind: K }
-  >["notification"]["type"][];
-};
+/**
+ * The Home item each stored notification type is shown as, for every type
+ * the column holds: a type added to it doesn't compile until it is shown as
+ * one, or as none (a question, which is never set aside).
+ */
+const noticeKindOfType = {
+  gap_asked: null,
+  trigger_stopped: "stoppedSchedule",
+  trigger_workflow_changed: "workflowChanged",
+  package_revoked: "packageNotice",
+  package_advisory: "packageNotice",
+  events_stopped: "stoppedEvents",
+  brain_sync_stopped: "stoppedEvents",
+  company_brain_sync_stopped: "stoppedEvents",
+  events_dropped: "droppedEvents",
+  app_message: "appMessage",
+} as const satisfies Record<
+  (typeof notifications.$inferSelect)["type"],
+  NoticeKind | null
+>;
+
+/**
+ * The stored types an item of `kind` may be. A guessed prefix must not
+ * dismiss a different kind or mark a question read.
+ */
+const noticeTypesOf = (kind: NoticeKind) =>
+  Object.entries(noticeKindOfType).flatMap(([type, shownAs]) =>
+    shownAs === kind ? [type] : []
+  );
 
 /** What the person may do about what waits on them. */
 export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
@@ -1564,7 +1585,8 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
       updatedAt: new Date(now),
     } as const;
     // A removal may have completed since the session check. A notification
-    // may also have gone away. Neither can leave a new row behind.
+    // may also have gone away, or be kept from them since their role
+    // changed. None of these can leave a new row behind.
     const allowed = and(
       activeMember(this.#env, userId),
       typeof choice === "number" || choice === "brief"
@@ -1577,7 +1599,8 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
                 and(
                   eq(notifications.personId, userId),
                   eq(notifications.id, choice.id),
-                  inList(notifications.type, noticeTypes[choice.kind])
+                  inList(notifications.type, noticeTypesOf(choice.kind)),
+                  withinRole(this.#env)
                 )
               )
           )

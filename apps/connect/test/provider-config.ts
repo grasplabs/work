@@ -64,4 +64,9 @@ export const appClients = {
     id: "grasp-sample-notes",
     secret: "sample-notes-secret",
   },
+  // Another, at a vendor with no revocation endpoint.
+  "connector:sample-wiki": {
+    id: "grasp-sample-wiki",
+    secret: "sample-wiki-secret",
+  },
 } as const;
