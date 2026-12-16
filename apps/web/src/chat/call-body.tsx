@@ -1,7 +1,6 @@
-import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Text } from "@grasp-os/ui/components/text";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
@@ -21,46 +20,32 @@ import type { Editing } from "./held-text.tsx";
 // by the tool's own labels (`CardCall.summary`).
 
 const styles = stylex.create({
-  people: { display: "flex", flexWrap: "wrap", gap: space["1"] },
-  // A person as the mail app draws one: their first letter and their
-  // address, whole, its lines broken anywhere, in a hairline of its own.
-  person: {
-    display: "inline-flex",
-    alignItems: "center",
-    boxSizing: "border-box",
-    gap: space["1"],
-    maxWidth: "100%",
-    minHeight: space["6"],
-    // The row keeps the height of its line.
-    marginBlock: `calc((${font.textSmLine} - ${space["6"]}) / 2)`,
-    paddingInlineStart: space["1"],
-    paddingInlineEnd: space["2"],
-    borderRadius: space["3"],
-    boxShadow: size.borderStrong,
-    overflowWrap: "anywhere",
-    hyphens: "none",
+  people: {
+    display: "flex",
+    flexWrap: "wrap",
+    columnGap: space["2"],
+    rowGap: space["1"],
   },
+  person: { overflowWrap: "anywhere", hyphens: "none", minWidth: 0 },
   // A visit's address: whole, on a line of its own, broken anywhere it
   // must be. What follows the host is where what it sends would sit, so
   // it is never cut.
   address: { display: "block", overflowWrap: "anywhere", hyphens: "none" },
   // An email's own words, a step under what it is.
   letter: {
-    marginBlockStart: space["2"],
+    paddingBlockStart: space["3"],
+    borderBlockStart: `1px solid ${colors.border}`,
     color: colors.foreground,
   },
 });
 
-/** An email's or an event's people, each in a pill. */
+/** An email's or an event's people, each address whole. */
 const People = ({ people }: { people: readonly string[] }) => (
   <div {...stylex.props(styles.people)}>
     {people.map((person, index) => (
       // By place: an address may stand twice.
       <span key={index} {...stylex.props(styles.person)}>
-        <Avatar decorative name={person} size="2xs">
-          <AvatarFallback />
-        </Avatar>
-        <span>{person}</span>
+        {person}
       </span>
     ))}
   </div>

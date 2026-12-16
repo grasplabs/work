@@ -3,8 +3,17 @@ import type {
   ChatPlanned,
   ChatPlanNeed,
 } from "@grasp-os/shared/chat";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@grasp-os/ui/components/sheet";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   Icon,
@@ -20,7 +29,10 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { integrationKey } from "../connections/integrations.ts";
-import { CardDisc } from "./chat-card.tsx";
+import { formatList } from "../format.ts";
+import { PlanPreview, planButton } from "./app-plan-card.tsx";
+import { CardDisc, CardFoot } from "./chat-card.tsx";
+import { FailureLine } from "./failure-line.tsx";
 import { MakeCard } from "./make-card.tsx";
 
 // The plan Grasp's agent proposes before it makes anything new
@@ -30,7 +42,7 @@ import { MakeCard } from "./make-card.tsx";
 // workflow), then who gets it. A part that needs a connection the person
 // doesn't have yet says so, with the way to connect it (the integration's
 // own page), so the plan never promises what can't be built. What it lists
-// is the model's plain text, shown as text. Build it and Change the plan
+// is the model's plain text, shown as text. Build it and Change plan
 // are the thread's (`actions`), only while the plan waits for the person.
 
 const styles = stylex.create({
@@ -77,10 +89,10 @@ const Need = ({ need }: { need: ChatPlanNeed }) => {
   const { name } = need;
   return (
     <span {...stylex.props(styles.need)}>
-      <Badge variant="warning">
+      <Text size="sm" color="muted" wrap="anywhere">
         <Trans>Needs {name} connected</Trans>
-      </Badge>
-      <Button asChild size="xs" variant="outline">
+      </Text>
+      <Button asChild size="sm" variant="outline">
         <Link
           params={{ integration: integrationKey(need.source, need.provider) }}
           to="/connectors/$integration"
@@ -149,52 +161,125 @@ export const PlanCard = ({
 }: {
   plan: ChatPlanned;
   unmet?: readonly ChatPlanNeed[];
-  actions?: ReactNode;
+  actions: {
+    disabled: boolean;
+    reason: string | undefined;
+    failure: string | undefined;
+    onChangePlan: () => void;
+    onBuild: () => Promise<void>;
+  } | null;
 }) => {
   const { t } = useLingui();
   const parts = plan.parts.toSorted(
     (one, other) => kindOrder[one.kind] - kindOrder[other.kind]
   );
+  const title = formatList(parts.map((part) => part.name));
+  const preview = parts.map((part) => part.does).join(" ");
+  const build =
+    actions === null ? null : (
+      <Button
+        size="sm"
+        disabled={actions.disabled}
+        onClick={async () => {
+          await actions.onBuild();
+        }}
+      >
+        <Trans>Build it</Trans>
+      </Button>
+    );
   return (
-    <MakeCard
-      actions={actions}
-      description={
-        <Trans>
-          Nothing is made until you say Build it. You can change any of it
-          first.
-        </Trans>
-      }
-      label={t`Here's what Grasp will make`}
-      title={<Trans>Here&apos;s what Grasp will make</Trans>}
-    >
-      <ul {...stylex.props(styles.parts)}>
-        {parts.map((part) => (
-          <Part
-            does={part.does}
-            icon={part.kind === "app" ? LayoutGridIcon : RepeatIcon}
-            key={part.kind}
-            kind={<KindWords kind={part.kind} />}
-            name={part.name}
-            // Once it is made, what it lacked is its own page's to say.
-            needs={
-              actions === undefined
-                ? noNeeds
-                : (part.needs ?? []).filter((need) => isUnmet(need, unmet))
-            }
-          />
-        ))}
-        <Part
-          does={
-            <Trans>
-              Only you see it while you try it. You share it when it&apos;s
-              right.
-            </Trans>
-          }
-          icon={UsersIcon}
-          kind={<Trans>Who gets it</Trans>}
-          name={plan.who}
-        />
-      </ul>
-    </MakeCard>
+    <Sheet>
+      <MakeCard
+        label={t`Here's what Grasp will make`}
+        waiting={actions !== null}
+      >
+        <SheetTrigger asChild>
+          <button
+            type="button"
+            aria-label={t`Review the plan: ${title}`}
+            {...planButton}
+          >
+            <PlanPreview compact preview={preview} title={title} />
+          </button>
+        </SheetTrigger>
+        {actions === null ? null : (
+          <>
+            {actions.reason === undefined ? null : (
+              <Text size="sm" color="muted" wrap="anywhere">
+                {actions.reason}
+              </Text>
+            )}
+            <CardFoot
+              tools={
+                <SheetTrigger asChild>
+                  <Button size="sm" variant="outline">
+                    <Trans>Review</Trans>
+                  </Button>
+                </SheetTrigger>
+              }
+            >
+              <Button
+                onClick={() => {
+                  actions.onChangePlan();
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                <Trans>Change plan</Trans>
+              </Button>
+              {build}
+            </CardFoot>
+            <FailureLine>{actions.failure}</FailureLine>
+          </>
+        )}
+      </MakeCard>
+      <SheetContent size="lg">
+        <SheetHeader>
+          <SheetTitle>
+            {t({
+              message: "Plan",
+              context: "what Grasp will build, before it builds it",
+            })}
+          </SheetTitle>
+        </SheetHeader>
+        <SheetBody>
+          <ul {...stylex.props(styles.parts)}>
+            {parts.map((part) => (
+              <Part
+                does={part.does}
+                icon={part.kind === "app" ? LayoutGridIcon : RepeatIcon}
+                key={part.kind}
+                kind={<KindWords kind={part.kind} />}
+                name={part.name}
+                // Once it is made, what it lacked is its own page's to say.
+                needs={
+                  actions === null
+                    ? noNeeds
+                    : (part.needs ?? []).filter((need) => isUnmet(need, unmet))
+                }
+              />
+            ))}
+            <Part
+              does={
+                <Trans>
+                  Only you see it while you try it. You share it when it&apos;s
+                  right.
+                </Trans>
+              }
+              icon={UsersIcon}
+              kind={<Trans>Who gets it</Trans>}
+              name={plan.who}
+            />
+          </ul>
+          <FailureLine>{actions?.failure}</FailureLine>
+        </SheetBody>
+        <SheetFooter>
+          <SheetClose>
+            <Trans>Back</Trans>
+          </SheetClose>
+          {build}
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
   );
 };

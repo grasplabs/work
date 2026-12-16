@@ -471,6 +471,18 @@ export const useConnectorForm = (
   return {
     typed,
     change,
+    // A cancelled review must discard the checked server and its sign-in
+    // hosts along with the edited URL and credentials.
+    reset: (): void => {
+      server.current += 1;
+      setTyped(start);
+      setSignIn(proposedSignIn(start));
+      setHosts(noHosts);
+      setFound("");
+      setExisting(undefined);
+      setProblem(undefined);
+      setAdvanced(start.companyNetwork);
+    },
     changeUrl: (url: string, pasted: boolean): void => {
       const next = changeUrl(url);
       // A whole address pasted is asked at once; typed, once its admin

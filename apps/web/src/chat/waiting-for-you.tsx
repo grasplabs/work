@@ -75,6 +75,7 @@ export const useWaitingForYou = ({
         chatId={chatId}
         pause={pause}
         requests={connections}
+        sourceNames={sourceNames}
       />
       <PackageRequests
         onApproved={onApproved}

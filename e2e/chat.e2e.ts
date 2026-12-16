@@ -248,7 +248,7 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
   await expect(messages.getByText(reviewAsked)).toBeVisible({
     timeout: 30_000,
   });
-  await chat.getByRole("button", { name: /^Grant /u }).click();
+  await chat.getByRole("button", { name: /^Allow /u }).click();
   const box = chat.getByRole("textbox", { name: "Ask Grasp" });
   await box.fill("Go ahead.");
   await box.press("Enter");
@@ -283,20 +283,18 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
   // Declined, the same run goes on: its next step's task
   // waits, what matters after the blank lines too, and once that is
   // declined too, it says neither was added.
-  await chat.getByRole("button", { name: `Decline: ${event}` }).click();
+  await chat.getByRole("button", { name: `Cancel: ${event}` }).click();
   await expect(title).toHaveValue(reviewTask.title, { timeout: 30_000 });
   const notes = chat.getByRole("textbox", { name: "Notes" });
   await expect(notes).toBeVisible();
   await expect(notes).toHaveValue(reviewTask.body.content);
   await chat
-    .getByRole("button", { name: "Decline: Add a task to Microsoft To Do" })
+    .getByRole("button", { name: "Cancel: Add a task to Microsoft To Do" })
     .click();
   await expect(messages.getByText(reviewDeclined)).toBeVisible({
     timeout: 30_000,
   });
-  await expect(chat.getByRole("button", { name: /^Decline: /u })).toHaveCount(
-    0
-  );
+  await expect(chat.getByRole("button", { name: /^Cancel: /u })).toHaveCount(0);
 });
 
 test("a person reads an answer in blocks: a table, a formula, code and a diagram, each with its own tools", async ({

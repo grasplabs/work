@@ -1232,6 +1232,10 @@ msgstr "{name} is leeg."
 msgid "{name} is erased."
 msgstr "{name} is gewist."
 
+#: src/chat/connector-proposal-card.tsx
+msgid "{name} is hidden from the catalog"
+msgstr "{name} is verborgen in de catalogus"
+
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} is live"
@@ -2482,6 +2486,7 @@ msgstr "Geaccepteerd"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-settings.tsx
+#: src/chat/connection-requests.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -2506,6 +2511,10 @@ msgstr "Toegang en koppelingen"
 #: src/apps/app-settings.tsx
 msgid "Access and ownership"
 msgstr "Toegang en eigenaarschap"
+
+#: src/chat/connection-requests.tsx
+msgid "Access ends when you delete this chat. You still confirm what Grasp sends or changes."
+msgstr "De toegang stopt als je deze chat verwijdert. Je bevestigt nog steeds wat Grasp verstuurt of wijzigt."
 
 #: src/drafts/share-access.tsx
 msgid "Access for {name}"
@@ -2669,6 +2678,10 @@ msgstr "{appName} toevoegen"
 #: src/frame/ui-words.tsx
 msgid "Add {model} to favourites"
 msgstr "{model} aan favorieten toevoegen"
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Add {name} as a custom MCP server"
+msgstr "{name} toevoegen als eigen MCP-server"
 
 #: src/activity/audit-event.tsx
 msgid "Add {section}"
@@ -2920,10 +2933,6 @@ msgstr "Voeg toe wie geïnterviewd moet worden, via e-mail of een personeelslijs
 msgid "Add your teams and people first."
 msgstr "Voeg eerst je teams en mensen toe."
 
-#: src/chat/connector-proposal-card.tsx
-msgid "Added"
-msgstr "Toegevoegd"
-
 #: src/frame/ui-words.tsx
 msgctxt "a changed line"
 msgid "Added"
@@ -2949,6 +2958,10 @@ msgstr "Toegevoegd"
 msgctxt "note property: what a source added"
 msgid "Added"
 msgstr "Toegevoegd"
+
+#: src/chat/connector-proposal-card.tsx
+msgid "Added {name}"
+msgstr "{name} toegevoegd"
 
 #: src/apps/app-integrations.tsx
 msgid "Added {name} to the list"
@@ -3283,6 +3296,7 @@ msgstr "Alle stappen klaar"
 msgid "All workflows"
 msgstr "Alle workflows"
 
+#: src/chat/connection-requests.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Allow"
 msgstr "Toestaan"
@@ -3292,6 +3306,11 @@ msgctxt "let a workflow's trigger start it"
 msgid "Allow"
 msgstr "Toestaan"
 
+#: src/chat/connection-requests.tsx
+msgid "Allow {app} in this chat"
+msgstr "{app} toestaan in deze chat"
+
+#: src/chat/connection-requests.tsx
 #: src/connections/app/words.ts
 msgid "Allow {name}"
 msgstr "{name} toestaan"
@@ -3797,6 +3816,7 @@ msgstr "Iedereen in je bedrijf"
 msgid "Anyone who builds and has a role in {name} can now start a new app from it. {name} itself stays as it is."
 msgstr "Wie bouwt en een rol heeft in {name}, kan er nu een nieuwe app vanuit beginnen. {name} zelf blijft zoals het is."
 
+#: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "API key (HTTP header)"
 msgstr "API-sleutel (HTTP-header)"
@@ -3846,6 +3866,10 @@ msgstr "Applicaties"
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Applicaties en systemen over teams heen"
+
+#: src/chat/call-foot.tsx
+msgid "Apply"
+msgstr "Toepassen"
 
 #: src/settings/ai-providers.tsx
 msgid "Approaching monthly limit"
@@ -4572,6 +4596,7 @@ msgstr "Wacht op goedkeuring"
 #: src/apps/app-plan-view.tsx
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
+#: src/chat/plan-card.tsx
 #: src/connections/integrations-sidebar.tsx
 #: src/frame/app-sidebar.tsx
 #: src/frame/ui-words.tsx
@@ -4883,6 +4908,7 @@ msgid "Build an App to onboard new hires: each person's start date, their checkl
 msgstr "Maak een App om nieuwe collega’s in te werken, met per persoon de startdatum, een checklist en wie voor elke taak verantwoordelijk is."
 
 #: src/chat/build-progress.tsx
+#: src/chat/plan-card.tsx
 msgid "Build it"
 msgstr "Bouwen"
 
@@ -5073,8 +5099,12 @@ msgstr "Kan nu niet worden getoond."
 #: src/brain/upload-files-dialog.tsx
 #: src/chat/answer-words.tsx
 #: src/chat/brain-questions.tsx
+#: src/chat/call-foot.tsx
 #: src/chat/chat-window.tsx
+#: src/chat/connection-requests.tsx
+#: src/chat/connector-proposal-card.tsx
 #: src/chat/delete-chat-dialog.tsx
+#: src/chat/package-requests.tsx
 #: src/connections/add-connector.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/frame/ui-words.tsx
@@ -5105,6 +5135,18 @@ msgstr "Annuleren"
 #: src/frame/ui-words.tsx
 msgid "Cancel dictation"
 msgstr "Dicteren annuleren"
+
+#: src/chat/package-requests.tsx
+msgid "Cancel the package request for {subject}"
+msgstr "Pakketaanvraag voor {subject} annuleren"
+
+#: src/chat/connection-requests.tsx
+msgid "Cancel: {name}"
+msgstr "Annuleren: {name}"
+
+#: src/chat/call-foot.tsx
+msgid "Cancel: {what}"
+msgstr "Annuleren: {what}"
 
 #: src/home/home-page.tsx
 msgid "Cards"
@@ -5222,6 +5264,10 @@ msgstr "Naam en uiterlijk wijzigen"
 msgid "Change picture"
 msgstr "Afbeelding wijzigen"
 
+#: src/chat/plan-card.tsx
+msgid "Change plan"
+msgstr "Plan aanpassen"
+
 #: src/interview/summary.tsx
 msgid "Change something"
 msgstr "Iets wijzigen"
@@ -5242,10 +5288,6 @@ msgstr "De link /{link} wijzigen"
 #: src/settings/workspace-name.tsx
 msgid "Change the logo"
 msgstr "Logo wijzigen"
-
-#: src/chat/build-progress.tsx
-msgid "Change the plan"
-msgstr "Plan aanpassen"
 
 #: src/settings/stephen-settings.tsx
 msgid "Change their own"
@@ -5651,10 +5693,6 @@ msgstr "Controleer de verbinding en probeer het opnieuw."
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
 msgstr "Controleer de instructies."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Check the name and the server URL. Nothing is added until you click Add MCP."
-msgstr "Controleer de naam en de server-URL. Er wordt pas iets toegevoegd nadat je op MCP toevoegen klikt."
 
 #: ../research/client/enroll.tsx
 msgid "Check your email address and the fields above, then try again."
@@ -6179,10 +6217,6 @@ msgstr "Feiten over het bedrijf"
 msgid "Company Knowledge"
 msgstr "Bedrijfskennis"
 
-#: src/chat/connector-proposal-card.tsx
-msgid "Company network"
-msgstr "Bedrijfsnetwerk"
-
 #: src/agents/new-agent-steps.tsx
 msgid "Company records, once confirmed"
 msgstr "Bedrijfsgegevens, na bevestiging"
@@ -6438,7 +6472,6 @@ msgstr "gekoppeld"
 
 #: src/agents/new-agent-steps.tsx
 #: src/brain/brain.ts
-#: src/chat/connector-proposal-card.tsx
 #: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
@@ -7130,10 +7163,6 @@ msgstr "huidige stap"
 msgid "Custom link"
 msgstr "Eigen link"
 
-#: src/chat/connector-proposal-card.tsx
-msgid "Custom MCP added"
-msgstr "Eigen MCP toegevoegd"
-
 #: src/connections/connector-information.tsx
 msgctxt "where a connector comes from"
 msgid "Custom MCP server"
@@ -7288,7 +7317,6 @@ msgstr "Beslissing niet gevonden"
 
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/chat/call-foot.tsx
 #: src/home/home-mail-body.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
@@ -7298,10 +7326,6 @@ msgstr "Weigeren"
 msgctxt "a workflow's decision"
 msgid "Decline"
 msgstr "Afwijzen"
-
-#: src/chat/call-foot.tsx
-msgid "Decline: {what}"
-msgstr "Weigeren: {what}"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/frame/ui-words.tsx
@@ -7597,19 +7621,6 @@ msgstr "Geweigerd"
 msgid "Denied packages"
 msgstr "Pakketten geweigerd"
 
-#: src/chat/connection-requests.tsx
-#: src/chat/package-requests.tsx
-msgid "Deny"
-msgstr "Weigeren"
-
-#: src/chat/connection-requests.tsx
-msgid "Deny {name}"
-msgstr "{name} weigeren"
-
-#: src/chat/package-requests.tsx
-msgid "Deny the packages for {subject}"
-msgstr "Pakketten voor {subject} weigeren"
-
 #: ../research/client/results.tsx
 msgid "Dependencies"
 msgstr "Afhankelijkheden"
@@ -7664,6 +7675,7 @@ msgstr "Desktop"
 #: src/activity/audit-event.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
+#: src/chat/connection-requests.tsx
 #: src/home/home-yes-no.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/identity-card.tsx
@@ -10335,14 +10347,6 @@ msgstr "Helder, die spreek ik als eerste."
 msgid "Got it."
 msgstr "Genoteerd."
 
-#: src/chat/connection-requests.tsx
-msgid "Grant"
-msgstr "Toestaan"
-
-#: src/chat/connection-requests.tsx
-msgid "Grant {name}"
-msgstr "{name} toestaan"
-
 #: src/activity/pending.tsx
 msgid "Grant {who}?"
 msgstr "{who} verlenen?"
@@ -11691,10 +11695,6 @@ msgstr "In documenten van {teams}"
 msgid "In an hour"
 msgstr "Over een uur"
 
-#: src/chat/connector-proposal-card.tsx
-msgid "In catalog"
-msgstr "In catalogus"
-
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
 msgstr "Alleen in één chat, voor {requester}"
@@ -11727,10 +11727,6 @@ msgstr "In de tijdzone van het bedrijf"
 #: src/connections/connector-form.tsx
 msgid "In the service's developer settings, create an OAuth app with the redirect URL below, then enter the client ID and secret it gives you."
 msgstr "Maak in de ontwikkelaarsinstellingen van de dienst een OAuth-app met de redirect-URL hieronder en vul daarna de client-ID en het clientgeheim in die je daar krijgt."
-
-#: src/chat/connection-requests.tsx
-msgid "In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm."
-msgstr "Alleen in deze chat, tot je hem verwijdert. Alles wat het verstuurt of wijzigt, wacht nog steeds op jouw bevestiging."
 
 #: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
@@ -12102,10 +12098,6 @@ msgstr "Het is met niemand gedeeld."
 #: src/brain/gap-actions.tsx
 msgid "It leaves the open questions, with no answer, and nobody is asked about it any more. It can't be opened again."
 msgstr "Ze verdwijnt uit de open vragen, zonder antwoord, en niemand wordt er nog naar gevraagd. Ze kan niet opnieuw worden geopend."
-
-#: src/chat/connection-requests.tsx
-msgid "It may"
-msgstr "Het mag"
 
 #: src/brain/brain-not-found.tsx
 #: src/frame/page-states.tsx
@@ -13338,10 +13330,6 @@ msgstr "Hoofdmodel"
 #: src/routes/_shell.settings.members.tsx
 msgid "Make {name} an admin?"
 msgstr "{name} beheerder maken?"
-
-#: src/chat/approvals.tsx
-msgid "Make a change in this app"
-msgstr "Een wijziging aanbrengen in deze app"
 
 #: src/settings/event-sources.tsx
 msgid "Make a new secret"
@@ -15307,10 +15295,6 @@ msgstr "Er wordt nog niets bewaard."
 msgid "Nothing is left to check."
 msgstr "Er is niets meer te controleren."
 
-#: src/chat/plan-card.tsx
-msgid "Nothing is made until you say Build it. You can change any of it first."
-msgstr "Er wordt niets gemaakt tot je op Bouwen klikt. Je kunt eerst alles aanpassen."
-
 #: src/brain/skills-page.tsx
 msgid "Nothing is proposed to you right now."
 msgstr "Er is je nu niets voorgesteld."
@@ -15415,10 +15399,6 @@ msgstr "Er is nog niets gekoppeld om documenten uit te kiezen."
 msgid "Nothing to run yet"
 msgstr "Nog niets om uit te voeren"
 
-#: src/chat/package-requests.tsx
-msgid "Nothing uses them until you approve. Known malware is always refused."
-msgstr "Niets gebruikt ze tot je ze goedkeurt. Bekende malware wordt altijd geweigerd."
-
 #: src/apps/app-data.tsx
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "Er is niets toegevoegd. Corrigeer deze rijen en probeer het opnieuw."
@@ -15498,6 +15478,7 @@ msgctxt "a kind of value"
 msgid "Number"
 msgstr "Getal"
 
+#: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "OAuth (sign in with account)"
 msgstr "OAuth (inloggen met account)"
@@ -16062,18 +16043,6 @@ msgstr "Open hem op een telefoon of computer met een microfoon, op een rustige p
 msgid "Open it to them"
 msgstr "Voor hen openstellen"
 
-#: src/chat/connector-proposal-card.tsx
-msgid "Open its page to check how this app is connected for your organization."
-msgstr "Open de pagina om te zien hoe deze app voor je organisatie is gekoppeld."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Open its page to manage accounts, permissions, or tools."
-msgstr "Open de pagina om accounts, rechten of tools te beheren."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Open its page to sign in and connect it to Grasp."
-msgstr "Open de pagina om in te loggen en deze aan Grasp te koppelen."
-
 #: src/workflows/run-page.tsx
 msgid "Open its steps"
 msgstr "Stappen openen"
@@ -16428,6 +16397,10 @@ msgstr "Pakketaanvragen"
 #: src/chat/package-requests.tsx
 msgid "Packages"
 msgstr "Pakketten"
+
+#: src/chat/package-requests.tsx
+msgid "Packages for {subject}"
+msgstr "Pakketten voor {subject}"
 
 #: src/home/home-item-text.ts
 msgid "Packages of {name} were revoked as malware"
@@ -16934,6 +16907,7 @@ msgstr "Abonnement"
 #: src/apps/app-plan-view.tsx
 #: src/chat/app-plan-card.tsx
 #: src/chat/composer.tsx
+#: src/chat/plan-card.tsx
 msgctxt "what Grasp will build, before it builds it"
 msgid "Plan"
 msgstr "Plan"
@@ -17163,6 +17137,7 @@ msgstr "Afdrukken of opslaan als PDF"
 msgid "Privacy"
 msgstr "Privacy"
 
+#: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "Private company network"
 msgstr "Privé bedrijfsnetwerk"
@@ -18589,6 +18564,8 @@ msgid "Returns"
 msgstr "Geeft terug"
 
 #: src/chat/app-plan-card.tsx
+#: src/chat/connector-proposal-card.tsx
+#: src/chat/plan-card.tsx
 #: src/home/home-decision-body.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Review"
@@ -18611,6 +18588,7 @@ msgid "Review the plan in chat."
 msgstr "Bekijk het plan in de chat."
 
 #: src/chat/app-plan-card.tsx
+#: src/chat/plan-card.tsx
 msgid "Review the plan: {title}"
 msgstr "Plan beoordelen: {title}"
 
@@ -18838,8 +18816,8 @@ msgid "Run"
 msgstr "Run"
 
 #: src/chat/approvals.tsx
-msgid "Run an action in this app"
-msgstr "Een actie uitvoeren in deze app"
+msgid "Run an action in {name}"
+msgstr "Een actie uitvoeren in {name}"
 
 #: src/agents/agent-status.tsx
 msgid "Run history"
@@ -19771,7 +19749,6 @@ msgstr "Ondersteund door"
 msgid "Server address"
 msgstr "Serveradres"
 
-#: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "Server URL"
 msgstr "Server-URL"
@@ -22052,10 +22029,6 @@ msgstr "Het adres van de MCP-server binnen je netwerk."
 msgid "The agent already has another document with that name. Remove it first, or rename the file."
 msgstr "De agent heeft al een ander document met die naam. Verwijder dat eerst, of geef het bestand een andere naam."
 
-#: src/chat/package-requests.tsx
-msgid "The agent asks for npm packages for {subject}"
-msgstr "De agent vraagt om npm-pakketten voor {subject}"
-
 #: src/activity/audit-words.ts
 msgid "The agent looked something up"
 msgstr "De agent heeft iets opgezocht"
@@ -23414,10 +23387,6 @@ msgstr "Deze app is gearchiveerd. Iemand die de app bouwt, kan hem herstellen."
 msgid "This App is busy. Try again in a moment."
 msgstr "Deze app is bezet. Probeer het zo opnieuw."
 
-#: src/chat/connector-proposal-card.tsx
-msgid "This app is currently hidden from the catalog. Open its page to manage its availability."
-msgstr "Deze app is nu verborgen in de catalogus. Open de pagina om de beschikbaarheid te beheren."
-
 #: src/error-words.ts
 msgid "This App is still shutting down after it was archived. Try restoring it again in a few minutes."
 msgstr "Deze app wordt na het archiveren nog afgesloten. Probeer hem over een paar minuten opnieuw te herstellen."
@@ -23575,10 +23544,6 @@ msgid "This chat has become too long. Start a new chat to continue."
 msgstr "Deze chat is te lang geworden. Begin een nieuwe chat om verder te gaan."
 
 #: src/chat/approval-parts.tsx
-msgid "This chat has read private information or something other people wrote. Check every value before you approve it."
-msgstr "Deze chat heeft privégegevens gelezen of iets wat andere mensen schreven. Controleer elke waarde voordat je het goedkeurt."
-
-#: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "Deze chat heeft privégegevens gelezen, en dit kan ze met anderen delen."
 
@@ -23594,6 +23559,10 @@ msgstr "Deze chat bestaat niet meer."
 #: src/home/home-held-write-body.tsx
 msgid "This chat read private data: this may send it out"
 msgstr "Deze chat heeft privégegevens gelezen: dit kan ze naar buiten sturen"
+
+#: src/chat/approval-parts.tsx
+msgid "This chat read private information or content from others. Check each value."
+msgstr "Deze chat heeft privégegevens of inhoud van anderen gelezen. Controleer elke waarde."
 
 #: src/error-words.ts
 msgid "This code package doesn't exist. Ask Grasp in the chat to use another."
@@ -23980,10 +23949,6 @@ msgstr "Deze lus"
 msgid "This mail can't be answered from Home. Answer it in your mailbox."
 msgstr "Deze mail kan niet vanuit Home worden beantwoord. Antwoord in je mailbox."
 
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is already added and connected."
-msgstr "Deze MCP-server is al toegevoegd en gekoppeld."
-
 #: src/connections/connector-form.tsx
 #: src/error-words.ts
 msgid "This MCP server is already added."
@@ -23992,18 +23957,6 @@ msgstr "Deze MCP-server is al toegevoegd."
 #: src/connections/connector-form.tsx
 msgid "This MCP server is already in Grasp as {name}."
 msgstr "Deze MCP-server staat al in Grasp als {name}."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is already in your catalog, though it is currently hidden."
-msgstr "Deze MCP-server staat al in je catalogus, maar is nu verborgen."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is already in your catalog. Open its page to connect it."
-msgstr "Deze MCP-server staat al in je catalogus. Open de pagina om hem te koppelen."
-
-#: src/chat/connector-proposal-card.tsx
-msgid "This MCP server is now in your catalog. Connect it on its page to start using its tools."
-msgstr "Deze MCP-server staat nu in je catalogus. Koppel hem via de pagina om de tools te gebruiken."
 
 #: src/brain/memory-document.tsx
 #: src/brain/memory-share.tsx
@@ -24914,6 +24867,7 @@ msgstr "Toegang tot tools"
 
 #: ../research/client/results.tsx
 #: src/brain/brain.ts
+#: src/chat/connection-requests.tsx
 msgid "Tools"
 msgstr "Tools"
 
@@ -24932,6 +24886,7 @@ msgstr "Hier gebruikte tools"
 
 #: src/chat/chat-chart-parts.tsx
 #: src/chat/chat-chart-series.tsx
+#: src/chat/package-requests.tsx
 msgid "Total"
 msgstr "Totaal"
 
@@ -25381,6 +25336,10 @@ msgstr "Tot {maxSize}"
 msgid "Up to {most}."
 msgstr "Maximaal {most}."
 
+#: src/chat/approvals.tsx
+msgid "Update {name}"
+msgstr "{name} bijwerken"
+
 #: src/brain/brain-overview.tsx
 msgid "Updated {date}"
 msgstr "Bijgewerkt op {date}"
@@ -25480,10 +25439,6 @@ msgstr "Gebruik {app} in Grasp via de gekoppelde tools. Grasp leest zelfstandig 
 #: src/connections/integration-facts.ts
 msgid "Use {app} in Grasp to read data and take approved actions directly from chat."
 msgstr "Gebruik {app} in Grasp om gegevens te lezen en goedgekeurde acties uit te voeren, rechtstreeks vanuit de chat."
-
-#: src/chat/connection-requests.tsx
-msgid "Use {name} in this chat"
-msgstr "{name} in deze chat gebruiken"
 
 #: src/connections/request-app-dialog.tsx
 msgid "Use an address that starts with http:// or https://."
@@ -27271,10 +27226,6 @@ msgstr "Met het bestuur"
 #: src/frame/ui-words.tsx
 msgid "With the chosen {many}"
 msgstr "Met de gekozen {many}"
-
-#: src/chat/package-requests.tsx
-msgid "With what they bring"
-msgstr "Met alles wat ze meebrengen"
 
 #: src/interview/closed.tsx
 msgid "Withdraw instead"

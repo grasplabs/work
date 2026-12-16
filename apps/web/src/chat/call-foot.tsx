@@ -29,16 +29,17 @@ import { DetailsPanel, EndsAt, nameOf, useMake } from "./approval-parts.tsx";
 import type { CardCall } from "./approval-parts.tsx";
 import { CardFoot } from "./chat-card.tsx";
 
-// The foot of a held call's card: the one press that carries it out, then
-// what a person does with the words themselves (copy them, change them,
-// take the change back), all of one height; quietly at its end what it
-// sends exactly and the no. Its details open under it, so what was
-// pressed stays where it is.
-
+// Keep editing and disclosure controls apart from the decision. Opening
+// Details below them keeps focus and the answers in place.
 const styles = stylex.create({
   root: { display: "grid", minWidth: 0 },
-  tools: { display: "flex", alignItems: "center", gap: space["1"] },
-  ends: { paddingInlineEnd: space["2"] },
+  tools: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["1"],
+  },
+  ends: { justifySelf: "end" },
   panel: { paddingBlockStart: space["3"] },
   chevron: {
     display: "inline-flex",
@@ -64,7 +65,8 @@ export const ApproveButton = ({
   pausedBy: string | undefined;
 }) => {
   const { t } = useLingui();
-  const make = useMake(call.makes);
+  const action = useMake(call.makes);
+  const make = call.appWrite === true ? t`Apply` : action;
   const what = nameOf(call);
   const off = call.withheld !== undefined || pausedBy !== undefined;
   const why = [
@@ -105,7 +107,7 @@ const DeclineButton = ({
   return (
     <Button
       aria-describedby={pausedBy}
-      aria-label={t`Decline: ${what}`}
+      aria-label={t`Cancel: ${what}`}
       disabled={paused}
       focusableWhenDisabled={paused}
       onClick={() => {
@@ -116,7 +118,7 @@ const DeclineButton = ({
       size="sm"
       variant="ghost"
     >
-      {t`Decline`}
+      {t`Cancel`}
     </Button>
   );
 };
@@ -137,7 +139,7 @@ const MarkButton = ({
         aria-label={label}
         onClick={onPress}
         size="icon-sm"
-        variant="outline"
+        variant="ghost"
       >
         <Icon icon={icon} />
       </Button>
@@ -155,7 +157,7 @@ const OpenProduct = ({ call }: { call: CardCall }) => {
   }
   const { name } = product;
   return (
-    <Button asChild size="sm" variant="outline">
+    <Button asChild size="sm" variant="ghost">
       <a href={product.opens} rel="noreferrer" target="_blank">
         {t`Open in ${name}`}
         <Icon icon={ArrowUpRightIcon} />
@@ -227,51 +229,47 @@ export const CallFoot = ({
   return (
     <Collapsible onOpenChange={onChange} open={open}>
       <div {...stylex.props(styles.root)}>
+        {call.endsAt === undefined || answers === undefined ? null : (
+          <Text as="span" color="muted" size="xs" style={styles.ends}>
+            <EndsAt at={call.endsAt} />
+          </Text>
+        )}
         <CardFoot
-          end={
-            <>
-              {call.endsAt === undefined || answers === undefined ? null : (
-                <span {...stylex.props(styles.ends)}>
-                  <Text as="span" color="muted" size="sm">
-                    <EndsAt at={call.endsAt} />
-                  </Text>
-                </span>
+          tools={
+            <span {...stylex.props(styles.tools)}>
+              {copy === "" ? null : (
+                <CopyButton
+                  aria-label={t`Copy: ${what}`}
+                  value={copy}
+                  variant="ghost"
+                />
+              )}
+              {onEdit === undefined ? null : (
+                <MarkButton
+                  icon={PencilIcon}
+                  label={t`Edit: ${what}`}
+                  onPress={onEdit}
+                />
+              )}
+              {onUndo === undefined ? null : (
+                <MarkButton
+                  icon={UndoIcon}
+                  label={t`Undo your changes: ${what}`}
+                  onPress={onUndo}
+                />
               )}
               {toggle}
-              {answers === undefined ? null : (
-                <DeclineButton call={call} {...answers} />
-              )}
-            </>
+            </span>
           }
         >
           {answers === undefined ? (
             <OpenProduct call={call} />
           ) : (
-            <ApproveButton call={call} {...answers} />
+            <>
+              <DeclineButton call={call} {...answers} />
+              <ApproveButton call={call} {...answers} />
+            </>
           )}
-          <span {...stylex.props(styles.tools)}>
-            {copy === "" ? null : (
-              <CopyButton
-                aria-label={t`Copy: ${what}`}
-                value={copy}
-                variant="outline"
-              />
-            )}
-            {onEdit === undefined ? null : (
-              <MarkButton
-                icon={PencilIcon}
-                label={t`Edit: ${what}`}
-                onPress={onEdit}
-              />
-            )}
-            {onUndo === undefined ? null : (
-              <MarkButton
-                icon={UndoIcon}
-                label={t`Undo your changes: ${what}`}
-                onPress={onUndo}
-              />
-            )}
-          </span>
         </CardFoot>
         {exact === undefined ? null : (
           <CollapsibleContent>

@@ -88,7 +88,7 @@ const styles = stylex.create({
     paddingBlock: space["1"],
     color: colors.foreground,
   },
-  factWords: { flexGrow: 1, minWidth: 0 },
+  factWords: { flexGrow: 1, minWidth: 0, overflowWrap: "anywhere" },
   // What a row has at its end (its copy) shows as the row is pointed at or
   // reached, and always where nothing hovers; it takes no line of its own.
   factEnd: {
@@ -160,6 +160,7 @@ export type CallState =
 
 /** One held call as the card shows it. */
 export interface CardCall {
+  appWrite?: boolean;
   id: string;
   /** Where it acts: the connection, or the App, by its name and mark. */
   where: { name: string; provider: string; logo: string | null };
@@ -269,8 +270,8 @@ export const WarningLine = ({
       ) : null}
       {warning === "privateOrOutside" ? (
         <Trans>
-          This chat has read private information or something other people
-          wrote. Check every value before you approve it.
+          This chat read private information or content from others. Check each
+          value.
         </Trans>
       ) : null}
       {warning === "unknown" ? (

@@ -616,9 +616,7 @@ const peopleIn = (...labels: string[]) =>
   [...document.querySelectorAll("dt")]
     .filter((term) => labels.includes(term.textContent))
     .flatMap((term) => [
-      ...(term.nextElementSibling?.querySelectorAll(
-        "div > div > span > span:last-child"
-      ) ?? []),
+      ...(term.nextElementSibling?.querySelectorAll("div > div > span") ?? []),
     ]);
 
 const pageText = (): string => document.body.textContent ?? "";
@@ -665,7 +663,7 @@ const isCut = (element: HTMLElement): boolean => {
 const approves = (): { name: string; usable: boolean }[] =>
   visibleButtons()
     .filter((each) =>
-      /^(?:Approve|Send):/u.test(each.getAttribute("aria-label") ?? "")
+      /^(?:Apply|Approve|Send):/u.test(each.getAttribute("aria-label") ?? "")
     )
     .map((each) => ({
       name: each.getAttribute("aria-label") ?? "",
@@ -680,7 +678,7 @@ const focused = (): string | null | undefined =>
 const answersOf = (): string[] =>
   visibleButtons()
     .map((each) => each.getAttribute("aria-label") ?? "")
-    .filter((label) => /^(?:Decline|Approve|Send): /u.test(label));
+    .filter((label) => /^(?:Cancel|Apply|Approve|Send): /u.test(label));
 
 /** Presses `name` at once, as the second press of a double click does. */
 const pressAtOnce = async (name: string | RegExp): Promise<void> => {
@@ -703,7 +701,7 @@ const tab = (at: number) => {
   return {
     answers: [...(found?.querySelectorAll("button") ?? [])]
       .map((each) => each.getAttribute("aria-label") ?? "")
-      .filter((label) => /^(?:Decline|Approve|Send): /u.test(label)),
+      .filter((label) => /^(?:Cancel|Apply|Approve|Send): /u.test(label)),
     status: found?.querySelector("output")?.getAttribute("aria-label"),
   };
 };
@@ -737,7 +735,7 @@ const neutral = (): boolean =>
 
 /** Whether each of the email's answers can be pressed. */
 const emailAnswersUsable = () =>
-  [/^Decline: Send an email/u, /^Send: Send an email/u].map((name) => {
+  [/^Cancel: Send an email/u, /^Send: Send an email/u].map((name) => {
     const each = button(name);
     return each.getAttribute("aria-disabled") !== "true" && !each.disabled;
   });
@@ -793,7 +791,7 @@ describe("a step's held calls", () => {
       // An ID and an empty value aren't spelled out in words.
       values: pageText().includes("Team"),
       answers: [
-        button("Decline: Create issue").textContent,
+        button("Cancel: Create issue").textContent,
         button("Approve: Create issue").textContent,
       ],
     }).toStrictEqual({
@@ -806,7 +804,7 @@ describe("a step's held calls", () => {
       control: "Details · 2 more",
       exact: JSON.stringify(JSON.parse(issue.input), null, 2),
       values: false,
-      answers: ["Decline", "Approve"],
+      answers: ["Cancel", "Approve"],
     });
   });
 
@@ -902,7 +900,7 @@ describe("a step's held calls", () => {
 
     const text = pageText();
     const seen = {
-      // Each its own chip, never kept to one line or cut with an ellipsis.
+      // Each its own address, never kept to one line or cut with an ellipsis.
       recipients: peopleIn("To", "Cc", "Bcc").map((each) => ({
         address: each.textContent,
         cut: each instanceof HTMLElement && isCut(each),
@@ -1118,7 +1116,13 @@ describe("a step's held calls", () => {
       allDay: /Tue, Jan 12\s*–\s*Thu, Jan 14, 2027/u.test(text),
       task: text.includes("Chase Kestrel"),
       // Formatted due date and time via shared formatDue.
-      due: /Due Jan 11, 2027, 12:00\sAM UTC/u.test(text),
+      due: [...document.querySelectorAll("dt")].some(
+        (term) =>
+          term.textContent === "Due" &&
+          /Jan 11, 2027, 12:00\sAM UTC/u.test(
+            term.nextElementSibling?.textContent ?? ""
+          )
+      ),
     }).toStrictEqual({
       drafts: [
         "Send",
@@ -1185,7 +1189,7 @@ describe("a step's held calls", () => {
 
   it("show a write to an App with every part across the card, its text wrapped and the exact input below the controls", async () => {
     await shown([], { apps: [{ ...note, expiresAt: tomorrow() }] });
-    await press("Details: Make a change in this app");
+    await press("Details: Update Notes");
     const value = [...document.querySelectorAll("dd")].find(
       (each) => each.textContent === "Invoice sent"
     );
@@ -1201,14 +1205,14 @@ describe("a step's held calls", () => {
       ),
       order: order.filter(
         (name) =>
-          name === "exact" || /^(?:Approve|Details|Decline):/u.test(name ?? "")
+          name === "exact" || /^(?:Apply|Details|Cancel):/u.test(name ?? "")
       ),
     }).toStrictEqual({
       cut: [false, false],
       order: [
-        "Approve: Make a change in this app",
-        "Details: Make a change in this app",
-        "Decline: Make a change in this app",
+        "Details: Update Notes",
+        "Cancel: Update Notes",
+        "Apply: Update Notes",
         "exact",
       ],
     });
@@ -1229,7 +1233,7 @@ describe("a step's held calls", () => {
         },
       ],
     });
-    await press("Details: Make a change in this app");
+    await press(`Details: Update ${appName}`);
     const words = [
       ...document.querySelectorAll<HTMLElement>("[data-slot=text], dd, time"),
     ];
@@ -1253,12 +1257,12 @@ describe("a step's held calls", () => {
       request: JSON.stringify({ args: { title: "Chase Kestrel" } }),
     };
     const { holdApps, changed } = await shown([], { apps: [first] });
-    await press("Details: Make a change in this app");
+    await press("Details: Update Notes");
     holdApps([first, second]);
     await changed();
     const both = [
-      button("Details: Make a change in this app, 1 of 2"),
-      button("Details: Make a change in this app, 2 of 2"),
+      button("Details: Update Notes"),
+      button("Details: Update Tasks"),
     ].map((each) => each.getAttribute("aria-expanded"));
     // An erasure withdrew the second.
     holdApps([first]);
@@ -1266,9 +1270,7 @@ describe("a step's held calls", () => {
 
     expect({
       both,
-      alone: button("Details: Make a change in this app").getAttribute(
-        "aria-expanded"
-      ),
+      alone: button("Details: Update Notes").getAttribute("aria-expanded"),
     }).toStrictEqual({ both: ["true", "false"], alone: "true" });
   });
 
@@ -1288,20 +1290,20 @@ describe("a step's held calls", () => {
       requestHash: "c".repeat(64),
     };
     const withOthers = await shown([], { apps: [live, tasks] });
-    await press("Details: Make a change in this app, 1 of 2");
+    await press("Details: Update Notes");
     withOthers.holdApps([tasks]);
     await withOthers.changed();
     withOthers.holdApps([tasks, again]);
     await withOthers.changed();
-    const reusedBeside = button(
-      "Details: Make a change in this app, 2 of 2"
-    ).getAttribute("aria-expanded");
+    const reusedBeside = button("Details: Update Notes").getAttribute(
+      "aria-expanded"
+    );
     act(() => {
       root?.unmount();
     });
     document.body.replaceChildren();
     const alone = await shown([], { apps: [live] });
-    await press("Details: Make a change in this app");
+    await press("Details: Update Notes");
     alone.holdApps([tasks]);
     await alone.changed();
     alone.holdApps([again]);
@@ -1309,7 +1311,7 @@ describe("a step's held calls", () => {
 
     expect({
       reusedBeside,
-      reusedAlone: button("Details: Make a change in this app").getAttribute(
+      reusedAlone: button("Details: Update Notes").getAttribute(
         "aria-expanded"
       ),
     }).toStrictEqual({ reusedBeside: "false", reusedAlone: "false" });
@@ -1358,9 +1360,9 @@ describe("a step's held calls", () => {
 
   it("keep focus on Details as it opens them, and name on it the part it opened", async () => {
     await shown([], { apps: [{ ...note, expiresAt: tomorrow() }] });
-    const details = button("Details: Make a change in this app");
+    const details = button("Details: Update Notes");
     details.focus();
-    await press("Details: Make a change in this app");
+    await press("Details: Update Notes");
     const controls = details.getAttribute("aria-controls") ?? "";
 
     expect({
@@ -1370,7 +1372,7 @@ describe("a step's held calls", () => {
           .querySelector(`#${CSS.escape(controls)}`)
           ?.contains(document.querySelector("pre")) ?? false,
     }).toStrictEqual({
-      focused: "Details: Make a change in this app",
+      focused: "Details: Update Notes",
       opened: true,
     });
   });
@@ -1394,7 +1396,7 @@ describe("a step's held calls", () => {
 
     expect({
       why: pageText().includes(
-        "This chat has read private information or something other people wrote. Check every value before you approve it."
+        "This chat read private information or content from others. Check each value."
       ),
       sharing: pageText().includes("this could share it with others"),
     }).toStrictEqual({ why: true, sharing: false });
@@ -1506,8 +1508,8 @@ describe("a step's held calls", () => {
     decidedIn(page.step, [issue]);
     await page.changed();
     const visitAnswers = [
+      "Cancel: Open a web page on example.com",
       "Approve: Open a web page on example.com",
-      "Decline: Open a web page on example.com",
     ];
 
     expect({
@@ -1536,7 +1538,7 @@ describe("a step's held calls", () => {
       pressed: [
         { answers: [], status: "Create issue: In progress" },
         {
-          answers: ["Approve: Create issue", "Decline: Create issue"],
+          answers: ["Cancel: Create issue", "Approve: Create issue"],
           status: undefined,
         },
       ],
@@ -1554,8 +1556,8 @@ describe("a step's held calls", () => {
     await later(pauseMs);
 
     expect(answersOf()).toStrictEqual([
-      "Approve: Make a change in this app",
-      "Decline: Make a change in this app",
+      "Cancel: Update Notes",
+      "Apply: Update Notes",
     ]);
   });
 
@@ -1579,16 +1581,16 @@ describe("a step's held calls", () => {
       what: pageText().includes("November"),
     };
     await press("Approve: Start Month-end close?, 1 of 2");
-    await press("Decline: Start Month-end close?, 2 of 2");
+    await press("Cancel: Start Month-end close?, 2 of 2");
 
     expect({ before, started: page.started, after: answersOf() }).toStrictEqual(
       {
         before: {
           answers: [
+            "Cancel: Start Month-end close?, 1 of 2",
             "Approve: Start Month-end close?, 1 of 2",
-            "Decline: Start Month-end close?, 1 of 2",
+            "Cancel: Start Month-end close?, 2 of 2",
             "Approve: Start Month-end close?, 2 of 2",
-            "Decline: Start Month-end close?, 2 of 2",
           ],
           where: ["Month-end close", "Month-end close"],
           what: true,
@@ -1630,10 +1632,10 @@ describe("a step's held calls", () => {
 
     expect({ before, after: answersOf() }).toStrictEqual({
       before: [
+        "Cancel: Start Month-end close?",
         "Approve: Start Month-end close?",
-        "Decline: Start Month-end close?",
       ],
-      after: ["Approve: Start Quarter close?", "Decline: Start Quarter close?"],
+      after: ["Cancel: Start Quarter close?", "Approve: Start Quarter close?"],
     });
   });
 
@@ -1651,10 +1653,10 @@ describe("a step's held calls", () => {
       shown: answersOf(),
     }).toStrictEqual({
       shown: [
+        "Cancel: Create issue",
         "Approve: Create issue",
-        "Decline: Create issue",
-        "Approve: Make a change in this app",
-        "Decline: Make a change in this app",
+        "Cancel: Update Notes",
+        "Apply: Update Notes",
       ],
     });
   });
@@ -1712,7 +1714,7 @@ describe("a step's held calls", () => {
         throw new Error("This step has ended.");
       },
     });
-    await press("Approve: Make a change in this app");
+    await press("Apply: Update Notes");
     await press("Approve: Create issue");
     await page.changed();
     await page.run(false);
@@ -1751,7 +1753,7 @@ describe("a step's held calls", () => {
     const { carriedOn } = await shown([visit], { apps: [note] });
     await press("Approve: Open a web page on example.com");
     const afterVisit = [...carriedOn];
-    await press("Approve: Make a change in this app");
+    await press("Apply: Update Notes");
 
     expect({ afterVisit, carriedOn }).toStrictEqual({
       afterVisit: [],
@@ -1761,7 +1763,7 @@ describe("a step's held calls", () => {
 
   it("keep a declined call as one line that says so", async () => {
     await shown([issue]);
-    await press("Decline: Create issue");
+    await press("Cancel: Create issue");
 
     expect({
       status: document.querySelector("output")?.getAttribute("aria-label"),
@@ -1783,7 +1785,7 @@ describe("a step's held calls", () => {
         return decisions.map(({ id }) => ({ id, outcome: "duplicate" }));
       },
     });
-    await press("Decline: Create issue");
+    await press("Cancel: Create issue");
     await page.changed();
 
     expect(statuses()).toStrictEqual(["Create issue: Decided"]);
@@ -1848,7 +1850,7 @@ describe("a step's held calls", () => {
 
   it.each([
     ["Send", "done", "Sent", undefined],
-    ["Decline", "declined", "Declined", undefined],
+    ["Cancel", "declined", "Declined", undefined],
     ["Send", "failed", "Not done", "This action didn't work."],
     [
       "Send",
@@ -1904,7 +1906,7 @@ describe("a step's held calls", () => {
 
     expect({ statuses: statuses(), answers: answersOf() }).toStrictEqual({
       statuses: [],
-      answers: ["Approve: Create issue", "Decline: Create issue"],
+      answers: ["Cancel: Create issue", "Approve: Create issue"],
     });
   });
 
@@ -2062,10 +2064,7 @@ describe("a step's held calls", () => {
     }).toStrictEqual({
       before: [true, true],
       after: [false, false],
-      waits: [
-        "Approve: Make a change in this app",
-        "Decline: Make a change in this app",
-      ],
+      waits: ["Cancel: Update Tasks", "Apply: Update Tasks"],
     });
   });
 
@@ -2155,7 +2154,7 @@ describe("a step's held calls", () => {
       refused: {
         content: false,
         unshown: true,
-        answers: ["Send: Send an email", "Decline: Send an email"],
+        answers: ["Cancel: Send an email", "Send: Send an email"],
         approves: [false],
       },
       after: true,
@@ -2217,8 +2216,8 @@ describe("a step's held calls", () => {
         statuses: ["Create issue: Not done"],
         input: false,
         answers: [
+          "Cancel: Open a web page on example.com",
           "Approve: Open a web page on example.com",
-          "Decline: Open a web page on example.com",
         ],
       },
       dismissed: { reason: false, statuses: [] },
@@ -2256,8 +2255,8 @@ describe("a step's held calls", () => {
       apps: [tasks, { ...note, expiresAt: tomorrow() }],
       appFailure: failed,
     });
-    await press("Approve: Make a change in this app, 2 of 2");
-    await press("Approve: Make a change in this app, 1 of 2");
+    await press("Apply: Update Notes");
+    await press("Apply: Update Tasks");
     const dismiss = button("Dismiss");
     const held =
       dismiss.getAttribute("aria-disabled") ?? String(dismiss.disabled);
@@ -2305,7 +2304,7 @@ describe("a step's held calls", () => {
         await promise;
       },
     });
-    await press("Decline: Make a change in this app");
+    await press("Cancel: Update Notes");
     page.holdApps([]);
     page.end();
     await page.changed();
@@ -2320,7 +2319,7 @@ describe("a step's held calls", () => {
       meanwhile,
       reason: pageText().includes("Grasp can't be reached right now."),
     }).toStrictEqual({
-      meanwhile: "Make a change in this app: Declined",
+      meanwhile: "Update Notes: Declined",
       reason: true,
     });
   });

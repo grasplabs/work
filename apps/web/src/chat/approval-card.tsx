@@ -54,8 +54,8 @@ const styles = stylex.create({
   overWords: {
     margin: 0,
     fontFamily: font.sans,
-    fontSize: font.textBase,
-    lineHeight: font.textBaseLine,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
     fontWeight: font.weightMedium,
   },
   calls: {
@@ -79,7 +79,7 @@ const styles = stylex.create({
     gap: space["3"],
     minWidth: 0,
     paddingInline: space["4"],
-    paddingBlockStart: space["3"],
+    paddingBlockStart: space["1"],
     paddingBlockEnd: space["4"],
     containerType: "inline-size",
   },
@@ -287,7 +287,7 @@ const Call = ({
       open={open}
     >
       <div>
-        <CardShell narrow>
+        <CardShell>
           <CallHead
             call={call}
             editing={editing}
