@@ -4,8 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 // Where the person was reading in each chat, kept for the tab, as T3 Code
 // keeps it: gone to another chat or page and back, they find the same row
 // at the same height, not the chat's end. A chat left at its end opens at
-// its end, with what came since. One with something unread opens as ever,
-// at its New line (unread.ts): that is what they come for.
+// its end. An unread answer opens at its turn instead.
 
 /** A row of the thread, and how far its top stood under the view's (over it, below zero). */
 interface Place {
@@ -17,6 +16,10 @@ interface Place {
 const placesKept = 100;
 
 const places = new Map<string, Place>();
+
+/** A cached thread uses the ordinary opening, including its saved place. */
+export const openingPosition = (openedUnread: boolean | undefined) =>
+  openedUnread === true ? "last-anchor" : "end";
 
 const keepPlace = (chatId: string, place: Place | undefined): void => {
   places.delete(chatId);
@@ -31,8 +34,11 @@ const keepPlace = (chatId: string, place: Place | undefined): void => {
 };
 
 const rowsIn = (log: HTMLElement): HTMLElement[] => [
-  ...log.querySelectorAll<HTMLElement>("[data-message-id]:not([data-aside])"),
+  ...log.querySelectorAll<HTMLElement>("[data-message-id]"),
 ];
+
+const lastAnchor = (rows: readonly HTMLElement[]) =>
+  rows.findLast(({ dataset }) => dataset.scrollAnchor === "true");
 
 /** The first row in view, where the log is away from its end; none at its end. */
 const placeIn = (log: HTMLElement): Place | undefined => {
@@ -50,30 +56,21 @@ const placeIn = (log: HTMLElement): Place | undefined => {
 };
 
 /**
- * Keeps where the person reads in chat `chatId`, shown in the log
- * `logId`, and goes back there as the chat opens, its rows there
- * (`loaded`) and nothing of it unread (`read`, and no New line): before
- * the page is painted, so the end never shows first. Inside the thread's
- * MessageScrollerProvider.
+ * Restore the saved row before paint, unless an unread turn takes
+ * precedence. Runs inside the thread's MessageScrollerProvider.
  */
 export const KeepReadingPlace = ({
   chatId,
   logId,
-  loaded,
-  read: allRead,
-  line,
+  openedUnread,
 }: {
   chatId: string;
   logId: string;
-  loaded: boolean;
-  read: boolean | undefined;
-  /** The answer the New line goes over, if there is one. */
-  line: number | undefined;
+  openedUnread: boolean | undefined;
 }): null => {
-  const opens = loaded && allRead === true && line === undefined;
   const { scrollToMessage } = useMessageScroller();
   // Once it stands where it opens, it is where the person has it.
-  const opened = useRef(false);
+  const stage = useRef<"waiting" | "placing" | "open">("placing");
   const scrollTo = useRef(scrollToMessage);
   useLayoutEffect(() => {
     scrollTo.current = scrollToMessage;
@@ -83,52 +80,101 @@ export const KeepReadingPlace = ({
     const none = () => {
       // Nothing to go back to.
     };
-    if (!opens || opened.current || log === null) {
+    if (stage.current === "open" || log === null) {
       return none;
     }
-    const place = places.get(chatId);
-    const row = rowsIn(log).find(
-      ({ dataset }) => dataset.messageId === place?.row
-    );
-    if (place === undefined || row === undefined) {
-      opened.current = true;
+    const unread = openedUnread === true;
+    if (unread) {
+      places.delete(chatId);
+    }
+    const rows = rowsIn(log);
+    const saved = places.get(chatId);
+    const row = unread
+      ? lastAnchor(rows)
+      : rows.find(({ dataset }) => dataset.messageId === saved?.row);
+    const id = row?.dataset.messageId;
+    if (row === undefined || id === undefined) {
+      // A partial snapshot may not have reached the saved row. If the
+      // person scrolls first, carry their new place into the final frame.
+      stage.current = openedUnread === undefined ? "waiting" : "open";
       return none;
     }
-    // Laid out at its own height now, not a skipped row's stand-in, so a
-    // place far down a long answer is there to go to.
-    row.style.contentVisibility = "visible";
-    const go = () => {
-      scrollTo.current(place.row, { scrollMargin: place.under });
+    stage.current = "placing";
+    // A skipped answer initially looks short enough to fit. Measure the
+    // whole unread turn, or just the saved row when restoring a place.
+    const measured = unread ? rows.slice(rows.indexOf(row)) : [row];
+    const visibility = (value: string) => {
+      for (const item of measured) {
+        item.style.contentVisibility = value;
+      }
     };
-    // The log stands at its end as it opens, now and in the frame after:
-    // this comes once its rows are laid out, past that and before the
-    // frame is painted. Once more a frame later, the rows round it drawn.
+    visibility("visible");
+    const margin =
+      saved?.under ??
+      Number(getComputedStyle(log).scrollPaddingTop.replace("px", ""));
+    let placedAt: number | undefined;
+    const go = () => {
+      if (unread) {
+        if (
+          stage.current === "open" &&
+          (placedAt !== log.scrollTop || lastAnchor(rowsIn(log)) !== row)
+        ) {
+          return false;
+        }
+        const top =
+          row.getBoundingClientRect().top -
+          log.getBoundingClientRect().top +
+          log.scrollTop;
+        if (log.scrollHeight - top <= log.clientHeight) {
+          return false;
+        }
+      }
+      scrollTo.current(id, { scrollMargin: margin });
+      placedAt = log.scrollTop;
+      return true;
+    };
+    // Place it again once surrounding rows have their real heights. On a
+    // cold open Markdown can replace plain text above the unread turn
+    // later still. Hold the question only until the reader scrolls.
     let frame = 0;
     const laidOut = new ResizeObserver(() => {
+      if (stage.current === "open") {
+        if (!go()) {
+          laidOut.disconnect();
+        }
+        return;
+      }
       go();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        laidOut.disconnect();
-        go();
-        row.style.contentVisibility = "";
-        opened.current = true;
+        if (!go() || !unread) {
+          laidOut.disconnect();
+        }
+        visibility("");
+        stage.current = "open";
       });
     });
-    laidOut.observe(row);
+    laidOut.observe(unread ? (row.parentElement ?? row) : row);
     return () => {
       cancelAnimationFrame(frame);
       laidOut.disconnect();
-      row.style.contentVisibility = "";
+      visibility("");
     };
-  }, [chatId, logId, opens]);
+  }, [chatId, logId, openedUnread]);
   useEffect(() => {
     const log = document.querySelector<HTMLElement>(`#${CSS.escape(logId)}`);
     let frame = 0;
     const read = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (log !== null && opened.current) {
-          keepPlace(chatId, placeIn(log));
+        if (log === null || stage.current === "placing") {
+          return;
+        }
+        const place = placeIn(log);
+        // The scroller opens at the end on its own. Don't let that erase
+        // a saved row that hasn't arrived yet.
+        if (stage.current === "open" || place !== undefined) {
+          keepPlace(chatId, place);
         }
       });
     };

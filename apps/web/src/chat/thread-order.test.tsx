@@ -139,11 +139,10 @@ const show = async (next: Partial<Shown>) => {
   });
 };
 
-/** The thread's rows, in order, each as the element that draws it: its day lines left out. */
-const rows = (): HTMLElement[] =>
-  [
-    ...document.querySelectorAll<HTMLElement>('[role="log"] [data-message-id]'),
-  ].filter((row) => !(row.dataset.messageId ?? "").startsWith("day-"));
+/** The thread's rows, in order, each as the element that draws it. */
+const rows = (): HTMLElement[] => [
+  ...document.querySelectorAll<HTMLElement>('[role="log"] [data-message-id]'),
+];
 
 describe("the thread's rows as a question is sent and answered", () => {
   afterEach(() => {

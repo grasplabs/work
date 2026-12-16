@@ -985,11 +985,22 @@ describe("a chat followed on its own object, while it reads", () => {
               )
             )
           ).toBeTruthy();
-          return since.flat();
+          return since;
         }, carried);
 
+        // The page one result behind gets that result first, then the
+        // window replacing what it had. Either socket can be the one behind.
+        const catchUp = sent
+          .map((page) => page.filter(({ messages }) => messages.length > 0))
+          .find(([start]) => start?.messages[0]?.id === last);
+        expect(catchUp?.map(({ more }) => more)).toStrictEqual([
+          true,
+          undefined,
+        ]);
         expect(
-          sent.filter((update) => JSON.stringify(update).length > maxQueuedChat)
+          sent
+            .flat()
+            .filter((update) => JSON.stringify(update).length > maxQueuedChat)
         ).toHaveLength(0);
       } finally {
         await restore();

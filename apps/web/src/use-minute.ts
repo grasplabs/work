@@ -68,3 +68,10 @@ const snapshot = (): Date => now;
  */
 export const useMinute = (): Date =>
   useSyncExternalStore(subscribe, snapshot, snapshot);
+
+const daySnapshot = (): number =>
+  new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+/** Share the minute clock without redrawing every message until the day changes. */
+export const useToday = (): Date =>
+  new Date(useSyncExternalStore(subscribe, daySnapshot, daySnapshot));

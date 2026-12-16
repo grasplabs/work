@@ -516,22 +516,6 @@ export class ChatTranscript {
     return this.#fold;
   }
 
-  /**
-   * The ID of the question of the turn holding message `id` (`id` itself
-   * when it is one), or `id` with none before it.
-   */
-  async #turnOf(id: number): Promise<number> {
-    let question = id;
-    await this.#each("descending", { before: id + 1 }, (each) => {
-      if (each.shown.message.role !== "user") {
-        return true;
-      }
-      question = each.id;
-      return false;
-    });
-    return question;
-  }
-
   /** Whether the chat shows any message up to `upTo`. */
   async #anyFrom(upTo: number): Promise<boolean> {
     let any = false;
@@ -920,45 +904,12 @@ export class ChatTranscript {
     return { after: from, older: from > 0 && (await this.#anyFrom(from)) };
   }
 
-  /**
-   * The window a follow shows in place of what it had: the newest page,
-   * or, when the person hadn't seen as far back (`readUpTo`; `null` counts
-   * as read), everything they hadn't from the question of its turn, so the
-   * chat opens at its New line, as long as that fits one frame
-   * (`frameBytes`). What it shows, as `frameAfter` reads it, whether the
-   * chat has more before it (`older`), and whether what they hadn't seen
-   * begins before it (`unreadBefore`: it didn't fit).
-   */
-  async window(readUpTo: number | null): Promise<
-    Awaited<ReturnType<ChatTranscript["frameAfter"]>> & {
-      older: boolean;
-      unreadBefore: boolean;
-    }
+  /** The newest page, replacing the messages a follower had. */
+  async window(): Promise<
+    Awaited<ReturnType<ChatTranscript["frameAfter"]>> & { older: boolean }
   > {
-    const page = await this.pageBefore();
-    const unread = readUpTo !== null && readUpTo < page.after;
-    if (unread) {
-      // From the question of the turn of the first message they hadn't seen.
-      let unseen = readUpTo + 1;
-      await this.#each("ascending", { after: readUpTo }, ({ id }) => {
-        unseen = id;
-        return false;
-      });
-      const after = (await this.#turnOf(unseen)) - 1;
-      const frame = await this.frameAfter(after);
-      if (!frame.more) {
-        return {
-          ...frame,
-          older: after > 0 && (await this.#anyFrom(after)),
-          unreadBefore: false,
-        };
-      }
-    }
-    return {
-      ...(await this.frameAfter(page.after)),
-      older: page.older,
-      unreadBefore: unread,
-    };
+    const { after, older } = await this.pageBefore();
+    return { ...(await this.frameAfter(after)), older };
   }
 
   /**

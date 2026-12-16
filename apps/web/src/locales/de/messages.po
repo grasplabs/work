@@ -14059,11 +14059,6 @@ msgctxt "an entity the Brain first saw in this version"
 msgid "New"
 msgstr "Neu"
 
-#: src/chat/thread.tsx
-msgctxt "the line in a chat over the answers the person hasn't read"
-msgid "New"
-msgstr "Neu"
-
 #: src/agents/agent-empty.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent-chat.tsx
@@ -24748,11 +24743,6 @@ msgctxt "a date to pick"
 msgid "Today"
 msgstr "Heute"
 
-#: src/chat/thread.tsx
-msgctxt "a day line in a chat"
-msgid "Today"
-msgstr "Heute"
-
 #: src/onboarding/send-plan-form.tsx
 msgctxt "a day tile"
 msgid "Today"
@@ -27622,11 +27612,6 @@ msgstr "Ja, das stimmt"
 #: src/activity/audit-event.tsx
 msgid "Yes: it is unchanged and links to the event before it."
 msgstr "Ja: Es ist unverändert und mit dem vorherigen Ereignis verknüpft."
-
-#: src/chat/thread.tsx
-msgctxt "a day line in a chat"
-msgid "Yesterday"
-msgstr "Gestern"
 
 #: src/home/home-card-head.tsx
 msgid "yesterday {clock}"

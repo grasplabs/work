@@ -79,7 +79,7 @@ export const chats = sqliteTable(
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     /**
      * The last message its person has seen (`ChatsApi.markRead`): an answer
-     * stored after it is unread, the list's dot and the thread's New line.
+     * stored after it is unread and shows a dot in the list.
      * Only moves forward, so a device showing less never takes it back.
      * 0 for a new chat, nothing seen yet; null for one made before it was
      * kept, which counts as read.

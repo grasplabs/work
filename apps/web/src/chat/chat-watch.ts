@@ -59,8 +59,7 @@ const keptViews = 20;
 
 /**
  * The last view of each chat nobody shows now, by person and chat, the
- * newest last: as it is shown again, stale (`ChatView.stale`), with no
- * word of where the person had read to, which only core may say.
+ * newest last: as it is shown again, stale (`ChatView.stale`).
  */
 const kept = new Map<string, FollowedChat>();
 
@@ -71,7 +70,7 @@ const keptKey = (userId: string, chatId: string): string =>
 const keep = (key: string, view: ChatView): void => {
   kept.delete(key);
   kept.set(key, {
-    view: { ...view, seenUpTo: undefined, unreadBefore: false, stale: true },
+    view: { ...view, stale: true },
     failure: undefined,
   });
   for (const oldest of kept.keys()) {
@@ -103,30 +102,19 @@ const changed = (watch: Watch, state: FollowedChat): void => {
   }
 };
 
-/**
- * The person read chat `chatId` up to message `id` (`markRead`, from any
- * view of it): the tab's watch of it says so from now on, so another view
- * of it opened after (the dock after the page) draws no New line over what
- * was read meanwhile, nor takes all it opened with as new
- * (`ChatView.unreadBefore`) once more.
- */
-export const readTo = (chatId: string, id: number): void => {
+/** A successful mark can finish after a later one, or after the chat closed. */
+export const markedRead = (
+  core: CoreConnection,
+  chatId: string,
+  upTo: number
+): void => {
   const watch = watches.get(chatId);
-  const { view } = watch?.state ?? notStarted;
-  const behind = (view.seenUpTo ?? 0) < id;
-  if (
-    watch !== undefined &&
-    view.loaded &&
-    (behind || view.unreadBefore === true)
-  ) {
-    changed(watch, {
-      ...watch.state,
-      view: {
-        ...view,
-        seenUpTo: behind ? id : view.seenUpTo,
-        unreadBefore: false,
-      },
-    });
+  if (watch?.core !== core) {
+    return;
+  }
+  const { view } = watch.state;
+  if (upTo > (view.seenUpTo ?? 0)) {
+    changed(watch, { ...watch.state, view: { ...view, seenUpTo: upTo } });
   }
 };
 

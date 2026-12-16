@@ -15,13 +15,13 @@ const aDay = 24 * 60 * 60 * 1000;
 const startOfDay = (date: Date): number =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
-/** Whole days between the day `iso` fell on and the day `now` falls on, here. */
-const daysAgo = (iso: string, now: Date): number =>
-  Math.round((startOfDay(now) - startOfDay(new Date(iso))) / aDay);
+/** Whole days between the day `at` fell on and the day `now` falls on, here. */
+const daysAgo = (at: Date, now: Date): number =>
+  Math.round((startOfDay(now) - startOfDay(at)) / aDay);
 
 /** The period a chat last used at `lastAt` is in, as of `now`. */
 export const periodOf = (lastAt: string, now: Date): ChatPeriod => {
-  const days = daysAgo(lastAt, now);
+  const days = daysAgo(new Date(lastAt), now);
   if (days <= 0) {
     return "today";
   }
@@ -69,4 +69,38 @@ export const whenShort = (
     day: "numeric",
     month: "short",
   }).format(at);
+};
+
+/** A message's local time today, otherwise its age in whole calendar units. */
+export const messageTime = (
+  iso: string,
+  locale: string,
+  now = new Date()
+): string => {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) {
+    return "";
+  }
+  const days = daysAgo(at, now);
+  if (days <= 0) {
+    return new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(at);
+  }
+  // Keep "yesterday" natural and count whole weeks, months and years.
+  const age = new Intl.RelativeTimeFormat(locale, {
+    numeric: days < 7 ? "auto" : "always",
+  });
+  if (days < 7) {
+    return age.format(-days, "day");
+  }
+  const months =
+    (now.getFullYear() - at.getFullYear()) * 12 +
+    now.getMonth() -
+    at.getMonth() -
+    (now.getDate() < at.getDate() ? 1 : 0);
+  if (months < 1) {
+    return age.format(-Math.floor(days / 7), "week");
+  }
+  return months < 12
+    ? age.format(-months, "month")
+    : age.format(-Math.floor(months / 12), "year");
 };
