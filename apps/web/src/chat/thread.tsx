@@ -1259,7 +1259,7 @@ const Question = ({
       <MessageContent>
         {message.files === undefined || message.files.length === 0 ? null : (
           <div {...stylex.props(styles.files)}>
-            <FileCards align="end" files={message.files} />
+            <FileCards files={message.files} />
           </div>
         )}
         {quote === undefined ? null : <QuotedOver quote={quote} />}

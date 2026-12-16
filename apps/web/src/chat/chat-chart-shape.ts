@@ -23,9 +23,9 @@ const lineInset = 5;
 /** How far a value stands off its point: over it, and under it. */
 const labelGap = { over: 10, under: 19 };
 
-/** The widest a bar gets, and how much of its place it takes. */
-const barMost = 44;
-const barShare = 0.68;
+/** How much of a category a bar, stack or group can occupy. */
+export const barShare = 0.56;
+const barMost = 32;
 const barCorner = 4;
 
 /** About how wide one character of a value is. */

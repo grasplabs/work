@@ -58,7 +58,7 @@ import { useAdmin } from "../use-admin.ts";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { AskOfferActions, AskOfferWords } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
-import { FileCards } from "./chat-files.tsx";
+import { TrayFiles } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { promptStatusOf } from "./chat-states.ts";
 import type { AnswerUnderWay, PromptStatus } from "./chat-states.ts";
@@ -703,11 +703,7 @@ const overWords = ({
         />
       )}
       {files.length === 0 ? null : (
-        <FileCards
-          dense
-          files={files}
-          onRemove={busy ? undefined : onRemoveFile}
-        />
+        <TrayFiles files={files} onRemove={busy ? undefined : onRemoveFile} />
       )}
     </PromptInputHeader>
   );

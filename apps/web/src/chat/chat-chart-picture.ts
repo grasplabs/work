@@ -432,9 +432,10 @@ export const rankingBody =
   (context, palette, width) => {
     const thick = 3;
     const own = rows.part.line + 8 + thick;
-    const pitch = own + 16;
+    const rowGap = 20;
+    const pitch = own + rowGap;
     return {
-      height: things.length * pitch - 16,
+      height: things.length * pitch - rowGap,
       draw: () => {
         const bar = (colour: string, x: number, y: number, length: number) => {
           context.fillStyle = colour;

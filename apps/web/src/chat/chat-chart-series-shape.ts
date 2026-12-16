@@ -1,5 +1,11 @@
 import type { SeriesChart } from "./chat-chart-schema.ts";
-import { barPath, plotHeight, round, ticksOf } from "./chat-chart-shape.ts";
+import {
+  barPath,
+  barShare,
+  plotHeight,
+  round,
+  ticksOf,
+} from "./chat-chart-shape.ts";
 import type { PlotPoint, PlotTick } from "./chat-chart-shape.ts";
 
 // Where two to four series over the same points stand, in CSS pixels: as
@@ -15,10 +21,9 @@ const characterWidth = 6.8;
 const scaleGap = 10;
 /** The most one character of a point's name takes, so a name is never cut to fit under its point. */
 const nameCharacterWidth = 9;
-/** How much of its place a point's bars take, the widest one gets, and the clear room between two. */
-const barShare = 0.64;
-const barMost = { "grouped-bar": 24, "stacked-bar": 36 } as const;
-const barGap = 2;
+/** The widest a bar gets, and the clear room between two. */
+const barMost = { "grouped-bar": 18, "stacked-bar": 30 } as const;
+const barGap = 3;
 
 /** A quiet line across the plot, and the value it stands for. */
 export interface GridLine {

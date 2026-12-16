@@ -9,21 +9,32 @@ import {
   AttachmentMedia,
   AttachmentTitle,
 } from "@grasp-os/ui/components/attachment";
-import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { fileMark, Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { formatBytes } from "../format.ts";
 
-// Files attached to a question (grasplabs/prototype's chat attachments):
-// each one's card in the box before it is sent, and under the question
-// once it is. Core takes the types `chatFileTypes` names; the page checks
-// every file the box hands it against them, and says why one stays out
-// (use-ask.ts).
-
 const styles = stylex.create({
-  // Its cards' widest is read against it, so it never takes its width from them.
-  files: { width: "100%" },
+  tray: { width: "100%" },
+  sent: {
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: space["2"],
+    width: "100%",
+    containerType: "inline-size",
+    margin: 0,
+    padding: 0,
+  },
+  file: {
+    display: "flex",
+    maxWidth: `min(100%, ${size.attachmentMaxWidth})`,
+    color: colors.mutedForeground,
+  },
+  mark: { width: 14, height: 14, marginInlineStart: space["1"] },
+  bytes: { flexShrink: 0 },
 });
 
 /** A file's media type, as core takes it by its extension; none for one it doesn't name. */
@@ -41,67 +52,56 @@ export interface CardFile {
   bytes: number;
 }
 
-/** One file's card: its name and size, and, in the box, a way to take it off. */
-const FileCard = ({
-  file,
-  dense,
-  onRemove,
-}: {
-  file: CardFile;
-  dense: boolean;
-  onRemove?: (id: string) => void;
-}) => {
+/** Sent files wrap above the bubble, with room for the size beside a shortened name. */
+export const FileCards = ({ files }: { files: readonly CardFile[] }) => {
   const { t } = useLingui();
-  const { name } = file;
   return (
-    <Attachment size={dense ? "xs" : "sm"}>
-      <AttachmentMedia type={typeOf(name)} />
-      <AttachmentContent>
-        <AttachmentTitle>{name}</AttachmentTitle>
-        {dense ? null : (
-          <AttachmentDescription>
-            {formatBytes(file.bytes)}
-          </AttachmentDescription>
-        )}
-      </AttachmentContent>
-      {onRemove === undefined ? null : (
-        <AttachmentActions>
-          <AttachmentAction
-            aria-label={t`Remove ${name}`}
-            onClick={() => {
-              onRemove(file.id);
-            }}
-          >
-            <Icon icon={XIcon} />
-          </AttachmentAction>
-        </AttachmentActions>
-      )}
-    </Attachment>
+    <ul aria-label={t`Files`} {...stylex.props(styles.sent)}>
+      {files.map(({ id, name, bytes }) => (
+        <li key={id} {...stylex.props(styles.file)}>
+          <Attachment size="xs">
+            <Icon icon={fileMark(typeOf(name))} style={styles.mark} />
+            <AttachmentTitle>{name}</AttachmentTitle>
+            <AttachmentDescription style={styles.bytes}>
+              {formatBytes(bytes)}
+            </AttachmentDescription>
+          </Attachment>
+        </li>
+      ))}
+    </ul>
   );
 };
 
-/**
- * The cards of a question's files: in the box, each with a way to take it
- * off, one line that scrolls sideways however many there are. `dense` in
- * the box's tray: each its mark and name alone.
- */
-export const FileCards = ({
+/** The composer's tray scrolls sideways and keeps each file's remove action. */
+export const TrayFiles = ({
   files,
-  align = "start",
-  dense = false,
   onRemove,
 }: {
   files: readonly CardFile[];
-  /** At the end under a question, as its bubble is. */
-  align?: "start" | "end";
-  dense?: boolean;
   onRemove?: (id: string) => void;
 }) => {
   const { t } = useLingui();
   return (
-    <AttachmentGroup align={align} aria-label={t`Files`} style={styles.files}>
-      {files.map((file) => (
-        <FileCard dense={dense} file={file} key={file.id} onRemove={onRemove} />
+    <AttachmentGroup aria-label={t`Files`} style={styles.tray}>
+      {files.map(({ id, name }) => (
+        <Attachment key={id} size="xs">
+          <AttachmentMedia type={typeOf(name)} />
+          <AttachmentContent>
+            <AttachmentTitle>{name}</AttachmentTitle>
+          </AttachmentContent>
+          {onRemove === undefined ? null : (
+            <AttachmentActions>
+              <AttachmentAction
+                aria-label={t`Remove ${name}`}
+                onClick={() => {
+                  onRemove(id);
+                }}
+              >
+                <Icon icon={XIcon} />
+              </AttachmentAction>
+            </AttachmentActions>
+          )}
+        </Attachment>
       ))}
     </AttachmentGroup>
   );
