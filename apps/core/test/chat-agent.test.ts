@@ -35,6 +35,7 @@ import { preamble, withheldResult } from "../src/agent.ts";
 import type { CodeRunEnd, TurnSkill } from "../src/agent.ts";
 import {
   chatAgent,
+  changedConnections,
   guardedStream,
   mustWithhold,
   noteKind,
@@ -1023,6 +1024,29 @@ const fillUntilCompacted = async (
 };
 
 describe("compaction", () => {
+  it("restores a connection note once pi has compacted its user message away", async () => {
+    const chat = await openChat(
+      {},
+      { contextWindow: 5000, settings: compacting }
+    );
+    const note =
+      '<connected today="2026-12-15" tz="UTC">\nMailbox\n</connected>';
+    const current = async () => {
+      const { messages } = await chat.pi().root.context(context);
+      return changedConnections(messages, note);
+    };
+    await chat.ask(questionContent(note, []), [chat.reply(says("OK"))]);
+    await expect(current()).resolves.toBe(note);
+    await chat.ask(
+      questionContent("Check", [], undefined, {}, await current()),
+      [chat.reply(says("Checked"))]
+    );
+    await expect(current()).resolves.toBeUndefined();
+    await fillUntilCompacted(chat);
+    expect(chat.summaries.length).toBeGreaterThan(0);
+    await expect(current()).resolves.toBe(note);
+  });
+
   it("is pi's own while the chat may read what it holds", async () => {
     const chat = await openChat(
       {},

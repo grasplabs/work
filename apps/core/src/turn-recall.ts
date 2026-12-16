@@ -6,7 +6,6 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { unseenShown, unseenShownNote } from "@grasp-os/shared/unseen-shown";
 import { z } from "zod";
 
-import { usableConnections } from "./agent-connections.ts";
 import {
   auditToolCall,
   chatAuthority,
@@ -53,8 +52,7 @@ import { isPhatic } from "./phatic.ts";
 // and is merged into it (`mergeRecalled`), within what is left of
 // `turnRecallDeadlineMs`. So the
 // most a recall holds up the model's first request is about that
-// deadline, 3 s, and only on a follow-up whose first pass found nothing;
-// where else to look (below) is never waited for, so it adds nothing.
+// deadline, 3 s, and only on a follow-up whose first pass found nothing.
 // An analysis that fails, is slow or says nothing leaves exactly the
 // first pass. Its answer is only ever a
 // query of the same person's recall, which checks what they may read: a
@@ -78,22 +76,6 @@ import { isPhatic } from "./phatic.ts";
 // recall as the company, the company) may no longer read a version or a
 // memory, or a memory was retired, its result is withheld from every later request (history-access.ts). What it found
 // reaches the model with the question, as data (chat-agent.ts).
-//
-// Where else to look (GRA-1873): with a recall as the person, the model
-// is also told the connections their agent may use for them now that
-// are connected and granted at least one action that reads
-// (`usableConnections`: a part of what `tools.connectionsList()` lists),
-// by the names its code calls them by. The Brain holds at most the items
-// read through them before (connection-capture.ts), so each holds more
-// than it does. Named only where the answer reaches the person alone:
-// whether everyone else who reads it may use a connection is not known
-// here, so a recall as the company names none. They are the agent's own
-// grants, not the Brain's content: not pinned, as its `list()` isn't, nor
-// counted in the recall's audit event. Looked up alongside the first
-// pass and never waited for: what has arrived when the recall hands over
-// goes with it; a lookup that failed or hasn't answered yet leaves them
-// out, and the turn goes on at once.
-
 /** The tokens a turn's recall hands over at most, both passes together. */
 export const turnRecallBudget = { tokens: 3000 } as const;
 
@@ -277,8 +259,7 @@ const leftOf = (started: number, ms: number): number =>
  * their own word, from their own store, newest first. Read alongside the
  * question's search, from the same moment, and never waited for: `take`
  * answers it if it has arrived when the search has ended, and otherwise
- * nothing, logging why (it failed, or hasn't answered yet), as `lookElsewhere`
- * does; so a slow store never holds the search's recall up, and what
+ * nothing, logging why (it failed, or hasn't answered yet), so a slow store never holds the search's recall up, and what
  * arrives later is dropped. Missing guidance is no question of access, as
  * for the instruction files. Handed over only as far as the search left
  * room (`fitted`).
@@ -454,52 +435,8 @@ const readsAs = ({ conversation, personal }: Recalling): Reads | undefined => {
 };
 
 /**
- * Starts looking up the names the agent's code calls the connections it
- * may use for the turn's person by, for a recall as the person (none for
- * any other): those connected now with an action granted that reads
- * (`usableConnections`), in order. Never waited for: `take` answers them
- * if they have arrived, and otherwise `undefined`, logging why (the
- * lookup failed, or hasn't answered yet); one that ends after that is
- * dropped. It holds no timer and never rejects.
- */
-const lookElsewhere = (
-  { env, turn: { scope } }: Recalling,
-  reads: Reads
-): { take: () => string[] | undefined } | undefined => {
-  if (!reads.personal) {
-    return undefined;
-  }
-  let found: string[] | "failed" | undefined;
-  const lookup = async () => {
-    try {
-      const usable = await usableConnections(env, scope);
-      found = usable
-        .flatMap(({ connection, active, reads: searchable }) =>
-          active && searchable ? [connection.name] : []
-        )
-        .toSorted();
-    } catch {
-      found = "failed";
-    }
-  };
-  // Not awaited, and it never rejects: the turn never waits on connect.
-  void lookup();
-  return {
-    take: () => {
-      const arrived = Array.isArray(found) ? found : undefined;
-      if (arrived === undefined) {
-        log.warn("chat.recall_elsewhere_failed", {
-          reason: found === "failed" ? "failed" : "late",
-        });
-      }
-      return arrived;
-    },
-  };
-};
-
-/**
  * What a turn's recall finds, started before its run opens: the
- * question's search (its analysis and where else to look alongside), and
+ * question's search (its analysis alongside), and
  * the person's profile read beside it, taken if it arrived by the
  * search's end, in the room the search left (`profileOf`: only in a
  * recall as the person).
@@ -509,28 +446,22 @@ const findsOf = (
   reads: Reads,
   query: string,
   signal: AbortSignal
-): {
-  elsewhere: ReturnType<typeof lookElsewhere>;
-  found: () => Promise<{
-    searched: { pack: RecalledPack; fromOwn: boolean };
-    profile: RecalledMemory[];
-  }>;
-} => {
+): (() => Promise<{
+  searched: { pack: RecalledPack; fromOwn: boolean };
+  profile: RecalledMemory[];
+}>) => {
   // None for a chat's first message: nothing before it to resolve.
   const input = analysisInput(recalling.history, query);
   const analysed =
     input.chat.length === 0
       ? Promise.resolve(null)
       : analyse(recalling, input, signal);
-  return {
-    elsewhere: lookElsewhere(recalling, reads),
-    found: async () => {
-      // The search as without a profile, with the profile read alongside,
-      // from the same moment.
-      const profiling = profileOf(recalling, reads);
-      const searched = await recalled(recalling, reads, query, analysed);
-      return { searched, profile: fitted(profiling.take(), searched.pack) };
-    },
+  return async () => {
+    // The search as without a profile, with the profile read alongside,
+    // from the same moment.
+    const profiling = profileOf(recalling, reads);
+    const searched = await recalled(recalling, reads, query, analysed);
+    return { searched, profile: fitted(profiling.take(), searched.pack) };
   };
 };
 
@@ -578,7 +509,7 @@ export const recallForTurn = async (
   let result: string | undefined;
   let failure = "The recall failed.";
   try {
-    const { searched, profile } = await finds.found();
+    const { searched, profile } = await finds();
     const pack = {
       ...searched.pack,
       memories: [...searched.pack.memories, ...profile],
@@ -603,7 +534,7 @@ export const recallForTurn = async (
       leftOf(started, turnRecallDeadlineMs)
     );
     await recordToolCall(env, scope, call);
-    result = JSON.stringify(forModel(pack, finds.elsewhere?.take()));
+    result = JSON.stringify(forModel(pack));
     status = "completed";
   } catch (error) {
     // However it ended, its outcome: through the outbox, which never fails.

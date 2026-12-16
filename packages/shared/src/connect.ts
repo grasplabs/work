@@ -1061,6 +1061,8 @@ export interface ConnectionSummary {
    * account: `accountName`.
    */
   name: string;
+  /** Hostname from the configured MCP server URL alone, never its title. */
+  host?: string;
   scope: ConnectionScope;
   status: "active" | "needs_reauth" | "disconnected";
   /** A personal connection's owner; `null` for a shared one. */

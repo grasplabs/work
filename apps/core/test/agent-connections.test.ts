@@ -32,7 +32,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { connectOwnersAnswering } from "./chat-env-faults.ts";
+import { withListing } from "./chat-env-faults.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import { heldFor, inboxHeld, refusedOnApproval } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -935,6 +935,38 @@ const calling = (name: string, action: string, input: unknown) =>
 // person's connection, is read; a tool with no class counts as a read;
 // what was read stays in the chat once the connection is no longer theirs.
 describe("a person's own connections in their own chat", setUpTime, () => {
+  it("shows a connection without callable tools and a reauth separately, with one listing per operation", async () => {
+    const person = await signedInApi(idp, "user");
+    const own = { owner: person.userId, name: "Granola" };
+    const empty = await appConnection([], ["mail.send"], own);
+    const waiting = await appConnection([], mailWithSearch, own);
+    await connectDb()
+      .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+      .bind(waiting.id)
+      .run();
+    const chat = await chatOf(
+      person.userId,
+      codeStep(`
+      const listed = await tools.connectionsList();
+      const available = await tools.connectionsAvailable();
+      const pick = rows => rows.filter(row => row.label === "Granola").map(row => [row.name ?? row.connectionId, row.status, row.readTools, row.changeTools]).sort();
+      return [pick(listed),pick(available)];`),
+      says("One needs sign-in.")
+    );
+    const calls = await withListing(chat, "normal", async () => {
+      await chat.ask("Can you see Granola?");
+    });
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    const expected = [
+      [empty.id, "no_tools", 0, 0],
+      [waiting.id, "needs_reauth", 0, 0],
+    ].toSorted((a, b) => String(a[0]).localeCompare(String(b[0])));
+    expect({ calls, rows: returnedOf(result?.text) }).toStrictEqual({
+      calls: 3,
+      rows: [expected, expected],
+    });
+  });
+
   it("are read with no request, listed by their ID with their reads, and mark the chat", async () => {
     const person = await signedInApi(idp, "user");
     const marker = `MARK-${crypto.randomUUID().slice(0, 8)}`;
@@ -951,19 +983,26 @@ describe("a person's own connections in their own chat", setUpTime, () => {
 
     const [listed, read] = await codeResults(chat.stub, chat.chat.id);
     expect({
-      listed: listed?.text.includes(
-        JSON.stringify({
-          name: mail.id,
-          account: null,
-          resource: null,
-          tools: { "read-others": 1 },
-        })
-      ),
+      listed: z
+        .array(z.looseObject({ name: z.string() }))
+        .parse(returnedOf(listed?.text))
+        .find((each) => each.name === mail.id),
       read: read?.text.includes(`${marker}-1`),
       searched: await mail.searched(),
       marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
     }).toStrictEqual({
-      listed: true,
+      listed: {
+        name: mail.id,
+        label: "mail",
+        host: "mcp.company-app.example",
+        scope: "personal",
+        status: "ready",
+        readTools: 1,
+        changeTools: 0,
+        account: null,
+        resource: null,
+        tools: { "read-others": 1 },
+      },
       read: true,
       searched: [marker],
       marked: true,
@@ -992,35 +1031,37 @@ describe("a person's own connections in their own chat", setUpTime, () => {
       actions: ["mail.send"],
       binding: "MAIL",
     });
-    // The recall never waits for its lookup of where else to look
-    // (turn-recall.ts `lookElsewhere`): it ends first here, so its list
-    // goes with the recall.
-    await connectOwnersAnswering(chat, "first", async () => {
-      await askDeclining(
-        person,
-        chat,
-        "What can you reach, then send the invoice."
-      );
-    });
+    await askDeclining(
+      person,
+      chat,
+      "What can you reach, then send the invoice."
+    );
 
     const [listed, sent] = await codeResults(chat.stub, chat.chat.id);
     const did = await mail.did();
     expect({
-      // Named before any code ran: by the recall's where else to look.
+      // Named before any code ran: in the turn note.
       named: JSON.stringify(chat.provider.requests[0]?.body).includes(mail.id),
-      listed: listed?.text.includes(
-        JSON.stringify({
-          name: mail.id,
-          account: null,
-          resource: null,
-          tools: { "read-others": 1 },
-        })
-      ),
+      listed: z
+        .array(z.looseObject({ name: z.string() }))
+        .parse(returnedOf(listed?.text))
+        .find((each) => each.name === mail.id),
       held: returnedOf(sent?.text),
       sent: did.sent,
     }).toStrictEqual({
       named: true,
-      listed: true,
+      listed: {
+        name: mail.id,
+        label: "mail",
+        host: "mcp.company-app.example",
+        scope: "personal",
+        status: "ready",
+        readTools: 1,
+        changeTools: 0,
+        account: null,
+        resource: null,
+        tools: { "read-others": 1 },
+      },
       held: true,
       sent: [],
     });
@@ -1197,14 +1238,10 @@ describe(
         { timeout: 10_000, interval: 50 }
       );
       expect({
-        listed: listed?.text.includes(
-          JSON.stringify({
-            name: mail.id,
-            account: null,
-            resource: null,
-            tools: { "read-others": 1, "reach-others": 1 },
-          })
-        ),
+        listed: z
+          .array(z.looseObject({ name: z.string() }))
+          .parse(returnedOf(listed?.text))
+          .find((each) => each.name === mail.id),
         read: read?.text.includes(`${marker}-1`),
         sent: {
           returned: readResult(sent?.text).returned,
@@ -1221,7 +1258,18 @@ describe(
           connection: event.target?.id,
         },
       }).toStrictEqual({
-        listed: true,
+        listed: {
+          name: mail.id,
+          label: "mail",
+          host: "mcp.company-app.example",
+          scope: "shared",
+          status: "ready",
+          readTools: 1,
+          changeTools: 1,
+          account: null,
+          resource: null,
+          tools: { "read-others": 1, "reach-others": 1 },
+        },
         read: true,
         // Held: `calling` returns its output, none while it waits, and
         // the step's result says how it ended.
@@ -1513,21 +1561,28 @@ describe(
       const [listed, read] = results.slice(-2);
       const lastRequest = JSON.stringify(chat.provider.requests.at(-1)?.body);
       expect({
-        listed: listed?.text.includes(
-          JSON.stringify({
-            name: mail.id,
-            account: null,
-            resource: null,
-            tools: {},
-          })
-        ),
+        listed: z
+          .array(z.looseObject({ name: z.string() }))
+          .parse(returnedOf(listed?.text))
+          .find((each) => each.name === mail.id),
         read: read?.text.includes(
           connectErrors.create("connect.connection_inactive").message
         ),
         found: lastRequest.includes(`${marker}-1`),
         withheld: lastRequest.includes(withheldResult),
       }).toStrictEqual({
-        listed: true,
+        listed: {
+          name: mail.id,
+          label: "mail",
+          host: "mcp.company-app.example",
+          scope: "shared",
+          status: "needs_reauth",
+          readTools: 0,
+          changeTools: 0,
+          account: null,
+          resource: null,
+          tools: {},
+        },
         read: true,
         found: false,
         withheld: true,

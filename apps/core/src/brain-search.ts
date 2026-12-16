@@ -60,14 +60,12 @@ export const asQuestion = (text: string): string =>
 /**
  * What the model reads of `pack`: the evidence and the memories, the
  * facts sources disagree on, and what is missing. Everything the pack
- * holds, as it holds it: its budget was spent on exactly this. With
- * `elsewhere`, the connections to search for more (`lookElsewhere`). Data
+ * holds, as it holds it: its budget was spent on exactly this. Data
  * alone, as a tool's result is: how to read it is said once, in the
  * system prompt (agent.ts `preamble`), not in every result, where the
  * person reads it in the chat's step and every search pays for it again.
  */
-export const forModel = (pack: RecalledPack, elsewhere?: string[]) => ({
-  ...(elsewhere === undefined ? {} : { lookElsewhere: elsewhere }),
+export const forModel = (pack: RecalledPack) => ({
   notFound: pack.notFound,
   truncated: pack.truncated,
   evidence: pack.items.map(({ source, version, position, text, readAt }) => ({

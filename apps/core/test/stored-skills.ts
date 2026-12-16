@@ -43,10 +43,12 @@ export const holding =
     tools?: string[];
   }): HeldNow =>
   async () =>
-    await Promise.resolve({
-      connections: new Set(connections),
-      tools: new Set(tools),
-    });
+    await Promise.resolve(
+      (connections.length === 0 ? ["test"] : connections).map((provider) => ({
+        provider,
+        tools: new Set(tools),
+      }))
+    );
 
 /**
  * The release's Home skills as the company's: core's tests ship fixture

@@ -15,6 +15,7 @@ import { midnight } from "./company-day.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
+import { heldOn } from "./skill-needs.ts";
 import type { HeldCapabilities } from "./skill-needs.ts";
 import {
   checkedClassOf,
@@ -226,10 +227,7 @@ export const homeReachOf = async (
     ),
     suites: owners.flatMap((owner) => suiteOf(owner) ?? []),
     tools,
-    held: {
-      connections: new Set(owners.map(({ provider }) => provider)),
-      tools: new Set(tools.map(({ action }) => action)),
-    },
+    held: heldOn(owners, tools),
   };
 };
 

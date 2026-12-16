@@ -68,6 +68,7 @@ import {
   brainListings,
   clientConnectors,
   connections,
+  connectors,
   connectionTokens,
   connectionToolChoices,
   connectionTools,
@@ -2104,8 +2105,19 @@ export const listConnections = async (
     request
   );
   const listed = await drizzle(env.DB)
-    .select({ row: connections, connectorName: shownConnection.connectorName })
+    .select({
+      row: connections,
+      connectorName: shownConnection.connectorName,
+      url: connectors.url,
+    })
     .from(connections)
+    .leftJoin(
+      connectors,
+      and(
+        eq(connections.serverKind, "connector"),
+        eq(connections.server, connectors.id)
+      )
+    )
     .where(
       and(
         ne(connections.status, "disconnected"),
@@ -2117,13 +2129,14 @@ export const listConnections = async (
     )
     .orderBy(desc(connections.createdAt));
   return await Promise.all(
-    listed.map(async ({ row, connectorName }) => ({
+    listed.map(async ({ row, connectorName, url }) => ({
       id: row.id,
       source: row.serverKind,
       provider: row.provider,
       ...(row.serverKind === "native" &&
         suiteRecord(row.provider) !== undefined && { suite: true }),
       name: await reachedName(env, { ...row, connectorName }),
+      ...(url === null ? {} : { host: new URL(url).hostname }),
       scope: row.scope,
       status: row.status,
       ownerUserId: row.ownerUserId,
