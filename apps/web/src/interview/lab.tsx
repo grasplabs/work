@@ -29,7 +29,6 @@ import { Actions, Page, Words } from "./calm.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
-import { hangUp } from "./mic.ts";
 import { enterResearchVisit, InterviewPage } from "./page.tsx";
 import {
   configureRecording,
@@ -318,8 +317,6 @@ export interface LabRecordingHost {
     wav: Blob,
     signal: AbortSignal
   ) => Promise<void>;
-  /** Deletes every recording and ends the yes to recording; the interview stays. */
-  remove: () => Promise<unknown>;
   /**
    * The call on `pass` was with someone else than the participant: deletes
    * its clips only, and takes no more of it (`discardVoice` in api.ts).
@@ -339,13 +336,7 @@ interface RecordingTerms {
   recorded: boolean;
 }
 
-/**
- * The recording of this visit: off until the server holds their yes, and
- * off at once on their first press to stop, before the server is asked.
- * Where taking part needs it, their stop ends their taking part, and the
- * server keeps that: taking part under the same notice with no recording
- * is what it says on every later visit, and nothing resumes it.
- */
+/** Earlier participants who stopped recording can still delete their transcript. */
 const useRecording = (
   host: LabRecordingHost | undefined,
   {
@@ -362,20 +353,18 @@ const useRecording = (
     trainingAllowed ? "allowed" : "off"
   );
   const [chosen, setChosen] = useState(consent);
-  const [ended, setEnded] = useState(required && participating && !consent);
-  const [stopping, setStopping] = useState(false);
+  const ended = required && participating && !consent;
   const [halted, setHalted] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
   // A stage that keeps no recordings records nothing, whatever was chosen before.
   const on = host !== undefined && available && chosen && !halted && !ended;
   // No teardown on a change: a retry's press primes the audio before the re-render, which must keep it.
   useEffect(() => {
     configureRecording(
       host !== undefined && on ? host.upload : null,
-      required,
+      chosen,
       recorded
     );
-  }, [on, host, required, recorded]);
+  }, [on, host, chosen, recorded]);
   useEffect(
     () => () => {
       configureRecording(null);
@@ -391,12 +380,9 @@ const useRecording = (
   };
   return {
     available,
-    required,
     ended,
-    stopping,
     chosen,
     on,
-    failed,
     training,
     withdrawTraining: async () => {
       setTraining("saving");
@@ -424,31 +410,13 @@ const useRecording = (
         };
       }
     },
-    remove: async () => {
-      halt();
-      if (required) {
-        // The conversation stops on this press, as the recording does: the page holds it
-        // while `stopping`, and the microphone goes now.
-        setStopping(true);
-        hangUp();
-      }
-      try {
-        await host.remove();
-        setChosen(false);
-        setEnded(required);
-        setFailed(null);
-      } catch (error) {
-        setFailed(failureText(error));
-      }
-    },
     halt,
     retry: () => {
       setHalted(false);
-      setFailed(null);
       // Ready again before the press is over, not on the next render: a halted recording's
       // upload is set again here, which the effect then finds in place.
       if (available && chosen && !ended) {
-        configureRecording(host.upload, required, recorded);
+        configureRecording(host.upload, chosen, recorded);
       }
       retryRecording();
       // On their press, so the browser lets its audio run.

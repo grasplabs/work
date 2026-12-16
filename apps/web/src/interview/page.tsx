@@ -30,8 +30,9 @@ import {
   remindLater,
   withdrawInterview,
 } from "./api.ts";
-import { Page, Words } from "./calm.tsx";
+import { Actions, Page, Words } from "./calm.tsx";
 import { Closed, DeleteInterview } from "./closed.tsx";
+import { SaveTrouble } from "./composer.tsx";
 import { besideQuery, Conversation } from "./conversation.tsx";
 import {
   Countdown,
@@ -52,6 +53,7 @@ import {
   update,
   useInterviewer,
   useProgress,
+  useSaveState,
 } from "./kept.ts";
 import { warmAgent } from "./live.ts";
 import {
@@ -85,6 +87,7 @@ import {
 } from "./progress.ts";
 import { primeRecording, useRecordingStatus } from "./research-audio.ts";
 import {
+  PauseInterview,
   RecordingHeld,
   recordingHold,
   RecordingSign,
@@ -267,26 +270,6 @@ const useWithdrawing = (session: InterviewSession) => {
     withdraw,
   };
 };
-
-/** Deleting only the recordings is offered to whoever agreed to them. */
-const recordingRemoval = (
-  research: Research | null
-): (() => void) | undefined => {
-  const recording = research?.recording;
-  return recording?.chosen === true
-    ? () => {
-        void recording.remove();
-      }
-    : undefined;
-};
-
-/** Why deleting the interview, withdrawing or deleting the recordings didn't work, when one didn't. */
-const firstFailure = (
-  deleteFailed: string | null,
-  withdrawFailed: string | null,
-  research: Research | null
-): string | null =>
-  deleteFailed ?? withdrawFailed ?? research?.recording?.failed ?? null;
 
 /** Withdrawing is offered while they take part and haven't withdrawn. */
 const withdrawOffered = (
@@ -705,7 +688,7 @@ const Failed = ({ message }: { message: string | null }) => (
  */
 const pauseNow = (): void => {
   update((was) => leftFor(clocked(was)));
-  keepNow();
+  keepNow(inLab());
 };
 
 /**
@@ -1170,6 +1153,108 @@ const useHeldForRecording = (
   return { held, talking: false };
 };
 
+/** Pausing keeps the same interview, including clips still uploading. */
+const ResearchPause = ({
+  onContinue,
+  onDelete,
+  canDelete,
+  stoppedByVoice,
+}: {
+  onContinue: () => void;
+  onDelete: () => void;
+  canDelete: boolean;
+  stoppedByVoice: boolean;
+}) => {
+  const progress = useProgress();
+  const canFinish =
+    stoppedByVoice && progress.facts.some(({ out }) => out !== true);
+  const { t } = useLingui();
+  const status = useRecordingStatus();
+  const save = useSaveState();
+  const savingAudio = status === "saving" || status === "recording";
+  const saving =
+    savingAudio || save.state === "saving" || save.state === "retrying";
+  return (
+    <Page>
+      <SaveTrouble />
+      <Words
+        live
+        title={t`Interview paused`}
+        line={
+          saving
+            ? t`Saving your interview. Keep this page open for a moment.`
+            : t`Pausing keeps your transcript and any recorded audio. Continue now or reopen your private link later in this browser.`
+        }
+      />
+      <Actions>
+        <Button
+          disabled={savingAudio}
+          onClick={onContinue}
+          size="lg"
+        >{t`Continue`}</Button>
+        {canFinish ? (
+          <Button
+            disabled={savingAudio}
+            onClick={() => {
+              void doneNow();
+            }}
+            size="lg"
+            variant="outline"
+          >{t`I’m done`}</Button>
+        ) : null}
+        {canDelete ? <DeleteInterview inline onDelete={onDelete} /> : null}
+      </Actions>
+    </Page>
+  );
+};
+
+const showResearchPause = (
+  research: Research | null,
+  gone: ReturnType<typeof useGone>,
+  stopped: boolean
+) => research !== null && gone !== "notThem" && (stopped || gone === "stopped");
+
+/** During a research call Pause is the only exit. Delete is on the paused screen. */
+const InterviewActions = ({
+  talking,
+  transcript,
+  onTranscript,
+  onPause,
+  onDelete,
+  canDelete,
+  stage,
+  onWithdraw,
+}: {
+  talking: boolean;
+  transcript: boolean;
+  onTranscript: () => void;
+  onPause: () => void;
+  onDelete: () => void;
+  canDelete: boolean;
+  stage: ReactNode;
+  onWithdraw: (() => void) | undefined;
+}) => {
+  const research = useResearch();
+  const active = talking && research !== null;
+  const paused = isValidElement(stage) && stage.type === ResearchPause;
+  return (
+    <>
+      {talking ? (
+        <TalkActions onTranscript={onTranscript} transcript={transcript} />
+      ) : null}
+      {active ? <PauseInterview onPause={onPause} /> : null}
+      {!active && canDelete ? (
+        <>
+          <TrainingWithdrawal />
+          {paused ? null : (
+            <DeleteInterview onDelete={onDelete} onWithdraw={onWithdraw} />
+          )}
+        </>
+      ) : null}
+    </>
+  );
+};
+
 /** The interview on the link, held on this device. */
 export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const progress = useProgress();
@@ -1252,34 +1337,18 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     deleted !== "yes" &&
     deletable(progress, session, withdrawn, research && { agreed });
 
-  let actions: ReactNode = null;
-  if (talkTools) {
-    actions = (
-      <TalkActions
-        onTranscript={() => {
-          setTranscript(!transcript);
-        }}
-        transcript={transcript}
-      />
-    );
-  }
-
-  if (canDelete) {
-    actions = (
-      <>
-        {actions}
-        <TrainingWithdrawal />
-        <DeleteInterview
-          onDelete={() => {
-            void remove();
-          }}
-          onWithdraw={withdrawOffered(withdrawn, progress.told, withdraw)}
-          onRemoveRecording={recordingRemoval(research)}
-        />
-      </>
-    );
-  }
-
+  const pause = () => {
+    pauseNow();
+    setStopped(true);
+  };
+  const resume = () => {
+    pressedToTalk();
+    carryOn();
+    setStopped(false);
+  };
+  const deleteAll = () => {
+    void remove();
+  };
   const started = progress.person !== "invited" && progress.person !== "opened";
   const ended = endedAs({
     name: session.name,
@@ -1299,6 +1368,15 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     stage = ended;
   } else if (held !== null) {
     stage = held;
+  } else if (showResearchPause(research, gone, stopped)) {
+    stage = (
+      <ResearchPause
+        onContinue={resume}
+        onDelete={deleteAll}
+        canDelete={canDelete}
+        stoppedByVoice={gone === "stopped"}
+      />
+    );
   } else if (gone !== null) {
     stage = <Gone closes={closes} how={gone} name={session.name} />;
   } else if (stopped) {
@@ -1307,11 +1385,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
       <Talking
         alone={alone}
         guiding={false}
-        onResume={() => {
-          pressedToTalk();
-          carryOn();
-          setStopped(false);
-        }}
+        onResume={resume}
         paused
         transcript={floating}
       />
@@ -1330,11 +1404,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
       <Talking
         alone={alone}
         guiding={guiding}
-        onPause={() => {
-          // The transcript stays as it was: it is there again once they carry on.
-          pauseNow();
-          setStopped(true);
-        }}
+        onPause={pause}
         transcript={floating}
       />
     );
@@ -1363,7 +1433,20 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
       language={!choosing}
       actions={
         <HeaderEnd
-          actions={actions}
+          actions={
+            <InterviewActions
+              talking={talkTools}
+              transcript={transcript}
+              onTranscript={() => {
+                setTranscript(!transcript);
+              }}
+              onPause={pause}
+              onDelete={deleteAll}
+              canDelete={canDelete}
+              stage={stage}
+              onWithdraw={withdrawOffered(withdrawn, progress.told, withdraw)}
+            />
+          }
           inTalk={inTalk}
           left={left}
           running={running}
@@ -1375,7 +1458,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
       pose={poseOf(stage)}
     >
       {stage}
-      <Failed message={firstFailure(deleteFailed, withdrawFailed, research)} />
+      <Failed message={deleteFailed ?? withdrawFailed} />
     </Frame>
   );
 };

@@ -336,53 +336,60 @@ const holdMs = 4000;
 export const DeleteInterview = ({
   onDelete,
   onWithdraw,
-  onRemoveRecording,
+  inline = false,
 }: {
   onDelete: () => void;
-  /** Withdrawing instead, while they still take part. */
   onWithdraw?: () => void;
-  /**
-   * A research interview they agreed to record: deleting only the recordings instead. Where the
-   * interview needs recording, that ends their taking part.
-   */
-  onRemoveRecording?: (() => void) | undefined;
+  /** A visible action below Continue when a research interview is paused. */
+  inline?: boolean;
 }) => {
   const { t } = useLingui();
   const research = useResearch();
-  const recordingRequired = research?.recordingRequired === true;
   const [asking, setAsking] = useState(false);
   return (
     <>
-      {/* One of the header's tools, as quiet as the rest: an icon, named on a pause. */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          {research === null ? (
-            <HoldButton
-              aria-label={t`Delete my interview`}
-              duration={holdMs}
-              onConfirm={() => {
-                setAsking(true);
-              }}
-              size={tool.button}
-              variant="ghost"
-            >
-              <Icon icon={TrashIcon} />
-            </HoldButton>
-          ) : (
-            <Button
-              aria-label={t`Delete my interview`}
-              size={tool.button}
-              variant="ghost"
-              onClick={() => {
-                setAsking(true);
-              }}
-            >
-              <Icon icon={TrashIcon} />
-            </Button>
-          )}
-        </TooltipTrigger>
-        <TooltipContent>{t`Delete my interview`}</TooltipContent>
-      </Tooltip>
+      {inline ? (
+        <Button
+          variant="ghost"
+          aria-label={t`Delete my interview`}
+          onClick={() => {
+            setAsking(true);
+          }}
+        >
+          <Icon icon={TrashIcon} />
+          {t`Delete my interview`}
+        </Button>
+      ) : (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            {research === null ? (
+              <HoldButton
+                aria-label={t`Delete my interview`}
+                duration={holdMs}
+                onConfirm={() => {
+                  setAsking(true);
+                }}
+                size={tool.button}
+                variant="ghost"
+              >
+                <Icon icon={TrashIcon} />
+              </HoldButton>
+            ) : (
+              <Button
+                aria-label={t`Delete my interview`}
+                size={tool.button}
+                variant="ghost"
+                onClick={() => {
+                  setAsking(true);
+                }}
+              >
+                <Icon icon={TrashIcon} />
+              </Button>
+            )}
+          </TooltipTrigger>
+          <TooltipContent>{t`Delete my interview`}</TooltipContent>
+        </Tooltip>
+      )}
       <AlertDialog onOpenChange={setAsking} open={asking}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -390,15 +397,8 @@ export const DeleteInterview = ({
             <AlertDialogDescription>
               {research === null
                 ? t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead.`
-                : t`Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days.`}
+                : t`This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days.`}
             </AlertDialogDescription>
-            {onRemoveRecording === undefined ? null : (
-              <AlertDialogDescription>
-                {recordingRequired
-                  ? t`Or stop taking part: the conversation and recording stop, and Grasp deletes every recording. Your transcript stays until the interview expires or you delete it sooner.`
-                  : t`Or delete only the recordings: recording stops, and your interview stays.`}
-              </AlertDialogDescription>
-            )}
             {research !== null || onWithdraw === undefined ? null : (
               <AlertDialogDescription>
                 {t`Or withdraw: nothing you said is used from now on, and you can still read it here.`}
@@ -410,13 +410,6 @@ export const DeleteInterview = ({
             {research !== null || onWithdraw === undefined ? null : (
               <AlertDialogAction onClick={onWithdraw} variant="outline">
                 {t`Withdraw instead`}
-              </AlertDialogAction>
-            )}
-            {onRemoveRecording === undefined ? null : (
-              <AlertDialogAction onClick={onRemoveRecording} variant="outline">
-                {recordingRequired
-                  ? t`Stop taking part instead`
-                  : t`Delete recordings only`}
               </AlertDialogAction>
             )}
             <AlertDialogAction onClick={onDelete} variant="destructive">

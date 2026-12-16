@@ -1191,7 +1191,7 @@ export class InterviewLab extends DurableObject<Settings> {
           : this.#catalog.catalog(),
       }),
       locale: record.invite.locale,
-      recordingRequired: requiresRecording(record),
+      recordingRequired: requiresRecording(record) || withdrawn(record),
       participating: participating(record),
       ...(needsVoiceConsent(record) &&
         !withdrawn(record) &&
@@ -1264,8 +1264,8 @@ export class InterviewLab extends DurableObject<Settings> {
   #canUseVoice(record: StudyInterview) {
     return (
       !needsVoiceConsent(record) &&
-      (!requiresRecording(record) ||
-        (record.recordingConsent !== undefined && !!this.env.RESEARCH_AUDIO))
+      !withdrawn(record) &&
+      (record.recordingConsent === undefined || !!this.env.RESEARCH_AUDIO)
     );
   }
 
@@ -1293,7 +1293,10 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     // Up to eight starts for a participant, including resumes and language
     // switches. Each agent must also cap its own conversation duration.
-    if (record.voiceStarts >= 8) {
+    if (
+      record.voiceStarts >= 8 ||
+      (record.recordingConsent !== undefined && !this.#audio.hasRoom(record.id))
+    ) {
       throw interviewErrors.create("interview.limited");
     }
     return record;
@@ -1378,8 +1381,14 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   #removeRecording(record: StudyInterview) {
-    if (requiresRecording(record)) {
+    // Older clients could remove only the audio. Respect that request without
+    // erasing a transcript they did not ask to delete or letting the call resume.
+    if (record.recordingConsent !== undefined) {
       record.voice = null;
+      record.configuration = {
+        ...(record.configuration ?? unknownConfiguration),
+        recordingEnabled: true,
+      };
     }
     clearTraining(record);
     record.recordingConsent = undefined;
@@ -1540,7 +1549,7 @@ export class InterviewLab extends DurableObject<Settings> {
     // the same save can succeed once the first clip is durable.
     if (
       state.progress?.person === "completed" &&
-      requiresRecording(record) &&
+      record.recordingConsent !== undefined &&
       (!this.env.RESEARCH_AUDIO || this.#audio.recordedMs(record.id) === 0)
     ) {
       throw interviewErrors.create("interview.voice_closing");

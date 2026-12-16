@@ -171,6 +171,25 @@ export class ResearchAudio {
       );
   }
 
+  /** A new call needs room for a full clip. Count pending uploads as well as saved clips. */
+  hasRoom(
+    interview: string,
+    durationMs: number = labRecording.clipMs
+  ): boolean {
+    const used = this.#db
+      .select({
+        clips: count(),
+        duration: sql<number>`total(${audioClips.durationMs})`,
+      })
+      .from(audioClips)
+      .where(eq(audioClips.interviewId, interview))
+      .get();
+    return (
+      !used ||
+      (used.clips < maxClips && used.duration + durationMs <= maxRecordedMs)
+    );
+  }
+
   reserve(
     interview: string,
     attempt: number,
@@ -198,19 +217,7 @@ export class ResearchAudio {
         ? 204
         : 409;
     }
-    const used = this.#db
-      .select({
-        clips: count(),
-        duration: sql<number>`total(${audioClips.durationMs})`,
-      })
-      .from(audioClips)
-      .where(eq(audioClips.interviewId, interview))
-      .get();
-    if (
-      used &&
-      (used.clips >= maxClips ||
-        used.duration + clip.durationMs > maxRecordedMs)
-    ) {
+    if (!this.hasRoom(interview, clip.durationMs)) {
       return 429;
     }
     const key = crypto.randomUUID();

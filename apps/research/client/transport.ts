@@ -265,14 +265,6 @@ export const labTransport = (
     withdrawTraining: async () =>
       await post<null>("/api/interview", { action: "withdrawTraining" }),
     /**
-     * Deletes every recording and ends the yes to recording. Where
-     * recording is required, that withdraws: the interview ends.
-     */
-    removeRecording: async () =>
-      await post<{ removed: true }>("/api/interview", {
-        action: "removeRecording",
-      }),
-    /**
      * One clip of the conversation: the voice pass in a header, never the
      * address. Its id makes a retry land once; 204 is the only success. A
      * refusal (4xx but a timeout of the request) is `ClipRefusedError`; the

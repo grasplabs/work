@@ -79,9 +79,6 @@ const recordingHost = () => ({
   upload: vi.fn<LabRecordingHost["upload"]>(async () => {
     await Promise.resolve();
   }),
-  remove: vi.fn<LabRecordingHost["remove"]>(
-    async () => await Promise.resolve({ removed: true })
-  ),
   discardVoice: vi.fn<LabRecordingHost["discardVoice"]>(
     async () => await Promise.resolve(null)
   ),
@@ -629,7 +626,7 @@ describe("lab participation", () => {
     expect(host.participate).not.toHaveBeenCalled();
   });
 
-  it("lets a returning participant delete only the recordings, from the interview's way out", async () => {
+  it("keeps the recordings when a returning participant cancels deletion", async () => {
     const back = recordingHost();
     const { api: again, asked: askedAgain } = fakeInterview({
       open: async () =>
@@ -645,15 +642,15 @@ describe("lab participation", () => {
     await render(again, { recording: { host: back, consent: true } });
     expect(document.body.textContent).toContain("recorder:ready");
     await openDelete();
-    await press("Delete recordings only");
-    expect(back.remove).toHaveBeenCalledOnce();
-    expect(document.body.textContent).toContain("recorder:off");
+    expect(document.body.textContent).toContain(
+      "audio, transcript, feedback and measurements"
+    );
+    await press("Keep my interview");
+    expect(document.body.textContent).toContain("recorder:ready");
     expect(askedAgain.map(({ method }) => method)).toStrictEqual(["open"]);
-    await openDelete();
-    expect(document.body.textContent).not.toContain("Delete recordings only");
   });
 
-  it("offers deleting the interview, or only its recordings, from the role and sound check once they agreed", async () => {
+  it("lets participants keep the recording on the role screen and delete everything at the sound check", async () => {
     noNetwork();
     const mic = { given: true, stopped: 0 };
     browserMic(mic);
@@ -675,9 +672,8 @@ describe("lab participation", () => {
     await press("I’m 18 or older and agree to take part");
     expect(document.body.textContent).toContain("Answer as Mara Visser would");
     await openDelete();
-    await press("Delete recordings only");
-    expect(host.remove).toHaveBeenCalledOnce();
-    expect(document.body.textContent).toContain("recorder:off");
+    await press("Keep my interview");
+    expect(document.body.textContent).toContain("recorder:ready");
     await press("Continue");
     await press("Test microphone");
     await vi.waitFor(() => {
@@ -988,7 +984,7 @@ describe("research that needs recording", () => {
       choices: boxes.map((box) => box.getAttribute("aria-checked")),
       date: document.body.textContent.includes(formatDate(expiresAt)),
       withdrawal: document.body.textContent.includes(
-        "stop future training without ending your interview"
+        "withdraw training permission separately"
       ),
     }).toStrictEqual({
       choices: ["false"],
@@ -1009,13 +1005,12 @@ describe("research that needs recording", () => {
     expect(host.participate.mock.calls).toStrictEqual([
       [labNoticeFor(guided, "benchmarked"), true, true],
     ]);
-    await press("Stop audio training");
+    await press("Withdraw training permission");
     expect({
       withdrawn: host.withdrawTraining.mock.calls.length,
-      removed: host.remove.mock.calls.length,
       ready: document.body.textContent.includes("recorder:ready"),
       role: document.body.textContent.includes("Answer as Mara Visser would"),
-    }).toStrictEqual({ withdrawn: 1, removed: 0, ready: true, role: true });
+    }).toStrictEqual({ withdrawn: 1, ready: true, role: true });
     expect(document.body.textContent).toContain(
       "Audio excluded from future training"
     );
@@ -1041,11 +1036,11 @@ describe("research that needs recording", () => {
       trainingAllowed: true,
       recording: { host, consent: true, required: true },
     });
-    await press("Stop audio training");
+    await press("Withdraw training permission");
     expect(document.body.textContent).toContain(
       "We couldn’t confirm your choice"
     );
-    await press("Stop audio training");
+    await press("Withdraw training permission");
     expect(document.body.textContent).toContain(
       "Audio excluded from future training"
     );
@@ -1055,13 +1050,11 @@ describe("research that needs recording", () => {
     expect({
       retries: host.withdrawTraining.mock.calls.length,
       participation: host.participate.mock.calls,
-      removal: host.remove.mock.calls,
       calls: asked.map(({ method }) => method),
       ready: document.body.textContent.includes("recorder:ready"),
     }).toStrictEqual({
       retries: 2,
       participation: [],
-      removal: [],
       calls: ["open"],
       ready: true,
     });
@@ -1101,7 +1094,7 @@ describe("research that needs recording", () => {
     expect(document.body.textContent).not.toContain("You stopped taking part");
   });
 
-  it("ends taking part when its recording is stopped, keeps the transcript to delete, and never resumes it", async () => {
+  it("pauses and resumes with recording intact, then confirms deletion of the entire interview", async () => {
     noNetwork();
     browserMic({ given: true });
     const host = recordingHost();
@@ -1114,23 +1107,32 @@ describe("research that needs recording", () => {
       participating: true,
       recording: { host, consent: true, required: true },
     });
-    expect(document.body.textContent).toContain("recorder:ready");
-    await openDelete();
-    await press("Stop taking part instead");
-    expect(host.remove).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain("Interview paused");
+    await press("Continue");
+    await press("Pause interview");
     expect({
-      ended: document.body.textContent.includes("You stopped taking part"),
-      recorder: document.body.textContent.includes("recorder:off"),
-      carryOn: document.body.textContent.includes("Continue"),
-      deletable: offersDelete(),
+      paused: document.body.textContent.includes(
+        "Pausing keeps your transcript and any recorded audio"
+      ),
+      recorder: document.body.textContent.includes("recorder:ready"),
+      deleted: asked.some(({ method }) => method === "delete"),
+      discarded: host.discardVoice.mock.calls.length,
     }).toStrictEqual({
-      ended: true,
+      paused: true,
       recorder: true,
-      carryOn: false,
-      deletable: true,
+      deleted: false,
+      discarded: 0,
     });
     await openDelete();
-    expect(document.body.textContent).not.toContain("Stop taking part instead");
+    expect(document.body.textContent).toContain(
+      "audio, transcript, feedback and measurements"
+    );
+    await press("Keep my interview");
+    expect({
+      canResume: document.body.textContent.includes("Continue"),
+      recorder: document.body.textContent.includes("recorder:ready"),
+    }).toStrictEqual({ canResume: true, recorder: true });
+    await openDelete();
     await press("Delete it");
     expect({
       deleteAsked: asked.some(({ method }) => method === "delete"),

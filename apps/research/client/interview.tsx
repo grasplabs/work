@@ -176,12 +176,11 @@ export const Interviews = ({ catalog }: { catalog: ResearchCatalog }) => {
         </Text>
         <Text>
           <Trans>
-            Joining a new interview requires agreeing to audio recording and to
-            Grasp using the audio to train and improve Stephen, our AI
-            interviewer. You can stop future training anytime from your private
-            link and still take part. Stopping recording ends your interview and
-            deletes the audio. You can also delete your whole interview. Read
-            the full{" "}
+            To take part, you must agree to recording and allow Grasp to use the
+            audio for future training of Stephen, our AI interviewer. You can
+            withdraw training permission without ending the interview. Pause to
+            return later, or delete the interview, audio and transcript
+            together. Read the{" "}
             <PageLink to="/privacy" variant="underline">
               privacy page
             </PageLink>
@@ -237,7 +236,6 @@ export const privateLinkOf = (id: string): PrivateLink => {
       participate: transport.participate,
       withdrawTraining: transport.withdrawTraining,
       upload: transport.upload,
-      remove: transport.removeRecording,
       discardVoice: transport.discardVoice,
     },
     token: location.hash.slice(1),

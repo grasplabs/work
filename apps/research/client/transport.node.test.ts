@@ -213,12 +213,11 @@ describe("Interview lab transport", () => {
     ]);
   });
 
-  it("asks for recording only beside taking part, takes it back alone, and sends clips with the pass in a header", async () => {
-    const { request, participate, removeRecording, upload } = setup();
+  it("asks for recording only beside taking part, and sends clips with the pass in a header", async () => {
+    const { request, participate, upload } = setup();
     request.mockResolvedValueOnce(
       Response.json({ notice: 6, at: "2026-12-13T10:00:00Z" })
     );
-    request.mockResolvedValueOnce(Response.json({ removed: true }));
     request.mockResolvedValueOnce(new Response(null, { status: 204 }));
     request.mockResolvedValueOnce(new Response(null, { status: 200 }));
     request.mockResolvedValueOnce(new Response(null, { status: 429 }));
@@ -226,7 +225,6 @@ describe("Interview lab transport", () => {
       notice: 6,
       at: "2026-12-13T10:00:00Z",
     });
-    await expect(removeRecording()).resolves.toStrictEqual({ removed: true });
     const wav = new Blob(["RIFF"], { type: "audio/wav" });
     const { signal } = new AbortController();
     await upload("p".repeat(43), "clip-1", 1_765_620_000_000, wav, signal);
@@ -242,12 +240,11 @@ describe("Interview lab transport", () => {
       full instanceof ClipRefusedError && full.status,
     ]).toStrictEqual([false, 429]);
     expect(
-      request.mock.calls.slice(0, 2).map(([, options]) => options?.body)
+      request.mock.calls.slice(0, 1).map(([, options]) => options?.body)
     ).toStrictEqual([
       JSON.stringify({ action: "participate", input: 6, record: true }),
-      JSON.stringify({ action: "removeRecording" }),
     ]);
-    const [path, options] = request.mock.calls[2] ?? [];
+    const [path, options] = request.mock.calls[1] ?? [];
     expect([
       path,
       options?.headers,

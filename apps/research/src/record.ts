@@ -104,9 +104,11 @@ export const needsVoiceConsent = (record: StudyInterview) =>
   termsOf(record) !== "benchmarked" &&
   record.voiceProcessingConsentAt === undefined;
 
-/** A required recording taken back ends the interview: nothing of it changes after. */
+/** Withdrawing an agreed recording ends the interview, including an older optional opt-in. */
 export const withdrawn = (record: StudyInterview) =>
-  requiresRecording(record) && record.recordingConsent === undefined;
+  (requiresRecording(record) ||
+    record.configuration?.recordingEnabled === true) &&
+  record.recordingConsent === undefined;
 
 const day = 86_400_000;
 // Who the participant is, rather than the role they play: their address,

@@ -368,14 +368,8 @@ export const joinAgent = async (
   /** What they typed last, not yet heard back from the agent, if it echoes it. */
   let typed: string | null = null;
   let heardAgent = false;
-  let receivedLine = false;
-  const receiveLine = (message: string) => {
-    receivedLine ||= !recorded || (capture.current() && message.trim() !== "");
-  };
-  // A queued clip can fill the recording after his line arrived. Only then
-  // does its transcript suffice for a call that required audio at setup.
-  const begun = () =>
-    heardAgent || (receivedLine && (!recorded || capture.reachedLimit()));
+  // The transcript can arrive while a recorded call is still muted.
+  const begun = () => heardAgent;
   /**
    * Their turns as he asks about his summary, and again at
    * every summary he says (a long line of his, well into the conversation, ending in a question
@@ -699,7 +693,9 @@ export const joinAgent = async (
           on.doing("thinking");
           return;
         }
-        receiveLine(message);
+        if (!recorded) {
+          heardAgent = true;
+        }
         if (asksAboutSummary(message.trim())) {
           summaryAt = turns;
         }
@@ -806,7 +802,7 @@ export const joinAgent = async (
         await close();
         return null;
       }
-      // Nothing is heard, either way, until it records or reaches its limit.
+      // Nothing is heard, either way, until recording starts.
       conversation.setMicMuted(true);
       conversation.setVolume({ volume: 0 });
       recording = recordVoice(conversation, join.pass, micMuted(), () => {
