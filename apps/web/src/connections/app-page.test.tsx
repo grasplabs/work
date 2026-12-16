@@ -39,10 +39,12 @@ import { usePageChoices } from "./tool-choice-reads.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+let narrow = false;
+
 // Someone who asked for less motion: nothing waits on animations the test
 // DOM can't run.
 Reflect.set(window, "matchMedia", (query: string) => ({
-  matches: query.includes("reduce"),
+  matches: query.includes("reduce") || (narrow && query.includes("width <")),
   media: query,
   onchange: null,
   addEventListener: () => {
@@ -135,7 +137,7 @@ const settled = async (): Promise<void> => {
  * each change once `answered` settles.
  */
 const shown = async (
-  listed: ListedConnection,
+  listed: ListedConnection | undefined,
   {
     identity = person(),
     address = "/",
@@ -175,7 +177,10 @@ const shown = async (
       action: (session: { connections: typeof connections }) => Promise<T>
     ): Promise<T> => await action({ connections }),
   };
-  const [integration] = integrationsOf([app], [listed, ...more]);
+  const [integration] = integrationsOf(
+    [app],
+    listed === undefined ? more : [listed, ...more]
+  );
   if (integration === undefined) {
     throw new Error("No integration");
   }
@@ -256,6 +261,7 @@ describe("a connected app's page", () => {
       root?.unmount();
     });
     root = undefined;
+    narrow = false;
     history = undefined;
     offers = [];
     disconnected = [];
@@ -404,15 +410,81 @@ describe("a connected app's page", () => {
     expect(rows()).toHaveLength(8);
   });
 
+  const report: ConnectorSkill = {
+    name: "hubspot-file-report",
+    source: "company",
+    version: 1,
+    description: "Follow the sales playbook.",
+    text: "Read the notes.",
+  };
+
   it.each([
-    emptyDraft,
+    { state: "unconnected", account: undefined },
     {
-      text: "Summarize @Sales",
-      mentions: [{ kind: "app", id: "sales", label: "Sales", trigger: "@" }],
+      state: "signed out",
+      account: { ...connection, status: "needs_reauth" as const },
     },
   ])(
-    "opens a new chat with the skill command ahead of any unsent words ($text)",
-    async (draft) => {
+    "keeps instructions readable and explains how to use the skill when $state",
+    async ({ account }) => {
+      await shown(account, { view: "overview", skills: [report] });
+      await press(document.querySelector('[aria-label="Skills"] button'));
+      const dialog = document.querySelector('[role="dialog"]');
+      expect(wordsOf(dialog ?? document.body)).toContain(
+        "Connect HubSpot to use this skill."
+      );
+      expect({
+        actions: dialog?.querySelectorAll('[data-slot="dialog-header"] button')
+          .length,
+        instructions: dialog?.querySelector('[data-slot="dialog-body"]')
+          ?.textContent,
+      }).toStrictEqual({
+        actions: 0,
+        instructions: report.text,
+      });
+    }
+  );
+
+  it.each([
+    { state: "working", account: connection, actions: ["Try in chat"] },
+    { state: "unconnected", account: undefined, actions: [] },
+  ])(
+    "shows the available skill actions on a phone when $state",
+    async ({ account, actions }) => {
+      narrow = true;
+      await shown(account, { view: "overview", skills: [report] });
+      await press(document.querySelector('[aria-label="Skills"] button'));
+      const dialog = document.querySelector('[role="dialog"]');
+      expect({
+        actions: [
+          ...(dialog?.querySelectorAll('[data-slot="dialog-header"] button') ??
+            []),
+        ].map(wordsOf),
+        instructions: dialog?.querySelector('[data-slot="dialog-body"]')
+          ?.textContent,
+      }).toStrictEqual({ actions, instructions: report.text });
+    }
+  );
+
+  const sales = {
+    text: "Summarize @Sales",
+    mentions: [{ kind: "app", id: "sales", label: "Sales", trigger: "@" }],
+  };
+
+  it.each([
+    { draft: emptyDraft, remaining: "" },
+    { draft: sales, remaining: sales.text },
+    {
+      draft: { ...sales, text: `/old-skill ${sales.text}` },
+      remaining: sales.text,
+    },
+    {
+      draft: { ...emptyDraft, text: "/docs/report has details" },
+      remaining: "/docs/report has details",
+    },
+  ])(
+    "opens a new chat with one skill command and preserves unsent words ($draft.text)",
+    async ({ draft, remaining }) => {
       const identity = person({ role: "user" });
       keepDraft(identity.userId, undefined, "chat", draft);
       try {
@@ -420,15 +492,7 @@ describe("a connected app's page", () => {
           address: "/connectors/connector:hubspot",
           view: "overview",
           identity,
-          skills: [
-            {
-              name: "hubspot-file-report",
-              source: "company",
-              version: 1,
-              description: "Follow the sales playbook.",
-              text: "Read the notes.",
-            },
-          ],
+          skills: [report],
         });
         await press(document.querySelector('[aria-label="Skills"] button'));
         const dialog = document.querySelector('[role="dialog"]');
@@ -446,7 +510,7 @@ describe("a connected app's page", () => {
         }).toStrictEqual({
           at: "/",
           dialog: null,
-          draft: { ...draft, text: `/hubspot-file-report ${draft.text}` },
+          draft: { ...draft, text: `/hubspot-file-report ${remaining}` },
         });
       } finally {
         keepDraft(identity.userId, undefined, "chat", emptyDraft);

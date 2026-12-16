@@ -24,6 +24,7 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     minWidth: 0,
+    boxSizing: "border-box",
     height: "44px",
     marginBlockStart: "22px",
     marginInlineEnd: "28px",
@@ -34,9 +35,9 @@ const styles = stylex.create({
     borderWidth: 0,
     borderRadius: radius.full,
     backgroundColor: "transparent",
-    cursor: "pointer",
     fontFamily: font.sans,
   },
+  interactive: { cursor: "pointer" },
   canvas: {
     position: "absolute",
     insetInlineEnd: 0,
@@ -95,39 +96,37 @@ const watchPerch = (changed: () => void) => {
 
 interface PerchProps {
   command: string;
-  onTry: () => void;
+  connector: string;
+  onTry: (() => void) | undefined;
 }
 
-const Perch = ({ command, onTry }: PerchProps) => {
+const Perch = ({ command, connector, onTry }: PerchProps) => {
   const { t } = useLingui();
-  const prompt = t`Hey! Want to try ${command}? Click me.`;
+  const interactive = onTry !== undefined;
+  const prompt = interactive
+    ? t`Hey! Want to try ${command}? Click me.`
+    : t`Connect ${connector} to use this skill.`;
   const words = wordsOf(prompt);
   const [spoken, setSpoken] = useState(0);
   const button = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const still = useReducedMotion();
   useLayoutEffect(() => {
-    if (!canvas.current || !button.current) {
+    if (!canvas.current) {
       return nothing;
     }
     return perform(
       canvas.current,
-      button.current,
+      interactive ? button.current : null,
       still,
       words.length,
       setSpoken
     );
-  }, [still, words.length]);
-  return (
-    <button
-      ref={button}
-      type="button"
-      aria-label={prompt}
-      onClick={onTry}
-      {...stylex.props(stylex.defaultMarker(), styles.perch, focusRing)}
-    >
+  }, [interactive, still, words.length]);
+  const content = (
+    <>
       <span
-        aria-hidden="true"
+        aria-hidden={interactive}
         {...stylex.props(
           styles.speech,
           !still && spoken === 0 && styles.waiting
@@ -164,7 +163,25 @@ const Perch = ({ command, onTry }: PerchProps) => {
         height={136}
         {...stylex.props(styles.canvas)}
       />
+    </>
+  );
+  return interactive ? (
+    <button
+      ref={button}
+      type="button"
+      aria-label={prompt}
+      onClick={onTry}
+      {...stylex.props(
+        stylex.defaultMarker(),
+        styles.perch,
+        styles.interactive,
+        focusRing
+      )}
+    >
+      {content}
     </button>
+  ) : (
+    <span {...stylex.props(styles.perch)}>{content}</span>
   );
 };
 
@@ -174,11 +191,12 @@ export const StephenPerch = (props: PerchProps) => {
     () => window.matchMedia(hidePerch).matches,
     () => true
   );
-  return hidden ? (
+  if (!hidden) {
+    return <Perch {...props} />;
+  }
+  return props.onTry === undefined ? null : (
     <Button size="sm" variant="ghost" onClick={props.onTry}>
       <Trans>Try in chat</Trans>
     </Button>
-  ) : (
-    <Perch {...props} />
   );
 };

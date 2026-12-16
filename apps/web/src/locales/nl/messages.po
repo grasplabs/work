@@ -6312,6 +6312,10 @@ msgstr "{app} koppelen"
 msgid "Connect {appName}"
 msgstr "{appName} koppelen"
 
+#: src/connections/app/stephen-perch.tsx
+msgid "Connect {connector} to use this skill."
+msgstr "Koppel {connector} om deze skill te gebruiken."
+
 #: src/chat/build-progress.tsx
 msgid "Connect {missing} first"
 msgstr "Koppel eerst {missing}"

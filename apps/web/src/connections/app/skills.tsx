@@ -37,6 +37,7 @@ import {
   parseSkillDoc,
   skillTitleOf,
 } from "../../brain/skill-card/parse-skill-doc.ts";
+import { isSkillName } from "../../brain/skill-card/skill-name.ts";
 import { useGoToChat } from "../../chat/chat-link.ts";
 import { draftFor, keepDraft } from "../../chat/drafts.ts";
 import { formatList } from "../../format.ts";
@@ -52,15 +53,12 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
     textOverflow: "ellipsis",
   },
-  // Touch readers can't hover for the full description. Keep room for
-  // the instructions even for the longest skill descriptions.
+  // Keep the full description readable without crowding out the instructions.
   description: {
     display: "block",
-    overflowX: "hidden",
-    overflowY: { default: "hidden", [media.maxSmOrCoarse]: "auto" },
+    overflowY: "auto",
     maxHeight: "min(6lh, 24dvh)",
-    whiteSpace: { default: "nowrap", [media.maxSmOrCoarse]: "normal" },
-    textOverflow: "ellipsis",
+    overflowWrap: "anywhere",
   },
   panel: {
     width: {
@@ -141,7 +139,7 @@ const SkillRow = ({
   integration,
   onTry,
 }: {
-  onTry: (command: string) => void;
+  onTry: ((command: string) => void) | undefined;
   skill: ConnectorSkill;
   integration: Integration;
 }) => {
@@ -176,10 +174,7 @@ const SkillRow = ({
                 <span {...stylex.props(styles.title)}>{title}</span>
               </DialogTitle>
               <DialogDescription>
-                <span
-                  title={skill.description}
-                  {...stylex.props(styles.description)}
-                >
+                <span {...stylex.props(styles.description)}>
                   {skill.description}
                 </span>
               </DialogDescription>
@@ -190,10 +185,14 @@ const SkillRow = ({
               </h2>
               <StephenPerch
                 command={command}
-                onTry={() => {
-                  setOpen(false);
-                  onTry(command);
-                }}
+                connector={name}
+                onTry={
+                  onTry &&
+                  (() => {
+                    setOpen(false);
+                    onTry(command);
+                  })
+                }
               />
             </div>
           </DialogHeader>
@@ -213,13 +212,23 @@ const SkillRow = ({
   );
 };
 
+// Replace only a leading skill command. A path like /docs/report is draft text.
+const withoutCommand = (text: string) => {
+  const [first = ""] = text.split(" ", 1);
+  return first.startsWith("/") && isSkillName(first.slice(1))
+    ? text.slice(first.length + 1)
+    : text;
+};
+
 const initialCount = 5;
 
 export const ConnectorSkills = ({
   skills,
   integration,
+  usable,
   userId,
 }: {
+  usable: boolean;
   userId: string;
   skills: readonly ConnectorSkill[];
   integration: Integration;
@@ -230,12 +239,9 @@ export const ConnectorSkills = ({
     // Chat's start shares the new-chat draft with the dock. Keep any
     // unsent words and mentions, even if another chat is open beside us.
     const draft = draftFor(userId, undefined, "chat");
-    const prefix = `${command} `;
-    if (!draft.text.startsWith(prefix)) {
-      keepDraft(userId, undefined, "chat", {
-        ...draft,
-        text: prefix + draft.text,
-      });
+    const text = `${command} ${withoutCommand(draft.text)}`;
+    if (text !== draft.text) {
+      keepDraft(userId, undefined, "chat", { ...draft, text });
     }
     goToChat();
   };
@@ -259,7 +265,7 @@ export const ConnectorSkills = ({
             <SkillRow
               integration={integration}
               skill={skill}
-              onTry={tryInChat}
+              onTry={usable ? tryInChat : undefined}
             />
           </Fragment>
         ))}

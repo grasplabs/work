@@ -101,7 +101,7 @@ const paint = (
  * between blinks, waking for a look or a hover anywhere on the button. */
 export const perform = (
   canvas: HTMLCanvasElement,
-  button: HTMLButtonElement,
+  button: HTMLButtonElement | null,
   still: boolean,
   words: number,
   say: (count: number) => void
@@ -178,13 +178,13 @@ export const perform = (
     wake();
   }, 4200);
   window.addEventListener("pointermove", track, { passive: true });
-  button.addEventListener("pointerenter", hover);
-  button.addEventListener("pointerleave", hover);
+  button?.addEventListener("pointerenter", hover);
+  button?.addEventListener("pointerleave", hover);
   wake();
   return () => {
     window.removeEventListener("pointermove", track);
-    button.removeEventListener("pointerenter", hover);
-    button.removeEventListener("pointerleave", hover);
+    button?.removeEventListener("pointerenter", hover);
+    button?.removeEventListener("pointerleave", hover);
     cancelAnimationFrame(frame);
     window.clearInterval(timer);
     stamp.dispose();

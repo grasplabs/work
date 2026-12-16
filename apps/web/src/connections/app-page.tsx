@@ -527,6 +527,7 @@ export const IntegrationAppPage = ({
                 integration={integration}
                 key={integration.key}
                 skills={skills.data}
+                usable={app.connection?.state === "works"}
                 userId={identity.userId}
               />
             ) : null}
