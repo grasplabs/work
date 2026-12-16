@@ -10,9 +10,19 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/blocks/app-shell-01/app-shell-01-sidebar.tsx",
+    "reason": "Keep the same mark mounted across working and unread so the agent can shrink into the dot and expand back.",
+    "since": "2026-12-16"
+  },
+  {
     "path": "src/blocks/app-shell-01/app-shell-01.tsx",
     "reason": "The page scroller reserves the sticky bar’s height so interview section links and keyboard focus land below it. The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown. The panel toggle uses the same 28px face as the sidebar trigger.",
     "since": "2026-12-12"
+  },
+  {
+    "path": "src/components/agent-indicator.tsx",
+    "reason": "A miniature agent looks around while working and folds into a six-pixel unread dot, sharing the indicator’s visibility and motion controls.",
+    "since": "2026-12-16"
   },
   {
     "path": "src/components/alert.stylex.ts",

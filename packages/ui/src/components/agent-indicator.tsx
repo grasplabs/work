@@ -12,7 +12,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { CheckIcon, Icon } from "../lib/icons";
 import { visuallyHidden } from "../lib/styles";
@@ -289,7 +289,7 @@ const keep = () => {
  */
 const useSeen = () => {
   const [seen, setSeen] = useState(true);
-  const ref = (element: HTMLSpanElement | null) => {
+  const ref = (element: Element | null) => {
     if (element === null || typeof IntersectionObserver === "undefined") {
       return keep;
     }
@@ -309,6 +309,116 @@ const useSeen = () => {
     };
   };
   return { ref, seen };
+};
+
+// Two short passes over the work, a blink, then a glance up. The gaze and
+// blink run inside the shell so settling never interrupts either transform.
+const look = stylex.keyframes({
+  "0%": { transform: "none" },
+  "12%": { transform: "translate(-1.5px, 0.5px) rotate(-6deg)" },
+  "31%": { transform: "translate(1.5px, 1px) rotate(4deg)" },
+  "40%": { transform: "translate(-1px, 1.5px) rotate(-4deg)" },
+  "55%": { transform: "translate(1px, 1px) rotate(3deg)" },
+  "72%": { transform: "translate(1.5px, -1px) rotate(6deg)" },
+  "82%": { transform: "translate(1.5px, -1px) rotate(6deg)" },
+  "100%": { transform: "none" },
+});
+const blink = stylex.keyframes({
+  "0%": { transform: "none" },
+  "55%": { transform: "none" },
+  "57%": { transform: "scaleY(0.14)" },
+  "59%": { transform: "none" },
+  "100%": { transform: "none" },
+});
+
+const orb = stylex.create({
+  shell: {
+    fill: { default: colors.progressBg, [FORCED]: "CanvasText" },
+    transformOrigin: "center",
+    transitionProperty: { default: "transform", [REDUCED]: "none" },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.easeInOut,
+  },
+  dot: { transform: "scale(0.375)" },
+  detail: {
+    transitionProperty: { default: "opacity", [REDUCED]: "none" },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.easeInOut,
+  },
+  hidden: { opacity: 0 },
+  glass: { display: { default: "inline", [FORCED]: "none" } },
+  light: { stopColor: colors.brandPaper },
+  tint: { stopColor: colors.primary },
+  // In dark mode even the primary can be near-white. Keep the face
+  // behind the eyes darker than the lit edge.
+  body: {
+    stopColor: `light-dark(color-mix(in oklab, ${colors.primary} 58%, ${colors.progressBg}), color-mix(in oklab, ${colors.progressBg} 62%, ${colors.brandNight}))`,
+  },
+  shade: {
+    stopColor: `color-mix(in oklab, ${colors.progressBg} 46%, ${colors.brandNight})`,
+  },
+  rim: {
+    stopColor: `color-mix(in oklab, ${colors.primary} 65%, ${colors.brandPaper})`,
+  },
+  motion: {
+    transformOrigin: "center",
+    animationDuration: `calc(${duration.agentIndicatorBreath} * 3)`,
+    animationTimingFunction: duration.easeInOut,
+    animationIterationCount: "infinite",
+    animationPlayState: play,
+  },
+  gaze: { animationName: { default: look, [REDUCED]: "none" } },
+  eyes: {
+    animationName: { default: blink, [REDUCED]: "none" },
+    fill: { default: colors.brandPaper, [FORCED]: "Canvas" },
+    stroke: { default: colors.brandNight, [FORCED]: "none" },
+    strokeOpacity: 0.55,
+    strokeWidth: 1,
+    paintOrder: "stroke",
+  },
+});
+
+/** A working agent that folds into the unread dot and can turn back mid-transition. */
+export const AgentOrbIndicator = ({ ready }: { ready: boolean }) => {
+  const gradient = useId();
+  const { ref, seen } = useSeen();
+  return (
+    <svg
+      ref={ready ? undefined : ref}
+      aria-hidden="true"
+      data-slot={ready ? undefined : "agent-indicator"}
+      viewBox="0 0 16 16"
+      {...stylex.props(styles.mark, (ready || !seen) && styles.paused)}
+    >
+      <defs>
+        <radialGradient id={gradient} fx="30%" fy="19%">
+          <stop offset="0" {...stylex.props(orb.light)} />
+          <stop offset="19%" {...stylex.props(orb.tint)} />
+          <stop offset="52%" {...stylex.props(orb.body)} />
+          <stop offset="87%" {...stylex.props(orb.shade)} />
+          <stop offset="100%" {...stylex.props(orb.rim)} />
+        </radialGradient>
+      </defs>
+      <g {...stylex.props(orb.shell, ready && orb.dot)}>
+        <circle cx="8" cy="8" r="8" />
+        <g {...stylex.props(orb.detail, ready && orb.hidden)}>
+          <circle
+            cx="8"
+            cy="8"
+            r="8"
+            fill={`url(#${gradient})`}
+            {...stylex.props(orb.glass)}
+          />
+          <g {...stylex.props(orb.motion, orb.gaze)}>
+            <g {...stylex.props(orb.motion, orb.eyes)}>
+              <rect x="4" y="5.5" width="2" height="5" rx="1" />
+              <rect x="10" y="5.5" width="2" height="5" rx="1" />
+            </g>
+          </g>
+        </g>
+      </g>
+    </svg>
+  );
 };
 
 const Dither = ({ path }: { path: AgentIndicatorPath }) => {

@@ -714,6 +714,29 @@ describe("renaming a recent chat from its row", () => {
     });
   });
 
+  it("keeps the working orb in place as it becomes an unread dot and starts working again", async () => {
+    const running = chatNamed("chat-1", "Month-end", true);
+    const { push } = await shownWith({ chats: [running] });
+    const working = () =>
+      itemOf(running.id).querySelector(
+        "[data-slot=sidebar-row-working] svg[data-slot=agent-indicator]"
+      );
+    await vi.waitFor(() => {
+      expect(working()).toBeTruthy();
+    });
+    const orb = working();
+    await push({ ...running, running: false, unread: true });
+    expect(
+      itemOf(running.id).querySelector("[data-slot=sidebar-row-unread] svg")
+    ).toBe(orb);
+    expect(
+      itemOf(running.id).querySelectorAll("[data-slot=agent-indicator]")
+    ).toHaveLength(0);
+
+    await push({ ...running, unread: true });
+    expect(working()).toBe(orb);
+  });
+
   it("draws an unread chat's title in the bold weight while its dot shows, and goes back to the regular weight once it is read or works again", async () => {
     const { push } = await shownWith({
       chats: [
