@@ -41,7 +41,7 @@ import {
 import {
   colors,
   font,
-  radius,
+  media,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
@@ -170,19 +170,24 @@ const styles = stylex.create({
     gap: space["1"],
   },
   flat: { margin: 0 },
-  // Where the conversation stands in time, in the middle: the day in quiet
-  // words, or New in a small round pill. No lines: the room around says it.
+  // The day stands alone. Hairlines flank the first unread message's label.
   moment: {
     display: "flex",
     justifyContent: "center",
+    alignItems: "center",
+    gap: space["3"],
     paddingBlock: space["1"],
   },
+  rule: {
+    flexGrow: 1,
+    height: size.hairline,
+    backgroundColor: {
+      default: `color-mix(in oklab, ${colors.primary} 24%, ${colors.border})`,
+      [media.forcedColors]: "CanvasText",
+    },
+  },
   new: {
-    paddingInline: space["3"],
-    paddingBlock: space["1"],
-    borderRadius: radius.full,
-    backgroundColor: colors.infoSubtle,
-    color: colors.info,
+    color: `color-mix(in oklab, ${colors.primary} 25%, ${colors.bodyForeground})`,
     fontFamily: font.sans,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
@@ -195,6 +200,18 @@ const styles = stylex.create({
     insetBlockEnd: `calc((${size.messageTextLine} + ${space["5"]} - ${font.textXsLine}) / 2)`,
     width: "max-content",
   },
+  // Leave one space unit on each side of a join inside the queue. Each
+  // scroller item gives its message four, and keeps its own scroll target.
+  queuedAfter: { marginBlockStart: `calc(-1 * ${space["3"]})` },
+  queuedBefore: { marginBlockEnd: `calc(-1 * ${space["3"]})` },
+  // Give longer translations room beside the bubble even in the dock.
+  queuedLine: {
+    display: "flex",
+    flexDirection: "row-reverse",
+    width: "100%",
+    gap: space["3"],
+  },
+  queuedLabel: { alignSelf: "center", flexShrink: 0, maxWidth: "40%" },
   // A question not asked yet: how it stands, and the way to ask it now.
   standing: {
     display: "flex",
@@ -863,11 +880,7 @@ const withNewLine = (rows: readonly Row[], before: number | undefined) => {
       ];
 };
 
-/**
- * The New line, over what the person hadn't seen: a separator named New,
- * its word in a small round pill in the middle, in the colour news has.
- * Never focused: the thread opens with it near the top instead.
- */
+/** The thread opens at this named separator without moving focus. */
 const NewLine = () => {
   const { t } = useLingui();
   const words = t({
@@ -876,7 +889,9 @@ const NewLine = () => {
   });
   return (
     <ThreadSeparator words={words}>
+      <span aria-hidden="true" {...stylex.props(styles.rule)} />
       <span {...stylex.props(styles.new)}>{words}</span>
+      <span aria-hidden="true" {...stylex.props(styles.rule)} />
     </ThreadSeparator>
   );
 };
@@ -1284,39 +1299,34 @@ const Question = ({
   );
 };
 
-/**
- * A question sent while Grasp works that it hasn't taken yet, at the
- * thread's end, as T3 Code and Claude Code list theirs: the person's own
- * words in an outlined bubble, as it isn't asked yet, saying it is queued,
- * or, while a change waits for the person, that it is answered once they
- * decide. That line is how it stands, so it shows at all times, under the
- * bubble. On the newest, Send now beside it (Claude Code's and T3 Code's)
- * has Grasp take them all at once.
- */
+/** Like a timestamp, Queued shows beside the bubble. The action or decision stays in view. */
 const QueuedQuestion = ({
   row: { text, onSendNow, waits },
+  style,
 }: {
   row: Extract<Row, { kind: "queued" }>;
+  style: LayoutStyle;
 }) => (
-  <Message align="end">
+  <Message align="end" style={style}>
     <MessageContent>
-      <Bubble align="end" variant="outline">
-        <BubbleContent>{quoteOf(text).words}</BubbleContent>
-      </Bubble>
-      <div {...stylex.props(styles.standing)}>
-        {waits ? (
-          <AnsweredOnceDecided />
-        ) : (
-          <Text color="muted" size="xs">
-            <Trans>Queued</Trans>
-          </Text>
-        )}
-        {onSendNow === undefined ? null : (
-          <Button onClick={onSendNow} size="xs" variant="ghost">
-            <Trans>Send now</Trans>
-          </Button>
-        )}
+      <div {...stylex.props(styles.queuedLine)}>
+        <Bubble align="end" variant="outline">
+          <BubbleContent>{quoteOf(text).words}</BubbleContent>
+        </Bubble>
+        <MessageFooter style={styles.queuedLabel}>
+          <Trans>Queued</Trans>
+        </MessageFooter>
       </div>
+      {waits ? (
+        <div {...stylex.props(styles.standing)}>
+          <AnsweredOnceDecided />
+        </div>
+      ) : null}
+      {onSendNow === undefined ? null : (
+        <Button onClick={onSendNow} size="xs" variant="ghost">
+          <Trans>Send now</Trans>
+        </Button>
+      )}
     </MessageContent>
   </Message>
 );
@@ -2461,7 +2471,7 @@ export const ChatThread = ({
                   {...column}
                 />
                 {loaded
-                  ? items.map((row) => (
+                  ? items.map((row, index) => (
                       <MessageScrollerItem
                         key={row.id}
                         messageId={row.id}
@@ -2500,7 +2510,15 @@ export const ChatThread = ({
                           </div>
                         ) : null}
                         {row.kind === "queued" ? (
-                          <QueuedQuestion row={row} />
+                          <QueuedQuestion
+                            row={row}
+                            style={[
+                              items[index - 1]?.kind === "queued" &&
+                                styles.queuedAfter,
+                              items[index + 1]?.kind === "queued" &&
+                                styles.queuedBefore,
+                            ]}
+                          />
                         ) : null}
                         {row.kind === "after" ? row.children : null}
                         {row.kind === "new" ? <NewLine /> : null}

@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { HeldStatus } from "./chat-states.ts";
 import type { PendingQuestion } from "./pending-question.ts";
+import { ChatSources } from "./sources.tsx";
 import { ChatThread } from "./thread.tsx";
 import { newLineRow } from "./unread.ts";
 
@@ -216,10 +217,12 @@ const firstStep = () => {
 const answer = () =>
   document.querySelector<HTMLElement>('article[aria-label="Grasp"]');
 
-/** Which of Grasp's answers hold what the chat read, in order. */
-const holdingWhatWasRead = () =>
-  [...document.querySelectorAll('article[aria-label="Grasp"]')].map(
-    (each) => each.querySelector('[data-testid="read"]') !== null
+/** The sources named under each answer, in order. */
+const sourcesByAnswer = () =>
+  [...document.querySelectorAll('article[aria-label="Grasp"]')].map((each) =>
+    [...each.querySelectorAll('ul[aria-label="Sources"] li')].map(
+      (chip) => chip.textContent
+    )
   );
 
 /** What the line over the answer says while Grasp works on it. */
@@ -1863,7 +1866,17 @@ describe(ChatThread, () => {
   });
 
   it("folds what the chat read under its last answer's words once that is done, and under no other", async () => {
-    const read = <p data-testid="read">Read Linear</p>;
+    const read = (
+      <ChatSources
+        names={
+          new Map([
+            ["conn-1", { name: "Gmail", provider: "gmail", logo: null }],
+            ["conn-3", { name: "Orders", provider: "custom", logo: null }],
+          ])
+        }
+        sources={["conn-1", "conn-2", "conn-3", "conn-4"]}
+      />
+    );
     const four: ChatMessage = {
       id: 2,
       role: "assistant",
@@ -1884,7 +1897,7 @@ describe(ChatThread, () => {
       undefined,
       read
     );
-    const writing = holdingWhatWasRead();
+    const writing = sourcesByAnswer();
     act(() => {
       root?.unmount();
     });
@@ -1899,9 +1912,9 @@ describe(ChatThread, () => {
       read
     );
 
-    expect({ writing, done: holdingWhatWasRead() }).toStrictEqual({
-      writing: [false, false],
-      done: [false, true],
+    expect({ writing, done: sourcesByAnswer() }).toStrictEqual({
+      writing: [[], []],
+      done: [[], ["Gmail", "Orders", "2 connections"]],
     });
   });
 
