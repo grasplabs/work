@@ -22113,12 +22113,24 @@ msgid "The AI model couldn't take this request. If it keeps happening, contact G
 msgstr "Le modèle d’IA n’a pas pu accepter cette demande. Si cela se reproduit, contactez le support Grasp."
 
 #: src/error-words.ts
+msgid "The AI model declined to answer this. Try asking in a different way."
+msgstr "Le modèle d’IA a refusé de répondre à cela. Essayez de formuler votre demande autrement."
+
+#: src/error-words.ts
 msgid "The AI model gave an answer Grasp couldn't use. Try again."
 msgstr "Le modèle d’IA a donné une réponse que Grasp n’a pas pu utiliser. Réessayez."
 
 #: src/error-words.ts
+msgid "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
+msgstr "Le modèle d’IA est occupé pour le moment. Réessayez dans quelques minutes, ou demandez à un administrateur de vérifier la limite de dépenses si cela se reproduit."
+
+#: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "Le modèle d’IA est occupé. Réessayez dans quelques minutes."
+
+#: src/error-words.ts
+msgid "The AI model isn't responding, probably because of an outage. Try again later."
+msgstr "Le modèle d’IA ne répond pas, probablement à cause d’une panne. Réessayez plus tard."
 
 #: src/error-words.ts
 msgid "The AI model isn't responding. Try again in a moment."
@@ -23321,8 +23333,16 @@ msgid "This agent's documents are full. Remove a document first."
 msgstr "Les documents de cet agent sont pleins. Supprimez d’abord un document."
 
 #: src/error-words.ts
+msgid "This AI model can't write an answer that long. Ask for a shorter answer, or choose another model."
+msgstr "Ce modèle d’IA ne peut pas écrire une réponse aussi longue. Demandez une réponse plus courte, ou choisissez un autre modèle."
+
+#: src/error-words.ts
 msgid "This AI model can't write answers as long as this App needs. Choose another model."
 msgstr "Ce modèle d’IA ne peut pas écrire des réponses aussi longues que cette application en a besoin. Choisissez un autre modèle."
+
+#: src/error-words.ts
+msgid "This AI model isn't allowed for your company. Choose another one."
+msgstr "Ce modèle d’IA n’est pas autorisé pour votre entreprise. Choisissez-en un autre."
 
 #: src/error-words.ts
 msgid "This answer can't be saved. Check that it isn't empty or too long."
@@ -23581,6 +23601,10 @@ msgstr "Ce compte de chat est relié à quelqu’un d’autre. Cette personne do
 #: src/error-words.ts
 msgid "This chat already made its agent. Change that one, or start a new agent."
 msgstr "Ce chat a déjà créé son agent. Modifiez celui-ci ou commencez-en un nouveau."
+
+#: src/error-words.ts
+msgid "This chat has become too long. Start a new chat to continue."
+msgstr "Ce chat est devenu trop long. Commencez un nouveau chat pour continuer."
 
 #: src/chat/approval-parts.tsx
 msgid "This chat has read private information or something other people wrote. Check every value before you approve it."
@@ -28001,6 +28025,10 @@ msgstr "Vos agents"
 msgid "Your AI provider is busy. Trying again in {time}."
 msgstr "Votre fournisseur d’IA est surchargé. Nouvel essai dans {time}."
 
+#: src/error-words.ts
+msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend."
+msgstr "Votre fournisseur d’IA refuse la clé de votre entreprise. Un administrateur peut la vérifier ou la remplacer dans Paramètres › IA et dépenses."
+
 #: src/settings/ai-providers.tsx
 msgid "Your AI runs on Grasp’s AI"
 msgstr "Votre IA fonctionne avec l’IA de Grasp"
@@ -28143,6 +28171,10 @@ msgid "Your company has turned off personal agents. An admin can turn them back 
 msgstr "Votre entreprise a désactivé les agents personnels. Un administrateur peut les réactiver."
 
 #: src/error-words.ts
+msgid "Your company has used this month's AI allowance from Grasp. It resets next month, or an admin can connect your company's own AI provider in Settings › AI and spend."
+msgstr "Votre entreprise a utilisé tout son quota d’IA de Grasp pour ce mois-ci. Il se renouvelle le mois prochain, ou un administrateur peut connecter le propre fournisseur d’IA de votre entreprise dans Paramètres › IA et dépenses."
+
+#: src/error-words.ts
 msgid "Your company hasn't turned on sending mail from Grasp."
 msgstr "Votre entreprise n’a pas activé l’envoi de mails depuis Grasp."
 
@@ -28162,6 +28194,10 @@ msgstr "Votre entreprise a besoin d’au moins un administrateur. Nommez d’abo
 #: src/connections/connect-dialog.tsx
 msgid "Your company's address at {under}."
 msgstr "L’adresse de votre entreprise chez {under}."
+
+#: src/error-words.ts
+msgid "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider."
+msgstr "Le compte d’IA de votre entreprise a atteint sa limite. Un administrateur peut ajouter du crédit ou relever la limite chez votre fournisseur d’IA."
 
 #: src/error-words.ts
 msgid "Your company's AI account is at its limit. Ask your IT team to raise it."

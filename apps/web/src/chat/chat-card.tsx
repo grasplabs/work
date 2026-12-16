@@ -117,18 +117,27 @@ export const CardShell = ({
 export const ChatCard = ({
   shows = "",
   label,
+  region = false,
   narrow = false,
   children,
 }: {
   shows?: string;
-  label?: string;
+  label: string;
+  /** A plan stands on its own. Requests are grouped within a named section. */
+  region?: boolean;
   narrow?: boolean;
   children: ReactNode;
 }) => {
   const card = useGliding<HTMLDivElement>(shows, "height");
   return (
-    <CardShell label={label} narrow={narrow} ref={card}>
-      <div {...stylex.props(styles.inside)}>{children}</div>
+    <CardShell {...(region ? {} : { label })} narrow={narrow} ref={card}>
+      {region ? (
+        <section aria-label={label} {...stylex.props(styles.inside)}>
+          {children}
+        </section>
+      ) : (
+        <div {...stylex.props(styles.inside)}>{children}</div>
+      )}
     </CardShell>
   );
 };

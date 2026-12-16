@@ -112,7 +112,7 @@ const decided = async <T,>(
 
 /** Why connect refused a decision, in the page's words for its code. */
 const reasonText = (code: string): string =>
-  codeText(code, expectedMessageOf(code) ?? code);
+  codeText(code, expectedMessageOf(code) ?? code, "own");
 
 /**
  * What the page keeps of a step's call once connect gave it, to say how

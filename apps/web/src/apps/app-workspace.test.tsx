@@ -939,6 +939,50 @@ const typeAndSend = async (text: string): Promise<void> => {
   await press(button("Send"));
 };
 
+/** Core returns the question with its key on the watch before the next send. */
+const askingInApp = async (chat: string) => {
+  let update: ((value: ChatUpdate) => void) | undefined;
+  const { sent } = await opened(
+    fakeApps().apps,
+    builder,
+    chat,
+    async (_chat, _after, received) => {
+      update = received;
+      return await Promise.resolve(watching());
+    }
+  );
+  await settled();
+  const ask = async (text: string) => {
+    await typeAndSend(text);
+    const question = sent.at(-1)?.question;
+    const received = update;
+    if (received === undefined || question?.key === undefined) {
+      throw new Error("Expected a question in the open chat");
+    }
+    const { key, planMode } = question;
+    act(() => {
+      received({
+        messages: [
+          {
+            id: sent.length,
+            role: "user",
+            key,
+            text: question.text,
+            ...(planMode === true ? { planMode } : {}),
+            at: "2026-11-11T09:00:00.000Z",
+          },
+        ],
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        worked: [],
+      });
+    });
+  };
+  return { ask, sent };
+};
+
 /**
  * Whether the page says `text`: never what a screen reader is still being
  * told in the page's live regions (`announce`, one queue for the tab),
@@ -2193,13 +2237,12 @@ describe(AppWorkspace, () => {
   });
 
   it("asks about the App: each question carries it, named on the band above the box", async () => {
-    const { sent } = await opened(fakeApps().apps, builder, "chat-about-app");
-    await settled();
+    const { ask, sent } = await askingInApp("chat-about-app");
     const bar = document.querySelector(
       '[data-slot="prompt-input-banner"]'
     )?.textContent;
-    await typeAndSend("Add a due date column");
-    await typeAndSend("What's a good name for it?");
+    await ask("Add a due date column");
+    await ask("What's a good name for it?");
 
     expect({
       bar,
@@ -2752,19 +2795,13 @@ describe(AppWorkspace, () => {
   });
 
   it("asks in Plan mode while the person has Plan on in the App's chat, and as before once they turn it off", async () => {
-    const { sent } = await opened(
-      fakeApps().apps,
-      builder,
-      "chat-plan-mode",
-      async () => await Promise.resolve(watching())
-    );
-    await settled();
+    const { ask, sent } = await askingInApp("chat-plan-mode");
     const before = planToggle().getAttribute("aria-pressed");
     await press(planToggle());
     const on = planToggle().getAttribute("aria-pressed");
-    await typeAndSend("Plan a board of late tasks.");
+    await ask("Plan a board of late tasks.");
     await press(planToggle());
-    await typeAndSend("Add a filter by customer.");
+    await ask("Add a filter by customer.");
 
     expect({
       before,

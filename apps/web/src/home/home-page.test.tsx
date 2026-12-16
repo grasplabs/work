@@ -130,7 +130,21 @@ const sendChat = async (): Promise<void> => {
 };
 /** The line above the chat's box that offers a question asked over a draft. */
 const offerLine = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>('[data-slot="ask-offer"]');
+  document.querySelector<HTMLElement>(
+    '[data-slot="prompt-input-banner"]:has([data-slot="ask-offer"])'
+  );
+
+/** The offered question and its action share the banner over the draft. */
+const offerShown = (title: string) => {
+  const banner = offerLine();
+  return {
+    words: banner?.querySelector('[data-slot="ask-offer"]')?.textContent,
+    action:
+      banner === null
+        ? null
+        : buttonIn(banner, `Add to draft: ${title}`)?.textContent,
+  };
+};
 
 /** The card whose head or body says `words`. */
 const cardWith = (words: string): HTMLElement => {
@@ -1190,7 +1204,7 @@ describe("Home", () => {
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
     const offered = {
       box: chatBox(),
-      line: offerLine()?.textContent,
+      line: offerShown("Invoices overdue"),
       said: statusSays(asked),
     };
     await press(
@@ -1207,7 +1221,7 @@ describe("Home", () => {
     }).toStrictEqual({
       offered: {
         box: "My own question",
-        line: "Invoices overdueAdd to draft",
+        line: { words: "Also ask: Invoices overdue", action: "Add" },
         said: true,
       },
       added: true,
@@ -1224,9 +1238,9 @@ describe("Home", () => {
       ],
     });
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
-    const first = offerLine()?.textContent;
+    const first = offerShown("Invoices overdue");
     await press(buttonIn(card("appMessage:note-3"), "Ask in chat"));
-    const second = offerLine()?.textContent;
+    const second = offerShown("Contract renewal");
     await press(buttonIn(offerLine() ?? document.body, "Don't add it"));
     // The line gone, the focus is back in the box, not lost to the page.
     await vi.waitFor(() => {
@@ -1240,8 +1254,8 @@ describe("Home", () => {
       kept: draftHas(newChat, "My own question"),
       line: offerLine(),
     }).toStrictEqual({
-      first: "Invoices overdueAdd to draft",
-      second: "Contract renewalAdd to draft",
+      first: { words: "Also ask: Invoices overdue", action: "Add" },
+      second: { words: "Also ask: Contract renewal", action: "Add" },
       box: "My own question",
       kept: true,
       line: null,

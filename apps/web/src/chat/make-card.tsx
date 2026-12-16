@@ -66,7 +66,11 @@ export const MakeCard = ({
   children: ReactNode;
   actions?: ReactNode;
 }) => (
-  <ChatCard label={label} shows={actions === undefined ? "made" : "waits"}>
+  <ChatCard
+    label={label}
+    region
+    shows={actions === undefined ? "made" : "waits"}
+  >
     <div {...stylex.props(styles.head)}>
       <p {...stylex.props(styles.title)}>{title}</p>
       {actions === undefined ? null : (
