@@ -10,6 +10,7 @@ import {
   linear,
   mcpInternet,
   sent,
+  startLinear,
 } from "./mcp-connectors-harness.ts";
 import { retryable } from "./tool-calls.ts";
 
@@ -103,6 +104,7 @@ describe("a connector made from Linear's MCP server URL", () => {
       linear.accessTokenLifetimeSeconds = 1;
       const connector = await addLinear();
       const anna = someone();
+      const signIn = new URL(await startLinear(connector, anna));
       const connectionId = await connectLinear(connector, anna);
 
       const read = await callAs(chatAgent(anna), {
@@ -113,6 +115,7 @@ describe("a connector made from Linear's MCP server URL", () => {
 
       expect({
         read: read.output.includes("ENG-1"),
+        authorize: signIn.searchParams.get("resource"),
         // As its server spells it, however often the token is renewed.
         asked: new Set(
           sent
@@ -130,6 +133,7 @@ describe("a connector made from Linear's MCP server URL", () => {
         ),
       }).toStrictEqual({
         read: true,
+        authorize: resource,
         asked: new Set([
           `authorization_code for ${resource}`,
           `refresh_token for ${resource}`,

@@ -109,6 +109,7 @@ export interface ConnectorServer {
   auth: string;
   header: string | null;
   /** Its sign-in there, as learned, which a release's new pin moves too. */
+  resource: string | null;
   issuer: string | null;
   authorizationEndpoint: string | null;
   tokenEndpoint: string | null;

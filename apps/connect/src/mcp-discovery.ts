@@ -21,7 +21,7 @@ import { readCapped } from "./oauth-client.ts";
 // unless it is exactly what the specification says:
 // - the server's protected-resource metadata (RFC 9728) sits on the
 //   server's own origin and names as its resource the server's own URL, or
-//   a parent of it (`isResourceOf`);
+//   a parent of it that the origin's own document names too (below);
 // - the authorization server's metadata (RFC 8414, or OpenID Connect's)
 //   names the issuer the resource named, exactly, offers PKCE with S256,
 //   and has HTTPS endpoints;
@@ -31,24 +31,37 @@ import { readCapped } from "./oauth-client.ts";
 //
 // RFC 9728 (§3.3) takes only the server's own URL as its resource. Many
 // servers at `https://host/mcp` name `https://host`, which MCP's own SDKs
-// take, so connect takes a parent too. Tokens are then asked for the
-// resource as it is named (RFC 8707), since that is the one the issuer
-// knows, and are still sent to the server's own URL alone. What a server
-// could gain by naming more than itself, and what stops it:
+// take, so connect takes a parent too, where the document at the origin's
+// `/.well-known/oauth-protected-resource` names it. Tokens are then asked
+// for that parent (RFC 8707), since it is the one the issuer knows, and are
+// still sent to the server's own URL alone. What a server could gain by
+// naming more than itself, and what stops it:
 // - A token for somewhere else, to use there: another origin, scheme or
 //   port, a path beside the server's or below it, and one that only starts
 //   with the same letters are refused, as is any URL with credentials, a
-//   query or a fragment.
+//   query or a fragment (`resourceKind`).
 // - On a host that serves many companies' servers, each at its own path,
 //   one company's server names the whole host, so that a person's token
-//   for it works at its neighbours': a parent is taken only from metadata
-//   at the origin's own well-known address, which whoever runs the host
-//   answers for, never from a document a server points to elsewhere on it.
-//   A neighbour's own URL is a path beside it, and is refused.
-// - Accepted: where the host itself says all of it is one resource, a
-//   token for one server there may work at the others. Whoever runs the
-//   host decided that, and an issuer that ignores `resource` gives such
-//   tokens whatever the metadata names.
+//   for it works at its neighbours'. Such a server may well answer for its
+//   own path's metadata (`/.well-known/oauth-protected-resource/acme/mcp`),
+//   and for any other address it points to. So a parent such a document
+//   names is only a reason to read the origin's own, at exactly that path:
+//   it must name the same parent, and the sign-in is taken from it alone
+//   (`resourceOf`). A neighbour's own URL is a path beside it: refused.
+// - One spelling read two ways: `https://host/globex/%2e%2e/acme/mcp` is
+//   the server's URL to the parser and perhaps a neighbour's to its issuer.
+//   Only a resource already spelled as the parser writes it is taken, with
+//   no encoded dot or slash in its path, so what is compared is what is
+//   sent.
+// - A server guessed at from a website (`firstSignIn`) must name its exact
+//   address: naming a parent says nothing of which path has the server, or
+//   whether one has it at all.
+// - Accepted: where the origin's own document says all of it is one
+//   resource, a token given for one server there may work at the others,
+//   with the scopes that server's challenge asks for. Whoever runs the
+//   origin decided that, and connect can't tell whether several companies
+//   share it: the admin who adds the server trusts the whole host. The same
+//   holds wherever an issuer ignores `resource`, whatever is named.
 //
 // The same discovery also tells an admin what adding a server needs before
 // they add it (`checkServer`). What that could be abused for, and what
@@ -106,7 +119,7 @@ const ownTime: Deadline = () => AbortSignal.timeout(discoveryTimeoutMs);
 /** What connect learned of a server's sign-in, all checked. */
 export interface SignIn {
   /**
-   * The server's URL or a parent of it (`isResourceOf`), spelled as its
+   * The server's URL or a parent of it (`resourceKind`), as its
    * protected-resource metadata names it: what tokens are asked for.
    */
   resource: string;
@@ -454,29 +467,42 @@ const resourceMetadataUrls = (server: URL): string[] => {
 };
 
 /**
- * Whether `resource`, named by metadata `server` pointed to at `pointed`
- * (undefined for metadata found where RFC 9728 puts it), may be what
- * `server` signs in for: its own URL, or a parent of it by whole path
- * segments where the metadata is at the origin's well-known address (the
- * threats are at the top of this file). `server` is an origin and a path
- * alone, so no URL with anything more starts it.
+ * What a server's metadata may name as its resource: the server's own URL
+ * alone, or a parent of it as well.
  */
-const isResourceOf = (
+type Nameable = "itself" | "itself_or_parent";
+
+/** A dot, slash or backslash hidden in a path by percent-encoding. */
+const encodedPathPattern = /%(?:2e|2f|5c)/iu;
+
+/**
+ * What `resource`, as metadata names it, is to `server`: its own URL, or a
+ * parent of it by whole path segments; undefined for anything else, which
+ * no server may name. It must be spelled as the URL parser writes it, an
+ * origin without its slash too, so the string checked here is the string
+ * tokens are asked for. `server` is an origin and a path alone, so no URL
+ * with credentials, a query or a fragment equals or starts it.
+ */
+const resourceKind = (
   resource: string,
-  server: URL,
-  pointed: URL | undefined
-): boolean => {
-  const href = URL.parse(resource)?.href;
-  if (href === undefined) {
-    return false;
+  server: URL
+): "itself" | "parent" | undefined => {
+  const url = URL.parse(resource);
+  if (
+    url === null ||
+    (resource !== url.href && resource !== url.origin) ||
+    encodedPathPattern.test(url.pathname)
+  ) {
+    return undefined;
   }
-  const isParent = server.href.startsWith(
-    href.endsWith("/") ? href : `${href}/`
-  );
-  const isOrigins =
-    pointed === undefined ||
-    `${pointed.pathname}/`.startsWith(`${resourceMetadataPath}/`);
-  return href === server.href || (isParent && isOrigins);
+  if (url.href === server.href) {
+    return "itself";
+  }
+  return server.href.startsWith(
+    url.href.endsWith("/") ? url.href : `${url.href}/`
+  )
+    ? "parent"
+    : undefined;
 };
 
 /** Where the metadata of `issuer` may be (RFC 8414 §3, OpenID Connect). */
@@ -514,17 +540,17 @@ const issuerMetadataSchema = z.object({
   client_id_metadata_document_supported: z.boolean().optional(),
 });
 
-/** The first of `urls` that answers metadata `schema` reads. */
+/** The first of `urls` that answers metadata `schema` reads, and which. */
 const firstOf = async <T>(
   urls: readonly string[],
   schema: z.ZodType<T>,
   deadline: Deadline
-): Promise<T | undefined> => {
+): Promise<{ url: string; found: T } | undefined> => {
   for (const url of urls) {
     // oxlint-disable-next-line no-await-in-loop -- in the specification's order
     const found = schema.safeParse(await metadata(url, deadline));
     if (found.success) {
-      return found.data;
+      return { url, found: found.data };
     }
   }
   return undefined;
@@ -535,11 +561,17 @@ const firstOf = async <T>(
  * named it, which must be on the server's own origin (it is fetched with
  * nothing secret, but it decides where the person signs in), else where
  * RFC 9728 puts it: undefined when it named none and none is there. Its
- * `resource` must be one the server may name (`isResourceOf`).
+ * `resource` must be `nameable` for the server.
+ *
+ * The challenge may name any path, as the specification lets it, but no
+ * query: no address RFC 9728 gives a server has one. A document that isn't
+ * the origin's own is believed only of the server itself: where it names a
+ * parent, the origin's own is read instead, and must name the same one.
  */
 const resourceOf = async (
   server: URL,
   named: string | undefined,
+  nameable: Nameable,
   deadline: Deadline
 ): Promise<z.infer<typeof resourceMetadataSchema> | undefined> => {
   const pointed = named === undefined ? undefined : URL.parse(named);
@@ -547,25 +579,39 @@ const resourceOf = async (
     pointed !== undefined &&
     (pointed === null ||
       pointed.origin !== server.origin ||
-      !isPlainUrl(pointed))
+      !isPlainUrl(pointed) ||
+      pointed.href.includes("?"))
   ) {
     throw unsupported();
   }
-  const resource = await firstOf(
+  const answer = await firstOf(
     pointed === undefined ? resourceMetadataUrls(server) : [pointed.href],
     resourceMetadataSchema,
     deadline
   );
-  if (resource === undefined && pointed === undefined) {
-    return undefined;
-  }
-  if (
-    resource === undefined ||
-    !isResourceOf(resource.resource, server, pointed)
-  ) {
+  if (answer === undefined) {
+    if (pointed === undefined) {
+      return undefined;
+    }
     throw unsupported();
   }
-  return resource;
+  const { resource } = answer.found;
+  const kind = resourceKind(resource, server);
+  if (kind === "itself") {
+    return answer.found;
+  }
+  if (kind === undefined || nameable === "itself") {
+    throw unsupported();
+  }
+  const originsUrl = `${server.origin}${resourceMetadataPath}`;
+  const origins =
+    answer.url === originsUrl
+      ? answer
+      : await firstOf([originsUrl], resourceMetadataSchema, deadline);
+  if (origins?.found.resource !== resource) {
+    throw unsupported();
+  }
+  return origins.found;
 };
 
 /** How connect authenticates at a token endpoint. */
@@ -606,7 +652,7 @@ const signInOf = async (
 ): Promise<SignIn> => {
   const [issuer] = resource.authorization_servers;
   const issuerUrl = issuer === undefined ? null : URL.parse(issuer);
-  const found =
+  const answer =
     issuer === undefined ||
     issuerUrl === null ||
     !(await isPublicName(issuerUrl, deadline))
@@ -616,6 +662,7 @@ const signInOf = async (
           issuerMetadataSchema,
           deadline
         );
+  const found = answer?.found;
   if (
     issuer === undefined ||
     found === undefined ||
@@ -669,6 +716,7 @@ export const discoverSignIn = async (server: URL): Promise<SignIn> => {
   const resource = await resourceOf(
     server,
     challenge.resource_metadata,
+    "itself_or_parent",
     ownTime
   );
   if (resource === undefined) {
@@ -965,10 +1013,14 @@ export const hostsOf = ({
   authorizationHost: new URL(authorizationEndpoint).host,
 });
 
-/** What a server that answered 401 needs, by its sign-in's metadata. */
+/**
+ * What a server that answered 401 needs, by its sign-in's metadata, whose
+ * resource must be `nameable` for it.
+ */
 const signInCheck = async (
   server: URL,
   challenge: Record<string, string>,
+  nameable: Nameable,
   deadline: Deadline
 ): Promise<ServerCheck> => {
   let name = nameOf(server, []);
@@ -976,6 +1028,7 @@ const signInCheck = async (
     const resource = await resourceOf(
       server,
       challenge.resource_metadata,
+      nameable,
       deadline
     );
     if (resource === undefined) {
@@ -1071,8 +1124,10 @@ const refusalOf = (
  * The first of `servers` that is an MCP server people sign in to with an
  * account: one that answers 401 and whose metadata names that exact address
  * as its resource and a sign-in Grasp can use, checked as adding it would
- * (`signInCheck`). Asked in turn, all within one deadline; one whose name
- * isn't public is asked nothing. Why the others aren't one is never told.
+ * (`signInCheck`), but with no parent taken for its resource: nobody typed
+ * these addresses, so only naming one exactly says that the server is there.
+ * Asked in turn, all within one deadline; one whose name isn't public is
+ * asked nothing. Why the others aren't one is never told.
  */
 export const firstSignIn = async (
   servers: readonly URL[]
@@ -1089,7 +1144,12 @@ export const firstSignIn = async (
     if (response?.status !== 401) {
       continue;
     }
-    const check = await signInCheck(server, challengeOf(response), deadline);
+    const check = await signInCheck(
+      server,
+      challengeOf(response),
+      "itself",
+      deadline
+    );
     // oxlint-enable no-await-in-loop
     if (check.tokenHost !== null) {
       return { ...check, url: server.href };
@@ -1126,6 +1186,7 @@ export const serverCheck = async (
   const found = await signInCheck(
     server,
     challengeOf(response),
+    "itself_or_parent",
     () => deadline
   );
   // Metadata cut off says nothing of how it signs in.

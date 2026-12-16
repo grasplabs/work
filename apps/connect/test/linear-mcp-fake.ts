@@ -200,7 +200,8 @@ export interface LinearMcpFake {
   accessTokenLifetimeSeconds: number;
   /**
    * The resource its metadata names, and the only one its tokens are
-   * issued for and taken for: its own URL, unless a test names another.
+   * issued for and taken for: its own URL, or a parent of it a test names,
+   * which its origin's own document then names too.
    */
   resource: string;
   /**
@@ -344,7 +345,10 @@ const metadataDocumentsOf = (at: Address, resource: string) =>
       "/.well-known/oauth-protected-resource/mcp",
       protectedResource(at, resource),
     ],
-    ["/.well-known/oauth-protected-resource", protectedResource(at, at.origin)],
+    [
+      "/.well-known/oauth-protected-resource",
+      protectedResource(at, resource === at.mcpUrl ? at.origin : resource),
+    ],
     [
       "/.well-known/oauth-authorization-server",
       {

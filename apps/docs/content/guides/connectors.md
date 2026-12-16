@@ -685,7 +685,7 @@ export const suiteSignIn = auth.oauth2({
 
 ## A vendor's MCP server
 
-Where the vendor runs its own MCP server, the connector serves it: `mcp` takes the server's URL (https, without credentials, query or fragment), how Grasp gets a client there, and optionally `network`. Every tool the server's `tools/list` names is offered under the server's name for it, classed by Grasp's rules, and connect signs in where the server says it does. The `resource` its metadata names must be the server's URL or a parent of it on the same origin (`https://mcp.tracker.example` for `https://mcp.tracker.example/mcp`), and a parent only in metadata under the origin's `/.well-known/oauth-protected-resource`. Such a connector has no `hosts`, `auth` or `tools` of its own, and takes `catalog` as any connector of the release does:
+Where the vendor runs its own MCP server, the connector serves it: `mcp` takes the server's URL (https, without credentials, query or fragment), how Grasp gets a client there, and optionally `network`. Every tool the server's `tools/list` names is offered under the server's name for it, classed by Grasp's rules, and connect signs in where the server says it does. The `resource` its metadata names must be the server's URL, or a parent of it (`https://mcp.tracker.example` for `https://mcp.tracker.example/mcp`) where the document at the origin's `/.well-known/oauth-protected-resource` names that parent. Either is spelled as the URL parser writes it, an origin with or without its last slash. Such a connector has no `hosts`, `auth` or `tools` of its own, and takes `catalog` as any connector of the release does:
 
 ```ts tracker.ts
 import { defineConnector } from "@grasp-os/sdk/connector";

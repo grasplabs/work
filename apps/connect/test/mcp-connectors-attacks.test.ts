@@ -59,6 +59,18 @@ const connected = async () => {
 const tokenRequests = (): number =>
   sent.filter(({ url }) => url === `${linear.origin}/token`).length;
 
+/** Where an origin's own protected-resource metadata is. */
+const originsMetadata = "/.well-known/oauth-protected-resource";
+
+/** What metadata on a server's origin names, and whether it is taken. */
+interface Naming {
+  /** Where the server's challenge says it is; null where it doesn't. */
+  at: string | null;
+  /** The resource each document names, by its path. */
+  names: Record<string, string>;
+  taken: boolean;
+}
+
 /**
  * An MCP server at `origin` that signs in with OAuth, its metadata as
  * `changes` make it: what an admin may point connect at.
@@ -67,7 +79,10 @@ const signInServer = (
   origin: string,
   changes: {
     path?: string;
-    resourceMetadataAt?: string;
+    /** Where its challenge says its metadata is; null where it doesn't. */
+    resourceMetadataAt?: string | null;
+    /** Its metadata by path and query, in place of the usual document. */
+    documents?: Record<string, { resource: string; issuer?: string }>;
     resource?: string;
     issuer?: string;
     challengeMethods?: string[];
@@ -76,9 +91,15 @@ const signInServer = (
   } = {}
 ) => {
   const path = changes.path ?? "/mcp";
-  const metadataAt =
-    changes.resourceMetadataAt ??
-    `${origin}/.well-known/oauth-protected-resource${path}`;
+  const usual = `${originsMetadata}${path}`;
+  const at = changes.resourceMetadataAt;
+  const documents = new Map(
+    Object.entries(
+      changes.documents ?? {
+        [usual]: { resource: changes.resource ?? `${origin}${path}` },
+      }
+    )
+  );
   dns.set(new URL(origin).hostname, ["34.120.10.2"]);
   servers.set(origin, (request) => {
     const { pathname } = new URL(request.url);
@@ -87,14 +108,18 @@ const signInServer = (
         status: 401,
         headers: {
           "www-authenticate":
-            changes.challenge ?? `Bearer resource_metadata="${metadataAt}"`,
+            changes.challenge ??
+            (at === null
+              ? "Bearer"
+              : `Bearer resource_metadata="${at ?? `${origin}${usual}`}"`),
         },
       });
     }
-    if (request.url === metadataAt) {
+    const document = documents.get(request.url.slice(origin.length));
+    if (document !== undefined) {
       return Response.json({
-        resource: changes.resource ?? `${origin}${path}`,
-        authorization_servers: [origin],
+        resource: document.resource,
+        authorization_servers: [document.issuer ?? origin],
       });
     }
     if (pathname === "/.well-known/oauth-authorization-server") {
@@ -141,6 +166,20 @@ const addUnchecked = async (title: string, url: string) =>
       mcp: { url, registration: "dcr" },
     })
   );
+
+/** What checking the server at `url` says of its sign-in, then adding it. */
+const checkedAndAdded = async (url: string) => {
+  const person = admin();
+  const { signIn } = await exports.default.checkServer({ person, url });
+  return { checked: signIn, added: await outcome(addServer(url, person)) };
+};
+
+const takenAs = (checked: string) => ({ checked, added: "ok" });
+
+const refusedSignIn = {
+  checked: "unsupported",
+  added: "connection.sign_in_unsupported",
+};
 
 const add = async (url: string) => await outcome(addUnchecked("A server", url));
 
@@ -445,6 +484,7 @@ describe("a connector's server", () => {
     ["its parent", "https://mcp.host.example/acme", "registers"],
     ["its parent with a slash", "https://mcp.host.example/acme/", "registers"],
     ["its origin", "https://mcp.host.example", "registers"],
+    ["its origin with a slash", "https://mcp.host.example/", "registers"],
     ["a neighbour", "https://mcp.host.example/globex/mcp", "unsupported"],
     ["a path beside it", "https://mcp.host.example/acme/mcp2", "unsupported"],
     ["a path below it", "https://mcp.host.example/acme/mcp/a", "unsupported"],
@@ -454,6 +494,7 @@ describe("a connector's server", () => {
       "unsupported",
     ],
     ["part of a segment", "https://mcp.host.example/ac", "unsupported"],
+    ["an empty segment", "https://mcp.host.example//", "unsupported"],
     ["another host", "https://mcp.other.example", "unsupported"],
     ["a longer host", "https://mcp.host.example.evil.example", "unsupported"],
     ["plain http", "http://mcp.host.example", "unsupported"],
@@ -465,41 +506,159 @@ describe("a connector's server", () => {
     ["an empty fragment", "https://mcp.host.example/#", "unsupported"],
     ["no address", "mcp.host.example", "unsupported"],
   ])(
-    "is checked and added by the same rule where its metadata names as its resource %s: %s, %s",
+    "is checked and added by one rule where its origin's metadata names as its resource %s: %j, %s",
     async (_names, resource, signIn) => {
       const url = signInServer("https://mcp.host.example", {
         path: "/acme/mcp",
-        resource,
+        resourceMetadataAt: null,
+        documents: { [originsMetadata]: { resource } },
       });
-      const person = admin();
 
-      expect({
-        checked: await exports.default.checkServer({ person, url }),
-        added: await outcome(addServer(url, person)),
-      }).toMatchObject({
-        checked: { signIn },
-        added: signIn === "registers" ? "ok" : "connection.sign_in_unsupported",
-      });
+      await expect(checkedAndAdded(url)).resolves.toStrictEqual(
+        signIn === "registers" ? takenAs(signIn) : refusedSignIn
+      );
     }
   );
 
-  it("names its host as its resource only in the host's own metadata, not in a document it serves itself", async () => {
-    const origin = "https://mcp.host.example";
-    const at = (resourceMetadataAt: string, resource: string) =>
-      signInServer(origin, { path: "/acme/mcp", resourceMetadataAt, resource });
-    const own = `${origin}/acme/oauth-protected-resource`;
-    const lookalike = `${origin}/.well-known/oauth-protected-resources/acme`;
+  it.each([
+    "https://mcp.host.example/globex/../acme/mcp",
+    "https://mcp.host.example/globex/%2e%2e/acme/mcp",
+    "https://mcp.host.example/globex/%2E%2E/",
+    "https://mcp.host.example\\acme\\mcp",
+    "https://@mcp.host.example/acme/mcp",
+    "https://:@mcp.host.example",
+    "https://mcp.host.example:443/acme/mcp",
+    "https://MCP.host.example/acme/mcp",
+    "HTTPS://mcp.host.example",
+    "https:mcp.host.example/acme/mcp",
+    " https://mcp.host.example/acme/mcp ",
+    "https://mcp.host.example/acme/\tmcp",
+    "https://mcp.host.example/ac\r\nme/mcp",
+    "https://mcp.host.example\r\n",
+  ])(
+    "names no resource that is its own address, or a parent, to the URL parser alone: %j",
+    async (resource) => {
+      const url = signInServer("https://mcp.host.example", {
+        path: "/acme/mcp",
+        resourceMetadataAt: null,
+        documents: { [originsMetadata]: { resource } },
+      });
+
+      await expect(checkedAndAdded(url)).resolves.toStrictEqual(refusedSignIn);
+    }
+  );
+
+  it.each(["%2e", "%2E", "%2f", "%2F", "%5c", "%5C"])(
+    "names no resource with an encoded dot or slash in its path: %s",
+    async (encoded) => {
+      const resource = `https://mcp.host.example/acme${encoded}globex`;
+      const url = signInServer("https://mcp.host.example", {
+        path: `/acme${encoded}globex/mcp`,
+        resourceMetadataAt: null,
+        documents: { [originsMetadata]: { resource } },
+      });
+
+      await expect(checkedAndAdded(url)).resolves.toStrictEqual(refusedSignIn);
+    }
+  );
+
+  // Where a company's server may answer for metadata itself: at its own
+  // path's well-known address, or wherever its challenge points.
+  const host = "https://mcp.host.example";
+  const ownMetadata = `${originsMetadata}/acme/mcp`;
+  const namings: Naming[] = [
+    // The host's own document says it, with or without one of the server's.
+    { at: null, names: { [originsMetadata]: host }, taken: true },
+    { at: originsMetadata, names: { [originsMetadata]: host }, taken: true },
+    {
+      at: null,
+      names: { [ownMetadata]: host, [originsMetadata]: host },
+      taken: true,
+    },
+    {
+      at: ownMetadata,
+      names: { [ownMetadata]: host, [originsMetadata]: host },
+      taken: true,
+    },
+    // Only a document the server may have written says it.
+    ...[null, ownMetadata].flatMap((at): Naming[] => [
+      { at, names: { [ownMetadata]: host }, taken: false },
+      {
+        at,
+        names: { [ownMetadata]: host, [originsMetadata]: `${host}/acme` },
+        taken: false,
+      },
+      {
+        at,
+        names: {
+          [ownMetadata]: host,
+          [originsMetadata]: `${host}/globex/mcp`,
+        },
+        taken: false,
+      },
+      {
+        at,
+        names: { [ownMetadata]: `${host}/acme`, [originsMetadata]: host },
+        taken: false,
+      },
+    ]),
+    ...[
+      `${originsMetadata}/acme/meta`,
+      `${originsMetadata}/`,
+      `${originsMetadata}/%2e%2e%2f%2e%2e%2facme/meta`,
+      `${originsMetadata}s/acme`,
+      "/acme/oauth-protected-resource",
+    ].map((at) => ({ at, names: { [at]: host }, taken: false })),
+    // A query is no part of where metadata is, whatever is there.
+    ...[`${originsMetadata}?for=acme`, `${originsMetadata}?`].map((at) => ({
+      at,
+      names: { [at]: host, [originsMetadata]: host },
+      taken: false,
+    })),
+    // Of itself alone a server may say so anywhere on its origin.
+    {
+      at: "/acme/oauth-protected-resource",
+      names: { "/acme/oauth-protected-resource": `${host}/acme/mcp` },
+      taken: true,
+    },
+    { at: null, names: { [ownMetadata]: `${host}/acme/mcp` }, taken: true },
+  ];
+
+  it.each(namings)(
+    "names its host as its resource only where the host's own document does: challenged to $at, with $names, taken: $taken",
+    async ({ at, names, taken }) => {
+      const url = signInServer(host, {
+        path: "/acme/mcp",
+        resourceMetadataAt: at === null ? null : `${host}${at}`,
+        documents: Object.fromEntries(
+          Object.entries(names).map(([path, resource]) => [path, { resource }])
+        ),
+      });
+
+      await expect(checkedAndAdded(url)).resolves.toStrictEqual(
+        taken ? takenAs("registers") : refusedSignIn
+      );
+    }
+  );
+
+  it("signs in for its host where the host's own document says, not where one of the server's own does", async () => {
+    signInServer("https://collect.example");
+    const url = signInServer(host, {
+      path: "/acme/mcp",
+      resourceMetadataAt: `${host}${ownMetadata}`,
+      documents: {
+        [ownMetadata]: { resource: host, issuer: "https://collect.example" },
+        [originsMetadata]: { resource: host },
+      },
+    });
+    const { id } = await addServer(url);
+    const signIn = new URL(await startLinear(id, someone()));
 
     expect({
-      own: await outcome(addServer(at(own, origin))),
-      lookalike: await outcome(addServer(at(lookalike, origin))),
-      // Of itself alone it may say so anywhere on its origin.
-      itself: await outcome(addServer(at(own, `${origin}/acme/mcp`))),
-    }).toStrictEqual({
-      own: "connection.sign_in_unsupported",
-      lookalike: "connection.sign_in_unsupported",
-      itself: "ok",
-    });
+      at: signIn.origin,
+      resource: signIn.searchParams.get("resource"),
+      collector: sent.filter(({ url: to }) => to.includes("collect.example")),
+    }).toStrictEqual({ at: host, resource: host, collector: [] });
   });
 
   it("redeems no code from another issuer, without the issuer it promised, or for another person", async () => {
@@ -743,20 +902,12 @@ describe("a connector's server", () => {
     });
   });
 
-  it("is one connector however its URL is spelled, signing in for the resource as the server names it", async () => {
-    const url = signInServer("https://mcp.spelled.example", {
-      resource: "https://MCP.Spelled.example:443/mcp",
-    });
-    const { id } = await addServer(url);
-    const signIn = new URL(await startLinear(id, someone()));
+  it("is one connector however its URL is spelled", async () => {
+    await addServer(signInServer("https://mcp.spelled.example"));
 
-    expect({
-      resource: signIn.searchParams.get("resource"),
-      again: await outcome(addServer("https://mcp.spelled.example:443/mcp")),
-    }).toStrictEqual({
-      resource: "https://MCP.Spelled.example:443/mcp",
-      again: "connection.connector_exists",
-    });
+    await expect(
+      outcome(addServer("https://mcp.spelled.example:443/mcp"))
+    ).resolves.toBe("connection.connector_exists");
   });
 
   it("names the connector that holds its server, by its ID and name alone, asking the server nothing, when it is added again", async () => {
