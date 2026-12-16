@@ -172,6 +172,7 @@ export const withHostedHarness = async <T>(
     let running: boolean | undefined;
     let opened: ChatHarness | undefined;
     const host: ChatHost = {
+      kv: state.storage.kv,
       storage: async () =>
         gatedStorage(
           forgettingSettledCalls(

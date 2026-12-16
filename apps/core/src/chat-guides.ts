@@ -1,6 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { getCurrentSystemMessage } from "@earendil-works/pi-ai/utils/transcript";
 
+import { connectorBuildApi } from "./agent-connector-build.ts";
 import { connectorGuideSection, guidesSection } from "./agent-docs.ts";
 import type { QuestionAbout, TurnContext } from "./agent.ts";
 import { asksToBuild } from "./asks-to-build.ts";
@@ -16,12 +16,14 @@ import type { TurnBuilds } from "./asks-to-build.ts";
 // question these rules read wrong costs tokens or a step, never what the
 // agent may or can do.
 //
-// Once given, a chat keeps them: taking them out again would change the
-// prompt its provider caches. A chat that builds from its first turn has
-// them in the part chats share, cached across chats (prompt-cache.ts). One
-// that comes to build later gets them after all its prompt says: put in
-// the shared part, every section after them would move, and with it the
-// whole conversation out of its cache.
+// First-turn guides belong in the prefix chats share (prompt-cache.ts).
+// Later guides go at the end of the system prompt. That preserves the
+// cached system prefix. Providers that put the whole system prompt before
+// the conversation still have to read the messages again.
+//
+// Keep just the section names in the chat's object. pi can compact away
+// both the system entries and the tool calls that led to those guides.
+const guideSectionsKey = "guideSections";
 
 /** A guide's section where chats share it, and where it came later. */
 interface GuideSection {
@@ -42,9 +44,15 @@ const connectorGuide: GuideSection = {
   text: connectorGuideSection,
 };
 
-/** A script's call that writes a connector (agent-connector-build.ts). */
-const writesConnector =
-  /\btools\.connectorBuild(?:Create|FromSpec|Files|Write|Check)\b/u;
+/** Listing connectors alone says nothing about working on a draft. */
+const draftTools = new Set(
+  connectorBuildApi.capabilities
+    .filter(({ name }) => name !== "connectorBuildList")
+    .map(({ name }) => `tools.${name}`)
+);
+
+const worksOnConnector = (code: string): boolean =>
+  code.match(/\btools\.\w+/gu)?.some((tool) => draftTools.has(tool)) ?? false;
 
 /** Whether the chat's agent set out to write a connector: no chat's work lists one (chat-work.ts). */
 const wroteConnector = (history: readonly Message[]): boolean =>
@@ -55,7 +63,7 @@ const wroteConnector = (history: readonly Message[]): boolean =>
         (part) =>
           part.type === "toolCall" &&
           typeof part.arguments.code === "string" &&
-          writesConnector.test(part.arguments.code)
+          worksOnConnector(part.arguments.code)
       )
   );
 
@@ -84,35 +92,34 @@ const buildsNow = (
   };
 };
 
-/**
- * The guides' sections a turn's system prompt holds, by name: those its
- * chat's prompt holds already, as `history` (the chat's context as the
- * turn starts) has it, each where it is, and those `question` needs now.
- * None for a turn that doesn't build (`TurnContext.builds`).
- */
+/** Keep each guide where it first appeared, even after compaction. */
 export const guidesFor = (
   question: QuestionAbout & { text: string },
   context: Pick<TurnContext, "builds" | "worked">,
-  history: readonly Message[]
+  history: readonly Message[],
+  kv: DurableObjectStorage["kv"]
 ): ReadonlyMap<string, string> => {
   const held = new Map<string, string>();
   if (context.builds !== true) {
     return held;
   }
-  const told = getCurrentSystemMessage(history)?.sections;
+  const given = kv.get<string[]>(guideSectionsKey) ?? [];
   const now = buildsNow(question, context, history);
   for (const [guide, needed] of [
     [appGuides, now.any],
     [connectorGuide, now.connector],
   ] as const) {
-    const has = [guide.shared, guide.joined].find(
-      (name) => typeof told?.[name] === "string"
+    const has = [guide.shared, guide.joined].find((name) =>
+      given.includes(name)
     );
     if (has !== undefined) {
       held.set(has, guide.text);
     } else if (needed) {
-      held.set(told === undefined ? guide.shared : guide.joined, guide.text);
+      held.set(history.length === 0 ? guide.shared : guide.joined, guide.text);
     }
+  }
+  if (held.size > given.length) {
+    kv.put(guideSectionsKey, [...held.keys()]);
   }
   return held;
 };

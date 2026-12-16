@@ -551,6 +551,7 @@ export class AgentConversation {
       checking: false,
     };
     this.#host = {
+      kv: ctx.storage.kv,
       storage: async () =>
         forgettingSettledCalls(await this.#piStorage(), this.#ctx.storage),
       arm: (wake) => {

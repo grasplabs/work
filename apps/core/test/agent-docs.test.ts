@@ -13,7 +13,7 @@ import {
   toolStep,
 } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
-import { fakeProviderFor } from "./model-provider.ts";
+import { answeringProvider, fakeProviderFor } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
@@ -302,6 +302,42 @@ describe("the docs the chat's agent builds from", () => {
       keepsGuides: true,
       cached: [true, true],
     });
+  });
+
+  it("keeps the first turn's App guides and a later connector guide in place after background compaction", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { newChat } = await personalChatsOf(builder.userId);
+    const { ask } = await newChat();
+    const summary = "The invoice project is underway.";
+    const provider = await answeringProvider((requests) => {
+      if (
+        JSON.stringify(requests.at(-1)?.body).includes(
+          "context summarization assistant"
+        )
+      ) {
+        return says(summary);
+      }
+      // Leave enough recent text for pi to summarize both questions,
+      // with usage in the background range of this model's 200k window.
+      return requests.length === 2
+        ? { ...says("Details ".repeat(10_000)), inputTokens: 165_000 }
+        : says("Noted.");
+    });
+
+    await ask("Build an app for invoices.");
+    await ask("Create a connector for Acme.");
+    await ask("Go on.");
+    await ask("Thanks!");
+
+    const before = sent(provider.requests[1]?.body);
+    const last = provider.requests.at(-1)?.body;
+    const after = sent(last);
+    expect(JSON.stringify(last)).toContain(summary);
+    expect(guidesIn(after.system)).toStrictEqual({
+      building: true,
+      connector: true,
+    });
+    expect(after.blocks).toStrictEqual(before.blocks);
   });
 
   it("gives them to a model that takes instructions within a conversation there, its first ones as they were", async () => {

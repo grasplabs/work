@@ -7,7 +7,7 @@
 
 /** What a turn builds, which decides the guides it needs. */
 export interface TurnBuilds {
-  /** Anything: an App, a workflow, a skill or a connector. */
+  /** Anything: an App, a workflow or a connector. */
   any: boolean;
   /** A connector, which has a guide of its own. */
   connector: boolean;
@@ -28,37 +28,34 @@ const askWords = [
   },
   {
     // Dutch
-    does: "aanmaken aanpassen automatiseer bewerk bewerken bouw bouwen creëer creëren maak maken ontwerp ontwikkel ontwikkelen pas repareer schrijf toevoegen verander veranderen verbeter verbeteren verwijder voeg wijzig wijzigen",
-    things:
-      "applicatie applicaties automatisering automatiseringen vaardigheid",
+    does: "aanmaken aanpassen automatiseer bewerk bewerken bouw bouwen creëer creëren maak maken ontwerp ontwikkel ontwikkelen repareer schrijf toevoegen verander veranderen verbeter verbeteren verwijder voeg wijzig wijzigen",
+    things: "applicatie applicaties automatisering automatiseringen",
     connectors: "connector connectoren connectors koppeling koppelingen",
   },
   {
     // German
     does: "anpassen automatisiere bau baue bauen bearbeite bearbeiten behebe entferne entwickeln entwickle entwirf erstell erstelle erstellen erweitere füge hinzufügen mach mache machen passe schreib schreibe verbessere verbessern ändere ändern",
-    things: "anwendung anwendungen automatisierung automatisierungen fähigkeit",
+    things: "anwendung anwendungen automatisierung automatisierungen",
     connectors: "connector connectoren konnektor konnektoren",
   },
   {
     // Spanish
     does: "actualiza actualizar agrega agregar arregla automatiza añade añadir cambia cambiar construir construye crea crear créame desarrolla desarrollar diseña edita editar escribe haz hazme hacer mejora mejorar modifica modificar quita",
     things:
-      "aplicaciones aplicación automatizaciones automatización flujo flujos habilidad",
+      "aplicaciones aplicación automatizaciones automatización flujo flujos",
     connectors: "conector conectores connector",
   },
   {
     // French, without `change`, which English says of anything
     does: "ajoute ajouter améliore améliorer automatise changer conçois construire construis corrige crée créer développe développer fais faire modifie modifier supprime écris",
     things:
-      "appli applis application applications automatisation automatisations compétence",
+      "appli applis application applications automatisation automatisations",
     connectors: "connecteur connecteurs connector",
   },
 ].map(({ does, things, connectors }) => ({
   does: new Set(does.split(" ")),
   // What Grasp calls them in every language it speaks.
-  things: new Set(
-    `app apps workflow workflows skill skills ${things}`.split(" ")
-  ),
+  things: new Set(`app apps workflow workflows ${things}`.split(" ")),
   connectors: new Set(connectors.split(" ")),
 }));
 
@@ -80,6 +77,12 @@ export const asksToBuild = (text: string, mentioned = false): TurnBuilds => {
     .toLowerCase()
     .split(sentenceEnd)) {
     const words = sentence.split(betweenWords);
+    // Dutch splits "aanpassen" around the object. "Pas" alone is
+    // also a French negation.
+    const pas = words.indexOf("pas");
+    if (pas !== -1 && words.lastIndexOf("aan") > pas) {
+      words.push("aanpassen");
+    }
     for (const { does, things, connectors } of askWords) {
       if (words.some((word) => does.has(word))) {
         asked.connector ||= words.some((word) => connectors.has(word));

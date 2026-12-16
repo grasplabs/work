@@ -160,6 +160,8 @@ import type { ChatTurn } from "./turn-records.ts";
  * Cloudflare its Durable Object (chat-session.ts), the one host there is.
  */
 export interface ChatHost {
+  /** The chat's own storage for guide placement across pi compactions. */
+  kv: DurableObjectStorage["kv"];
   /** Opens the storage pi keeps the chat in, again for each open. */
   storage: () => Promise<Storage>;
   /**
@@ -781,7 +783,8 @@ const shownBuilt = ({ plan, app, workflow }: QuestionBuilt): ShownBuilt => ({
  */
 const contextOf = (
   { context: turn, question }: TurnRequest,
-  history: readonly Message[]
+  history: readonly Message[],
+  kv: ChatHost["kv"]
 ): TurnContext => {
   const { make } = question;
   const going: TurnContext = {
@@ -789,7 +792,7 @@ const contextOf = (
     ...(make === undefined ? {} : { make }),
     ...(make?.kind === "agent" ? { builds: false } : {}),
   };
-  return { ...going, guides: guidesFor(question, going, history) };
+  return { ...going, guides: guidesFor(question, going, history, kv) };
 };
 
 /**
@@ -4088,7 +4091,7 @@ export class ChatHarness {
           this.#asked.since = true;
         },
         ...turn,
-        context: contextOf(request, history),
+        context: contextOf(request, history, this.#host.kv),
         assets: env.ASSETS,
         history,
         // Only where the answer reaches the person alone, in a turn they
