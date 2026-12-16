@@ -1580,6 +1580,7 @@ msgid "{replies, plural, one {One email needs a reply.} other {# emails need a r
 msgstr "{replies, plural, one {Tienes un correo por responder.} other {Tienes # correos por responder.}}"
 
 #: src/apps/app-settings.tsx
+#: src/connections/app/skills.tsx
 #: src/connections/connector-row.tsx
 msgid "{rest, plural, one {# more} other {# more}}"
 msgstr "{rest, plural, one {# más} other {# más}}"
@@ -6002,6 +6003,7 @@ msgstr "Secreto de cliente"
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
@@ -6309,6 +6311,10 @@ msgstr "Conectar {app}"
 #: src/agents/agent-apps-card.tsx
 msgid "Connect {appName}"
 msgstr "Conectar {appName}"
+
+#: src/connections/app/stephen-perch.tsx
+msgid "Connect {connector} to use this skill."
+msgstr "Conecta {connector} para usar esta skill."
 
 #: src/chat/build-progress.tsx
 msgid "Connect {missing} first"
@@ -11153,6 +11159,10 @@ msgstr "Hola {name}, qué bien tenerte por aquí. Soy Stephen, un entrevistador 
 #: src/interview/guide.tsx
 msgid "Hey, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
 msgstr "Hola, qué bien tenerte por aquí. Soy Stephen, un entrevistador de IA que trabaja para Grasp. Estoy aquí para ver contigo cómo se trabaja en {at}."
+
+#: src/connections/app/stephen-perch.tsx
+msgid "Hey! Want to try {command}? Click me."
+msgstr "¡Hola! ¿Quieres probar {command}? Haz clic en mí."
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi {admin}, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
@@ -19528,6 +19538,10 @@ msgctxt "connectors not shown yet"
 msgid "See {list}"
 msgstr "Ver {list}"
 
+#: src/connections/app/skills.tsx
+msgid "See {names}"
+msgstr "Ver {names}"
+
 #: src/apps/app-settings.tsx
 msgid "See all"
 msgstr "Ver todo"
@@ -20425,6 +20439,10 @@ msgstr "Tamaño actualizado: {people}"
 msgid "Size changed to unknown"
 msgstr "Tamaño actualizado: desconocido"
 
+#: src/connections/app/skills.tsx
+msgid "Skill"
+msgstr "Skill"
+
 #: src/brain/skill-doc-dialog.tsx
 msgctxt "what a document in the skills library is"
 msgid "Skill"
@@ -20436,6 +20454,8 @@ msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
 #: src/brain/skills-page.tsx
+#: src/connections/app-page.tsx
+#: src/connections/app/skills.tsx
 msgid "Skills"
 msgstr "Skills"
 
@@ -24332,6 +24352,7 @@ msgid "This share was withdrawn or replaced. Share it again if you still want to
 msgstr "Este uso compartido se retiró o se sustituyó. Vuelve a compartirlo si todavía quieres."
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/connections/app/skills.tsx
 msgid "This skill has no instructions yet."
 msgstr "Esta skill aún no tiene instrucciones."
 
@@ -25072,6 +25093,7 @@ msgid "Try another role"
 msgstr "Prueba otro rol"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/connections/app/stephen-perch.tsx
 msgid "Try in chat"
 msgstr "Probar en el chat"
 
@@ -25508,6 +25530,10 @@ msgstr "Usar nuestro sistema"
 #: src/onboarding/setup-steps.tsx
 msgid "Use our built-in system, or your own API key."
 msgstr "Usa nuestro sistema integrado o tu propia clave API."
+
+#: src/connections/app/skills.tsx
+msgid "Use the {command} skill."
+msgstr "Usa la skill {command}."
 
 #: src/brain/skills-page.tsx
 msgid "Use the {title} skill: "

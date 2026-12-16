@@ -26,7 +26,7 @@ import { z } from "zod";
  * built-in's name, a connector made from a URL's ID, or a client
  * connector's.
  */
-const providerSchema = z.union([
+export const skillProviderSchema = z.union([
   appProviderSchema,
   urlConnectorIdSchema,
   clientConnectorIdSchema,
@@ -34,7 +34,7 @@ const providerSchema = z.union([
 
 const needsSchema = z
   .strictObject({
-    connections: z.array(providerSchema).min(1).optional(),
+    connections: z.array(skillProviderSchema).min(1).optional(),
     tools: z.array(permissionActionSchema).min(1).optional(),
   })
   .optional();

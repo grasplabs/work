@@ -30,6 +30,13 @@ export interface SkillText {
   text: string;
 }
 
+/** A read-only preview. Two of a person's teams can have skills of the same name. */
+export interface ConnectorSkill extends SkillText {
+  description: string;
+  source: "grasp" | "company" | "team" | "own";
+  team?: SkillTeam;
+}
+
 /** One of the company's teams, by its ID and its name. */
 export interface SkillTeam {
   id: string;
@@ -190,6 +197,8 @@ export interface SkillProposal {
 }
 
 export interface SkillsApi {
+  /** Skills this member can preview for a connector, even before connecting it. */
+  forConnector: (connectorId: string) => Promise<ConnectorSkill[]>;
   /** Their own skills, the company's, their shares, and for admins the requests. */
   overview: () => Promise<SkillsOverview>;
   /** One of their own skills (`own`) or the company's, at its current version. */
