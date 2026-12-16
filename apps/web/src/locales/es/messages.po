@@ -4809,6 +4809,10 @@ msgstr "Plantilla"
 msgid "Board goals"
 msgstr "Objetivos del consejo"
 
+#: src/connections/descriptions.ts
+msgid "Book meetings and manage event types and availability"
+msgstr "Reserva reuniones y gestiona tipos de evento y disponibilidad"
+
 #: ../research/client/results.tsx
 msgid "Both are out of 100 and measure what the interviewer captured, not you. The raw score counts every fact once. The weighted score counts surface facts 1×, facts about how the work runs 2× and hidden know-how 3×."
 msgstr "Las dos son sobre 100 y miden lo que recogió el entrevistador, no a ti. La puntuación bruta cuenta cada hecho una vez. La puntuación ponderada cuenta los hechos superficiales 1×, los hechos sobre cómo funciona el trabajo 2× y el conocimiento oculto 3×."
@@ -4937,6 +4941,10 @@ msgstr "Crea una App con todas las ofertas abiertas, su cliente, importe, respon
 #: src/apps/app-ideas.ts
 msgid "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
 msgstr "Crea una App para incorporar a nuevos empleados con la fecha de inicio de cada persona, su lista de tareas y quién se encarga de cada una."
+
+#: src/connections/descriptions.ts
+msgid "Build deal rooms, track proposals, and chase signatures"
+msgstr "Crea salas de ventas, sigue propuestas y reclama firmas"
 
 #: src/chat/build-progress.tsx
 #: src/chat/plan-card.tsx
@@ -7097,6 +7105,14 @@ msgstr "No se pudo dejar de compartir"
 msgid "Couldn't upload"
 msgstr "No se pudo subir"
 
+#: src/connections/descriptions.ts
+msgid "Create and manage business proposals"
+msgstr "Crea y gestiona propuestas comerciales"
+
+#: src/connections/descriptions.ts
+msgid "Create documents, send them for signature, and track them"
+msgstr "Crea documentos, envíalos a firmar y haz su seguimiento"
+
 #: src/chat/approval-parts.tsx
 msgid "Create event"
 msgstr "Crear evento"
@@ -7104,6 +7120,10 @@ msgstr "Crear evento"
 #: src/chat/approval-parts.tsx
 msgid "Create issue"
 msgstr "Crear incidencia"
+
+#: src/connections/descriptions.ts
+msgid "Create sales proposals and see how buyers respond"
+msgstr "Crea propuestas de venta y mira cómo responden los compradores"
 
 #: src/apps/app-data-model.tsx
 msgid "Create table"
@@ -8577,6 +8597,10 @@ msgstr "Editar el nombre"
 msgid "Edit your message: {words}"
 msgstr "Editar tu mensaje: {words}"
 
+#: src/connections/descriptions.ts
+msgid "Edit, personalize, and analyze interactive product demos"
+msgstr "Edita, personaliza y analiza demos de producto interactivas"
+
 #: src/chat/thread.tsx
 msgid "Edited {path}"
 msgstr "Se editó {path}"
@@ -9701,6 +9725,10 @@ msgstr "Busca una página o escribe su dirección"
 msgid "Find a record by its ID"
 msgstr "Buscar un registro por su ID"
 
+#: src/connections/descriptions.ts
+msgid "Find free time and schedule across time zones"
+msgstr "Encuentra huecos y programa entre zonas horarias"
+
 #: src/agents/agent-templates.ts
 msgid "Find invoices that are overdue, and draft a friendly reminder for each one for me to check."
 msgstr "Busca las facturas vencidas y redacta para cada una un recordatorio amable que yo pueda revisar."
@@ -9712,6 +9740,10 @@ msgstr "Busca los leads que se quedaron en silencio y redacta para cada uno un m
 #: src/connections/connector-prompts.ts
 msgid "Find on-brand presentation templates for a client pitch, and say which suits us best"
 msgstr "Busca plantillas de presentación acordes con nuestra marca para presentar a un cliente, y dime cuál nos va mejor"
+
+#: src/connections/descriptions.ts
+msgid "Find open times, book meetings, and manage scheduling links"
+msgstr "Encuentra huecos, reserva reuniones y gestiona enlaces de reserva"
 
 #: src/connections/connector-prompts.ts
 msgid "Find our latest designs and sum up what is ready for review"
@@ -10166,6 +10198,10 @@ msgstr "Devolver {app}"
 #: src/apps/data-model-changes.tsx
 msgid "Give a value"
 msgstr "Dar un valor"
+
+#: src/connections/descriptions.ts
+msgid "Give agents inboxes of their own to send and receive email"
+msgstr "Da a los agentes buzones propios para enviar y recibir correos"
 
 #: src/agents/agent-apps-card.tsx
 msgid "Give back"
@@ -13281,8 +13317,16 @@ msgid "Look for overdue invoices and say which."
 msgstr "Busca facturas vencidas y di cuáles."
 
 #: src/connections/descriptions.ts
+msgid "Look up calls, voicemail, and faxes, and send texts"
+msgstr "Consulta llamadas, buzón de voz y faxes, y envía SMS"
+
+#: src/connections/descriptions.ts
 msgid "Look up companies and contacts, billed per record"
 msgstr "Consulta empresas y contactos, con cargo por registro"
+
+#: src/connections/descriptions.ts
+msgid "Look up training, processes, and who completed them"
+msgstr "Consulta formaciones, procesos y quién los ha completado"
 
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
@@ -13476,12 +13520,24 @@ msgid "Manage {label}"
 msgstr "Gestionar {label}"
 
 #: src/connections/descriptions.ts
+msgid "Manage bookings, event types, and schedules"
+msgstr "Gestiona reservas, tipos de evento y horarios"
+
+#: src/connections/descriptions.ts
+msgid "Manage calendar events, to-dos, and meeting notes"
+msgstr "Gestiona eventos, tareas pendientes y notas de reuniones"
+
+#: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Gestiona contactos, negocios y pipelines"
 
 #: src/connections/connector-information.tsx
 msgid "Manage in Settings"
 msgstr "Gestionar en Configuración"
+
+#: src/connections/descriptions.ts
+msgid "Manage roadmaps, product plans, and customer feedback"
+msgstr "Gestiona hojas de ruta, planes de producto y opiniones de clientes"
 
 #: src/brain/sources-page.tsx
 msgid "Manage shared uploads…"
@@ -13647,6 +13703,10 @@ msgstr "Mensaje"
 #: src/frame/ui-words.tsx
 msgid "Message actions"
 msgstr "Acciones del mensaje"
+
+#: src/connections/descriptions.ts
+msgid "Message customers by email, SMS, and WhatsApp"
+msgstr "Escribe a tus clientes por correo, SMS y WhatsApp"
 
 #: src/chat/chat-body.tsx
 #: src/chat/thread.tsx
@@ -17032,6 +17092,10 @@ msgstr "Primero el plan: Grasp lee la app, escribe un plan y no cambia nada hast
 msgid "Plan the day"
 msgstr "Planificar el día"
 
+#: src/connections/descriptions.ts
+msgid "Plan the day across calendars and task lists"
+msgstr "Planifica el día con tus calendarios y listas de tareas"
+
 #: src/chat/app-plan-card.tsx
 msgid "Plan: {title}"
 msgstr "Plan: {title}"
@@ -17576,9 +17640,25 @@ msgstr "Leyó una instantánea del espacio de trabajo"
 msgid "Read an email attachment"
 msgstr "Leyó un adjunto de correo"
 
+#: src/connections/descriptions.ts
+msgid "Read and post team messages, notes, and tasks"
+msgstr "Lee y publica mensajes, notas y tareas del equipo"
+
+#: src/connections/descriptions.ts
+msgid "Read and send email and manage calendars across providers"
+msgstr "Lee y envía correos y gestiona calendarios de varios proveedores"
+
+#: src/connections/descriptions.ts
+msgid "Read and update docs and tables, formerly Coda"
+msgstr "Lee y actualiza documentos y tablas, antes Coda"
+
 #: src/apps/draft-changes.tsx
 msgid "Read by <0/>"
 msgstr "Leído por <0/>"
+
+#: src/connections/descriptions.ts
+msgid "Read calls and texts, and reply to contacts"
+msgstr "Lee llamadas y mensajes, y responde a tus contactos"
 
 #: src/activity/audit-words.ts
 msgid "Read entities from the Brain"
@@ -17643,6 +17723,10 @@ msgstr "Leyó fuentes restringidas y queda sujeto a ellas"
 #: src/activity/audit-words.ts
 msgid "Read skills from the Brain"
 msgstr "Leyó skills del Cerebro"
+
+#: src/connections/descriptions.ts
+msgid "Read team boards and create diagrams and docs on them"
+msgstr "Lee los tableros del equipo y crea en ellos diagramas y documentos"
 
 #: src/activity/audit-words.ts
 msgid "Read the Brain's report"
@@ -18999,6 +19083,10 @@ msgstr "Ejecución del {date}"
 msgid "run on their own"
 msgstr "se hacen solas"
 
+#: src/connections/descriptions.ts
+msgid "Run workflows, assign tasks, and see where each one stands"
+msgstr "Ejecuta flujos, asigna tareas y mira cómo va cada una"
+
 #: src/workflows/today-lanes.tsx
 msgctxt "a run going on now"
 msgid "running"
@@ -19424,6 +19512,14 @@ msgid "Search all spaces"
 msgstr "Buscar en todos los espacios"
 
 #: src/connections/descriptions.ts
+msgid "Search and organize email, contacts, and calendars"
+msgstr "Busca y organiza correos, contactos y calendarios"
+
+#: src/connections/descriptions.ts
+msgid "Search and summarize the company's files"
+msgstr "Busca y resume los archivos de la empresa"
+
+#: src/connections/descriptions.ts
 msgid "Search and update pages, wikis, and databases"
 msgstr "Busca y actualiza páginas, wikis y bases de datos"
 
@@ -19482,6 +19578,10 @@ msgstr "Buscar archivos"
 msgid "Search finds names and what memories you may read say. Try other words."
 msgstr "La búsqueda encuentra nombres y lo que dicen los recuerdos que puedes leer. Prueba con otras palabras."
 
+#: src/connections/descriptions.ts
+msgid "Search highlights and saved articles"
+msgstr "Busca en subrayados y artículos guardados"
+
 #: src/apps/indexes-view.tsx
 msgid "Search in {searched}"
 msgstr "Buscar en {searched}"
@@ -19506,6 +19606,10 @@ msgstr "Buscar modelos"
 #: src/brain/memories-page.tsx
 msgid "Search names and what they hold"
 msgstr "Busca nombres y contenido"
+
+#: src/connections/descriptions.ts
+msgid "Search notes, meetings, and tasks, and save new ones"
+msgstr "Busca notas, reuniones y tareas, y guarda otras nuevas"
 
 #: src/brain/opportunities-page.tsx
 msgid "Search opportunities"
@@ -19557,9 +19661,25 @@ msgstr "Buscar zonas horarias"
 msgid "Search tools"
 msgstr "Buscar herramientas"
 
+#: src/connections/descriptions.ts
+msgid "Search, create, and update pages of the team's wiki"
+msgstr "Busca, crea y actualiza páginas de la wiki del equipo"
+
+#: src/connections/descriptions.ts
+msgid "Search, draft, and send email, and plan meetings"
+msgstr "Busca, redacta y envía correos, y planifica reuniones"
+
+#: src/connections/descriptions.ts
+msgid "Search, summarize, and create diagrams"
+msgstr "Busca, resume y crea diagramas"
+
 #: src/apps/indexes-view.tsx
 msgid "Search, to find records by the words in them"
 msgstr "Búsqueda, para encontrar registros por sus palabras"
+
+#: src/connections/descriptions.ts
+msgid "Search, write, and organize the team's knowledge base"
+msgstr "Busca, escribe y organiza en la base de conocimiento del equipo"
 
 #: src/chat/thread.tsx
 msgid "Searched connected apps"
@@ -19809,6 +19929,14 @@ msgstr "Enviar recordatorio"
 msgid "Send request"
 msgstr "Enviar solicitud"
 
+#: src/connections/descriptions.ts
+msgid "Send SMS, RCS, and Viber messages and check their delivery"
+msgstr "Envía mensajes SMS, RCS y Viber y comprueba su entrega"
+
+#: src/connections/descriptions.ts
+msgid "Send texts, place calls, and manage phone numbers"
+msgstr "Envía SMS, haz llamadas y gestiona números de teléfono"
+
 #: src/brain/interview-teams.tsx
 msgid "Send their links now"
 msgstr "Enviar sus enlaces ahora"
@@ -20052,6 +20180,10 @@ msgstr "¿Compartir {name} con {team}?"
 #: src/home/home-item-text.ts
 msgid "Share {name} with the company?"
 msgstr "¿Compartir {name} con la empresa?"
+
+#: src/connections/descriptions.ts
+msgid "Share documents and see who viewed them"
+msgstr "Comparte documentos y mira quién los ha visto"
 
 #: src/frame/setting-up.tsx
 msgid "Share once it's ready"
