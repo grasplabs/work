@@ -242,7 +242,7 @@ msgstr "{app} vuelve a estar conectado"
 
 #: src/connections/connect-dialog.tsx
 msgid "{app} needs no account, so there is nothing to sign in to. It is connected once, for everyone: your organization uses it through the permissions you grant."
-msgstr "{app} no necesita cuenta, así que no tienes que iniciar sesión en ningún sitio. Se conecta una sola vez, para todos: tu organización la usa mediante los permisos que concedes."
+msgstr "{app} no necesita cuenta, así que no tienes que iniciar sesión en ningún sitio. Se conecta una sola vez, para todos: tu organización lo usa mediante los permisos que concedes."
 
 #: src/connections/connect-dialog.tsx
 msgid "{app} needs your company's client first. Enter its client ID and secret."

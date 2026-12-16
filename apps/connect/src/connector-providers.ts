@@ -874,7 +874,7 @@ export const withoutSignIn =
   };
 
 /** Whether `error`, of an MCP client, is a server's 401 to `withoutSignIn`. */
-export const asksSignIn = (error: unknown): boolean =>
+export const asksSignIn = (error: unknown): error is McpError =>
   error instanceof McpError &&
   connectErrors.codeOf(error.cause) === "connect.sign_in_needed";
 
@@ -986,9 +986,10 @@ const providerOf = async (
     };
   }
   if (row.auth === "none") {
-    // Only while this release says so too: once its entry names a sign-in,
-    // no connection made without one is used, and it is connected again.
-    return mcp.registration === "none"
+    // Only a built-in, and only while this release's own entry says so,
+    // never a kept manifest: once its entry names a sign-in, no connection
+    // made without one is used, and it is connected again.
+    return builtIn(row.id)?.mcp.registration === "none"
       ? {
           kind: "open",
           id: row.id,

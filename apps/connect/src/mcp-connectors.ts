@@ -1387,8 +1387,10 @@ export const connectorAction = async <Choice>(
             result = await server.call(name, input, sent);
           } catch (error) {
             // Said to whoever called. A write's answer stays unknown
-            // (call.ts), as whatever a remote server's refusal says.
-            if (asksSignIn(error)) {
+            // (call.ts), as whatever a remote server's refusal says; one
+            // refused before its tool was called goes on as it is, so that
+            // call.ts says the same and frees its key.
+            if (asksSignIn(error) && !error.unsent) {
               throw connectErrors.create("connect.sign_in_needed");
             }
             if (!(error instanceof McpError) || error.version !== "changed") {

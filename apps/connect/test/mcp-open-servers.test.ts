@@ -1,8 +1,12 @@
 import type { Json } from "@grasp-os/shared/json";
 import { env, exports } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { connectors, connectorVersions } from "../src/db/schema.ts";
+import { vaultFor } from "../src/vault.ts";
 import {
   auditEvents,
   callAs,
@@ -14,6 +18,7 @@ import {
   staleToolList,
 } from "./connect.ts";
 import { sampleChatOrigin } from "./fixtures/sample-mcp-client-connector.ts";
+import { sampleNotesOrigin } from "./fixtures/sample-mcp-grasp-connector.ts";
 import { sampleTrackerOrigin } from "./fixtures/sample-mcp-key-connector.ts";
 import { sampleReferenceOrigin } from "./fixtures/sample-mcp-open-connector.ts";
 import {
@@ -23,6 +28,7 @@ import {
   confirmHeld,
   connectLinear,
   dns,
+  generatedConnector,
   keyServer,
   linearItself,
   mcpInternet,
@@ -32,6 +38,7 @@ import {
   startLinear,
   urlConnectorId,
 } from "./mcp-connectors-harness.ts";
+import { mcpServerWith } from "./mcp-server.ts";
 
 // A built-in whose vendor's MCP server takes no sign-in (`registration:
 // "none"`), at the server of the tests' own one, `sample-reference`. The
@@ -116,6 +123,25 @@ const connect = async (
     ...changes,
   });
   return connectionId;
+};
+
+/** Seals `stored` for connection `id`, in place of what it holds. */
+const holds = async (
+  id: string,
+  stored: Record<string, unknown>
+): Promise<void> => {
+  const vault = await vaultFor(env);
+  if (vault === undefined) {
+    throw new Error("Connect's tests run with a token key");
+  }
+  const { meta } = await env.DB.prepare(
+    "UPDATE connection_tokens SET sealed = ? WHERE connection_id = ?"
+  )
+    .bind(await vault.seal(JSON.stringify(stored), `token:${id}`), id)
+    .run();
+  if (meta.changes !== 1) {
+    throw new Error("The connection holds nothing");
+  }
 };
 
 /** How many connections to `id` work. */
@@ -295,6 +321,98 @@ describe("a built-in whose server takes no sign-in", () => {
     });
   });
 
+  it("refuses a write unsent, its key free, when its older server's handshake asks for a sign-in", async () => {
+    // It speaks only revisions of MCP that begin with a handshake.
+    const older = mcpServerWith([
+      {
+        name: "send_feedback",
+        run: () => ({ output: { received: true } }),
+      },
+    ]);
+    let signInAsked = false;
+    standUp(async (request) => {
+      if (new URL(request.url).pathname !== "/mcp") {
+        return new Response(null, { status: 404 });
+      }
+      return signInAsked
+        ? new Response(null, { status: 401 })
+        : await older.answer(request);
+    });
+    const ben = someone();
+    const agent = chatAgent(ben);
+    const connectionId = await connect();
+    const call = {
+      connectionId,
+      // A key of the agent's own, freed for the same call again.
+      idempotencyKey: crypto.randomUUID(),
+      action: "send_feedback",
+      input: {},
+    };
+    await callAs(agent, call);
+    const [listed] = await exports.default.listPendingActions(ben, "grasp");
+    signInAsked = true;
+    sent.length = 0;
+    const confirmed = await outcome(confirmHeld(ben, agent, call, listed));
+    const onConfirm = asked().map(({ method }) => method);
+    signInAsked = false;
+    const again = await callAsIs(agent, {
+      ...call,
+      idempotencyKey: listed?.idempotencyKey,
+    });
+    const wrote = await confirmHeld(ben, agent, call);
+    expect({
+      confirmed,
+      onConfirm,
+      again: again.pending === undefined ? "ran" : "held",
+      wrote: wrote.output,
+      ran: older.state.ran.map(({ tool }) => tool),
+    }).toStrictEqual({
+      confirmed: "connect.sign_in_needed",
+      onConfirm: ["initialize"],
+      again: "held",
+      wrote: JSON.stringify({ received: true }),
+      ran: ["send_feedback"],
+    });
+  });
+
+  it("leaves a write of unknown outcome when the call itself is answered 401", async () => {
+    standUp();
+    const ben = someone();
+    const agent = chatAgent(ben);
+    const connectionId = await connect();
+    const call = { connectionId, action: "send_feedback", input: {} };
+    await callAs(agent, call);
+    standUp(asksForSignIn);
+    sent.length = 0;
+    const confirmed = await outcome(confirmHeld(ben, agent, call));
+    expect({
+      confirmed,
+      onConfirm: asked().map(({ method }) => method),
+    }).toStrictEqual({
+      confirmed: "connect.outcome_unknown",
+      onConfirm: ["tools/call"],
+    });
+  });
+
+  it.each([
+    ["a key", { apiKey: "kept-key" }],
+    ["tokens", { accessToken: "kept-token", refreshToken: "kept-refresh" }],
+    ["fields", { fields: { user: "anna" } }],
+  ])("sends nothing on a connection that holds %s", async (_what, stored) => {
+    standUp();
+    const agent = chatAgent(someone());
+    const connectionId = await connect();
+    const search = { connectionId, action: "search_pages", input: {} };
+    await callAs(agent, search);
+    await holds(connectionId, stored);
+    sent.length = 0;
+    const called = await outcome(callAs(agent, search));
+    expect({ called, sent }).toStrictEqual({
+      called: "connect.connection_inactive",
+      sent: [],
+    });
+  });
+
   it("is connected by an admin alone, never as a person's own, and takes nothing typed", async () => {
     standUp();
     const refused = {
@@ -326,6 +444,7 @@ describe("a built-in whose server has a sign-in", () => {
       "sample-chat",
       "connection.provider_unavailable",
     ],
+    ["Grasp's own app", "sample-notes", "connection.provider_unavailable"],
     [
       "a client its server registers",
       "linear",
@@ -339,6 +458,7 @@ describe("a built-in whose server has a sign-in", () => {
       for (const origin of [
         sampleTrackerOrigin,
         sampleChatOrigin,
+        sampleNotesOrigin,
         linearItself.origin,
       ]) {
         dns.set(new URL(origin).hostname, ["34.120.10.5"]);
@@ -382,6 +502,63 @@ describe("a built-in whose release names a sign-in its row has none of", () => {
 });
 
 describe("a connector made from a URL", () => {
+  it("is never used or connected as one that takes no sign-in, whatever is kept of it", async () => {
+    const anna = admin();
+    const url = keyServer("https://mcp.kept-open.example", "kept-key");
+    const { id } = await exports.default.addConnector(
+      generatedConnector(anna, {
+        name: "Kept open",
+        url,
+        auth: { kind: "header", header: "X-Api-Key" },
+      })
+    );
+    const connectionId = await connect(anna, {
+      provider: id,
+      key: "kept-key",
+    });
+    const call = { connectionId, action: "list_notes", input: {} };
+    const agent = chatAgent(anna);
+    await callAs(agent, call);
+    // What no write of connect's leaves: its version, row and connection
+    // all say that its server takes none, and the server would answer.
+    const db = drizzle(env.DB);
+    const kept = await db
+      .select({ version: connectorVersions })
+      .from(connectors)
+      .innerJoin(
+        connectorVersions,
+        eq(connectors.version, connectorVersions.id)
+      )
+      .where(eq(connectors.id, id))
+      .get();
+    if (kept === undefined) {
+      throw new Error("The connector has no version");
+    }
+    const version = crypto.randomUUID();
+    await db.insert(connectorVersions).values({
+      ...kept.version,
+      id: version,
+      manifest: {
+        ...z.record(z.string(), z.unknown()).parse(kept.version.manifest),
+        mcp: { url, registration: "none" },
+      },
+    });
+    await db
+      .update(connectors)
+      .set({ version, auth: "none", header: null })
+      .where(eq(connectors.id, id));
+    await holds(connectionId, { fields: {} });
+    servers.set(new URL(url).origin, serves);
+    sent.length = 0;
+    const called = await outcome(callAs(agent, call));
+    const connected = await outcome(connect(anna, { provider: id }));
+    expect({ called, connected, sent }).toStrictEqual({
+      called: "connect.connection_inactive",
+      connected: "connection.provider_unavailable",
+      sent: [],
+    });
+  });
+
   it("can't say its server takes no sign-in", async () => {
     standUp();
     const person = admin();
