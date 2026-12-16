@@ -126,12 +126,6 @@ const styles = stylex.create({
     gridRow: 1,
     gridColumn: { default: 1, [NARROW]: "1 / -1" },
   },
-  query: {
-    display: "block",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
   filtersButton: {
     display: { default: "none", [NARROW]: "inline-flex" },
     gridRow: { default: null, [NARROW]: 2 },
@@ -160,10 +154,11 @@ const styles = stylex.create({
     minWidth: 0,
   },
   // In the dialog, each menu under its label on a row of its own, the
-  // width of the dialog, as far apart as the dialog's fields.
+  // width of the dialog.
   rows: {
+    display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
-    gap: space["5"],
+    gap: space["2"],
   },
   // Narrow, the filters that are on, by name, and an order other than
   // newest first, under the Filters button; wide, the menus show them.
@@ -636,11 +631,13 @@ const stageWords = (stage: string): string => {
   return status === undefined ? "All stages" : statusWords(status);
 };
 
-const filtered = (filters: Filters) =>
-  filters.query.trim() !== "" ||
+const menuFiltersActive = (filters: Filters) =>
   filters.version !== anyValue ||
   filters.persona !== anyValue ||
   filters.stage !== anyValue;
+
+const filtered = (filters: Filters) =>
+  filters.query.trim() !== "" || menuFiltersActive(filters);
 
 /**
  * The stages, in one menu, each with how many interviews it holds. After
@@ -955,10 +952,12 @@ const FilterMenus = ({
 );
 
 const FilterPanel = ({
+  includeSearch,
   choosing,
   count,
   clear,
 }: {
+  includeSearch: boolean;
   choosing: Choosing;
   count: number;
   clear: () => void;
@@ -966,31 +965,44 @@ const FilterPanel = ({
   const { filters } = choosing;
   const active = filtered(filters);
   const empty = count === 0 && active;
-  const query = filters.query.trim();
   return (
     <>
       <DialogHeader>
         <DialogTitle>Filter interviews</DialogTitle>
-        {active && (query !== "" || filters.sort !== newest) ? (
+        {empty ? (
+          <Text size="sm" color="secondary">
+            {menuFiltersActive(filters)
+              ? "No interviews match these filters."
+              : "No interviews match your search."}
+          </Text>
+        ) : null}
+
+        {active && (includeSearch || filters.sort !== newest) ? (
           <DialogDescription>
-            {query === "" ? null : (
-              <span {...stylex.props(styles.query)}>
-                Searching for “<bdi>{query}</bdi>”
-              </span>
-            )}
-            {filters.sort === newest
-              ? null
-              : "“Clear all” keeps the sort order."}
+            {includeSearch
+              ? "Clear all resets search and filters."
+              : "Clear all keeps the sort order."}
           </DialogDescription>
         ) : null}
       </DialogHeader>
       <DialogBody>
-        <FilterMenus {...choosing} labelled />
-        {empty ? (
-          <Text size="sm" color="secondary">
-            No interviews match these filters.
-          </Text>
-        ) : null}
+        <div {...stylex.props(styles.rows)}>
+          {includeSearch ? (
+            <Field>
+              <FieldLabel>Search</FieldLabel>
+              <Input
+                type="search"
+                size="lg"
+                autoComplete="off"
+                value={filters.query}
+                onChange={(event) => {
+                  choosing.change({ query: event.target.value });
+                }}
+              />
+            </Field>
+          ) : null}
+          <FilterMenus {...choosing} labelled />
+        </div>
         {/* The list's count is outside the dialog's accessibility tree. */}
         <output {...stylex.props(visuallyHidden)}>
           {`${count} ${plural(count, "interview matches", "interviews match")}`}
@@ -1028,6 +1040,8 @@ const Directory = ({
   // Narrow, whether the Filter interviews dialog is open, and whether it
   // is still on its way out: until it has gone, the menus are its, so
   // they are never on the page twice.
+  // Keep the search field mounted while staff correct or erase the query.
+  const [includeSearch, setIncludeSearch] = useState(false);
   const [filtering, setFiltering] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const inDialog = filtering || leaving;
@@ -1214,7 +1228,9 @@ const Directory = ({
                 open={filtering}
                 onOpenChange={(open) => {
                   setFiltering(open);
-                  if (!open) {
+                  if (open) {
+                    setIncludeSearch(filters.query.trim() !== "");
+                  } else {
                     setLeaving(true);
                   }
                 }}
@@ -1241,6 +1257,7 @@ const Directory = ({
                 </DialogTrigger>
                 <DialogContent finalFocus={backToList}>
                   <FilterPanel
+                    includeSearch={includeSearch}
                     choosing={choosing}
                     count={shown.length}
                     clear={clear}

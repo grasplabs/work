@@ -1005,17 +1005,23 @@ describe("The interview list", () => {
     const oldestFirst = listed();
     await type('input[type="search"]', "unmatched");
     await press("Filters");
+    const searchField = '[role="dialog"] input[type="search"]';
     expect({
-      showsSearch: document
+      query: document.querySelector<HTMLInputElement>(searchField)?.value,
+      message: document
         .querySelector('[role="dialog"]')
-        ?.textContent.includes("Searching for “unmatched”"),
+        ?.textContent.includes("No interviews match your search."),
       search: page.router.state.location.searchStr,
       actions: footer(),
     }).toStrictEqual({
-      showsSearch: true,
+      query: "unmatched",
+      message: true,
       search: "",
       actions: ["Clear all", "Back to list"],
     });
+    await type(searchField, "");
+    await type(searchField, "Cy");
+    expect(footer()).toStrictEqual(["Clear all", "Show 1 interview"]);
     await press("Clear all");
     await press("Show 3 interviews");
     expect(listed()).toStrictEqual(oldestFirst);
