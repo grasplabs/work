@@ -145,6 +145,17 @@ const styles = stylex.create({
       [media.pointerCoarse]: size.tapTarget,
     },
   },
+  topicMenu: {
+    display: "flex",
+    flexDirection: "column",
+    maxHeight: `calc(var(--available-height, ${size.popupHeight}) - 2 * ${space.popupPadding})`,
+  },
+  topicList: {
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+    minHeight: 0,
+  },
+  openTopics: { maxHeight: `var(--available-height, ${size.popupHeight})` },
   options: {
     minHeight: {
       default: size.controlSm,
@@ -448,9 +459,13 @@ const FactLine = ({
               <Icon icon={EllipsisIcon} />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" finalFocus={focusAfter(optionsId)}>
+          <DropdownMenuContent
+            align="end"
+            finalFocus={focusAfter(optionsId)}
+            style={view === "topics" && styles.openTopics}
+          >
             {guide !== null && view === "topics" ? (
-              <>
+              <div {...stylex.props(styles.topicMenu)}>
                 <DropdownMenuItem
                   icon={ChevronLeftIcon}
                   closeOnSelect={false}
@@ -468,27 +483,31 @@ const FactLine = ({
                   Back
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuRadioGroup
-                  value={guide.topic}
-                  onValueChange={(value) => {
-                    const topic = personaTopics.find((each) => each === value);
-                    if (topic !== undefined) {
-                      onMove(topic);
-                    }
-                  }}
-                >
-                  <DropdownMenuLabel>Move to topic</DropdownMenuLabel>
-                  {personaTopics.map((topic) => (
-                    <DropdownMenuRadioItem
-                      key={topic}
-                      value={topic}
-                      closeOnSelect
-                    >
-                      {topicWords[topic]}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </>
+                <div {...stylex.props(styles.topicList)}>
+                  <DropdownMenuRadioGroup
+                    value={guide.topic}
+                    onValueChange={(value) => {
+                      const topic = personaTopics.find(
+                        (each) => each === value
+                      );
+                      if (topic !== undefined) {
+                        onMove(topic);
+                      }
+                    }}
+                  >
+                    <DropdownMenuLabel>Move to topic</DropdownMenuLabel>
+                    {personaTopics.map((topic) => (
+                      <DropdownMenuRadioItem
+                        key={topic}
+                        value={topic}
+                        closeOnSelect
+                      >
+                        {topicWords[topic]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </div>
+              </div>
             ) : (
               <>
                 {guide === null ? null : (
@@ -502,7 +521,9 @@ const FactLine = ({
                         }
                       }}
                     >
-                      <DropdownMenuLabel>Depth</DropdownMenuLabel>
+                      <DropdownMenuLabel>
+                        Depth and score weight
+                      </DropdownMenuLabel>
                       {factDepths.map((depth) => (
                         <DropdownMenuRadioItem
                           key={depth}
@@ -957,7 +978,9 @@ export const PersonaEditor = ({
               <TabsContent value="facts">
                 <div {...stylex.props(styles.panel)}>
                   <Collapsible variant="plain" fitContent>
-                    <CollapsibleTrigger>How depth counts</CollapsibleTrigger>
+                    <CollapsibleTrigger>
+                      Score weights by depth (1× to 3×)
+                    </CollapsibleTrigger>
                     <CollapsibleContent>
                       <ul {...stylex.props(styles.depths)}>
                         <li>

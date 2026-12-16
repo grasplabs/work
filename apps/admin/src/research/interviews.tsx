@@ -44,7 +44,6 @@ import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import { Text } from "@grasp-os/ui/components/text";
 import {
-  ArrowUpDownIcon,
   Icon,
   LinkIcon,
   MailIcon,
@@ -166,6 +165,8 @@ const styles = stylex.create({
     display: { default: "none", [NARROW]: "flex" },
     gridColumn: "1 / -1",
     gridRow: 3,
+    alignItems: "center",
+    justifyContent: "space-between",
     flexWrap: "wrap",
     gap: space["1"],
     minWidth: 0,
@@ -798,11 +799,8 @@ const Folded = ({
   narrowing: readonly string[];
   sort: Sort;
 }) => {
-  const sorted =
-    sort === newest
-      ? undefined
-      : sorts.find(({ value }) => value === sort)?.label;
-  if (narrowing.length === 0 && sorted === undefined) {
+  const sorted = sort !== newest;
+  if (narrowing.length === 0 && !sorted) {
     return null;
   }
   return (
@@ -818,11 +816,11 @@ const Folded = ({
           ))}
         </ul>
       )}
-      {sorted === undefined ? null : (
-        <Badge variant="outline" size="sm" icon={ArrowUpDownIcon}>
-          {sorted}
-        </Badge>
-      )}
+      {sorted ? (
+        <Text size="xs" color="muted" as="span">
+          {sort === "oldest" ? "Oldest first" : "Sorted by name"}
+        </Text>
+      ) : null}
     </div>
   );
 };
@@ -949,6 +947,57 @@ const FilterMenus = ({
     </fieldset>
   </>
 );
+
+const FilterPanel = ({
+  choosing,
+  count,
+  clear,
+}: {
+  choosing: Choosing;
+  count: number;
+  clear: () => void;
+}) => {
+  const { filters } = choosing;
+  const active = filtered(filters);
+  const empty = count === 0 && active;
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Filter interviews</DialogTitle>
+        {filters.query.trim() !== "" || filters.sort !== newest ? (
+          <DialogDescription>
+            “Clear all” resets the search and filters but keeps the sort order.
+          </DialogDescription>
+        ) : null}
+      </DialogHeader>
+      <DialogBody>
+        <FilterMenus {...choosing} labelled />
+        {empty ? (
+          <Text size="sm" color="secondary">
+            No matches. Clear all to see every interview.
+          </Text>
+        ) : null}
+        {/* The list's count is outside the dialog's accessibility tree. */}
+        <output {...stylex.props(visuallyHidden)}>
+          {`${count} ${plural(count, "interview matches", "interviews match")}`}
+        </output>
+      </DialogBody>
+      <DialogFooter>
+        <Button
+          variant={empty ? "default" : "outline"}
+          disabled={!active}
+          focusableWhenDisabled
+          onClick={clear}
+        >
+          Clear all
+        </Button>
+        <DialogClose variant={count === 0 ? "outline" : "default"}>
+          {count === 0 ? "Back to list" : showWords(count)}
+        </DialogClose>
+      </DialogFooter>
+    </>
+  );
+};
 
 const Directory = ({
   data,
@@ -1177,35 +1226,11 @@ const Directory = ({
                   </Button>
                 </DialogTrigger>
                 <DialogContent finalFocus={backToList}>
-                  <DialogHeader>
-                    <DialogTitle>Filter interviews</DialogTitle>
-                    {filters.query.trim() === "" ? null : (
-                      <DialogDescription>
-                        “Clear all” also clears your search.
-                      </DialogDescription>
-                    )}
-                  </DialogHeader>
-                  <DialogBody>
-                    <FilterMenus {...choosing} labelled />
-                    {/* The list's count is behind the dialog, out of a
-                        screen reader's reach while it is open. */}
-                    <output {...stylex.props(visuallyHidden)}>
-                      {`${shown.length} ${plural(shown.length, "interview matches", "interviews match")}`}
-                    </output>
-                  </DialogBody>
-                  <DialogFooter>
-                    <Button
-                      variant="outline"
-                      disabled={!filtered(filters)}
-                      focusableWhenDisabled
-                      onClick={clear}
-                    >
-                      Clear all
-                    </Button>
-                    <DialogClose variant="default">
-                      {showWords(shown.length)}
-                    </DialogClose>
-                  </DialogFooter>
+                  <FilterPanel
+                    choosing={choosing}
+                    count={shown.length}
+                    clear={clear}
+                  />
                 </DialogContent>
               </Dialog>
               {inDialog ? null : (

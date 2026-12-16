@@ -5,7 +5,7 @@
  * opened whole. Older revisions have no topics or depths: their facts open
  * as one list, and their interviews keep the raw score only.
  * DepthMix keeps how a revision's facts spread over the depths, and how
- * much each depth counts, behind one quiet "How depth counts".
+ * much each depth counts, behind one quiet "Score weights by depth (1× to 3×)".
  * The fact search here serves the editor too.
  */
 import {
@@ -175,7 +175,7 @@ export const DepthMix = ({
     .filter(({ count }) => count > 0);
   return (
     <Collapsible variant="plain" fitContent>
-      <CollapsibleTrigger>How depth counts</CollapsibleTrigger>
+      <CollapsibleTrigger>Score weights by depth (1× to 3×)</CollapsibleTrigger>
       <CollapsibleContent>
         <ul {...stylex.props(styles.depths, styles.figure)}>
           {counts.map(({ depth, count }) => (

@@ -139,12 +139,22 @@ const styles = stylex.create({
   },
   sections: { display: "grid", gap: space["5"] },
   section: { display: "grid", gap: space["1"] },
+  sectionItems: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "repeat(2, minmax(0, 1fr))",
+      "@media (width < 19rem)": "minmax(0, 1fr)",
+    },
+    columnGap: space["3"],
+    rowGap: space["1"],
+  },
   sectionLink: {
     display: "flex",
     alignItems: "center",
     minHeight: size.tapTarget,
     fontSize: font.textSm,
-    paddingInline: space["3"],
+    lineHeight: font.textSmLine,
+    overflowWrap: "anywhere",
   },
   // Sending again, and why it can't be now: at the band's end, wrapping
   // under where the interview stands when the row is short.
@@ -861,7 +871,7 @@ const standingOf = (interview: LabDetail): string => {
           return `Invitation email couldn’t be sent. ${email === undefined ? "" : "Check the address before resending. "}${ends}`;
         }
         case "unconfirmed": {
-          return `The email may have arrived. ${email === undefined ? "" : "Check with the recipient before resending. A new link replaces the previous link. "}${ends}`;
+          return `The email may have arrived. ${email === undefined ? "" : "Check with the recipient before resending. "}${ends}`;
         }
         case "pending": {
           return `Invitation email is being sent. Refresh to check its status. ${ends}`;
@@ -926,8 +936,8 @@ const Standing = ({
             <Alert variant="warning">
               <AlertTitle>Resend not confirmed</AlertTitle>
               <AlertDescription>
-                The email may have arrived. Check with the recipient before
-                resending. {linkExpiry(interview)}
+                The new link may have arrived. Check with the recipient before
+                trying again. {linkExpiry(interview)}
               </AlertDescription>
             </Alert>
           ) : (
@@ -1355,21 +1365,23 @@ const SectionJumps = ({
                     <Text size="sm" weight="medium" color="muted">
                       {label}
                     </Text>
-                    {items.map(({ id, label: title }) => (
-                      <TextLink
-                        key={id}
-                        variant="plain"
-                        href={`#${id}`}
-                        onClick={() => {
-                          destination.current = sectionHeading(id);
-                          setOpen(false);
-                        }}
-                      >
-                        <span {...stylex.props(styles.sectionLink)}>
-                          {title}
-                        </span>
-                      </TextLink>
-                    ))}
+                    <div {...stylex.props(styles.sectionItems)}>
+                      {items.map(({ id, label: title }) => (
+                        <TextLink
+                          key={id}
+                          variant="plain"
+                          href={`#${id}`}
+                          onClick={() => {
+                            destination.current = sectionHeading(id);
+                            setOpen(false);
+                          }}
+                        >
+                          <span {...stylex.props(styles.sectionLink)}>
+                            {title}
+                          </span>
+                        </TextLink>
+                      ))}
+                    </div>
                   </div>
                 )
               )}
@@ -1379,6 +1391,15 @@ const SectionJumps = ({
       </Sheet>
     </nav>
   );
+};
+
+const companyLabel = (interview: LabDetail) => {
+  if (interview.awaitingChoice === true || !interview.company) {
+    return "";
+  }
+  return interview.persona === undefined
+    ? interview.company
+    : `${interview.company} (fictional)`;
 };
 
 export const InterviewDetail = ({
@@ -1401,7 +1422,7 @@ export const InterviewDetail = ({
       ]}
       description={[
         interview.email,
-        interview.awaitingChoice === true ? "" : interview.company,
+        companyLabel(interview),
         interview.version,
         "Private to Grasp staff",
       ]

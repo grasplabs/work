@@ -268,7 +268,7 @@ export const Resend = ({
   };
   const confirmDescription =
     unconfirmed || interview.delivery === "pending"
-      ? `Check with ${interview.email} first. A new link will replace the previous link.`
+      ? `Sending a new link to ${interview.email} will invalidate the previous link, even if it arrived.`
       : `Send a new link to ${interview.email}? The previous link will stop working.`;
   return (
     <>

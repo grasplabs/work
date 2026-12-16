@@ -861,10 +861,13 @@ const expiries = (
     <CollapsibleContent>
       <ul {...stylex.props(styles.list, styles.details)}>
         <li>
+          {`Personal invitations can set any limit from 1 to ${whole(labRetentionDays)} days. Changing the default does not change existing interviews.`}
+        </li>
+        <li>
           {`Contact details (email, name, personal message, and work profile) are deleted within ${whole(labContactRetentionDays)} days of invitation.`}
         </li>
         <li>
-          {`Unaccepted invitations expire within ${whole(labInviteDays)} days.`}
+          {`Unaccepted invitations expire within ${whole(labInviteDays)} days of invitation, or sooner if retention is shorter.`}
         </li>
         <li>
           When a completed interview reaches its deletion date, Grasp keeps
@@ -898,19 +901,22 @@ const customRetention = "custom";
 const isPreset = (days: number) =>
   retentionPresets.some(({ value }) => value === String(days));
 
-/** A retention as a deadline in the units people plan in, or nothing while it's out of range. */
-const retentionWords = (days: number): string | null => {
-  if (!Number.isInteger(days) || days < 1 || days > labRetentionDays) {
+const isValidRetention = (days: number): boolean =>
+  Number.isInteger(days) && days >= 1 && days <= labRetentionDays;
+
+/** Approximate years or months when a custom day count is long enough to help. */
+const aboutDuration = (days: number): string | null => {
+  if (!isValidRetention(days)) {
     return null;
   }
-  let about = "";
   if (days >= 365) {
     const years = Math.round((days / 365) * 10) / 10;
-    about = `, about ${years} ${plural(years, "year", "years")}`;
-  } else if (days >= 60) {
-    about = `, about ${Math.round(days / 30)} months`;
+    return `About ${years} ${plural(years, "year", "years")}`;
   }
-  return `Deleted ${whole(days)} ${plural(days, "day", "days")} after the invitation${about}.`;
+  if (days >= 60) {
+    return `About ${Math.round(days / 30)} months`;
+  }
+  return null;
 };
 
 /**
@@ -922,12 +928,17 @@ const Retention = ({ settings, base, saved, change }: Form) => {
   // Custom stays open while its days are typed, even through a preset's number.
   const [customChosen, setCustomChosen] = useState(() => !isPreset(days));
   const custom = customChosen || !isPreset(days);
-  const deadline = retentionWords(days);
+  const valid = isValidRetention(days);
+  const about = aboutDuration(days);
+  const savedNote =
+    days === saved.retentionDays
+      ? ""
+      : ` Saved: ${whole(saved.retentionDays)} ${plural(saved.retentionDays, "day", "days")}.`;
   return (
     <FormPart
       id="retention"
       title="Retention"
-      description="How long Grasp keeps interviews and audio, separate from ElevenLabs."
+      description="Grasp records and keeps both voices and transcripts, separate from ElevenLabs."
       unsaved={differs(settings, base, ["retentionDays"])}
       footer={expiries}
     >
@@ -937,7 +948,7 @@ const Retention = ({ settings, base, saved, change }: Form) => {
             <FieldLabel>Keep interviews and audio for</FieldLabel>
             <FieldDescription>
               <span {...stylex.props(styles.figure)}>
-                {`${deadline === null ? "" : `${deadline} `}Default for new invitations and public sign-ups. Personal invitations can set any limit from 1 to ${whole(labRetentionDays)} days.${days === saved.retentionDays ? "" : ` Now: ${whole(saved.retentionDays)} ${plural(saved.retentionDays, "day", "days")}.`}`}
+                {`Default for new invitations and public sign-ups, counted after invitation. Personal invitations can set their own limit.${savedNote}`}
               </span>
             </FieldDescription>
           </FieldContent>
@@ -960,14 +971,20 @@ const Retention = ({ settings, base, saved, change }: Form) => {
         {custom ? (
           <Field
             orientation="responsive"
-            {...(deadline === null ? { "data-invalid": true } : {})}
+            {...(valid ? {} : { "data-invalid": true })}
           >
             <FieldContent>
               <FieldLabel>Days to keep</FieldLabel>
-              {deadline === null ? (
-                <FieldError>{`Enter 1 to ${whole(labRetentionDays)} days.`}</FieldError>
+              {valid ? (
+                <FieldDescription>
+                  <span {...stylex.props(styles.figure)}>
+                    {about === null
+                      ? `1 to ${whole(labRetentionDays)} days.`
+                      : `${about}. 1 to ${whole(labRetentionDays)} days.`}
+                  </span>
+                </FieldDescription>
               ) : (
-                <FieldDescription>{`1 to ${whole(labRetentionDays)} days.`}</FieldDescription>
+                <FieldError>{`Enter 1 to ${whole(labRetentionDays)} days.`}</FieldError>
               )}
             </FieldContent>
             <NumberField

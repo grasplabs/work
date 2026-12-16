@@ -252,7 +252,7 @@ const History = ({
   return others.length === 0 ? null : (
     <PagePart
       title="Revision history"
-      description="Saved revisions are immutable. Editing creates a new revision; past interviews always stay pinned to their original revision."
+      description="Editing creates a new revision. Existing interviews keep their original revision."
     >
       <ItemGroup separated>
         {others.map((revision) => (
@@ -325,13 +325,9 @@ const PersonaDetail = ({
       ) : null}
       <PagePart
         title={`Revision ${current.version}`}
-        description={`${current.archived ? "Created" : "Active since"} ${sinceWords(current)} · ${interviewsWords(usedRevision(rows, current).length)}`}
+        description={`${current.archived ? "Created" : "Current · Active since"} ${sinceWords(current)} · ${interviewsWords(usedRevision(rows, current).length)}`}
         action={
-          current.archived ? (
-            <Badge variant="warning">Archived</Badge>
-          ) : (
-            <Badge variant="outline">Current</Badge>
-          )
+          current.archived ? <Badge variant="warning">Archived</Badge> : null
         }
       >
         <Revision revision={current} />

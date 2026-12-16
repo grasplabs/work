@@ -159,6 +159,21 @@ const signUpRow = () =>
 const retention = () =>
   control('button[aria-label^="Keep interviews and audio for"]');
 
+const retentionSection = () => {
+  const section = document.querySelector('[aria-labelledby="retention"]');
+  if (!(section instanceof HTMLElement)) {
+    return "";
+  }
+  const copy = section.cloneNode(true);
+  if (!(copy instanceof HTMLElement)) {
+    return "";
+  }
+  for (const hidden of copy.querySelectorAll("[hidden]")) {
+    hidden.remove();
+  }
+  return copy.textContent;
+};
+
 // A control by the words of the label that names it.
 const labelled = (name: string) => {
   const label = [...document.querySelectorAll("label")].find(
@@ -334,16 +349,12 @@ describe("Research settings", () => {
     expect({
       sevenDay: page
         .main()
-        .includes(
-          "ElevenLabs: recording off · interview data kept up to 7 days"
-        ),
-      zeroDay: page
-        .main()
-        .includes("ElevenLabs: recording off · no interview data kept"),
+        .includes("ElevenLabs keeps transcripts up to 7 days, without audio"),
+      zeroDay: page.main().includes("ElevenLabs keeps no transcripts or audio"),
       retentionNote: page
         .main()
         .includes(
-          "How long Grasp keeps interviews and audio, separate from ElevenLabs."
+          "Grasp records and keeps both voices and transcripts, separate from ElevenLabs."
         ),
     }).toStrictEqual({ sevenDay: true, zeroDay: true, retentionNote: true });
   });
@@ -534,37 +545,156 @@ describe("Research settings", () => {
     });
   });
 
-  it("offers usual retention periods and a custom number of days, 1,825 by default", async () => {
+  it("offers usual retention periods and a custom number of days without repeating 1,825 days", async () => {
     const { page, saves } = await openSettings();
     const initial = retention().getAttribute("aria-label");
+    const defaultCard = retentionSection();
+    const defaultCount = defaultCard.match(/1,825 days/gu)?.length ?? 0;
+
     await choose(retention(), "Custom number of days");
     const days = labelled("Days to keep");
+    const customCard = retentionSection();
+
+    await choose(retention(), "1 year (365 days)");
+    const unsavedNote = retentionSection().includes("Saved: 1,825 days.");
+
+    await press("What expires when and anonymous statistics");
+    const detailsCard = retentionSection();
+
+    await press("Save settings");
+    const savedNoteCleared = !retentionSection().includes("Saved: 1,825 days.");
+
     expect({
       initial,
-      deadline: page
-        .main()
-        .includes("Deleted 1,825 days after the invitation, about 5 years."),
-      range: page
-        .main()
-        .includes(
-          "Personal invitations can set any limit from 1 to 1,825 days."
-        ),
+      defaultCount,
+      afterInvitation: defaultCard.includes(
+        "Default for new invitations and public sign-ups, counted after invitation. Personal invitations can set their own limit."
+      ),
+      customPreview: customCard.includes("About 5 years. 1 to 1,825 days."),
       days: days instanceof HTMLInputElement ? days.value : null,
+      unsavedNote,
+      savedNoteCleared,
+      personalLimit: detailsCard.includes(
+        "Personal invitations can set any limit from 1 to 1,825 days. Changing the default does not change existing interviews."
+      ),
+      unacceptedExpiry: detailsCard.includes(
+        "Unaccepted invitations expire within 30 days of invitation, or sooner if retention is shorter."
+      ),
+      saves,
     }).toStrictEqual({
       initial: "Keep interviews and audio for: 5 years (1,825 days, default)",
-      deadline: true,
-      range: true,
+      defaultCount: 1,
+      afterInvitation: true,
+      customPreview: true,
       days: "1,825",
+      unsavedNote: true,
+      savedNoteCleared: true,
+      personalLimit: true,
+      unacceptedExpiry: true,
+      saves: [
+        {
+          action: "settings",
+          settings: { ...saved, retentionDays: 365 },
+          expected: saved,
+        },
+      ],
     });
-    await choose(retention(), "1 year (365 days)");
-    await press("Save settings");
-    expect(saves).toStrictEqual([
-      {
-        action: "settings",
-        settings: { ...saved, retentionDays: 365 },
-        expected: saved,
+    expect(page.main()).toContain("All changes saved");
+  });
+
+  it("shows custom duration previews only when they add helpful units", async () => {
+    await openSettings({ settings: { ...saved, retentionDays: 45 } });
+    const shortInput = labelled("Days to keep");
+    const shortCard = retentionSection();
+
+    await openSettings({ settings: { ...saved, retentionDays: 400 } });
+    const longInput = labelled("Days to keep");
+    const longCard = retentionSection();
+
+    expect({
+      shortDays:
+        shortInput instanceof HTMLInputElement ? shortInput.value : null,
+      shortHasAbout: shortCard.includes("About "),
+      shortHasRange: shortCard.includes("1 to 1,825 days."),
+      longDays: longInput instanceof HTMLInputElement ? longInput.value : null,
+      longPreview: longCard.includes("About 1.1 years. 1 to 1,825 days."),
+    }).toStrictEqual({
+      shortDays: "45",
+      shortHasAbout: false,
+      shortHasRange: true,
+      longDays: "400",
+      longPreview: true,
+    });
+  });
+
+  it("verifies ElevenLabs privacy truthfully for 0-day retention and zero retention mode", async () => {
+    const { page } = await openSettings({
+      extra: (command) => {
+        if (command.action === "listAgents") {
+          return {
+            type: "agents",
+            agents: [
+              { agentId: "agent_zero_days", name: "Zero days" },
+              { agentId: "agent_zrm", name: "Zero retention mode" },
+            ],
+          };
+        }
+        if (command.action === "inspectAgent") {
+          const zrm = command.agentId === "agent_zrm";
+          return {
+            type: "agent",
+            agent: {
+              agentId: command.agentId,
+              promptVersion: "prompt-2",
+              model: "model-2",
+              voice: "voice-2",
+              conversationSettings: "settings-2",
+              providerRecordingOff: true,
+              providerRetentionDays: zrm ? null : 0,
+              deleteTranscriptAndPii: !zrm,
+              zeroRetentionMode: zrm,
+            },
+          };
+        }
+        return null;
       },
-    ]);
+    });
+    await press("Add version");
+    await click(control('button[aria-label="Show ElevenLabs agents"]'));
+    const zeroDaysOption = [
+      ...document.querySelectorAll('[role="option"]'),
+    ].find((option) => option.textContent.trim() === "Zero days");
+    if (!(zeroDaysOption instanceof HTMLElement)) {
+      throw new TypeError("Missing Zero days option");
+    }
+    await click(zeroDaysOption);
+    const zeroDayText = page.text();
+
+    await click(control('button[aria-label="Show ElevenLabs agents"]'));
+    const zrmOption = [...document.querySelectorAll('[role="option"]')].find(
+      (option) => option.textContent.trim() === "Zero retention mode"
+    );
+    if (!(zrmOption instanceof HTMLElement)) {
+      throw new TypeError("Missing Zero retention mode option");
+    }
+    await click(zrmOption);
+    const zrmText = page.text();
+
+    expect({
+      zeroDayTitle: zeroDayText.includes("ElevenLabs privacy verified"),
+      zeroDayBody: zeroDayText.includes(
+        "ElevenLabs keeps no transcripts or audio (0-day retention). Grasp still records and keeps both voices."
+      ),
+      zeroDayNoZrmClaim: !zeroDayText.includes("zero retention mode"),
+      zrmBody: zrmText.includes(
+        "ElevenLabs zero retention mode is on, so it keeps no transcripts or audio. Grasp still records and keeps both voices."
+      ),
+    }).toStrictEqual({
+      zeroDayTitle: true,
+      zeroDayBody: true,
+      zeroDayNoZrmClaim: true,
+      zrmBody: true,
+    });
   });
 
   it("picks an ElevenLabs agent with Combobox across paginated duplicates without a stepper", async () => {
@@ -621,13 +751,19 @@ describe("Research settings", () => {
       hasStepper: page.text().includes("Choose agent"),
       labels,
       inspected,
-      verified: page.text().includes("Privacy settings verified"),
+      verified: page.text().includes("ElevenLabs privacy verified"),
+      summary: page
+        .text()
+        .includes(
+          "ElevenLabs keeps transcripts up to 7 days, without audio. Grasp still records and keeps both voices."
+        ),
     }).toStrictEqual({
       hasNativeSelect: false,
       hasStepper: false,
       labels: ["Internal (agent_first)", "Internal (agent_second)"],
       inspected: ["agent_second"],
       verified: true,
+      summary: true,
     });
   });
 });

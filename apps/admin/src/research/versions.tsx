@@ -100,13 +100,13 @@ const styles = stylex.create({
 /** Where Settings' readiness leads to add a version: this part of the page. */
 export const versionsPart = "interviewer-versions";
 
-/** ElevenLabs recording and retention as verified for this version, distinct from Grasp's retention default. */
+/** ElevenLabs retention as verified for this version, separate from Grasp's own recording and retention. */
 const privacyOf = ({
   providerRetentionDays: days,
 }: Pick<InterviewerVersion, "providerRetentionDays">): string =>
   days === 0
-    ? "ElevenLabs: recording off · no interview data kept"
-    : `ElevenLabs: recording off · interview data kept up to ${days} ${plural(days, "day", "days")}`;
+    ? "ElevenLabs keeps no transcripts or audio"
+    : `ElevenLabs keeps transcripts up to ${days} ${plural(days, "day", "days")}, without audio`;
 
 const dateOf = (at: number) => formatDate(new Date(at).toISOString());
 
@@ -239,6 +239,16 @@ const suggestedLabel = (taken: readonly InterviewerVersion[]) => {
   return `Stephen v${index}`;
 };
 
+const verificationLine = (agent: AgentPrivacy, days: number): string => {
+  if (agent.zeroRetentionMode) {
+    return "ElevenLabs zero retention mode is on, so it keeps no transcripts or audio. Grasp still records and keeps both voices.";
+  }
+  if (days === 0) {
+    return "ElevenLabs keeps no transcripts or audio (0-day retention). Grasp still records and keeps both voices.";
+  }
+  return `ElevenLabs keeps transcripts up to ${days} ${plural(days, "day", "days")}, without audio. Grasp still records and keeps both voices.`;
+};
+
 const AgentSummary = ({ agent }: { agent: AgentPrivacy }) => {
   const days = agentRetentionDays(agent);
   if (days === null) {
@@ -247,12 +257,8 @@ const AgentSummary = ({ agent }: { agent: AgentPrivacy }) => {
   return (
     <div {...stylex.props(styles.list)}>
       <Alert variant="success">
-        <AlertTitle>Privacy settings verified</AlertTitle>
-        <AlertDescription>
-          {agent.zeroRetentionMode
-            ? "Zero retention mode is enabled in ElevenLabs."
-            : `ElevenLabs voice recording is off and ElevenLabs keeps data for up to ${days} ${plural(days, "day", "days")}.`}
-        </AlertDescription>
+        <AlertTitle>ElevenLabs privacy verified</AlertTitle>
+        <AlertDescription>{verificationLine(agent, days)}</AlertDescription>
       </Alert>
       <Collapsible variant="plain" fitContent>
         <CollapsibleTrigger>Agent details</CollapsibleTrigger>
@@ -337,8 +343,8 @@ const AgentPicker = ({
           </Combobox>
           {selection === null && (
             <FieldDescription>
-              Grasp checks the agent’s privacy settings before you can add it.
-              To change settings later, add a new version.
+              Grasp checks the agent’s ElevenLabs privacy settings before you
+              can add it. To change settings later, add a new version.
             </FieldDescription>
           )}
         </Field>
@@ -571,7 +577,7 @@ const AddVersion = ({
             )}
             {selection?.status === "reading" && (
               <Text as="span" size="sm" color="muted">
-                <output>Checking privacy settings…</output>
+                <output>Checking ElevenLabs privacy settings…</output>
               </Text>
             )}
             {selection?.status === "failed" && (

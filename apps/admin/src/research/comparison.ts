@@ -261,6 +261,11 @@ export interface Cell {
   value: string;
   /** What the value rests on, or why there is none. */
   basis?: string;
+  /**
+   * The basis in fewer characters, for a narrow column ("3/4 reviews"):
+   * shown in its place there, while a screen reader still hears `basis`.
+   */
+  short?: string;
 }
 export interface Measure {
   label: string;
@@ -425,13 +430,31 @@ export const notesFigure: Figure = [
       : { value: facts.toFixed(1), basis: `${finished} completed` },
 ];
 
+/**
+ * A count out of a total as a cell's basis, "3 of 4 reviews", and for a
+ * narrow column "3/4 reviews". `more` follows both ("· 2 uncertain").
+ */
+const counted = (
+  count: number,
+  total: number,
+  unit: readonly [one: string, many: string],
+  more = ""
+): Required<Omit<Cell, "value">> => {
+  const words = `${plural(total, ...unit)}${more === "" ? "" : ` · ${more}`}`;
+  return {
+    basis: `${count} of ${total} ${words}`,
+    short: `${count}/${total} ${words}`,
+  };
+};
+const reviews = ["review", "reviews"] as const;
+
 /** A count of the AI review's: of the reviewed interviews, never the participant's rating. */
-const ofReviewed = (count: number, reviewed: number): Cell =>
+const ofReviewed = (count: number, reviewed: number, more = ""): Cell =>
   reviewed === 0
     ? { value: "No reviews" }
     : {
         value: formatPercent(count / reviewed),
-        basis: `${count} of ${reviewed} ${plural(reviewed, "review", "reviews")}`,
+        ...counted(count, reviewed, reviews, more),
       };
 
 export const wellFigure: Figure = [
@@ -457,7 +480,7 @@ export const flaggedFigure: Figure = [
       ? { value: reviewed === 0 ? "No reviews" : "Nothing flagged" }
       : {
           value: reviewProblemWords[top[0]],
-          basis: `${top[1]} of ${reviewed} ${plural(reviewed, "review", "reviews")}`,
+          ...counted(top[1], reviewed, reviews),
         },
 ];
 
@@ -475,10 +498,7 @@ const fitsCell = (
       .filter((fit) => counts[fit] > 0)
       .map((fit) => `${counts[fit]} ${words[fit].toLowerCase()}`)
   );
-  const matches = ofReviewed(counts.consistent, reviewed);
-  return others
-    ? { ...matches, basis: `${matches.basis} · ${others}` }
-    : matches;
+  return ofReviewed(counts.consistent, reviewed, others);
 };
 
 /**
@@ -518,7 +538,7 @@ export const roleRows: { title: string; about: string; measures: Figure[] }[] =
             ? { value: "No facts found" }
             : {
                 value: formatPercent(revealed[reveal] / found),
-                basis: `${revealed[reveal]} of ${found} ${plural(found, "fact", "facts")}`,
+                ...counted(revealed[reveal], found, ["fact", "facts"]),
               };
         },
       ]),
@@ -538,7 +558,12 @@ export const roleRows: { title: string; about: string; measures: Figure[] }[] =
               ? { value: uncheckedNotes(roles.uncertain) }
               : {
                   value: formatPercent(roles.supported / checked),
-                  basis: `${roles.supported} of ${checked} ${plural(checked, "note", "notes")}${roles.uncertain === 0 ? "" : ` · ${roles.uncertain} uncertain`}`,
+                  ...counted(
+                    roles.supported,
+                    checked,
+                    ["note", "notes"],
+                    roles.uncertain === 0 ? "" : `${roles.uncertain} uncertain`
+                  ),
                 };
           },
         ],

@@ -1003,6 +1003,12 @@ describe("The interview list", () => {
     const newestFirst = listed();
     await pickIn("Sort interviews", "Oldest");
     const oldestFirst = listed();
+    await type('input[type="search"]', "unmatched");
+    await press("Filters");
+    expect(footer()).toStrictEqual(["Clear all", "Back to list"]);
+    await press("Clear all");
+    await press("Show 3 interviews");
+    expect(listed()).toStrictEqual(oldestFirst);
     await pickIn("Sort interviews", "Name A to Z");
     // Opened and closed by Back, an interview leaves the order as it was.
     const open = document.querySelector('main a[aria-label="Open Cy"]');
@@ -1017,16 +1023,13 @@ describe("The interview list", () => {
       page.router.history.back();
     });
     await settle();
-    const badges = [
-      ...document.querySelectorAll('main [data-slot="badge"]'),
-    ].map((badge) => badge.textContent.trim());
     expect({
       newestFirst,
       oldestFirst,
       byName: listed(),
       sort: menu("Sort interviews").getAttribute("aria-label"),
       // Folded, the order shows apart from the filters, which it isn't.
-      sortShown: badges.includes("Name A to Z"),
+      sortShown: page.main().includes("Sorted by name"),
       folded: folded(),
       filters: filtersButton(),
       clear: page.main().includes("Clear all"),

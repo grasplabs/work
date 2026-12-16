@@ -483,7 +483,8 @@ const matrix = (term: string) => {
     ["Open", "Reserved", "Distracted"].map((variant, index) => {
       const cell = rowOfMeasures?.children[index + 1];
       const value = cell?.firstElementChild?.textContent ?? "";
-      const basis = cell?.children[1]?.textContent;
+      // Read the accessible basis once. The compact visual label is aria-hidden.
+      const basis = cell?.children[1]?.firstElementChild?.textContent;
       return [variant, basis === undefined ? value : `${value} (${basis})`];
     })
   );
@@ -736,6 +737,7 @@ describe("Interviews", () => {
     ).toContain("Invitations1");
     await press("Compare versions");
     await chooseFilter("Language: All languages", "German");
+    await press("More filters");
     await chooseFilter("Invited in: Any month", "Nov 2026");
     await press("One version");
     const scores = matrix("Raw score");
@@ -1843,14 +1845,18 @@ describe("Interviews", () => {
     await until(
       () =>
         reads === 3 &&
-        page.text().includes("ElevenLabs keeps data for up to 7 days")
+        page
+          .text()
+          .includes("ElevenLabs keeps transcripts up to 7 days, without audio")
     );
     first.resolve({
       type: "agent",
       agent: { ...verifiedAgent, providerRetentionDays: 30 },
     });
     await settle();
-    expect(page.text()).toContain("ElevenLabs keeps data for up to 7 days");
+    expect(page.text()).toContain(
+      "ElevenLabs keeps transcripts up to 7 days, without audio"
+    );
     expect(combo(agentField).value).toBe("Trial");
   });
 
@@ -1901,7 +1907,7 @@ describe("Interviews", () => {
     };
     await press("Check again");
     expect(page.text()).toContain(
-      "Zero retention mode is enabled in ElevenLabs."
+      "ElevenLabs zero retention mode is on, so it keeps no transcripts or audio."
     );
     expect(blocked).toStrictEqual({ recording: true, disabled: true });
     await press("Add version");
@@ -2019,7 +2025,9 @@ describe("Interviews", () => {
         },
       },
     ]);
-    expect(page.main()).toMatch(/ElevenLabs.*recording off.*7(?:d| days)/isu);
+    expect(page.main()).toMatch(
+      /ElevenLabs keeps transcripts up to 7 days, without audio/iu
+    );
     const tab = document.querySelector('a[href="/research/interviews"]');
     if (!(tab instanceof HTMLElement)) {
       throw new TypeError("Missing the All interviews tab");

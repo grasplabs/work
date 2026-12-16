@@ -20,13 +20,25 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { Text } from "@grasp-os/ui/components/text";
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  Icon,
+  XIcon,
+} from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatTime } from "../admin/format.ts";
@@ -54,7 +66,7 @@ import {
   roleNote,
   sampleKey,
 } from "./comparison.ts";
-import type { Filters } from "./comparison.ts";
+import type { Filters, Group } from "./comparison.ts";
 import { readFromResearch, RecordingPlayer } from "./playback.tsx";
 import type { AskResearch, RecordingPlayback } from "./playback.tsx";
 import {
@@ -77,21 +89,27 @@ import type { Outcome } from "./summary.ts";
 import { anyValue, languages, variantWords } from "./words.ts";
 
 const styles = stylex.create({
+  controls: { display: "grid", gap: space["3"], minWidth: 0 },
+  // Mobile first: the group on a row of its own, then two choices to a
+  // row; on a wide page every one on a single row, the group widest and
+  // More filters at its end, level with the fields' boxes.
   filters: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr))",
-      "@media (width < 44rem)": "repeat(2, minmax(0, 1fr))",
-    },
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "flex-end",
     gap: space["4"],
+    minWidth: 0,
   },
-  // The group decides what can be compared at all, so it leads, wider:
-  // on a phone a row of its own, so a revision's name isn't cut off.
-  group: {
-    gridColumn: { default: "span 2", "@media (width < 44rem)": "1 / -1" },
-  },
-  fullRow: {
-    gridColumn: { default: null, "@media (width < 44rem)": "1 / -1" },
+  group: { flexGrow: 2, flexShrink: 1, flexBasis: "16rem", minWidth: 0 },
+  choice: { flexGrow: 1, flexShrink: 1, flexBasis: "7.5rem", minWidth: 0 },
+  more: { flexShrink: 0 },
+  // The rarer filters, under the row once opened.
+  rare: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "flex-end",
+    gap: space["4"],
+    maxWidth: "32rem",
   },
   sample: {
     display: "flex",
@@ -99,6 +117,12 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: space["3"],
+  },
+  chosen: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
   },
   measured: { display: "grid", gap: space["4"] },
   notes: { display: "grid", gap: space["2"] },
@@ -121,8 +145,210 @@ const unfiltered = {
 } as const;
 
 /**
+ * The comparison's filters: the group, variant, role play and language in
+ * view, on one row where the page is wide enough; screen size and month,
+ * seldom used, folded under More filters, each one set showing as a chip
+ * that takes it away while folded; and how many interviews are shown,
+ * with Clear filters once any is narrowed. Focus that a chip or Clear
+ * filters held moves to More filters as they go.
+ */
+const ComparisonFilters = ({
+  filters,
+  set,
+  groups,
+  group,
+  inGroup,
+  showRole,
+  sample,
+}: {
+  /** The filters as they apply: a filter the group can't take is `anyValue`. */
+  filters: Filters;
+  set: (change: Partial<Filters>) => void;
+  groups: readonly Group[];
+  group: Group;
+  inGroup: readonly Outcome[];
+  showRole: boolean;
+  /** How many interviews and versions are shown, in words. */
+  sample: string;
+}) => {
+  const [more, setMore] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const screens = [
+    { value: anyValue, label: "All sizes" },
+    ...devices.map((device) => ({ value: device, label: deviceWords[device] })),
+  ];
+  const months = [
+    { value: anyValue, label: "Any month" },
+    ...monthsOf(inGroup).map((month) => ({
+      value: month,
+      label: formatMonth(month),
+    })),
+  ];
+  const narrowed = [
+    filters.variant,
+    filters.locale,
+    filters.device,
+    filters.month,
+    filters.role,
+  ].some((value) => value !== anyValue);
+  // Each rarer filter set, as its chip says it, and what takes it away.
+  const chips = [
+    ...(filters.device === anyValue
+      ? []
+      : [
+          {
+            words: `Screen size: ${screens.find((item) => item.value === filters.device)?.label ?? filters.device}`,
+            clear: { device: anyValue },
+          },
+        ]),
+    ...(filters.month === anyValue
+      ? []
+      : [
+          {
+            words: `Invited in: ${formatMonth(filters.month)}`,
+            clear: { month: anyValue },
+          },
+        ]),
+  ];
+  return (
+    <Collapsible asChild open={more} onOpenChange={setMore}>
+      <div {...stylex.props(styles.controls)}>
+        <div {...stylex.props(styles.filters)}>
+          <ComboboxField
+            label="Group"
+            name="compare-group"
+            search="groups"
+            style={styles.group}
+            value={group.key}
+            onChange={(value) => {
+              set({ group: value, ...unfiltered });
+            }}
+            items={groups.map(({ key, label }) => ({ value: key, label }))}
+          />
+          {group.persona ? (
+            <ChoiceField
+              label="Variant"
+              name="compare-variant"
+              style={styles.choice}
+              value={filters.variant}
+              onChange={(value) => {
+                set({ variant: value });
+              }}
+              items={[
+                { value: anyValue, label: "All variants" },
+                ...personaVariants.map((variant) => ({
+                  value: variant,
+                  label: variantWords[variant].label,
+                })),
+              ]}
+            />
+          ) : null}
+          {showRole ? (
+            <ChoiceField
+              label="Role play"
+              name="compare-role"
+              style={styles.choice}
+              value={filters.role}
+              onChange={(value) => {
+                set({ role: value });
+              }}
+              items={roleItems}
+            />
+          ) : null}
+          <ChoiceField
+            label="Language"
+            name="compare-language"
+            style={styles.choice}
+            value={filters.locale}
+            onChange={(value) => {
+              set({ locale: value });
+            }}
+            items={[
+              { value: anyValue, label: "All languages" },
+              ...localesOf(inGroup).map((locale) => ({
+                value: locale,
+                label: languages[locale],
+              })),
+            ]}
+          />
+          <CollapsibleTrigger asChild>
+            <Button ref={moreButton} variant="outline" style={styles.more}>
+              {chips.length === 0
+                ? "More filters"
+                : `More filters (${chips.length})`}
+              <Icon icon={more ? ChevronUpIcon : ChevronDownIcon} />
+            </Button>
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent>
+          <div {...stylex.props(styles.rare)}>
+            <ChoiceField
+              label="Screen size"
+              name="compare-screen"
+              style={styles.choice}
+              value={filters.device}
+              onChange={(value) => {
+                set({ device: value });
+              }}
+              items={screens}
+            />
+            <ChoiceField
+              label="Invited in"
+              name="compare-month"
+              style={styles.choice}
+              value={filters.month}
+              onChange={(value) => {
+                set({ month: value });
+              }}
+              items={months}
+            />
+          </div>
+        </CollapsibleContent>
+        <div {...stylex.props(styles.sample)}>
+          <Text size="sm" color="muted">
+            <output>{sample}</output>
+          </Text>
+          {narrowed ? (
+            <div {...stylex.props(styles.chosen)}>
+              {more
+                ? null
+                : chips.map(({ words, clear }) => (
+                    <Badge
+                      key={words}
+                      variant="secondary"
+                      onRemove={() => {
+                        set(clear);
+                        if (chips.length === 1) {
+                          moreButton.current?.focus();
+                        }
+                      }}
+                    >
+                      {words}
+                    </Badge>
+                  ))}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  set(unfiltered);
+                  moreButton.current?.focus();
+                }}
+              >
+                <Icon icon={XIcon} />
+                Clear filters
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </Collapsible>
+  );
+};
+
+/**
  * Every interviewer version side by side, within one persona revision or
- * own work, with optional filters. For the results page.
+ * own work, with optional filters (ComparisonFilters). For the results
+ * page.
  */
 export const ConversationComparison = ({
   rows,
@@ -147,9 +373,6 @@ export const ConversationComparison = ({
       </PagePart>
     );
   }
-  const set = (change: Partial<Filters>) => {
-    setFilters((current) => ({ ...current, ...change }));
-  };
   const inGroup = rows.filter((row) => groupOf(row) === group.key);
   const showRoleReview =
     group.persona && inGroup.some((row) => row.roleReview !== undefined);
@@ -172,123 +395,26 @@ export const ConversationComparison = ({
     ...limitsOf(versions, effective, group.persona),
     ...(role === null ? [] : [role]),
   ];
-  const narrowed = [
-    effective.variant,
-    effective.locale,
-    effective.device,
-    effective.month,
-    effective.role,
-  ].some((value) => value !== anyValue);
   return (
     <PagePart
       title="Compare interviewer versions"
       description="Side-by-side results within one persona revision or own work."
     >
-      <div {...stylex.props(styles.filters)}>
-        <ComboboxField
-          label="Group"
-          name="compare-group"
-          search="groups"
-          style={styles.group}
-          value={group.key}
-          onChange={(value) => {
-            set({ group: value, ...unfiltered });
-          }}
-          items={groups.map(({ key, label }) => ({ value: key, label }))}
-        />
-        {group.persona ? (
-          <ChoiceField
-            label="Variant"
-            name="compare-variant"
-            value={filters.variant}
-            onChange={(value) => {
-              set({ variant: value });
-            }}
-            items={[
-              { value: anyValue, label: "All variants" },
-              ...personaVariants.map((variant) => ({
-                value: variant,
-                label: variantWords[variant].label,
-              })),
-            ]}
-          />
-        ) : null}
-        {showRoleReview ? (
-          <ChoiceField
-            label="Role play"
-            name="compare-role"
-            value={filters.role}
-            onChange={(value) => {
-              set({ role: value });
-            }}
-            items={roleItems}
-          />
-        ) : null}
-        <ChoiceField
-          label="Language"
-          name="compare-language"
-          value={filters.locale}
-          onChange={(value) => {
-            set({ locale: value });
-          }}
-          items={[
-            { value: anyValue, label: "All languages" },
-            ...localesOf(inGroup).map((locale) => ({
-              value: locale,
-              label: languages[locale],
-            })),
-          ]}
-        />
-        <ChoiceField
-          label="Screen size"
-          name="compare-screen"
-          value={filters.device}
-          onChange={(value) => {
-            set({ device: value });
-          }}
-          items={[
-            { value: anyValue, label: "All sizes" },
-            ...devices.map((device) => ({
-              value: device,
-              label: deviceWords[device],
-            })),
-          ]}
-        />
-        <ChoiceField
-          label="Invited in"
-          name="compare-month"
-          style={group.persona === showRoleReview ? styles.fullRow : undefined}
-          value={filters.month}
-          onChange={(value) => {
-            set({ month: value });
-          }}
-          items={[
-            { value: anyValue, label: "Any month" },
-            ...monthsOf(inGroup).map((month) => ({
-              value: month,
-              label: formatMonth(month),
-            })),
-          ]}
-        />
-      </div>
-      <div {...stylex.props(styles.sample)}>
-        <Text size="sm" color="muted">
-          {versions.length === 0
+      <ComparisonFilters
+        filters={effective}
+        set={(change) => {
+          setFilters((current) => ({ ...current, ...change }));
+        }}
+        groups={groups}
+        group={group}
+        inGroup={inGroup}
+        showRole={showRoleReview}
+        sample={
+          versions.length === 0
             ? "No interviews match these filters."
-            : `${shown.length} of ${inGroup.length} ${plural(inGroup.length, "interview", "interviews")} · ${versions.length} ${plural(versions.length, "version", "versions")}`}
-        </Text>
-        {narrowed ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              set(unfiltered);
-            }}
-          >
-            Clear filters
-          </Button>
-        ) : null}
-      </div>
+            : `${shown.length} of ${inGroup.length} ${plural(inGroup.length, "interview", "interviews")} · ${versions.length} ${plural(versions.length, "version", "versions")}`
+        }
+      />
       {limits.length === 0 ? null : (
         <Alert variant="info">
           <AlertTitle>Read with care</AlertTitle>

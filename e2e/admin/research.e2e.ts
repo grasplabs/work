@@ -54,13 +54,13 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   const agent = adding.getByRole("combobox", { name: "ElevenLabs agent" });
   await agent.fill("Research");
   await page.getByRole("option", { name: "Research interviewer" }).click();
-  await expect(adding.getByText("Privacy settings verified")).toBeVisible();
+  await expect(adding.getByText("ElevenLabs privacy verified")).toBeVisible();
   await expectUsableField(page, adding.getByLabel("Public label"));
   await adding.getByLabel("Public label").fill(version);
   await adding.getByRole("button", { name: "Add version" }).click();
   // Its card, named by its label.
   await expect(page.getByRole("region", { name: version })).toContainText(
-    /ElevenLabs.*recording off.*7(?:d| days)/isu
+    /ElevenLabs keeps transcripts up to 7 days, without audio/iu
   );
 
   const persona = `Ines ${crypto.randomUUID().slice(0, 8)}`;

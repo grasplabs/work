@@ -443,7 +443,7 @@ describe("personas", () => {
       `/research/personas?persona=${personaId}`,
       () => [revisionTwo, revisionOne]
     );
-    const scoring = button("How depth counts");
+    const scoring = button("Score weights by depth (1× to 3×)");
     expect({
       rows: topicRows(),
       scoring: scoring.getAttribute("aria-expanded"),

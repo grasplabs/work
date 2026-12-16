@@ -3,7 +3,8 @@
  * their figures with, so all read the same: a list of figures under a small
  * heading, each value with what it rests on, and meters on a fixed scale.
  * A meter's track is always the whole scale (100 points, or all measured
- * time), never the largest value shown, so 83 / 100 fills 83% of it.
+ * time), never the largest value shown, so 83 / 100 fills 83% of it, and
+ * runs the full width, as the table under it does.
  */
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -117,13 +118,7 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     fontWeight: font.weightNormal,
   },
-  meters: {
-    display: "grid",
-    gap: space["4"],
-    maxWidth: "48rem",
-    minWidth: 0,
-    margin: 0,
-  },
+  meters: { display: "grid", gap: space["4"], minWidth: 0, margin: 0 },
   caption: { display: "grid", gap: space["1"] },
   rows: { display: "grid", gap: space["3"] },
   // The matrix's width, which its layout follows. Nothing in it scrolls
@@ -264,7 +259,10 @@ const styles = stylex.create({
     height: { default: null, [narrow]: 1 },
     overflow: { default: null, [narrow]: "hidden" },
     clipPath: { default: null, [narrow]: "inset(50%)" },
+    whiteSpace: { default: null, [narrow]: "nowrap" },
   },
+  // A basis's short form ("3/4 reviews"), seen only in a narrow column.
+  narrowOnly: { display: { default: "none", [narrow]: "inline" } },
   listRow: {
     display: "grid",
     rowGap: space["1"],
@@ -375,16 +373,18 @@ const styles = stylex.create({
 });
 
 /**
- * A part's tone, deepest for the furthest along: chart tones a ramp, then
- * the quiet ground for what has not begun and the status colour for what
- * stopped. The legend says each in words, so the tone only repeats them.
+ * A part's tone: the deepest chart tone for done, the info colour for in
+ * progress (apart from the lighter chart tone for opened, which beside it
+ * read as one), the quiet ground for what has not begun and the status
+ * colour for what stopped. The legend says each in words, so the tone
+ * only repeats them.
  */
 const tones = stylex.create({
   done: {
     backgroundColor: { default: colors.chart1, [forced]: "CanvasText" },
   },
   going: {
-    backgroundColor: { default: colors.chart3, [forced]: "CanvasText" },
+    backgroundColor: { default: colors.info, [forced]: "CanvasText" },
   },
   begun: {
     backgroundColor: { default: colors.chart5, [forced]: "CanvasText" },
@@ -740,7 +740,22 @@ export const FigureMatrix = ({
                       </span>
                       {cell.basis === undefined || cell.basis === "" ? null : (
                         <span {...stylex.props(styles.cellBasis)}>
-                          {cell.basis}
+                          {/* Narrow, the short form shows and the full one is still heard. */}
+                          <span
+                            {...stylex.props(
+                              cell.short !== undefined && styles.narrowHidden
+                            )}
+                          >
+                            {cell.basis}
+                          </span>
+                          {cell.short === undefined ? null : (
+                            <span
+                              aria-hidden
+                              {...stylex.props(styles.narrowOnly)}
+                            >
+                              {cell.short}
+                            </span>
+                          )}
                         </span>
                       )}
                     </td>

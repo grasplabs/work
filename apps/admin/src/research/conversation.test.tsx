@@ -338,18 +338,35 @@ describe("role play in the comparison", () => {
       ],
       [{ value: "40 / 100", basis: "2 scored" }, { value: "Not weighted" }],
       [
-        { value: "50%", basis: "1 of 2 reviews · 1 different style" },
+        {
+          value: "50%",
+          basis: "1 of 2 reviews · 1 different style",
+          short: "1/2 reviews · 1 different style",
+        },
         { value: "No role reviews" },
       ],
       [
-        { value: "100%", basis: "2 of 2 reviews" },
+        { value: "100%", basis: "2 of 2 reviews", short: "2/2 reviews" },
         { value: "No role reviews" },
       ],
-      [{ value: "25%", basis: "2 of 8 facts" }, { value: "No role reviews" }],
-      [{ value: "38%", basis: "3 of 8 facts" }, { value: "No role reviews" }],
-      [{ value: "13%", basis: "1 of 8 facts" }, { value: "No role reviews" }],
       [
-        { value: "80%", basis: "4 of 5 notes · 2 uncertain" },
+        { value: "25%", basis: "2 of 8 facts", short: "2/8 facts" },
+        { value: "No role reviews" },
+      ],
+      [
+        { value: "38%", basis: "3 of 8 facts", short: "3/8 facts" },
+        { value: "No role reviews" },
+      ],
+      [
+        { value: "13%", basis: "1 of 8 facts", short: "1/8 facts" },
+        { value: "No role reviews" },
+      ],
+      [
+        {
+          value: "80%",
+          basis: "4 of 5 notes · 2 uncertain",
+          short: "4/5 notes · 2 uncertain",
+        },
         { value: "No role reviews" },
       ],
       [
@@ -677,6 +694,156 @@ describe("the score chart and filters on the page", () => {
       root.unmount();
       await Promise.resolve();
     });
+  });
+});
+
+const moreButton = () =>
+  [...document.querySelectorAll("button")].find((button) =>
+    button.textContent.startsWith("More filters")
+  );
+const folded = (label: string) =>
+  document
+    .querySelector(`button[aria-label^="${label}: "]`)
+    ?.closest("[hidden]") !== null;
+const chips = () =>
+  [...document.querySelectorAll('[data-slot="badge"]')].map(
+    (chip) => chip.textContent
+  );
+const rareRows = () => [
+  row({ metrics: metrics({ device: "phone" }) }),
+  row({ version: "Stephen v2", metrics: metrics() }),
+  row({
+    version: "Stephen v2",
+    metrics: metrics(),
+    createdAt: Date.UTC(2026, 10, 5),
+  }),
+];
+/** Opens More filters, sets screen size and month, and folds it again. */
+const setRare = async () => {
+  await press(moreButton());
+  await choose("Screen size", "Desktop");
+  await choose("Invited in", "Nov 2026");
+  await press(moreButton());
+};
+
+describe("the rarer filters on the page", () => {
+  it("folds screen size and month under More filters, and shows each one set while folded", async () => {
+    const root = await show(
+      <ConversationComparison added={added} rows={rareRows()} />
+    );
+    // The common filters stand in view; the rarer ones wait, folded.
+    expect({
+      folded: ["Variant", "Language", "Screen size", "Invited in"].map(folded),
+      expanded: moreButton()?.getAttribute("aria-expanded"),
+    }).toStrictEqual({
+      folded: [false, false, true, true],
+      expanded: "false",
+    });
+    await press(moreButton());
+    expect({
+      expanded: moreButton()?.getAttribute("aria-expanded"),
+      folded: folded("Screen size"),
+    }).toStrictEqual({ expanded: "true", folded: false });
+    await press(moreButton());
+    await setRare();
+    // Folded again, what is set still shows, and the button counts it.
+    expect({
+      expanded: moreButton()?.getAttribute("aria-expanded"),
+      button: moreButton()?.textContent,
+      chips: chips(),
+      headings: headings(),
+      sample: document.querySelector("output")?.textContent,
+    }).toStrictEqual({
+      expanded: "false",
+      button: "More filters (2)",
+      chips: ["Screen size: Desktop", "Invited in: Nov 2026"],
+      headings: ["Measure", "Stephen v2"],
+      sample: "1 of 3 interviews · 1 version",
+    });
+    await unmount(root);
+  });
+
+  it("takes a folded filter away from its chip, and clears every filter, keeping focus on More filters", async () => {
+    const root = await show(
+      <ConversationComparison added={added} rows={rareRows()} />
+    );
+    await setRare();
+    await press(
+      document.querySelector('button[aria-label="Remove Invited in: Nov 2026"]')
+    );
+    expect({ chips: chips(), headings: headings() }).toStrictEqual({
+      chips: ["Screen size: Desktop"],
+      headings: ["Measure", "Stephen v2"],
+    });
+    // The last chip gone, focus lands on the button that opens them again.
+    await press(
+      document.querySelector('button[aria-label="Remove Screen size: Desktop"]')
+    );
+    expect({
+      chips: chips(),
+      focus: document.activeElement === moreButton(),
+      button: moreButton()?.textContent,
+      headings: headings(),
+    }).toStrictEqual({
+      chips: [],
+      focus: true,
+      button: "More filters",
+      headings: ["Measure", "Stephen v1", "Stephen v2"],
+    });
+    await setRare();
+    await choose("Language", "English");
+    await press(
+      [...document.querySelectorAll("button")].find(
+        (button) => button.textContent === "Clear filters"
+      )
+    );
+    expect({
+      chips: chips(),
+      language: document
+        .querySelector('button[aria-label^="Language: "]')
+        ?.getAttribute("aria-label"),
+      focus: document.activeElement === moreButton(),
+      headings: headings(),
+    }).toStrictEqual({
+      chips: [],
+      language: "Language: All languages",
+      focus: true,
+      headings: ["Measure", "Stephen v1", "Stephen v2"],
+    });
+    await unmount(root);
+  });
+});
+
+describe("a narrow matrix", () => {
+  it("shows a short count under a value while a screen reader hears it in full", async () => {
+    const root = await show(
+      <ConversationComparison
+        added={added}
+        rows={[
+          row({ roleReview: review() }),
+          row({
+            version: "Stephen v2",
+            roleReview: review({ volunteered: 1 }),
+          }),
+        ]}
+      />
+    );
+    const volunteered = [...document.querySelectorAll("tbody tr")].find(
+      (each) => each.firstElementChild?.textContent === "Volunteered"
+    );
+    expect(
+      [...(volunteered?.querySelectorAll("td") ?? [])].map((cell) => {
+        const short = cell.querySelector('[aria-hidden="true"]');
+        return {
+          heard: short?.previousElementSibling?.textContent,
+          shown: short?.textContent,
+        };
+      })
+    ).toStrictEqual([
+      { heard: "2 of 4 facts", shown: "2/4 facts" },
+      { heard: "1 of 3 facts", shown: "1/3 facts" },
+    ]);
+    await unmount(root);
   });
 });
 
