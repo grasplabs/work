@@ -923,7 +923,11 @@ describe("a connector made from a URL, as core sends it", () => {
       unloadable: { ...asked, code: "export default {};" },
       client: {
         ...asked,
-        client: { id: "a-client", tokenHost: new URL(linear.url).host },
+        client: {
+          id: "a-client",
+          tokenHost: new URL(linear.url).host,
+          authorizationHost: new URL(linear.url).host,
+        },
       },
       networkInSource: {
         ...keyed,

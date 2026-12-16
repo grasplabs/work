@@ -9070,6 +9070,10 @@ msgstr "Everyone taking part gets their link {when}."
 msgid "Everyone talked"
 msgstr "Everyone talked"
 
+#: src/connections/connector-form.tsx
+msgid "Everyone who connects it is sent to this address to sign in. Add the server only if it belongs to the service."
+msgstr "Everyone who connects it is sent to this address to sign in. Add the server only if it belongs to the service."
+
 #: src/brain/interview-links.tsx
 msgid "Everyone who takes part shows here, with their link once it is out."
 msgstr "Everyone who takes part shows here, with their link once it is out."
@@ -16545,6 +16549,10 @@ msgstr "People in one team"
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
 msgstr "People outside your organization, invited to what is shared with them. They reach nothing else."
+
+#: src/connections/connector-form.tsx
+msgid "People sign in at"
+msgstr "People sign in at"
 
 #: src/connections/connector-form.tsx
 msgid "People sign in with their own account at the service."

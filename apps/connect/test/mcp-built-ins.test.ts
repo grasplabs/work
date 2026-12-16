@@ -1670,7 +1670,11 @@ describe("a built-in serving its vendor's MCP server with a client each company 
         url: own.url,
         auth: {
           kind: "oauth",
-          client: { ...registered(own), tokenHost: new URL(own.origin).host },
+          client: {
+            ...registered(own),
+            tokenHost: new URL(own.origin).host,
+            authorizationHost: new URL(own.origin).host,
+          },
         },
       })
     );

@@ -186,9 +186,12 @@ export const proposeAddMcp = async (
   }
   const typedClientId =
     input.auth.kind === "oauth" ? (input.auth.clientId?.trim() ?? "") : "";
+  const url = input.url.trim();
   const candidate = {
     name: input.name,
-    url: input.url.trim(),
+    // As connect keeps it, so the card shows the host it is: one spelled
+    // with another alphabet's look-alike letters in its `xn--` form.
+    url: URL.parse(url)?.href ?? url,
     ...(input.companyNetwork === true ? { companyNetwork: true } : {}),
     auth:
       input.auth.kind === "header"
@@ -201,8 +204,8 @@ export const proposeAddMcp = async (
       `proposeAddMcp refused: ${z.prettifyError(parsed.error)}\nCheck the name, URL (https:// origin and path only, no query/fragment/credentials) and header name.`
     );
   }
-  // Not in `candidate`: adding takes a client only with the host the admin
-  // was shown it goes to, which the card asks the server for.
+  // Not in `candidate`: adding takes a client only with the hosts the admin
+  // was shown it is used at, which the card asks the server for.
   const clientId =
     typedClientId === ""
       ? undefined

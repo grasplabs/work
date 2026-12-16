@@ -86,6 +86,7 @@ import type { ConnectorTool } from "./listed-tools.ts";
 import {
   discoverSignIn,
   enteredClient,
+  hostsOf,
   isPublicName,
   serverCheck,
 } from "./mcp-discovery.ts";
@@ -267,13 +268,17 @@ export const checkServer = async (
   return found;
 };
 
+/** The hosts an entered client is used at, as the audit log names them. */
+type SignInHosts = ReturnType<typeof hostsOf>;
+
 /**
  * What a new connector keeps of its server's sign-in (`signInRow`), with
- * the `client` the admin entered, if any, and the host it was sent to.
- * Before it is sent anywhere or sealed, the sign-in must still be where the
- * admin was told it goes: the server may name another one by now. Then it
+ * the `client` the admin entered, if any, and the hosts it is used at.
+ * Before it is sent anywhere or sealed, they must still be the ones the
+ * admin was shown, where it goes and where people sign in: the server may
+ * name others by now. Then it
  * is refused when the service turns it down, as nothing replaces it once
- * the connector is there. `refused` records either, with the host the
+ * the connector is there. `refused` records either, with the hosts the
  * server names. Revoking sends the client and a person's token too, so a
  * revocation endpoint on any other host is not kept: their tokens are then
  * only deleted here, as for a server that names none.
@@ -284,24 +289,27 @@ const signInWith = async (
   id: string,
   server: URL,
   origin: string,
-  refused: (reason: string, tokenHost: string) => Promise<void>
+  refused: (reason: string, hosts: SignInHosts) => Promise<void>
 ) => {
   const signIn = await discoverSignIn(server);
   if (client === undefined) {
     return {
       row: await signInRow(vault, id, signIn, origin),
-      tokenHost: undefined,
+      hosts: undefined,
     };
   }
-  const tokenHost = new URL(signIn.tokenEndpoint).host;
-  if (tokenHost !== client.tokenHost) {
-    await refused("connection.sign_in_changed", tokenHost);
+  const hosts = hostsOf(signIn);
+  if (
+    hosts.tokenHost !== client.tokenHost ||
+    hosts.authorizationHost !== client.authorizationHost
+  ) {
+    await refused("connection.sign_in_changed", hosts);
     throw connectionErrors.create("connection.sign_in_changed");
   }
   const { revocationEndpoint } = signIn;
   const revokesThere =
     revocationEndpoint !== undefined &&
-    new URL(revocationEndpoint).host === tokenHost;
+    new URL(revocationEndpoint).host === hosts.tokenHost;
   const { id: clientId, secret } = client;
   const row = await signInRow(
     vault,
@@ -324,10 +332,10 @@ const signInWith = async (
       }
     )
   ) {
-    await refused("connection.client_refused", tokenHost);
+    await refused("connection.client_refused", hosts);
     throw connectionErrors.create("connection.client_refused");
   }
-  return { row, tokenHost };
+  return { row, hosts };
 };
 
 /**
@@ -433,16 +441,16 @@ export const addConnector = async (
   }
   const now = new Date();
   const version = await releaseOf({ manifest: read.data, code });
-  const refused = async (reason: string, sentTo: string): Promise<void> => {
+  const refused = async (reason: string, named: SignInHosts): Promise<void> => {
     await auditRefusal(env, person, "connector.added", {
       ...detail,
       connector: id,
-      tokenHost: sentTo,
+      ...named,
       outcome: "refused",
       reason,
     });
   };
-  const { row: signIn, tokenHost } =
+  const { row: signIn, hosts } =
     header === null
       ? await signInWith(
           client,
@@ -452,7 +460,7 @@ export const addConnector = async (
           new URL(origin).origin,
           refused
         )
-      : { row: keyRow(header), tokenHost: undefined };
+      : { row: keyRow(header), hosts: undefined };
   const row: typeof connectors.$inferInsert = {
     id,
     ...serverColumns(server.href),
@@ -473,7 +481,7 @@ export const addConnector = async (
           ...(typeof row.registration === "string" && {
             registration: row.registration,
           }),
-          ...(tokenHost !== undefined && { tokenHost }),
+          ...hosts,
           outcome: "ok",
         }),
       ],
@@ -492,11 +500,11 @@ export const addConnector = async (
       ]
     );
   } catch (error) {
-    if (tokenHost !== undefined) {
+    if (hosts !== undefined) {
       // Nothing was added, but the client went out.
       await refused(
         isDuplicate(error) ? "connection.connector_exists" : "internal",
-        tokenHost
+        hosts
       );
     }
     if (isDuplicate(error)) {

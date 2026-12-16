@@ -9070,6 +9070,10 @@ msgstr "Alle Teilnehmenden bekommen ihren Link {when}."
 msgid "Everyone talked"
 msgstr "Alle haben gesprochen"
 
+#: src/connections/connector-form.tsx
+msgid "Everyone who connects it is sent to this address to sign in. Add the server only if it belongs to the service."
+msgstr "Alle, die ihn verbinden, werden zur Anmeldung an diese Adresse weitergeleitet. Fügen Sie den Server nur hinzu, wenn sie zum Dienst gehört."
+
 #: src/brain/interview-links.tsx
 msgid "Everyone who takes part shows here, with their link once it is out."
 msgstr "Alle, die teilnehmen, stehen hier, mit ihrem Link, sobald er verschickt ist."
@@ -16545,6 +16549,10 @@ msgstr "Personen in einem Team"
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
 msgstr "Personen außerhalb Ihrer Organisation, eingeladen zu dem, was mit ihnen geteilt wird. Sonst erreichen sie nichts."
+
+#: src/connections/connector-form.tsx
+msgid "People sign in at"
+msgstr "Die Anmeldung erfolgt bei"
 
 #: src/connections/connector-form.tsx
 msgid "People sign in with their own account at the service."

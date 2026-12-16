@@ -250,6 +250,35 @@ describe("proposing custom MCPs and app connections from chat", slow, () => {
     });
   });
 
+  it("shows a look-alike host as the name it is, and refuses a client ID no vendor issues", async () => {
+    const admin = await signedInWithRole(idp, "admin");
+    const propose = async (url: string, clientId: string) =>
+      await proposeAddMcp(env, admin.userId, {
+        name: "Fabrikam",
+        url,
+        auth: { kind: "oauth", clientId },
+      });
+
+    // The second letter is Cyrillic.
+    const { text, details } = await propose(
+      "https://f\u0430brikam.example/mcp",
+      "grasp-client"
+    );
+    const shown = "https://xn--fbrikam-2fg.example/mcp";
+    expect({ details, told: text.includes(shown) }).toStrictEqual({
+      details: {
+        kind: "add_mcp",
+        name: "Fabrikam",
+        url: shown,
+        auth: { kind: "oauth", clientId: "grasp-client" },
+      },
+      told: true,
+    });
+    await expect(
+      propose("https://mcp.fabrikam-new.example/mcp", "x".repeat(513))
+    ).rejects.toThrow("Check the client ID.");
+  });
+
   it("detects both built-in and already-added URL MCP servers as existing_mcp", async () => {
     const admin = await signedInApi(idp, "admin");
     // 1. Built-in MCP server URL (Linear)

@@ -294,14 +294,16 @@ export const connectorClientIdSchema = z.string().min(1).max(512);
 
 /**
  * The client a server's vendor issued for Grasp, as an admin enters it,
- * and the host they were shown it goes to (`ServerCheck.tokenHost`).
- * Connect sends it nowhere else: a server may name another sign-in by the
+ * and the hosts they were shown: where it goes (`ServerCheck.tokenHost`),
+ * and where people are sent to sign in (`ServerCheck.authorizationHost`).
+ * Connect uses it at no others: a server may name another sign-in by the
  * time it is added.
  */
 const connectorClientSchema = z.strictObject({
   id: connectorClientIdSchema,
   secret: z.string().min(1).max(4096).optional(),
   tokenHost: z.string().min(1).max(connectorUrlMaxLength),
+  authorizationHost: z.string().min(1).max(connectorUrlMaxLength),
 });
 
 /**
@@ -408,6 +410,12 @@ export interface ServerCheck {
    * name none Grasp can use.
    */
   tokenHost: string | null;
+  /**
+   * The host of its sign-in's authorization endpoint, where everyone who
+   * connects it is sent to sign in, which may be another: shown and sent
+   * along as `tokenHost` is, and `null` where that is.
+   */
+  authorizationHost: string | null;
 }
 
 /**
@@ -3715,8 +3723,9 @@ export const connectionErrors = defineErrorFamily({
   "connection.client_refused":
     "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.",
   /**
-   * The token endpoint a server names as it is added is on another host
-   * than the admin was shown: the client they entered was sent nowhere.
+   * The token or authorization endpoint a server names as it is added is
+   * on another host than the admin was shown: the client they entered was
+   * sent nowhere.
    */
   "connection.sign_in_changed":
     "This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names.",

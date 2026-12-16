@@ -97,13 +97,15 @@ const renderCard = async (
   const connections = {
     checkServer: async (url: string): Promise<ServerCheck> => {
       asked.push(url);
+      const host =
+        signIn === "registers" || signIn === "client"
+          ? "auth.granola.ai"
+          : null;
       return await Promise.resolve({
         name: "Its own name",
         signIn,
-        tokenHost:
-          signIn === "registers" || signIn === "client"
-            ? "auth.granola.ai"
-            : null,
+        tokenHost: host,
+        authorizationHost: host,
       });
     },
     addConnector: async (request: unknown): Promise<{ id: string }> => {
@@ -234,6 +236,7 @@ describe(ConnectorProposalCard, () => {
             id: "grasp-client",
             secret: "vendor-issued",
             tokenHost: "auth.granola.ai",
+            authorizationHost: "auth.granola.ai",
           },
         },
       },
@@ -273,7 +276,11 @@ describe(ConnectorProposalCard, () => {
           url: "https://mcp.granola.ai/mcp",
           auth: {
             kind: "oauth",
-            client: { id: "grasp-client", tokenHost: "auth.granola.ai" },
+            client: {
+              id: "grasp-client",
+              tokenHost: "auth.granola.ai",
+              authorizationHost: "auth.granola.ai",
+            },
           },
         },
       ],

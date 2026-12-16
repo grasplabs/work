@@ -57,10 +57,11 @@ import { RedirectAddress } from "./redirect-address.tsx";
 // asks only for what that leaves open, an app registered at the service or
 // the header a key goes in, and shows the name it found. A client goes to
 // the sign-in the server names, so it is never sent before the form showed
-// where that is, and what was shown goes along for connect to hold it to. A server inside
-// the company network, which few have, is folded away under Advanced
-// options: nothing asks it before it is added. A server that is in the
-// catalog already is one press away instead.
+// where that is and, if it is elsewhere, where people sign in, and what was
+// shown goes along for connect to hold it to. A server inside the company
+// network, which few have, is folded away under Advanced options: nothing
+// asks it before it is added. A server that is in the catalog already is
+// one press away instead.
 
 /** How the server signs in, as the form offers it. */
 type AuthKind = AddConnectorRequest["auth"]["kind"];
@@ -109,6 +110,14 @@ const problemOf = (
   }
   return i18n._(part === "client" ? problemTexts.client : problemTexts.header);
 };
+
+/**
+ * The hosts of the server's sign-in, as it named them and the form shows
+ * them: where a client goes, and where people sign in.
+ */
+type SignInHosts = Pick<ServerCheck, "tokenHost" | "authorizationHost">;
+
+const noHosts: SignInHosts = { tokenHost: null, authorizationHost: null };
 
 /** What is typed into the form. */
 export interface TypedConnector {
@@ -159,12 +168,12 @@ const sendsClient = (
 
 /**
  * What was typed, as core takes it, of the fields the form shows for
- * `signIn` alone, a client with the host the form said it goes to.
+ * `signIn` alone, a client with the hosts the form showed for it.
  */
 const inputOf = (
   typed: TypedConnector,
   signIn: SignIn | undefined,
-  tokenHost: string | null
+  { tokenHost, authorizationHost }: SignInHosts
 ): ConnectorInput => {
   const server = {
     name: typed.name.trim(),
@@ -186,6 +195,7 @@ const inputOf = (
           ...(clientSecret === "" ? {} : { secret: clientSecret }),
           // None is refused, never sent unseen.
           tokenHost: tokenHost ?? "",
+          authorizationHost: authorizationHost ?? "",
         },
       }),
     },
@@ -246,8 +256,7 @@ export const useConnectorForm = (
   const [typed, setTyped] = useState(start);
   // Of the server at the typed address alone: another address, another one.
   const [signIn, setSignIn] = useState(proposedSignIn(start));
-  /** Where the client goes, as the server named it and the form shows. */
-  const [tokenHost, setTokenHost] = useState<string | null>(null);
+  const [hosts, setHosts] = useState(noHosts);
   // The name the server was found with, which goes with its address.
   const [found, setFound] = useState("");
   const [advanced, setAdvanced] = useState(start.companyNetwork);
@@ -278,7 +287,7 @@ export const useConnectorForm = (
     setTyped(next);
     setFound("");
     setSignIn(undefined);
-    setTokenHost(null);
+    setHosts(noHosts);
     setExisting(undefined);
     setProblem(undefined);
     return next;
@@ -330,7 +339,7 @@ export const useConnectorForm = (
     connector: TypedConnector,
     known: SignIn | undefined
   ): Promise<boolean> => {
-    const input = inputOf(connector, known, tokenHost);
+    const input = inputOf(connector, known, hosts);
     // Read here only to say which field is wrong; core and connect read it
     // again. The schema takes plain HTTP for a server in the company
     // network, which its manifest holds it to; anywhere else it is refused
@@ -360,7 +369,7 @@ export const useConnectorForm = (
         // What was typed was for the sign-in the form showed, so it goes
         // with it: the server is asked again first.
         setSignIn(undefined);
-        setTokenHost(null);
+        setHosts(noHosts);
         setTyped((before) => ({ ...before, clientId: "", clientSecret: "" }));
       }
       if (
@@ -426,7 +435,10 @@ export const useConnectorForm = (
       setFound(next.name);
     }
     setSignIn(known);
-    setTokenHost(answer.tokenHost);
+    setHosts({
+      tokenHost: answer.tokenHost,
+      authorizationHost: answer.authorizationHost,
+    });
     return known === "registers" ? next : undefined;
   };
 
@@ -441,7 +453,7 @@ export const useConnectorForm = (
     if (needsClient === true) {
       // Nothing of the earlier answer stands, if this one fails too.
       setSignIn(undefined);
-      setTokenHost(null);
+      setHosts(noHosts);
       await check(connector, true);
     }
   };
@@ -476,7 +488,10 @@ export const useConnectorForm = (
         return;
       }
       // A client is sent only once the form showed where it goes.
-      if (checked && (tokenHost !== null || !sendsClient(typed, signIn))) {
+      if (
+        checked &&
+        (hosts.tokenHost !== null || !sendsClient(typed, signIn))
+      ) {
         void addOrAsk(typed, signIn);
       } else {
         void checkOrAdd();
@@ -487,7 +502,7 @@ export const useConnectorForm = (
     /** Whether a name was given from the start, so its field always shows. */
     named: start.name !== "",
     signIn: typed.companyNetwork ? undefined : signIn,
-    tokenHost,
+    hosts,
     advanced,
     setAdvanced,
     existing,
@@ -574,7 +589,7 @@ export const ConnectorForm = ({
     checked,
     named,
     signIn,
-    tokenHost,
+    hosts: { tokenHost, authorizationHost },
     advanced,
     setAdvanced,
     existing,
@@ -716,6 +731,24 @@ export const ConnectorForm = ({
               />
               <FieldDescription>
                 {t`Add the server only if you trust this address with them.`}
+              </FieldDescription>
+            </Field>
+          )}
+          {authorizationHost === tokenHost ||
+          authorizationHost === null ? null : (
+            <Field>
+              <KeyValueList
+                items={[
+                  {
+                    id: "authorizationHost",
+                    label: t`People sign in at`,
+                    value: authorizationHost,
+                    mono: true,
+                  },
+                ]}
+              />
+              <FieldDescription>
+                {t`Everyone who connects it is sent to this address to sign in. Add the server only if it belongs to the service.`}
               </FieldDescription>
             </Field>
           )}

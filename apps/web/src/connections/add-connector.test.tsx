@@ -96,6 +96,7 @@ const ready: ServerCheck = {
   name: "Granola",
   signIn: "registers",
   tokenHost: "auth.granola.ai",
+  authorizationHost: "auth.granola.ai",
 };
 
 /**
@@ -240,11 +241,14 @@ const notes = (): (string | null)[] =>
     (title) => title.textContent
   );
 
-/** Where the form says a client goes. */
-const goesTo = (): string | null | undefined =>
+/** The host the form shows under `label`. */
+const hostAt = (label: string): string | null | undefined =>
   [...(dialog()?.querySelectorAll("dt") ?? [])].find(
-    (each) => each.textContent?.trim() === "The client ID and secret go to"
+    (each) => each.textContent?.trim() === label
   )?.nextElementSibling?.textContent;
+
+/** Where the form says a client goes. */
+const goesTo = () => hostAt("The client ID and secret go to");
 
 const url = "https://mcp.granola.ai/mcp";
 const redirectUrl = new URL(connectionCallbackPath, window.location.origin)
@@ -388,6 +392,7 @@ describe("adding a custom MCP", () => {
         dialog()?.querySelector('[aria-label="Copy the redirect URL"]') !==
         null,
       goesTo: goesTo(),
+      signInAt: hostAt("People sign in at"),
     }).toStrictEqual({
       notes: ["This service needs an app registered for Grasp"],
       labels: [
@@ -400,6 +405,8 @@ describe("adding a custom MCP", () => {
       ],
       copy: true,
       goesTo: "auth.granola.ai",
+      // The same host, said once.
+      signInAt: undefined,
     });
 
     await type(field("Client secret"), "s3cret");
@@ -421,6 +428,38 @@ describe("adding a custom MCP", () => {
             id: "grasp",
             secret: "s3cret",
             tokenHost: "auth.granola.ai",
+            authorizationHost: "auth.granola.ai",
+          },
+        },
+      },
+    ]);
+  });
+
+  it("also says where people sign in when that is elsewhere, and sends it along", async () => {
+    const { sent } = await opened({
+      check: {
+        ...ready,
+        signIn: "client",
+        authorizationHost: "login.granola.ai",
+      },
+    });
+    await type(field("Server URL"), url, "insertFromPaste");
+    expect({
+      goesTo: goesTo(),
+      signInAt: hostAt("People sign in at"),
+    }).toStrictEqual({
+      goesTo: "auth.granola.ai",
+      signInAt: "login.granola.ai",
+    });
+
+    await type(field("Client ID"), "grasp");
+    await press(button("Add MCP"));
+    expect(sent).toMatchObject([
+      {
+        auth: {
+          client: {
+            tokenHost: "auth.granola.ai",
+            authorizationHost: "login.granola.ai",
           },
         },
       },
@@ -570,7 +609,12 @@ describe("adding a custom MCP", () => {
     "asks for the header a key goes in: $signIn",
     async ({ signIn, note }) => {
       const { sent } = await opened({
-        check: { name: "Granola", signIn, tokenHost: null },
+        check: {
+          name: "Granola",
+          signIn,
+          tokenHost: null,
+          authorizationHost: null,
+        },
       });
       await type(field("Server URL"), url, "insertFromPaste");
       expect({ notes: notes(), labels: labels() }).toStrictEqual({
@@ -587,7 +631,12 @@ describe("adding a custom MCP", () => {
 
   it("lets the admin choose how it signs in where the server doesn't say", async () => {
     const { sent } = await opened({
-      check: { name: "Granola", signIn: "unknown", tokenHost: null },
+      check: {
+        name: "Granola",
+        signIn: "unknown",
+        tokenHost: null,
+        authorizationHost: null,
+      },
     });
     await type(field("Server URL"), url, "insertFromPaste");
     expect(labels()).toStrictEqual(["Server URL", "Name", "Sign-in"]);

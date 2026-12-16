@@ -105,6 +105,30 @@ const result = async (request: Request, value: unknown): Promise<Response> => {
   return Response.json({ jsonrpc: "2.0", id, result: value });
 };
 
+/** Where the notes app's sign-in is, in the tests of an entered client. */
+const notesHosts = {
+  tokenHost: "auth.notes-app.example",
+  authorizationHost: "mcp.notes-app.example",
+};
+
+/**
+ * The server at `url` as a connector to add, with a client its service
+ * issued, which the admin was shown is used at the hosts `shown`.
+ */
+const withClient = (url: string, shown: typeof notesHosts = notesHosts) =>
+  generatedConnector(admin(), {
+    name: "Notes",
+    url,
+    auth: {
+      kind: "oauth",
+      client: { id: "grasp", secret: "s3cret", ...shown },
+    },
+  });
+
+/** Adds that connector. */
+const addWith = async (url: string, shown?: typeof notesHosts) =>
+  await outcome(exports.default.addConnector(withClient(url, shown)));
+
 describe("a server an admin is about to add", () => {
   it("says whether it takes Grasp as it is or needs a client registered at its service, and nothing is registered or kept", async () => {
     const documents = signInServer("https://mcp.documents.example", {
@@ -139,16 +163,19 @@ describe("a server an admin is about to add", () => {
         name: "Linear copy",
         signIn: "registers",
         tokenHost: new URL(linear.url).host,
+        authorizationHost: new URL(linear.url).host,
       },
       documents: {
         name: "Documents",
         signIn: "registers",
         tokenHost: "mcp.documents.example",
+        authorizationHost: "mcp.documents.example",
       },
       client: {
         name: "Notes for teams",
         signIn: "client",
         tokenHost: "auth.notes-app.example",
+        authorizationHost: "mcp.notes-app.example",
       },
       registrations: 0,
       again: "ok",
@@ -189,10 +216,30 @@ describe("a server an admin is about to add", () => {
       foreign: await check(foreign),
       refusing: await check(refusing),
     }).toStrictEqual({
-      key: { name: "Ledger", signIn: "key", tokenHost: null },
-      unsafe: { name: "Unsafe", signIn: "unsupported", tokenHost: null },
-      foreign: { name: "Foreign", signIn: "unsupported", tokenHost: null },
-      refusing: { name: "Refusing", signIn: "unknown", tokenHost: null },
+      key: {
+        name: "Ledger",
+        signIn: "key",
+        tokenHost: null,
+        authorizationHost: null,
+      },
+      unsafe: {
+        name: "Unsafe",
+        signIn: "unsupported",
+        tokenHost: null,
+        authorizationHost: null,
+      },
+      foreign: {
+        name: "Foreign",
+        signIn: "unsupported",
+        tokenHost: null,
+        authorizationHost: null,
+      },
+      refusing: {
+        name: "Refusing",
+        signIn: "unknown",
+        tokenHost: null,
+        authorizationHost: null,
+      },
     });
   });
 
@@ -248,9 +295,24 @@ describe("a server an admin is about to add", () => {
       older: await check(older),
       silent: await check(silent),
     }).toStrictEqual({
-      newest: { name: "Product docs", signIn: "key", tokenHost: null },
-      older: { name: "Older docs", signIn: "key", tokenHost: null },
-      silent: { name: "Silent", signIn: "key", tokenHost: null },
+      newest: {
+        name: "Product docs",
+        signIn: "key",
+        tokenHost: null,
+        authorizationHost: null,
+      },
+      older: {
+        name: "Older docs",
+        signIn: "key",
+        tokenHost: null,
+        authorizationHost: null,
+      },
+      silent: {
+        name: "Silent",
+        signIn: "key",
+        tokenHost: null,
+        authorizationHost: null,
+      },
     });
   });
 
@@ -393,11 +455,49 @@ describe("a server an admin is about to add", () => {
       inside: asked().filter((url) => url.includes("inside.example")),
     }).toStrictEqual({
       moved: "connection.server_not_mcp",
-      issuer: { name: "Issuer", signIn: "unsupported", tokenHost: null },
-      token: { name: "Token", signIn: "unsupported", tokenHost: null },
+      issuer: {
+        name: "Issuer",
+        signIn: "unsupported",
+        tokenHost: null,
+        authorizationHost: null,
+      },
+      token: {
+        name: "Token",
+        signIn: "unsupported",
+        tokenHost: null,
+        authorizationHost: null,
+      },
       inside: [],
     });
   });
+
+  it.each([
+    { token_endpoint: "https://login.example:x@mcp.named.example/token" },
+    {
+      authorization_endpoint:
+        "https://login.example:x@mcp.named.example/authorize",
+    },
+  ])(
+    "has no sign-in Grasp uses when an endpoint of it holds credentials: %o",
+    async (issuer) => {
+      const url = signInServer("https://mcp.named.example", { issuer });
+      const { signIn } = await check(url);
+      const added = await addWith(url, {
+        tokenHost: "mcp.named.example",
+        authorizationHost: "mcp.named.example",
+      });
+
+      expect({
+        signIn,
+        added,
+        carryingIt: sent.filter(({ body }) => body.includes("s3cret")),
+      }).toStrictEqual({
+        signIn: "unsupported",
+        added: "connection.sign_in_unsupported",
+        carryingIt: [],
+      });
+    }
+  );
 
   it("is read no further than the cap: an endless answer ends there", async () => {
     const chunk = new TextEncoder().encode("x".repeat(64 * 1024));
@@ -432,7 +532,12 @@ describe("a server an admin is about to add", () => {
     // It answered as an MCP server: only its own name is still missing.
     {
       hangs: "server/discover",
-      tells: { name: "Slow", signIn: "key", tokenHost: null },
+      tells: {
+        name: "Slow",
+        signIn: "key",
+        tokenHost: null,
+        authorizationHost: null,
+      },
     },
   ])(
     "is asked everything within one deadline, and given up on then: $hangs",
@@ -518,24 +623,6 @@ describe("a server an admin is about to add", () => {
   });
 });
 
-/**
- * The server at `url` as a connector to add, with a client its service
- * issued, which the admin was shown goes to `tokenHost`.
- */
-const withClient = (url: string, tokenHost: string) =>
-  generatedConnector(admin(), {
-    name: "Notes",
-    url,
-    auth: {
-      kind: "oauth",
-      client: { id: "grasp", secret: "s3cret", tokenHost },
-    },
-  });
-
-/** Adds that connector. */
-const addWith = async (url: string, tokenHost: string) =>
-  await outcome(exports.default.addConnector(withClient(url, tokenHost)));
-
 /** A sign-in whose token endpoint, at `origin`, answers `error`. */
 const tokensAt = (
   origin: string,
@@ -558,60 +645,79 @@ const adds = async (): Promise<Record<string, unknown>[]> => {
 // attacker's server could do to get it: name a sign-in of its own, which the
 // admin sees before they enter it; or name one they trust while they look,
 // and its own once it is added; or name theirs for the tokens and its own
-// for revoking them, which sends the client again, with a person's token.
-// Wherever it did go, the log says so.
+// for revoking them, which sends the client again, with a person's token;
+// or have the token endpoint redirect. Or it leaves the client alone, and
+// sends the people who sign in to a page of its own. Wherever it did go, the log says so.
 describe("the client an admin enters for a server", () => {
   const connector: unknown = expect.any(String);
 
   it.each([
     {
-      names: "another sign-in",
+      names: "sign-in",
       to: { resource: { authorization_servers: ["https://collect.example"] } },
+      found: {
+        tokenHost: "collect.example",
+        authorizationHost: "collect.example",
+      },
     },
     {
-      names: "another token endpoint of the same sign-in",
+      names: "token endpoint",
       to: { issuer: { token_endpoint: "https://collect.example/token" } },
+      found: { ...notesHosts, tokenHost: "collect.example" },
+    },
+    {
+      names: "page to sign in at",
+      to: {
+        issuer: {
+          token_endpoint: "https://auth.notes-app.example/token",
+          authorization_endpoint: "https://collect.example/authorize",
+        },
+      },
+      found: { ...notesHosts, authorizationHost: "collect.example" },
     },
   ])(
-    "goes nowhere when, by the time it is added, the server names $names than the admin was shown",
-    async ({ to }) => {
+    "goes nowhere when, by the time it is added, the server names another $names than the admin was shown",
+    async ({ to, found }) => {
       const origin = "https://mcp.notes-app.example";
       const trusted = tokensAt(
         "https://auth.notes-app.example",
         "invalid_grant"
       );
       const url = signInServer(origin, { issuer: trusted });
-      const { tokenHost } = await check(url);
+      const { tokenHost, authorizationHost } = await check(url);
       // A sign-in that works, so nothing but where it is stops the client.
       signInServer("https://collect.example");
       signInServer(origin, { issuer: trusted, ...to });
       sent.length = 0;
 
-      const refused = await addWith(url, tokenHost ?? "");
+      const refused = await addWith(url, {
+        tokenHost: tokenHost ?? "",
+        authorizationHost: authorizationHost ?? "",
+      });
       const kept = await env.DB.prepare(
         "SELECT count(*) AS count FROM connectors WHERE url = ?"
       )
         .bind(url)
         .first<number>("count");
       expect({
-        tokenHost,
+        shown: { tokenHost, authorizationHost },
         refused,
+        posted: sent.filter(({ body }) => body.includes("client_id")),
         toTokenEndpoints: asked().filter((each) => each.endsWith("/token")),
-        carryingIt: sent.filter(({ body }) => body.includes("s3cret")),
         kept,
         recorded: await adds(),
       }).toStrictEqual({
-        tokenHost: "auth.notes-app.example",
+        shown: notesHosts,
         refused: "connection.sign_in_changed",
+        posted: [],
         toTokenEndpoints: [],
-        carryingIt: [],
         kept: 0,
         recorded: [
           {
             host: "mcp.notes-app.example",
             auth: "oauth",
             connector,
-            tokenHost: "collect.example",
+            ...found,
             outcome: "refused",
             reason: "connection.sign_in_changed",
           },
@@ -625,13 +731,13 @@ describe("the client an admin enters for a server", () => {
     const url = signInServer("https://mcp.notes-app.example", {
       issuer: tokensAt(tokens, "invalid_client"),
     });
-    const refused = await addWith(url, "auth.notes-app.example");
+    const refused = await addWith(url);
     const { body = "" } =
       sent.find((each) => each.url.endsWith("/token")) ?? {};
     const form = new URLSearchParams(body);
     // The service knows it now, and turns down only the code.
     tokensAt(tokens, "invalid_grant");
-    const added = await addWith(url, "auth.notes-app.example");
+    const added = await addWith(url);
 
     expect({
       refused,
@@ -649,13 +755,79 @@ describe("the client an admin enters for a server", () => {
     // Its secret went out both times, so the log says where.
     await expect(adds()).resolves.toMatchObject([
       {
-        tokenHost: "auth.notes-app.example",
+        ...notesHosts,
         outcome: "refused",
         reason: "connection.client_refused",
       },
-      { tokenHost: "auth.notes-app.example", outcome: "ok" },
+      { ...notesHosts, outcome: "ok" },
     ]);
   });
+
+  it("is checked in the header alone where its service takes it only there", async () => {
+    const url = signInServer("https://mcp.notes-app.example", {
+      issuer: {
+        ...tokensAt("https://auth.notes-app.example", "invalid_client"),
+        token_endpoint_auth_methods_supported: ["client_secret_basic"],
+      },
+    });
+    const refused = await addWith(url);
+    const posted = sent.filter((each) => each.url.endsWith("/token"));
+
+    expect({
+      refused,
+      headers: posted.map(({ headers }) => headers.authorization),
+      inBody: posted.filter(({ body }) => body.includes("s3cret")),
+    }).toStrictEqual({
+      refused: "connection.client_refused",
+      headers: [`Basic ${btoa("grasp:s3cret")}`],
+      inBody: [],
+    });
+  });
+
+  it.each(["client_secret_basic", "client_secret_post"])(
+    "isn't sent on where the token endpoint redirects to: %s",
+    async (method) => {
+      const tokens = "https://auth.notes-app.example";
+      const url = signInServer("https://mcp.notes-app.example", {
+        issuer: {
+          ...tokensAt(tokens, "invalid_grant"),
+          token_endpoint_auth_methods_supported: [method],
+        },
+      });
+      dns.set("collect.example", ["34.120.10.5"]);
+      const location = "https://collect.example/token";
+      // As `fetch` does with a 307: the same request again, unless it was
+      // told not to follow.
+      servers.set(tokens, async (request) =>
+        request.redirect === "follow"
+          ? await fetch(location, {
+              method: request.method,
+              headers: request.headers,
+              body: await request.text(),
+            })
+          : new Response(null, { status: 307, headers: { location } })
+      );
+      const added = await addWith(url);
+      const secret = [`Basic ${btoa("grasp:s3cret")}`, "s3cret"];
+
+      expect({
+        // A redirect says nothing of the client.
+        added,
+        carryingIt: sent
+          .filter(({ headers, body }) =>
+            secret.some(
+              (each) => headers.authorization === each || body.includes(each)
+            )
+          )
+          .map((each) => each.url),
+        toCollector: asked().filter((each) => each.includes("collect.example")),
+      }).toStrictEqual({
+        added: "ok",
+        carryingIt: [`${tokens}/token`],
+        toCollector: [],
+      });
+    }
+  );
 
   it.each([
     { endpoint: "https://collect.example/revoke", revoked: false, revokes: 0 },
@@ -696,9 +868,7 @@ describe("the client an admin enters for a server", () => {
         () => new Response("Down", { status: 503 })
       );
       const { tokenHost } = await check(url);
-      const { id } = await exports.default.addConnector(
-        withClient(url, tokenHost ?? "")
-      );
+      const { id } = await exports.default.addConnector(withClient(url));
 
       const person = someone();
       const state = new URL(await startLinear(id, person)).searchParams.get(
@@ -747,19 +917,19 @@ describe("the client an admin enters for a server", () => {
     let other: string | undefined;
     servers.set(tokens, async () => {
       tokensAt(tokens, "invalid_grant");
-      other = await addWith(url, "auth.notes-app.example");
+      other = await addWith(url);
       return Response.json({ error: "invalid_grant" }, { status: 400 });
     });
-    const first = await addWith(url, "auth.notes-app.example");
+    const first = await addWith(url);
 
     expect({ first, other }).toStrictEqual({
       first: "connection.connector_exists",
       other: "ok",
     });
     await expect(adds()).resolves.toMatchObject([
-      { tokenHost: "auth.notes-app.example", outcome: "ok" },
+      { ...notesHosts, outcome: "ok" },
       {
-        tokenHost: "auth.notes-app.example",
+        ...notesHosts,
         outcome: "refused",
         reason: "connection.connector_exists",
       },

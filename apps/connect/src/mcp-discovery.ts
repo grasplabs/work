@@ -58,7 +58,12 @@ import { readCapped } from "./oauth-client.ts";
 //   sign-in discovered then is still there (mcp-connectors.ts
 //   `signInWith`). A revocation endpoint gets the client too, with a
 //   person's token: one on another host than they saw is not kept.
-//   Accepted: the host is what is compared, so another path on the same
+// - A server that names a trusted host for the client and a page of its own
+//   for people to sign in at, to collect their passwords: the host of the
+//   authorization endpoint is told, shown where it is another, and held to
+//   the same way. No URL the metadata names may hold credentials, which
+//   would put another host's name before the real one.
+// - Accepted: hosts are what is compared, so another path on the same
 //   host counts as the same sign-in service. Whoever runs the host
 //   answers for all of it, and a host is what an admin can judge.
 // - A name that is hostile text: it is kept only if it could be a
@@ -99,7 +104,18 @@ export interface SignIn {
 const unsupported = (): Error =>
   connectionErrors.create("connection.sign_in_unsupported");
 
-const httpsUrlSchema = z.url({ protocol: /^https$/u });
+/**
+ * Whether `url` names nothing but a place: no credentials, which `fetch`
+ * refuses and a browser shows before the host, so one host can pass for
+ * another, and no fragment, which no endpoint has (RFC 6749 §3.1, §3.2).
+ */
+const isPlainUrl = (url: URL): boolean =>
+  url.username === "" && url.password === "" && !url.href.includes("#");
+
+const httpsUrlSchema = z.url({ protocol: /^https$/u }).refine((value) => {
+  const url = URL.parse(value);
+  return url !== null && isPlainUrl(url);
+});
 
 /** A JSON object from `response`, read up to its cap, or undefined. */
 const jsonOf = async (
@@ -478,7 +494,9 @@ const resourceOf = async (
   const pointed = named === undefined ? undefined : URL.parse(named);
   if (
     pointed !== undefined &&
-    (pointed === null || pointed.origin !== server.origin)
+    (pointed === null ||
+      pointed.origin !== server.origin ||
+      !isPlainUrl(pointed))
   ) {
     throw unsupported();
   }
@@ -865,6 +883,18 @@ const introduction = async (
   }
 };
 
+/**
+ * The hosts of `signIn` an admin is shown before they enter a client
+ * (`ServerCheck`): where the client goes, and where people sign in.
+ */
+export const hostsOf = ({
+  tokenEndpoint,
+  authorizationEndpoint,
+}: Pick<SignIn, "tokenEndpoint" | "authorizationEndpoint">) => ({
+  tokenHost: new URL(tokenEndpoint).host,
+  authorizationHost: new URL(authorizationEndpoint).host,
+});
+
 /** What a server that answered 401 needs, by its sign-in's metadata. */
 const signInCheck = async (
   server: URL,
@@ -879,20 +909,25 @@ const signInCheck = async (
       deadline
     );
     if (resource === undefined) {
-      return { name, signIn: "key", tokenHost: null };
+      return { name, signIn: "key", tokenHost: null, authorizationHost: null };
     }
     name = nameOf(server, [resource.resource_name]);
     const signIn = await signInOf(challenge, resource, deadline);
     return {
       name,
       signIn: ownRegistration(signIn) === undefined ? "client" : "registers",
-      tokenHost: new URL(signIn.tokenEndpoint).host,
+      ...hostsOf(signIn),
     };
   } catch (error) {
     if (connectionErrors.codeOf(error) !== "connection.sign_in_unsupported") {
       throw error;
     }
-    return { name, signIn: "unsupported", tokenHost: null };
+    return {
+      name,
+      signIn: "unsupported",
+      tokenHost: null,
+      authorizationHost: null,
+    };
   }
 };
 
@@ -922,6 +957,7 @@ const openCheck = async (
       name: nameOf(server, [info?.title, info?.name]),
       signIn: "key",
       tokenHost: null,
+      authorizationHost: null,
     };
   }
   if (deadline.aborted) {
@@ -931,7 +967,12 @@ const openCheck = async (
     throw connectionErrors.create("connection.server_not_mcp");
   }
   // Any other refusal may be of a caller without the server's key.
-  return { name: nameOf(server, []), signIn: "unknown", tokenHost: null };
+  return {
+    name: nameOf(server, []),
+    signIn: "unknown",
+    tokenHost: null,
+    authorizationHost: null,
+  };
 };
 
 /**
