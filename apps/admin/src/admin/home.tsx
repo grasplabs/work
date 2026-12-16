@@ -240,7 +240,7 @@ const Figures = ({
       <Stat
         change={
           partial
-            ? `Partial count · ${organizationCount(needing.length)} affected`
+            ? `Partial count · items at ${organizationCount(needing.length)}`
             : scope
         }
         label="Open items"

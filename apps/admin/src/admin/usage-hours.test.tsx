@@ -7,6 +7,7 @@ import {
   toldSnapshot,
 } from "../../../deployer/test/snapshots.ts";
 import { act, companies, settle } from "../../test/app.tsx";
+import { allowanceUse } from "./words.ts";
 
 // An organization's AI use and hours, as the browser shows them from the
 // snapshot its core answers, which the Worker passes through unchanged
@@ -541,5 +542,25 @@ describe("an organization's AI use and hours", () => {
         ],
       ],
     });
+  });
+});
+
+describe("monthly AI allowance", () => {
+  it("only signals an overage when priced requests alone exceed the allowance", () => {
+    expect(allowanceUse(100, 100, true)).toStrictEqual({
+      over: false,
+      value: "€100",
+      detail: "Some models have no price",
+    });
+    expect(allowanceUse(100.25, 100, true)).toStrictEqual({
+      over: true,
+      value: "Over allowance",
+      detail: "Priced usage alone exceeds €100",
+    });
+    expect(allowanceUse(100.25, 100, false).detail).toBe("€0.25 over €100");
+    expect(allowanceUse(100.001, 100, false).detail).toBe(
+      "Less than one cent above €100"
+    );
+    expect(allowanceUse(75, 100, false).value).toBe("75%");
   });
 });

@@ -97,6 +97,7 @@ import { EmptyPart } from "./page-part.tsx";
 import { OrganizationPlatformSpend } from "./platform-spend.tsx";
 import { sectionTo, sectionWords } from "./sections.ts";
 import {
+  allowanceUse,
   euro,
   euros,
   formatDay,
@@ -730,37 +731,13 @@ const ContractFigure = ({
       />
     );
   }
-  if (partial && spend > contract.aiIncluded) {
-    return (
-      <Stat
-        label="Contract allowance"
-        value="Over allowance"
-        variant="warning"
-        change={`Priced models alone exceed ${euros(contract.aiIncluded)} in ${formatMonth(month)}`}
-      />
-    );
-  }
-  if (partial) {
-    return (
-      <MissingFigure
-        label="Contract allowance"
-        missing={euros(contract.aiIncluded)}
-        why="Cannot compare while some models lack prices"
-      />
-    );
-  }
-  const covered = contract.aiIncluded;
-  const over = spend > covered;
+  const summary = allowanceUse(spend, contract.aiIncluded, partial);
   return (
     <Stat
-      change={
-        over
-          ? `${euros(spend - covered)} over the ${euros(covered)} monthly allowance in ${formatMonth(month)}`
-          : `of ${euros(covered)} monthly allowance`
-      }
       label="Contract allowance"
-      value={formatPercent(spend / covered)}
-      variant={over ? "warning" : "default"}
+      value={summary.value}
+      variant={summary.over ? "warning" : "default"}
+      change={`${summary.detail} in ${formatMonth(month)}`}
     />
   );
 };

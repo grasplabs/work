@@ -1682,6 +1682,11 @@ describe("finding one thing in Platform's long lists", () => {
     };
     await search("Search organizations needing attention", "gu");
     const byName = listed();
+    const destination = () =>
+      page.container
+        .querySelector('ul[aria-labelledby="needs-a-look"] a')
+        ?.getAttribute("href");
+    const monitoring = destination();
     await search("Search organizations needing attention", "nobody");
     const none = page
       .main()
@@ -1694,7 +1699,11 @@ describe("finding one thing in Platform's long lists", () => {
       byName,
       none,
       cleared: listed(),
+      monitoring,
+      setup: destination(),
     }).toStrictEqual({
+      monitoring: "/organizations/gull/monitoring",
+      setup: "/organizations/acme/setup",
       all: [
         "Fin",
         "Gull",

@@ -304,12 +304,16 @@ const kindsOf = ({ needs, standing }: Looked): string[] => {
   return [...new Set(needs.map(({ kind }) => kindOfNeed[kind]))];
 };
 
-/** One company that needs a look, a row to its Setup: what it needs, its channel and how it stands. */
+/** Open Monitoring for reachability issues and Setup for deployment or release issues. */
 const LookRow = ({ each }: { each: Looked }) => (
   <Item asChild size="sm">
     <Link
       params={{ clientId: each.row.id }}
-      to="/organizations/$clientId/setup"
+      to={
+        each.needs[0]?.kind === "unreachable"
+          ? "/organizations/$clientId/monitoring"
+          : "/organizations/$clientId/setup"
+      }
     >
       <ItemContent>
         <ItemTitle>
@@ -338,7 +342,7 @@ const LookRow = ({ each }: { each: Looked }) => (
 /**
  * What needs a look: releases that didn't import first, each a row to the
  * releases with why and when it's tried again; then the companies, each
- * a row to its Setup: what it needs, its channel and how it stands. A
+ * a link to the page for its first issue. A
  * long list of companies offers a search and a filter by what they need.
  */
 const NeedsALook = ({

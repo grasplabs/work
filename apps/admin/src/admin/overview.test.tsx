@@ -214,7 +214,7 @@ describe("the admin's frame", () => {
       tab: true,
       rows: [
         [
-          expect.stringContaining("Leads pending"),
+          expect.stringContaining("Lead interviews due"),
           "/organizations/acme/interviews",
         ],
         [

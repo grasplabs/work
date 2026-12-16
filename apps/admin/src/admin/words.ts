@@ -207,6 +207,41 @@ const wholePercent = new Intl.NumberFormat("en", {
 export const formatPercent = (share: number): string =>
   wholePercent.format(share);
 
+/** A positive allowance can be exceeded even when part of an estimate is missing. */
+export const allowanceUse = (
+  spend: number,
+  allowance: number,
+  partial: boolean
+) => {
+  const over = spend > allowance;
+  const amount = euro(allowance);
+  if (partial) {
+    return {
+      over,
+      value: over ? "Over allowance" : amount,
+      detail: over
+        ? `Priced usage alone exceeds ${amount}`
+        : "Some models have no price",
+    };
+  }
+  if (over) {
+    const excess = spend - allowance;
+    return {
+      over,
+      value: "Over allowance",
+      detail:
+        excess < 0.01
+          ? `Less than one cent above ${amount}`
+          : `${euro(excess)} over ${amount}`,
+    };
+  }
+  return {
+    over,
+    value: formatPercent(spend / allowance),
+    detail: `of ${amount} monthly allowance`,
+  };
+};
+
 /** "a, b and c". */
 export const formatList = (items: string[]): string =>
   new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(
@@ -445,7 +480,7 @@ export const needLine = (need: Need, view: OrgView): string => {
       return `${need.integration.name} requires a new sign-in. Ask the organization admin to reconnect it.`;
     }
     case "budget": {
-      return `AI usage reached ${euros(need.spend)} in ${formatMonth(need.month)}, above the ${euros(need.included)} monthly contract allowance.`;
+      return `Estimated AI costs exceeded the ${euro(need.included)} monthly allowance in ${formatMonth(need.month)}.`;
     }
     case "overdue": {
       const amount = money(need.amount, need.currency);
@@ -480,12 +515,12 @@ export const needKindLines: Record<Need["kind"], string> = {
   ask: "Open questions from first conversation",
   conflict: "Conflicting organization details",
   agreement: "Agreements pending",
-  lead: "Team leads not yet interviewed",
+  lead: "Lead interviews due",
   quiet: "Low-response teams closing soon",
   blocked: "Workflows with conflicting steps",
   split: "Workflows that may need splitting",
   few: "Workflows with too few interviews",
-  read: "Interviews awaiting review",
+  read: "Review interviews",
   go: "Ready to open",
   short: "Interviews closed below threshold",
   contract: "Contract not signed",

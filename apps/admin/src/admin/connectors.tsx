@@ -571,7 +571,7 @@ export const Connectors = () => {
             <EmptyDescription>
               {none
                 ? "This organization starts by configuring sign-in during onboarding. Other apps can be connected once team leads are named. Waiting on the organization admin."
-                : "This organization’s deployment does not report connected apps or missing workflow connectors yet. Once updated, each connection will appear here with who connected it, when, and its status."}
+                : "Check the workspace release in Setup. An update may be needed to see app connections."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
