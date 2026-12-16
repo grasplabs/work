@@ -257,6 +257,27 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.craft.io/mcp", registration: "dcr" },
   },
   {
+    // Needs Dagster+. The US region's server: the EU region has its own,
+    // mcp.agent.eu.dagster.cloud, and an entry holds one address. Runs it
+    // launches spend Dagster+ credits; reading doesn't, by its pricing page.
+    name: "dagster",
+    title: "Dagster+",
+    catalog: { group: "Data and analytics", categories: ["Data pipelines"] },
+    mcp: { url: "https://mcp.agent.dagster.cloud/mcp", registration: "dcr" },
+  },
+  {
+    // Databox's help centre: every request draws from the account's shared pool
+    // of AI credits.
+    name: "databox",
+    title: "Databox",
+    catalog: { group: "Data and analytics", categories: ["Dashboards"] },
+    mcp: {
+      url: "https://mcp.databox.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
     // Needs the Standard plan or higher, with MCP on in DocSend's company
     // settings (AI use).
     name: "docsend",
@@ -389,6 +410,14 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.helpscout.net/mcp", registration: "dcr" },
   },
   {
+    // The US region's server. The EU region has its own, eu-mcp.honeybadger.io,
+    // and an entry holds one address.
+    name: "honeybadger",
+    title: "Honeybadger",
+    catalog: { group: "Developer tools", categories: ["Error monitoring"] },
+    mcp: { url: "https://mcp.honeybadger.io/mcp", registration: "dcr" },
+  },
+  {
     name: "humaans",
     title: "Humaans",
     catalog: { group: "HR", categories: ["HR"] },
@@ -400,6 +429,12 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Infobip",
     catalog: { group: "Chat", categories: ["Customer messaging"] },
     mcp: { url: "https://mcp.infobip.com/message", registration: "dcr" },
+  },
+  {
+    name: "jam",
+    title: "Jam",
+    catalog: { group: "Developer tools", categories: ["Bug reports"] },
+    mcp: { url: "https://mcp.jam.dev/mcp", registration: "dcr" },
   },
   {
     // Jamie's Pro, Team and Enterprise plans have it.
@@ -431,6 +466,14 @@ export const vendorServers: readonly VendorServer[] = [
         ],
       },
     },
+  },
+  {
+    // Analyzing a page for test ideas, a change, uses an idea credit on the
+    // free plan, by its page for that tool.
+    name: "kameleoon",
+    title: "Kameleoon",
+    catalog: { group: "Data and analytics", categories: ["A/B testing"] },
+    mcp: { url: "https://mcp.kameleoon.com/mcp", registration: "dcr" },
   },
   {
     // Enriching leads spends the company's credits, also when a lead enters or
@@ -590,6 +633,53 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    // Reads by default. In older workspaces an admin turns on creating and
+    // editing studies.
+    name: "lyssna",
+    title: "Lyssna",
+    catalog: { group: "Data and analytics", categories: ["User research"] },
+    mcp: { url: "https://mcp.lyssna.com/mcp", registration: "dcr" },
+  },
+  {
+    // Mapbox bills a company per API request, by its pricing page. Those named
+    // work offline and send none, by its MCP server's page.
+    name: "mapbox",
+    title: "Mapbox",
+    catalog: { group: "Developer tools", categories: ["Maps"] },
+    mcp: {
+      url: "https://mcp.mapbox.com/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "area_tool",
+          "bbox_tool",
+          "bearing_tool",
+          "buffer_tool",
+          "centroid_tool",
+          "convex_tool",
+          "destination_tool",
+          "difference_tool",
+          "distance_tool",
+          "intersect_tool",
+          "length_tool",
+          "midpoint_tool",
+          "nearest_point_on_line_tool",
+          "nearest_point_tool",
+          "points_within_polygon_tool",
+          "simplify_tool",
+          "union_tool",
+        ],
+      },
+    },
+  },
+  {
+    // Needs a Maze plan with its AI features, by its pricing page.
+    name: "maze",
+    title: "Maze",
+    catalog: { group: "Data and analytics", categories: ["User research"] },
+    mcp: { url: "https://connect.maze.co/mcp", registration: "dcr" },
+  },
+  {
     name: "meetgeek",
     title: "MeetGeek",
     catalog: { group: "Files and documents", categories: ["Meeting notes"] },
@@ -601,6 +691,38 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Miro",
     catalog: { group: "Design and media", categories: ["Whiteboard"] },
     mcp: { url: "https://mcp.miro.com/", registration: "dcr" },
+  },
+  {
+    // The US region's server: the EU and India have their own, and an entry
+    // holds one address. An organization admin turns MCP on for accounts from
+    // before August 2026.
+    name: "mixpanel",
+    title: "Mixpanel",
+    catalog: { group: "Data and analytics", categories: ["Product analytics"] },
+    mcp: { url: "https://mcp.mixpanel.com/mcp", registration: "dcr" },
+  },
+  {
+    // Its docs: the server itself isn't metered, but having its agent triage or
+    // troubleshoot an alert uses credits. Those named only read.
+    name: "monte-carlo",
+    title: "Monte Carlo",
+    catalog: { group: "Data and analytics", categories: ["Data quality"] },
+    mcp: {
+      url: "https://mcp.getmontecarlo.com/mcp",
+      registration: "dcr",
+      paid: {
+        except: [
+          "get_agent_metadata",
+          "get_agent_trace",
+          "get_alerts",
+          "get_asset_lineage",
+          "get_monitors",
+          "get_table",
+          "get_use_case_tables",
+          "search",
+        ],
+      },
+    },
   },
   {
     name: "morgen",
@@ -678,6 +800,17 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.plain.com/mcp", registration: "dcr" },
   },
   {
+    // PlanetScale's own address for insights alone. Its main server runs any
+    // SQL on a database, which Grasp couldn't see inside.
+    name: "planetscale",
+    title: "PlanetScale",
+    catalog: { group: "Developer tools", categories: ["Databases"] },
+    mcp: {
+      url: "https://mcp.pscale.dev/mcp/planetscale-insights-only",
+      registration: "dcr",
+    },
+  },
+  {
     // Plivo bills messages, calls and numbers, and its plivo_api_* tools
     // reach its whole API. Free are the shortcuts that only read, none of
     // which its docs mark as costing money, and its docs search.
@@ -719,6 +852,14 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Pylon",
     catalog: { group: "Support", categories: ["Help desk"] },
     mcp: { url: "https://mcp.usepylon.com/", registration: "dcr" },
+  },
+  {
+    // Needs a paid Qase plan or its trial. The main cloud's server: the EU
+    // cloud has its own, mcp-eu.qase.io, and an entry holds one address.
+    name: "qase",
+    title: "Qase",
+    catalog: { group: "Developer tools", categories: ["Test management"] },
+    mcp: { url: "https://mcp.qase.io/mcp", registration: "dcr" },
   },
   {
     // Texts and calls it sends spend the company's Quo credits; reading is
@@ -963,6 +1104,15 @@ export const vendorServers: readonly VendorServer[] = [
     },
   },
   {
+    name: "socket",
+    title: "Socket",
+    catalog: {
+      group: "Developer tools",
+      categories: ["Supply chain security"],
+    },
+    mcp: { url: "https://mcp.socket.dev/", registration: "dcr" },
+  },
+  {
     // Needs Storylane's Starter plan or above.
     name: "storylane",
     title: "Storylane",
@@ -1086,6 +1236,40 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://app.unthread.io/api/mcp", registration: "dcr" },
   },
   {
+    name: "uptimerobot",
+    title: "UptimeRobot",
+    catalog: { group: "Developer tools", categories: ["Uptime monitoring"] },
+    mcp: { url: "https://mcp.uptimerobot.com/mcp", registration: "dcr" },
+  },
+  {
+    // Userpilot sells credits for its AI, and its pages don't say whether calls
+    // use them.
+    name: "userpilot",
+    title: "Userpilot",
+    catalog: { group: "Data and analytics", categories: ["Product analytics"] },
+    mcp: {
+      url: "https://mcp.userpilot.io/mcp",
+      registration: "dcr",
+      paid: true,
+    },
+  },
+  {
+    // Starting a chat and sending it a message, both changes, spend v0 credits.
+    // The tools that read generate nothing.
+    name: "v0",
+    title: "v0",
+    catalog: { group: "Developer tools", categories: ["App building"] },
+    mcp: { url: "https://v0.app/api/mcp", registration: "dcr" },
+  },
+  {
+    // Serves accounts in Vapi's US region only. Placing a call and running a
+    // simulation, both changes, are billed.
+    name: "vapi",
+    title: "Vapi",
+    catalog: { group: "AI", categories: ["Voice agents"] },
+    mcp: { url: "https://mcp.vapi.ai/mcp", registration: "dcr" },
+  },
+  {
     name: "vimcal",
     title: "Vimcal",
     catalog: {
@@ -1093,6 +1277,13 @@ export const vendorServers: readonly VendorServer[] = [
       categories: ["Calendar", "Scheduling"],
     },
     mcp: { url: "https://mcp.vimcal.com/mcp", registration: "dcr" },
+  },
+  {
+    // Reading works on every plan; building reports depends on it.
+    name: "whatagraph",
+    title: "Whatagraph",
+    catalog: { group: "Data and analytics", categories: ["Marketing reports"] },
+    mcp: { url: "https://mcp.whatagraph.com/mcp", registration: "dcr" },
   },
   {
     name: "workable",

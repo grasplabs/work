@@ -3646,6 +3646,10 @@ msgstr "An upload"
 msgid "An upload into the Brain failed"
 msgstr "An upload into the Brain failed"
 
+#: src/connections/descriptions.ts
+msgid "Analyze product usage, funnels, and retention"
+msgstr "Analyze product usage, funnels, and retention"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "and {more} more"
@@ -4968,6 +4972,10 @@ msgid "Build an App to onboard new hires: each person's start date, their checkl
 msgstr "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
 
 #: src/connections/descriptions.ts
+msgid "Build and edit web apps by describing them"
+msgstr "Build and edit web apps by describing them"
+
+#: src/connections/descriptions.ts
 msgid "Build deal rooms, track proposals, and chase signatures"
 msgstr "Build deal rooms, track proposals, and chase signatures"
 
@@ -4979,6 +4987,10 @@ msgstr "Build interactive demos and see how they perform"
 #: src/chat/plan-card.tsx
 msgid "Build it"
 msgstr "Build it"
+
+#: src/connections/descriptions.ts
+msgid "Build voice assistants and review their calls"
+msgstr "Build voice assistants and review their calls"
 
 #: src/chat/home-starters.ts
 msgid "Build your first App"
@@ -5743,13 +5755,25 @@ msgstr "Chats with Grasp"
 msgid "Check again"
 msgstr "Check again"
 
+#: src/connections/descriptions.ts
+msgid "Check data alerts, tables, and lineage"
+msgstr "Check data alerts, tables, and lineage"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Check now"
 
+#: src/connections/descriptions.ts
+msgid "Check open source packages for security risks"
+msgstr "Check open source packages for security risks"
+
 #: src/frame/ai-key-banner.tsx
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Check or replace it in Settings › AI and spend."
+
+#: src/connections/descriptions.ts
+msgid "Check pipeline runs, logs, and data assets"
+msgstr "Check pipeline runs, logs, and data assets"
 
 #: src/connections/find-server.tsx
 msgid "Check that {domain} is exactly the website you know. Grasp can't tell who owns it."
@@ -5774,6 +5798,10 @@ msgstr "Check the file name and format, then try again."
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
 msgstr "Check the instructions."
+
+#: src/connections/descriptions.ts
+msgid "Check uptime, incidents, and response times"
+msgstr "Check uptime, incidents, and response times"
 
 #: ../research/client/enroll.tsx
 msgid "Check your email address and the fields above, then try again."
@@ -9460,6 +9488,10 @@ msgstr "Expires tomorrow at {time}"
 msgid "Explore customer feedback from every channel"
 msgstr "Explore customer feedback from every channel"
 
+#: src/connections/descriptions.ts
+msgid "Explore product usage and draft user surveys"
+msgstr "Explore product usage and draft user surveys"
+
 #: src/chat/home-starters.ts
 msgid "Explore the Brain"
 msgstr "Explore the Brain"
@@ -9834,12 +9866,20 @@ msgid "Find people"
 msgstr "Find people"
 
 #: src/connections/descriptions.ts
+msgid "Find places, directions, and travel times"
+msgstr "Find places, directions, and travel times"
+
+#: src/connections/descriptions.ts
 msgid "Find prospects and run sales sequences"
 msgstr "Find prospects and run sales sequences"
 
 #: src/activity/audit-event.tsx
 msgid "Find similar"
 msgstr "Find similar"
+
+#: src/connections/descriptions.ts
+msgid "Find slow queries, errors, and schema improvements"
+msgstr "Find slow queries, errors, and schema improvements"
 
 #: src/connections/connector-prompts.ts
 msgid "Find the answers that point to a problem we should fix soon"
@@ -13417,6 +13457,14 @@ msgid "Look up and update accounts and opportunities"
 msgstr "Look up and update accounts and opportunities"
 
 #: src/connections/descriptions.ts
+msgid "Look up app errors, outages, and events"
+msgstr "Look up app errors, outages, and events"
+
+#: src/connections/descriptions.ts
+msgid "Look up business metrics across your data sources"
+msgstr "Look up business metrics across your data sources"
+
+#: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Look up calls, voicemail, and faxes, and send texts"
 
@@ -13439,6 +13487,10 @@ msgstr "Look up meetings and group them into projects"
 #: src/connections/descriptions.ts
 msgid "Look up meetings, notes, and call insights"
 msgstr "Look up meetings, notes, and call insights"
+
+#: src/connections/descriptions.ts
+msgid "Look up research studies, results, and transcripts"
+msgstr "Look up research studies, results, and transcripts"
 
 #: src/connections/descriptions.ts
 msgid "Look up training, processes, and who completed them"
@@ -13690,6 +13742,10 @@ msgstr "Manage shared uploads…"
 #: src/connections/descriptions.ts
 msgid "Manage support issues, accounts, and help articles"
 msgstr "Manage support issues, accounts, and help articles"
+
+#: src/connections/descriptions.ts
+msgid "Manage test cases, test runs, and defects"
+msgstr "Manage test cases, test runs, and defects"
 
 #: src/brain/brain-lists.tsx
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
@@ -17792,6 +17848,10 @@ msgstr "Read and send email and manage calendars across providers"
 msgid "Read and update docs and tables, formerly Coda"
 msgstr "Read and update docs and tables, formerly Coda"
 
+#: src/connections/descriptions.ts
+msgid "Read bug recordings, console logs, and network requests"
+msgstr "Read bug recordings, console logs, and network requests"
+
 #: src/apps/draft-changes.tsx
 msgid "Read by <0/>"
 msgstr "Read by <0/>"
@@ -18982,6 +19042,10 @@ msgid "Review in Inbox"
 msgstr "Review in Inbox"
 
 #: src/connections/descriptions.ts
+msgid "Review marketing performance and build reports"
+msgstr "Review marketing performance and build reports"
+
+#: src/connections/descriptions.ts
 msgid "Review recorded meetings and their summaries"
 msgstr "Review recorded meetings and their summaries"
 
@@ -19867,6 +19931,10 @@ msgid "Search tools"
 msgstr "Search tools"
 
 #: src/connections/descriptions.ts
+msgid "Search user research and draft new studies"
+msgstr "Search user research and draft new studies"
+
+#: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"
 msgstr "Search, create, and update pages of the team's wiki"
 
@@ -20301,6 +20369,10 @@ msgstr "Set the link"
 #: src/activity/audit-words.ts
 msgid "Set up a schedule for an agent"
 msgstr "Set up a schedule for an agent"
+
+#: src/connections/descriptions.ts
+msgid "Set up A/B tests and read their results"
+msgstr "Set up A/B tests and read their results"
 
 #: src/home/first-account.tsx
 msgid "Set up Home"

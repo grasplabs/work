@@ -3646,6 +3646,10 @@ msgstr "Un fichier importé"
 msgid "An upload into the Brain failed"
 msgstr "Un import dans le Brain a échoué"
 
+#: src/connections/descriptions.ts
+msgid "Analyze product usage, funnels, and retention"
+msgstr "Analyser l'usage du produit, les entonnoirs et la rétention"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "et {more} de plus"
@@ -4968,6 +4972,10 @@ msgid "Build an App to onboard new hires: each person's start date, their checkl
 msgstr "Créez une App pour accueillir les nouvelles recrues avec leur date d’arrivée, leur liste de tâches et le responsable de chaque tâche."
 
 #: src/connections/descriptions.ts
+msgid "Build and edit web apps by describing them"
+msgstr "Créer et modifier des applications web en les décrivant"
+
+#: src/connections/descriptions.ts
 msgid "Build deal rooms, track proposals, and chase signatures"
 msgstr "Créer des espaces de vente, suivre les propositions et relancer les signatures"
 
@@ -4979,6 +4987,10 @@ msgstr "Créer des démos interactives et suivre leurs résultats"
 #: src/chat/plan-card.tsx
 msgid "Build it"
 msgstr "Construire"
+
+#: src/connections/descriptions.ts
+msgid "Build voice assistants and review their calls"
+msgstr "Créer des assistants vocaux et examiner leurs appels"
 
 #: src/chat/home-starters.ts
 msgid "Build your first App"
@@ -5743,13 +5755,25 @@ msgstr "Échanges avec Grasp"
 msgid "Check again"
 msgstr "Vérifier à nouveau"
 
+#: src/connections/descriptions.ts
+msgid "Check data alerts, tables, and lineage"
+msgstr "Vérifier alertes de données, tables et lignage"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Vérifier maintenant"
 
+#: src/connections/descriptions.ts
+msgid "Check open source packages for security risks"
+msgstr "Vérifier les risques de sécurité des paquets open source"
+
 #: src/frame/ai-key-banner.tsx
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Vérifiez-la ou remplacez-la dans Paramètres › IA et dépenses."
+
+#: src/connections/descriptions.ts
+msgid "Check pipeline runs, logs, and data assets"
+msgstr "Vérifier exécutions de pipelines, journaux et actifs de données"
 
 #: src/connections/find-server.tsx
 msgid "Check that {domain} is exactly the website you know. Grasp can't tell who owns it."
@@ -5774,6 +5798,10 @@ msgstr "Vérifiez le nom et le format du fichier, puis réessayez."
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
 msgstr "Vérifiez les instructions."
+
+#: src/connections/descriptions.ts
+msgid "Check uptime, incidents, and response times"
+msgstr "Vérifier disponibilité, incidents et temps de réponse"
 
 #: ../research/client/enroll.tsx
 msgid "Check your email address and the fields above, then try again."
@@ -9460,6 +9488,10 @@ msgstr "Expire demain à {time}"
 msgid "Explore customer feedback from every channel"
 msgstr "Explorer les retours clients de tous les canaux"
 
+#: src/connections/descriptions.ts
+msgid "Explore product usage and draft user surveys"
+msgstr "Explorer l'usage du produit et préparer des enquêtes utilisateurs"
+
 #: src/chat/home-starters.ts
 msgid "Explore the Brain"
 msgstr "Explorer le Brain"
@@ -9834,12 +9866,20 @@ msgid "Find people"
 msgstr "Trouver des personnes"
 
 #: src/connections/descriptions.ts
+msgid "Find places, directions, and travel times"
+msgstr "Trouver des lieux, des itinéraires et des temps de trajet"
+
+#: src/connections/descriptions.ts
 msgid "Find prospects and run sales sequences"
 msgstr "Trouver des prospects et gérer des séquences de vente"
 
 #: src/activity/audit-event.tsx
 msgid "Find similar"
 msgstr "Similaires"
+
+#: src/connections/descriptions.ts
+msgid "Find slow queries, errors, and schema improvements"
+msgstr "Trouver requêtes lentes, erreurs et améliorations du schéma"
 
 #: src/connections/connector-prompts.ts
 msgid "Find the answers that point to a problem we should fix soon"
@@ -13417,6 +13457,14 @@ msgid "Look up and update accounts and opportunities"
 msgstr "Consulter et mettre à jour comptes et opportunités"
 
 #: src/connections/descriptions.ts
+msgid "Look up app errors, outages, and events"
+msgstr "Consulter erreurs, pannes et événements de vos applications"
+
+#: src/connections/descriptions.ts
+msgid "Look up business metrics across your data sources"
+msgstr "Consulter les indicateurs de toutes vos sources de données"
+
+#: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Consulter appels, messages vocaux et fax, et envoyer des SMS"
 
@@ -13439,6 +13487,10 @@ msgstr "Retrouver des réunions et les regrouper en projets"
 #: src/connections/descriptions.ts
 msgid "Look up meetings, notes, and call insights"
 msgstr "Retrouver réunions, notes et analyses d'appels"
+
+#: src/connections/descriptions.ts
+msgid "Look up research studies, results, and transcripts"
+msgstr "Consulter études, résultats et transcriptions"
 
 #: src/connections/descriptions.ts
 msgid "Look up training, processes, and who completed them"
@@ -13690,6 +13742,10 @@ msgstr "Gérer les fichiers importés partagés…"
 #: src/connections/descriptions.ts
 msgid "Manage support issues, accounts, and help articles"
 msgstr "Gérer demandes d'assistance, comptes et articles d'aide"
+
+#: src/connections/descriptions.ts
+msgid "Manage test cases, test runs, and defects"
+msgstr "Gérer cas de test, campagnes de test et anomalies"
 
 #: src/brain/brain-lists.tsx
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
@@ -17792,6 +17848,10 @@ msgstr "Lire et envoyer des e-mails et gérer des agendas chez plusieurs fournis
 msgid "Read and update docs and tables, formerly Coda"
 msgstr "Lire et mettre à jour documents et tableaux, anciennement Coda"
 
+#: src/connections/descriptions.ts
+msgid "Read bug recordings, console logs, and network requests"
+msgstr "Lire enregistrements de bugs, journaux de console et requêtes réseau"
+
 #: src/apps/draft-changes.tsx
 msgid "Read by <0/>"
 msgstr "Lu par <0/>"
@@ -18982,6 +19042,10 @@ msgid "Review in Inbox"
 msgstr "Examiner dans la boîte de réception"
 
 #: src/connections/descriptions.ts
+msgid "Review marketing performance and build reports"
+msgstr "Examiner les performances marketing et créer des rapports"
+
+#: src/connections/descriptions.ts
 msgid "Review recorded meetings and their summaries"
 msgstr "Consulter les réunions enregistrées et leurs résumés"
 
@@ -19867,6 +19931,10 @@ msgid "Search tools"
 msgstr "Rechercher des outils"
 
 #: src/connections/descriptions.ts
+msgid "Search user research and draft new studies"
+msgstr "Parcourir la recherche utilisateur et préparer de nouvelles études"
+
+#: src/connections/descriptions.ts
 msgid "Search, create, and update pages of the team's wiki"
 msgstr "Rechercher, créer et mettre à jour les pages du wiki d’équipe"
 
@@ -20301,6 +20369,10 @@ msgstr "Définir le lien"
 #: src/activity/audit-words.ts
 msgid "Set up a schedule for an agent"
 msgstr "A configuré une planification pour un agent"
+
+#: src/connections/descriptions.ts
+msgid "Set up A/B tests and read their results"
+msgstr "Configurer des tests A/B et consulter leurs résultats"
 
 #: src/home/first-account.tsx
 msgid "Set up Home"

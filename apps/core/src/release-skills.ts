@@ -4,6 +4,8 @@ import chatResearch from "../skills/chat-research/SKILL.md";
 import homeAttio from "../skills/home-attio/SKILL.md";
 import homeDraft from "../skills/home-draft/SKILL.md";
 import homeTriage from "../skills/home-triage/SKILL.md";
+import mixpanelAnalysis from "../skills/mixpanel-analysis/SKILL.md";
+import mixpanelDashboards from "../skills/mixpanel-dashboards/SKILL.md";
 import notionKnowledgeCapture from "../skills/notion-knowledge-capture/SKILL.md";
 import notionMeetingIntelligence from "../skills/notion-meeting-intelligence/SKILL.md";
 import notionResearchDocumentation from "../skills/notion-research-documentation/SKILL.md";
@@ -23,7 +25,10 @@ import type { ShippedSkill } from "./shipped-skills.ts";
  *
  * The Notion ones are adapted from Notion's own skills (MIT, Copyright
  * 2025 Notion Labs, Inc.; the notice is in each one's LICENSE.txt), and
- * need Notion's search and fetch: nobody without them is given them.
+ * need Notion's search and fetch: nobody without them is given them. The
+ * Mixpanel ones are adapted from skills for its Python library (MIT too,
+ * each with its LICENSE.txt) to the tools of Mixpanel's own MCP server, and
+ * need its queries the same way.
  */
 const skills: readonly ShippedSkill[] = [
   { name: "chat-meeting", text: chatMeeting },
@@ -32,6 +37,8 @@ const skills: readonly ShippedSkill[] = [
   { name: "home-attio", text: homeAttio },
   { name: "home-draft", text: homeDraft },
   { name: "home-triage", text: homeTriage },
+  { name: "mixpanel-analysis", text: mixpanelAnalysis },
+  { name: "mixpanel-dashboards", text: mixpanelDashboards },
   { name: "notion-knowledge-capture", text: notionKnowledgeCapture },
   { name: "notion-meeting-intelligence", text: notionMeetingIntelligence },
   { name: "notion-research-documentation", text: notionResearchDocumentation },
