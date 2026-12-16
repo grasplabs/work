@@ -425,7 +425,9 @@ const serverFor = async (
         throw new McpError("Connect doesn't send that request");
       }
       const headers = new Headers(request.headers);
-      headers.set(credential.header, credential.value);
+      for (const [name, value] of Object.entries(credential.headers)) {
+        headers.set(name, value);
+      }
       const response = await send(
         new Request(request, { headers, redirect: "manual" })
       );

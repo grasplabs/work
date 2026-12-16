@@ -168,7 +168,7 @@ const specBeside = async (
   const spec = await readSpec(
     readFileSync(file, "utf-8"),
     openapi.url,
-    openapi.scheme
+    openapi
   );
   if (spec.sha256 !== openapi.sha256) {
     throw new Error(`${file} isn't the spec ${entry} was generated from`);

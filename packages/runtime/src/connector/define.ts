@@ -30,7 +30,7 @@ import { apiFor, routeOf } from "./api.ts";
 import type { Api, ApiConnector, RouteText, VendorErrors } from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
-import type { DeclaredShapes } from "./declared.ts";
+import type { DeclaredShapes, DeclaredSpec } from "./declared.ts";
 import type { ConnectorEvent } from "./event.ts";
 import type {
   ActionManifest,
@@ -332,6 +332,10 @@ const methodOf = (route: string): string => route.split(" ", 1)[0] ?? "";
 export const page = <const Item extends AnySchema>(item: Item) =>
   v.object({ items: v.array(item), next: v.string().nullable() });
 
+/** As `page`, of a vendor that counts its pages in a number its list takes. */
+export const countedPage = <const Item extends AnySchema>(item: Item) =>
+  v.object({ items: v.array(item), next: v.number().integer().nullable() });
+
 /** How a person signs in to the vendor, as connect runs it. */
 export interface ConnectorAuth {
   readonly signIn: DistributiveOmit<SignInInput, "name">;
@@ -510,8 +514,38 @@ export interface LoginDeclaration<
   expiresIn?: string;
 }
 
-/** What `v.string()` declares, which each login field is, with nothing added. */
+/**
+ * A sign-in with several fields (`auth.fields`), each a `v.string()` the
+ * person gives; the one that names the account, shown where the others
+ * never are; and the headers every request carries: a field's placeholder
+ * (`"{key}"`, replaced by the whole of what the person gave), a constant,
+ * or `{ prefix, base64 }`, text with fields in it, sent in base64 after
+ * `prefix`. Connect keeps them only once `check`, a GET with those headers,
+ * answers with text or a number at the JSON Pointer `holds`.
+ */
+export interface FieldsDeclaration<
+  Fields extends Readonly<Record<string, AnySchema>>,
+> {
+  fields: Fields;
+  account: Extract<keyof Fields, string>;
+  headers: Readonly<
+    Record<string, string | { base64: string; prefix?: string }>
+  >;
+  check: { url: string; holds: string };
+}
+
+/** What `v.string()` declares, which each sign-in field is, with nothing added. */
 const plainText = JSON.stringify(v.string().descriptor);
+
+/** A sign-in's fields, by name; throws for one that isn't a plain `v.string()`. */
+const fieldNames = (fields: Readonly<Record<string, AnySchema>>): string[] => {
+  for (const [name, schema] of Object.entries(fields)) {
+    if (JSON.stringify(schema.descriptor) !== plainText) {
+      throw new Error(`${name}: a sign-in field is a plain v.string()`);
+    }
+  }
+  return Object.keys(fields);
+};
 
 /** The sign-ins connect runs for a connector. Connector code never sees a token. */
 export const auth = Object.freeze({
@@ -610,17 +644,30 @@ export const auth = Object.freeze({
     hosts,
     ...declaration
   }: LoginDeclaration<Fields> &
-    Pick<ConnectorAuth, "hosts">): ConnectorAuth => {
-    for (const [name, schema] of Object.entries(fields)) {
-      if (JSON.stringify(schema.descriptor) !== plainText) {
-        throw new Error(`${name}: a login field is a plain v.string()`);
-      }
-    }
-    return {
-      ...(hosts === undefined ? {} : { hosts }),
-      signIn: { kind: "login", fields: Object.keys(fields), ...declaration },
-    };
-  },
+    Pick<ConnectorAuth, "hosts">): ConnectorAuth => ({
+    ...(hosts === undefined ? {} : { hosts }),
+    signIn: { kind: "login", fields: fieldNames(fields), ...declaration },
+  }),
+  /**
+   * Several fields the person gives, sent in headers on every request
+   * (`FieldsDeclaration`). Throws for a field that isn't a plain
+   * `v.string()`.
+   */
+  fields: <const Fields extends Readonly<Record<string, AnySchema>>>({
+    fields,
+    headers,
+    hosts,
+    ...declaration
+  }: FieldsDeclaration<Fields> &
+    Pick<ConnectorAuth, "hosts">): ConnectorAuth => ({
+    ...(hosts === undefined ? {} : { hosts }),
+    signIn: {
+      kind: "fields",
+      fields: fieldNames(fields),
+      headers: { ...headers },
+      ...declaration,
+    },
+  }),
 });
 
 /**
@@ -709,15 +756,10 @@ interface ApiConnectorDeclaration extends DeclarationBase {
    */
   base?: string;
   /**
-   * The vendor's OpenAPI spec its tools are generated from: where it was
-   * read, its SHA-256, and the security scheme it was read for where the
-   * generator was given one. Connect's build holds the tools to it.
+   * The vendor's OpenAPI spec its tools are generated from, as the
+   * generated file exports it. Connect's build holds the tools to it.
    */
-  openapi?: {
-    readonly url: string;
-    readonly sha256: string;
-    readonly scheme?: string;
-  };
+  openapi?: DeclaredSpec;
   auth: ConnectorAuth;
   /**
    * How its vendor's error answers read, where they differ from

@@ -573,22 +573,25 @@ describe("a client connector's versions", () => {
     const actions = z
       .object({ "items.list": z.looseObject({}) })
       .parse(manifest.actions);
-    /** The manifest, its one action described in `length` characters. */
-    const described = (length: number) => ({
+    /** The manifest with `count` more of its action, each 2 KiB or so. */
+    const described = (count: number) => ({
       ...manifest,
       actions: {
-        "items.list": {
-          ...actions["items.list"],
-          description: "x".repeat(length),
-        },
+        ...actions,
+        ...Object.fromEntries(
+          Array.from({ length: count }, (_, at) => [
+            `items.list${String(at)}`,
+            { ...actions["items.list"], description: "x".repeat(2000) },
+          ])
+        ),
       },
     });
 
     const refusal = await errorOf(
-      async () => await propose(builder, id, answering(described(600 * 1024)))
+      async () => await propose(builder, id, answering(described(300)))
     );
     const keptBefore = await numbersOf(id);
-    const within = await propose(builder, id, answering(described(400 * 1024)));
+    const within = await propose(builder, id, answering(described(200)));
 
     expect({ refusal, keptBefore, within: within.number }).toStrictEqual({
       refusal: {
