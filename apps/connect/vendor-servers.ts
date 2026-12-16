@@ -854,14 +854,6 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.usepylon.com/", registration: "dcr" },
   },
   {
-    // Needs a paid Qase plan or its trial. The main cloud's server: the EU
-    // cloud has its own, mcp-eu.qase.io, and an entry holds one address.
-    name: "qase",
-    title: "Qase",
-    catalog: { group: "Developer tools", categories: ["Test management"] },
-    mcp: { url: "https://mcp.qase.io/mcp", registration: "dcr" },
-  },
-  {
     // Texts and calls it sends spend the company's Quo credits; reading is
     // free.
     name: "quo",

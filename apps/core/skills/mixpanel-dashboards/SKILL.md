@@ -9,7 +9,7 @@ requires:
 
 # Work on Mixpanel dashboards
 
-Read a Mixpanel dashboard (a board) and say what it shows, or plan and build one whose every report has data behind it.
+Read a Mixpanel dashboard (a board) and say what it shows, or plan and build one that answers its readers' questions.
 
 ## Calling Mixpanel
 
@@ -26,7 +26,7 @@ const { output } = await tools.connectionsCall({
 - `List-Dashboards` and `Search-Entities` find a board; `Get-Dashboard` reads its text cards and reports, and `Get-Report` a report with its results.
 - `Get-Business-Context` holds the company's own vocabulary and definitions. `Get-Events`, `List-Properties` and `Get-Property-Values` give the real names to query.
 - `Get-Query-Schema` gives the exact shape of a query of each kind: read it before the first `Run-Query` of that kind.
-- `Create-Dashboard`, `Update-Dashboard` and `Duplicate-Dashboard` change Mixpanel: each waits on a card for your person to confirm, and your step ends there. One change per step.
+- **What asks first:** `Create-Dashboard`, `Update-Dashboard` and `Duplicate-Dashboard`, which change Mixpanel, and `Run-Query`, though it only reads. Each call waits on a card for your person to confirm, and your step ends there: one such call per step. Finding and reading boards and saved reports don't ask.
 - Take the format of text cards, reports and rows from each tool's own input, never from memory.
 - Grasp deletes no boards: your person does that in Mixpanel.
 - A tool your connection doesn't offer stays unavailable for the task: don't call it again.
@@ -35,17 +35,18 @@ const { output } = await tools.connectionsCall({
 ## Explain a board
 
 1. Read the board, and group its reports by the text cards that head each section.
-2. Read each report's results. From a trend take the latest complete period, the change and any break in it; from a funnel the overall conversion and the worst step; from retention the first period, a later one and where the curve flattens; from a flow the main paths.
+2. Read each report's results with `Get-Report`, which asks nobody, rather than running its query again. From a trend take the latest complete period, the change and any break in it; from a funnel the overall conversion and the worst step; from retention the first period, a later one and where the curve flattens; from a flow the main paths.
 3. Connect them: a rise in signups beside a fall in activation is the finding, not two findings.
 4. Give a short overview, then what each section says, then what stands out across them, then what is missing or misleading. Name reports that are empty or broken.
 
 ## Build a board
 
 1. **Settle who reads it and what they decide with it.** One board answers one set of questions.
-2. **Check the data.** Look up the real events, run each query before you plan around it, and drop any with no data.
-3. **Agree on the plan before building.** Show your person the title, the sections, and each report with its event, what it counts and its chart. Start from a layout below.
-4. **Build it in one change** with `Create-Dashboard`: an introduction that says what the board is for and over what period, then for each section a heading card and its reports.
-5. **Check it.** Read the board back, confirm every report has data, and tell your person where it is.
+2. **Find what is already there.** Look up the real events, and the saved reports that already measure what the board needs.
+3. **Agree on the plan before running or building anything.** Show your person the title, the sections, and each report with its event, what it counts and its chart. Start from a layout below.
+4. **Check only what is in doubt.** Use `Run-Query` for a report whose event may have no data or whose definition is uncertain, not for every one, and drop what comes back empty.
+5. **Build it in one change** with `Create-Dashboard`: an introduction that says what the board is for and over what period, then for each section a heading card and its reports.
+6. **Check it.** Read the board and its reports back, name any without data, and tell your person where it is.
 
 ## Change a board
 

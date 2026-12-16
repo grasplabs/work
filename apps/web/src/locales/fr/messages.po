@@ -13743,10 +13743,6 @@ msgstr "Gérer les fichiers importés partagés…"
 msgid "Manage support issues, accounts, and help articles"
 msgstr "Gérer demandes d'assistance, comptes et articles d'aide"
 
-#: src/connections/descriptions.ts
-msgid "Manage test cases, test runs, and defects"
-msgstr "Gérer cas de test, campagnes de test et anomalies"
-
 #: src/brain/brain-lists.tsx
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"

@@ -262,10 +262,6 @@ export const ownDescriptions: Readonly<
       msg`Manage support issues, accounts, and help articles`,
       "Manage support issues, accounts, and help articles"
     ),
-    qase: tagline(
-      msg`Manage test cases, test runs, and defects`,
-      "Manage test cases, test runs, and defects"
-    ),
     "read-ai": tagline(
       msg`Search past meetings and their reports`,
       "Search past meetings and their reports"
