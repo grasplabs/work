@@ -115,7 +115,8 @@ const isEndpoint = (value: string, templates = false): boolean => {
     url.username === "" &&
     url.password === "" &&
     url.port === "" &&
-    url.hash === "" &&
+    // Not even an empty fragment, which the parser gives as no `hash`.
+    !value.includes("#") &&
     (hostPattern.test(url.hostname) ||
       (templates && hostTemplateOf(url.hostname) !== undefined)) &&
     // As written: no case, escapes or dot segments the parser would change.
@@ -857,8 +858,8 @@ const loginSignInSchema = z
           .string()
           .max(512)
           .refine(
-            (value) => isEndpoint(value, true) && urlOf(value)?.search === "",
-            "Not an HTTPS endpoint on a DNS name or a host template, without a query string"
+            (value) => isEndpoint(value, true) && isOriginAndPath(value),
+            "Not an HTTPS endpoint on a DNS name or a host template, without a query string or fragment"
           ),
         json: z
           .record(

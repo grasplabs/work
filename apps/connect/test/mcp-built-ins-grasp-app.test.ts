@@ -527,6 +527,7 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       "in a page of its own",
       (request: string) => new Response(request, { status: 500 }),
       undefined,
+      grasp.secret,
     ],
     [
       "in its error's description",
@@ -536,27 +537,41 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
           { status: 503 }
         ),
       "temporarily_unavailable",
+      grasp.secret,
     ],
     [
       "as its error, the credentials alone",
       (_: string, authorization: string) =>
         Response.json({ error: authorization }, { status: 400 }),
       undefined,
+      grasp.secret,
     ],
     [
       "as its error, the secret alone",
       () => Response.json({ error: grasp.secret }, { status: 400 }),
       undefined,
+      grasp.secret,
+    ],
+    [
+      "as its error, a secret written as a code is",
+      () => Response.json({ error: "notes_client_secret" }, { status: 400 }),
+      undefined,
+      "notes_client_secret",
     ],
   ])(
     "GA1: logs nothing of its secret when the vendor fails a sign-in, a renewal and a revoke, answering with the request %s",
-    async (_, echo, code) => {
-      const server = notesServer();
+    async (_, echo, code, secret) => {
+      const app = { id: grasp.id, secret };
+      const at = withClients({
+        ...appClients,
+        "connector:sample-notes": app,
+      });
+      const server = vendorServer(sampleNotesOrigin, app);
       const anna = someone();
-      const annas = await connect(server, anna);
+      const annas = await connect(server, anna, { at });
       await stale(annas);
       const ben = someone();
-      const bens = await start(ben);
+      const bens = await start(ben, { at });
       servers.set(server.origin, async (request) => {
         if (new URL(request.url).pathname !== "/token") {
           return await server.handle(request);
@@ -570,17 +585,17 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       const before = tokenRequests().length;
       const told: Record<string, string> = {};
       const lines = await logged(async () => {
-        told.signIn = await outcome(finish(ben, server.consent(bens.url)));
-        told.renewal = await outcome(accessTokenFor(env, annas));
+        told.signIn = await outcome(finish(ben, server.consent(bens.url), at));
+        told.renewal = await outcome(accessTokenFor(at, annas));
         told.disconnect = await outcome(
-          disconnect(env, { person: anna, connectionId: annas })
+          disconnect(at, { person: anna, connectionId: annas })
         );
       });
       expect({
         told,
         echoed: tokenRequests()
           .slice(before)
-          .map((each) => carriesSecret(each)),
+          .map((each) => carriesSecret(each, app)),
         // Each failure is logged, with the vendor's code where it is one.
         failures: [
           "oauth.exchange_failed",
@@ -588,8 +603,8 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
           "oauth.revoke_failed",
         ].map((event) => lines.includes(event)),
         code: code === undefined || lines.includes(code),
-        secretLogged: holdsSecret(lines),
-        secretStored: holdsSecret(await everythingStored()),
+        secretLogged: holdsSecret(lines, app),
+        secretStored: holdsSecret(await everythingStored(), app),
       }).toStrictEqual({
         told: {
           signIn: "connection.provider_refused",

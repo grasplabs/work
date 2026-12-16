@@ -1138,9 +1138,11 @@ describe("a connector's definition", () => {
     expect(() => login({ url: "https://files.stock.test/api/login" })).toThrow(
       "The login goes to one of the hosts the credential goes to"
     );
-    expect(() => login({ url: `https://${host}/api/login?as=admin` })).toThrow(
-      "without a query string"
-    );
+    for (const end of ["?as=admin", "?", "#as", "#"]) {
+      expect(() => login({ url: `https://${host}/api/login${end}` })).toThrow(
+        "without a query string or fragment"
+      );
+    }
     expect(() =>
       login({
         fields: { user: v.string(), password: v.string(), code: v.string() },

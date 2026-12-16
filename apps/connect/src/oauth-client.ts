@@ -26,12 +26,47 @@ const maxResponseBytes = 64 * 1024;
 /** Access tokens without an `expires_in` are taken to last an hour. */
 const defaultLifetimeSeconds = 3600;
 /**
- * An OAuth error code as the RFCs and IANA's registry write every one:
- * words in lower case, joined by `_`. RFC 6749 §5.2 lets an `error` hold
- * any printable text, so a provider that echoes its request could put the
- * client's secret there: anything not written as a code is no code.
+ * The OAuth error codes a provider's answer is read for, and logged with:
+ * those the standards define, and no other. RFC 6749 §5.2 lets an `error`
+ * hold any printable text, so a provider that echoes its request could put
+ * the client's secret there: anything but one of these is no code.
  */
-const oauthErrorPattern = /^(?=.{1,64}$)[a-z]+(?:_[a-z]+)*$/u;
+const oauthErrorCodes: ReadonlySet<string> = new Set([
+  // A token endpoint's (RFC 6749 §5.2).
+  "invalid_request",
+  "invalid_client",
+  "invalid_grant",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "invalid_scope",
+  // An authorization endpoint's (RFC 6749 §4.1.2.1), which providers
+  // answer at the token endpoint too.
+  "access_denied",
+  "unsupported_response_type",
+  "server_error",
+  "temporarily_unavailable",
+  // A revocation endpoint's (RFC 7009 §2.2.1).
+  "unsupported_token_type",
+  // A bearer token's (RFC 6750 §3.1).
+  "invalid_token",
+  "insufficient_scope",
+  // A device's sign-in (RFC 8628 §3.5).
+  "authorization_pending",
+  "slow_down",
+  "expired_token",
+  // The `resource` connect asks an MCP server's tokens for (RFC 8707 §2).
+  "invalid_target",
+  // A person to be asked again (OpenID Connect Core §3.1.2.6).
+  "interaction_required",
+  "login_required",
+  "account_selection_required",
+  "consent_required",
+  "invalid_request_uri",
+  "invalid_request_object",
+  "request_not_supported",
+  "request_uri_not_supported",
+  "registration_not_supported",
+]);
 
 /** A token or revocation endpoint turned a request down, or answered badly. */
 export class OAuthResponseError extends Error {
@@ -40,7 +75,7 @@ export class OAuthResponseError extends Error {
 
   constructor(httpStatus: number, oauthError?: string) {
     const code =
-      oauthError !== undefined && oauthErrorPattern.test(oauthError)
+      oauthError !== undefined && oauthErrorCodes.has(oauthError)
         ? oauthError
         : undefined;
     super(
