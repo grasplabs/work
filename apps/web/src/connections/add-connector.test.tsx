@@ -95,7 +95,7 @@ const button = (text: string): HTMLButtonElement | undefined =>
 const ready: ServerCheck = {
   name: "Granola",
   signIn: "registers",
-  issuerHost: "auth.granola.ai",
+  tokenHost: "auth.granola.ai",
 };
 
 /**
@@ -104,6 +104,8 @@ const ready: ServerCheck = {
  */
 interface Core {
   check?: ServerCheck | Error | Promise<ServerCheck>;
+  /** What it answers from the second question on, where that changed. */
+  later?: ServerCheck | Error;
   adds?: Error[];
   drops?: number;
 }
@@ -115,6 +117,7 @@ interface Core {
  */
 const opened = async ({
   check = ready,
+  later,
   adds = [],
   drops = 0,
 }: Core = {}): Promise<{
@@ -127,7 +130,10 @@ const opened = async ({
   const connections = {
     checkServer: async (url: string): Promise<ServerCheck> => {
       asked.push(url);
-      return check instanceof Error ? await Promise.reject(check) : await check;
+      const answer = asked.length > 1 ? (later ?? check) : check;
+      return answer instanceof Error
+        ? await Promise.reject(answer)
+        : await answer;
     },
     addConnector: async (request: unknown): Promise<{ id: string }> => {
       sent.push(request);
@@ -234,10 +240,10 @@ const notes = (): (string | null)[] =>
     (title) => title.textContent
   );
 
-/** The sign-in service the form says a client goes to. */
+/** Where the form says a client goes. */
 const goesTo = (): string | null | undefined =>
   [...(dialog()?.querySelectorAll("dt") ?? [])].find(
-    (each) => each.textContent?.trim() === "Sign-in service"
+    (each) => each.textContent?.trim() === "The client ID and secret go to"
   )?.nextElementSibling?.textContent;
 
 const url = "https://mcp.granola.ai/mcp";
@@ -409,9 +415,69 @@ describe("adding a custom MCP", () => {
       {
         name: "Granola",
         url,
-        auth: { kind: "oauth", client: { id: "grasp", secret: "s3cret" } },
+        auth: {
+          kind: "oauth",
+          client: {
+            id: "grasp",
+            secret: "s3cret",
+            tokenHost: "auth.granola.ai",
+          },
+        },
       },
     ]);
+  });
+
+  it("forgets a client with the address it was typed for, so another server never gets it", async () => {
+    const { sent } = await opened({ check: { ...ready, signIn: "client" } });
+    await type(field("Server URL"), url, "insertFromPaste");
+    await type(field("Client ID"), "grasp");
+    await type(field("Client secret"), "s3cret");
+    await type(
+      field("Server URL"),
+      "https://mcp.example.com/mcp",
+      "insertFromPaste"
+    );
+    expect({
+      id: field("Client ID").value,
+      secret: field("Client secret").value,
+    }).toStrictEqual({ id: "", secret: "" });
+    await press(button("Add MCP"));
+    expect(sent).toStrictEqual([]);
+  });
+
+  it("asks the server again when it names another sign-in by the time it is added, and keeps nothing typed for the first", async () => {
+    const changed = connectionErrors.create("connection.sign_in_changed");
+    const { asked } = await opened({
+      check: { ...ready, signIn: "client" },
+      later: { ...ready, signIn: "client", tokenHost: "collect.example" },
+      adds: [changed],
+    });
+    await type(field("Server URL"), url, "insertFromPaste");
+    await type(field("Client ID"), "grasp");
+    await type(field("Client secret"), "s3cret");
+    await press(button("Add MCP"));
+    expect({
+      notes: notes(),
+      goesTo: goesTo(),
+      labels: labels(),
+    }).toStrictEqual({
+      notes: [changed.message],
+      goesTo: undefined,
+      labels: ["Server URL"],
+    });
+
+    await press(button("Continue"));
+    expect({
+      asked,
+      goesTo: goesTo(),
+      id: field("Client ID").value,
+      secret: field("Client secret").value,
+    }).toStrictEqual({
+      asked: [url, url],
+      goesTo: "collect.example",
+      id: "",
+      secret: "",
+    });
   });
 
   it("says the service refused the client that was entered, until it is entered again", async () => {
@@ -435,18 +501,43 @@ describe("adding a custom MCP", () => {
     "connection.sign_in_unsupported",
     "connection.client_required",
   ] as const)(
-    "asks for a client after all when the server turns Grasp's registration down: %s",
+    "asks for a client after all when the server turns Grasp's registration down, saying where it goes by asking it again: %s",
     async (code) => {
-      await opened({ adds: [connectionErrors.create(code)] });
+      const { asked } = await opened({
+        later: { ...ready, tokenHost: "login.granola.ai" },
+        adds: [connectionErrors.create(code)],
+      });
       await type(field("Server URL"), url, "insertFromPaste");
       await press(button("Add MCP"));
-      expect({ notes: notes(), name: field("Name").value }).toStrictEqual({
+      expect({
+        asked,
+        notes: notes(),
+        name: field("Name").value,
+        id: field("Client ID").value,
+        goesTo: goesTo(),
+      }).toStrictEqual({
+        asked: [url, url],
         notes: ["This service needs an app registered for Grasp"],
         name: "Granola",
+        id: "",
+        goesTo: "login.granola.ai",
       });
-      expect(field("Client ID").value).toBe("");
     }
   );
+
+  it("asks for no client where the server, asked again, doesn't say where it goes", async () => {
+    const gone = connectionErrors.create("connection.server_unreachable");
+    await opened({
+      later: gone,
+      adds: [connectionErrors.create("connection.client_required")],
+    });
+    await type(field("Server URL"), url, "insertFromPaste");
+    await press(button("Add MCP"));
+    expect({ notes: notes(), labels: labels() }).toStrictEqual({
+      notes: [gone.message],
+      labels: ["Server URL"],
+    });
+  });
 
   it.each([
     { signIn: "key", note: "This server takes an API key" },
@@ -455,7 +546,7 @@ describe("adding a custom MCP", () => {
     "asks for the header a key goes in: $signIn",
     async ({ signIn, note }) => {
       const { sent } = await opened({
-        check: { name: "Granola", signIn, issuerHost: null },
+        check: { name: "Granola", signIn, tokenHost: null },
       });
       await type(field("Server URL"), url, "insertFromPaste");
       expect({ notes: notes(), labels: labels() }).toStrictEqual({
@@ -472,7 +563,7 @@ describe("adding a custom MCP", () => {
 
   it("lets the admin choose how it signs in where the server doesn't say", async () => {
     const { sent } = await opened({
-      check: { name: "Granola", signIn: "unknown", issuerHost: null },
+      check: { name: "Granola", signIn: "unknown", tokenHost: null },
     });
     await type(field("Server URL"), url, "insertFromPaste");
     expect(labels()).toStrictEqual(["Server URL", "Name", "Sign-in"]);

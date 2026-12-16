@@ -57,7 +57,7 @@ import { RedirectAddress } from "./redirect-address.tsx";
 // asks only for what that leaves open, an app registered at the service or
 // the header a key goes in, and shows the name it found. A client goes to
 // the sign-in the server names, so it is never sent before the form showed
-// whose that is. A server inside
+// where that is, and what was shown goes along for connect to hold it to. A server inside
 // the company network, which few have, is folded away under Advanced
 // options: nothing asks it before it is added. A server that is in the
 // catalog already is one press away instead.
@@ -158,11 +158,12 @@ const sendsClient = (
 
 /**
  * What was typed, as core takes it, of the fields the form shows for
- * `signIn` alone: a client typed for another server never goes along.
+ * `signIn` alone, a client with the host the form said it goes to.
  */
 const inputOf = (
   typed: TypedConnector,
-  signIn: SignIn | undefined
+  signIn: SignIn | undefined,
+  tokenHost: string | null
 ): ConnectorInput => {
   const server = {
     name: typed.name.trim(),
@@ -182,6 +183,8 @@ const inputOf = (
         client: {
           id,
           ...(clientSecret === "" ? {} : { secret: clientSecret }),
+          // None is refused, never sent unseen.
+          tokenHost: tokenHost ?? "",
         },
       }),
     },
@@ -242,8 +245,8 @@ export const useConnectorForm = (
   const [typed, setTyped] = useState(start);
   // Of the server at the typed address alone: another address, another one.
   const [signIn, setSignIn] = useState(proposedSignIn(start));
-  /** Whose sign-in gets the client, as the server named it. */
-  const [issuerHost, setIssuerHost] = useState<string | null>(null);
+  /** Where the client goes, as the server named it and the form shows. */
+  const [tokenHost, setTokenHost] = useState<string | null>(null);
   // The name the server was found with, which goes with its address.
   const [found, setFound] = useState("");
   const [advanced, setAdvanced] = useState(start.companyNetwork);
@@ -267,11 +270,14 @@ export const useConnectorForm = (
       ...typed,
       url,
       name: typed.name === found ? "" : typed.name,
+      // Of the server they were typed for alone.
+      clientId: "",
+      clientSecret: "",
     };
     setTyped(next);
     setFound("");
     setSignIn(undefined);
-    setIssuerHost(null);
+    setTokenHost(null);
     setExisting(undefined);
     setProblem(undefined);
     return next;
@@ -314,12 +320,16 @@ export const useConnectorForm = (
     return about === server.current ? answer : undefined;
   };
 
+  /**
+   * Adds `connector`, saying why it can't be; whether the server takes no
+   * client but one entered for it, whatever it said when it was asked.
+   */
   const add = async (
     session: Session,
     connector: TypedConnector,
     known: SignIn | undefined
-  ): Promise<void> => {
-    const input = inputOf(connector, known);
+  ): Promise<boolean> => {
+    const input = inputOf(connector, known, tokenHost);
     // Read here only to say which field is wrong; core and connect read it
     // again. The schema takes plain HTTP for a server in the company
     // network, which its manifest holds it to; anywhere else it is refused
@@ -334,7 +344,7 @@ export const useConnectorForm = (
       .safeParse(input);
     if (!parsed.success) {
       setProblem(problemOf(parsed.error.issues[0], connector.companyNetwork));
-      return;
+      return false;
     }
     let added: { id: string };
     try {
@@ -343,36 +353,42 @@ export const useConnectorForm = (
       const code = connectionErrors.codeOf(error);
       if (code === "connection.client_refused") {
         setProblem(i18n._(problemTexts.clientRefused));
-        return;
+        return false;
       }
-      // A server that said it registers clients, then turned Grasp's
-      // registration down, takes only those its service issued.
+      if (code === "connection.sign_in_changed") {
+        // What was typed was for the sign-in the form showed, so it goes
+        // with it: the server is asked again first.
+        setSignIn(undefined);
+        setTokenHost(null);
+        setTyped((before) => ({ ...before, clientId: "", clientSecret: "" }));
+      }
       if (
         code === "connection.client_required" ||
         (code === "connection.sign_in_unsupported" && known === "registers")
       ) {
-        setSignIn("client");
-        return;
+        return true;
       }
       throw error;
     }
     change({ clientSecret: "" });
     onAdded(added.id, input);
+    return false;
   };
 
   /**
    * Asks the server `connector` names how it signs in, for the form to show
-   * what is left to enter; with nothing left and a name it had already, it
-   * is added at once where the button asked (`adding`).
+   * what is left to enter. With nothing left, what to add it with. A server
+   * that `refusedGrasp`, having said it registers clients, takes only those
+   * its service issued.
    */
   const check = async (
     connector: TypedConnector,
-    adding: boolean
-  ): Promise<void> => {
+    refusedGrasp = false
+  ): Promise<TypedConnector | undefined> => {
     const url = connector.url.trim();
     if (!publicServerUrlSchema.safeParse(url).success) {
       setProblem(i18n._(problemTexts.url));
-      return;
+      return undefined;
     }
     const answer = await attempt(
       async (session) => await session.connections.checkServer(url),
@@ -380,7 +396,7 @@ export const useConnectorForm = (
       { repeatable: true }
     );
     if (answer === undefined) {
-      return;
+      return undefined;
     }
     const named = connector.name.trim() !== "";
     const next: TypedConnector = {
@@ -391,20 +407,42 @@ export const useConnectorForm = (
           ? "header"
           : "oauth",
     };
-    // A client proposed for a server that would take Grasp without one is
-    // still the one to add it with.
-    const known =
-      answer.signIn === "registers" && sendsClient(connector, signIn)
-        ? "proposed"
-        : answer.signIn;
+    let known: SignIn = answer.signIn;
+    if (known === "registers" && refusedGrasp) {
+      known = "client";
+    } else if (known === "registers" && sendsClient(connector, signIn)) {
+      // A client proposed for a server that would take Grasp without one is
+      // still the one to add it with.
+      known = "proposed";
+    }
     setTyped(next);
     setFound(named ? found : next.name);
     setSignIn(known);
-    setIssuerHost(answer.issuerHost);
-    if (adding && named && known === "registers") {
-      await attempt(async (session) => {
-        await add(session, next, known);
-      });
+    setTokenHost(answer.tokenHost);
+    return known === "registers" ? next : undefined;
+  };
+
+  /** Adds `connector`, or asks its server again when that needs a client. */
+  const addOrAsk = async (
+    connector: TypedConnector,
+    known: SignIn | undefined
+  ): Promise<void> => {
+    const needsClient = await attempt(
+      async (session) => await add(session, connector, known)
+    );
+    if (needsClient === true) {
+      // Nothing of the earlier answer stands, if this one fails too.
+      setSignIn(undefined);
+      setTokenHost(null);
+      await check(connector, true);
+    }
+  };
+
+  /** What the button does where the server wasn't asked yet. */
+  const checkOrAdd = async (): Promise<void> => {
+    const ready = await check(typed);
+    if (ready !== undefined && typed.name.trim() !== "") {
+      await addOrAsk(ready, "registers");
     }
   };
 
@@ -422,20 +460,18 @@ export const useConnectorForm = (
         !next.companyNetwork &&
         publicServerUrlSchema.safeParse(url.trim()).success
       ) {
-        void check(next, false);
+        void check(next);
       }
     },
     submit: (): void => {
       if (action.busy) {
         return;
       }
-      // A client is sent only once the form showed whose sign-in gets it.
-      if (checked && (issuerHost !== null || !sendsClient(typed, signIn))) {
-        void attempt(async (session) => {
-          await add(session, typed, signIn);
-        });
+      // A client is sent only once the form showed where it goes.
+      if (checked && (tokenHost !== null || !sendsClient(typed, signIn))) {
+        void addOrAsk(typed, signIn);
       } else {
-        void check(typed, true);
+        void checkOrAdd();
       }
     },
     /** Whether the button adds the server, rather than asks it first. */
@@ -443,7 +479,7 @@ export const useConnectorForm = (
     /** Whether a name was given from the start, so its field always shows. */
     named: start.name !== "",
     signIn: typed.companyNetwork ? undefined : signIn,
-    issuerHost,
+    tokenHost,
     advanced,
     setAdvanced,
     existing,
@@ -530,7 +566,7 @@ export const ConnectorForm = ({
     checked,
     named,
     signIn,
-    issuerHost,
+    tokenHost,
     advanced,
     setAdvanced,
     existing,
@@ -658,20 +694,20 @@ export const ConnectorForm = ({
       {asksForClient(typed, signIn) ? (
         <>
           <RedirectAddress size="sm" />
-          {issuerHost === null ? null : (
+          {tokenHost === null ? null : (
             <Field>
               <KeyValueList
                 items={[
                   {
-                    id: "issuer",
-                    label: t`Sign-in service`,
-                    value: issuerHost,
+                    id: "tokenHost",
+                    label: t`The client ID and secret go to`,
+                    value: tokenHost,
                     mono: true,
                   },
                 ]}
               />
               <FieldDescription>
-                {t`The client ID and secret go to this service. Add the server only if you trust it with them.`}
+                {t`Add the server only if you trust this address with them.`}
               </FieldDescription>
             </Field>
           )}

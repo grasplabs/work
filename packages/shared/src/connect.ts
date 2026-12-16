@@ -289,10 +289,16 @@ export const connectorKeyHeaderSchema = z
     "A header connect sets itself"
   );
 
-/** The client a server's vendor issued for Grasp, as an admin enters it. */
+/**
+ * The client a server's vendor issued for Grasp, as an admin enters it,
+ * and the host they were shown it goes to (`ServerCheck.tokenHost`).
+ * Connect sends it nowhere else: a server may name another sign-in by the
+ * time it is added.
+ */
 const connectorClientSchema = z.strictObject({
   id: z.string().min(1).max(512),
   secret: z.string().min(1).max(4096).optional(),
+  tokenHost: z.string().min(1).max(connectorUrlMaxLength),
 });
 
 /**
@@ -393,11 +399,12 @@ export interface ServerCheck {
    */
   signIn: "registers" | "client" | "key" | "unsupported" | "unknown";
   /**
-   * The host people sign in at (its issuer's), for `registers` and
-   * `client`: whose sign-in gets the client an admin enters, so they see
-   * it first. `null` for the others, which name none Grasp can use.
+   * The host of its sign-in's token endpoint, for `registers` and
+   * `client`: where the client an admin enters goes, so they see it first
+   * and send it along (`addConnectorSchema`). `null` for the others, which
+   * name none Grasp can use.
    */
-  issuerHost: string | null;
+  tokenHost: string | null;
 }
 
 /**
@@ -3658,6 +3665,12 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.client_refused":
     "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.",
+  /**
+   * The token endpoint a server names as it is added is on another host
+   * than the admin was shown: the client they entered was sent nowhere.
+   */
+  "connection.sign_in_changed":
+    "This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names.",
   /** Which connector holds the server is in the details (`connectorExistsSchema`). */
   "connection.connector_exists": "This MCP server is already added.",
   "connection.company_network_unavailable":

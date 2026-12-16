@@ -2850,6 +2850,10 @@ msgstr "Añadir la dirección de {name}"
 msgid "Add the first step"
 msgstr "Añadir el primer paso"
 
+#: src/connections/connector-form.tsx
+msgid "Add the server only if you trust this address with them."
+msgstr "Añade el servidor solo si confías en esta dirección para entregárselos."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Add the trigger"
 msgstr "Añadir el disparador"
@@ -20029,10 +20033,6 @@ msgstr "Inicio de sesión"
 msgid "Sign-in isn’t set up for this workspace yet, so nobody can sign in. Grasp sets it up."
 msgstr "El inicio de sesión aún no está configurado para este espacio de trabajo, así que nadie puede iniciar sesión. Grasp lo configura."
 
-#: src/connections/connector-form.tsx
-msgid "Sign-in service"
-msgstr "Servicio de inicio de sesión"
-
 #: src/sign-in-errors.ts
 msgid "Sign-in took too long or was started in another browser. Sign in again."
 msgstr "El inicio de sesión tardó demasiado o se empezó en otro navegador. Vuelve a iniciar sesión."
@@ -22033,8 +22033,8 @@ msgid "The client ID {app} shows for the app you registered."
 msgstr "El ID de cliente que {app} muestra para la aplicación que registraste."
 
 #: src/connections/connector-form.tsx
-msgid "The client ID and secret go to this service. Add the server only if you trust it with them."
-msgstr "El ID y el secreto de cliente se envían a este servicio. Añade el servidor solo si confías en él para dárselos."
+msgid "The client ID and secret go to"
+msgstr "El ID y el secreto de cliente se envían a"
 
 #: src/error-words.ts
 msgid "The code package library can't be reached right now. Try again in a minute."
@@ -23983,6 +23983,10 @@ msgstr "Esta puntuación mide cuánto descubrió el entrevistador, no a ti."
 #: src/connections/connector-form.tsx
 msgid "This server is ready to add"
 msgstr "Este servidor está listo para añadirse"
+
+#: src/error-words.ts
+msgid "This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names."
+msgstr "Este servidor indica ahora otro servicio de inicio de sesión, así que no se han enviado el ID ni el secreto de cliente. Comprueba el servidor de nuevo e introdúcelos solo si confías en el servicio que indica."
 
 #: src/connections/connector-form.tsx
 msgid "This server takes an API key"

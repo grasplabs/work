@@ -51,9 +51,12 @@ import { readCapped } from "./oauth-client.ts";
 //   calls itself, at the same address. Each check, and each one refused,
 //   is in the audit log with who asked and the host.
 // - A server that names a sign-in of someone else's choosing, to collect
-//   the client an admin registered: the check names the sign-in's host,
-//   and the page shows it before the client goes there. The issuer's own
-//   metadata, read from that host, says where the client is sent.
+//   the client an admin registered: the check names the host of the token
+//   endpoint, where a client goes, and the page shows it first. A server
+//   that names another one once the admin trusted that: the host they saw
+//   comes with the client, and adding sends and keeps nothing unless the
+//   sign-in discovered then is still there (mcp-connectors.ts
+//   `signInWith`).
 // - A name that is hostile text: it is kept only if it could be a
 //   connector's title (one line of at most 80 characters that all show),
 //   nothing else the server says is passed on, and the page shows it as
@@ -872,20 +875,20 @@ const signInCheck = async (
       deadline
     );
     if (resource === undefined) {
-      return { name, signIn: "key", issuerHost: null };
+      return { name, signIn: "key", tokenHost: null };
     }
     name = nameOf(server, [resource.resource_name]);
     const signIn = await signInOf(challenge, resource, deadline);
     return {
       name,
       signIn: ownRegistration(signIn) === undefined ? "client" : "registers",
-      issuerHost: new URL(signIn.issuer).host,
+      tokenHost: new URL(signIn.tokenEndpoint).host,
     };
   } catch (error) {
     if (connectionErrors.codeOf(error) !== "connection.sign_in_unsupported") {
       throw error;
     }
-    return { name, signIn: "unsupported", issuerHost: null };
+    return { name, signIn: "unsupported", tokenHost: null };
   }
 };
 
@@ -914,7 +917,7 @@ const openCheck = async (
     return {
       name: nameOf(server, [info?.title, info?.name]),
       signIn: "key",
-      issuerHost: null,
+      tokenHost: null,
     };
   }
   if (deadline.aborted) {
@@ -924,7 +927,7 @@ const openCheck = async (
     throw connectionErrors.create("connection.server_not_mcp");
   }
   // Any other refusal may be of a caller without the server's key.
-  return { name: nameOf(server, []), signIn: "unknown", issuerHost: null };
+  return { name: nameOf(server, []), signIn: "unknown", tokenHost: null };
 };
 
 /**

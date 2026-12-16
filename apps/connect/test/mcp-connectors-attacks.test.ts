@@ -921,7 +921,10 @@ describe("a connector made from a URL, as core sends it", () => {
         code: notes.code.replaceAll(notes.id, asked.id),
       },
       unloadable: { ...asked, code: "export default {};" },
-      client: { ...asked, client: { id: "a-client" } },
+      client: {
+        ...asked,
+        client: { id: "a-client", tokenHost: new URL(linear.url).host },
+      },
       networkInSource: {
         ...keyed,
         source: keyed.source.replace("} },", `}${inside} },`),

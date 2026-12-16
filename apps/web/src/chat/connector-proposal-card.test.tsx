@@ -100,7 +100,7 @@ const renderCard = async (
       return await Promise.resolve({
         name: "Its own name",
         signIn,
-        issuerHost:
+        tokenHost:
           signIn === "registers" || signIn === "client"
             ? "auth.granola.ai"
             : null,
@@ -230,13 +230,17 @@ describe(ConnectorProposalCard, () => {
         url: "https://mcp.granola.ai/mcp",
         auth: {
           kind: "oauth",
-          client: { id: "grasp-client", secret: "vendor-issued" },
+          client: {
+            id: "grasp-client",
+            secret: "vendor-issued",
+            tokenHost: "auth.granola.ai",
+          },
         },
       },
     ]);
   });
 
-  it("shows the client ID a proposal fills in, with the redirect URL to register, and sends it as it stands once the admin saw whose sign-in gets it", async () => {
+  it("shows the client ID a proposal fills in, with the redirect URL to register, and sends it as it stands once the admin saw where it goes", async () => {
     const { asked, sent } = await renderCard({
       kind: "add_mcp",
       name: "Granola",
@@ -267,7 +271,10 @@ describe(ConnectorProposalCard, () => {
         {
           name: "Granola",
           url: "https://mcp.granola.ai/mcp",
-          auth: { kind: "oauth", client: { id: "grasp-client" } },
+          auth: {
+            kind: "oauth",
+            client: { id: "grasp-client", tokenHost: "auth.granola.ai" },
+          },
         },
       ],
     });

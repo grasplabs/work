@@ -43,7 +43,7 @@ import {
   enteredClient,
   isPinned,
 } from "./mcp-discovery.ts";
-import type { GivenClient, PinnedSignIn } from "./mcp-discovery.ts";
+import type { GivenClient, PinnedSignIn, SignIn } from "./mcp-discovery.ts";
 import { McpError, modernMcpServer } from "./mcp.ts";
 import { giveUpOwed } from "./owed-revokes.ts";
 import { appClient, appProvider, providerFor } from "./providers.ts";
@@ -323,20 +323,19 @@ export const graspClientOf = (
 };
 
 /**
- * What connector `id` keeps of the sign-in of its server at `server`:
- * learned from the server (mcp-discovery.ts), and the client connect
- * signs in as there, the one it was `given` (an admin's, its secret
- * sealed; Grasp's app, by its ID alone) or one it registered for the
- * deployment at `origin`.
+ * What connector `id` keeps of `signIn`, its server's sign-in as it was
+ * learned there (mcp-discovery.ts `discoverSignIn`), and the client
+ * connect signs in as there, the one it was `given` (an admin's, its
+ * secret sealed; Grasp's app, by its ID alone) or one it registered for
+ * the deployment at `origin`.
  */
 export const signInRow = async (
   vault: Vault,
   id: string,
-  server: URL,
+  signIn: SignIn,
   origin: string,
   given?: GivenClient
 ) => {
-  const signIn = await discoverSignIn(server);
   const client = await clientFor(signIn, origin, given);
   return {
     resource: signIn.resource,
@@ -514,7 +513,7 @@ const builtInState = async (
   return await signInRow(
     vault,
     name,
-    new URL(mcp.url),
+    await discoverSignIn(new URL(mcp.url)),
     new URL(origin).origin,
     given
   );

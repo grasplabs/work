@@ -2850,6 +2850,10 @@ msgstr "Adres van {name} toevoegen"
 msgid "Add the first step"
 msgstr "Eerste stap toevoegen"
 
+#: src/connections/connector-form.tsx
+msgid "Add the server only if you trust this address with them."
+msgstr "Voeg de server alleen toe als je ze aan dit adres toevertrouwt."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Add the trigger"
 msgstr "Trigger toevoegen"
@@ -20029,10 +20033,6 @@ msgstr "Inloggen"
 msgid "Sign-in isn’t set up for this workspace yet, so nobody can sign in. Grasp sets it up."
 msgstr "Inloggen is nog niet ingesteld voor deze werkruimte, dus niemand kan inloggen. Grasp stelt het in."
 
-#: src/connections/connector-form.tsx
-msgid "Sign-in service"
-msgstr "Inlogdienst"
-
 #: src/sign-in-errors.ts
 msgid "Sign-in took too long or was started in another browser. Sign in again."
 msgstr "Inloggen duurde te lang of is in een andere browser gestart. Log opnieuw in."
@@ -22033,8 +22033,8 @@ msgid "The client ID {app} shows for the app you registered."
 msgstr "De client-ID die {app} toont voor de app die je hebt geregistreerd."
 
 #: src/connections/connector-form.tsx
-msgid "The client ID and secret go to this service. Add the server only if you trust it with them."
-msgstr "De client-ID en het clientgeheim gaan naar deze dienst. Voeg de server alleen toe als je ze daaraan toevertrouwt."
+msgid "The client ID and secret go to"
+msgstr "De client-ID en het clientgeheim gaan naar"
 
 #: src/error-words.ts
 msgid "The code package library can't be reached right now. Try again in a minute."
@@ -23983,6 +23983,10 @@ msgstr "Deze score gaat over hoeveel de interviewer te weten kwam, niet over jou
 #: src/connections/connector-form.tsx
 msgid "This server is ready to add"
 msgstr "Deze server kan worden toegevoegd"
+
+#: src/error-words.ts
+msgid "This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names."
+msgstr "Deze server noemt nu een andere inlogdienst, dus de client-ID en het clientgeheim zijn niet verstuurd. Controleer de server opnieuw en vul ze alleen in als je de genoemde dienst vertrouwt."
 
 #: src/connections/connector-form.tsx
 msgid "This server takes an API key"
