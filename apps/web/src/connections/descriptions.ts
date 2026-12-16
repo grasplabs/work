@@ -42,6 +42,10 @@ export const ownDescriptions: Readonly<
     ),
   },
   connector: {
+    apollo: tagline(
+      msg`Find prospects and run sales sequences`,
+      "Find prospects and run sales sequences"
+    ),
     ashby: tagline(
       msg`Review candidates, interviews, and hiring pipelines`,
       "Review candidates, interviews, and hiring pipelines"
@@ -68,6 +72,22 @@ export const ownDescriptions: Readonly<
       msg`Manage AI support agents and help desk tickets`,
       "Manage AI support agents and help desk tickets"
     ),
+    clarify: tagline(
+      msg`Keep deals, meetings, and tasks up to date`,
+      "Keep deals, meetings, and tasks up to date"
+    ),
+    clay: tagline(
+      msg`Enrich companies and contacts from many sources`,
+      "Enrich companies and contacts from many sources"
+    ),
+    close: tagline(
+      msg`Track leads, calls, and sales emails`,
+      "Track leads, calls, and sales emails"
+    ),
+    "common-room": tagline(
+      msg`Spot buying signals across your accounts`,
+      "Spot buying signals across your accounts"
+    ),
     enterpret: tagline(
       msg`Explore customer feedback from every channel`,
       "Explore customer feedback from every channel"
@@ -92,6 +112,14 @@ export const ownDescriptions: Readonly<
       msg`Search meeting transcripts and summaries`,
       "Search meeting transcripts and summaries"
     ),
+    folk: tagline(
+      msg`Keep track of contacts and relationships`,
+      "Keep track of contacts and relationships"
+    ),
+    fullenrich: tagline(
+      msg`Find work emails and phone numbers`,
+      "Find work emails and phone numbers"
+    ),
     gem: tagline(
       msg`Source, review, and track candidates`,
       "Source, review, and track candidates"
@@ -103,6 +131,10 @@ export const ownDescriptions: Readonly<
     granola: tagline(
       msg`Review and search meeting notes`,
       "Review and search meeting notes"
+    ),
+    harmonic: tagline(
+      msg`Research startups and the people behind them`,
+      "Research startups and the people behind them"
     ),
     "help-scout": tagline(
       msg`Search support conversations, customers, and reports`,
@@ -122,6 +154,14 @@ export const ownDescriptions: Readonly<
       msg`Find candidates and run outreach sequences with plan credits`,
       "Find candidates and run outreach sequences with plan credits"
     ),
+    "la-growth-machine": tagline(
+      msg`Run outreach across LinkedIn, email, and calls`,
+      "Run outreach across LinkedIn, email, and calls"
+    ),
+    leadfeeder: tagline(
+      msg`See which companies visit your website`,
+      "See which companies visit your website"
+    ),
     leapsome: tagline(
       msg`Look up goals, reviews, feedback, and absences`,
       "Look up goals, reviews, feedback, and absences"
@@ -134,13 +174,25 @@ export const ownDescriptions: Readonly<
       msg`Automate personalized cold outreach`,
       "Automate personalized cold outreach"
     ),
+    lightfield: tagline(
+      msg`Look up and update accounts and opportunities`,
+      "Look up and update accounts and opportunities"
+    ),
     linear: tagline(
       msg`Track issues, cycles, and team projects`,
       "Track issues, cycles, and team projects"
     ),
+    lusha: tagline(
+      msg`Find business contacts and buying signals`,
+      "Find business contacts and buying signals"
+    ),
     meetgeek: tagline(
       msg`Read meeting summaries, highlights, and analytics`,
       "Read meeting summaries, highlights, and analytics"
+    ),
+    navattic: tagline(
+      msg`Build interactive demos and see how they perform`,
+      "Build interactive demos and see how they perform"
     ),
     noota: tagline(
       msg`Search and summarize recorded calls and meetings`,
@@ -149,6 +201,14 @@ export const ownDescriptions: Readonly<
     notion: tagline(
       msg`Search and update pages, wikis, and databases`,
       "Search and update pages, wikis, and databases"
+    ),
+    outreach: tagline(
+      msg`Engage prospects and keep deals moving`,
+      "Engage prospects and keep deals moving"
+    ),
+    pipedrive: tagline(
+      msg`Track deals, leads, and sales activities`,
+      "Track deals, leads, and sales activities"
     ),
     plain: tagline(
       msg`Work through customer support threads`,
@@ -178,9 +238,29 @@ export const ownDescriptions: Readonly<
       msg`Sort feedback, plan the roadmap, and share updates`,
       "Sort feedback, plan the roadmap, and share updates"
     ),
+    smartlead: tagline(
+      msg`Run cold email campaigns and handle replies`,
+      "Run cold email campaigns and handle replies"
+    ),
+    storylane: tagline(
+      msg`Create, share, and analyze product demos`,
+      "Create, share, and analyze product demos"
+    ),
+    streak: tagline(
+      msg`Manage deals and pipelines from Gmail`,
+      "Manage deals and pipelines from Gmail"
+    ),
     supernormal: tagline(
       msg`Look up meetings and group them into projects`,
       "Look up meetings and group them into projects"
+    ),
+    surfe: tagline(
+      msg`Find and enrich business contacts and companies`,
+      "Find and enrich business contacts and companies"
+    ),
+    sybill: tagline(
+      msg`Ask about sales calls and deals`,
+      "Ask about sales calls and deals"
     ),
     tactiq: tagline(
       msg`Find meetings, transcripts, and exact quotes`,
@@ -197,6 +277,10 @@ export const ownDescriptions: Readonly<
     workable: tagline(
       msg`Manage jobs, candidates, and employee records`,
       "Manage jobs, candidates, and employee records"
+    ),
+    zoominfo: tagline(
+      msg`Research companies, contacts, and buyer intent`,
+      "Research companies, contacts, and buyer intent"
     ),
     "superhuman-mail": tagline(
       msg`Search, draft, and send email, and plan meetings`,

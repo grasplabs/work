@@ -562,7 +562,7 @@ describe("the catalog", () => {
       // suites by how many tools each has (login-apps.test.ts,
       // server-address-apps.test.ts).
       {
-        entry: "native:pipedrive",
+        entry: "native:sample-pipedrive",
         group: "Other",
         auth: "key",
       },
@@ -801,7 +801,7 @@ describe("offering catalog entries", () => {
       anna: builtIn(await listed(anna.connections), connector),
     }).toStrictEqual({
       admin: [
-        "pipedrive:true",
+        "sample-pipedrive:true",
         "microsoft:true",
         "google:false",
         "sample-login:true",
@@ -815,7 +815,7 @@ describe("offering catalog entries", () => {
       ],
       ours: false,
       anna: [
-        "native:pipedrive",
+        "native:sample-pipedrive",
         "native:microsoft",
         "native:sample-login",
         "native:sample-deals",
@@ -915,7 +915,7 @@ describe("offering catalog entries", () => {
     const annaAfter = await listed(anna.connections);
     await removeConnectors([connector]);
     expect(builtIn(annaAfter, connector)).toStrictEqual([
-      "native:pipedrive",
+      "native:sample-pipedrive",
       "native:microsoft",
       "native:google",
       "native:sample-login",
