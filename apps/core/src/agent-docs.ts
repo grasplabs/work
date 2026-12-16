@@ -13,7 +13,6 @@ import guides from "#agent-docs";
 
 import { fileLines } from "./agent-builds.ts";
 import { resultLimits } from "./code-mode.ts";
-import { sharedPrefixEnd } from "./prompt-cache.ts";
 import { docsPath } from "./security-headers.ts";
 
 // What the chat's agent knows of building with Grasp: the SDK docs
@@ -22,23 +21,38 @@ import { docsPath } from "./security-headers.ts";
 // an App and a workflow are and how to write them, and their API
 // reference is generated from the SDK's own types.
 //
-// Only a person who builds gets them (`TurnContext.builds`). The guides
-// go whole into the system prompt, right after the building rules, the
-// same text for every chat that builds (build-agent-docs.ts embeds them
-// at build time); the section ends where the part of the prompt every
-// chat shares ends, which the gateway caches apart (prompt-cache.ts). The
-// rest, the API reference above all, the agent finds with `searchDocs`
-// and reads with `readDocs`, from the release's own docs among core's
-// static files, the files docs.ts serves, read at each call: no chat
-// shares a cache or anything else of another's.
+// Only a person who builds gets them (`TurnContext.builds`). Every chat of
+// theirs is told what the guides are and how to read them (`docsSection`);
+// a chat that builds gets them whole in its system prompt (`guidesSection`
+// and `connectorGuideSection`), as chat-guides.ts decides: they are tens
+// of thousands of tokens, which a question about one's mail shouldn't wait
+// on. Each is the same text for every chat that gets it
+// (build-agent-docs.ts embeds them at build time), which the gateway
+// caches apart (prompt-cache.ts). The rest, the API reference above all,
+// the agent finds with `searchDocs` and reads with `readDocs`, from the
+// release's own docs among core's static files, the files docs.ts serves,
+// read at each call: no chat shares a cache or anything else of another's.
 
-/** The docs section of the system prompt: the guides, and how to read on. */
-export const docsSection = [
-  "<docs>",
-  "How to build Apps and workflows with Grasp: the docs of the release this deployment runs. The guides are below in full; follow them, and never guess a shape that they or the API reference don't show. Find anything else with `searchDocs`, which answers the matching lines of each page it finds, and read a page with `readDocs`, from a line on when you know where: the API reference (`/reference` lists a page for each module App code imports), or a page a guide links to, such as `/guides/data`.",
-  guides,
-  sharedPrefixEnd,
-].join("\n");
+/**
+ * The docs section of the system prompt: what the guides are, and how to
+ * read them. The same whether or not the chat's prompt has them whole, so
+ * a chat that comes to build keeps the prompt it had.
+ */
+export const docsSection = `<docs>
+How to build Apps, workflows and connectors with Grasp: the docs of the release this deployment runs. Follow them, and never guess a shape that they don't show. Their guides:
+${guides.list}
+Once this chat builds, your instructions hold the guides it needs in full, in \`<guides>\` and \`<connector-guide>\`. While they don't and the person asks you to build or change something, first read with \`readDocs\` every guide that covers it, to its end, before you write any of it: for an App its project, server functions, data and pages, for a workflow \`/guides/workflows\`, for a connector \`/guides/connectors\`. Find anything else with \`searchDocs\`, which answers the matching lines of each page it finds, and read a page with \`readDocs\`, from a line on when you know where: the API reference (\`/reference\` lists a page for each module App code imports), or a page a guide links to, such as \`/guides/data\`.
+</docs>`;
+
+/** The guides to building Apps and workflows, whole. */
+export const guidesSection = `<guides>
+${guides.building}
+</guides>`;
+
+/** The guide to writing a connector, whole. */
+export const connectorGuideSection = `<connector-guide>
+${guides.connector}
+</connector-guide>`;
 
 /** A file of the release's docs, among core's static files. */
 const assetUrl = (file: string): string => `https://assets${docsPath}${file}`;

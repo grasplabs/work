@@ -12,10 +12,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { agentGuides, guidesDir } from "./agent-guides.ts";
 
-// The guides as core's build embeds them in the chat's agent's system
+// The guides as core's build embeds them for the chat's agent's system
 // prompt (apps/core/build-agent-docs.ts): every guide, whole, by its
-// title and path. A guide the agent's copy can't read fails here, in the
-// pull request that wrote it, not in core's build.
+// title and path, the one to writing a connector apart from those to
+// building Apps and workflows, and a list of them all. If the agent can't
+// read a guide, this test fails in the pull request that added it.
 
 /** A guide file's Markdown, after its frontmatter. */
 const bodyOf = (file: string): string => {
@@ -24,21 +25,27 @@ const bodyOf = (file: string): string => {
 };
 
 describe("the guides the agent reads", () => {
-  it("holds every guide, as written, by its path and title", () => {
+  it("holds every guide, as written, by its path and title, the connectors' apart, and lists them all", () => {
     const guides = agentGuides();
     const files = readdirSync(guidesDir).filter((file) => file.endsWith(".md"));
-
-    expect(files.length).toBeGreaterThan(0);
-    expect(
+    const heldBy = (text: string) =>
       files.filter(
         (file) =>
-          !(
-            guides.includes(
-              `<doc path="/guides/${file.replace(/\.md$/u, "")}"`
-            ) && guides.includes(bodyOf(file))
-          )
-      )
-    ).toStrictEqual([]);
+          text.includes(`<doc path="/guides/${file.replace(/\.md$/u, "")}"`) &&
+          text.includes(bodyOf(file))
+      );
+
+    expect({
+      building: heldBy(guides.building),
+      connector: heldBy(guides.connector),
+      listed: files.filter((file) =>
+        guides.list.includes(`- \`/guides/${file.replace(/\.md$/u, "")}\`: `)
+      ),
+    }).toStrictEqual({
+      building: files.filter((file) => file !== "connectors.md"),
+      connector: ["connectors.md"],
+      listed: files,
+    });
   });
 
   it("puts a guide without a place in the sidebar after those with one", () => {
@@ -46,19 +53,21 @@ describe("the guides the agent reads", () => {
     try {
       writeFileSync(
         path.join(dir, "loose.md"),
-        "---\ntitle: Loose\n---\n\nNo place.\n"
+        "---\ntitle: Loose\ndescription: Has no place.\n---\n\nNo place.\n"
       );
       writeFileSync(
         path.join(dir, "first.md"),
-        "---\ntitle: First\nsidebar:\n  order: 1\n---\n\nFirst place.\n"
+        "---\ntitle: First\ndescription: Comes first.\nsidebar:\n  order: 1\n---\n\nFirst place.\n"
       );
 
-      const guides = agentGuides(dir);
+      const { list, building } = agentGuides(dir);
 
-      expect(guides.indexOf('title="First"')).toBeLessThan(
-        guides.indexOf('title="Loose"')
+      expect(list).toBe(
+        "- `/guides/first`: First. Comes first.\n- `/guides/loose`: Loose. Has no place."
       );
-      expect(guides).toContain("No place.");
+      expect(building).toBe(
+        '<doc path="/guides/first" title="First">\nFirst place.\n</doc>\n\n<doc path="/guides/loose" title="Loose">\nNo place.\n</doc>'
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

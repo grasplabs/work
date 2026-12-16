@@ -1137,6 +1137,9 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       ? chatAskLimits.questions
       : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context);
+  const told = sectionsOf({ context: agent.context, plans });
+  const given = ({ name, text }: (typeof told.before)[number]) =>
+    section(name, () => text ?? undefined, { tag: false });
   // Plan mode: only reads, asks and writes the plan (`AgentScope.plan`).
   const planning = scope.plan === true;
   // The files its runs and tools may write over, as this chat knows them.
@@ -1186,10 +1189,9 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       name: chatAgentName(scope.chatId),
       tools: roundTools(tools),
       sections: [
-        ...sectionsOf({ context: agent.context, plans }).map(({ name, text }) =>
-          section(name, () => text ?? undefined, { tag: false })
-        ),
+        ...told.before.map(given),
         ...(code.sections ?? []),
+        ...told.after.map(given),
       ],
       hooks: [
         codeRunHooks({
