@@ -1489,7 +1489,7 @@ describe("a sync source's index", () => {
       hasMore: true,
       checkpoint: "next",
     });
-    await apply(index, await empty());
+    await index().abandonListing(await here(index(), index.source));
     await apply(index, await empty());
     await expect(deletionsPage(index)).resolves.toBeNull();
     await apply(
@@ -1686,6 +1686,43 @@ describe("a sync source's index", () => {
     });
     expect(replacement.changed).toStrictEqual(["restored"]);
     await expect(drainDeletions(index)).resolves.toStrictEqual(["missing"]);
+  });
+
+  it("never restores readers from a superseded relist snapshot and redelivers the next fresh record", async () => {
+    const index = freshSource();
+    const fresh = await record("file", 2);
+    await listAll(index, [[await record("file")]]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    await apply(
+      index,
+      await relist(index, [await record("other")], { checkpoint: "p2" })
+    );
+    await apply(index, await changes(index, [fresh], { checkpoint: "c2" }));
+    const lost = await stage(index, {
+      ...(await relist(index, [])),
+      record: "brainItem",
+      kept: ["file", "missing"],
+    });
+    // This replacement read still belongs to the snapshot before c2.
+    const replacement = await stage(index, {
+      ...(await relist(index, [await record("file")])),
+      record: "brainItem",
+    });
+    expect({
+      changed: replacement.changed,
+      verified: replacement.listedAt,
+    }).toStrictEqual({ changed: [], verified: undefined });
+    await expect(index().commit(lost.pageId)).resolves.toBe("stale");
+    await index().commit(replacement.pageId);
+    await expect(
+      index().held(index.source, ["file"], [])
+    ).resolves.toStrictEqual([]);
+    await expect(drainDeletions(index)).resolves.toStrictEqual(["missing"]);
+    const verified = await apply(index, {
+      ...(await relist(index, [fresh, await record("other")])),
+      record: "brainItem",
+    });
+    expect(verified.changed).toStrictEqual(["file"]);
   });
 
   it("discards only the page it names: an older page's discard, a second one or none staged change nothing", async () => {

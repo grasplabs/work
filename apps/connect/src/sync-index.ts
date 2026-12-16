@@ -226,9 +226,8 @@ const erasedTables = Object.values(schema).filter(
 //   transaction that stages the page, which is the write they guard: what
 //   core is told, and what the commit applies. The commit applies only a
 //   page staged while the index stood where it stands (the lookup and
-//   `refusalOf` in its transaction): every write to records,
-//   `changed_in` and `relist_gone` is a commit, which moves the page
-//   committed last, or an erase, which removes the staged page.
+//   `refusalOf` in its transaction). A discard or replacement may
+//   invalidate an unverified hash, but never advances the checkpoint.
 // - [empty] A cut listing or relist never sweeps unseen items or confirms
 //   an empty place. A record between two empty listings breaks confirmation,
 //   but a quiet page of changes between daily relists does not.
@@ -666,10 +665,32 @@ const nextSequence = (tx: Tx): number => {
   return sequence;
 };
 
-/** Stages `page`, dropping the page staged before and its records. */
-const replaceStaged = (tx: Tx, page: typeof staged.$inferInsert): void => {
+/** Invalidate unverified Brain records without committing the rest of the page. */
+const discardStaged = (tx: Tx, namedDrops: boolean): void => {
+  // Core can mark a dropped file present and narrow its readers before
+  // another read fails. Keep it unreadable until verified or swept.
+  // Generation zero counts as unseen even in the first listing.
+  if (namedDrops) {
+    tx.update(state)
+      .set({ lastListingEmpty: false, allVerified: false })
+      .where(eq(state.id, 1))
+      .run();
+    tx.run(sql`
+    INSERT INTO ${records} (id, hash, generation)
+    SELECT id, hash, 0 FROM ${stagedRecords} WHERE hash = ${droppedHash}
+    ON CONFLICT (id) DO UPDATE SET hash = excluded.hash`);
+  }
   tx.delete(staged).run();
   tx.delete(stagedRecords).run();
+};
+
+/** A new stage supersedes the earlier one just as an explicit discard does. */
+const replaceStaged = (
+  tx: Tx,
+  namedDrops: boolean,
+  page: typeof staged.$inferInsert
+): void => {
+  discardStaged(tx, namedDrops);
   tx.insert(staged).values(page).run();
 };
 
@@ -907,7 +928,7 @@ const listingProgress = (
       seen,
       allVerified,
       listingCut: cut,
-      lastListingEmpty: current.lastListingEmpty && !cut && seen === 0,
+      lastListingEmpty: current.lastListingEmpty && allVerified && seen === 0,
       complete: false,
     };
   }
@@ -1143,7 +1164,7 @@ export class SyncIndex extends DurableObject<Env> {
         return { outcome: refusal };
       }
       const current = tx
-        .select({ leaseEnds: staged.leaseEnds })
+        .select({ leaseEnds: staged.leaseEnds, namedDrops: staged.namedDrops })
         .from(staged)
         .get();
       if ((current?.leaseEnds ?? 0) > valid.leaseEnds) {
@@ -1162,7 +1183,7 @@ export class SyncIndex extends DurableObject<Env> {
       }
       const pageId = crypto.randomUUID();
       const sequence = nextSequence(tx);
-      replaceStaged(tx, {
+      replaceStaged(tx, current?.namedDrops ?? false, {
         pageId,
         sequence,
         stream: valid.stream,
@@ -1264,7 +1285,7 @@ export class SyncIndex extends DurableObject<Env> {
         return null;
       }
       const current = tx
-        .select({ leaseEnds: staged.leaseEnds })
+        .select({ leaseEnds: staged.leaseEnds, namedDrops: staged.namedDrops })
         .from(staged)
         .get();
       if ((current?.leaseEnds ?? 0) > leaseEnds) {
@@ -1273,7 +1294,7 @@ export class SyncIndex extends DurableObject<Env> {
       const pageId = crypto.randomUUID();
       const sequence = nextSequence(tx);
       const hasMore = holdsTombstones(tx, deletionsPerPage);
-      replaceStaged(tx, {
+      replaceStaged(tx, current?.namedDrops ?? false, {
         pageId,
         sequence,
         stream: "deletions",
@@ -1376,17 +1397,7 @@ export class SyncIndex extends DurableObject<Env> {
       if (page === undefined) {
         return "none";
       }
-      // Core can mark a dropped file present and narrow its readers before
-      // another read fails. Keep it unreadable until verified or swept.
-      // Generation zero counts as unseen even in the first listing.
-      if (page.namedDrops) {
-        tx.run(sql`
-          INSERT INTO ${records} (id, hash, generation)
-          SELECT id, hash, 0 FROM ${stagedRecords} WHERE hash = ${droppedHash}
-          ON CONFLICT (id) DO UPDATE SET hash = excluded.hash`);
-      }
-      tx.delete(staged).run();
-      tx.delete(stagedRecords).run();
+      discardStaged(tx, page.namedDrops);
       // [failures]: a relist's page core won't take counts as its failed
       // read, so the same page is never read again and again for good.
       return page.stream === "relist"

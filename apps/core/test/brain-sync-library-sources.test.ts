@@ -471,6 +471,13 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
         },
         t2: { entries: [], end: "t2" },
       });
+      // The old reader verification deadline must survive both empty scans.
+      const deadline = Date.now() - 3 * 86_400_000;
+      await env.DB.prepare(
+        "UPDATE brain_sync_sources SET relist_at = ? WHERE connection_id = ? AND place = ?"
+      )
+        .bind(deadline, connectionId, docs)
+        .run();
       await settle(connectionId);
       const changed = (await notesOf()) !== notesBefore;
       // Its delta link no longer answers (410): connect lists it again,
@@ -486,9 +493,15 @@ describe("a library's index at connect and what the Brain keeps of it", () => {
 
       expect({
         changed,
+        deadline: await env.DB.prepare(
+          "SELECT relist_at FROM brain_sync_sources WHERE connection_id = ? AND place = ?"
+        )
+          .bind(connectionId, docs)
+          .first("relist_at"),
         stored: stored.toSorted(),
       }).toStrictEqual({
         changed: true,
+        deadline,
         stored: [notesId, planId].toSorted(),
       });
     }

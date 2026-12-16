@@ -3472,13 +3472,29 @@ type PageOutcome = "applied" | "waits" | "refused";
  * refreshes the deadline. Older pages already queued at cutover
  * keep the deadline set by the migration.
  */
-const listingAfter = async (source: Source, page: BrainPage) => {
+const listingAfter = async (
+  { source, db, budget }: Applying,
+  page: BrainPage
+) => {
   const { listingOpen, relistAt, relisting } = source;
   if (page.stream !== "listing") {
     return { listingOpen, relistAt, relisting };
   }
   if (page.more) {
     return { listingOpen, relistAt, relisting: !listingOpen };
+  }
+  // After an index reset, Connect can report a whole empty listing while
+  // Core still holds files. Their readers haven't been verified.
+  if (listingOpen && !page.complete && page.listedAt !== undefined) {
+    spend(budget, 1);
+    const [held] = await db
+      .select({ id: brainSyncItems.itemId })
+      .from(brainSyncItems)
+      .where(and(itemsOfPlace(source), isNotNull(brainSyncItems.store)))
+      .limit(1);
+    if (held !== undefined) {
+      return { listingOpen, relistAt, relisting: false };
+    }
   }
   const due =
     page.listedAt === undefined
@@ -3590,7 +3606,7 @@ const applyBrainPage = async (
   if (!(await applyPageItems(applying, page, versions === "ordered"))) {
     return "waits";
   }
-  const listing = await listingAfter(source, page);
+  const listing = await listingAfter(applying, page);
   if (source.listingOpen && !listing.listingOpen) {
     await sweep(applying);
   }
