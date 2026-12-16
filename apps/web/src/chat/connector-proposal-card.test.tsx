@@ -165,12 +165,15 @@ describe(ConnectorProposalCard, () => {
     expect({
       name: field("Name").value,
       url: field("Server URL").value,
+      // The first press may add it already.
+      warned: document.body.textContent.includes("Not reviewed by Grasp"),
       askedBefore: [...asked],
       sentBefore: [...sent],
       hasSubmit: submit !== undefined,
     }).toStrictEqual({
       name: "Granola",
       url: "https://mcp.granola.ai/mcp",
+      warned: true,
       askedBefore: [],
       sentBefore: [],
       hasSubmit: true,

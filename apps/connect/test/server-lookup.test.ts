@@ -231,10 +231,14 @@ describe("an app's server, looked for by its website", () => {
 
   it.each([
     "10.0.0.8",
+    "1.1.1.1",
     "2130706433",
     "0x7f.1",
+    "0177.0.0.1",
     "[::1]",
+    "[::ffff:127.0.0.1]",
     "localhost",
+    "foo.localhost",
     "intranet",
     "printer.local",
     "metadata.google.internal",
@@ -245,6 +249,11 @@ describe("an app's server, looked for by its website", () => {
     "example.vercel.app",
     // The dot that may end a name hides no host's shared domain.
     "example.vercel.app.",
+    // Two dots end no name, and would hide it from the list.
+    "example.vercel.app..",
+    "myorg.herokuapp.com..",
+    "myorg.workers.dev..",
+    "example.com..",
     "example..com",
     // Not a top-level domain of the public internet.
     "example.test",
@@ -271,14 +280,59 @@ describe("an app's server, looked for by its website", () => {
     "ftp://example.com",
     "example .com",
     "",
-  ])("isn't looked for at %j, which is more than a domain", async (website) => {
+    // Longer than a name may be.
+    `${"a.".repeat(125)}com.com`,
+  ])("isn't looked for at %j, which is no domain alone", async (website) => {
     await expect(outcome(find(website))).resolves.toBe("connection.invalid");
     expect(requests()).toBe(0);
   });
 
-  it("is for admins alone, and each search refused is recorded with its host as it is written, never shown raw", async () => {
-    const member = await outcome(find("example.com", someone("user")));
-    await outcome(find("exаmple.com"));
+  it.each([
+    // Under a suffix of the public list, a shared one too: that domain.
+    { website: "exаmple.com", host: "xn--exmple-4nf.com" },
+    { website: "a-key.example.vercel.app", host: "example.vercel.app" },
+    { website: "10.0.0.1.nip.io", host: "nip.io" },
+    { website: "10.0.0.8", host: "10.0.0.8" },
+    { website: "https://[::1]/", host: "[::1]" },
+    { website: "localhost", host: "localhost" },
+    // Nothing of what may be a secret pasted into the wrong field: a key, a
+    // token of three parts, a number the URL parser reads as an address.
+    { website: "sk_live_AbCdEf0123456789", host: undefined },
+    { website: "ghp_AbCdEf0123456789", host: undefined },
+    { website: "aaa.bbb.ccc", host: undefined },
+    {
+      website: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl",
+      host: undefined,
+    },
+    { website: "12345678", host: undefined },
+    { website: "aaa.example.com..", host: undefined },
+  ])(
+    "records $host of $website, refused for an admin and a member",
+    async ({ website, host }) => {
+      const refused = [
+        await outcome(find(website)),
+        await outcome(find(website, someone("user"))),
+      ];
+
+      expect({ refused, recorded: await searches() }).toStrictEqual({
+        refused: ["connection.website_refused", "role.forbidden"],
+        recorded: ["connection.website_refused", "role.forbidden"].map(
+          (reason) => ({
+            action: "connector.looked_up",
+            by: "person",
+            detail: {
+              ...(host !== undefined && { host }),
+              outcome: "refused",
+              reason,
+            },
+          })
+        ),
+      });
+    }
+  );
+
+  it("is for admins alone, and a member's search is recorded with its domain", async () => {
+    const member = await outcome(find("www.example.com", someone("user")));
 
     expect({
       member,
@@ -288,16 +342,16 @@ describe("an app's server, looked for by its website", () => {
       member: "role.forbidden",
       requests: 0,
       recorded: [
-        { host: "example.com", reason: "role.forbidden" },
         {
-          host: new URL("https://exаmple.com").hostname,
-          reason: "connection.website_refused",
+          action: "connector.looked_up",
+          by: "person",
+          detail: {
+            host: "example.com",
+            outcome: "refused",
+            reason: "role.forbidden",
+          },
         },
-      ].map(({ host, reason }) => ({
-        action: "connector.looked_up",
-        by: "person",
-        detail: { host, outcome: "refused", reason },
-      })),
+      ],
     });
   });
 

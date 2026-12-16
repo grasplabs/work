@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/shared/connect";
 import type { ServerSearch } from "@grasp-os/shared/connect";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { recordedHostOf } from "@grasp-os/shared/website";
 import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { parse } from "tldts";
@@ -26,7 +27,8 @@ import { firstSignIn } from "./mcp-discovery.ts";
 // What can go wrong, and what stops it:
 // - A name leads to the wrong company. Grasp never makes a domain of a
 //   name: the admin types the website they know, and no search engine,
-//   registry or other third party is asked, only DNS and that domain.
+//   registry or other third party is asked: only DNS, that domain, and the
+//   sign-in service a server there names (below).
 // - A look-alike or mistyped domain with a working server behind it.
 //   Nothing can tell it from a small vendor, so the page leads with the
 //   exact address found and says that Grasp hasn't reviewed it, never with
@@ -41,15 +43,24 @@ import { firstSignIn } from "./mcp-discovery.ts";
 //   `vendorDomainOf`).
 // - Shared hosting: anyone may have `acme.vercel.app`, and `mcp.` before it
 //   proves nothing. A host under a private suffix of the Public Suffix List
-//   is refused. Left: a host the list doesn't have.
+//   is refused, and so is any name the list doesn't positively put under a
+//   public suffix of its ICANN section, or one with an empty label (two dots
+//   at its end), which the list can't read. Left: a host the list doesn't
+//   have.
 // - A public domain whose `mcp.` leads inside a network (SSRF). Each
 //   address's name is resolved and held to public addresses before it is
 //   asked anything; one that isn't public is passed over. A name rebound
 //   after that is stopped by the network connect's requests leave through,
 //   as for every server (mcp-discovery.ts).
-// - The domain leads connect elsewhere. No redirect is followed, metadata
-//   is read from the server's own origin alone, and the sign-in it names is
-//   held to what adding a server holds it to.
+// - The domain leads connect elsewhere. No redirect is followed, and what
+//   the server says of itself is read from its own origin alone. One other
+//   host may be asked, as when a server is added: the sign-in service it
+//   names (its issuer), often on another domain, for that service's own
+//   metadata. Only over HTTPS, at a name that resolves to public addresses,
+//   with no redirect followed, its answer capped, within the same deadline,
+//   with nothing of the person or the company, and believed only if it names
+//   itself that issuer. The addresses it lists for signing in must be public
+//   names as well, and are asked nothing.
 // - A host that answers 401 to everything passes for a server. It is one
 //   only when its metadata names that exact address as its resource.
 // - Connect as a scanner. Only an admin may ask, checked in core and again
@@ -58,6 +69,10 @@ import { firstSignIn } from "./mcp-discovery.ts";
 //   answer is the server or none: not which address failed, or why. Each
 //   search, and each one refused, is in the audit log with who asked, the
 //   domain and the address found, and no word of the server's own.
+// - A secret pasted into the field stays in the audit log for good: a key
+//   or a token reads as a host. An event has only the domain, by the Public
+//   Suffix List, or the IP address typed, and of any other text nothing
+//   (`recordedHostOf`).
 // - A second entry for a vendor Grasp has. A connector on the same domain,
 //   a built-in or one added before, is named instead, with no request sent.
 // - A forgotten `mcp.` record someone else took over. Left: the server then
@@ -69,21 +84,30 @@ import { firstSignIn } from "./mcp-discovery.ts";
 
 /**
  * The domain a company registered that `host` is under, or undefined where
- * it is no company's own: not a public name (`publicDomainOf`), a public
- * suffix or a name its host's customers share (the Public Suffix List, its
- * private section too), or one in punycode, which may look like another.
+ * it is no company's own: not a public name (`publicDomainOf`), one with an
+ * empty label, a public suffix or a name its host's customers share (the
+ * Public Suffix List, its private section too), or one in punycode, which
+ * may look like another. Only what the list positively has as a public
+ * domain passes: it answers for a name it can't read as well.
  */
 const vendorDomainOf = (host: string): string | undefined => {
   // As the list has names: without the dot that may end one (RFC 1034 §3.1).
   const name = host.endsWith(".") ? host.slice(0, -1) : host;
-  const url = URL.parse(`https://${name}/`);
+  const url = name.split(".").includes("")
+    ? null
+    : URL.parse(`https://${name}/`);
   const domain = url === null ? undefined : publicDomainOf(url);
-  return domain === undefined ||
-    domain.split(".").some((label) => label.startsWith("xn--")) ||
-    parse(name, { allowPrivateDomains: true, extractHostname: false })
-      .isPrivate === true
-    ? undefined
-    : domain;
+  const listed = parse(name, {
+    allowPrivateDomains: true,
+    extractHostname: false,
+  });
+  return domain !== undefined &&
+    listed.domain === domain &&
+    listed.isIcann === true &&
+    listed.isPrivate === false &&
+    !domain.split(".").some((label) => label.startsWith("xn--"))
+    ? domain
+    : undefined;
 };
 
 /** Where vendors usually have their MCP server, under their `domain`. */
@@ -127,8 +151,7 @@ export const findServer = async (
     findServerSchema,
     request
   );
-  const host = websiteHostOf(website) ?? "";
-  const domain = vendorDomainOf(host);
+  const domain = vendorDomainOf(websiteHostOf(website) ?? "");
   let found: ServerSearch["found"];
   try {
     if (!isAdmin(person.role)) {
@@ -140,8 +163,9 @@ export const findServer = async (
     refuseHeld(await connectorUnder(env.DB, domain));
     found = (await firstSignIn(usualAddresses(domain))) ?? null;
   } catch (error) {
+    const host = recordedHostOf(website);
     await auditRefusal(env, person, "connector.looked_up", {
-      host: domain ?? host,
+      ...(host !== undefined && { host }),
       outcome: "refused",
       reason:
         roleErrors.codeOf(error) ??

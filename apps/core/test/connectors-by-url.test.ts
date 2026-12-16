@@ -529,7 +529,22 @@ describe("a connector made from a URL", slow, () => {
     const admin = await signedInApi(idp, "admin");
 
     expect({
-      member: await outcome(member.api.connections.findServer("example.com")),
+      member: await outcome(
+        member.api.connections.findServer("www.example.com")
+      ),
+      memberLookAlike: await outcome(
+        member.api.connections.findServer("exаmple.com")
+      ),
+      memberKey: await outcome(
+        member.api.connections.findServer("sk_live_AbCdEf0123456789")
+      ),
+      memberToken: await outcome(
+        member.api.connections.findServer("aaa.bbb.ccc")
+      ),
+      key: await outcome(
+        admin.api.connections.findServer("sk_live_AbCdEf0123456789")
+      ),
+      token: await outcome(admin.api.connections.findServer("aaa.bbb.ccc")),
       path: await outcome(
         admin.api.connections.findServer("https://me:secret@example.com/a")
       ),
@@ -539,6 +554,11 @@ describe("a connector made from a URL", slow, () => {
       found: await admin.api.connections.findServer("www.example.com"),
     }).toStrictEqual({
       member: "role.forbidden",
+      memberLookAlike: "role.forbidden",
+      memberKey: "role.forbidden",
+      memberToken: "role.forbidden",
+      key: "connection.website_refused",
+      token: "connection.website_refused",
       path: "connection.website_refused",
       shared: "connection.website_refused",
       found: {
@@ -571,7 +591,14 @@ describe("a connector made from a URL", slow, () => {
         .map(({ detail }) => detail)
     ).toStrictEqual([
       { host: "example.com", outcome: "refused", reason: "role.forbidden" },
-      // Nothing of a text that may hold a password.
+      {
+        host: "xn--exmple-4nf.com",
+        outcome: "refused",
+        reason: "role.forbidden",
+      },
+      // Nothing of a text that may be a key, a token or hold a password.
+      { outcome: "refused", reason: "role.forbidden" },
+      { outcome: "refused", reason: "role.forbidden" },
       { outcome: "refused", reason: "connection.website_refused" },
     ]);
   });

@@ -670,7 +670,8 @@ export const ConnectorForm = ({
             : t`The HTTPS address of the MCP server.`}
         </FieldDescription>
       </Field>
-      {checked ? <NotReviewed /> : null}
+      {/* A server named from the start may be added on the first press. */}
+      {checked || named ? <NotReviewed /> : null}
       <SignInFound signIn={signIn} />
       {checked || named ? (
         <Field>

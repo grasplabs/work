@@ -37,7 +37,6 @@ import {
   suiteToolsRequestSchema,
   releaseNameSchema,
   returnPathMaxLength,
-  websiteHostOf,
   websiteSchema,
 } from "@grasp-os/shared/connect";
 import type {
@@ -960,17 +959,19 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * The MCP server of the app whose website is `website`, looked for by the
    * signed-in person (connect's src/server-lookup.ts): connect checks the
    * role again, looks, keeps nothing and audits it; what core refuses
-   * first, it audits itself.
+   * first, it audits itself, with nothing typed that may be a secret
+   * (`recordedHostOf`).
    */
   async findServer(website: unknown): Promise<ServerSearch> {
     const person = await this.#person();
     const parsed = websiteSchema.safeParse(website);
-    const host = parsed.success ? websiteHostOf(parsed.data) : undefined;
     if (!isAdmin(person.role)) {
+      // The Public Suffix List, loaded for this alone.
+      const { recordedHostOf } = await import("@grasp-os/shared/website");
       return await this.#refuseServer(
         person,
         "connector.looked_up",
-        host,
+        parsed.success ? recordedHostOf(parsed.data) : undefined,
         roleErrors.create("role.forbidden")
       );
     }
@@ -978,7 +979,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       return await this.#refuseServer(
         person,
         "connector.looked_up",
-        host,
+        undefined,
         connectionErrors.create("connection.website_refused")
       );
     }

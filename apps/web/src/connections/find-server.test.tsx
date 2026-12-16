@@ -80,8 +80,10 @@ const field = (label: string): HTMLInputElement => {
   return found;
 };
 
-const type = async (text: string): Promise<void> => {
-  const input = field("The app's website");
+const type = async (
+  text: string,
+  input = field("The app's website")
+): Promise<void> => {
   await act(async () => {
     Reflect.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
@@ -229,6 +231,72 @@ describe("looking for an app by its website", () => {
           auth: { kind: "oauth" },
         },
       ],
+    });
+  });
+
+  it("hands a server that takes only a client of the company's own to the form with where the client goes, and sends both", async () => {
+    const { sent } = await searched({
+      domain: "acme.com",
+      found: {
+        url: "https://mcp.acme.com/mcp",
+        name: "Acme",
+        signIn: "client",
+        tokenHost: "token.acme.com",
+        authorizationHost: "login.acme.com",
+      },
+    });
+    await type("acme.com");
+    await press("Look for it");
+    await press("Review and add");
+    const form = document.querySelector('[role="dialog"]')?.textContent ?? "";
+    await type("grasp-client", field("Client ID"));
+    await type("vendor-issued", field("Client secret"));
+    await press("Add MCP");
+
+    expect({
+      shows: ["token.acme.com", "login.acme.com"].map((host) =>
+        form.includes(host)
+      ),
+      sent,
+    }).toStrictEqual({
+      shows: [true, true],
+      sent: [
+        {
+          name: "Acme",
+          url: "https://mcp.acme.com/mcp",
+          auth: {
+            kind: "oauth",
+            client: {
+              id: "grasp-client",
+              secret: "vendor-issued",
+              tokenHost: "token.acme.com",
+              authorizationHost: "login.acme.com",
+            },
+          },
+        },
+      ],
+    });
+  });
+
+  it("adds by address from an empty form, whatever was found and reviewed before", async () => {
+    await searched();
+    await type("acme.com");
+    await press("Look for it");
+    await press("Review and add");
+    const reviewed = field("Server URL").value;
+    await press("Cancel");
+    await press("Add by address");
+
+    expect({
+      reviewed,
+      url: field("Server URL").value,
+      carries: document
+        .querySelector('[role="dialog"]')
+        ?.textContent.includes("Not reviewed by Grasp"),
+    }).toStrictEqual({
+      reviewed: "https://mcp.acme.com/mcp",
+      url: "",
+      carries: false,
     });
   });
 
