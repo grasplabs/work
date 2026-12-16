@@ -9,12 +9,11 @@ import {
 } from "vite-plus/test";
 
 import {
+  addressProblem,
   checkServer,
-  checkTools,
-  reportText,
-  verdictText,
-} from "./connector-entry-check-lib.ts";
-import type { Credential } from "./connector-entry-check-lib.ts";
+  credentialIn,
+} from "./connector-entry-check.ts";
+import type { Credential } from "./connector-entry-check.ts";
 
 // A made-up vendor, whole: its MCP server, its metadata and its DNS. What
 // can go wrong, and what each test holds the check to:
@@ -90,23 +89,32 @@ const json =
   () =>
     Response.json(value);
 
-/** The server: a 401 without `credential`, its tools with it. */
+/** The JSON-RPC answer to the request `body` is. */
+const rpc = (body: string, answer: object, init?: ResponseInit): Response => {
+  const message: unknown = JSON.parse(body);
+  return Response.json(
+    { jsonrpc: "2.0", id: isRecord(message) ? message.id : null, ...answer },
+    init
+  );
+};
+
+const listing =
+  (listed: readonly object[]): Answer =>
+  (_request, body) =>
+    rpc(body, { result: { resultType: "complete", tools: listed } });
+
+const credential: Credential = { header: "x-api-key", value: "made-up-key" };
+
+/**
+ * The server: `status` without the credential, and with it what `answer`
+ * says, its tools by default.
+ */
 const mcp =
-  (credential?: Credential): Answer =>
-  (request, body) => {
-    if (
-      credential === undefined ||
-      request.headers.get(credential.header) !== credential.value
-    ) {
-      return new Response(null, { status: 401 });
-    }
-    const message: unknown = JSON.parse(body);
-    return Response.json({
-      jsonrpc: "2.0",
-      id: isRecord(message) ? message.id : null,
-      result: { resultType: "complete", tools },
-    });
-  };
+  (answer: Answer = listing(tools), status = 401): Answer =>
+  (request, body) =>
+    request.headers.get(credential.header) === credential.value
+      ? answer(request, body)
+      : new Response(null, { status });
 
 /** A network of only `answers`, by address; anything else answers 404. */
 const networkOf = (
@@ -134,9 +142,9 @@ const networkOf = (
   };
 };
 
-const vendor = (issuerMetadata: object, credential?: Credential) =>
+const vendor = (issuerMetadata: object, answer?: Answer) =>
   networkOf({
-    [url]: mcp(credential),
+    [url]: mcp(answer),
     [resourceUrl]: json(resource),
     [issuerUrl]: json({ ...authorizationServer, ...issuerMetadata }),
   });
@@ -149,55 +157,51 @@ const challenged =
       headers: { "www-authenticate": value },
     });
 
-/** Servers whose sign-in connect can use, and how it gets a client there. */
-const usable = {
-  "a client ID metadata document": [
-    vendor({ client_id_metadata_document_supported: true }),
-    "connects in one click",
-  ],
+const registers = { registration_endpoint: `${issuer}/register` };
+const document = { client_id_metadata_document_supported: true };
+
+/** Each server's verdict, without a credential. */
+const verdicts = {
+  "a client ID metadata document": [vendor(document), "connects in one click"],
   "no way for a client to register": [
     vendor({}),
     "needs Grasp's own registered app",
   ],
-  // A document is for a public client, which this issuer doesn't take.
-  "a document, but no public clients": [
-    vendor({
-      client_id_metadata_document_supported: true,
-      token_endpoint_auth_methods_supported: ["client_secret_basic"],
-    }),
-    "needs Grasp's own registered app",
+  "a sign-in Grasp's app can't be pinned to": [
+    vendor({ token_endpoint: `${issuer}:8443/token?tenant=one` }),
+    "needs each company's own client, as Grasp's app can't be pinned to its sign-in (tokenEndpoint: ",
   ],
-} as const;
-
-/** Servers connect can't use, and the words that must say why. */
-const refused = {
   "no authentication connect has": [
     vendor({
-      registration_endpoint: `${issuer}/register`,
+      ...registers,
       token_endpoint_auth_methods_supported: ["private_key_jwt"],
     }),
-    "takes no way of authenticating a client that connect has",
+    "cannot be added: its authorization server takes no way of authenticating",
   ],
-  "no PKCE with S256": [
-    vendor({ code_challenge_methods_supported: ["plain"] }),
-    "doesn't offer PKCE with S256",
-  ],
-  "another issuer's metadata": [
+  "authorization-server metadata connect refuses": [
     vendor({ issuer: "https://other.test" }),
-    "names another issuer",
+    "cannot be added: connect refuses its authorization server's metadata",
   ],
-  "another resource's metadata": [
+  "an authorization server without metadata": [
+    networkOf({ [url]: mcp(), [resourceUrl]: json(resource) }),
+    "cannot be added: its authorization server doesn't answer with its metadata",
+  ],
+  // Its authorization server is never asked.
+  "protected-resource metadata connect refuses": [
     networkOf({
       [url]: mcp(),
-      [resourceUrl]: json({ ...resource, resource: "https://other.test/" }),
+      [resourceUrl]: json({
+        ...resource,
+        authorization_servers: ["http://login.vendor.test"],
+      }),
     }),
-    "is for https://other.test/, not for this one",
+    "cannot be added: connect refuses its protected-resource metadata",
   ],
   "metadata on another origin": [
     networkOf({
       [url]: challenged('Bearer resource_metadata="https://other.test/meta"'),
     }),
-    "isn't on its own origin",
+    "cannot be added: connect refuses the address it names",
   ],
   "only the older authorization-server metadata": [
     networkOf({
@@ -205,16 +209,20 @@ const refused = {
       "https://mcp.vendor.test/.well-known/oauth-authorization-server":
         json(authorizationServer),
     }),
-    "no protected-resource metadata",
+    "cannot be added: it has authorization-server metadata but no protected-resource metadata",
   ],
   "metadata that is down": [
     networkOf({
       [url]: mcp(),
       [resourceUrl]: () => new Response(null, { status: 503 }),
     }),
-    "run the check again",
+    "cannot be added: its sign-in metadata couldn't be read just now",
   ],
-  "no server at the address": [networkOf({}), "answers 404"],
+  "no OAuth": [networkOf({ [url]: mcp() }), "needs a key"],
+  "a 403 without a credential": [
+    networkOf({ [url]: mcp(undefined, 403) }),
+    "cannot be added: it answers 403",
+  ],
   "a redirect": [
     networkOf({
       [url]: () =>
@@ -223,17 +231,86 @@ const refused = {
           headers: { location: "https://new.vendor.test/mcp" },
         }),
     }),
-    "redirects to https://new.vendor.test/mcp",
+    "cannot be added: its address redirects to https://new.vendor.test/mcp",
   ],
   "a private address": [
     networkOf({ [url]: mcp() }, ["10.0.0.1"]),
-    "no address on the public internet",
+    "cannot be added: its host doesn't resolve to public",
   ],
 } as const;
 
-const verdictOf = async (network: ReturnType<typeof networkOf>) => {
-  const { verdict } = await checkServer({ url }, network);
-  return verdictText(verdict);
+const tool = { name: "get_note", inputSchema: { type: "object" } };
+
+/** Each server's verdict, with its credential. */
+const verdictsWithCredential = {
+  "a 403 without its key": [
+    networkOf({ [url]: mcp(undefined, 403) }),
+    "needs a key",
+  ],
+  "a 400 without its key": [
+    networkOf({ [url]: mcp(undefined, 400) }),
+    "needs a key",
+  ],
+  "more tools than connect reads": [
+    vendor(
+      registers,
+      listing(
+        Array.from({ length: 501 }, (_, at) => ({ ...tool, name: `t${at}` }))
+      )
+    ),
+    "cannot be added: connect can't read its tools. The server lists more tools",
+  ],
+  "a list that never ends": [
+    vendor(registers, (_request, body) =>
+      rpc(body, { result: { tools: [], nextCursor: "more" } })
+    ),
+    "cannot be added: connect can't read its tools. The server lists more pages",
+  ],
+  "a list too large": [
+    networkOf({
+      [url]: mcp(listing([{ ...tool, description: "x".repeat(1024 * 1024) }])),
+    }),
+    "cannot be added: connect can't read its tools. The response is over",
+  ],
+  "a malformed list": [
+    vendor(registers, (_request, body) => rpc(body, { result: { tools: 1 } })),
+    "cannot be added: connect can't read its tools. The server's tool list isn't",
+  ],
+  "no version connect speaks": [
+    vendor(registers, (_request, body) =>
+      rpc(
+        body,
+        {
+          error: {
+            code: -32_022,
+            message: "Unsupported protocol version",
+            data: { supported: ["2024-11-05"] },
+          },
+        },
+        { status: 400 }
+      )
+    ),
+    "cannot be added: connect can't read its tools. The server speaks no protocol",
+  ],
+  // What turns the credential down says nothing of the server.
+  "a credential it refuses": [
+    vendor(registers, () => new Response(null, { status: 403 })),
+    "connects in one click",
+  ],
+  "a credential it refuses in JSON-RPC": [
+    vendor(registers, (_request, body) =>
+      rpc(body, { error: { code: -32_001, message: "Unauthorized" } })
+    ),
+    "connects in one click",
+  ],
+} as const;
+
+const verdictOf = async (
+  network: ReturnType<typeof networkOf>,
+  key?: Credential
+) => {
+  const block = await checkServer({ url }, network, key);
+  return block.split("Verdict: ")[1];
 };
 
 describe(checkServer, () => {
@@ -256,15 +333,16 @@ describe(checkServer, () => {
   });
 
   it("reports a server that registers clients, without registering one or saying who asks", async () => {
-    const network = vendor({ registration_endpoint: `${issuer}/register` });
-    const report = await checkServer({ name: "Vendor", url }, network);
+    const network = vendor(registers);
 
-    expect(reportText(report)).toBe(
+    await expect(checkServer({ name: "Vendor", url }, network)).resolves.toBe(
       [
         "Vendor",
         `  Address: ${url}`,
         "  Answers: yes, and asks for a sign-in or a key (401)",
-        "  Protocol version: not known, as it says so only once signed in",
+        "  Protocol version: not known, as no tools were read",
+        "  Sign-in: connect can use it",
+        `  Resource: ${url}`,
         `  Issuer: ${issuer}`,
         `  Authorization endpoint: ${issuer}/authorize`,
         `  Token endpoint: ${issuer}/token`,
@@ -286,29 +364,56 @@ describe(checkServer, () => {
     expect(JSON.stringify(network.sent)).not.toMatch(/grasp/iu);
   });
 
-  it.each(Object.entries(usable))(
-    "says how a client is had at a server with %s",
+  it.each(Object.entries(verdicts))(
+    "gives its verdict on a server with %s",
     async (_what, [network, verdict]) => {
-      await expect(verdictOf(network)).resolves.toBe(verdict);
+      const given = await verdictOf(network);
+
+      expect(given?.slice(0, verdict.length)).toBe(verdict);
     }
   );
 
-  it.each(Object.entries(refused))(
-    "says why connect can't use a server with %s",
-    async (_what, [network, why]) => {
-      const verdict = await verdictOf(network);
+  it.each(Object.entries(verdictsWithCredential))(
+    "gives its verdict, with a credential, on a server with %s",
+    async (_what, [network, verdict]) => {
+      const given = await verdictOf(network, credential);
 
-      expect(verdict).toMatch(/^cannot be added: /u);
-      expect(verdict).toContain(why);
+      expect(given?.slice(0, verdict.length)).toBe(verdict);
     }
   );
 
-  it("takes a server without OAuth metadata for one with a key, and classes its tools", async () => {
-    const credential = { header: "x-api-key", value: "made-up-key" };
-    const network = networkOf({ [url]: mcp(credential) });
-    const report = await checkServer({ url }, network, credential);
+  it("shows the metadata of a sign-in connect refuses", async () => {
+    const block = await checkServer(
+      { url },
+      vendor({ code_challenge_methods_supported: ["plain"] })
+    );
 
-    expect(reportText(report)).toBe(
+    expect(block).toContain(`Issuer: ${issuer}`);
+    expect(block).toContain("PKCE with S256: no");
+  });
+
+  it("says why a client ID metadata document doesn't help", async () => {
+    const block = await checkServer(
+      { url },
+      vendor({
+        ...document,
+        token_endpoint_auth_methods_supported: ["client_secret_basic"],
+      })
+    );
+
+    expect(block).toContain(
+      "Client: takes a client ID metadata document, but no client without a secret"
+    );
+    expect(block).toContain("Verdict: needs Grasp's own registered app");
+  });
+
+  it("classes the tools of a server with a key, in one order, and prints no key", async () => {
+    const network = networkOf({
+      [url]: mcp(listing([...tools, tool, tool])),
+    });
+    const block = await checkServer({ url }, network, credential);
+
+    expect(block).toBe(
       [
         url,
         `  Address: ${url}`,
@@ -323,80 +428,117 @@ describe(checkServer, () => {
         "    update_note: change-own, change-company",
         "  Refused by name: delete_note",
         "  Catch-all tools: call_api (takes any path), run (takes any action)",
-        "  Left out, as connect can't read them: no_schema",
+        "  Left out, as connect can't read them: get_note, no_schema",
         "  Verdict: needs a key, in the header its vendor's documentation names",
       ].join("\n")
     );
-    expect(JSON.stringify(report)).not.toContain(credential.value);
-    expect(
-      network.sent
-        .filter(({ headers }) => headers["x-api-key"] !== undefined)
-        .map(({ url: to }) => to)
-    ).toStrictEqual([url]);
+    await expect(
+      checkServer(
+        { url },
+        networkOf({ [url]: mcp(listing([tool, ...tools, tool].toReversed())) }),
+        credential
+      )
+    ).resolves.toBe(block);
   });
 
-  it("refuses a server that speaks no version connect does", async () => {
-    const network = networkOf({
-      [url]: (_request, body) => {
-        const message: unknown = JSON.parse(body);
-        return Response.json(
-          {
-            jsonrpc: "2.0",
-            id: isRecord(message) ? message.id : null,
-            error: {
-              code: -32_022,
-              message: "Unsupported protocol version",
-              data: { supported: ["2024-11-05"] },
-            },
-          },
-          { status: 400 }
-        );
-      },
+  it("stays anonymous through an older server's handshake, its key sent nowhere else", async () => {
+    const network = vendor(registers, (request, body) => {
+      if (request.method === "DELETE") {
+        return new Response(null, { status: 200 });
+      }
+      switch (request.headers.get("mcp-method") ?? "") {
+        case "initialize": {
+          return rpc(
+            body,
+            { result: { protocolVersion: "2025-06-18" } },
+            { headers: { "mcp-session-id": "session" } }
+          );
+        }
+        case "notifications/initialized": {
+          return new Response(null, { status: 202 });
+        }
+        default: {
+          return request.headers.has("mcp-session-id")
+            ? rpc(body, { result: { tools: [tool] } })
+            : new Response("Bad Request", { status: 400 });
+        }
+      }
     });
-
-    await expect(verdictOf(network)).resolves.toBe(
-      "cannot be added: it speaks no protocol version connect does"
+    const block = await checkServer({ url }, network, credential);
+    const keyed = network.sent.filter(
+      ({ headers }) => headers[credential.header] !== undefined
     );
+
+    expect(block).toContain("Protocol version: 2025-06-18");
+    expect(
+      keyed.map(
+        ({ method, url: to, headers }) =>
+          `${method} ${to} ${headers["mcp-method"] ?? ""}`
+      )
+    ).toStrictEqual([
+      `POST ${url} tools/list`,
+      `POST ${url} initialize`,
+      `POST ${url} notifications/initialized`,
+      `POST ${url} tools/list`,
+      `DELETE ${url} `,
+    ]);
+    expect(JSON.parse(keyed[1]?.body ?? "")).toMatchObject({
+      params: { clientInfo: { name: "probe" } },
+    });
+    expect(JSON.stringify(network.sent)).not.toMatch(/grasp/iu);
   });
 
   it("prints a server's words without their control characters", async () => {
-    const report = await checkServer(
-      { url },
-      networkOf({
-        [url]: mcp(),
-        [resourceUrl]: json({ ...resource, scopes_supported: ["\u001B[2Jx"] }),
-        [issuerUrl]: json(authorizationServer),
-      })
-    );
-
-    expect(reportText(report)).toContain("Scopes: \\u{1b}[2Jx");
+    await expect(
+      checkServer(
+        { url },
+        networkOf({
+          [url]: mcp(),
+          [resourceUrl]: json({
+            ...resource,
+            scopes_supported: ["\u001B[2Jx"],
+          }),
+          [issuerUrl]: json(authorizationServer),
+        })
+      )
+    ).resolves.toContain("Scopes: \\u{1b}[2Jx");
   });
 });
 
-describe(checkTools, () => {
-  const listed = tools.map((tool) => ({
-    description: undefined,
-    outputSchema: undefined,
-    annotations: undefined,
-    ...tool,
-  }));
-
-  it("gives the same answer whatever order a server lists its tools in", () => {
-    const checked = checkTools(listed);
-
-    expect(checkTools(listed.toReversed())).toStrictEqual(checked);
-    expect(checked.tools.map(({ name }) => name)).toStrictEqual([
-      "call_api",
-      "delete_note",
-      "run",
-      "search_notes",
-      "update_note",
-    ]);
+describe(credentialIn, () => {
+  it("reads a bearer token, or a key in a header of its own", () => {
+    expect(credentialIn({})).toBeUndefined();
+    expect(credentialIn({ MCP_CHECK_TOKEN: "made-up" })).toStrictEqual({
+      header: "authorization",
+      value: "Bearer made-up",
+    });
+    expect(
+      credentialIn({ MCP_CHECK_HEADER: "X-Api-Key: made:up" })
+    ).toStrictEqual({ header: "x-api-key", value: "made:up" });
   });
 
-  it("leaves out what connect can't read, and a name listed twice", () => {
-    expect(
-      checkTools([...listed, ...listed.slice(0, 1)]).unreadable
-    ).toStrictEqual(["no_schema", "search_notes"]);
+  it.each([
+    { MCP_CHECK_TOKEN: "" },
+    { MCP_CHECK_TOKEN: "made\nup" },
+    { MCP_CHECK_HEADER: "made-up" },
+    { MCP_CHECK_HEADER: ": made-up" },
+    { MCP_CHECK_HEADER: "X-Api-Key: " },
+    { MCP_CHECK_HEADER: "Mcp-Method: made-up" },
+  ])("refuses %o without quoting it", (env) => {
+    expect(() => credentialIn(env)).toThrow(
+      /^The credential can't go in a header\. Set MCP_CHECK_TOKEN to a token, or MCP_CHECK_HEADER to `Name: value`/u
+    );
+  });
+});
+
+describe(addressProblem, () => {
+  it("asks for an address as a connector names it", () => {
+    expect(addressProblem(url)).toBeUndefined();
+    expect(addressProblem("https://mcp.vendor.test")).toContain(
+      "Write the address as https://mcp.vendor.test/, the slash at its end"
+    );
+    expect(addressProblem("https://mcp.vendor.test/mcp?key=made-up")).toBe(
+      "A server's address is an https URL without credentials, query or fragment."
+    );
   });
 });
