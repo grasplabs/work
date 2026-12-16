@@ -156,6 +156,7 @@
     "./http": "./src/http.ts",
     "./identifier": "./src/identifier.ts",
     "./in-force": "./src/in-force.ts",
+    "./held-edits": "./src/held-edits.ts",
     "./held-starts": "./src/held-starts.ts",
     "./identity-providers": "./src/identity-providers.ts",
     "./ids": "./src/ids.ts",

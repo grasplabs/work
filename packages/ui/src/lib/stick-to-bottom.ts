@@ -171,7 +171,52 @@ const offsetOf = (element: HTMLElement, row: Element) =>
 interface Pinned {
   row: Element;
   top: number;
+  /**
+   * The place in its words at the top of the view, and where that stands, where the row starts
+   * above it: a log that changes width breaks the row's lines anew, and its start held, the line
+   * being read would move.
+   */
+  line?: { at: Range; node: Node; top: number } | undefined;
 }
+
+/** Where `range`, a place between two letters, stands in the scroller's own scroll; none once it stands nowhere. */
+const topOfPlace = (element: HTMLElement, range: Range): number | undefined => {
+  const rect = range.getBoundingClientRect();
+  return rect.height === 0
+    ? undefined
+    : rect.top - element.getBoundingClientRect().top + element.scrollTop;
+};
+
+/** How far into the view the line being read is looked for, in pixels, and the step between two looks. */
+const LOOK = { from: 24, to: 96, step: 8 } as const;
+
+/**
+ * The place in the words nearest the top of the view, in `row`: a few looks down its middle, as
+ * the first may fall between two blocks.
+ */
+const lineInView = (element: HTMLElement, row: Element): Pinned["line"] => {
+  const page = element.ownerDocument;
+  const box = element.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  for (
+    let look: number = LOOK.from;
+    look < Math.min(LOOK.to, box.height);
+    look += LOOK.step
+  ) {
+    const found = page.caretPositionFromPoint?.(x, box.top + look);
+    const node = found?.offsetNode;
+    if (found && node?.nodeType === Node.TEXT_NODE && row.contains(node)) {
+      const at = page.createRange();
+      at.setStart(node, found.offset);
+      at.collapse(true);
+      const top = topOfPlace(element, at);
+      if (top !== undefined) {
+        return { at, node, top };
+      }
+    }
+  }
+  return undefined;
+};
 
 /**
  * Whether `row` may be the one held: drawn (a hidden row is not), and not one that stands beside
@@ -243,6 +288,8 @@ export const createStickToBottom = ({
   // a hold took a row just drawn above, still at its estimated size, and its measuring then moved
   // the reader.
   let held: number | undefined;
+  // How wide the log was when the row was last noted or held.
+  let wide = 0;
   // Released, whether the reader has left the end since: only coming back to it follows again, so
   // a key up pressed at the end does not follow again on its first step.
   let left = false;
@@ -270,6 +317,20 @@ export const createStickToBottom = ({
   const pin = (element: HTMLElement) => {
     pinned = firstInView(element);
     held = undefined;
+    wide = element.clientWidth;
+    if (pinned !== undefined && pinned.top < element.scrollTop) {
+      pinned = { ...pinned, line: lineInView(element, pinned.row) };
+    }
+  };
+
+  /** Where the line being read stands now; none where its words were drawn anew. */
+  const lineNow = (element: HTMLElement): number | undefined => {
+    const line = pinned?.line;
+    return line !== undefined &&
+      line.at.startContainer === line.node &&
+      element.contains(line.node)
+      ? topOfPlace(element, line.at)
+      : undefined;
   };
 
   /**
@@ -289,8 +350,8 @@ export const createStickToBottom = ({
   };
 
   /**
-   * Away from the end: the pinned row back where it stood, before this frame is drawn. Whether it
-   * had moved.
+   * Away from the end: the pinned row back where it stood, or, as the log changed width, the line
+   * being read in it, before this frame is drawn. Whether it had moved.
    */
   const hold = (element: HTMLElement) => {
     const row = pinned?.row;
@@ -305,8 +366,23 @@ export const createStickToBottom = ({
       return false;
     }
     const top = offsetOf(element, row);
-    const moved = top - pinned.top;
-    pinned = { row, top };
+    const { line } = pinned;
+    const lineTop = lineNow(element);
+    const moved =
+      line !== undefined &&
+      lineTop !== undefined &&
+      element.clientWidth !== wide
+        ? lineTop - line.top
+        : top - pinned.top;
+    wide = element.clientWidth;
+    pinned = {
+      row,
+      top,
+      line:
+        line === undefined || lineTop === undefined
+          ? undefined
+          : { ...line, top: lineTop },
+    };
     if (Math.abs(moved) < 1) {
       return false;
     }

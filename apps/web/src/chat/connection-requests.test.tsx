@@ -346,12 +346,12 @@ describe("the chat's connection requests", () => {
       ),
     }).toStrictEqual({
       names: [
-        "Deny Gmail, sanne@acme.test",
         "Grant Gmail, sanne@acme.test",
-        "Deny Outlook, sanne@acme.test",
+        "Deny Gmail, sanne@acme.test",
         "Grant Outlook, sanne@acme.test",
+        "Deny Outlook, sanne@acme.test",
       ],
-      words: ["Deny", "Grant", "Deny", "Grant"],
+      words: ["Grant", "Deny", "Grant", "Deny"],
     });
   });
 

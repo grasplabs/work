@@ -20,6 +20,7 @@ import {
   PromptInputBody,
   PromptInputButton,
   PromptInputFooter,
+  PromptInputHeader,
   PromptInputMention,
   PromptInputMenuChip,
   PromptInputNote,
@@ -31,7 +32,13 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/prompt-input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
-import { Icon, ListChecksIcon, UsersIcon, XIcon } from "@grasp-os/ui/lib/icons";
+import {
+  Icon,
+  ListChecksIcon,
+  MessageSquareIcon,
+  UsersIcon,
+  XIcon,
+} from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
@@ -49,6 +56,8 @@ import { makerMark } from "../frame/brands.ts";
 import { useNarrow } from "../onboarding/use-narrow.ts";
 import { useAdmin } from "../use-admin.ts";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
+import { AskOfferActions, AskOfferWords } from "./ask-offer.tsx";
+import type { AskOffer } from "./ask-offer.tsx";
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { promptStatusOf } from "./chat-states.ts";
@@ -65,7 +74,10 @@ import {
 } from "./mentions.tsx";
 import type { BoxMention, BoxValue } from "./mentions.tsx";
 import { isEffort } from "./model-choice.ts";
+import { RetryModels } from "./models-unavailable.tsx";
 import { NoProviderBox } from "./no-provider-box.tsx";
+import { quoteOf, withQuote } from "./quote.ts";
+import { QuotedInBox } from "./quoted.tsx";
 
 // Where a question is written, on Damsko's PromptInput: a capsule, one
 // 48px row, that opens into a card once the words take more than their
@@ -75,7 +87,7 @@ import { NoProviderBox } from "./no-provider-box.tsx";
 // lists the models, each that thinks with how hard in a submenu beside it;
 // then the microphone, a quiet round button that dictates (dictation.ts),
 // there in every state, out of use with why where the box can't; then one
-// circle: Send, quiet while nothing is typed or attached and ink once
+// circle: Send, pale blue while nothing is typed or attached and blue once
 // something is, Stop while Grasp answers (its status from the chat:
 // chat-states.ts), and what the page adds. Each keeps its place whatever
 // the state: nothing at the end moves. While a dictation runs, Damsko's bar
@@ -89,9 +101,12 @@ import { NoProviderBox } from "./no-provider-box.tsx";
 // workflows and people (mentions.tsx). The text is the page's (use-ask.ts):
 // the box follows it, and tells it each change. Files are the page's too:
 // whatever is picked, pasted or dropped is handed to it, which checks each
-// (a kind it doesn't take is said under the box) and shows each in the tray
-// tucked over the capsule, with what the question is about, on one line
-// that scrolls sideways, until the question carries them.
+// (a kind it doesn't take is said under the box) and shows each in the box,
+// over the words, on one line that scrolls sideways, until the question
+// carries them. What is said beside the box stands on a tray that looks out
+// from behind it, never in a box round it: over it what the question is
+// about, or a question offered over the draft; under it what went wrong,
+// with the way out.
 // While the organization has no AI provider, the box is one quiet line that
 // says so, the way to connect one for whoever can (no-provider-box.tsx). A maker's mark is the product's own only
 // for an AI provider whose id is exactly one it has a mark for
@@ -504,6 +519,7 @@ const Microphone = ({
  * once something is typed, as #2503's bar has it.
  */
 const BoxTools = ({
+  before,
   attaches,
   onMention,
   plan,
@@ -516,6 +532,8 @@ const BoxTools = ({
   status,
   children,
 }: {
+  /** First at the end: what the page adds before what answers. */
+  before: ReactNode;
   attaches: boolean;
   /** Starts a mention, where the box mentions. */
   onMention: (() => void) | undefined;
@@ -550,6 +568,7 @@ const BoxTools = ({
         {plan === undefined ? null : <PlanToggle plan={plan} />}
       </PromptInputTools>
       <PromptInputTools align="end">
+        {before}
         {folded ? null : answerer}
         <Microphone speech={speech} unavailable={unavailable} />
         <PromptInputSubmit
@@ -615,7 +634,7 @@ const Answerer = ({
   ) : null;
 
 /**
- * What the question is about, on the band above the box (subject-bar.tsx):
+ * What the question is about, on the tray over the box (subject-bar.tsx):
  * the kind's mark, the line (its name), and what else at its end ("+N").
  */
 export interface SubjectBar {
@@ -658,33 +677,127 @@ export const NoModelNotice = ({
     <ConnectAiProvider />
   );
 
-/** The files in the tray: not removable while the question is on its way. */
-const trayFiles = (
-  files: readonly CardFile[],
-  busy: boolean,
-  onRemove: ((id: string) => void) | undefined
-) =>
-  files.length === 0 ? null : (
-    <FileCards dense files={files} onRemove={busy ? undefined : onRemove} />
+/**
+ * Over the words in the box: the words of an answer it asks about, then
+ * the files; neither to be taken out while the question is on its way.
+ */
+const overWords = ({
+  files,
+  quote,
+  busy,
+  onRemoveFile,
+  onRemoveQuote,
+}: {
+  files: readonly CardFile[];
+  quote: string | undefined;
+  busy: boolean;
+  onRemoveFile: ((id: string) => void) | undefined;
+  onRemoveQuote: () => void;
+}) =>
+  files.length === 0 && quote === undefined ? null : (
+    <PromptInputHeader>
+      {quote === undefined ? null : (
+        <QuotedInBox
+          onRemove={busy ? undefined : onRemoveQuote}
+          quote={quote}
+        />
+      )}
+      {files.length === 0 ? null : (
+        <FileCards
+          dense
+          files={files}
+          onRemove={busy ? undefined : onRemoveFile}
+        />
+      )}
+    </PromptInputHeader>
   );
 
+/** What can be typed in, whose paste is its own. */
+const typedIn =
+  "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]";
+/** What lies over the page while it is open: a paste then is not for the box under it. */
+const overPage =
+  ":is([role=dialog], [role=alertdialog], [role=menu], [role=listbox]):not([hidden], [inert])";
+
 /**
- * The tray tucked over the capsule: what the question is about, and under
- * it the files the question will carry, on one line that scrolls sideways
- * however many there are; none while there is neither. Made by a call, not
- * a component of its own: PromptInput finds its banner and note among its
- * own children only.
+ * What is pasted while nothing that takes text holds the focus (a click
+ * in the thread took it from the box) goes into the box, at the end of its
+ * words, with the cursor after it, as in T3 Code; its files as files.
+ * Never while something lies over the page, nor for a box out of sight.
  */
-const trayBanner = (subject: SubjectBar | undefined, files: ReactNode) =>
-  subject === undefined && files === null ? null : (
-    <PromptInputBanner
-      icon={subject?.icon ?? false}
-      {...(subject === undefined ? {} : { action: subject.more })}
-      tray={files}
-    >
-      {subject?.line}
+const usePasteAnywhere = ({
+  controller,
+  inSight,
+  off,
+  onAttach,
+}: {
+  controller: TokenInputController;
+  inSight: boolean;
+  /** The box takes nothing (no AI provider). */
+  off: boolean;
+  onAttach: ((files: readonly File[]) => void) | undefined;
+}): void => {
+  const pasted = useEffectEvent((event: ClipboardEvent) => {
+    const data = event.clipboardData;
+    const { target } = event;
+    if (
+      off ||
+      data === null ||
+      event.defaultPrevented ||
+      (target instanceof Element && target.closest(typedIn) !== null) ||
+      document.querySelector(overPage) !== null
+    ) {
+      return;
+    }
+    const files = [...data.files];
+    const text = data.getData("text/plain");
+    const withFiles = files.length > 0 && onAttach !== undefined;
+    if (!withFiles && text === "") {
+      return;
+    }
+    event.preventDefault();
+    controller.focus({ at: "end" });
+    if (withFiles) {
+      onAttach(files);
+    } else {
+      controller.insert(text);
+    }
+  });
+  useEffect(() => {
+    if (inSight) {
+      document.addEventListener("paste", pasted);
+    }
+    return () => {
+      document.removeEventListener("paste", pasted);
+    };
+  }, [inSight]);
+};
+
+/**
+ * The tray over the box: a question offered over the person's draft, else
+ * what the question is about; none while there is neither. Made by a call, not a component of its own: PromptInput
+ * finds its banner and note among its own children only.
+ */
+const trayOver = (
+  subject: SubjectBar | undefined,
+  offer: AskOffer | undefined
+) => {
+  if (offer !== undefined) {
+    return (
+      <PromptInputBanner
+        action={<AskOfferActions offer={offer} />}
+        icon={MessageSquareIcon}
+      >
+        <AskOfferWords offer={offer} />
+      </PromptInputBanner>
+    );
+  }
+  return subject === undefined ? null : (
+    <PromptInputBanner action={subject.more} icon={subject.icon}>
+      {subject.line}
     </PromptInputBanner>
   );
+};
 
 /**
  * Hands every file picked, pasted or dropped on the box to the page, which
@@ -895,15 +1008,31 @@ const Reconnecting = () => {
   );
 };
 
+/** What the tray under the box says, and what to do about it. */
+interface Said {
+  words: ReactNode;
+  action?: ReactNode;
+}
+
 /**
- * The line under the box: what went wrong (`said`), else that the
- * connection is coming back, else none.
+ * The tray under the box: what went wrong (`said`), else why nothing can be
+ * asked yet (`unavailable`), with the way to read the models again beside
+ * either way of saying it, else that the connection is coming back, else
+ * none.
  */
-const noteOf = (said: string | undefined, reconnecting: boolean): ReactNode => {
-  if (said !== undefined) {
-    return said;
+const noteOf = (
+  said: string | undefined,
+  unavailable: string | undefined,
+  onRetry: (() => void) | undefined,
+  reconnecting: boolean
+): Said | undefined => {
+  const words = said ?? unavailable;
+  if (words !== undefined) {
+    return words === unavailable && onRetry !== undefined
+      ? { words, action: <RetryModels onRetry={onRetry} /> }
+      : { words };
   }
-  return reconnecting ? <Reconnecting /> : undefined;
+  return reconnecting ? { words: <Reconnecting /> } : undefined;
 };
 
 /**
@@ -926,8 +1055,8 @@ const statusesOf = ({
 
 /** The box to ask in. Controlled: the page keeps the text and the model. */
 export const Composer = ({
-  text,
-  onText,
+  text: whole,
+  onText: onWhole,
   stopNote,
   mentions = noMentions,
   onMentions,
@@ -938,6 +1067,7 @@ export const Composer = ({
   effort,
   onEffort,
   unavailable,
+  onRetry,
   answer,
   busy,
   failure,
@@ -948,8 +1078,10 @@ export const Composer = ({
   dictates = true,
   label,
   placeholder,
+  before,
   children,
   subject,
+  offer,
   files = noFiles,
   onAttach,
   onRemoveFile,
@@ -986,6 +1118,8 @@ export const Composer = ({
   onEffort?: (model: string, effort: ModelEffort) => void;
   /** Why core can't say which models there are, while it can't: a question held for them goes unsent. */
   unavailable?: string;
+  /** Reads the models once more, beside why they can't be read. */
+  onRetry?: () => void;
   /** Grasp's answer in this chat while it hasn't ended: none otherwise. */
   answer?: AnswerUnderWay;
   /** Whether a question or a stop is on its way to core. */
@@ -1003,15 +1137,19 @@ export const Composer = ({
    * Without it, the card at every length.
    */
   compact?: boolean;
-  /** Whether it offers dictation now: not while it is out of sight. */
+  /** Whether it is in sight: it offers dictation then, and takes what is pasted beside it. */
   dictates?: boolean;
   /** What the box is called; "Your question" without it. */
   label?: string;
   placeholder?: string;
+  /** At the end of the box, before what answers: such as the way back to Grasp's questions. */
+  before?: ReactNode;
   /** After Send: such as the way to open the chat from its bar. */
   children?: ReactNode;
-  /** What the question is about: a band above the box, tucked under its top. */
+  /** What the question is about: a tray that looks out over the box. */
   subject?: SubjectBar;
+  /** A question asked from the page over a draft, offered in that tray's place (ask-offer.tsx). */
+  offer?: AskOffer;
   /** The files the question will carry, each shown as a card. */
   files?: readonly CardFile[];
   /** Adds files to the question; without it, the box takes none. */
@@ -1024,6 +1162,12 @@ export const Composer = ({
 }) => {
   const { t } = useLingui();
   const mentioning = onMentions !== undefined;
+  // What of an answer it asks about goes before the person's words, in one
+  // text (quote.ts): the box shows it apart.
+  const { quote, words: text } = quoteOf(whole);
+  const onText = (next: string) => {
+    onWhole(withQuote(next, quote));
+  };
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
   const [controller] = useState(createTokenInputController);
   const [value, setValue] = useBoxValue(text, mentions);
@@ -1047,11 +1191,22 @@ export const Composer = ({
     onSend,
   });
   const failed = heldFailure ?? failure;
-  const note = noteOf(dictation.problem ?? failed, reconnecting);
+  const note = noteOf(
+    dictation.problem ?? failed,
+    unavailable,
+    onRetry,
+    reconnecting
+  );
   const typed = text.trim() !== "";
   const canConnect = useAdmin();
+  usePasteAnywhere({
+    controller,
+    inSight: dictates,
+    off: noProvider,
+    onAttach,
+  });
   // Something typed to send: Send takes Stop's place. A file alone is no
-  // question (Send needs words), so Stop stays while it waits in the tray.
+  // question (Send needs words), so Stop stays while it waits in the box.
   const status = statusesOf({
     answer,
     typed,
@@ -1073,10 +1228,13 @@ export const Composer = ({
   // nothing else (no-provider-box.tsx).
   if (noProvider) {
     return (
-      <NoProviderBox
-        canConnect={canConnect}
-        {...(style === undefined ? {} : { style })}
-      />
+      <>
+        <NoProviderBox
+          canConnect={canConnect}
+          {...(style === undefined ? {} : { style })}
+        />
+        {before}
+      </>
     );
   }
   return (
@@ -1085,7 +1243,7 @@ export const Composer = ({
       compact={compact}
       controller={controller}
       voiceField={loadVoiceHill}
-      maxLength={maxQuestionLength}
+      maxLength={maxQuestionLength - (whole.length - text.length)}
       onSubmit={() => {
         // What this send meets is newer than why dictating stopped before it.
         dictation.clearProblem();
@@ -1100,13 +1258,23 @@ export const Composer = ({
       {...(style === undefined ? {} : { style })}
       value={value}
     >
-      {/* The tray above the box: what the question is about and the
-          files it will carry. */}
-      {trayBanner(subject, trayFiles(files, busy, onRemoveFile))}
+      {trayOver(subject, offer)}
+      {overWords({
+        files,
+        quote,
+        busy,
+        onRemoveFile,
+        onRemoveQuote: () => {
+          onWhole(text);
+          controller.focus({ at: "end" });
+        },
+      })}
       {/* Under the box: why dictating stopped, else why the last question
-          didn't go, else that the connection is coming back. Each send
-          clears the first, so the newest shows. */}
-      {note === undefined ? null : <PromptInputNote>{note}</PromptInputNote>}
+          didn't go, else why none can be asked, else that the connection is
+          coming back. Each send clears the first, so the newest shows. */}
+      {note === undefined ? null : (
+        <PromptInputNote action={note.action}>{note.words}</PromptInputNote>
+      )}
       <PromptInputBody>
         <PromptInputTextarea
           aria-label={label ?? t`Your question`}
@@ -1115,6 +1283,7 @@ export const Composer = ({
       </PromptInputBody>
       <PromptInputFooter>
         <BoxTools
+          before={before}
           answerer={answerer}
           typed={typed}
           onMention={mentionFrom(mentioning, controller, text)}

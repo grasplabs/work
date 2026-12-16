@@ -561,6 +561,16 @@ describe("a refusal's text", () => {
     );
   });
 
+  it("tells the person how to fix an edit refused in their chat", () => {
+    expect([
+      codeText("connect.invalid", "", "own"),
+      codeText("connect.input_too_large", "", "own"),
+    ]).toStrictEqual([
+      "Grasp couldn't use that input. Check your changes and try again.",
+      "That text is too long to send. Shorten it and try again.",
+    ]);
+  });
+
   it("is core's own message for a code the page has no words for, or none", () => {
     expect([
       failureText(refusal("connect.invalid", "Core's words.")),

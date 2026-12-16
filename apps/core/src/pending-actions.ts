@@ -9,6 +9,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
+import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { authoritySchema } from "@grasp-os/shared/permissions";
@@ -135,7 +136,8 @@ const heldChecked = async (
 
 /**
  * Runs the held action connect found (`held`) for `identity`, its person,
- * with the input they were shown (`request.inputHash`): refused like any
+ * with the input they were shown (`request.inputHash`) and the texts they
+ * changed in it (`request.edits`): refused like any
  * call once the App's or agent's permission is gone, its context is
  * gone, or the person has left, and the action keeps waiting
  * (unless its binding is stale). A chat's is refused, and declined, once
@@ -150,6 +152,7 @@ const confirmHeld = async (
     person: ConnectionPerson;
     id: unknown;
     inputHash: unknown;
+    edits?: HeldEdits;
     via?: ChatPlatform;
   }
 ): Promise<ConnectResult> => {
@@ -231,7 +234,12 @@ const confirmTelling = async (
     }
     throw error;
   }
-  await tellChat(env, held, identity.userId, "confirmed");
+  await tellChat(
+    env,
+    held,
+    identity.userId,
+    request.edits === undefined ? "confirmed" : "edited"
+  );
   return result;
 };
 
@@ -263,10 +271,12 @@ const withServiceWordsCut = (error: unknown): unknown => {
  * made on (`via`), and the chat whose card made it (`inChat`), which
  * decides only that chat's own. `skipped`: a decline of one left unrun as
  * an earlier write on its chat app card failed, which its chat is told.
+ * `edits`: the texts the person changed on that card before confirming.
  */
 interface Decided {
   via?: ChatPlatform;
   inChat?: ChatRef;
+  edits?: HeldEdits;
   skipped?: boolean;
 }
 
@@ -305,8 +315,8 @@ export const askChatAfter = async (
 
 /**
  * Runs the held action `id` for the signed-in person it waits for, with
- * the input they were shown (`inputHash`): its answer, as the call would
- * have had it. Refused like any call once the App's or agent's permission
+ * the input they were shown (`inputHash`), with the texts they changed on
+ * the chat's card (`edits`): its answer, as the call would have had it. Refused like any call once the App's or agent's permission
  * is gone, its context is gone, or the person has left; and by
  * connect for anyone the action doesn't wait for, which it records. The
  * chat that waits on it is told (`tellChat`). What the Inbox, a Teams card
@@ -317,13 +327,14 @@ export const confirmPendingAction = async (
   identity: Identity,
   id: unknown,
   inputHash: unknown,
-  { via, inChat }: Decided = {}
+  { via, inChat, edits }: Decided = {}
 ): Promise<ConnectResult> => {
   const person = await personOf(env, identity);
   const request = {
     person,
     id,
     inputHash,
+    ...(edits === undefined ? {} : { edits }),
     ...(via === undefined ? {} : { via }),
   };
   // Connect finds only the person's own.

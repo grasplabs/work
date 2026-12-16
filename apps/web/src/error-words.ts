@@ -585,6 +585,19 @@ export type Reader = "any" | "own";
  * (`own`); any other code, and any other reader, read `words`.
  */
 const ownWords: Readonly<Record<string, MessageDescriptor>> = {
+  "agent.model_unknown": msg`Your company doesn't allow this AI model. Choose another.`,
+  "agent.chat_full": msg`This chat is full. Start a new one to continue.`,
+  "model.provider_key_failed": msg`Your company's AI key was refused. Ask your IT team to replace it in Settings.`,
+  "model.provider_unavailable": msg`The AI model isn't responding. Try again in a moment.`,
+  "model.not_allowed": msg`Your company doesn't allow this AI model. Choose another.`,
+  "model.rate_limited": msg`The AI model is busy. Try again in a few minutes.`,
+  "model.provider_out_of_credit": msg`Your company's AI account is at its limit. Ask your IT team to raise it.`,
+  "model.answer_too_long": msg`That answer is too long for this AI model. Ask for a shorter one.`,
+  "model.grasp_limit_reached": msg`This month's AI allowance is used up. It resets next month.`,
+  "model.declined": msg`The AI model won't answer this. Try asking it differently.`,
+  "model.context_too_long": msg`This chat is full. Start a new one to continue.`,
+  "connect.invalid": msg`Grasp couldn't use that input. Check your changes and try again.`,
+  "connect.input_too_large": msg`That text is too long to send. Shorten it and try again.`,
   "permission.person_inactive": msg`You no longer have access to Grasp.`,
 };
 

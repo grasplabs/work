@@ -177,9 +177,10 @@ const shownFor = async (
   // What each alert says went wrong, apart from the way to ask again under it.
   const said = alerts.map((alert) => alert.textContent.trim());
   const links = alerts.flatMap((alert) =>
-    [...alert.querySelectorAll("a")].map(
-      (link) => link.getAttribute("href") ?? ""
-    )
+    [
+      ...(alert.closest('[data-slot="chat-note"]')?.querySelectorAll("a") ??
+        []),
+    ].map((link) => link.getAttribute("href") ?? "")
   );
   cleared();
   return { said, links };
@@ -245,7 +246,7 @@ describe("a failed answer", () => {
     expect({
       alerts: member.alerts,
       link: member.link,
-      asks: member.text.includes("Ask your admin to connect an AI provider."),
+      asks: member.text.includes("Ask your IT team to connect an AI provider."),
     }).toStrictEqual({ alerts: 0, link: null, asks: true });
   });
 
@@ -277,14 +278,12 @@ describe("a failed answer", () => {
 
     expect(shown).toStrictEqual({
       admin: {
-        said: [
-          "Your AI provider is refusing your company's key. Check or replace it in Settings › AI and spend",
-        ],
+        said: ["Your company's AI key was refused."],
         links: ["/settings/ai-providers"],
       },
       member: {
         said: [
-          "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.",
+          "Your company's AI key was refused. Ask your IT team to replace it in Settings.",
         ],
         links: [],
       },
@@ -332,19 +331,19 @@ describe("a failed answer", () => {
         ways: ["Try again"],
       },
       rateLimited: {
-        said: "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.",
+        said: "The AI model is busy. Try again in a few minutes.",
         ways: ["Try again"],
       },
       outage: {
-        said: "The AI model isn't responding, probably because of an outage. Try again later.",
+        said: "The AI model isn't responding. Try again in a moment.",
         ways: ["Try again"],
       },
       declined: {
-        said: "The AI model declined to answer this. Try asking in a different way.",
+        said: "The AI model won't answer this. Try asking it differently.",
         ways: [],
       },
       tooLong: {
-        said: "This chat has become too long. Start a new chat to continue.",
+        said: "This chat is full. Start a new one to continue.",
         ways: [],
       },
       continued: 4,
@@ -360,10 +359,7 @@ describe("a failed answer", () => {
       ),
       ways: waysOn(),
     }).toStrictEqual({
-      said: [
-        cutOff,
-        "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.",
-      ],
+      said: [cutOff, "The AI model is busy. Try again in a few minutes."],
       ways: [],
     });
   });
