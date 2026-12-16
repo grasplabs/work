@@ -128,7 +128,7 @@ const Summary = () => {
         />
       ) : (
         <Stat
-          change={`Combined across ${value.counted} of ${total} ${plural(total, "workflow", "workflows")}`}
+          change={`From ${value.counted} of ${total} ${plural(total, "workflow", "workflows")}`}
           label="Hours per week"
           value={hoursOf(value.hours)}
         />
@@ -137,7 +137,7 @@ const Summary = () => {
         change={
           value.unknown === 0
             ? "All workflows have time estimates"
-            : "Missing frequency or duration from interviews"
+            : "Frequency or duration unknown"
         }
         label="Missing estimates"
         value={value.unknown === 0 ? "None" : String(value.unknown)}

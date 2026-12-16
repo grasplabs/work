@@ -1692,6 +1692,9 @@ describe("finding one thing in Platform's long lists", () => {
     const monitoring = destination();
     await search("Search organizations needing attention", "bolt");
     const unreachableWithFailure = destination();
+    const firstIssue = page.container.querySelector(
+      'ul[aria-labelledby="needs-a-look"] [data-slot="item-description"]'
+    )?.textContent;
     await pressNamed("Show: Unreachable (4)");
     await pressNamed("Deploy failed (5)");
     const failedDeploy = destination();
@@ -1709,11 +1712,13 @@ describe("finding one thing in Platform's long lists", () => {
       cleared: listed(),
       monitoring,
       unreachableWithFailure,
+      firstIssue,
       failedDeploy,
       setup: destination(),
     }).toStrictEqual({
       monitoring: "/organizations/gull/monitoring",
       unreachableWithFailure: "/organizations/bolt/monitoring",
+      firstIssue: "Core unreachable. Last deploy failed (39.01.10).",
       failedDeploy: "/organizations/bolt/setup",
       setup: "/organizations/acme/setup",
       all: [
@@ -1974,7 +1979,7 @@ describe("one release's page", () => {
       ),
     }).toStrictEqual({
       running: "Active deployments2organizations",
-      furthest: "Furthest channelBetaAssigned to Edge and Beta",
+      furthest: "Furthest channelBeta2 channels reached",
       changes: "Changes3Since 39.01.09",
       built: "Built30 Nov 202612:00 UTC",
       opens: ["/organizations/acme/setup", "/organizations/bolt/setup"],

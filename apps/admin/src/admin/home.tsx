@@ -216,10 +216,6 @@ const Figures = ({
   const unread = rows.filter(isUnread).length;
   const needing = rows.filter(({ needs }) => needs.length > 0);
   const needs = needing.reduce((sum, row) => sum + needCount(row.needs), 0);
-  const partialScope =
-    needing.length === 0
-      ? "Partial count"
-      : `Across ${organizationCount(needing.length)} · Partial count`;
   const scope =
     needing.length === 0
       ? "No action needed"
@@ -232,7 +228,7 @@ const Figures = ({
             ? `${unread} unavailable`
             : plural(rows.length, "organization", "organizations")
         }
-        label="Live"
+        label="Live workspaces"
         value={`${live} of ${rows.length}`}
       />
       <Stat
@@ -242,7 +238,7 @@ const Figures = ({
         {...(risky > 0 ? { variant: "destructive" as const } : {})}
       />
       <Stat
-        change={partial ? partialScope : scope}
+        change={partial ? "Partial count" : scope}
         label="Open items"
         value={String(needs)}
         {...(needs > 0 ? { variant: "warning" as const } : {})}
@@ -548,7 +544,7 @@ export const HomeLoading = () => (
   <div {...stylex.props(styles.body)}>
     <StatGroup aria-label="Organization summary" columns={4}>
       {[
-        "Live",
+        "Live workspaces",
         "Onboarding",
         "Open items",
         "AI spend (USD, month to date)",

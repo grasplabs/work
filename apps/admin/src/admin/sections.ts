@@ -133,8 +133,7 @@ export const sectionWords: Record<
   },
   usage: {
     title: "AI use",
-    about:
-      "The USD limit covers requests on Grasp’s keys. EUR estimates also include activity such as interviews.",
+    about: "USD limits apply to requests. EUR estimates also cover interviews.",
     icon: CoinsIcon,
   },
   value: {

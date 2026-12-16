@@ -561,7 +561,7 @@ describe("Home", () => {
       ),
       older: ["Update required"].map((text) => rowOf("older").includes(text)),
       figures: {
-        live: figureOf(container, "Live"),
+        live: figureOf(container, "Live workspaces"),
         onboarding: figureOf(container, "Onboarding"),
         ai: figureOf(container, "AI spend (USD, month to date)"),
       },
@@ -576,7 +576,7 @@ describe("Home", () => {
       older: [true],
       figures: {
         // Down and Older aren't read; Waiting is still being set up.
-        live: "Live1 of 52 unavailable",
+        live: "Live workspaces1 of 52 unavailable",
         onboarding: "Onboarding2None at risk",
         ai: "AI spend (USD, month to date)UnavailableCouldn’t load spend data",
       },
@@ -910,14 +910,14 @@ describe("Home", () => {
 
     expect({
       row: rowText(container, "live").includes("Loading…"),
-      live: figureOf(container, "Live"),
+      live: figureOf(container, "Live workspaces"),
       // Its label over a placeholder: no figure yet.
       ai: container
         .querySelector('[aria-label="Organization summary"]')
         ?.textContent?.endsWith("AI spend (USD, month to date)"),
     }).toStrictEqual({
       row: true,
-      live: "Live1 of 1organization",
+      live: "Live workspaces1 of 1organization",
       ai: true,
     });
   });

@@ -227,6 +227,11 @@ describe("an organization's integrations, workflows and members", () => {
         asked: [{ id: "asked-1", name: "Exact Online", askedAt: daysAgo(2) }],
       });
 
+      expect(
+        container.querySelector(
+          'main a[href="/organizations/acme/setup?tab=releases"]'
+        )?.textContent
+      ).toBe(says.notReported ? "Check release in Setup" : undefined);
       expect(integrationsOf(container)).toStrictEqual({
         ...says,
         asked: true,

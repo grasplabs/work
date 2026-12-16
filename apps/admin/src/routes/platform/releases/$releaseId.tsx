@@ -34,7 +34,7 @@ import { ReleaseChangesList } from "../../../admin/release-changes.tsx";
 import { actorWords } from "../../../admin/setup-history.ts";
 import { Facts } from "../../../admin/setup-parts.tsx";
 import { releaseTitle } from "../../../admin/version.ts";
-import { formatDate, formatList, plural } from "../../../admin/words.ts";
+import { formatDate, plural } from "../../../admin/words.ts";
 
 /** A list, in words: `none` when it's empty. */
 const listed = (items: readonly string[]): string => items.join(", ") || "none";
@@ -80,7 +80,7 @@ const ReleaseFigures = ({ release }: { release: ReleaseDetail }) => {
         change={
           reached.length === 0
             ? "Never on a channel"
-            : `Assigned to ${formatList(reached.map((channel) => channelWords[channel]))}`
+            : `${reached.length} ${plural(reached.length, "channel", "channels")} reached`
         }
         label="Furthest channel"
         value={

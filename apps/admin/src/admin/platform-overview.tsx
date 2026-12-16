@@ -311,40 +311,51 @@ const LookRow = ({
 }: {
   each: Looked;
   filter: string | undefined;
-}) => (
-  <Item asChild size="sm">
-    <Link
-      params={{ clientId: each.row.id }}
-      to={
-        each.needs.some((need) => need.kind === "unreachable") &&
-        (filter === undefined || filter === "all" || filter === "unreachable")
-          ? "/organizations/$clientId/monitoring"
-          : "/organizations/$clientId/setup"
-      }
-    >
-      <ItemContent>
-        <ItemTitle>
-          {each.row.name}
-          <ItemDetail>
-            {[
-              channelWords[each.row.channel],
-              each.row.release,
-              each.row.pinnedReleaseId === null ? null : "Pinned",
-            ]
-              .filter((part) => part !== null)
-              .join(" · ")}
-          </ItemDetail>
-        </ItemTitle>
-        <ItemDescription>
-          {[lookWords(each), ...each.needs.slice(1).map(needWords)].join(" ")}
-        </ItemDescription>
-      </ItemContent>
-      <ItemActions>
-        <StandingMark standing={each.standing} />
-      </ItemActions>
-    </Link>
-  </Item>
-);
+}) => {
+  // Put the issue the row opens first. Without a specific filter, restore reachability first.
+  const selected =
+    filter === undefined || filter === "all" ? "unreachable" : filter;
+  const first =
+    each.needs.find((need) => kindOfNeed[need.kind] === selected) ??
+    each.needs[0];
+  const issues = first
+    ? [first, ...each.needs.filter((need) => need !== first)]
+    : [];
+  const monitoring = first?.kind === "unreachable";
+  return (
+    <Item asChild size="sm">
+      <Link
+        params={{ clientId: each.row.id }}
+        to={
+          monitoring
+            ? "/organizations/$clientId/monitoring"
+            : "/organizations/$clientId/setup"
+        }
+      >
+        <ItemContent>
+          <ItemTitle>
+            {each.row.name}
+            <ItemDetail>
+              {[
+                channelWords[each.row.channel],
+                each.row.release,
+                each.row.pinnedReleaseId === null ? null : "Pinned",
+              ]
+                .filter((part) => part !== null)
+                .join(" · ")}
+            </ItemDetail>
+          </ItemTitle>
+          <ItemDescription>
+            {issues.length ? issues.map(needWords).join(" ") : lookWords(each)}
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <StandingMark standing={each.standing} />
+        </ItemActions>
+      </Link>
+    </Item>
+  );
+};
 
 /**
  * What needs a look: releases that didn't import first, each a row to the

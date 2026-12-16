@@ -19,8 +19,10 @@ import type {
 } from "@grasp-os/shared/admin-snapshot";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
+import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -571,9 +573,22 @@ export const Connectors = () => {
             <EmptyDescription>
               {none
                 ? "This organization starts by configuring sign-in during onboarding. Other apps can be connected once team leads are named. Waiting on the organization admin."
-                : "Check the workspace release in Setup. An update may be needed to see app connections."}
+                : "This workspace may need an update to report app connections."}
             </EmptyDescription>
           </EmptyHeader>
+          {none ? null : (
+            <EmptyContent>
+              <Button asChild size="sm" variant="outline">
+                <Link
+                  to="/organizations/$clientId/setup"
+                  params={{ clientId: admin.client.id }}
+                  search={{ tab: "releases" }}
+                >
+                  Check release in Setup
+                </Link>
+              </Button>
+            </EmptyContent>
+          )}
         </Empty>
         <AskedOfGrasp asked={asked} />
       </div>

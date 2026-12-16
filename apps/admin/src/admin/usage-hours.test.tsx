@@ -251,7 +251,7 @@ describe("an organization's AI use and hours", () => {
         "calculated from interviews, participants, and workflow runs"
       ),
       euros: has(
-        "Only priced models contribute to the estimate. Token totals include all models. Earlier costs use activity estimates."
+        "Costs exclude unpriced models. Token counts include them. Earlier usage is inferred from activity."
       ),
       month: figure(monthName(snapshot.now)),
       // Core doesn't send the contract yet: not known, never unsigned.
@@ -508,9 +508,8 @@ describe("an organization's AI use and hours", () => {
 
     expect({ all, sales: table("Weekly hours by workflow") }).toStrictEqual({
       all: {
-        hours: "Hours per week27.5Combined across 2 of 3 workflows",
-        without:
-          "Missing estimates1Missing frequency or duration from interviews",
+        hours: "Hours per week27.5From 2 of 3 workflows",
+        without: "Missing estimates1Frequency or duration unknown",
         rows: [
           [
             "Answering tickets",

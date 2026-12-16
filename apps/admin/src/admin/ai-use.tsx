@@ -814,7 +814,7 @@ const Spend = ({
     ? "Previous estimate incomplete"
     : changeLineOf(inMonth.spend, beforeOf(usage, shown));
   const basis = partialTotal
-    ? "Only priced models contribute to the estimate. Token totals include all models."
+    ? "Costs exclude unpriced models. Token counts include them."
     : "Estimates use sample prices.";
   return (
     <Part aria-labelledby="spend">
@@ -822,7 +822,7 @@ const Spend = ({
         actions={choice}
         description={
           usage.counted
-            ? `${basis} Earlier costs use activity estimates.`
+            ? `${basis} Earlier usage is inferred from activity.`
             : "Sample prices estimate costs for interviews, participants and workflow runs. These cover different activities from the USD budget."
         }
         id="spend"
