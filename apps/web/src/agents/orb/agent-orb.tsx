@@ -7,7 +7,7 @@ import type { OrbState } from "./engine.ts";
 import { orbColours } from "./palette.ts";
 import type { AgentPalette } from "./palette.ts";
 import { mountOrb } from "./stage.ts";
-import type { OrbHandle } from "./stage.ts";
+import type { OrbHandle, OrbScene } from "./stage.ts";
 
 // An agent, drawn as the Orb: the owner's Orb kit (13 Dec 2026), a soft,
 // matte sphere in the agent's colour with two tall white eyes and a ground
@@ -70,6 +70,8 @@ const keep = () => {
 
 /** Every prop an AgentOrb takes. */
 export interface AgentOrbProps {
+  /** A custom pose and foreground, set once as the Orb mounts. */
+  scene?: OrbScene;
   /**
    * The agent's palette (`paletteOf(agent)`): the Orb is drawn in its colour.
    */
@@ -126,6 +128,7 @@ export interface AgentOrbProps {
 
 /** One agent as the Orb, on its canvas. */
 export const AgentOrb = ({
+  scene,
   palette,
   state = "idle",
   agents = 0,
@@ -143,7 +146,7 @@ export const AgentOrb = ({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [orb, setOrb] = useState<OrbHandle | null>(null);
   // What it mounts with; the colour follows later, the frame never does.
-  const firstSeen = useRef({ palette, roomy, state, live });
+  const firstSeen = useRef({ palette, roomy, state, live, scene });
   // Mounted as the page is drawn, before it is shown or captured (a view
   // transition's new page), so the Orb is on it from its first picture.
   useLayoutEffect(() => {
@@ -157,6 +160,7 @@ export const AgentOrb = ({
       framing: first.roomy ? "room" : "solo",
       state: first.state,
       live: first.live,
+      scene: first.scene,
     });
     if (made === undefined) {
       return keep;

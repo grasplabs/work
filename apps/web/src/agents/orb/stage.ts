@@ -1,7 +1,7 @@
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 
 import { orbMotion, orbParts, rgbOf } from "./engine.ts";
-import type { OrbState, Parts, Rgb } from "./engine.ts";
+import type { Frame, OrbState, Parts, Rgb } from "./engine.ts";
 import { orbPainter } from "./paint-2d.ts";
 import { orbGpu } from "./paint-gl.ts";
 import type { GpuPaint } from "./paint-gl.ts";
@@ -33,6 +33,14 @@ import type { GpuPaint } from "./paint-gl.ts";
 /** How an Orb sits in its box: `solo` fills it; `room` is the kit's own frame, with room for sub-agents either side. */
 export type OrbFraming = "solo" | "room";
 
+/** Pose the freshly built parts, then paint in front of them in canvas coordinates
+ * centred on the stage, with one Orb radius as the unit. */
+export type OrbScene = (
+  parts: Parts,
+  seconds: number,
+  frame: Frame
+) => ((ctx: CanvasRenderingContext2D) => void) | null;
+
 /** An Orb on the stage, as its component drives it. */
 export interface OrbHandle {
   colour: (hex: string) => void;
@@ -59,6 +67,7 @@ export interface OrbHandle {
 const answer = durations.open / 1000;
 
 interface Instance {
+  scene: OrbScene | undefined;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   motion: ReturnType<typeof orbMotion>;
@@ -165,13 +174,7 @@ const tint = (each: Instance, dt: number, calm: boolean) => {
   each.fading = left;
 };
 
-const paint = (each: Instance, dt: number, calm: boolean) => {
-  tint(each, dt, calm);
-  if (each.levelOf !== undefined) {
-    each.motion.level(each.levelOf());
-  }
-  const { rig, frame, t } = each.motion.step(dt, calm);
-  const parts = orbParts(rig, frame, t, each.pigment);
+const paintParts = (each: Instance, parts: Parts) => {
   const shared = gpuNow();
   if (shared === undefined || layer === undefined) {
     each.paintSoft ??= orbPainter(each.ctx);
@@ -195,6 +198,25 @@ const paint = (each: Instance, dt: number, calm: boolean) => {
     each.w,
     each.h
   );
+};
+
+const paint = (each: Instance, dt: number, calm: boolean) => {
+  tint(each, dt, calm);
+  if (each.levelOf !== undefined) {
+    each.motion.level(each.levelOf());
+  }
+  const { rig, frame, t } = each.motion.step(dt, calm);
+  const parts = orbParts(rig, frame, t, each.pigment);
+  const foreground = each.scene?.(parts, t, frame);
+  paintParts(each, parts);
+  if (foreground) {
+    const { ctx, scale } = each;
+    ctx.save();
+    ctx.translate(each.x, each.y);
+    ctx.scale(scale, scale);
+    foreground(ctx);
+    ctx.restore();
+  }
 };
 
 let frameId = 0;
@@ -531,11 +553,13 @@ export const mountOrb = (
     colour,
     framing,
     state,
+    scene,
     live = false,
   }: {
     colour: string;
     framing: OrbFraming;
     state: OrbState;
+    scene?: OrbScene | undefined;
     /** Alive from the start: its frames run as soon as it is in view. */
     live?: boolean;
   }
@@ -550,6 +574,7 @@ export const mountOrb = (
   }
   const { view, size } = watch();
   const each: Instance = {
+    scene,
     canvas,
     ctx,
     motion: orbMotion(answer),

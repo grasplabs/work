@@ -120,6 +120,10 @@ const mul = (a: Matrix, b: Matrix): Matrix => {
   return m;
 };
 
+/** Orient the face directly for a posed portrait. Angles in radians. */
+export const faceRotation = (pitch: number, roll: number, yaw = 0): Matrix =>
+  mul(rz(roll), mul(ry(yaw), rx(pitch)));
+
 export const ease = (a: number, b: number, x: number): number => {
   const u = clamp((x - a) / (b - a));
   return u * u * (3 - 2 * u);
@@ -285,17 +289,13 @@ export const pose = (t: number, o: Frame): Rig => {
   const lean =
     motion.roll +
     (-0.012 * rock + 0.096 * listen - 0.061 * think + 0.019 * wobble);
-  const rotation = mul(
-    rz(lean),
-    mul(
-      ry(
-        yaw +
-          motion.yaw +
-          (0.475 - 0.226) * lookX +
-          (0.038 - 0.021) * sin(t * 1.5) * (1 - sleep)
-      ),
-      rx(nod + pitch)
-    )
+  const rotation = faceRotation(
+    nod + pitch,
+    lean,
+    yaw +
+      motion.yaw +
+      (0.475 - 0.226) * lookX +
+      (0.038 - 0.021) * sin(t * 1.5) * (1 - sleep)
   );
   const lift =
     motion.lift +

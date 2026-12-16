@@ -12,7 +12,8 @@ import type { ReactNode } from "react";
 
 import { AgentOrb } from "../agents/orb/agent-orb.tsx";
 import type { OrbState } from "../agents/orb/engine.ts";
-import { stephensPalette } from "../agents/orb/palette.ts";
+import { orbColours, stephensPalette } from "../agents/orb/palette.ts";
+import type { OrbScene } from "../agents/orb/stage.ts";
 import { liveLevels, useLoop } from "./loop.ts";
 import { voiceLevel } from "./speech.ts";
 
@@ -185,6 +186,30 @@ const onShortChange = (listener: () => void): (() => void) => {
   };
 };
 
+const thinkingDots: OrbScene = (_, seconds, { think, reduced }) => {
+  if (think < 0.01) {
+    return null;
+  }
+  return (ctx) => {
+    ctx.fillStyle = orbColours[stephensPalette];
+    for (let i = 0; i < 3; i += 1) {
+      const rise = reduced
+        ? 0
+        : Math.max(0, Math.sin(seconds * 5 - i * 0.9)) ** 2;
+      ctx.globalAlpha = think * (0.82 + rise * 0.18);
+      ctx.beginPath();
+      ctx.arc(
+        0.66 + i * 0.25,
+        -1.02 - rise * 0.13,
+        0.076 + rise * 0.014,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+  };
+};
+
 /**
  * His orb in the middle of the stage, alive to the conversation; `asleep`
  * while paused. `doing`, where it isn't the conversation's (the guide
@@ -219,6 +244,7 @@ export const StephenOrb = ({
         levelOf={voiceNow}
         live
         palette={stephensPalette}
+        scene={thinkingDots}
         size={orbSize(small, short)}
         state={stateOf(doing, asleep)}
       />
