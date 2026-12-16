@@ -1421,11 +1421,7 @@ const thoughtMsOf = (
       ms = (ms ?? 0) + reasoning.ms;
     }
   }
-  const timed = partial === null || partial.reasoning === "";
-  // At least a second, once it was timed.
-  return ms === undefined || !timed
-    ? undefined
-    : ms;
+  return partial === null || partial.reasoning === "" ? ms : undefined;
 };
 
 /** How an answer ended, when it did not simply finish: cut off, or with no provider to call. */
@@ -1535,25 +1531,19 @@ const stillThinks = (partial: ChatPartial | null): boolean =>
   partial.code.length === 0 &&
   partial.tools.length === 0;
 
-/**
- * How long Grasp worked on the question, written short ("6s"): from its
- * first reply's work, else how long it thought, where that alone is known.
- */
-const workedTime = (
-  replies: AnswerTurn["replies"],
-  context: AnswerContext,
-  thoughtSeconds: number | undefined
-): string | undefined => {
-  const firstId = replies[0]?.id;
-  const workedMs =
-    firstId === undefined ? undefined : context.worked.get(firstId);
-  const seconds =
-    workedMs === undefined
-      ? thoughtSeconds
-      : Math.max(1, Math.round(workedMs / 1000));
-  return seconds === undefined
-    ? undefined
-    : formatDuration(seconds * 1000, "narrow");
+/** Keep a live timeline while the answer streams. Once timed, only brief thinking alone disappears. */
+const hasWorkSummary = (
+  work: readonly AnswerWork[],
+  durationMs: number | undefined,
+  live: boolean
+): boolean => {
+  if (durationMs !== undefined && durationMs >= 5000) {
+    return true;
+  }
+  if (live || durationMs === undefined) {
+    return work.length > 0;
+  }
+  return work.some((each) => each.kind !== "thought");
 };
 
 /** An answer's work, and what Grasp does on it now, while it does anything its words don't say. */
@@ -1561,7 +1551,7 @@ interface WorkingOn {
   work: readonly AnswerWork[];
   line: string;
   working: { words: string; says: boolean } | undefined;
-  durationMs: number | undefined;
+  showSummary: boolean;
 }
 
 /**
@@ -1610,13 +1600,14 @@ const useWorkOf = (): ((
     const durationMs =
       (firstId === undefined ? undefined : context.worked.get(firstId)) ??
       thoughtMsOf(replies, partial);
-    const time = workedTime(
-      replies,
-      context,
+    // Round only the label. The timeline's visibility uses the full duration.
+    const time =
       durationMs === undefined
         ? undefined
-        : Math.max(1, Math.round(durationMs / 1000))
-    );
+        : formatDuration(
+            Math.max(1, Math.round(durationMs / 1000)) * 1000,
+            "narrow"
+          );
     const step = stepAtWork(work);
     // Grasp works with nothing else to show for it: it thinks, checks,
     // waits on its model, or is between two replies.
@@ -1631,7 +1622,7 @@ const useWorkOf = (): ((
     const words = step ?? context.workingLabel;
     return {
       work,
-      durationMs,
+      showSummary: hasWorkSummary(work, durationMs, live),
       line:
         time === undefined
           ? t({ message: "Thought", context: "the model thought first" })
@@ -1797,7 +1788,7 @@ const AnswerRow = ({
   const { onContinue } = context;
   const thinking = status === "thinking";
   const written = words.length > 0;
-  const { work, line, working, durationMs } = workOf(
+  const { work, line, working, showSummary } = workOf(
     turn,
     context,
     stepsByReply,
@@ -1808,16 +1799,15 @@ const AnswerRow = ({
       <MessageContent>
         {/* Before its first words the working line stands where they will;
           after them it goes on under them, where the next ones come. */}
-        {work.length === 0 && (working === undefined || written) ? null : (
+        {showSummary || (working !== undefined && !written) ? (
           <AnswerSteps
             late={written && turn.live}
             line={line}
-            durationMs={durationMs}
             sourceNames={context.sourceNames}
             work={work}
             working={written ? undefined : working}
           />
-        )}
+        ) : null}
         {thinking ? null : (
           <AnswerBody
             context={context}

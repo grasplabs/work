@@ -1,3 +1,4 @@
+import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Collapsible,
   CollapsibleContent,
@@ -47,26 +48,9 @@ import { stepResultOf } from "./step-result.ts";
 import type { StepResult } from "./step-result.ts";
 import { WorkingWords } from "./working-words.tsx";
 
-// Everything an answer did, behind one small grey line over its words,
-// as T3 Code's work log, Claude and ChatGPT show an answer's work: while
-// it works, one word for thinking after another (working-words.tsx); once
-// done, how long it worked ("Thought for 6s"). It opens to what it did: a
-// short line for each step (a search, a file, a connection, a code step, a
-// tool), in order, with a quiet mark of its kind. What the model thought
-// between them is its own talk with itself, often long and about Grasp's
-// tools: behind one line of its own after the steps ("Thoughts"), or at
-// once where it did nothing else. A step says how it stands beside it:
-// Didn't work, Refused or Retried in quiet words, an hourglass while it
-// waits for the person (the card under the answer says what waits, and the
-// line over the work says it waits), struck through when the answer
-// stopped before it finished. A step that didn't work is drawn as calmly as
-// any other, with no colour at all: the answer either went on without it,
-// or says itself what to do next. A step opens only to what anyone reads:
-// why it didn't work, in one plain sentence; where it read from; the calls
-// its code made, a line each as any step. Never its code or arguments, what
-// it logged or returned, nor an error as it was given: they stay in the
-// chat's transcript, which the model reads. A step with nothing of that to
-// say doesn't open.
+// The answer opens to a single timeline of thoughts, steps and questions.
+// A step can reveal a plain reason for failure, its sources and the calls
+// it made. Code, arguments, logs and raw errors stay in the transcript.
 
 /** What kind of step it is: its mark. */
 export type StepKind =
@@ -161,11 +145,14 @@ const styles = stylex.create({
     fontFamily: font.sans,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
-    borderInlineStart: `1px solid ${colors.borderSubtle}`,
-    paddingInlineStart: space["3"],
   },
   // The room above them and, before the answer's words, under them.
-  opened: { paddingBlock: space["1"] },
+  opened: {
+    borderInlineStart: `1px solid ${colors.border}`,
+    paddingInlineStart: space["3"],
+    paddingBlock: space["1"],
+  },
+  count: { marginInlineStart: space["1"] },
   row: {
     display: "grid",
     gridTemplateColumns: "auto minmax(0, 1fr)",
@@ -261,7 +248,7 @@ const styles = stylex.create({
       ":is([aria-expanded=true]:dir(rtl) > * > *)": "none",
     },
     transitionProperty: "transform",
-    transitionDuration: duration.ui,
+    transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
   },
   workUnfolds: {
@@ -269,15 +256,21 @@ const styles = stylex.create({
     animationDuration: duration.ui,
     animationTimingFunction: duration.ease,
   },
-  line: {
-    position: "relative",
+  summary: {
     display: "inline-flex",
     alignItems: "center",
+    minHeight: size.controlDefault,
+    color: colors.mutedForeground,
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+  },
+  line: {
+    position: "relative",
     boxSizing: "border-box",
     gap: space["1"],
     width: "fit-content",
     maxWidth: "100%",
-    minHeight: size.controlDefault,
     margin: 0,
     paddingInline: 0,
     paddingBlock: `calc(${space["1"]} + ${space["1"]} / 2)`,
@@ -288,9 +281,6 @@ const styles = stylex.create({
       default: colors.mutedForeground,
       ":hover": { default: null, [media.hover]: colors.foreground },
     },
-    fontFamily: font.sans,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
     textAlign: "start",
     cursor: "pointer",
     transitionProperty: "color",
@@ -486,14 +476,11 @@ const Line = ({
   icon,
   look,
   words,
-  open = false,
   children,
 }: {
   icon: IconData;
   look?: "waiting" | "atWork" | undefined;
   words: ReactNode;
-  /** Whether it starts open. */
-  open?: boolean;
   /** What it opens to; a line without it doesn't open. */
   children?: ReactNode;
 }) => (
@@ -507,7 +494,7 @@ const Line = ({
     {children === undefined ? (
       <span data-slot="work-line">{words}</span>
     ) : (
-      <Collapsible defaultOpen={open}>
+      <Collapsible>
         <CollapsibleTrigger asChild>
           <button
             data-slot="work-line"
@@ -564,6 +551,11 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
       >
         {words}
       </span>
+      {step.calls.length > 1 ? (
+        <Badge size="sm" style={styles.count} variant="secondary">
+          {step.calls.length}
+        </Badge>
+      ) : null}
       {/* Quiet words after the title, read out with it as ", Didn't work". */}
       {step.status === "failed" ? (
         <Aside>
@@ -639,32 +631,28 @@ const StepLine = ({
   );
 };
 
-/** What the model thought, part after part: the model's own title for it, its words under it, tolerant of unfinished marks while one is `streaming`. */
-const Thoughts = ({
-  thoughts,
-}: {
-  thoughts: readonly { text: string; streaming: boolean }[];
-}) => (
-  <div data-slot="thoughts" {...stylex.props(styles.thoughts)}>
-    {/* Each keeps its place by its order as more arrives. */}
-    {thoughts.flatMap(({ text, streaming }, at) =>
-      thoughtsOf(text).map(({ title, body }, part, parts) => (
-        <div key={`${at}:${part}`} {...stylex.props(styles.thought)}>
-          {title === undefined ? null : (
-            <p {...stylex.props(styles.thoughtTitle)}>{title}</p>
-          )}
-          {body.trim() === "" ? null : (
-            <Markdown
-              size="xs"
-              streaming={streaming && part === parts.length - 1}
-            >
-              {body.trim()}
-            </Markdown>
-          )}
-        </div>
-      ))
-    )}
-  </div>
+/** Only the last part of a streaming thought can have unfinished Markdown. */
+const ThoughtLine = ({
+  text,
+  streaming,
+}: Extract<AnswerWork, { kind: "thought" }>) => (
+  <li data-slot="thoughts" {...stylex.props(styles.thoughts)}>
+    {thoughtsOf(text).map(({ title, body }, part, parts) => (
+      <div key={part} {...stylex.props(styles.thought)}>
+        {title === undefined ? null : (
+          <p {...stylex.props(styles.thoughtTitle)}>{title}</p>
+        )}
+        {body.trim() === "" ? null : (
+          <Markdown
+            size="xs"
+            streaming={streaming && part === parts.length - 1}
+          >
+            {body.trim()}
+          </Markdown>
+        )}
+      </div>
+    ))}
+  </li>
 );
 
 /** What an answer thought, did, and asked, in the order each happened. */
@@ -674,31 +662,27 @@ const WorkLines = ({
 }: {
   work: readonly AnswerWork[];
   sourceNames: ReadonlyMap<string, SourceName>;
-}) => {
-  return (
-    <ul {...stylex.props(styles.lines, styles.opened)}>
-      {work.map((each, at) =>
-        each.kind === "step" ? (
+}) => (
+  <ul {...stylex.props(styles.lines, styles.opened)}>
+    {work.map((each, at) => {
+      if (each.kind === "step") {
+        return (
           <StepLine
             key={each.step.id}
             sourceNames={sourceNames}
             step={each.step}
           />
-        ) : each.kind === "thought" ? (
-          <li key={`thought:${at}`} {...stylex.props(styles.thought)}>
-            <Thoughts thoughts={[each]} />
-          </li>
-        ) : (
-          <Line
-            key={`asked:${at}`}
-            icon={MessageCircleIcon}
-            words={each.words}
-          />
-        )
-      )}
-    </ul>
-  );
-};
+        );
+      }
+      if (each.kind === "thought") {
+        return <ThoughtLine key={`thought:${at}`} {...each} />;
+      }
+      return (
+        <Line key={`asked:${at}`} icon={MessageCircleIcon} words={each.words} />
+      );
+    })}
+  </ul>
+);
 
 /** The step an answer is at: it works on it now. */
 export const stepAtWork = (work: readonly AnswerWork[]): string | undefined => {
@@ -718,20 +702,17 @@ export const workWaits = (work: readonly AnswerWork[]): boolean =>
 /**
  * All of an answer's work behind one line: `line` once it is done, or
  * that it waits for the person, whose card under the answer says what for;
- * while it goes on (`working`), that it thinks. Opened:
- * what it did, then what it thought.
+ * while it goes on (`working`), that it thinks.
  */
 export const AnswerSteps = ({
   work,
   line,
-  durationMs,
   working,
   sourceNames,
   late,
 }: {
   work: readonly AnswerWork[];
   line: string;
-  durationMs: number | undefined;
   /** What Grasp does now, while it works; `says`: more than that it works. */
   working: { words: string; says: boolean } | undefined;
   /** The connections' names, by ID, which name where a step read from. */
@@ -745,20 +726,13 @@ export const AnswerSteps = ({
   const [open, setOpen] = useState(false);
   // Opened once: the lines are drawn from then on, so they close as they opened.
   const [opened, setOpened] = useState(false);
-  const said = workWaits(work) ? t`Waiting for you` : line;
-  const hasStepOrAsked = work.some(
-    (each) => each.kind === "step" || each.kind === "asked"
-  );
-  if (
-    working === undefined &&
-    !hasStepOrAsked &&
-    durationMs !== undefined &&
-    durationMs < 5000
-  ) {
-    return null;
-  }
   // Seen at work: what it says once it is done comes into focus in its place.
   const [worked, setWorked] = useState(working !== undefined);
+  // Some providers time their thinking without sharing any of its words.
+  if (working === undefined && work.length === 0) {
+    return <span {...stylex.props(styles.summary)}>{line}</span>;
+  }
+  const said = workWaits(work) ? t`Waiting for you` : line;
   if (working !== undefined && !worked) {
     setWorked(true);
   }
@@ -778,7 +752,10 @@ export const AnswerSteps = ({
         open={open}
       >
         <CollapsibleTrigger asChild>
-          <button type="button" {...stylex.props(styles.line, focusRing)}>
+          <button
+            type="button"
+            {...stylex.props(styles.summary, styles.line, focusRing)}
+          >
             {working === undefined ? (
               <span
                 key={said}

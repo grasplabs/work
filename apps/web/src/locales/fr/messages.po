@@ -24605,11 +24605,6 @@ msgstr "A réfléchi"
 msgid "Thought for {time}"
 msgstr "A réfléchi {time}"
 
-#. The last line of what Grasp did for an answer: it opens to what the model thought, in its own words.
-#: src/chat/answer-steps.tsx
-msgid "Thoughts"
-msgstr "Réflexions"
-
 #: src/activity/audit-event.tsx
 msgid "Through"
 msgstr "Via"
