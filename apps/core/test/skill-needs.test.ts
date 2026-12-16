@@ -117,11 +117,13 @@ describe("what a skill needs", setUpTime, () => {
       return skill;
     });
     await Promise.all(
-      chatSkills.map(({ text }) => author.api.skills.save(text))
+      chatSkills.map(async ({ text }) => {
+        await author.api.skills.save(text);
+      })
     );
     const agent = agentOf(author.userId);
     const listed = await skillsFor(env, agent, "person", holdsNothing);
-    const names = listed.map(({ name }) => name);
+    const names = new Set(listed.map(({ name }) => name));
     const reads = await Promise.all(
       chatNames.map(async (name) => {
         const skill = listed.find((candidate) => candidate.name === name);
@@ -135,7 +137,7 @@ describe("what a skill needs", setUpTime, () => {
       })
     );
     const home = await homeSkillsFor(env, agent, holdsNothing);
-    const homeNames = home.map(({ card }) => card.name);
+    const homeNames = new Set(home.map(({ card }) => card.name));
     const excludedHomeRead = await outcome(
       readHomeSkillFor(env, agent, holdsNothing, {
         skill: { scope: "person", name: "chat-research", version: 1 },
@@ -147,11 +149,11 @@ describe("what a skill needs", setUpTime, () => {
       })
     );
     expect({
-      listed: chatNames.every((name) => names.includes(name)),
-      homeOnly: names.includes("home-private"),
+      listed: chatNames.every((name) => names.has(name)),
+      homeOnly: names.has("home-private"),
       reads,
-      homeExcluded: chatNames.every((name) => !homeNames.includes(name)),
-      homePrivateListed: homeNames.includes("home-private"),
+      homeExcluded: chatNames.every((name) => !homeNames.has(name)),
+      homePrivateListed: homeNames.has("home-private"),
       excludedHomeRead,
       homeOnlyRead,
     }).toStrictEqual({
