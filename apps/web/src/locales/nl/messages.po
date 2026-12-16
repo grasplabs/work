@@ -21066,7 +21066,7 @@ msgstr "Alleen gesproken, en opgenomen: als je meedoet, neemt Grasp het gesprek 
 
 #: src/connections/descriptions.ts
 msgid "Spot buying signals across your accounts"
-msgstr "Koopsignalen bij je accounts opmerken"
+msgstr "Koopsignalen bij je accounts herkennen"
 
 #: src/frame/ui-words.tsx
 msgid "Stack frames"

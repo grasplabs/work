@@ -4944,7 +4944,7 @@ msgstr "Crea una App para incorporar a nuevos empleados con la fecha de inicio d
 
 #: src/connections/descriptions.ts
 msgid "Build interactive demos and see how they perform"
-msgstr "Crea demos interactivas y mira cómo rinden"
+msgstr "Crea demos interactivas y analiza su rendimiento"
 
 #: src/chat/build-progress.tsx
 #: src/chat/plan-card.tsx

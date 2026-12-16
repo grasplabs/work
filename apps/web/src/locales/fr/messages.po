@@ -19026,7 +19026,7 @@ msgstr "Exécuter une action dans {name}"
 
 #: src/connections/descriptions.ts
 msgid "Run cold email campaigns and handle replies"
-msgstr "Gérer des campagnes d'e-mails à froid et leurs réponses"
+msgstr "Gérer des campagnes d'e-mails de prospection et leurs réponses"
 
 #: src/agents/agent-status.tsx
 msgid "Run history"

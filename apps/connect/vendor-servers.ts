@@ -29,7 +29,9 @@ export type VendorServer = Extract<
  */
 export const vendorServers: readonly VendorServer[] = [
   {
-    // Enrichment and company search spend the company's Apollo credits.
+    // Enrichment and company search spend the company's Apollo credits. Those
+    // named cost 0 credits on Apollo's own pages for them, and its plugin calls
+    // the organization lookup free.
     name: "apollo",
     title: "Apollo.io",
     catalog: { group: "CRM", categories: ["Sales intelligence"] },
@@ -48,7 +50,6 @@ export const vendorServers: readonly VendorServer[] = [
           "apollo_account_stages_index",
           "apollo_email_accounts_index",
           "apollo_emailer_campaigns_search",
-          "apollo_emailer_campaigns_show",
           "apollo_emailer_campaigns_approve",
           "apollo_emailer_campaigns_add_contact_ids",
           "apollo_emailer_campaigns_remove_or_stop_contact_ids",
@@ -118,8 +119,9 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.folk.app/mcp", registration: "dcr" },
   },
   {
-    // Enrichments and exports spend the company's FullEnrich credits; a search
-    // shows its first results free.
+    // Enrichments and exports spend the company's FullEnrich credits, and a
+    // search is free only within a preview limit. FullEnrich says only of the
+    // credit balance that reading it is always free.
     name: "fullenrich",
     title: "FullEnrich",
     catalog: { group: "CRM", categories: ["Sales intelligence"] },
@@ -127,15 +129,7 @@ export const vendorServers: readonly VendorServer[] = [
       url: "https://mcp.fullenrich.com/mcp",
       registration: "dcr",
       paid: {
-        except: [
-          "get_credits",
-          "list_industries",
-          "list_seniorities",
-          "list_functions_subfunctions",
-          "search_people",
-          "search_companies",
-          "get_enrichment_results",
-        ],
+        except: ["get_credits"],
       },
     },
   },
@@ -155,7 +149,8 @@ export const vendorServers: readonly VendorServer[] = [
   },
   {
     // Enriching leads spends the company's credits, also when a lead enters or
-    // a campaign starts with enrichment on.
+    // a campaign starts with enrichment on. Those named only read, and La
+    // Growth Machine lists spending among what its write tools do.
     name: "la-growth-machine",
     title: "La Growth Machine",
     catalog: { group: "CRM", categories: ["Sales engagement"] },
@@ -164,18 +159,7 @@ export const vendorServers: readonly VendorServer[] = [
       registration: "dcr",
       paid: {
         except: [
-          "add_campaign_step_message",
-          "archive_conversation",
           "ask_your_outbound",
-          "blacklist_companies",
-          "complete_call_task",
-          "complete_message_task",
-          "create_audience",
-          "create_campaign_with_sequence",
-          "delete_audience",
-          "delete_lead_message",
-          "duplicate_campaign",
-          "edit_campaign_message",
           "get_audience",
           "get_audience_leads",
           "get_bigquery_logs_guide",
@@ -198,7 +182,6 @@ export const vendorServers: readonly VendorServer[] = [
           "get_sequence_graph_guide",
           "get_shared_campaign_sequence",
           "get_unread_conversations",
-          "import_campaign_by_code",
           "list_audiences",
           "list_campaigns",
           "list_identities",
@@ -208,41 +191,19 @@ export const vendorServers: readonly VendorServer[] = [
           "list_members",
           "list_public_campaigns",
           "list_workspaces",
-          "pause_campaign",
-          "pause_lead",
           "preview_campaign_sequence",
-          "remove_lead_from_audience",
-          "rename_audience",
-          "rename_campaign",
-          "replace_campaign_sequence",
-          "save_identity_preference",
           "search_conversations",
           "search_lead",
-          "send_message",
-          "set_campaign_audience",
-          "set_campaign_crm_sync",
-          "set_campaign_identity",
-          "set_campaign_language",
-          "set_campaign_sender_email_addresses",
-          "set_campaign_setting",
-          "set_lead_status",
-          "share_campaign_by_code",
-          "snooze_conversation",
-          "stop_sharing_campaign_by_code",
-          "unarchive_conversation",
-          "unsnooze_conversation",
-          "unsubscribe_leads",
           "validate_campaign_sequence",
-          "write_lead_message",
-          "write_lead_messages",
         ],
       },
     },
   },
   {
     // Full details, signals, financials and enrichment spend the company's
-    // Leadfeeder credits. Who connects needs Leadfeeder's right "Manage API
-    // keys and use API".
+    // Leadfeeder credits; those named are the ones its help centre or plugin
+    // says use none. Who connects needs Leadfeeder's right "Manage API keys
+    // and use API".
     name: "leadfeeder",
     title: "Leadfeeder",
     catalog: { group: "CRM", categories: ["Sales intelligence"] },
@@ -255,11 +216,9 @@ export const vendorServers: readonly VendorServer[] = [
           "search_companies",
           "search_contacts",
           "search_web_visits",
-          "get_web_visits_companies",
           "get_icps",
           "get_buyer_personas",
           "get_company_icp_matches",
-          "estimate_find_contact_data_job",
           "get_tags",
           "create_tag",
           "assign_tags_to_company",
@@ -359,7 +318,9 @@ export const vendorServers: readonly VendorServer[] = [
   },
   {
     // Needs a paid Smartlead plan. Fetching or finding emails of prospects,
-    // and delivery tests, spend the company's credits.
+    // and delivery tests, spend the company's credits. Those named are marked
+    // "Read-only" on Smartlead's tools page, which marks spending apart; it says
+    // the blacklist check and the spam score use no credits.
     name: "smartlead",
     title: "Smartlead",
     catalog: { group: "CRM", categories: ["Sales engagement"] },
@@ -368,19 +329,9 @@ export const vendorServers: readonly VendorServer[] = [
       registration: "dcr",
       paid: {
         except: [
-          "add_domain_block_list",
-          "add_email_accounts_to_campaign",
-          "add_leads_to_campaign",
-          "add_tags_to_email_accounts",
           "analyse_campaign_copy",
           "analyse_campaign_mailboxes",
-          "block_master_inbox_domains",
-          "bulk_delete_domain_block_list",
-          "bulk_delete_email_accounts",
           "bulk_fetch_email_messages",
-          "bulk_update_campaign_status",
-          "bulk_update_email_warmup",
-          "change_master_inbox_read_status",
           "check_campaign_blank_variables",
           "check_campaign_bounce_or_lead_quality",
           "check_email_accounts_dns",
@@ -388,21 +339,7 @@ export const vendorServers: readonly VendorServer[] = [
           "check_signature_missing",
           "check_webhook_status",
           "check_whitelabel_domain_cname",
-          "create_campaign",
-          "create_lead_list",
-          "create_master_inbox_lead_note",
-          "create_master_inbox_lead_task",
-          "create_webhook",
           "debug_email_account",
-          "delete_campaign",
-          "delete_campaign_lead",
-          "delete_campaign_webhook",
-          "delete_domain_block_list",
-          "delete_email_account",
-          "delete_email_accounts_from_campaign",
-          "delete_webhook",
-          "disconnect_google_account",
-          "disconnect_microsoft_account",
           "export_campaign_leads",
           "export_domain_block_list",
           "fetch_email_messages",
@@ -417,7 +354,6 @@ export const vendorServers: readonly VendorServer[] = [
           "fetch_master_inbox_snoozed_emails",
           "fetch_master_inbox_unread_replies",
           "fetch_master_inbox_untracked_replies",
-          "forward_campaign_email",
           "get_all_clients",
           "get_all_leads",
           "get_analytics_campaign_list",
@@ -479,31 +415,11 @@ export const vendorServers: readonly VendorServer[] = [
           "get_overall_stats_v2",
           "get_team_board_overall_stats",
           "get_webhook",
-          "import_leads_to_list",
           "investigate_lead",
           "list_webhook_deliveries",
           "list_webhook_event_types",
           "list_webhooks",
-          "mark_lead_as_complete",
-          "move_leads_between_lists",
-          "pause_lead",
-          "process_single_failed_email_account",
-          "push_leads_from_campaign_to_list",
-          "push_leads_to_campaign",
-          "push_leads_to_list",
-          "push_to_master_inbox_subsequence",
-          "reconnect_failed_email_accounts",
-          "remove_tags_from_email_accounts",
-          "resume_lead",
-          "resume_lead_with_delay",
-          "resume_master_inbox_lead",
-          "retrigger_campaign_webhooks",
-          "save_campaign_sequences",
-          "save_campaign_webhook",
           "sd_check_blacklist",
-          "sd_create_folder",
-          "sd_delete_folder",
-          "sd_delete_test",
           "sd_estimate_test",
           "sd_get_email_headers",
           "sd_get_email_trace",
@@ -519,18 +435,8 @@ export const vendorServers: readonly VendorServer[] = [
           "sd_list_run_emails",
           "sd_list_run_seeds",
           "sd_list_tests",
-          "sd_pause_test",
-          "sd_refresh_limits",
-          "sd_rename_folder",
           "sd_spam_score",
-          "sd_stop_test",
-          "sd_update_test",
-          "send_campaign_email_thread",
-          "send_test_email",
-          "set_master_inbox_reminder",
-          "sp_export_contacts",
           "sp_fetch_contacts_estimate",
-          "sp_get_all_contacts",
           "sp_get_cities",
           "sp_get_company_autocomplete",
           "sp_get_contacts",
@@ -555,13 +461,7 @@ export const vendorServers: readonly VendorServer[] = [
           "sp_get_states",
           "sp_get_sub_industries",
           "sp_get_technologies",
-          "sp_push_contacts_to_campaign",
-          "sp_push_fetched_to_list",
-          "sp_review_contacts",
-          "sp_save_search",
           "sp_search_contacts",
-          "sp_update_fetched_lead",
-          "sp_update_saved_search",
           "ss_check_domains",
           "ss_get_order",
           "ss_get_vendors",
@@ -570,24 +470,6 @@ export const vendorServers: readonly VendorServer[] = [
           "sv_get_campaign_servers",
           "sv_get_server_health",
           "sv_list_servers",
-          "sv_map_campaign",
-          "test_webhook",
-          "unsubscribe_lead",
-          "unsubscribe_lead_globally",
-          "update_campaign_lead",
-          "update_campaign_schedule",
-          "update_campaign_settings",
-          "update_campaign_status",
-          "update_campaign_team_member",
-          "update_email_account_details",
-          "update_email_account_tag",
-          "update_email_warmup_details",
-          "update_lead_category",
-          "update_lead_email_account",
-          "update_master_inbox_lead_category",
-          "update_master_inbox_lead_revenue",
-          "update_master_inbox_lead_team_member",
-          "update_webhook",
         ],
       },
     },
@@ -608,7 +490,8 @@ export const vendorServers: readonly VendorServer[] = [
   },
   {
     // Enrichment and full profiles spend the company's Surfe credits, and
-    // searches do past its allowance.
+    // searches do past its allowance. Those named have the cost "Free" on
+    // Surfe's tools page, the two that resolve a person or company included.
     name: "surfe",
     title: "Surfe",
     catalog: { group: "CRM", categories: ["Sales intelligence"] },
@@ -651,7 +534,9 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://mcp.sybill.ai/mcp", registration: "dcr" },
   },
   {
-    // Enrichment and research spend the company's ZoomInfo credits.
+    // Enrichment and research spend the company's ZoomInfo credits. Those
+    // named are free on ZoomInfo's tools page, searches and lookups included,
+    // or, for browsing engagements, in its plugin.
     name: "zoominfo",
     title: "ZoomInfo",
     catalog: { group: "CRM", categories: ["Sales intelligence"] },

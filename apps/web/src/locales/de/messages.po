@@ -13326,7 +13326,7 @@ msgstr "Suchen Sie überfällige Rechnungen und nennen Sie sie."
 
 #: src/connections/descriptions.ts
 msgid "Look up and update accounts and opportunities"
-msgstr "Kunden und Verkaufschancen nachschlagen und aktualisieren"
+msgstr "Accounts und Verkaufschancen nachschlagen und aktualisieren"
 
 #: src/connections/descriptions.ts
 msgid "Look up companies and contacts, billed per record"
@@ -21066,7 +21066,7 @@ msgstr "Nur mündlich, und mit Aufnahme: Wenn du teilnimmst, nimmt Grasp das Ges
 
 #: src/connections/descriptions.ts
 msgid "Spot buying signals across your accounts"
-msgstr "Kaufsignale bei Ihren Kunden erkennen"
+msgstr "Kaufsignale bei Ihren Accounts erkennen"
 
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
