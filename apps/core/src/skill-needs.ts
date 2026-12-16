@@ -125,6 +125,7 @@ export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
 //     alwaysInclude: true                # a policy every Home prompt holds
 //     only: true                         # for Home alone: no chat, App or
 //                                        # workflow lists, selects or reads it
+//     exclude: true                      # never for Home; chats may use it
 //
 // Like a need, it grants nothing: each tool is still the caller's own to
 // call, checked when it is called. Checked when a skill is written
@@ -139,7 +140,17 @@ const homeMetaSchema = z
     only: z.boolean().optional(),
     exclude: z.boolean().optional(),
   })
-  .optional();
+  .optional()
+  .refine(
+    (value) =>
+      !(
+        value?.exclude === true &&
+        (value.only === true ||
+          value.alwaysInclude === true ||
+          value.readTools !== undefined ||
+          value.writeTools !== undefined)
+      )
+  );
 
 /** What a skill says of itself for Home; nothing of either when it says nothing. */
 export interface HomeSkillMeta {

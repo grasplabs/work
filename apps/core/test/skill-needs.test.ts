@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   homeSkillsFor,
+  readHomeSkillFor,
   readSkillFor,
   skillsFor,
 } from "../src/brain-skills.ts";
@@ -115,6 +116,7 @@ describe("what a skill needs", setUpTime, () => {
       }
       // Save as personal skills so the chat exercises the same scope and read
       // boundary as a shipped Grasp skill without relying on fixture installs.
+      // oxlint-disable-next-line no-await-in-loop -- one save after another
       await author.api.skills.save(skill.text);
     }
     const agent = agentOf(author.userId);
@@ -134,6 +136,14 @@ describe("what a skill needs", setUpTime, () => {
     );
     const home = await homeSkillsFor(env, agent, holdsNothing);
     const homeNames = home.map(({ card }) => card.name);
+    let excludedHomeRead = "read";
+    try {
+      await readHomeSkillFor(env, agent, holdsNothing, {
+        skill: { scope: "person", name: "chat-research", version: 1 },
+      });
+    } catch {
+      excludedHomeRead = "refused";
+    }
     let homeOnlyRead = "read";
     try {
       await readSkillFor(env, agent, "person", holdsNothing, {
@@ -147,12 +157,16 @@ describe("what a skill needs", setUpTime, () => {
       homeOnly: names.includes("home-private"),
       reads,
       homeExcluded: chatNames.every((name) => !homeNames.includes(name)),
+      homePrivateListed: homeNames.includes("home-private"),
+      excludedHomeRead,
       homeOnlyRead,
     }).toStrictEqual({
       listed: true,
       homeOnly: false,
       reads: [true, true, true],
       homeExcluded: true,
+      homePrivateListed: true,
+      excludedHomeRead: "refused",
       homeOnlyRead: "refused",
     });
   });

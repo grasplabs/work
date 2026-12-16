@@ -1,6 +1,6 @@
 ---
 name: chat-messages
-description: Triage email or chat threads and draft context-aware replies. Use to prioritize messages, summarize a thread or prepare a response.
+description: Triages email or chat threads and drafts context-aware replies. Use to prioritize messages, summarize a thread or prepare a response.
 home:
   exclude: true
 ---
