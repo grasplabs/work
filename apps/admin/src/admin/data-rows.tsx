@@ -28,6 +28,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import { rowTarget } from "./row-target.ts";
 
+const PHONE = "@media (width < 32rem)";
 const STACKED = "@media (width < 84rem)";
 
 const styles = stylex.create({
@@ -40,13 +41,20 @@ const styles = stylex.create({
     marginBlockStart: space["1"],
   },
   facts: {
-    display: { default: "flex", ":empty": "none" },
+    width: "100%",
+    display: { default: "flex", [PHONE]: "grid", ":empty": "none" },
+    gridTemplateColumns: "minmax(0, 1fr)",
     flexWrap: "wrap",
     columnGap: space["4"],
     rowGap: space["1"],
     color: colors.foreground,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
+  },
+  fact: {
+    display: { default: "inline", [PHONE]: "grid" },
+    gridTemplateColumns: "32% minmax(0, 1fr)",
+    columnGap: space["2"],
   },
   label: { color: colors.mutedForeground },
 });
@@ -92,8 +100,8 @@ export interface DataRowsProps<Row> {
 
 /** One fact on a card: its quiet label, then its value. */
 const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
-  <span>
-    <span {...stylex.props(styles.label)}>{label}</span> {children}
+  <span {...stylex.props(styles.fact)}>
+    <span {...stylex.props(styles.label)}>{label}</span> <span>{children}</span>
   </span>
 );
 

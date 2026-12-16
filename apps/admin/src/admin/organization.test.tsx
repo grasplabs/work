@@ -549,7 +549,13 @@ describe("an organization's overview", () => {
       ),
       // The chart says a week of a few as such.
       chart: few.main().includes("1 week with 1–4 people."),
-    }).toStrictEqual({ many: [true, true, true], few: true, chart: true });
+      period: few.main().includes("3 weeks including this week"),
+    }).toStrictEqual({
+      many: [true, true, true],
+      few: true,
+      chart: true,
+      period: true,
+    });
   });
 
   it("says a company turned Grasp staff access off where how it uses Grasp would be", async () => {

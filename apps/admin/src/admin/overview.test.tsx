@@ -763,7 +763,7 @@ describe("Home", () => {
       ),
       fetchPlatformSpend: null,
     });
-    const list = container.querySelector('[aria-label="Needs attention"]');
+    const list = container.querySelector('[aria-label="Open items"]');
     const items = [...(list?.querySelectorAll("a") ?? [])].map((link) => [
       link.textContent ?? "",
       link.getAttribute("href"),
@@ -1166,7 +1166,7 @@ describe("Home's priorities and directory", () => {
       // Blocked and At risk hold none, so they aren't offered.
       offered: [
         "All 4",
-        "Needs attention 1",
+        "With open items 1",
         "Workspace issues 1",
         "Onboarding 1",
         "Live 2",
@@ -1238,7 +1238,7 @@ describe("Home's priorities and directory", () => {
       ]);
     const thirty = {
       line: part()?.textContent?.includes(
-        "35 completed, 7 failed (16.7% of finished runs). Started in the last 30 days (UTC). 2 of 3 organizations reporting."
+        "35 completed, 7 failed (16.7% of finished runs). Last 30 days by UTC start date. 2 of 3 organizations reporting."
       ),
       failing: failing(),
     };
@@ -1248,7 +1248,7 @@ describe("Home's priorities and directory", () => {
       thirty,
       seven: {
         line: part()?.textContent?.includes(
-          "15 completed, 3 failed (16.7% of finished runs). Started in the last 7 days (UTC)."
+          "15 completed, 3 failed (16.7% of finished runs). Last 7 days by UTC start date."
         ),
         failing: failing(),
       },

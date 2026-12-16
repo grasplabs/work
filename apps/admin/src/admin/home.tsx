@@ -238,11 +238,7 @@ const Figures = ({
         {...(risky > 0 ? { variant: "destructive" as const } : {})}
       />
       <Stat
-        change={
-          partial
-            ? `Partial count · ${organizationCount(needing.length)}`
-            : scope
-        }
+        change={partial ? `Partial count · ${needing.length} affected` : scope}
         label="Open items"
         value={String(needs)}
         {...(needs > 0 ? { variant: "warning" as const } : {})}
@@ -289,7 +285,7 @@ const NeedsGrasp = ({ rows, note }: { rows: readonly Row[]; note: string }) => {
         description={unsure && all.length > 0 ? note : undefined}
         id="home-needs"
         size="sm"
-        title="Needs attention"
+        title="Open items"
         variant="group"
       />
       {all.length === 0 ? (
@@ -309,7 +305,7 @@ const NeedsGrasp = ({ rows, note }: { rows: readonly Row[]; note: string }) => {
           </EmptyHeader>
         </Empty>
       ) : (
-        <ItemGroup aria-label="Needs attention" separated>
+        <ItemGroup aria-label="Open items" separated>
           {all.slice(0, needsShown).map(({ row, need }, at) => (
             // The same line can stand twice at one older core, for two teams.
             <Item asChild key={`${row.id}-${String(at)}`} size="sm">
@@ -413,14 +409,14 @@ const runsLine = ({
   days: number;
 }): string => {
   if (sharing === 0) {
-    return "No organizations share run data.";
+    return "Run data is unavailable for all organizations.";
   }
   const counted = `${sharing} of ${organizationCount(total)} reporting.`;
   if (done + failed === 0) {
     return `No completed or failed runs started in the last ${days} days. ${counted}`;
   }
   const share = Math.round((failed / (done + failed)) * 1000) / 10;
-  return `${whole(done)} completed, ${whole(failed)} failed (${share}% of finished runs). Started in the last ${days} days (UTC). ${counted}`;
+  return `${whole(done)} completed, ${whole(failed)} failed (${share}% of finished runs). Last ${days} days by UTC start date. ${counted}`;
 };
 
 /** The organizations whose runs failed most over the period, each opening its page. */

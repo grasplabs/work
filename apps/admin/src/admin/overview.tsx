@@ -682,7 +682,7 @@ const Charts = ({
               }}
             />
           }
-          description={`Last ${runDays} days · ${whole(done)} completed, ${whole(failed)} failed. Grouped by start date.`}
+          description={`${whole(done)} completed, ${whole(failed)} failed. Last ${runDays} days by UTC start date.`}
           id="runs"
           size="sm"
           title="Runs per day"
@@ -692,7 +692,11 @@ const Charts = ({
       </Part>
       <Part aria-labelledby="people">
         <SectionHeader
-          description="Weekly, last 8 weeks"
+          description={
+            weeks.length === 0
+              ? undefined
+              : `${weeks.length} ${plural(weeks.length, "week", "weeks")} including this week`
+          }
           id="people"
           size="sm"
           title="Active people"
@@ -706,7 +710,7 @@ const Charts = ({
           </Empty>
         ) : (
           <ChartContainer
-            aria-label="Weekly active people (last 8 weeks)"
+            aria-label="Weekly active people"
             config={{
               people: { label: "People" },
               few: { label: "1–4 people (shown as 4)" },

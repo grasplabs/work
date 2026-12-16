@@ -313,15 +313,21 @@ const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
 };
 
 /** Organization AI in words, for a card. */
-const aiWords = (row: Row, spend: Spend): string => {
+const aiWords = (row: Row, spend: Spend) => {
   const own = spend === null ? undefined : spendOf(spend, row);
   if (own === undefined) {
     return unspentWords(row, spend);
   }
-  const spent = `${dollarsOf(own.thisMonth)} on Grasp’s keys`;
-  return own.graspAi === null || own.graspAi.limit === 0
-    ? `${spent}, limit unavailable`
-    : `${spent} · AI budget used ${dollarsOf(own.graspAi.spent)} of ${dollarsOf(own.graspAi.limit)}`;
+  return (
+    <span {...stylex.props(styles.cell)}>
+      <span>{dollarsOf(own.thisMonth)} total</span>
+      <span {...stylex.props(styles.quiet)}>
+        {own.graspAi === null || own.graspAi.limit === 0
+          ? "Limit unavailable"
+          : `Budget used ${dollarsOf(own.graspAi.spent)} of ${dollarsOf(own.graspAi.limit)}`}
+      </span>
+    </span>
+  );
 };
 
 const Health = ({ row }: { row: Row }) => (
@@ -487,7 +493,7 @@ export const Directory = ({
         id="home-organizations"
         size="sm"
         title="Organizations"
-        description="Activity shows finished runs started in the last 7 days and active people last week. AI spend includes all Grasp keys this month. Only organization requests count toward the limit."
+        description="Activity counts finished runs by start date over 7 days. Monthly AI spend covers all Grasp keys. Only organization requests count toward the budget."
         variant="group"
       />
       <div {...stylex.props(styles.controls)}>
