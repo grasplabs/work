@@ -131,13 +131,13 @@ import type { Kept } from "./idempotency.ts";
 // bytes that differ (a file deleted or not the same) leave it waiting, and
 // the only bytes sent are those its person was shown.
 //
-// A chat's held action may be confirmed with texts its person changed on
+// A chat's held action may be confirmed with edits made on
 // its card (`editedBy`): they come with the confirmation, which still
 // names the input they were shown, and take its place before anything is
 // checked or taken, so the call path checks, claims, sends and records the
-// input as it runs. Nothing but a text the input already holds changes, so
-// an edit adds no property, file or recipient to a list, and one that
-// doesn't fit leaves the action waiting as it was.
+// input as it runs. Only allowlisted existing text and recipient fields
+// can change. Edits cannot add a property or file, and a mismatched
+// shape leaves the action waiting as it was.
 //
 // The account fence (CN15) compares the connection's provider account.
 
@@ -385,11 +385,11 @@ export const decidedCallOf = (row: Row): DecidedCall => {
 };
 
 /**
- * The held action `row` with the texts its person changed on its card
+ * The held action `row` with the fields its person changed on its card
  * (`edits`) in its input, and that input's own hash: the one its call is
  * claimed, sent and recorded under. Only a chat's own: an App's call keeps
  * the input its binding was approved for, and a held visit the addresses
- * its card names. Refused (`connect.invalid`) when one fits no text the
+ * its card names. Refused (`connect.invalid`) when one fits no field the
  * input holds; nothing is taken yet, so it waits as it was.
  */
 export const editedBy = async (

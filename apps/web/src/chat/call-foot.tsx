@@ -55,6 +55,7 @@ const ApproveButton = ({
   onApprove,
   what,
   heldId,
+  invalidId,
   pausedBy,
 }: {
   call: CardCall;
@@ -62,15 +63,20 @@ const ApproveButton = ({
   what: string;
   /** The line that says why it can only be declined, while it can. */
   heldId?: string;
+  invalidId: string | undefined;
   pausedBy: string | undefined;
 }) => {
   const { t } = useLingui();
   const action = useMake(call.draft?.kind ?? call.makes);
   const make = call.appWrite === true ? t`Apply` : action;
-  const off = call.withheld !== undefined || pausedBy !== undefined;
+  const off =
+    call.withheld !== undefined ||
+    pausedBy !== undefined ||
+    invalidId !== undefined;
   const why = [
     call.withheld === undefined ? undefined : heldId,
     pausedBy,
+    invalidId,
   ].filter((id) => id !== undefined);
   return (
     <Button
@@ -172,6 +178,7 @@ interface Answers {
   onDecline: () => void;
   /** The line that says why it can only be declined, while it can. */
   heldId: string;
+  invalidId: string | undefined;
   pausedBy: string | undefined;
 }
 
@@ -222,9 +229,7 @@ export const DraftFoot = ({
     <Collapsible fitContent variant="plain" onOpenChange={onChange} open={open}>
       <div {...stylex.props(styles.tools)}>
         {primary}
-        {copy === "" ? null : (
-          <CopyButton aria-label={t`Copy: ${name}`} value={copy} />
-        )}
+        {cancel}
         {onUndo === undefined ? null : (
           <MarkButton
             icon={UndoIcon}
@@ -232,8 +237,14 @@ export const DraftFoot = ({
             onPress={onUndo}
           />
         )}
-        {cancel}
         {toggle}
+        {copy === "" ? null : (
+          <CopyButton
+            aria-label={t`Copy: ${name}`}
+            style={toggle === null ? styles.more : undefined}
+            value={copy}
+          />
+        )}
       </div>
       {children === null ? null : (
         <CollapsibleContent>

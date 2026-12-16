@@ -1,9 +1,7 @@
-import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Badge } from "@grasp-os/ui/components/badge";
-import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Text } from "@grasp-os/ui/components/text";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, space, radius, font } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, space, size, font } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
@@ -11,6 +9,7 @@ import { formatDraftEventTime, formatDue, formatList } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { Facts, RowValue } from "./approval-parts.tsx";
 import type { CardCall, Fact } from "./approval-parts.tsx";
+import { People } from "./draft-people.tsx";
 import type { ChatDraft } from "./held-drafts.ts";
 import { cutOf } from "./held-summary.ts";
 import { HeldText } from "./held-text.tsx";
@@ -24,28 +23,6 @@ import type { Editing } from "./held-text.tsx";
 // by the tool's own labels (`CardCall.summary`).
 
 const styles = stylex.create({
-  people: {
-    display: "flex",
-    flexWrap: "wrap",
-    listStyleType: "none",
-    margin: 0,
-    padding: 0,
-    columnGap: space["1"],
-    rowGap: space["1"],
-  },
-  person: {
-    display: "flex",
-    alignItems: "center",
-    minWidth: 0,
-    gap: space["1"],
-    borderRadius: radius.full,
-    backgroundColor: colors.muted,
-    paddingInlineStart: space["1"],
-    paddingInlineEnd: space["2"],
-    paddingBlock: `calc(${space["1"]} / 2)`,
-    overflowWrap: "anywhere",
-    hyphens: "none",
-  },
   strip: {
     display: "flex",
     alignItems: "baseline",
@@ -73,52 +50,22 @@ const styles = stylex.create({
   // An email's own words, a step under what it is.
   letter: {
     paddingBlockStart: space["3"],
-    borderBlockStart: `1px solid ${colors.border}`,
+    borderBlockStartWidth: size.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
     color: colors.foreground,
   },
 });
 
-/** An email's or an event's people, each address whole. */
-const People = ({ people }: { people: readonly string[] }) => (
-  <ul {...stylex.props(styles.people)}>
-    {people.map((person, index) => (
-      // Addresses can repeat. Keep punctuation for plain text and assistive technology.
-      <li key={index} {...stylex.props(styles.person)}>
-        <Avatar decorative name={person} size="2xs">
-          <AvatarFallback />
-        </Avatar>
-        <bdi>{person}</bdi>
-        {index === people.length - 1 ? null : (
-          <span {...stylex.props(visuallyHidden)}>{", "}</span>
-        )}
-      </li>
-    ))}
-  </ul>
-);
-
-/** A row of people, if there are any, with a press that copies their addresses. */
 const peopleFact = (
   id: string,
   label: string,
-  copy: string,
-  people: readonly string[]
+  people: readonly string[],
+  editor?: Editing["to"]
 ): Fact[] =>
-  people.length === 0
+  people.length === 0 && editor === undefined
     ? []
-    : [
-        {
-          id,
-          label,
-          value: <People people={people} />,
-          end: (
-            <CopyButton
-              aria-label={copy}
-              size="icon-xs"
-              value={people.join(", ")}
-            />
-          ),
-        },
-      ];
+    : [{ id, label, value: <People people={people} editor={editor} /> }];
 
 /** An email's rows: who it is to, and its subject. */
 const useEmailFacts = (
@@ -131,19 +78,17 @@ const useEmailFacts = (
     ...peopleFact(
       "to",
       t({ message: "To", context: "an email's field" }),
-      draft.to.length === 1 ? t`Copy email` : t`Copy emails`,
-      draft.to
+      editing.to?.emails ?? draft.to,
+      editing.to
     ),
     ...peopleFact(
       "cc",
       t({ message: "Cc", context: "an email's field" }),
-      t`Copy Cc`,
       draft.cc
     ),
     ...peopleFact(
       "bcc",
       t({ message: "Bcc", context: "an email's field" }),
-      t`Copy Bcc`,
       draft.bcc
     ),
     {
@@ -233,7 +178,6 @@ const EventStrip = ({
   const guests = peopleFact(
     "attendees",
     t({ message: "Guests", context: "an event's guests" }),
-    draft.attendees.length === 1 ? t`Copy email` : t`Copy emails`,
     draft.attendees
   );
   return (

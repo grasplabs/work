@@ -39,7 +39,14 @@ const styles = stylex.create({
     position: "relative",
     paddingInlineEnd: space["3"],
   },
-  separated: { borderBlockEnd: `1px solid ${colors.border}` },
+  separated: {
+    backgroundColor: colors.muted,
+    borderStartStartRadius: radius.xl,
+    borderStartEndRadius: radius.xl,
+    borderBlockEndWidth: size.hairline,
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
+  },
   // The line, the whole of it a press where there is something to open.
   line: {
     display: "flex",
@@ -177,11 +184,16 @@ const useLine = (
     return { lead: draft.target, rest: editing.now(places.body, draft.body) };
   }
   if (draft.kind === "email") {
-    const [first = ""] = draft.to;
-    const others = draft.to.length + draft.cc.length + draft.bcc.length - 1;
+    const to = editing.to?.emails ?? draft.to;
+    const [first] = to;
+    const rest = editing.now(places.subject, draft.subject);
+    if (first === undefined) {
+      return { lead: t`Add recipient`, rest };
+    }
+    const others = to.length + draft.cc.length + draft.bcc.length - 1;
     return {
       lead: others === 0 ? t`To ${first}` : t`To ${first} +${others}`,
-      rest: editing.now(places.subject, draft.subject),
+      rest,
     };
   }
   if (draft.kind === "event") {

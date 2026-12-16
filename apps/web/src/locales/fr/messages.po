@@ -2793,6 +2793,10 @@ msgstr "Ajouter un autre compte Google"
 msgid "Add another Microsoft account"
 msgstr "Ajouter un autre compte Microsoft"
 
+#: src/chat/draft-people.tsx
+msgid "Add at least one recipient."
+msgstr "Ajoutez au moins un destinataire."
+
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add branch"
 msgstr "Ajouter une branche"
@@ -2847,6 +2851,11 @@ msgstr "Ajouter des personnes ou des équipes"
 #: src/apps/test-data.tsx
 msgid "Add realistic test data to the App, a few records for each table, so I can try it."
 msgstr "Ajoute des données de test réalistes à l’App, quelques enregistrements par table, pour que je puisse l’essayer."
+
+#: src/chat/call-head.tsx
+#: src/chat/draft-people.tsx
+msgid "Add recipient"
+msgstr "Ajouter un destinataire"
 
 #: src/apps/indexes-view.tsx
 msgid "Add search"
@@ -6794,14 +6803,6 @@ msgstr "Copier l’adresse"
 msgid "Copy as Markdown"
 msgstr "Copier en Markdown"
 
-#: src/chat/call-body.tsx
-msgid "Copy Bcc"
-msgstr "Copier les adresses en Cci"
-
-#: src/chat/call-body.tsx
-msgid "Copy Cc"
-msgstr "Copier les adresses en Cc"
-
 #: src/chat/chat-chart-frame.tsx
 msgid "Copy chart"
 msgstr "Copier le graphique"
@@ -6810,16 +6811,11 @@ msgstr "Copier le graphique"
 msgid "Copy data"
 msgstr "Copier les données"
 
-#: src/chat/call-body.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
 #: src/settings/invitations.tsx
 msgid "Copy email"
 msgstr "Copier l’e-mail"
-
-#: src/chat/call-body.tsx
-msgid "Copy emails"
-msgstr "Copier les adresses e-mail"
 
 #: src/connections/sync-places.tsx
 msgid "Copy into the Brain from {label}"
@@ -8708,6 +8704,7 @@ msgstr "Saisissez un nom de 100 caractères au plus sur une ligne, avec au moins
 msgid "Enter a question."
 msgstr "Saisissez une question."
 
+#: src/chat/draft-people.tsx
 #: src/error-words.ts
 msgid "Enter a valid email address."
 msgstr "Saisissez une adresse e-mail valide."
@@ -17040,6 +17037,10 @@ msgstr "Maintenir appuyé : {words}"
 msgid "Press Enter to add it."
 msgstr "Appuyez sur Entrée pour l’ajouter."
 
+#: src/chat/draft-people.tsx
+msgid "Press Enter to add this recipient."
+msgstr "Appuyez sur Entrée pour ajouter ce destinataire."
+
 #: src/frame/ui-words.tsx
 msgid "Press Space or Enter to pick it up, the arrow keys to move it, Space or Enter to put it down, or Escape to put it back."
 msgstr "Appuyez sur Espace ou Entrée pour le saisir, sur les flèches pour le déplacer, sur Espace ou Entrée pour le déposer, ou sur Échap pour le remettre à sa place."
@@ -18023,6 +18024,10 @@ msgstr "Retirer {name} des modèles de secours"
 #: src/routes/_shell.settings.members.tsx
 msgid "Remove {name}?"
 msgstr "Retirer {name} ?"
+
+#: src/chat/draft-people.tsx
+msgid "Remove {person}"
+msgstr "Retirer {person}"
 
 #: src/home/home-rule-pills.tsx
 msgid "Remove {rule}"
@@ -24116,6 +24121,10 @@ msgstr "Cette question est déjà fermée."
 #: src/error-words.ts
 msgid "This question is no longer open. Reload the page."
 msgstr "Cette question n’est plus ouverte. Rechargez la page."
+
+#: src/chat/draft-people.tsx
+msgid "This recipient is already on the list."
+msgstr "Ce destinataire figure déjà dans la liste."
 
 #: src/error-words.ts
 msgid "This record is being deleted, so it can't be changed."

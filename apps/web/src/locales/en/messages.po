@@ -2793,6 +2793,10 @@ msgstr "Add another Google account"
 msgid "Add another Microsoft account"
 msgstr "Add another Microsoft account"
 
+#: src/chat/draft-people.tsx
+msgid "Add at least one recipient."
+msgstr "Add at least one recipient."
+
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add branch"
 msgstr "Add branch"
@@ -2847,6 +2851,11 @@ msgstr "Add people or teams"
 #: src/apps/test-data.tsx
 msgid "Add realistic test data to the App, a few records for each table, so I can try it."
 msgstr "Add realistic test data to the App, a few records for each table, so I can try it."
+
+#: src/chat/call-head.tsx
+#: src/chat/draft-people.tsx
+msgid "Add recipient"
+msgstr "Add recipient"
 
 #: src/apps/indexes-view.tsx
 msgid "Add search"
@@ -6794,14 +6803,6 @@ msgstr "Copy address"
 msgid "Copy as Markdown"
 msgstr "Copy as Markdown"
 
-#: src/chat/call-body.tsx
-msgid "Copy Bcc"
-msgstr "Copy Bcc"
-
-#: src/chat/call-body.tsx
-msgid "Copy Cc"
-msgstr "Copy Cc"
-
 #: src/chat/chat-chart-frame.tsx
 msgid "Copy chart"
 msgstr "Copy chart"
@@ -6810,16 +6811,11 @@ msgstr "Copy chart"
 msgid "Copy data"
 msgstr "Copy data"
 
-#: src/chat/call-body.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
 #: src/settings/invitations.tsx
 msgid "Copy email"
 msgstr "Copy email"
-
-#: src/chat/call-body.tsx
-msgid "Copy emails"
-msgstr "Copy emails"
 
 #: src/connections/sync-places.tsx
 msgid "Copy into the Brain from {label}"
@@ -8708,6 +8704,7 @@ msgstr "Enter a name of up to 100 characters on one line, with at least one lett
 msgid "Enter a question."
 msgstr "Enter a question."
 
+#: src/chat/draft-people.tsx
 #: src/error-words.ts
 msgid "Enter a valid email address."
 msgstr "Enter a valid email address."
@@ -17040,6 +17037,10 @@ msgstr "Press and hold: {words}"
 msgid "Press Enter to add it."
 msgstr "Press Enter to add it."
 
+#: src/chat/draft-people.tsx
+msgid "Press Enter to add this recipient."
+msgstr "Press Enter to add this recipient."
+
 #: src/frame/ui-words.tsx
 msgid "Press Space or Enter to pick it up, the arrow keys to move it, Space or Enter to put it down, or Escape to put it back."
 msgstr "Press Space or Enter to pick it up, the arrow keys to move it, Space or Enter to put it down, or Escape to put it back."
@@ -18023,6 +18024,10 @@ msgstr "Remove {name} from the fallbacks"
 #: src/routes/_shell.settings.members.tsx
 msgid "Remove {name}?"
 msgstr "Remove {name}?"
+
+#: src/chat/draft-people.tsx
+msgid "Remove {person}"
+msgstr "Remove {person}"
 
 #: src/home/home-rule-pills.tsx
 msgid "Remove {rule}"
@@ -24116,6 +24121,10 @@ msgstr "This question is already closed."
 #: src/error-words.ts
 msgid "This question is no longer open. Reload the page."
 msgstr "This question is no longer open. Reload the page."
+
+#: src/chat/draft-people.tsx
+msgid "This recipient is already on the list."
+msgstr "This recipient is already on the list."
 
 #: src/error-words.ts
 msgid "This record is being deleted, so it can't be changed."

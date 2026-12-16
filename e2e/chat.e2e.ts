@@ -260,8 +260,7 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
   await box.fill("Go ahead.");
   await box.press("Enter");
 
-  // The step's change waits on a card, as the thing it makes, all of it;
-  // exactly what it sends is one press away.
+  // The expanded event shows the account and updates its heading while editing.
   await chat
     .getByRole("button", { name: reviewEvent.subject, expanded: false })
     .click({ timeout: 30_000 });
@@ -275,20 +274,21 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
     chat.getByText("Waiting for you", { exact: true })
   ).toBeVisible();
   const event = "Put an event in your calendar";
-  const details = chat.getByRole("button", { name: `Details: ${event}` });
-  await expect(details).toHaveAttribute("aria-expanded", "false");
+  await expect(chat.getByText(account, { exact: true })).toBeVisible();
   await title.fill("Review the revised invoice");
-  await details.click();
-  const exact = chat
-    .locator("pre")
-    .filter({ hasText: `"mailbox": "${account}"` });
-  await expect(exact).toBeVisible();
-  await expect(exact).toContainText('"subject": "Review the revised invoice"');
+  await expect(
+    chat.getByRole("button", {
+      name: "Review the revised invoice",
+      expanded: true,
+    })
+  ).toBeVisible();
   await chat
     .getByRole("button", { name: `Undo your changes: ${event}` })
     .click();
   await expect(title).toHaveValue(reviewEvent.subject);
-  await expect(exact).toContainText(`"subject": "${reviewEvent.subject}"`);
+  await expect(
+    chat.getByRole("button", { name: reviewEvent.subject, expanded: true })
+  ).toBeVisible();
 
   // Declined, the same run goes on: its next step's task
   // waits, what matters after the blank lines too, and once that is

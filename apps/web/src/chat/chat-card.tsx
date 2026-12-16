@@ -38,6 +38,11 @@ const styles = stylex.create({
     animationDuration: duration.ui,
     animationTimingFunction: duration.ease,
   },
+  raised: {
+    borderWidth: size.hairline,
+    borderColor: colors.border,
+    boxShadow: shadow.md,
+  },
   folded: { borderRadius: radius.full },
   // Its parts one under another, each across its whole width.
   inside: {
@@ -92,7 +97,7 @@ const styles = stylex.create({
 
 /** The card's own frame, with nothing in it but `children`. */
 export const CardShell = ({
-  folded = false,
+  folded,
   label,
   children,
 }: {
@@ -104,7 +109,11 @@ export const CardShell = ({
   <div
     data-slot="chat-card"
     {...(label === undefined ? {} : { role: "group", "aria-label": label })}
-    {...stylex.props(styles.card, folded && styles.folded)}
+    {...stylex.props(
+      styles.card,
+      folded === true && styles.folded,
+      folded === false && styles.raised
+    )}
   >
     {children}
   </div>

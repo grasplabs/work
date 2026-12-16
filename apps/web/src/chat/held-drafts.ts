@@ -1,7 +1,11 @@
 import { shownVisibly } from "@grasp-os/shared/chat";
 import { actionShowsSchema } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { editablePath } from "@grasp-os/shared/held-edits";
+import {
+  editablePath,
+  maxEditedRecipients,
+  recipientShape,
+} from "@grasp-os/shared/held-edits";
 import { isRecord } from "@grasp-os/shared/json";
 
 import { toolWords } from "../connections/tool-choices.ts";
@@ -303,6 +307,7 @@ export type HeldDraft = (
   | {
       kind: "email";
       to: string[];
+      toField?: { path: Path; limit: number };
       cc: string[];
       bcc: string[];
       subject: string;
@@ -506,6 +511,67 @@ const messageDraft = (
   };
 };
 
+// A connector can describe arbitrary display paths. Offer replacement only
+// for the exact To field the card reads, in its existing wire format.
+const toFieldOf = (
+  input: Record<string, unknown>,
+  path: Path
+): Extract<HeldDraft, { kind: "email" }>["toField"] => {
+  const [first, second, third, fourth] = path;
+  if (path.length === 1 && first === "to") {
+    const shape = recipientShape(input.to, path);
+    if (shape === "single" || shape === "list") {
+      return { path, limit: shape === "single" ? 1 : maxEditedRecipients };
+    }
+  }
+  if (
+    first === "message" &&
+    second === "toRecipients" &&
+    third === "emailAddress" &&
+    fourth === "address" &&
+    path.length === 4 &&
+    isRecord(input.message)
+  ) {
+    const list = path.slice(0, 2);
+    if (recipientShape(input.message.toRecipients, list) === "graph") {
+      return { path: list, limit: maxEditedRecipients };
+    }
+  }
+  return undefined;
+};
+
+const declaredDraft = (
+  action: PendingAction,
+  input: Record<string, unknown>
+): HeldDraft | undefined => {
+  const shows = action.description?.shows;
+  const draft = draftOf(action);
+  if (
+    draft?.kind !== "email" ||
+    shows?.kind !== "email" ||
+    draft.to.length > maxEditedRecipients
+  ) {
+    return draft;
+  }
+  const toField = toFieldOf(input, shows.to);
+  return toField === undefined ? draft : { ...draft, toField };
+};
+
+// The structured summary walks extra fields, too. Keep the generic card
+// with its exact input if even an undescribed field exceeds the draft depth.
+const withinDraftDepth = (value: unknown, depth = 0): boolean => {
+  if (depth > maxDepth) {
+    return false;
+  }
+  return (
+    typeof value !== "object" ||
+    value === null ||
+    Object.values(value).every((child: unknown) =>
+      withinDraftDepth(child, depth + 1)
+    )
+  );
+};
+
 /** Recognize only creation and sending operations. Every other property
  * stays in the summary, including any extra nested fields alongside body.content. */
 export const chatDraftOf = (
@@ -515,12 +581,12 @@ export const chatDraftOf = (
   if (action.visits !== undefined) {
     return undefined;
   }
-  if (action.description?.shows !== undefined) {
-    return draftOf(action);
-  }
   const input = objectOf(action.input);
-  if (input === undefined) {
+  if (input === undefined || !withinDraftDepth(input)) {
     return undefined;
+  }
+  if (action.description?.shows !== undefined) {
+    return declaredDraft(action, input);
   }
   const app = provider.toLowerCase();
   const operation = toolWords(action.action, app);

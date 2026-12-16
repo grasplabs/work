@@ -17,9 +17,11 @@ import { CallBody, copyOf } from "./call-body.tsx";
 import { CallFoot } from "./call-foot.tsx";
 import { CallHead } from "./call-head.tsx";
 import { CardShell } from "./chat-card.tsx";
+import type { Recipients } from "./draft-people.tsx";
+import { useRecipients } from "./draft-people.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import { keyOfPlace } from "./held-text.tsx";
-import type { Editing, Place } from "./held-text.tsx";
+import type { Editing } from "./held-text.tsx";
 
 // Every decision belongs to an open draft. Keep edits and disclosure state
 // by call ID as the set changes or a refusal returns a draft to its author.
@@ -78,8 +80,9 @@ interface Look {
   pressed?: { waiting: boolean; open: boolean; attention: string | undefined };
   /** Whether its Details are open. */
   details: boolean;
-  /** The texts they changed, by where the input holds each (`keyOfPlace`). */
-  edits: ReadonlyMap<string, { place: Place; text: string }>;
+  /** Confirmed edits and the unfinished address, retained across collapse. */
+  edits: ReadonlyMap<string, HeldEdits[number]>;
+  query?: string;
 }
 
 /** Whether `call`'s card is open: as pressed, else as it comes. */
@@ -91,14 +94,44 @@ const isOpen = (call: CardCall, { pressed }: Look): boolean => {
     : waiting && attention !== undefined;
 };
 
-/** The texts the person changed in `look`, as an approval sends them. */
 const editsOf = ({ edits }: Look): HeldEdits | undefined =>
-  edits.size === 0
-    ? undefined
-    : [...edits.values()].map(({ place, text }) => ({
-        path: [...place],
-        text,
-      }));
+  edits.size === 0 ? undefined : [...edits.values()];
+
+const recipientsOf = (
+  call: CardCall,
+  look: Look,
+  onLook: (change: Partial<Look>) => void
+): Recipients | undefined => {
+  const { draft } = call;
+  if (
+    !isWaiting(call) ||
+    call.editable !== true ||
+    draft?.kind !== "email" ||
+    draft.toField === undefined
+  ) {
+    return undefined;
+  }
+  const { path, limit } = draft.toField;
+  const key = keyOfPlace(path);
+  const edit = look.edits.get(key);
+  return {
+    limit,
+    emails: edit !== undefined && "emails" in edit ? edit.emails : draft.to,
+    query: look.query ?? "",
+    change: (emails: string[], query: string) => {
+      const edits = new Map(look.edits);
+      if (
+        emails.length === draft.to.length &&
+        emails.every((email, i) => email === draft.to[i])
+      ) {
+        edits.delete(key);
+      } else {
+        edits.set(key, { path, emails });
+      }
+      onLook({ edits, query });
+    },
+  };
+};
 
 /** The person's yes to `call`, with what they changed in it. */
 const approvalOf = (call: CardCall, look: Look): CallDecision => {
@@ -207,10 +240,14 @@ const Call = ({
 }) => {
   const waiting = isWaiting(call);
   const editing: Editing = {
-    now: (place, held) =>
-      place === undefined || !waiting
-        ? held
-        : (look.edits.get(keyOfPlace(place))?.text ?? held),
+    to: useRecipients(recipientsOf(call, look, onLook)),
+    now: (place, held) => {
+      const edit =
+        place === undefined || !waiting
+          ? undefined
+          : look.edits.get(keyOfPlace(place));
+      return edit !== undefined && "text" in edit ? edit.text : held;
+    },
     ...(!waiting || call.editable !== true
       ? {}
       : {
@@ -220,7 +257,7 @@ const Call = ({
             if (text === held) {
               edits.delete(key);
             } else {
-              edits.set(key, { place, text });
+              edits.set(key, { path: place, text });
             }
             onLook({ edits });
           },
@@ -281,13 +318,17 @@ const Call = ({
                     },
                   }}
                   onUndo={
-                    look.edits.size === 0 || !waiting || call.editable !== true
+                    (look.edits.size === 0 && (look.query ?? "") === "") ||
+                    !waiting ||
+                    call.editable !== true
                       ? undefined
                       : () => {
-                          onLook({ edits: new Map() });
+                          onLook({ edits: new Map(), query: "" });
                         }
                   }
-                  exact={exactOf(call, look)}
+                  exact={
+                    call.draft === undefined ? exactOf(call, look) : undefined
+                  }
                   {...(waiting
                     ? {
                         answers: {
@@ -297,6 +338,7 @@ const Call = ({
                             onDecide([{ id: call.id, approve: false }]);
                           },
                           heldId: ids.held,
+                          invalidId: editing.to?.invalidId,
                           pausedBy,
                         },
                       }

@@ -12,7 +12,6 @@ import {
   font,
   media,
   radius,
-  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
@@ -55,9 +54,7 @@ const styles = stylex.create({
   // hyphen the page put in would read as the input's.
   value: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", hyphens: "none" },
   items: { margin: 0, padding: 0, listStyleType: "none" },
-  // A call's values: each name in one quiet column, what it holds beside
-  // it, and what its row has at its end; only on a card too narrow for two
-  // columns each name over its value.
+  // On narrow cards each label sits above its value.
   facts: {
     display: "grid",
     gridTemplateColumns: {
@@ -89,23 +86,6 @@ const styles = stylex.create({
     color: colors.foreground,
   },
   factWords: { flexGrow: 1, minWidth: 0, overflowWrap: "anywhere" },
-  // What a row has at its end (its copy) shows as the row is pointed at or
-  // reached, and always where nothing hovers; it takes no line of its own.
-  factEnd: {
-    display: "flex",
-    flexShrink: 0,
-    marginBlock: `calc((${font.textSmLine} - ${size.controlXs}) / 2)`,
-    opacity: {
-      default: 1,
-      [media.hover]: {
-        default: 0,
-        [stylex.when.ancestor(":hover")]: 1,
-        [stylex.when.ancestor(":focus-within")]: 1,
-      },
-    },
-    transitionProperty: "opacity",
-    transitionDuration: duration.hover,
-  },
   quiet: { color: colors.mutedForeground },
   more: { marginInlineStart: space["1"] },
   details: { display: "grid", gap: space["2"], minWidth: 0 },
@@ -190,7 +170,7 @@ export interface CardCall {
   /** The thing it makes, when its tool says it makes one (held-drafts.ts). */
   draft?: ChatDraft;
   /**
-   * Whether its person may change its texts before they approve it
+   * Whether its person may edit the input before they approve it
    * (`HeldEdits`): connect takes them for a step's own write, never for a
    * visit; a write to an App and a start run as they were asked for.
    */
@@ -211,7 +191,7 @@ export interface CardCall {
 /** How a call's controls name it, for a screen reader and a voice command. */
 export const nameOf = (call: CardCall): string => call.name ?? call.what;
 
-/** The person's answer to one call: approved, with the texts they changed. */
+/** The person's answer to one call: approved, with their changes. */
 export interface CallDecision {
   id: string;
   approve: boolean;
@@ -393,25 +373,21 @@ export const RowValue = ({
   );
 };
 
-/** One value by its name: what it holds, and what its row has at its end. */
+/** One value by its name. */
 export interface Fact {
   id: string;
   label: string;
   value: ReactNode;
-  end?: ReactNode;
 }
 
 /** Names, each with its value beside it, a description list a screen reader hears name by name. */
 export const Facts = ({ items }: { items: readonly Fact[] }) => (
   <dl {...stylex.props(styles.facts)}>
-    {items.map(({ id, label, value, end }) => (
+    {items.map(({ id, label, value }) => (
       <div key={id} {...stylex.props(styles.fact)}>
         <dt {...stylex.props(styles.label)}>{label}</dt>
-        <dd {...stylex.props(styles.factValue, stylex.defaultMarker())}>
+        <dd {...stylex.props(styles.factValue)}>
           <div {...stylex.props(styles.factWords)}>{value}</div>
-          {end === undefined ? null : (
-            <span {...stylex.props(styles.factEnd)}>{end}</span>
-          )}
         </dd>
       </div>
     ))}

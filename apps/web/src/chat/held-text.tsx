@@ -10,6 +10,8 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
+import type { RecipientEditor } from "./draft-people.tsx";
+
 // One text of a held call, on its card: read as plain words, and, where
 // its person may change it (`HeldEdits`), changed where it stands. The
 // field has no frame of its own: it lies on the very words it holds, a
@@ -78,6 +80,7 @@ export const keyOfPlace = (place: Place): string => JSON.stringify(place);
 
 /** The texts of one call as its person has them now. */
 export interface Editing {
+  to?: RecipientEditor;
   /** What the text at `place` says now: as held, or as they changed it. */
   now: (place: Place | undefined, held: string) => string;
   /** Changes the text at `place`; none once the call is decided. */

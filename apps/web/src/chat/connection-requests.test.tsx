@@ -378,13 +378,13 @@ describe("the chat's connection requests", () => {
     }).toStrictEqual({
       names: [
         "Allow Gmail, sanne@acme.test",
-        "Copy: Gmail, sanne@acme.test",
         "Cancel: Gmail, sanne@acme.test",
         "Details: Gmail, sanne@acme.test",
+        "Copy: Gmail, sanne@acme.test",
         "Allow Outlook, sanne@acme.test",
-        "Copy: Outlook, sanne@acme.test",
         "Cancel: Outlook, sanne@acme.test",
         "Details: Outlook, sanne@acme.test",
+        "Copy: Outlook, sanne@acme.test",
       ],
     });
   });

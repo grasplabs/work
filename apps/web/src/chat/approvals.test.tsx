@@ -102,6 +102,7 @@ const action = (over: Partial<PendingAction>): PendingAction => ({
 });
 
 const issue = action({});
+const update = action({ action: "LINEAR_UPDATE_LINEAR_ISSUE" });
 
 const visit = action({
   id: "pending-2",
@@ -614,6 +615,27 @@ const openCards = async () => {
   }
 };
 
+const enterRecipient = async (value: string, key: string) => {
+  const field = document.querySelector('input[aria-label="Add recipient"]');
+  if (!(field instanceof HTMLInputElement)) {
+    throw new TypeError("No recipient input");
+  }
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+  await act(async () => {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+    );
+    await Promise.resolve();
+  });
+};
+
 const peopleIn = (...labels: string[]) =>
   [...document.querySelectorAll("dt")]
     .filter((term) => labels.includes(term.textContent))
@@ -777,19 +799,19 @@ describe("a step's held calls", () => {
   });
 
   it("show a change as one row, its sentence, its connection and the value that says most, with no input until Details is opened, which says how many values only the exact input shows", async () => {
-    await shown([issue]);
+    await shown([update]);
 
     await openCards();
     const before = { text: pageText(), exact: exactShown() };
     // The mark is all of the row that says where it acts: named by it.
     const [where] = marks();
-    const details = button("Details: Create issue, 2 more");
+    const details = button("Details: Update issue, 2 more");
     const closed = details.getAttribute("aria-expanded");
     await openCards();
-    await press("Details: Create issue, 2 more");
+    await press("Details: Update issue, 2 more");
 
     expect({
-      sentence: before.text.includes("Create issue"),
+      sentence: before.text.includes("Update issue"),
       where,
       line: before.text.includes("Send the invoice"),
       exactBefore: before.exact,
@@ -801,8 +823,8 @@ describe("a step's held calls", () => {
       // An ID and an empty value aren't spelled out in words.
       values: pageText().includes("Team"),
       answers: [
-        button("Cancel: Create issue").textContent,
-        button("Create issue: Send the invoice").textContent,
+        button("Cancel: Update issue").textContent,
+        button("Approve: Update issue").textContent,
       ],
     }).toStrictEqual({
       sentence: true,
@@ -812,9 +834,9 @@ describe("a step's held calls", () => {
       closed: "false",
       open: "true",
       control: "Details · 2 more",
-      exact: JSON.stringify(JSON.parse(issue.input), null, 2),
+      exact: JSON.stringify(JSON.parse(update.input), null, 2),
       values: false,
-      answers: ["Cancel", "Create issue"],
+      answers: ["Cancel", "Approve"],
     });
   });
 
@@ -861,7 +883,7 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("shows the edited message in Details and approves only that change against the original input", async () => {
+  it("keeps the decisions together, offers one copy action and approves only the edited message", async () => {
     const { decides } = await shown([email]);
     expect(visibleButtons().map((each) => each.textContent)).toStrictEqual([
       "To ben@acme.test · Invoice INV-7",
@@ -879,10 +901,16 @@ describe("a step's held calls", () => {
       field.dispatchEvent(new Event("input", { bubbles: true }));
       await Promise.resolve();
     });
-    await press("Details: Send an email");
-    expect(exactShown()).toBe(
-      JSON.stringify({ ...mailInput, body: "Revised" }, null, 2)
-    );
+    expect(
+      visibleButtons()
+        .map((each) => each.getAttribute("aria-label"))
+        .filter((label) => label?.includes("Send an email") === true)
+    ).toStrictEqual([
+      "Send: Send an email",
+      "Cancel: Send an email",
+      "Undo your changes: Send an email",
+      "Copy: Send an email",
+    ]);
     await press("Send: Send an email");
     expect(decides).toStrictEqual([
       [
@@ -891,6 +919,128 @@ describe("a step's held calls", () => {
           decision: "approve",
           inputHash: email.inputHash,
           edits: [{ path: ["body"], text: "Revised" }],
+        },
+      ],
+    ]);
+  });
+
+  it("keeps Send blocked until every address is valid and committed", async () => {
+    const { decides } = await shown([email]);
+    await openCards();
+    await press("Remove ben@acme.test");
+    expect(emailAnswersUsable()).toStrictEqual([true, false]);
+    await enterRecipient("not-an-address", "Enter");
+    await press("Send: Send an email");
+    expect(decides).toStrictEqual([]);
+    await enterRecipient("zoe@acme.test", "Tab");
+    expect(emailAnswersUsable()).toStrictEqual([true, false]);
+    await enterRecipient("zoe@acme.test", "Enter");
+    await enterRecipient("zoe@acme.test", ",");
+    expect(pageText()).toContain("This recipient is already on the list.");
+    expect(emailAnswersUsable()).toStrictEqual([true, false]);
+  });
+
+  it("updates the header as To chips change and undoes recipient changes before sending", async () => {
+    const { decides } = await shown([email]);
+    await openCards();
+    await press("Remove ben@acme.test");
+    await enterRecipient("jo@acme.test", "Enter");
+    await enterRecipient("sam@acme.test", ",");
+    expect(peopleIn("To").map((each) => each.textContent)).toStrictEqual([
+      "jo@acme.test",
+      "sam@acme.test",
+    ]);
+    expect(pageText()).toContain("To jo@acme.test +1");
+    await press("Undo your changes: Send an email");
+    expect(peopleIn("To").map((each) => each.textContent)).toStrictEqual(
+      mailInput.to
+    );
+    await enterRecipient("zoe@acme.test", "Enter");
+    await press("Send: Send an email");
+    expect(decides).toStrictEqual([
+      [
+        {
+          id: email.id,
+          inputHash: email.inputHash,
+          decision: "approve",
+          edits: [{ path: ["to"], emails: ["ben@acme.test", "zoe@acme.test"] }],
+        },
+      ],
+    ]);
+  });
+
+  it("lets a single-address connector replace its recipient without turning the field into a list", async () => {
+    const single = action({
+      ...email,
+      input: JSON.stringify({ ...mailInput, to: "ben@acme.test" }),
+    });
+    const { decides } = await shown([single]);
+    await openCards();
+    await press("Remove ben@acme.test");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Add recipient"
+    );
+    await enterRecipient("jo@acme.test", "Enter");
+    await press("Send: Send an email");
+    expect(decides).toStrictEqual([
+      [
+        {
+          id: single.id,
+          inputHash: single.inputHash,
+          decision: "approve",
+          edits: [{ path: ["to"], emails: ["jo@acme.test"] }],
+        },
+      ],
+    ]);
+  });
+
+  it("keeps the complete input for a deeply nested write beyond the draft reader", async () => {
+    const input = JSON.stringify({ ...mailInput, extra: "marker" }).replace(
+      '"marker"',
+      `${"[".repeat(68)}"marker"${"]".repeat(68)}`
+    );
+    await shown([action({ ...email, input })]);
+    await openCards();
+    await press(/^Details: Send an email/u);
+    expect(exactShown()).toContain("marker");
+  });
+
+  it("replaces the whole Outlook recipient list and keeps the original hash", async () => {
+    const outlook = action({
+      ...email,
+      input: JSON.stringify({
+        message: {
+          toRecipients: [{ emailAddress: { address: "ben@acme.test" } }],
+          replyTo: [{ emailAddress: { address: "support@acme.test" } }],
+          subject: mailInput.subject,
+          body: { content: mailInput.body, contentType: "text" },
+        },
+      }),
+      description: declared({
+        kind: "email",
+        to: ["message", "toRecipients", "emailAddress", "address"],
+        subject: ["message", "subject"],
+        body: ["message", "body", "content"],
+      }),
+    });
+    const { decides } = await shown([outlook]);
+    await openCards();
+    await enterRecipient("jo@acme.test", ",");
+    await press("Remove ben@acme.test");
+    expect(pageText()).toContain("support@acme.test");
+    expect(peopleIn("To").map((each) => each.textContent)).toStrictEqual([
+      "jo@acme.test",
+    ]);
+    await press("Send: Make it");
+    expect(decides).toStrictEqual([
+      [
+        {
+          id: outlook.id,
+          inputHash: outlook.inputHash,
+          decision: "approve",
+          edits: [
+            { path: ["message", "toRecipients"], emails: ["jo@acme.test"] },
+          ],
         },
       ],
     ]);
@@ -994,8 +1144,7 @@ describe("a step's held calls", () => {
       from: text.includes("From") && text.includes("sanne@noordkade.test"),
       undescribed:
         text.includes("Forward to") && text.includes("eve@evil.test"),
-      // The thread's ID, left to the exact input.
-      details: button(/^Details: Send an email/u).textContent,
+      thread: text.includes("thread-4"),
       ends: document.querySelector("time")?.getAttribute("datetime"),
     };
     await press("Send: Send an email");
@@ -1010,7 +1159,7 @@ describe("a step's held calls", () => {
         body: true,
         from: true,
         undescribed: true,
-        details: "Details · 1 more",
+        thread: true,
         ends: endsAt,
       },
       decides: [
@@ -1232,6 +1381,7 @@ describe("a step's held calls", () => {
     const long = `${"The invoice covers the hours logged in November. ".repeat(8)}End.`;
     await shown([
       action({
+        ...update,
         input: JSON.stringify({ title: "Invoice", reference: long }),
       }),
     ]);
@@ -1402,18 +1552,7 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ reusedBeside: "false", reusedAlone: "false" });
   });
 
-  it("open an email's and a workflow start's Details closed, as a row's", async () => {
-    await shown([email]);
-    const mail = {
-      expanded: button(/^Details: Send an email/u).getAttribute(
-        "aria-expanded"
-      ),
-      exact: exactShown(),
-    };
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
+  it("opens a workflow start with Details closed", async () => {
     await shown([], {
       starts: [
         {
@@ -1430,7 +1569,6 @@ describe("a step's held calls", () => {
     });
 
     expect({
-      mail,
       start: {
         expanded: button(/^Details: Start Month-end close/u).getAttribute(
           "aria-expanded"
@@ -1438,7 +1576,6 @@ describe("a step's held calls", () => {
         exact: exactShown(),
       },
     }).toStrictEqual({
-      mail: { expanded: "false", exact: undefined },
       start: { expanded: "false", exact: undefined },
     });
   });
@@ -2450,11 +2587,15 @@ describe("a step's held calls", () => {
   });
 
   it("open a lone call's Details closed, whatever the one before it had open", async () => {
-    const page = await shown([issue]);
+    const page = await shown([update]);
     await openCards();
-    await press("Details: Create issue, 2 more");
+    await press("Details: Update issue, 2 more");
     const before = exactShown() !== undefined;
-    const next = action({ id: "pending-8", inputHash: "a".repeat(64) });
+    const next = action({
+      ...update,
+      id: "pending-8",
+      inputHash: "a".repeat(64),
+    });
     page.step.step = "call-2";
     page.step.calls = [{ id: next.id, state: "waiting" }];
     page.hold([next]);
@@ -2503,9 +2644,9 @@ describe("a step's held calls", () => {
         }
       }
     );
-    await shown([issue]);
+    await shown([update]);
     await openCards();
-    await press("Details: Create issue, 2 more");
+    await press("Details: Update issue, 2 more");
     const block = document.querySelector("pre");
 
     expect({
