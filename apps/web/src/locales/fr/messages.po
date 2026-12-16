@@ -25531,6 +25531,10 @@ msgstr "Utiliser notre système"
 msgid "Use our built-in system, or your own API key."
 msgstr "Utilisez notre système intégré, ou votre propre clé API."
 
+#: src/connections/app/skills.tsx
+msgid "Use the {command} skill."
+msgstr "Utilise le skill {command}."
+
 #: src/brain/skills-page.tsx
 msgid "Use the {title} skill: "
 msgstr "Utilise le skill {title} : "

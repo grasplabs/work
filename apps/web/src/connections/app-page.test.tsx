@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { ChatQuestion } from "@grasp-os/shared/chat";
 import type {
   CatalogTool,
   ListedConnection,
@@ -15,6 +16,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, useEffect, useState } from "react";
@@ -22,7 +24,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { forgetActiveChats } from "../chat/active-chat.ts";
 import { draftFor, emptyDraft, keepDraft } from "../chat/drafts.ts";
+import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { formatDate } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
@@ -133,14 +137,14 @@ const settled = async (): Promise<void> => {
 };
 
 /**
- * The page for `listed` at `address`, as `identity` sees it; core answers
+ * The page for `listed`, as `identity` sees it; core answers
  * each change once `answered` settles.
  */
 const shown = async (
   listed: ListedConnection | undefined,
   {
     identity = person(),
-    address = "/",
+    models = ["openai/gpt-5"],
     answered = Promise.resolve(true),
     more = [],
     app = entry,
@@ -149,7 +153,7 @@ const shown = async (
     view = "settings",
   }: {
     identity?: Identity;
-    address?: string;
+    models?: string[];
     answered?: Promise<boolean>;
     /** Its other accounts. */
     more?: ListedConnection[];
@@ -161,7 +165,7 @@ const shown = async (
     /** Which view of the page: its settings, where the tests mostly read. */
     view?: "overview" | "settings";
   } = {}
-): Promise<void> => {
+) => {
   const connections = {
     setOffered: async (...request: unknown[]): Promise<void> => {
       offers.push(request);
@@ -172,10 +176,27 @@ const shown = async (
       await answered;
     },
   };
+  const sent: { id: string; question: ChatQuestion }[] = [];
+  const session = {
+    connections,
+    chats: {
+      offered: async () => await Promise.resolve({ models, efforts: {} }),
+      send: async (id: string, question: ChatQuestion) => {
+        sent.push({ id, question });
+        await answered;
+      },
+      watch: async () => await Promise.withResolvers<never>().promise,
+      summary: async () => await Promise.withResolvers<never>().promise,
+    },
+  };
   const core = {
     withSession: async <T,>(
-      action: (session: { connections: typeof connections }) => Promise<T>
-    ): Promise<T> => await action({ connections }),
+      action: (current: typeof session) => Promise<T>
+    ): Promise<T> => await action(session),
+    connected: false,
+    onConnected: () => () => {
+      // Nothing to stop listening to.
+    },
   };
   const [integration] = integrationsOf(
     [app],
@@ -205,10 +226,32 @@ const shown = async (
       />
     );
   };
-  const rootRoute = createRootRoute({ component: Page });
-  history = createMemoryHistory({ initialEntries: [address] });
+  const rootRoute = createRootRoute();
+  const shell = createRoute({
+    getParentRoute: () => rootRoute,
+    id: "_shell",
+    beforeLoad: () => ({ identity }),
+    component: () => (
+      <GlobalChatProvider>
+        <Outlet />
+      </GlobalChatProvider>
+    ),
+  });
+  const page = createRoute({
+    getParentRoute: () => shell,
+    path: "/connectors/$integration",
+    component: Page,
+  });
+  const chat = createRoute({
+    getParentRoute: () => shell,
+    path: "/chats/$chatId",
+    component: () => null,
+  });
+  history = createMemoryHistory({
+    initialEntries: [`/connectors/${integration.key}`],
+  });
   const router = createRouter({
-    routeTree: rootRoute,
+    routeTree: rootRoute.addChildren([shell.addChildren([page, chat])]),
     history,
     context: { core },
   });
@@ -224,6 +267,7 @@ const shown = async (
     await router.load();
   });
   await settled();
+  return sent;
 };
 
 /** What a reader hears of `element`: its text, leaving out what is hidden from them. */
@@ -249,6 +293,13 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   await settled();
 };
 
+const openReport = async () => {
+  await press(document.querySelector('[aria-label="Skills"] button'));
+  return document.querySelector(
+    '[role="dialog"] [data-slot="dialog-header"] button'
+  );
+};
+
 /** How many buttons the page's first account row has. */
 const rowOf = () =>
   document
@@ -262,6 +313,7 @@ describe("a connected app's page", () => {
     });
     root = undefined;
     narrow = false;
+    forgetActiveChats();
     history = undefined;
     offers = [];
     disconnected = [];
@@ -466,57 +518,100 @@ describe("a connected app's page", () => {
     }
   );
 
-  const sales = {
-    text: "Summarize @Sales",
-    mentions: [{ kind: "app", id: "sales", label: "Sales", trigger: "@" }],
-  };
-
   it.each([
-    { draft: emptyDraft, remaining: "" },
-    { draft: sales, remaining: sales.text },
-    {
-      draft: { ...sales, text: `/old-skill ${sales.text}` },
-      remaining: sales.text,
-    },
-    {
-      draft: { ...emptyDraft, text: "/docs/report has details" },
-      remaining: "/docs/report has details",
-    },
+    { target: "Stephen", phone: false },
+    { target: "Try in chat", phone: true },
   ])(
-    "opens a new chat with one skill command and preserves unsent words ($draft.text)",
-    async ({ draft, remaining }) => {
+    "sends the skill in a fresh chat from $target and leaves the draft alone",
+    async ({ phone }) => {
+      narrow = phone;
       const identity = person({ role: "user" });
+      const draft = {
+        text: "/old-skill Summarize @Sales",
+        mentions: [{ kind: "app", id: "sales", label: "Sales", trigger: "@" }],
+      };
       keepDraft(identity.userId, undefined, "chat", draft);
       try {
-        await shown(connection, {
-          address: "/connectors/connector:hubspot",
+        const sent = await shown(connection, {
           view: "overview",
           identity,
           skills: [report],
         });
-        await press(document.querySelector('[aria-label="Skills"] button'));
-        const dialog = document.querySelector('[role="dialog"]');
-        await press(
-          [...(dialog?.querySelectorAll("button") ?? [])].find(
-            (button) =>
-              button.getAttribute("aria-label") ===
-              "Hey! Want to try /hubspot-file-report? Click me."
-          )
+        const action = await openReport();
+        expect(action?.getAttribute("aria-label") ?? action?.textContent).toBe(
+          phone
+            ? "Try in chat"
+            : "Hey! Want to try /hubspot-file-report? Click me."
         );
+        await press(action);
+        expect(sent).toHaveLength(1);
+        const [first] = sent;
+        expect(first?.question.start).toBeDefined();
         expect({
+          message: first?.question.text,
+          mentions: first?.question.mentions,
           at: history?.location.pathname,
           dialog: document.querySelector('[role="dialog"]'),
           draft: draftFor(identity.userId, undefined, "chat"),
         }).toStrictEqual({
-          at: "/",
+          message: "Use the /hubspot-file-report skill.",
+          mentions: undefined,
+          at: `/chats/${first?.id}`,
           dialog: null,
-          draft: { ...draft, text: `/hubspot-file-report ${remaining}` },
+          draft,
         });
       } finally {
         keepDraft(identity.userId, undefined, "chat", emptyDraft);
       }
     }
   );
+
+  it("sends once while waiting and lets the reader retry a refused start", async () => {
+    const answer = Promise.withResolvers<boolean>();
+    const sent = await shown(connection, {
+      view: "overview",
+      skills: [report],
+      answered: answer.promise,
+    });
+    const action = await openReport();
+    await press(action);
+    await press(action);
+    await act(async () => {
+      answer.reject(new Error("Chat could not start."));
+      await Promise.resolve();
+    });
+    await settled();
+    expect({
+      attempts: sent.length,
+      error: document.querySelector('[role="dialog"] [role="alert"]')
+        ?.textContent,
+      disabled: action?.getAttribute("aria-disabled"),
+    }).toStrictEqual({
+      attempts: 1,
+      error: "Chat could not start.",
+      disabled: null,
+    });
+    await press(action);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.id).toBe(sent[0]?.id);
+  });
+
+  it("keeps the preview open when there is no model to start a chat", async () => {
+    const sent = await shown(connection, {
+      view: "overview",
+      skills: [report],
+      models: [],
+    });
+    const action = await openReport();
+    await press(action);
+    expect({
+      disabled: action?.getAttribute("aria-disabled"),
+      preview: document.querySelector(
+        '[role="dialog"] [data-slot="dialog-body"]'
+      )?.textContent,
+      sent,
+    }).toStrictEqual({ disabled: "true", preview: report.text, sent: [] });
+  });
 
   it("says which workflows use it couldn't be read, rather than show none", async () => {
     await shown(connection, {

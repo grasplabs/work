@@ -37,9 +37,8 @@ import {
   parseSkillDoc,
   skillTitleOf,
 } from "../../brain/skill-card/parse-skill-doc.ts";
-import { isSkillName } from "../../brain/skill-card/skill-name.ts";
-import { useGoToChat } from "../../chat/chat-link.ts";
-import { draftFor, keepDraft } from "../../chat/drafts.ts";
+import { useNewChat } from "../../chat/use-new-chat.ts";
+import { ErrorText } from "../../error-text.tsx";
 import { formatList } from "../../format.ts";
 import type { Integration } from "../integrations.ts";
 import { ProviderMark } from "../provider-mark.tsx";
@@ -134,12 +133,45 @@ const Instructions = ({ text }: { text: string }) => {
   );
 };
 
+const SkillHeading = ({
+  command,
+  connector,
+  usable,
+}: {
+  command: string;
+  connector: string;
+  usable: boolean;
+}) => {
+  const { t } = useLingui();
+  const { start, composer } = useNewChat("page");
+  return (
+    <>
+      {usable && <ErrorText>{composer.failure}</ErrorText>}
+      <div {...stylex.props(styles.label)}>
+        <h2 {...stylex.props(styles.kind)}>
+          <Trans>Skill</Trans>
+        </h2>
+        <StephenPerch
+          command={command}
+          connector={connector}
+          reason={start.reason}
+          onTry={
+            usable
+              ? () => start.send?.(t`Use the ${command} skill.`)
+              : undefined
+          }
+        />
+      </div>
+    </>
+  );
+};
+
 const SkillRow = ({
   skill,
   integration,
-  onTry,
+  usable,
 }: {
-  onTry: ((command: string) => void) | undefined;
+  usable: boolean;
   skill: ConnectorSkill;
   integration: Integration;
 }) => {
@@ -179,22 +211,7 @@ const SkillRow = ({
                 </span>
               </DialogDescription>
             </div>
-            <div {...stylex.props(styles.label)}>
-              <h2 {...stylex.props(styles.kind)}>
-                <Trans>Skill</Trans>
-              </h2>
-              <StephenPerch
-                command={command}
-                connector={name}
-                onTry={
-                  onTry &&
-                  (() => {
-                    setOpen(false);
-                    onTry(command);
-                  })
-                }
-              />
-            </div>
+            <SkillHeading command={command} connector={name} usable={usable} />
           </DialogHeader>
           <div {...stylex.props(styles.paper)}>
             <DialogBody style={styles.body}>
@@ -212,39 +229,18 @@ const SkillRow = ({
   );
 };
 
-// Replace only a leading skill command. A path like /docs/report is draft text.
-const withoutCommand = (text: string) => {
-  const [first = ""] = text.split(" ", 1);
-  return first.startsWith("/") && isSkillName(first.slice(1))
-    ? text.slice(first.length + 1)
-    : text;
-};
-
 const initialCount = 5;
 
 export const ConnectorSkills = ({
   skills,
   integration,
   usable,
-  userId,
 }: {
   usable: boolean;
-  userId: string;
   skills: readonly ConnectorSkill[];
   integration: Integration;
 }) => {
   const { t } = useLingui();
-  const goToChat = useGoToChat();
-  const tryInChat = (command: string) => {
-    // Chat's start shares the new-chat draft with the dock. Keep any
-    // unsent words and mentions, even if another chat is open beside us.
-    const draft = draftFor(userId, undefined, "chat");
-    const text = `${command} ${withoutCommand(draft.text)}`;
-    if (text !== draft.text) {
-      keepDraft(userId, undefined, "chat", { ...draft, text });
-    }
-    goToChat();
-  };
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? skills : skills.slice(0, initialCount);
   const hidden = skills.slice(shown.length);
@@ -262,11 +258,7 @@ export const ConnectorSkills = ({
         {shown.map((skill, index) => (
           <Fragment key={`${skill.team?.id ?? skill.source}:${skill.name}`}>
             {index > 0 && <ItemSeparator />}
-            <SkillRow
-              integration={integration}
-              skill={skill}
-              onTry={usable ? tryInChat : undefined}
-            />
+            <SkillRow integration={integration} skill={skill} usable={usable} />
           </Fragment>
         ))}
         {hidden.length > 0 ? (

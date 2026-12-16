@@ -13,6 +13,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { StarterTip } from "../../chat/starter-tip.tsx";
 import { wordsOf } from "../../voice/timing.ts";
 import { perform } from "./stephen-performance.ts";
 
@@ -97,10 +98,11 @@ const watchPerch = (changed: () => void) => {
 interface PerchProps {
   command: string;
   connector: string;
+  reason: string | undefined;
   onTry: (() => void) | undefined;
 }
 
-const Perch = ({ command, connector, onTry }: PerchProps) => {
+const Perch = ({ command, connector, reason, onTry }: PerchProps) => {
   const { t } = useLingui();
   const interactive = onTry !== undefined;
   const prompt = interactive
@@ -166,20 +168,22 @@ const Perch = ({ command, connector, onTry }: PerchProps) => {
     </>
   );
   return interactive ? (
-    <button
-      ref={button}
-      type="button"
-      aria-label={prompt}
-      onClick={onTry}
-      {...stylex.props(
-        stylex.defaultMarker(),
-        styles.perch,
-        styles.interactive,
-        focusRing
-      )}
-    >
-      {content}
-    </button>
+    <StarterTip reason={reason}>
+      <button
+        ref={button}
+        type="button"
+        aria-label={prompt}
+        onClick={onTry}
+        {...stylex.props(
+          stylex.defaultMarker(),
+          styles.perch,
+          styles.interactive,
+          focusRing
+        )}
+      >
+        {content}
+      </button>
+    </StarterTip>
   ) : (
     <span {...stylex.props(styles.perch)}>{content}</span>
   );
@@ -195,7 +199,14 @@ export const StephenPerch = (props: PerchProps) => {
     return <Perch {...props} />;
   }
   return props.onTry === undefined ? null : (
-    <Button size="sm" variant="ghost" onClick={props.onTry}>
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={props.onTry}
+      disabled={props.reason !== undefined}
+      focusableWhenDisabled
+      tooltip={props.reason}
+    >
       <Trans>Try in chat</Trans>
     </Button>
   );
