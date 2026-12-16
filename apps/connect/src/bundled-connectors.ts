@@ -20,6 +20,8 @@ import bundled from "#connectors";
 export interface NativeConnector {
   manifest: ConnectorManifest;
   code: string;
+  /** Set by the release build alone, never read from a manifest. */
+  retainedHash?: string;
 }
 
 /** An app's provider record, and the connector that carries out its calls. */
@@ -43,7 +45,7 @@ interface VendorConnector {
 
 /** The release's connectors by name. */
 const connectors = new Map<string, NativeConnector | VendorConnector>();
-for (const { manifest, code } of bundled) {
+for (const { manifest, code, retainedHash } of bundled) {
   const parsed = connectorManifestSchema.safeParse(manifest);
   if (!parsed.success) {
     log.error("connectors.invalid_manifest", {});
@@ -52,7 +54,11 @@ for (const { manifest, code } of bundled) {
   } else if (code === undefined) {
     log.error("connectors.without_code", { connector: parsed.data.name });
   } else {
-    connectors.set(parsed.data.name, { manifest: parsed.data, code });
+    connectors.set(parsed.data.name, {
+      manifest: parsed.data,
+      code,
+      ...(retainedHash === undefined ? {} : { retainedHash }),
+    });
   }
 }
 

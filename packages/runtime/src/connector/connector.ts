@@ -279,4 +279,5 @@ export {
 export { http, httpProblem } from "./http.ts";
 export { httpServer } from "./http-server.ts";
 export type { HttpCall } from "./http-server.ts";
+export { httpRunnerBusy, runExclusive } from "./runner.ts";
 export { toolContractOf, contractSchemaOf } from "./tool-contract.ts";

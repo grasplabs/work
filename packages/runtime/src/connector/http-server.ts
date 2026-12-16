@@ -3,6 +3,7 @@ import { tool } from "./define.ts";
 import { getFromPlan, planDescriptor } from "./http.ts";
 import type { ActionManifest, ConnectorManifest } from "./manifest.ts";
 import { serveRead } from "./server.ts";
+import type { Connector } from "./server.ts";
 
 export interface HttpCall {
   connector: Pick<
@@ -60,4 +61,5 @@ const readTool = (
 export const httpServer = (
   call: HttpCall,
   send: (request: Request) => Promise<Response>
-) => serveRead(call.connector.name, () => readTool(call, send));
+): Pick<Connector, "fetch"> =>
+  serveRead(call.connector.name, () => readTool(call, send));

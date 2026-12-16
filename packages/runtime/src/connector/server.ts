@@ -4,6 +4,7 @@ import type { Json } from "@grasp-os/shared/json";
 
 import { builtOnce, checkedManifest } from "#connector-manifest";
 
+import type { ApiTransport } from "./api.ts";
 import type { DeclaredShapes } from "./declared.ts";
 import type {
   ActionManifest,
@@ -39,6 +40,7 @@ import {
   stampPattern,
   syncContentMethod,
 } from "./protocol.ts";
+import { runExclusive } from "./runner.ts";
 import type { SignInInput } from "./sign-in.ts";
 
 // The MCP server a connector becomes in its isolate: its tools, each with
@@ -46,12 +48,10 @@ import type { SignInInput } from "./sign-in.ts";
 // how a call of it runs; and the errors, effect keys and recovery every
 // tool shares, however its connector was written.
 //
-// A connector reaches its provider with plain `fetch`. The isolate's only
-// way out is connect's egress handler, which adds the connection's token
-// and lets through only the requests the called tool declares: the token
-// is never in the isolate, and nothing else is reachable (threat model R9).
-// A fresh isolate serves each call, but code must still keep nothing in
-// module state: it would be a bug the day that changes.
+// Connect's egress is the only way out. It adds the connection's token
+// and lets through only the requests the called tool declares (R9).
+// Fresh isolates reach it through fetch. A retained isolate has no network:
+// pass its egress down the call stack, never into cached tools or events.
 
 /** What a tool returns: its output, and the IDs of what it read. */
 export interface ToolResult<Output> {
@@ -234,7 +234,11 @@ export interface Tool {
   /** As `tools/list` describes it. */
   readonly description: JsonObject;
   /** Calls it with `args`, and the call's `_meta` as connect sent it. */
-  call: (args: unknown, meta?: unknown) => Promise<CallResult>;
+  call: (
+    args: unknown,
+    meta?: unknown,
+    transport?: ApiTransport
+  ) => Promise<CallResult>;
 }
 
 /** A JSON-RPC error, as a request that can't be answered gets it. */
@@ -255,17 +259,20 @@ export interface ServedEvent {
   /** As `events/list` describes it. */
   readonly description: JsonObject;
   /** Polls it with an `events/poll` request's params, as connect sent them. */
-  poll: (params: JsonObject) => Promise<PollAnswer>;
+  poll: (params: JsonObject, transport?: ApiTransport) => Promise<PollAnswer>;
   /**
    * A sync of Brain items' read of content, with a `syncContentMethod`
    * request's params, as connect sent them: none for any other.
    */
-  readonly content?: (params: JsonObject) => Promise<PollAnswer>;
+  readonly content?: (
+    params: JsonObject,
+    transport?: ApiTransport
+  ) => Promise<PollAnswer>;
   /**
    * Reads a sync's places once with a `placesMethod` request's params, as
    * connect sent them: refused for one that lists none.
    */
-  places: (params: JsonObject) => Promise<PollAnswer>;
+  places: (params: JsonObject, transport?: ApiTransport) => Promise<PollAnswer>;
 }
 
 /** What connect sends beside a call's input, in its `_meta`. */
@@ -434,11 +441,17 @@ export const lookUp = async <Data, Output>(
   return found ?? failure("The call's effect isn't there", undefined, "absent");
 };
 
+/** Only the release runner supplies a call's egress and its deadline. */
+interface RunnerProps {
+  egress: { fetch: (request: Request) => Promise<Response> };
+  expiresAt: number;
+}
+
 /** A connector: what connect knows of it, and its MCP server. */
 export interface Connector {
   readonly manifest: ConnectorManifest;
   /** Answers one MCP request (Streamable HTTP, JSON responses, stateless). */
-  fetch: (request: Request) => Promise<Response>;
+  fetch: (request: Request, props?: RunnerProps) => Promise<Response>;
 }
 
 /** What a connector is, besides its tools and events. */
@@ -466,7 +479,9 @@ export interface ConnectorBase {
  */
 export interface AddressesReader {
   routes: readonly Route[];
-  read: () => Promise<{ receives: string[]; sends: string[] }>;
+  read: (
+    transport?: ApiTransport
+  ) => Promise<{ receives: string[]; sends: string[] }>;
 }
 
 /** Whether `value` is absent or an object, as an optional JSON-RPC member is. */
@@ -562,7 +577,8 @@ const connectorFetch = (
   const respondToEvents = async (
     id: Id,
     method: string,
-    params: JsonObject
+    params: JsonObject,
+    transport?: ApiTransport
   ): Promise<Response> => {
     if (events.size === 0) {
       return refusal(id, methodNotFound, "No such method");
@@ -582,8 +598,8 @@ const connectorFetch = (
     }
     const polled =
       method === placesMethod
-        ? await found.places(params)
-        : await found.poll(params);
+        ? await found.places(params, transport)
+        : await found.poll(params, transport);
     if ("result" in polled) {
       return answer(id, polled.result);
     }
@@ -594,7 +610,8 @@ const connectorFetch = (
   /** Answers `syncContentMethod`: a sync of Brain items' content. */
   const respondWithContent = async (
     id: Id,
-    params: JsonObject
+    params: JsonObject,
+    transport?: ApiTransport
   ): Promise<Response> => {
     const { name } = params;
     const content =
@@ -602,7 +619,7 @@ const connectorFetch = (
     if (content === undefined) {
       return refusal(id, eventErrorCodes.notFound, "No such sync of content");
     }
-    const read = await content(params);
+    const read = await content(params, transport);
     if ("result" in read) {
       return answer(id, read.result);
     }
@@ -617,12 +634,15 @@ const connectorFetch = (
       : answer(id, shapes());
 
   /** Answers `accountAddressesMethod` with the sign-in's reader's read. */
-  const respondWithAddresses = async (id: Id): Promise<Response> => {
+  const respondWithAddresses = async (
+    id: Id,
+    transport?: ApiTransport
+  ): Promise<Response> => {
     if (addresses === undefined) {
       return refusal(id, methodNotFound, "No reader of addresses");
     }
     try {
-      return answer(id, await addresses.read());
+      return answer(id, await addresses.read(transport));
     } catch (error) {
       // Never what the vendor said: its answer may name addresses. Only
       // its reason, a code, for connect's log of the failure.
@@ -640,10 +660,11 @@ const connectorFetch = (
   const respond = async (
     id: Id,
     method: string,
-    params: JsonObject
+    params: JsonObject,
+    transport?: ApiTransport
   ): Promise<Response> => {
     if (eventMethods.has(method)) {
-      return await respondToEvents(id, method, params);
+      return await respondToEvents(id, method, params, transport);
     }
     switch (method) {
       case "initialize": {
@@ -673,7 +694,7 @@ const connectorFetch = (
         if (tool === undefined) {
           return refusal(id, invalidParams, "No such tool");
         }
-        return answer(id, await tool.call(args, meta));
+        return answer(id, await tool.call(args, meta, transport));
       }
       case manifestMethod: {
         return manifest
@@ -684,10 +705,10 @@ const connectorFetch = (
         return respondWithShapes(id);
       }
       case accountAddressesMethod: {
-        return await respondWithAddresses(id);
+        return await respondWithAddresses(id, transport);
       }
       case syncContentMethod: {
-        return await respondWithContent(id, params);
+        return await respondWithContent(id, params, transport);
       }
       default: {
         return refusal(id, methodNotFound, "No such method");
@@ -695,7 +716,10 @@ const connectorFetch = (
     }
   };
 
-  return async (request) => {
+  const handle = async (
+    request: Request,
+    transport?: ApiTransport
+  ): Promise<Response> => {
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
@@ -714,7 +738,21 @@ const connectorFetch = (
     if (id === undefined) {
       return new Response(null, { status: 202 });
     }
-    return await respond(id, method, params);
+    return await respond(id, method, params, transport);
+  };
+
+  return async (request, props) => {
+    if (props === undefined) {
+      return await handle(request);
+    }
+    const transport: ApiTransport = {
+      request: async (url, init) =>
+        await props.egress.fetch(new Request(url, init)),
+    };
+    return await runExclusive(
+      props.expiresAt,
+      async () => await handle(request, transport)
+    );
   };
 };
 

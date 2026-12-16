@@ -13,13 +13,12 @@ import { isWriteMethod, ToolError } from "./server.ts";
 // declares, never by URL. The handler names a route as declared (its path
 // template, and its host where the connector has several) and gives its
 // path parameters, query and body; the client builds the URL, encodes each
-// parameter as one path segment, and sends it through `fetch`, whose only
-// way out of the isolate is connect's egress. The token is added there,
-// never here.
+// parameter as one path segment, and sends it through connect's egress.
+// The token is added there, never here.
 //
 // It sends at most one write per call, as the call's last request: a write
 // waits for no answer still out, and once it went out any further request
-// is refused. Connect's egress holds the isolate's `fetch` to the same rule,
+// is refused. Connect's egress holds the isolate to the same rule,
 // so code that goes around this client can't break it either. Connect's
 // "nothing was done" (a 429 to the one write) and "outcome unknown" rest
 // on that.
@@ -370,6 +369,9 @@ export interface ApiConnector {
   request?: (url: URL, init: RequestInit) => Promise<Response>;
 }
 
+/** Only the transport varies per invocation. Routes and vendor rules stay on the definition. */
+export type ApiTransport = Pick<ApiConnector, "request">;
+
 /**
  * `error` as an answer from a host the connection's credential doesn't go
  * to stands for: a rate limit there (a public API's, a second server's) is
@@ -407,17 +409,18 @@ const sentFailure = (name: string, write: boolean, error: unknown): unknown =>
  * a tool's, or a sync's, which reads its own besides its action's.
  */
 export const apiFor = (
-  {
+  connector: ApiConnector,
+  routes: readonly Route[],
+  transport: ApiTransport = connector,
+  owner: "tool" | "sync" = "tool"
+): { api: Api; wrote: () => boolean } => {
+  const {
     title: name,
     hosts,
     credentialHosts,
     base = "",
     errors = {},
-    request: sendRequest,
-  }: ApiConnector,
-  routes: readonly Route[],
-  owner: "tool" | "sync" = "tool"
-): { api: Api; wrote: () => boolean } => {
+  } = connector;
   const vendor = providerFetch(
     {
       name,
@@ -433,7 +436,7 @@ export const apiFor = (
         : { isOrgBlocked: errors.isOrgBlocked }),
       invalidStatuses: errors.invalid ?? [400, 422],
     },
-    sendRequest
+    transport.request
   );
   let wrote = false;
   /** Whether the write's own answer says it did nothing. */

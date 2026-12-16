@@ -29,6 +29,7 @@ import {
   connectorManifestSchema,
   placesManifestSchema,
 } from "../../src/connector/manifest.ts";
+import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
 // How a declared sync says where its places come from: listed by the sync
 // itself from the connection's own account (`places`), or offered to an
@@ -246,6 +247,19 @@ const notDeclared = {
 
 describe("a sync's places", () => {
   withVendor();
+
+  it("lists only the places of the current egress", async () => {
+    const answer = await throughEgress(
+      listedStore,
+      mcpRequest(placesMethod, { name: "items" }),
+      Response.json({ shelves: [shelf("front")], next: null })
+    );
+    expect(answer).toMatchObject({
+      sent: [`GET https://${host}/shelves`],
+      message: { result: { places: ["front"], cursor: null } },
+    });
+    expect(vendor.asked).toStrictEqual([]);
+  });
 
   it("lists the places of a sync's own account, a read at a time, through its listing's routes alone", async () => {
     vendor.shelves = [shelf("front"), shelf("back"), shelf("side")];

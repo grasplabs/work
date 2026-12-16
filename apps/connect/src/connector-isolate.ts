@@ -1,21 +1,19 @@
 import {
   connectorIsolateRequests,
+  httpRunnerBusy,
   manifestMethod,
 } from "@grasp-os/runtime/connector";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
+import { tracing } from "cloudflare:workers";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
-import { httpRunnerBusy } from "./http-runner.ts";
 import type { ReadProps } from "./http-runner.ts";
 import { mcpServer } from "./mcp.ts";
 
-// How connect loads a native connector's code, a release's or a
-// client's approved version alike: the one place it does (connectors.ts,
-// `nativeServer`; and `manifestIn` here). A fresh isolate per call, with
-// an empty env, limits the runtime enforces, and the call's egress
-// handler as its only way out.
+// Every invocation gets its own egress. Only audited, networkless release
+// modules can keep an isolate, and only with per-entrypoint props.
 //
 // Whatever the connector logs stays in it (GRA-940): it is loaded through
 // `quietLoader`, whose quiet module silences its console before any of its
@@ -28,7 +26,7 @@ import { mcpServer } from "./mcp.ts";
 /**
  * How a connector's isolate runs: no importable env, and limits per call,
  * enforced by the runtime. Its env is empty; its one way out is the egress
- * handler, its `globalOutbound`, set per call.
+ * handler, bound to the invocation.
  */
 const isolate = {
   ...isolateBase,
@@ -46,7 +44,10 @@ export const loadConnector = (
   code: string,
   globalOutbound: Fetcher | null
 ): WorkerStub =>
-  quietLoader(loader).load({
+  quietLoader(loader, {
+    tracing,
+    purpose: globalOutbound === null ? "manifest" : "connector",
+  }).load({
     ...isolate,
     mainModule: "connector.js",
     modules: { "connector.js": code },
@@ -65,8 +66,9 @@ export const releaseNamed = (name: string, codeSha256: string): string =>
 export const releaseOf = async ({
   manifest,
   code,
+  retainedHash,
 }: NativeConnector): Promise<string> =>
-  releaseNamed(manifest.name, await sha256Hex(code));
+  releaseNamed(manifest.name, retainedHash ?? (await sha256Hex(code)));
 
 /**
  * The manifest connector `code` makes, as its server answers it in a
@@ -90,24 +92,36 @@ export const manifestIn = async (
   }
 };
 
-/** Only this fixed, networkless module can be shared. Egress is scoped
- * to one call and never placed in an isolate setting or module global. */
-export const httpEntrypoint = (
+export type ReleasePurpose =
+  | "connectorRelease"
+  | "connectorPoll"
+  | "connectorContent"
+  | "connectorPlaces"
+  | "connectorAddresses";
+
+/** A retained module has no network. Only its entrypoint for this call
+ * receives the egress binding. Never cache the entrypoint itself. */
+export const retainedEntrypoint = (
   loader: WorkerLoader,
-  httpRunner: { code: string; hash: string },
-  props: ReadProps
+  runner: {
+    name: string;
+    hash: string;
+    code: string;
+    purpose: ReleasePurpose | "connectorHttp";
+  },
+  props: ReadProps | Omit<ReadProps, "call">
 ) => {
-  const quiet = quietLoader(loader);
+  const quiet = quietLoader(loader, { tracing, purpose: runner.purpose });
   const settings = { ...isolate, globalOutbound: null };
   const modules = {
-    mainModule: "read.js",
-    modules: { "read.js": httpRunner.code },
+    mainModule: "runner.js",
+    modules: { "runner.js": runner.code },
   };
   const options = { props };
   const kept = quiet
     .kept(
-      "connector:http",
-      httpRunner.hash,
+      runner.name,
+      runner.hash,
       settings,
       async () => await Promise.resolve(modules)
     )
@@ -129,7 +143,10 @@ export const httpEntrypoint = (
         ) {
           return response;
         }
-        dedicated = quiet
+        dedicated = quietLoader(loader, {
+          tracing,
+          purpose: "connectorOverflow",
+        })
           .load({ ...settings, ...modules })
           .getEntrypoint(undefined, options);
         return await dedicated.fetch(request);

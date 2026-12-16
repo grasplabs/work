@@ -26,8 +26,11 @@ Release connectors with their own tools live as packages under `packages/connect
 
 ### Runtime boundaries
 
-Connect runs custom TypeScript in a fresh isolate for each tool call, event poll or sync read. For a declarative `http.get` read with standard error handling (no custom `errors`, no schema `.default()` values, and within descriptor and manifest size limits), Connect can reuse a network-isolated Grasp runner that receives only the validated operation plan and a request function scoped to the current call, without loading the connector's JavaScript. When a declarative `GET` does not qualify for that runner, Connect runs it in a fresh connector isolate instead. Both paths enforce the same permission checks, egress allowlist, request limits and credential handling.
+Connect runs TypeScript connectors in isolated Workers, mediating all outbound traffic through connect's egress. Only explicitly audited Google Workspace and Microsoft 365 release packages can run as reusable networkless Workers, with permissions and egress passed per invocation and guarded concurrency that overflows to a fresh isolate before dispatch when busy. All other TypeScript connectors, including customer client connectors and unaudited release packages, run in a fresh isolate for each tool call, event poll or sync read.
 
+For a declarative `http.get` read with standard error handling (no custom `errors`, no schema `.default()` values, and within descriptor and manifest size limits), Connect can reuse a networkless Grasp runner that receives only the validated operation plan and a request function scoped to the current call, without loading the connector's JavaScript. When a declarative `GET` does not qualify for that runner, Connect runs it on the connector's TypeScript execution path instead. Remote MCP connectors continue to call the vendor's MCP server directly without running connector TypeScript. Every execution path enforces the same permission checks, egress allowlist, request limits and credential handling.
+
+- **Stateless execution:** Stateful globals are never a supported API. Handlers must treat every tool call, event poll and sync read as stateless and never rely on in-memory state surviving across invocations.
 - **Allowed imports:** `@grasp-os/sdk/connector`, `@grasp-os/sdk/connector/formats`, and the connector's own bundled modules. Dynamic runtime imports (`import()`) are refused.
 - **Credential handling.** Connect injects credentials only when sending a request to a declared credential host. It strips `Set-Cookie` and `Set-Cookie2` and redacts exact, bare and JSON-escaped copies of credentials in response headers. Vendor response bodies pass through unchanged. Before approving a connector, check that the vendor never echoes credentials in a response body, including error messages.
 - **Strict egress allowlist:** Every request goes through connect's egress and must match a route declared by the active tool (or event/sync) on one of the connector's declared `hosts`. Any other host, method or path is refused before leaving.
@@ -224,7 +227,7 @@ Use `http.get(...)` for a direct single-request read, and an SDK TypeScript hand
 | Redirects (`redirects`), custom `headers`, or file/byte responses (`answersFile`, `as: "bytes"`) | No | Required |
 | Enum/literal args, computed query values, or `countedPage`/custom envelopes | No | Required |
 | Response reshaping, filtering, `ToolError` checks, `find`, or `ctx.call.changed` | No | Required |
-| Execution path | Reusable Grasp runner when `errors` is unset, schemas have no `.default()`, and descriptor/manifest limits fit. Otherwise, a fresh connector isolate | Fresh connector isolate |
+| Execution path | Reusable networkless Grasp runner when `errors` is unset, schemas have no `.default()`, and descriptor/manifest limits fit. Otherwise, the connector's TypeScript execution path | Reusable networkless Worker with per-invocation permissions and egress, guarded concurrency and pre-dispatch fresh overflow for explicitly audited Google Workspace and Microsoft 365 release packages. Fresh isolate for all other TypeScript connectors, including customer code |
 
 ### Declarative reads
 
@@ -978,7 +981,7 @@ vp test run --project @grasp-os/connect test/fixtures.live.test.ts -u
 
 ## Events
 
-Events let workflows start on external changes (release connectors only). Declare them with `event()` inside `defineConnector`'s `events` map; connect serves them via MCP Events (`events/list`, `events/poll`) and polls each in a fresh isolate.
+Events let workflows start on external changes (release connectors only). Declare them with `event()` inside `defineConnector`'s `events` map. Connect serves them via MCP Events (`events/list`, `events/poll`) on the connector's TypeScript execution path, with permissions and egress scoped per poll.
 
 `event()` fields:
 
@@ -1127,7 +1130,7 @@ Syncs keep a set of vendor records up to date a page at a time from a checkpoint
 - **`listing`:** Reads every record starting from `ctx.checkpoint === null`. Leave `deleted` empty except for explicit refusals of [Brain items](#brain-items). Capture the starting change/delta token **before** reading the first page and carry it in the listing checkpoint so the final listing page (`hasMore: false`) returns the initial `changes` checkpoint without missing concurrent edits.
 - **`changes`:** Reads incremental updates and `deleted` IDs from a non-null `changes` checkpoint.
 - **Checkpoints and restarts:** Checkpoints are <= 4 KiB and should tag their mode. Throw `new ToolError(msg, { code: "restart" })` when a kept vendor token expires (e.g. translating `gone`/410, or `404` for a kept token) or a checkpoint is unrecognized so the caller discards it and restarts from a fresh `listing`. Let initial-page (`ctx.checkpoint === null`) errors fail normally instead of throwing `restart` (`restart` on `checkpoint === null` fails normally anyway). Throw a plain `Error` for a wrong-mode checkpoint (caller bug). Repeated restarts before any `changes` page succeeds back off (dropping to hourly after a second consecutive restart).
-- **Stateless pages and budgets:** Each page runs in a fresh isolate with no in-memory state between pages, within the 10-second poll timeout and 50-request isolate limit. Keep per-page fan-out (such as permission reads) bounded so a page finishes in time and hands remaining work to the next page via `checkpoint`.
+- **Stateless pages and budgets:** Each page runs with per-invocation permissions and egress within the 10-second poll timeout and 50-request limit. Do not rely on stateful globals between pages, and keep per-page fan-out (such as permission reads) bounded so a page finishes in time and hands remaining work to the next page via `checkpoint`.
 - **Page limits and folding:** Each page returns <= 100 `records` and <= 100 `deleted` IDs, and `hasMore: true` must advance `checkpoint`. Duplicate IDs in `records` keep the last entry; an ID present in both `records` and `deleted` is dropped from both (fold mixed vendor feeds by ID first so the latest entry wins).
 - **Dropping bad items:** Invalid/oversized individual records or deleted IDs are dropped and reported in `_meta["grasp-os/dropped"]` and `_meta["grasp-os/dropped-ids"]`. A `listing` preserves named dropped IDs and skips sweeping unseen items if unnamed records were dropped. Any drop in `changes` applies the page and schedules a fresh `listing`.
 

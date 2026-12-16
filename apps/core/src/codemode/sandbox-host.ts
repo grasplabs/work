@@ -8,6 +8,7 @@ import type {
 } from "@earendil-works/pi-codemode/portable";
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
+import { tracing } from "cloudflare:workers";
 
 import { codeLimits, codeTimeoutMs } from "../code-mode.ts";
 import { sandbox } from "../sandbox.ts";
@@ -335,7 +336,7 @@ export const codemodeRemote = (
       ).execute(request, exchange);
       return;
     }
-    const entry = quietLoader(env.LOADER)
+    const entry = quietLoader(env.LOADER, { tracing, purpose: "codeMode" })
       .kept(
         `codemode:person:${personId}`,
         code.hash,

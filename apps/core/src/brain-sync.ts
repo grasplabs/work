@@ -529,7 +529,10 @@ const textOf = async (
     }
     spend(budget, 1);
     try {
-      ({ markdown: body } = await localExtractor(env)({
+      ({ markdown: body } = await localExtractor(
+        env,
+        "sync"
+      )({
         name: item.title,
         mediaType: contentType,
         bytes: bytesOf(content.base64),

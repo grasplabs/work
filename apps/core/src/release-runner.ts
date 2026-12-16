@@ -30,7 +30,7 @@ import {
   isolateArgumentDepth,
   commitMaxInputBytes,
 } from "@grasp-os/shared/stores";
-import { waitUntil } from "cloudflare:workers";
+import { tracing, waitUntil } from "cloudflare:workers";
 import type { RpcTarget } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -972,7 +972,7 @@ const inLoader = async (
     // runs for it, and it waits on no start. Nothing awaits between this
     // and the call below.
     signal?.throwIfAborted();
-    const entrypoint = quietLoader(env.LOADER)
+    const entrypoint = quietLoader(env.LOADER, { tracing, purpose: "app" })
       .kept(
         name,
         generation === 0 ? contentHash : `${contentHash}:${generation}`,

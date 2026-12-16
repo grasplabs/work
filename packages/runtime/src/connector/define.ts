@@ -25,7 +25,13 @@ import type {
 } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
-import type { Api, ApiConnector, RouteText, VendorErrors } from "./api.ts";
+import type {
+  Api,
+  ApiConnector,
+  RouteText,
+  ApiTransport,
+  VendorErrors,
+} from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
 import type { DeclaredShapes, DeclaredSpec } from "./declared.ts";
@@ -1192,7 +1198,11 @@ const builtTool = <
     declaration.readOnly || declaration.find === undefined
       ? undefined
       : declaration.find;
-  const call = async (input: unknown, sent: unknown): Promise<CallResult> => {
+  const call = async (
+    input: unknown,
+    metadata: unknown,
+    transport?: ApiTransport
+  ): Promise<CallResult> => {
     const parsed = args["~standard"].validate(input);
     if (parsed.issues !== undefined) {
       return failure(`Invalid input: ${issuesText(parsed.issues)}`);
@@ -1208,7 +1218,7 @@ const builtTool = <
         return failure("Invalid input: the GET must preserve its resource ID");
       }
     }
-    const meta = callMetaOf(sent);
+    const meta = callMetaOf(metadata);
     const files = await callFilesOf(takesFiles, meta, parsed.value);
     if (!(files instanceof Map)) {
       return files;
@@ -1223,11 +1233,15 @@ const builtTool = <
         find === undefined
           ? undefined
           : async (data: typeof parsed.value, effect: { key: string }) => {
-              const found = await find(data, apiFor(connector, reads).api, {
-                key: effect.key,
-                stamp: meta.stamp,
-                changed,
-              });
+              const found = await find(
+                data,
+                apiFor(connector, reads, transport).api,
+                {
+                  key: effect.key,
+                  stamp: meta.stamp,
+                  changed,
+                }
+              );
               return found === null ? null : { output: found };
             },
         parsed.value,
@@ -1238,7 +1252,7 @@ const builtTool = <
       }
       ({ output } = looked);
     } else {
-      const { api, wrote } = apiFor(connector, routes);
+      const { api, wrote } = apiFor(connector, routes, transport);
       try {
         output = await handler(
           {
@@ -1379,8 +1393,10 @@ const addressesReaderOf = (
   );
   return {
     routes,
-    read: async () => {
-      const { receives, sends } = await handler(apiFor(connector, routes).api);
+    read: async (transport) => {
+      const { receives, sends } = await handler(
+        apiFor(connector, routes, transport).api
+      );
       return { receives: [...receives], sends: [...sends] };
     },
   };
@@ -1475,10 +1491,9 @@ export const defineConnector = (
   // Each tool by its name, read and built when first served: outside a
   // connector's isolate that is now, so `defineConnector` throws for a tool
   // that breaks the contract (manifest-check.ts). In the isolate it is when
-  // the call reads it: an isolate serves one call and reads only the tool
-  // it calls, or every tool's description for `tools/list`. A generated
-  // connector's tools are getters (the compiler's openapi-source.ts), so an
-  // unread one costs nothing.
+  // a call reads it: only the tool it calls, or every tool's description
+  // for `tools/list`. Generated tools are getters (the compiler's
+  // openapi-source.ts), so an unread one costs nothing.
   const served = Object.keys(tools).map((toolName): Tool => {
     const build = builtOnce(() => {
       const each = tools[toolName];
@@ -1495,7 +1510,8 @@ export const defineConnector = (
       get description() {
         return build().description;
       },
-      call: async (input, sent) => await build().call(input, sent),
+      call: async (input, meta, transport) =>
+        await build().call(input, meta, transport),
     };
   });
   // An event reads through its read action alone, so on its own it reads

@@ -1,6 +1,8 @@
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 
+import { strictUtf8 } from "./plain-text.ts";
+
 // Text files and web pages as Markdown, beside the Office and PDF readers
 // (formats.ts). Like them, this runs only inside the extractor's sandbox
 // (worker.ts).
@@ -24,13 +26,7 @@ export const decoded = (bytes: Uint8Array): string => {
   if (startsWith(bytes, utf16BigEndian)) {
     return new TextDecoder("utf-16be").decode(bytes);
   }
-  try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
-      bytes
-    );
-  } catch {
-    return new TextDecoder("windows-1252").decode(bytes);
-  }
+  return strictUtf8(bytes) ?? new TextDecoder("windows-1252").decode(bytes);
 };
 
 /** Plain text or Markdown, as it is. */

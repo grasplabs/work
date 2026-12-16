@@ -20,6 +20,7 @@ import {
   connectWith,
   outcome,
   someone,
+  trackRunners,
   classesNow,
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
@@ -122,7 +123,9 @@ const probeCode = (id: string, title = "Acme probe"): string =>
  */
 const rawProbeCode = (id: string): string => {
   const code = probeCode(id, "Acme probe, raw");
-  const entry = /export\s*\{\s*(?<name>\w+) as default\s*\};?\s*$/u.exec(code);
+  const entry = /export\s*\{\s*(?<name>[\w$]+) as default\s*\};?\s*$/u.exec(
+    code
+  );
   const name = entry?.groups?.name;
   if (entry === null || name === undefined) {
     throw new Error("Expected the built code to end with its default export");
@@ -647,33 +650,6 @@ const withdraw = async (
     number,
     revision: await revisionOf(id),
   });
-};
-
-/** Record what the real loader runs, starting with a cold cache for this test. */
-const trackRunners = () => {
-  const prefix = crypto.randomUUID();
-  const kept: WorkerLoaderWorkerCode[] = [];
-  const fresh: WorkerLoaderWorkerCode[] = [];
-  const via = connectWith({
-    RUNTIME_PROFILE: "cloudflare",
-    LOADER: {
-      get(key, getCode) {
-        return env.LOADER.get(
-          key === null ? null : `${prefix}:${key}`,
-          async () => {
-            const code = await getCode();
-            kept.push(code);
-            return code;
-          }
-        );
-      },
-      load(code) {
-        fresh.push(code);
-        return env.LOADER.load(code);
-      },
-    },
-  });
-  return { via, kept, fresh };
 };
 
 describe("a client's connector", { timeout: 60_000 }, () => {

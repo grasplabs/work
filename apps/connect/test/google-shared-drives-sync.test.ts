@@ -13,6 +13,7 @@ import {
   heldPicks,
   mailboxAccount,
   someone,
+  trackRunners,
 } from "./connect.ts";
 import {
   fileIn,
@@ -115,13 +116,14 @@ describe("syncing a shared connection's picked shared drives", () => {
     const { admin, connectionId } = await sharedConnection();
     await pick(admin, connectionId, [sales.id]);
 
+    const { via, loads } = trackRunners();
     expect({
-      choices: await exports.default.syncPlaceChoices({
+      choices: await via.syncPlaceChoices({
         person: admin,
         connectionId,
         cursor: null,
       }),
-      places: await exports.default.listSyncPlaces({
+      places: await via.listSyncPlaces({
         connectionId,
         feed,
         cursor: null,
@@ -138,6 +140,7 @@ describe("syncing a shared connection's picked shared drives", () => {
       },
       places: { places: [sales.id], cursor: null },
     });
+    expect(loads()).toStrictEqual({ kept: 1, fresh: 0 });
   });
 
   it("goes on through Google's pages of shared drives", async () => {

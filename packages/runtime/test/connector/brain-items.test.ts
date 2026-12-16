@@ -33,6 +33,7 @@ import type {
   OwnReader,
 } from "../../src/connector/connector.ts";
 import { connectorManifestSchema } from "../../src/connector/manifest.ts";
+import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
 // A sync of the Brain's items (brain-item.ts, event.ts): records whose
 // readers say who may open each, and the content the Brain reads by ID.
@@ -777,6 +778,27 @@ const answering = (answer: unknown) =>
 
 describe("a Brain item's content", () => {
   withVendor();
+
+  it("reads content through this invocation's egress", async () => {
+    const answer = await throughEgress(
+      store,
+      mcpRequest(syncContentMethod, {
+        name: "docs",
+        arguments: { folder: "front" },
+        ids: ["a"],
+      }),
+      Response.json({ text: "Alpha" })
+    );
+    expect(answer).toMatchObject({
+      sent: [`GET https://${host}/folders/front/docs/a/text`],
+      message: {
+        result: {
+          contents: [{ id: "a", content: { type: "text", text: "Alpha" } }],
+        },
+      },
+    });
+    expect(asked).toStrictEqual([]);
+  });
 
   it("is read by item in the sync's place, through its own routes", async () => {
     answers.set("/folders/front/docs/a/text", { text: "Alpha" });

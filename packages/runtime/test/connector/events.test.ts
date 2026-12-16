@@ -20,6 +20,7 @@ import {
 import type { Connector, EventPoll } from "../../src/connector/connector.ts";
 import { connectorManifestSchema } from "../../src/connector/manifest.ts";
 import { deals, dealsHost, dealWon } from "./deals-connector.ts";
+import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
 // An event a connector declares (MCP's Events extension, SEP-3415), and
 // the `events/list` and `events/poll` its server answers. The ways it can
@@ -557,6 +558,22 @@ describe("its MCP server's events", () => {
 
 describe("a poll", () => {
   afterEach(forgetVendor);
+
+  it("reads events through the poll's egress", async () => {
+    vendorAnswers();
+    const answer = await throughEgress(
+      deals,
+      mcpRequest("events/poll", { name: "deal.won" }),
+      dealsPage([])
+    );
+    expect(answer).toMatchObject({
+      sent: [
+        `GET https://${dealsHost}/api/v2/deals?status=won&sort_by=update_time&sort_direction=desc&limit=1`,
+      ],
+      message: { result: { events: [], cursor: at("1970-01-01T00:00:00Z") } },
+    });
+    expect(asked).toStrictEqual([]);
+  });
 
   it("from a null cursor answers no events and where to go on from now, past every deal there is", async () => {
     // Deal 7 and 8 were won at the newest time there is when the listener

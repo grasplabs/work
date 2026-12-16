@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { once as emitted } from "node:events";
 import {
   copyFileSync,
@@ -712,6 +713,7 @@ const readReleaseBundle = (file: string) => {
       z.object({
         manifest: connectorManifestSchema,
         code: z.string().optional(),
+        retainedHash: z.string().optional(),
       })
     )
     .min(1)
@@ -746,6 +748,48 @@ describe(
   { timeout: 60_000 },
   () => {
     afterAll(removeFolders);
+
+    it("retains only the audited release entries, even with identical packages at another path", async () => {
+      const packages = path.join(
+        import.meta.dirname,
+        "../../packages/connectors"
+      );
+      const names = ["google-workspace", "microsoft-365"];
+      const entries = names.map((name) =>
+        path.join(packages, name, "src/index.ts")
+      );
+      const shipped = await buildRelease(entries, [suiteApp]);
+      const retained = shipped.filter(
+        ({ retainedHash }) => retainedHash !== undefined
+      );
+      expect(retained.map(({ manifest }) => manifest.name)).toStrictEqual(
+        names
+      );
+      for (const { code, retainedHash } of retained) {
+        if (code === undefined) {
+          throw new Error("A retained connector must ship its module");
+        }
+        expect(retainedHash).toBe(
+          createHash("sha256").update(code).digest("hex")
+        );
+      }
+
+      const folder = mkdtempSync(path.join(scratch, "other-"));
+      folders.push(folder);
+      const other = path.join(folder, "packages/connectors");
+      mkdirSync(path.dirname(other));
+      symlinkSync(packages, other, "junction");
+      const copies = await buildRelease(
+        names.map((name) => path.join(other, name, "src/index.ts")),
+        []
+      );
+      expect(
+        copies.map(({ manifest, retainedHash }) => [
+          manifest.name,
+          retainedHash,
+        ])
+      ).toStrictEqual(names.map((name) => [name, undefined]));
+    });
 
     it("checks the reviewed connection and action contracts before writing a release", async () => {
       const mailSuite = suiteApp.replace(

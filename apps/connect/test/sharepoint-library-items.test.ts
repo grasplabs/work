@@ -24,6 +24,7 @@ import {
   mailboxAccount,
   pauseWaitedOut,
   someone,
+  trackRunners,
 } from "./connect.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 import {
@@ -353,13 +354,14 @@ const choicesRead = async (
   admin: ReturnType<typeof someone>,
   connectionId: string
 ) => {
+  const { via, loads } = trackRunners();
   const listed: string[] = [];
   const perRead: number[] = [];
   let cursor: string | null = null;
   for (;;) {
     const before = sentToGraph().length;
     // oxlint-disable-next-line no-await-in-loop -- one read after another, each from the last one's cursor
-    const answer = await exports.default.syncPlaceChoices({
+    const answer = await via.syncPlaceChoices({
       person: admin,
       connectionId,
       feed: declared,
@@ -369,7 +371,7 @@ const choicesRead = async (
     listed.push(...(answer?.choices ?? []).map(({ place }) => place));
     cursor = answer?.cursor ?? null;
     if (cursor === null || perRead.length > 10) {
-      return { listed, perRead };
+      return { listed, perRead, loads: loads() };
     }
   }
 };
@@ -632,6 +634,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     );
     const read = await choicesRead(admin, connectionId);
     expect(read).toStrictEqual({
+      loads: { kept: 1, fresh: 0 },
       listed: sites.map((_, at) => `b!s${at}`),
       // A page of sites and 49 sites' libraries; then the page again and
       // the 11 left. The odd site takes none.
@@ -660,6 +663,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     );
     const read = await choicesRead(admin, connectionId);
     expect(read).toStrictEqual({
+      loads: { kept: 1, fresh: 0 },
       listed: [0, 1].flatMap((site) =>
         Array.from({ length: 600 }, (_, at) => `b!${site}-${at}`)
       ),

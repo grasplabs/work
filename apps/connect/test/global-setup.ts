@@ -83,6 +83,7 @@ const builtSchema = z.array(
       actions: z.record(z.string(), z.record(z.string(), z.unknown())),
     }),
     code: z.string().optional(),
+    retainedHash: z.string().optional(),
   })
 );
 

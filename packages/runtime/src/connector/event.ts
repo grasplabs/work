@@ -15,7 +15,7 @@ import type {
 } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
-import type { Api, ApiConnector, RouteText } from "./api.ts";
+import type { Api, ApiConnector, RouteText, ApiTransport } from "./api.ts";
 import { brainItem, fitBrainItem, fitContents } from "./brain-item.ts";
 import type { BrainContent } from "./brain-item.ts";
 import { isClosed } from "./closed-schema.ts";
@@ -86,7 +86,7 @@ export const syncPageLimits = {
 
 // An event a connector declares (MCP's Events extension, SEP-3415): what
 // a workflow can start on, read by polling. Connect polls it as it calls
-// a tool, in a fresh isolate of the connector whose only way out is the
+// a tool, in a connector isolate whose only way out is the
 // egress, holding the poll to the routes of the event's read action and
 // adding the connection's credential only where that action's calls get
 // it. A poll is stateless: everything it needs is in its cursor, which
@@ -704,10 +704,17 @@ const builtDeclared = <Args extends ValueShape>(
         );
   };
   /** An API held to the read action's routes, a sync's own, and `more`. */
-  const apiNow = (more: readonly Route[] = []): Api =>
-    apiFor(connector, [...routes, ...more], kind === "sync" ? "sync" : "tool")
-      .api;
-  const poll = async (params: JsonObject): Promise<PollAnswer> => {
+  const apiNow = (transport?: ApiTransport, more: readonly Route[] = []): Api =>
+    apiFor(
+      connector,
+      [...routes, ...more],
+      transport,
+      kind === "sync" ? "sync" : "tool"
+    ).api;
+  const poll = async (
+    params: JsonObject,
+    transport?: ApiTransport
+  ): Promise<PollAnswer> => {
     const option = unsupportedOptions.find(
       (each) => params[each] !== undefined
     );
@@ -729,20 +736,26 @@ const builtDeclared = <Args extends ValueShape>(
         `Not a cursor: a string of at most ${maxEventCursorBytes} bytes, or null ${declared.fromNull}`
       );
     }
-    return await declared.poll({ params, args: given.args, cursor }, apiNow());
+    return await declared.poll(
+      { params, args: given.args, cursor },
+      apiNow(transport)
+    );
   };
   const { content } = declared;
   return {
     ...(content === undefined
       ? {}
       : {
-          content: async (params: JsonObject): Promise<PollAnswer> => {
+          content: async (
+            params: JsonObject,
+            transport?: ApiTransport
+          ): Promise<PollAnswer> => {
             const given = argsOf(params);
             return "error" in given
               ? given
               : await content(
                   { params, args: given.args },
-                  apiNow(declared.contentRoutes)
+                  apiNow(transport, declared.contentRoutes)
                 );
           },
         }),
@@ -760,10 +773,10 @@ const builtDeclared = <Args extends ValueShape>(
       },
     },
     poll,
-    places: async (params) =>
+    places: async (params, transport) =>
       declared.listing === undefined
         ? refused(eventErrorCodes.notFound, `${name} lists no places`)
-        : await declared.listing.read(params),
+        : await declared.listing.read(params, transport),
   };
 };
 
@@ -833,11 +846,12 @@ const servedOnce =
       get description() {
         return built().description;
       },
-      poll: async (params) => await built().poll(params),
+      poll: async (params, transport) => await built().poll(params, transport),
       get content() {
         return built().content;
       },
-      places: async (params) => await built().places(params),
+      places: async (params, transport) =>
+        await built().places(params, transport),
     };
   };
 
@@ -1226,7 +1240,7 @@ const choicesOf = (
 interface Listing {
   manifest: PlacesManifest;
   /** One read, with a places request's params, as connect sent them. */
-  read: (params: JsonObject) => Promise<PollAnswer>;
+  read: (params: JsonObject, transport?: ApiTransport) => Promise<PollAnswer>;
 }
 
 /**
@@ -1302,14 +1316,14 @@ const listingOf = <
         };
   return {
     manifest,
-    read: async ({ cursor = null }) => {
+    read: async ({ cursor = null }, transport) => {
       if (cursor !== null && !isPlacesCursor(cursor)) {
         return refused(
           invalidParams,
           "Not a cursor: a position of at most 2,048 characters of letters, digits and _ . ~ = + ! * -, or null from the start"
         );
       }
-      const { api } = apiFor(connector, routes, "sync");
+      const { api } = apiFor(connector, routes, transport, "sync");
       let answer: unknown;
       try {
         answer = await listing.list(

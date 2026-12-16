@@ -14,8 +14,10 @@ import {
   http,
   event,
   httpServer,
+  httpRunnerBusy,
   isPaid,
   page,
+  runExclusive,
   tool,
   v,
 } from "../../src/connector/connector.ts";
@@ -41,6 +43,7 @@ import {
 } from "../../src/connector/protocol.ts";
 import type { Connector } from "../../src/connector/server.ts";
 import { signInHeaders, signInSchema } from "../../src/connector/sign-in.ts";
+import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
 // A connector as @grasp-os/sdk/connector writes it, and the MCP server it
 // becomes: what it refuses to be defined as, and what a call of each of
@@ -313,12 +316,7 @@ const rpc = async (
   method: string,
   params: Record<string, unknown>
 ) => {
-  const response = await connector.fetch(
-    new Request("https://connector.internal/mcp", {
-      method: "POST",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    })
-  );
+  const response = await connector.fetch(mcpRequest(method, params));
   return z
     .object({ result: z.record(z.string(), z.unknown()) })
     .parse(await response.json()).result;
@@ -331,6 +329,103 @@ const call = async (
 ) => await rpc(stock, "tools/call", { name, arguments: args, _meta: meta });
 
 const key = "a".repeat(64);
+
+describe("a retained connector", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    asked.length = 0;
+  });
+
+  it("uses only the current egress for a write and its lookup, even after losing the answer", async () => {
+    const args = { sku: "a", onHand: 2 };
+    const update = (find: boolean) =>
+      mcpRequest("tools/call", {
+        name: "stock.update",
+        arguments: args,
+        _meta: { [effectKeyMetaKey]: key, [findMetaKey]: find },
+      });
+    const expiresAt = Date.now() + 30_000;
+    vendorAnswers(Response.json({ ...args, onHand: 3 }));
+    const write = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockRejectedValue(new Error("Lost response"));
+    const failed = await stock.fetch(update(false), {
+      egress: { fetch: write },
+      expiresAt,
+    });
+    await expect(failed.json()).resolves.toMatchObject({
+      result: { isError: true, _meta: { [outcomeUnknownMetaKey]: true } },
+    });
+    const direct = await call("stock.update", args, {
+      [effectKeyMetaKey]: key,
+      [findMetaKey]: true,
+    });
+    expect(direct.structuredContent).toStrictEqual({ ...args, onHand: 3 });
+    const url = `https://${host}/v1/stock/a`;
+    const recovered = await throughEgress(
+      stock,
+      update(true),
+      Response.json(args)
+    );
+    expect(recovered).toMatchObject({
+      sent: [`GET ${url}`],
+      message: { result: { structuredContent: args } },
+    });
+    expect(write).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ url, method: "PUT" })
+    );
+    expect(asked).toStrictEqual([{ url, method: "GET", body: "" }]);
+  });
+
+  it("releases the isolate immediately when the runner throws", async () => {
+    const expiresAt = Date.now() + 30_000;
+    await expect(
+      runExclusive(expiresAt, () => {
+        throw new Error("Cannot build the tool");
+      })
+    ).rejects.toThrow("Cannot build the tool");
+    const reply = await stock.fetch(mcpRequest("ping", {}), {
+      egress: { fetch: vi.fn<typeof fetch>() },
+      expiresAt,
+    });
+    await expect(reply.json()).resolves.toMatchObject({ result: {} });
+  });
+
+  it("claims the isolate before reading the message and ignores late cleanup after a deadline", async () => {
+    vendorAnswers();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(100);
+    const egress = { fetch: vi.fn<typeof fetch>() };
+    const pending = Promise.withResolvers<Response>();
+    const first = runExclusive(200, async () => await pending.promise);
+    const message = mcpRequest("ping", {});
+    const expired = await stock.fetch(message, { egress, expiresAt: 100 });
+    const busy = await stock.fetch(message, { egress, expiresAt: 300 });
+    expect({
+      expired: expired.status,
+      busy: busy.status,
+      signal: busy.headers.get(httpRunnerBusy),
+      read: message.bodyUsed,
+    }).toStrictEqual({ expired: 504, busy: 503, signal: "1", read: false });
+    clock.mockReturnValue(200);
+    const provider = Promise.withResolvers<Response>();
+    egress.fetch.mockReturnValue(provider.promise);
+    const second = stock.fetch(
+      mcpRequest("tools/call", { name: "stock.get", arguments: { sku: "a" } }),
+      { egress, expiresAt: 300 }
+    );
+    pending.resolve(new Response());
+    await first;
+    const overlapping = await stock.fetch(message, { egress, expiresAt: 400 });
+    provider.resolve(Response.json({ sku: "a", onHand: 1 }));
+    const answer = await second;
+    await expect(answer.json()).resolves.toMatchObject({
+      result: { structuredContent: { sku: "a", onHand: 1 } },
+    });
+    expect(overlapping.status).toBe(503);
+    const free = await stock.fetch(message, { egress, expiresAt: 400 });
+    await expect(free.json()).resolves.toMatchObject({ result: {} });
+  });
+});
 
 describe("registered GETs", () => {
   afterEach(() => {
@@ -2535,6 +2630,21 @@ describe("a sign-in's reader of the account's addresses", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     asked.length = 0;
+  });
+
+  it("reads only through the egress of this sign-in", async () => {
+    vendorAnswers();
+    const primary = "ada@stock.test";
+    const answer = await throughEgress(
+      reading("GET /v1/account/mail"),
+      mcpRequest(accountAddressesMethod, {}),
+      Response.json({ primary, aliases: [] })
+    );
+    expect(answer).toMatchObject({
+      sent: [`GET https://${host}/v1/account/mail`],
+      message: { result: { receives: [primary], sends: [primary] } },
+    });
+    expect(asked).toStrictEqual([]);
   });
 
   it("reads the addresses with the reads it declares, which its manifest names", async () => {

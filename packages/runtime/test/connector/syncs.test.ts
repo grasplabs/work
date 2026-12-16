@@ -36,6 +36,7 @@ import type {
   SyncPage,
 } from "../../src/connector/connector.ts";
 import { connectorManifestSchema } from "../../src/connector/manifest.ts";
+import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
 // A sync a connector declares: records kept in step with the vendor's,
 // served as an event is (`events/list`, `events/poll`), marked as a sync,
@@ -492,6 +493,23 @@ const item = (id: string, count = 1): Stocked => ({
 
 describe("a sync's pages", () => {
   withVendor();
+
+  it("reads a page through the egress of this poll", async () => {
+    const answer = await throughEgress(
+      store,
+      mcpRequest("events/poll", {
+        name: "items",
+        arguments: { shelf: "front" },
+        _meta: { [syncModeMetaKey]: "listing" },
+      }),
+      Response.json({ items: [item("a")], seq: 1, next: null })
+    );
+    expect(answer).toMatchObject({
+      sent: [`GET https://${host}/shelves/front/items`],
+      message: { result: { records: [item("a")], hasMore: false } },
+    });
+    expect(vendor.asked).toStrictEqual([]);
+  });
 
   it("keep a shelf in step: a listing from null to its end, then the changes since it began, an update and a deletion, then caught up", async () => {
     for (const id of ["a", "b", "c"]) {

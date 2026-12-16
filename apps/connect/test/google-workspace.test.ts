@@ -28,6 +28,7 @@ import {
   remadeAs,
   signedAs,
   someone,
+  trackRunners,
 } from "./connect.ts";
 import {
   cancelledOccurrenceId,
@@ -78,7 +79,7 @@ import {
 import type { Connection, Input } from "./tool-calls.ts";
 
 // The Google Workspace connector against Google's recorded answers,
-// through connect's real call path: capability, policy, a fresh isolate,
+// through connect's real call path: capability, policy, the connector isolate,
 // the egress (which adds the token and holds each call to its routes),
 // and back. Scoping comes first: a call for one mailbox, calendar or
 // shared drive reaches only that one.
@@ -1152,20 +1153,39 @@ describe("the Google Workspace connector's Gmail tools", () => {
     ).toHaveLength(1);
   });
 
-  it("list a mailbox's labels", async () => {
-    const connection = await connected();
-    await expect(
-      outputOf(
-        call(connection, "gmail.users.labels.list", { userId: invoices })
-      )
-    ).resolves.toStrictEqual({
-      items: [
-        { id: "INBOX", name: "INBOX", type: "system" },
-        { id: "UNREAD", name: "UNREAD", type: "system" },
-        { id: "Label_7", name: "Invoices/2026", type: "user" },
-      ],
-      next: null,
-    });
+  it("list mailbox labels for two accounts in one Worker, each with its own token", async () => {
+    const { via, loads } = trackRunners();
+    const list = async ({ id, person }: Connection) => {
+      const result = await callAs(
+        agentFor(person.userId),
+        {
+          connectionId: id,
+          action: "gmail.users.labels.list",
+          input: { userId: invoices },
+        },
+        { mailboxes: [invoices] },
+        via
+      );
+      expect(JSON.parse(result.output)).toStrictEqual({
+        items: [
+          { id: "INBOX", name: "INBOX", type: "system" },
+          { id: "UNREAD", name: "UNREAD", type: "system" },
+          { id: "Label_7", name: "Invoices/2026", type: "user" },
+        ],
+        next: null,
+      });
+    };
+    const first = await connected();
+    const second = await connected();
+    await list(first);
+    await list(second);
+    expect(
+      google.sent.map(({ headers }) => headers.authorization)
+    ).toStrictEqual([
+      `Bearer ${await accessTokenFor(env, first.id)}`,
+      `Bearer ${await accessTokenFor(env, second.id)}`,
+    ]);
+    expect(loads()).toStrictEqual({ kept: 1, fresh: 0 });
   });
 
   it("label a message, once for its idempotency key", async () => {

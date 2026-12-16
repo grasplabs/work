@@ -32,7 +32,10 @@ import {
   connectorBuilder,
   isolateCondition,
 } from "@grasp-os/compiler/build-connectors";
-import { importsAsItRunsRefusal } from "@grasp-os/compiler/connector";
+import {
+  importsAsItRunsRefusal,
+  releaseEgress,
+} from "@grasp-os/compiler/connector";
 import type {
   ConnectorBuild,
   ConnectorFiles,
@@ -92,6 +95,13 @@ import { vendorServers } from "./vendor-servers.ts";
 
 const root = import.meta.dirname;
 const packages = path.join(root, "../../packages/connectors");
+
+// Only these audited release sources may share an isolate across calls.
+// Neither a declared name nor a package elsewhere with the same layout qualifies.
+const retainedEntries = new Set([
+  path.join(packages, "google-workspace/src/index.ts"),
+  path.join(packages, "microsoft-365/src/index.ts"),
+]);
 
 /** Where connect's `#connectors` import finds the release's connectors. */
 export const connectorsFile = path.join(root, "dist/connectors.js");
@@ -986,14 +996,25 @@ export const buildConnectors = async (
     timeoutMs?: number;
   } = {}
 ): Promise<ConnectorManifest[]> => {
-  const connectors: { manifest: ConnectorManifest; code?: string }[] = [];
+  const connectors: {
+    manifest: ConnectorManifest;
+    code?: string;
+    retainedHash?: string;
+  }[] = [];
   const builder = await connectorBuilder();
+  const retainedBuilder = async (files: ConnectorFiles) =>
+    await builder({ ...files, [releaseEgress]: true });
   // Read together, each in an isolate of its own; checked one at a time.
-  const reads = await eachOf(entries, async (entry) => ({
-    entry,
-    ...(await readConnector(builder, entry, timeoutMs)),
-  }));
-  for (const { entry, manifest, declared, code } of reads) {
+  const reads = await eachOf(entries, async (entry) => {
+    const retained = retainedEntries.has(entry) && realOf(entry) === entry;
+    const bundle = await readConnector(
+      retained ? retainedBuilder : builder,
+      entry,
+      timeoutMs
+    );
+    return { entry, retained, ...bundle };
+  });
+  for (const { entry, retained, manifest, declared, code } of reads) {
     // A connector made from a URL or built by a client goes by its ID;
     // one of the release, by a name of its own, with a server inside no
     // one company's network. One that signs in with a registered client
@@ -1036,9 +1057,13 @@ export const buildConnectors = async (
       // oxlint-disable-next-line no-await-in-loop -- one connector at a time
       await checkFixturesOf(entry, manifest.name, code, fixtures, timeoutMs);
     }
-    connectors.push(
-      manifest.mcp === undefined ? { manifest, code } : { manifest }
-    );
+    if (manifest.mcp !== undefined) {
+      connectors.push({ manifest });
+    } else if (retained) {
+      connectors.push({ manifest, code, retainedHash: sha256(code) });
+    } else {
+      connectors.push({ manifest, code });
+    }
   }
   const manifests = connectors.map(({ manifest }) => manifest);
   const [shadowing] = shadowingConnectors(manifests);
