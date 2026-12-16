@@ -439,7 +439,7 @@ const styles = stylex.create({
       },
     },
     transitionProperty: "opacity",
-    transitionDuration: duration.hover,
+    transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
   },
   // On the card that opens: each action's target keeps to its own circle, so a press on the card

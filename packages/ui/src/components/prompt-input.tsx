@@ -62,6 +62,7 @@ import {
   toText,
 } from "@ui-sdk/react/token-input";
 import type {
+  TextRange,
   Token,
   TokenCodec,
   TokenInputController,
@@ -306,6 +307,8 @@ export interface PromptInputProps {
    * Make one with `createTokenInputController()` from `@ui-sdk/react/token-input`.
    */
   controller?: TokenInputController;
+  /** Handle picked, pasted and dropped files directly. Insert accepted tokens at the selection in one edit. */
+  onFiles?: (files: readonly File[], insert: (tokens: Token[]) => void) => void;
   /**
    * The kinds of file it takes, as an `<input type="file">`'s `accept` ("image/*,.pdf"): the picker
    * offers only these, and others pasted or dropped are left out.
@@ -1421,6 +1424,24 @@ const styles = stylex.create({
     verticalAlign: "baseline",
     outline: { default: "none", [FORCED]: `${size.hairline} solid` },
   },
+  fileToken: {
+    boxSizing: "border-box",
+    height: size.controlXs,
+    maxWidth: `min(calc(100% - 2px), ${size.attachmentMaxWidth})`,
+    verticalAlign: "middle",
+    paddingInlineEnd: space["1"],
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightNormal,
+    color: colors.foreground,
+    backgroundColor: colors.card,
+    boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
+    [iconVars.size]: "14px",
+  },
+  fileName: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
   tokenIcon: {
     display: "inline-grid",
     placeItems: "center",
@@ -2130,7 +2151,7 @@ const hasFiles = (transfer: DataTransfer | null) =>
  * holds words as well keeps both: the files are attached and the words go into the text.
  */
 const fileHandlers = (
-  take: ((files: File[]) => void) | undefined,
+  take: ((files: File[], text?: string) => boolean) | undefined,
   setOver: (over: boolean) => void
 ) => ({
   onPasteCapture: (event: ClipboardEvent<HTMLFormElement>) => {
@@ -2138,8 +2159,8 @@ const fileHandlers = (
     if (take === undefined || pasted.length === 0) {
       return;
     }
-    take(pasted);
-    if (event.clipboardData.getData("text/plain") === "") {
+    const text = event.clipboardData.getData("text/plain");
+    if (take(pasted, text) || text === "") {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -2321,24 +2342,59 @@ const TokenMark = ({ data }: { data: Record<string, unknown> | undefined }) => {
   return null;
 };
 
-/** A token in the text: its optional mark, its label, and a cross that takes it out (Backspace does, for the keys). */
+/** A file in the text has the same named remove button as a file in the tray. */
+const FileToken = ({ token, disabled, readOnly }: TokenInputTokenState) => {
+  const words = useI18n().attachment;
+  const controller = usePromptInput()?.controller;
+  const { id, label } = token;
+  return (
+    <>
+      <TokenMark data={token.data} />
+      <span title={label} {...stylex.props(styles.fileName)}>
+        {label}
+      </span>
+      {!disabled && !readOnly && id !== undefined && (
+        <AttachmentActions>
+          <AttachmentAction
+            aria-label={words.remove(label)}
+            onClick={() => {
+              controller?.removeToken(id);
+              controller?.editor.element?.focus({ preventScroll: true });
+            }}
+          >
+            <Icon icon={XIcon} />
+          </AttachmentAction>
+        </AttachmentActions>
+      )}
+    </>
+  );
+};
+
 const Chip = () => (
   <TokenInputToken
     render={(props: Record<string, unknown>, state: TokenInputTokenState) => (
       <span
         {...props}
         {...stylex.props(
+          stylex.defaultMarker(),
           styles.token,
+          state.token.type === "attachment" && styles.fileToken,
           state.selected && styles.tokenSelected,
           state.pending && styles.tokenPending
         )}
       >
-        <TokenMark data={state.token.data} />
-        {state.token.label}
-        {!(state.disabled || state.readOnly) && (
-          <TokenInputTokenRemove {...stylex.props(styles.tokenRemove)}>
-            <Icon icon={XIcon} />
-          </TokenInputTokenRemove>
+        {state.token.type === "attachment" ? (
+          <FileToken {...state} />
+        ) : (
+          <>
+            <TokenMark data={state.token.data} />
+            {state.token.label}
+            {!(state.disabled || state.readOnly) && (
+              <TokenInputTokenRemove {...stylex.props(styles.tokenRemove)}>
+                <Icon icon={XIcon} />
+              </TokenInputTokenRemove>
+            )}
+          </>
         )}
       </span>
     )}
@@ -3422,6 +3478,7 @@ export const PromptInput = ({
   onValueChange,
   codec,
   controller: given,
+  onFiles,
   accept,
   globalDrop = false,
   maxLength,
@@ -3475,7 +3532,28 @@ export const PromptInput = ({
   const { length } = toLabel(current);
   const empty = emptyOf(current);
   const still = disabled || loading;
-  const takeFiles = still ? undefined : attachments.value.add;
+  // Opening the picker moves focus to the menu. Keep the range the person
+  // left there, including a selection to replace. A drop elsewhere appends.
+  const pickerRange = useRef<TextRange | null>(null);
+  const take = (added: File[], text = "", saved?: TextRange | null) => {
+    if (onFiles === undefined) {
+      attachments.value.add(added);
+      return false;
+    }
+    const at = controller.editor.selection() ?? saved ?? "end";
+    onFiles(
+      added.filter((file) => accepts(file, accept)),
+      (tokens) => {
+        // A mixed paste replaces the selection once, including its words.
+        if (tokens.length > 0 || text !== "") {
+          controller.editor.element?.focus({ preventScroll: true });
+          controller.insert([...tokens, text], { at });
+        }
+      }
+    );
+    return true;
+  };
+  const takeFiles = still ? undefined : take;
   const row = useRowFit(compact && !loading, card, dictating);
   const { tall } = row;
   useGlidingHeight(card, loading, dictating);
@@ -3663,8 +3741,28 @@ export const PromptInput = ({
       {...fileHandlers(takeFiles, drags.setOver)}
       onFocus={focusWatch.handleFocus}
       // A press or a key in the form is the person's too, where a press focuses nothing (Safari).
-      onPointerDownCapture={focusWatch.handleFocus}
-      onKeyDownCapture={focusWatch.handleFocus}
+      onPointerDownCapture={(event) => {
+        if (
+          event.target instanceof Node &&
+          event.currentTarget.contains(event.target)
+        ) {
+          pickerRange.current = controller.editor.selection();
+        }
+        focusWatch.handleFocus();
+      }}
+      onKeyDownCapture={(event) => {
+        focusWatch.handleFocus();
+        if (event.target === controller.editor.element) {
+          pickerRange.current = controller.editor.selection();
+        } else if (
+          (event.key === "Enter" || event.key === " ") &&
+          event.target instanceof HTMLButtonElement &&
+          controller.editor.element?.contains(event.target) === true
+        ) {
+          // Leave Enter and Space to the focused remove button.
+          event.stopPropagation();
+        }
+      }}
       onBlur={focusWatch.handleBlur}
       {...stylex.props(styles.root, style)}
     >
@@ -3793,7 +3891,8 @@ export const PromptInput = ({
           onChange={(event) => {
             const picked = [...(event.currentTarget.files ?? [])];
             event.currentTarget.value = "";
-            takeFiles(picked);
+            takeFiles(picked, "", pickerRange.current);
+            pickerRange.current = null;
           }}
           {...stylex.props(visuallyHidden)}
         />

@@ -6,6 +6,7 @@ import type {
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
+import { bubbleText } from "./chat-files.tsx";
 import { answerFailureMessage } from "./failure.ts";
 import type { SourceName } from "./sources.tsx";
 
@@ -65,7 +66,9 @@ const turnOf = (message: ChatMessage, i18n: I18n): string | undefined => {
     const label = i18n._(
       msg({ message: "**You:**", comment: "Who asked, in an exported chat." })
     );
-    return `${label}\n\n${plainText(message.text.trim())}`;
+    const words =
+      bubbleText(message.text, message.files).trim() || message.text.trim();
+    return `${label}\n\n${plainText(words)}`;
   }
   const parts = [message.text.trim(), endNote(message, i18n)].filter(
     (part): part is string => part !== undefined && part !== ""

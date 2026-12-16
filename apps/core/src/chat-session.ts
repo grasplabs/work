@@ -243,6 +243,7 @@ export class ChatSession extends ConversationObject {
     carried: (messageId, fileIds) => {
       this.#files.carry(messageId, fileIds);
     },
+    queuedFile: (id) => this.#files.card(id),
     picture: async (fileId, maxBytes) => await this.#picture(fileId, maxBytes),
     admitQuestion: async (personId, fileIds) =>
       await this.#admitQuestion(personId, fileIds),

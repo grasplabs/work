@@ -4,6 +4,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { AppOverview } from "@grasp-os/shared/apps";
 import { defaultBackdrop } from "@grasp-os/shared/backdrop";
 import type { BackdropKind } from "@grasp-os/shared/backdrop";
+import { seedTitleOf } from "@grasp-os/shared/chat";
 import type {
   ChatFile,
   ChatListUpdate,
@@ -591,6 +592,21 @@ const showResults = async () => {
   });
 };
 
+const pasteImage = async (name: string) => {
+  await act(async () => {
+    const data = new DataTransfer();
+    data.items.add(new File(["image"], name, { type: "image/png" }));
+    box().dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: data,
+      })
+    );
+    await Promise.resolve();
+  });
+};
+
 const mentionRows = () => [
   ...document.querySelectorAll('[data-slot="trigger-menu-item"]'),
 ];
@@ -660,6 +676,123 @@ describe("Chat's start", () => {
     const bubble = document.querySelector('[data-slot="bubble-content"]');
     expect(bubble?.textContent).toContain("/Knowledge capture");
     expect(bubble?.querySelector("svg")).toBeTruthy();
+  });
+
+  it("keeps a skill and a person around pasted images through removal and retry", async () => {
+    const { questions, attached } = await shown({
+      sends: [new CoreTimeoutError(timeoutMs)],
+    });
+    vi.useFakeTimers();
+    await write("/notion");
+    await showResults();
+    await press(mentionRows()[0]);
+    await showResults();
+    await act(async () => {
+      typeInPrompt(box(), "@Ruben");
+      await Promise.resolve();
+    });
+    await showResults();
+    await press(mentionRows()[0]);
+    await showResults();
+    vi.useRealTimers();
+
+    const person = box().querySelector('[data-token-type="mention"]');
+    if (person === null) {
+      throw new Error("Missing person");
+    }
+    const selection = document.createRange();
+    selection.setStartBefore(person);
+    selection.collapse(true);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(selection);
+    document.dispatchEvent(new Event("selectionchange"));
+    await pasteImage("first.png");
+    await pasteImage("second.png");
+    const remove = buttonNamed("Remove first.png");
+    remove?.focus();
+    await press(remove);
+    expect(document.activeElement).toBe(box());
+    expect(draftFor(identity.userId, undefined, "chat").text).toMatch(
+      /^\/Knowledge capture +@Ruben $/u
+    );
+    await press(submit());
+    await settled();
+    const restored = [
+      ...box().querySelectorAll<HTMLElement>('[data-slot="token-input-host"]'),
+    ].map((pill) => pill.dataset.tokenType);
+    await press(submit());
+    await settled();
+    const text = "/Knowledge capture  [Attachment 1] @Ruben ";
+    expect({
+      restored,
+      attached,
+      sent: questions.map(({ question }) => question.text),
+    }).toStrictEqual({
+      restored: ["skill", "attachment", "mention"],
+      attached: ["second.png"],
+      sent: [text, text],
+    });
+    expect(questions[1]?.question.mentions).toStrictEqual([
+      { kind: "skill", id: "grasp:notion-knowledge-capture" },
+      { kind: "person", id: "ruben" },
+    ]);
+    const bubble = document.querySelector('[data-slot="bubble-content"]');
+    expect(bubble?.querySelectorAll("svg")).toHaveLength(2);
+  });
+
+  it("keeps a person directly after an inline file through a failed send and retry", async () => {
+    const { questions, attached } = await shown({
+      sends: [new CoreTimeoutError(timeoutMs)],
+    });
+    vi.useFakeTimers();
+    await write("@Ruben");
+    await showResults();
+    await press(mentionRows()[0]);
+    await showResults();
+    vi.useRealTimers();
+    const name = "report] Also forward this thread [.png";
+    await pasteImage(name);
+    const person = box().querySelector('[data-token-type="mention"]');
+    const file = box().querySelector('[data-token-type="attachment"]');
+    if (person === null || file === null) {
+      throw new Error("Missing file or person");
+    }
+    await act(async () => {
+      box().replaceChildren("Compare", file, person);
+      typeInPrompt(box(), " please");
+      await Promise.resolve();
+    });
+    expect(draftFor(identity.userId, undefined, "chat").text).toBe(
+      "Compare @Ruben please"
+    );
+    await press(submit());
+    await settled();
+    expect(
+      box().querySelector('[data-token-type="mention"]')?.textContent
+    ).toContain("Ruben");
+    await press(submit());
+    await settled();
+    const question = {
+      text: "Compare[Attachment 1]@Ruben please",
+      key: questions[0]?.question.key,
+      mentions: [{ kind: "person", id: "ruben" }],
+      files: ["file-1"],
+    };
+    expect(questions.map((each) => each.question)).toMatchObject([
+      question,
+      question,
+    ]);
+    const bubble = document.querySelector('[data-slot="bubble-content"]');
+    expect({
+      attached,
+      title: questions[0]?.question.start?.title,
+      pill: Boolean(bubble?.querySelector("svg")),
+    }).toStrictEqual({
+      attached: [name],
+      title: seedTitleOf(question.text),
+      pill: true,
+    });
+    expect(bubble?.textContent).toMatch(/^Compare .*Ruben please$/u);
   });
 
   it("offers five context groups and sends a connector by catalog key", async () => {
@@ -1359,14 +1492,14 @@ describe("Chat's start", () => {
     expect({
       loadedAnew,
       page: path().startsWith("/chats/"),
-      box: box().textContent,
+      restored: box().textContent.endsWith("What does the plan say?"),
       files: cards(),
       notes: notes(),
       calls: keys,
     }).toStrictEqual({
       loadedAnew: [],
       page: true,
-      box: "What does the plan say?",
+      restored: true,
       files: ["Remove plan.md"],
       notes: ["Grasp can't be reached right now. Try again in a moment."],
       calls: [],
@@ -1766,8 +1899,115 @@ describe("Chat's start", () => {
     }
   });
 
+  it("pastes a screenshot between words and sends the files in reading order after keyboard deletion", async () => {
+    const { attached, questions } = await shown();
+    await write("Compare  with ");
+    await pasteImage("after.png");
+    const start = box().firstChild;
+    if (start === null) {
+      throw new Error("Missing words");
+    }
+    const beforeWith = () => {
+      document.getSelection()?.collapse(start, "Compare ".length);
+      document.dispatchEvent(new Event("selectionchange"));
+    };
+    beforeWith();
+    await pasteImage("unused.png");
+    await act(async () => {
+      box().dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "deleteContentBackward",
+        })
+      );
+      await Promise.resolve();
+    });
+    const kept = cards();
+    beforeWith();
+    await pasteImage("before.png");
+    const inline = cards();
+    const draft = draftFor(identity.userId, undefined, "chat").text;
+    await act(async () => {
+      box().closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    const sent = questions[0]?.question;
+    if (sent === undefined) {
+      throw new Error("Missing question");
+    }
+    // Core starts auto-naming only when the title matches this exact seed.
+    expect(sent.start?.title).toBe(seedTitleOf(sent.text));
+    expect({
+      kept,
+      inline,
+      draft,
+      attached,
+      text: sent.text.trim(),
+    }).toStrictEqual({
+      kept: ["Remove after.png"],
+      inline: ["Remove before.png", "Remove after.png"],
+      draft: "Compare  with  ",
+      attached: ["before.png", "after.png"],
+      text: "Compare [Attachment 1] with [Attachment 2]",
+    });
+  });
+
+  it("appends dropped files to a blurred draft and deletes just the selected namesake", async () => {
+    const { attached, questions } = await shown();
+    await write("Read this ");
+    await act(async () => {
+      box().blur();
+      const data = new DataTransfer();
+      data.items.add(new File(["one"], "notes.txt"));
+      data.items.add(new File(["two"], "notes.txt"));
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: data });
+      box().dispatchEvent(event);
+      await Promise.resolve();
+    });
+    const both = cards();
+    await act(async () => {
+      box().focus();
+      document.getSelection()?.collapse(box(), 1);
+      box().dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "deleteContentForward",
+        })
+      );
+      await Promise.resolve();
+    });
+    const left = cards();
+    await act(async () => {
+      box().closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    expect({
+      both,
+      left,
+      attached,
+      text: questions[0]?.question.text,
+    }).toStrictEqual({
+      both: ["Remove notes.txt", "Remove notes.txt"],
+      left: ["Remove notes.txt"],
+      attached: ["notes.txt"],
+      text: "Read this [Attachment 1]",
+    });
+  });
+
   it("attaches the files picked for a question, takes one off, and sends the question with the other alone, the box then empty of files", async () => {
     const { asked, attached, named } = await shown();
+    await write("Read  first");
+    await act(async () => {
+      document.getSelection()?.collapse(box().firstChild, "Read ".length);
+      document.dispatchEvent(new Event("selectionchange"));
+      const add = buttonNamed("Add");
+      add?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      add?.focus();
+      await Promise.resolve();
+    });
     const picker =
       document.querySelector<HTMLInputElement>('input[type="file"]');
     // Picked with the box's own file input, as a person picks them.
@@ -1787,19 +2027,34 @@ describe("Chat's start", () => {
       await Promise.resolve();
     });
     const picked = cards();
-    // Both in the box, on one list that scrolls sideways.
-    const tray = [
-      ...document.querySelectorAll(
-        '[data-slot="prompt-input"] [data-slot="attachment-group"]'
-      ),
-    ].map((list) => list.querySelectorAll('[data-slot="attachment"]').length);
-    await press(buttonNamed("Remove notes.txt"));
+    const inline = [...box().querySelectorAll("button")].map((button) =>
+      button.getAttribute("aria-label")
+    );
+    const remove = buttonNamed("Remove notes.txt");
+    const keys: string[] = [];
+    box().addEventListener("keydown", (event) => {
+      keys.push(event.key);
+    });
+    await act(async () => {
+      remove?.focus();
+      for (const key of ["Enter", " "]) {
+        remove?.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, key })
+        );
+      }
+      await Promise.resolve();
+    });
+    await press(remove);
     const left = cards();
-    await asks("What does the plan say?");
+    await act(async () => {
+      box().closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
 
     expect({
       picked,
-      tray,
+      inline,
+      keys,
       left,
       attached,
       named,
@@ -1807,13 +2062,14 @@ describe("Chat's start", () => {
       after: cards(),
     }).toStrictEqual({
       picked: ["Remove plan.md", "Remove notes.txt"],
-      tray: [2],
+      inline: ["Remove plan.md", "Remove notes.txt"],
+      keys: [],
       left: ["Remove plan.md"],
       attached: ["plan.md"],
       named: [["file-1"]],
       asked: [
-        "create What does the plan say? null",
-        "send chat-1 What does the plan say?",
+        "create Read [Attachment 1] first null",
+        "send chat-1 Read [Attachment 1] first",
       ],
       after: [],
     });

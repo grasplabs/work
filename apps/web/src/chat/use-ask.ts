@@ -3,13 +3,14 @@ import {
   chatFileMaxBytes,
   chatFilesPerQuestionMax,
   chatFileTypeOf,
+  chatPictureMaxBytes,
   seedTitleOf,
 } from "@grasp-os/shared/chat";
 import type { ChatMake, ChatStart } from "@grasp-os/shared/chat";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
@@ -18,6 +19,7 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
 import { activeChat, setActiveChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
+import { pictureType } from "./chat-files.tsx";
 import {
   chatMade,
   startOf,
@@ -49,7 +51,8 @@ import {
   useSenderHere,
   usePending,
 } from "./pending-question.ts";
-import type { PendingQuestion } from "./pending-question.ts";
+import type { PendingFile, PendingQuestion } from "./pending-question.ts";
+import { quoteOf } from "./quote.ts";
 import { useReconnecting } from "./reconnecting.ts";
 
 // Asking in a chat, from the chat page or the chat dock on any other page:
@@ -63,18 +66,13 @@ import { useReconnecting } from "./reconnecting.ts";
 // never sending one chat's words or files to the next (the chat a
 // question here just made takes what was typed meanwhile).
 
-/** A file in the box, waiting for its question, by an ID of the page's own. */
-interface BoxFile {
-  id: string;
-  file: File;
-}
-
 /** Why core wouldn't take `file`, as core says it, before it is sent at all. */
 const problemOf = (file: File): string | undefined => {
-  if (chatFileTypeOf(file.name) === undefined) {
+  const picture = pictureType(file) !== undefined;
+  if (!picture && chatFileTypeOf(file.name) === undefined) {
     return failureText(agentErrors.create("agent.file_unsupported"));
   }
-  if (file.size > chatFileMaxBytes) {
+  if (file.size > (picture ? chatPictureMaxBytes : chatFileMaxBytes)) {
     return failureText(agentErrors.create("agent.file_too_large"));
   }
   return undefined;
@@ -109,7 +107,7 @@ type Attached = typeof attachedFiles;
 const attachAll = async (
   session: Session,
   chatId: string,
-  carried: readonly BoxFile[],
+  carried: readonly PendingFile[],
   attached: Attached,
   hold: () => () => void,
   /** The chat the question starts, which its first file's call makes. */
@@ -149,15 +147,23 @@ const attachAll = async (
 };
 
 /**
- * The files a question taken back carries (`carried`), and the box's own
- * (`own`), into the box: at most as many as a question carries, its own
- * first; any over that stay out, and the box says so.
+ * The files a question taken back carries, and the box's own
+ * (`own`), into the box: at most as many as a question carries, the returned
+ * ones first; any over that stay out, and the box says so.
  */
 const filesBack = (
-  carried: readonly BoxFile[],
-  own: readonly BoxFile[]
-): { files: readonly BoxFile[]; problem: string | undefined } => {
-  const back = [...carried, ...own];
+  pending: PendingQuestion,
+  own: readonly PendingFile[]
+): { files: readonly PendingFile[]; problem: string | undefined } => {
+  const shift = quoteOf(pending.draftText ?? pending.text).words.length + 2;
+  const back = [
+    ...pending.files,
+    ...own.map((each) =>
+      each.offset === undefined
+        ? each
+        : { ...each, offset: each.offset + shift }
+    ),
+  ];
   return {
     files: back.slice(0, chatFilesPerQuestionMax),
     problem:
@@ -342,10 +348,19 @@ export const useAsk = (
   // it stopped in may have gone (dictation.ts).
   const [stopped, setStopped] = useState<Problem>();
   const stopNote: StopNote = [stopped, setStopped];
-  // What the person mentioned in the box (`/` and `@`), each once, is the draft's
-  // too: what the question names exactly, beside its words, and the chips
-  // the box shows.
-  const [files, setFiles] = useState<readonly BoxFile[]>([]);
+  const [files, setFiles] = useState<readonly PendingFile[]>([]);
+  // Two picker or editor changes can arrive before React commits either.
+  // Reserve only what the editor accepted and sync on a send, return or chat switch.
+  const latestFiles = useRef(files);
+  useLayoutEffect(() => {
+    latestFiles.current = files;
+  }, [files]);
+  const changeFiles = (
+    update: (now: readonly PendingFile[]) => readonly PendingFile[]
+  ) => {
+    latestFiles.current = update(latestFiles.current);
+    setFiles(update);
+  };
   // Why a file the person chose stays out of the box.
   const [fileProblem, setFileProblem] = useState<string>();
   // Why the question the box took back didn't go, until the next is sent.
@@ -396,7 +411,7 @@ export const useAsk = (
     setReturnedWhy(here.state.failed);
     // The box's own: none when it just turned to this chat, its files
     // left with the chat it showed.
-    const back = filesBack(here.files, draftKey === draftOf ? files : []);
+    const back = filesBack(here, draftKey === draftOf ? files : []);
     setFiles(back.files);
     if (back.problem !== undefined) {
       setFileProblem(back.problem);
@@ -417,8 +432,9 @@ export const useAsk = (
         chatId,
       };
       // Its words and what they mention, into the draft.
+      const restored = here.draftText ?? here.text;
       changeDraft((now) => ({
-        text: now.text === "" ? here.text : `${here.text}\n\n${now.text}`,
+        text: now.text === "" ? restored : `${restored}\n\n${now.text}`,
         mentions: [
           ...here.mentions,
           ...now.mentions.filter(
@@ -459,26 +475,30 @@ export const useAsk = (
   // is on its way would ask it twice. A ref, as `busy` is only seen on the
   // next render.
   const sending = useRef(false);
-  const attach = (chosen: readonly File[]): void => {
+  const attach = (
+    chosen: readonly File[],
+    insert?: (added: readonly PendingFile[]) => void
+  ): void => {
     const problems = chosen.flatMap((file) => problemOf(file) ?? []);
     const added = chosen
       .filter((file) => problemOf(file) === undefined)
       .map((file) => ({ id: crypto.randomUUID(), file }));
-    const room = chatFilesPerQuestionMax - files.length;
-    setFiles([...files, ...added.slice(0, Math.max(0, room))]);
+    const room = chatFilesPerQuestionMax - latestFiles.current.length;
+    const accepted = added.slice(0, Math.max(0, room));
+    if (insert === undefined) {
+      changeFiles((now) => [...now, ...accepted]);
+    } else {
+      // Only a committed editor change adds a file. The editor may reject
+      // or shorten the insertion at its character limit.
+      insert(accepted);
+    }
     setFileProblem(
       added.length > room
         ? failureText(agentErrors.create("agent.too_many_files"))
         : problems[0]
     );
   };
-  const removeFile = (id: string): void => {
-    // Not while the question is on its way: its files are being attached
-    // and named, so one taken out now would still be sent.
-    if (sending.current) {
-      return;
-    }
-    setFiles((now) => now.filter((each) => each.id !== id));
+  const discard = (id: string): void => {
     // Core took it already (a send that failed after it): removed there
     // too, so it holds none of the chat's places for files.
     const known = attached.get(id);
@@ -494,7 +514,7 @@ export const useAsk = (
   /** `ask`, from the moment the box lets go of the question. */
   const askOnItsWay = async (
     question: string,
-    carried: readonly BoxFile[],
+    carried: readonly PendingFile[],
     mentioned: readonly BoxMention[],
     source: Source,
     planned: boolean
@@ -521,6 +541,7 @@ export const useAsk = (
       ...(planned ? { planMode: true as const } : {}),
     });
     const key = questionKeyFor(unsent.current, question, askedAs);
+    const draftText = fromBox ? text : question;
     const { chatId: askedIn, start } = chatFor(chatId, unsent.current, key, {
       title: seedTitleOf(question),
       ...purpose,
@@ -531,6 +552,7 @@ export const useAsk = (
     // The thread shows the question at once, and the box lets go of it.
     const asked: PendingQuestion = {
       text: question,
+      draftText,
       mentions: mentioned,
       files: carried,
       at: new Date().toISOString(),
@@ -545,8 +567,8 @@ export const useAsk = (
     if (fromBox) {
       // Clears the box only of what was sent from it: asking again sends
       // an earlier question, and a draft the person started stays.
-      changeDraft((now) => (now.text === question ? emptyDraft : now));
-      setFiles((now) => now.filter((each) => !carried.includes(each)));
+      changeDraft((now) => (now.text === text ? emptyDraft : now));
+      changeFiles((now) => now.filter((each) => !carried.includes(each)));
     }
     // A new chat is the open one, unless another was opened meanwhile, and
     // its page opens, once its first call is on its way: a read of it
@@ -713,7 +735,7 @@ export const useAsk = (
    */
   const ask = async (
     question: string,
-    carried: readonly BoxFile[] = [],
+    carried: readonly PendingFile[] = [],
     mentioned: readonly BoxMention[] = [],
     source: Source = "action",
     planned: boolean = planMode
@@ -791,16 +813,40 @@ export const useAsk = (
       busy: busy || waitingForQuestion(here, otherOnItsWay),
       failure: fileProblem ?? failure ?? returnedWhy,
       reconnecting,
-      files: files.map(({ id, file }) => ({
-        id,
-        name: file.name,
-        bytes: file.size,
-      })),
+      files: files
+        .filter((each) => each.offset === undefined)
+        .map(({ id, file }) => ({
+          id,
+          name: file.name,
+          bytes: file.size,
+        })),
       onAttach: attach,
-      onRemoveFile: removeFile,
-      onSend: () => {
+      inlineFiles: files.filter((each) => each.offset !== undefined),
+      onInlineFiles: (next: readonly PendingFile[]) => {
+        const { current } = latestFiles;
+        if (next.length === 0 && current.length === 0) {
+          return;
+        }
+        for (const each of current) {
+          if (
+            each.offset !== undefined &&
+            !next.some(({ id }) => id === each.id)
+          ) {
+            discard(each.id);
+          }
+        }
+        changeFiles((now) => [
+          ...next,
+          ...now.filter((each) => each.offset === undefined),
+        ]);
+      },
+      onRemoveFile: (id: string) => {
+        changeFiles((now) => now.filter((each) => each.id !== id));
+        discard(id);
+      },
+      onSend: (question: string) => {
         setFileProblem(undefined);
-        void ask(text, files, mentions, "box");
+        void ask(question, files, mentions, "box");
       },
       // Only in a chat: before there is one, nothing is answered to stop.
       ...(chatId === undefined

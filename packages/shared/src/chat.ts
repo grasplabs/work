@@ -357,14 +357,14 @@ export const chatFilesPrefix = "/api/chat-files/";
 export const chatFilePath = (chatId: string, fileId: string): string =>
   `${chatFilesPrefix}${encodeURIComponent(chatId)}/${encodeURIComponent(fileId)}`;
 
+/** Number by position in the question, before core separates pictures from text files. */
+export const fileReference = (index: number): string =>
+  `[Attachment ${index + 1}]`;
+
 /** A file attached to a chat, as its person sees it. */
 export interface ChatFile {
   id: string;
-  /**
-   * The file's name, as it was attached. A question's text names a
-   * picture by its ID, as the composer wrote it
-   * (`@[Image 1](attachment:<id>)`), kept as it was asked.
-   */
+  /** For the card only. The question uses fileReference, never the name. */
   name: string;
   /** Its type: one of {@link chatFileTypes}, or a picture's (`chatFilePath`). */
   type: ChatFileType | ChatPictureType;
@@ -1337,6 +1337,8 @@ export interface ChatQueued {
   id: string;
   /** The person's own words. */
   text: string;
+  /** The same file cards the question will show once taken. */
+  files?: ChatFile[];
 }
 
 /**

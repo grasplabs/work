@@ -375,6 +375,8 @@ export interface ConversationSurface {
   said?: (messages: readonly ShownBody[]) => void;
   /** Binds the files question `messageId` carried to it (`ChatHost.carried`). */
   carried?: (messageId: number, fileIds: readonly string[]) => void;
+  /** A card for a file on a queued question. */
+  queuedFile?: ChatHost["queuedFile"];
   /** One of the conversation's pictures whole (`ChatHost.picture`). */
   picture?: ChatHost["picture"];
   /**
@@ -584,6 +586,7 @@ export class AgentConversation {
       carried: (messageId, fileIds) => {
         this.#surface.carried?.(messageId, fileIds);
       },
+      queuedFile: (id) => this.#surface.queuedFile?.(id),
       picture: async (fileId, maxBytes) =>
         await this.#surface.picture?.(fileId, maxBytes),
       show: (now) => {

@@ -50,6 +50,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import { shownMentionSchema } from "@grasp-os/shared/chat";
 import type {
+  ChatFile,
   ShownMention,
   ChatMake,
   ChatPartial,
@@ -199,6 +200,8 @@ export interface ChatHost {
    * transaction (chat-file-records.ts `carry`).
    */
   carried: (messageId: number, fileIds: readonly string[]) => void;
+  /** A ready file's card while its question waits in the inbox. */
+  queuedFile?: (id: string) => ChatFile | undefined;
   /**
    * One of the chat's pictures whole, for its turn to show the model;
    * `undefined` for none, and for one larger than `maxBytes`, unread.
@@ -1123,12 +1126,17 @@ const inboxQuestionsOf = (inbox: unknown): InboxQuestion[] => {
   });
 };
 
-/** A queued question as the chat shows it: its person's own words. */
-const queuedOf = ({ id, content, data }: InboxQuestion): ChatQueued => {
-  const { mentions } = questionDataOf(data);
+const inboxText = ({ content }: InboxQuestion): string =>
+  questionText({ role: "user", content, timestamp: 0 });
+
+/** Look up the cards only when the queue changes, never on every streamed token. */
+const queuedOf = (question: InboxQuestion, host: ChatHost): ChatQueued => {
+  const { files: ids, mentions } = questionDataOf(question.data);
+  const files = ids.flatMap((id) => host.queuedFile?.(id) ?? []);
   return {
-    id: String(id),
-    text: questionText({ role: "user", content, timestamp: 0 }),
+    id: String(question.id),
+    text: inboxText(question),
+    ...(files.length === 0 ? {} : { files }),
     ...(mentions === undefined ? {} : { mentions }),
   };
 };
@@ -3362,7 +3370,7 @@ export class ChatHarness {
           entry: {
             kind: unansweredKind,
             data: {
-              text: queuedOf(question).text,
+              text: inboxText(question),
               ...(mentions === undefined ? {} : { mentions }),
               files,
               // Its page's key, so the page knows it by it.
@@ -4476,10 +4484,11 @@ export class ChatHarness {
     this.#showPartial(turnId);
     // After what is new: a question pi just placed shows as asked before it
     // leaves the queue.
-    const queued = this.#inbox.map(queuedOf);
-    const queuedNow = JSON.stringify(queued);
+    const queuedNow = JSON.stringify(this.#inbox.map(({ id }) => id));
     if (queuedNow !== this.#told.queued) {
-      this.#host.show({ queued });
+      this.#host.show({
+        queued: this.#inbox.map((question) => queuedOf(question, this.#host)),
+      });
       this.#told.queued = queuedNow;
     }
     const waiting = this.#waiting;

@@ -417,6 +417,63 @@ describe(ChatThread, () => {
     });
   });
 
+  it("shows queued attachments once while sending and after core takes the queue", async () => {
+    await thread(
+      [asked],
+      { text: "Four", reasoning: "", code: [], tools: [] },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [
+        {
+          id: "7",
+          text: "/Check [Attachment 1] against [File: literal.txt]",
+          mentions: [{ kind: "skill", id: "check", label: "Check" }],
+          files: [
+            {
+              id: "picture",
+              name: "before.png",
+              type: "png",
+              bytes: 42,
+              createdAt: asked.at,
+            },
+          ],
+        },
+      ],
+      {
+        text: "[Attachment 1]",
+        files: [{ id: "local", file: new File(["notes"], "notes.txt") }],
+        mentions: [],
+        at: asked.at,
+        queues: true,
+        alreadyQueued: 0,
+        key: "key",
+        owner: "box",
+        fromBox: true,
+        state: "sending",
+      }
+    );
+    const waiting = [
+      ...document.querySelectorAll('[data-slot="message"]'),
+    ].slice(-2);
+    expect(
+      waiting.map((row) => ({
+        file: row.querySelector('[data-slot="attachment-title"]')?.textContent,
+        bubble: row.querySelector('[data-slot="bubble"]')?.textContent,
+        queued: row.textContent.includes("Queued"),
+      }))
+    ).toStrictEqual([
+      {
+        file: "before.png",
+        bubble: "/Check against [File: literal.txt]",
+        queued: true,
+      },
+      { file: "notes.txt", bubble: undefined, queued: true },
+    ]);
+  });
+
   it("says under a call of remember who or what it is about, when it isn't the person", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread([
@@ -1005,6 +1062,42 @@ describe(ChatThread, () => {
     });
   });
 
+  it("shows each file once, keeping the person's other bracketed text and omitting empty bubbles", async () => {
+    const picture: ChatFile = {
+      id: "a",
+      name: "shot [1].png",
+      type: "png",
+      bytes: 42,
+      createdAt: asked.at,
+    };
+    await thread([
+      {
+        ...asked,
+        role: "user",
+        text: "Read [Attachment 1] and [Attachment 2]",
+        files: [picture],
+      },
+      {
+        ...asked,
+        role: "user",
+        id: 2,
+        text: "[Attachment 1]",
+        files: [{ ...picture, id: "b" }],
+      },
+    ]);
+    expect({
+      titles: [
+        ...document.querySelectorAll('[data-slot="attachment-title"]'),
+      ].map((node) => node.textContent),
+      words: [...document.querySelectorAll('[data-slot="bubble-content"]')].map(
+        (node) => node.textContent
+      ),
+    }).toStrictEqual({
+      titles: ["shot [1].png", "shot [1].png"],
+      words: ["Read and [Attachment 2]"],
+    });
+  });
+
   it("draws a question on its way as the person's own at once, after the chat's last answer", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread(
@@ -1028,7 +1121,7 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       {
-        text: "And 3 + 3?",
+        text: "[Attachment 1] And 3 + 3?",
         mentions: [],
         files: [{ id: "f1", file: new File(["1,2"], "sums.csv") }],
         at,
