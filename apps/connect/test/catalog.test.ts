@@ -81,12 +81,14 @@ describe("the catalog", () => {
       ["sample-cookie-expiry", undefined, "Other"],
       ["sample-login-host", undefined, "Other"],
       ["sample-tenant", undefined, "Other"],
-      ...vendorServers.map(({ name, catalog }) => [
-        name,
-        catalog.products ?? [],
-        catalog.group,
-        ...(catalog.categories === undefined ? [] : [catalog.categories]),
-      ]),
+      ...vendorServers.map(
+        ({ name, catalog: { products = [], group, categories = [] } }) => [
+          name,
+          products,
+          group,
+          ...(categories.length === 0 ? [] : [categories]),
+        ]
+      ),
       // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", undefined, "Other"],
       ["sample-chat", [], "Chat"],

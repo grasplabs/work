@@ -856,11 +856,32 @@ export default defineConnector({
 });
 `;
 
-/** Builds the connectors at `entries` and `sources`, each written to a file of its own, as one release. */
+/** What the build writes of a connector, as these tests read it. */
+const connectorsSchema = z.array(
+  z.object({
+    manifest: z.object({ title: z.string() }),
+    code: z.string().optional(),
+  })
+);
+
+/** The connectors the build wrote into `outFile`. */
+const writtenIn = (outFile: string): z.infer<typeof connectorsSchema> =>
+  connectorsSchema.parse(
+    JSON.parse(
+      readFileSync(outFile, "utf-8")
+        .replace(/^export default /u, "")
+        .replace(/;\n$/u, "")
+    )
+  );
+
+/**
+ * Builds the connectors at `entries` and `sources`, each written to a file
+ * of its own, as one release: what it wrote of them.
+ */
 const buildRelease = async (
   entries: readonly string[],
   sources: readonly string[]
-): Promise<void> => {
+): Promise<z.infer<typeof connectorsSchema>> => {
   mkdirSync(scratch, { recursive: true });
   const folder = mkdtempSync(path.join(scratch, "release-"));
   folders.push(folder);
@@ -870,10 +891,9 @@ const buildRelease = async (
     writeFileSync(path.join(own, "connector.ts"), source);
     return path.join(own, "connector.ts");
   });
-  await buildConnectors(
-    [...entries, ...written],
-    path.join(folder, "connectors.js")
-  );
+  const outFile = path.join(folder, "connectors.js");
+  await buildConnectors([...entries, ...written], outFile);
+  return writtenIn(outFile);
 };
 
 describe(
@@ -881,6 +901,22 @@ describe(
   { timeout: 60_000 },
   () => {
     afterAll(removeFolders);
+
+    it("ships a vendor's MCP server as its manifest alone, and a connector with tools of its own with the code connect runs", async () => {
+      const linear = connectorEntries().filter((entry) =>
+        entry.endsWith("vendor-servers.ts#linear")
+      );
+      const shipped = await buildRelease(linear, [suiteApp]);
+      expect(
+        shipped.map(({ manifest, code }) => [
+          manifest.title,
+          code === undefined ? "manifest alone" : "with code",
+        ])
+      ).toStrictEqual([
+        ["Linear", "manifest alone"],
+        ["Suite", "with code"],
+      ]);
+    });
 
     it("refuses a connector without a provider record that no suite's record signs in for", async () => {
       // Connect's sample connector of the old kit runs on Microsoft 365's
@@ -896,7 +932,7 @@ describe(
     });
 
     it("refuses a connector serving an MCP server under a suite's name, beside the suite's connector", async () => {
-      await expect(buildRelease([], [suiteApp])).resolves.toBeUndefined();
+      await expect(buildRelease([], [suiteApp])).resolves.toHaveLength(1);
       await expect(
         buildRelease(
           [],
@@ -923,7 +959,7 @@ describe(
       await expect(refuseUnwordedEvents([deals])).rejects.toThrow(
         "declares the event sample-deals/deal.won, which isn't one of ownEventTypes"
       );
-      await expect(buildRelease([deals], [])).resolves.toBeUndefined();
+      await expect(buildRelease([deals], [])).resolves.toHaveLength(1);
       await expect(
         refuseUnwordedEvents(connectorEntries())
       ).resolves.toBeUndefined();
@@ -980,11 +1016,6 @@ describe(
   }
 );
 
-/** What the build writes of a connector, as these tests read it. */
-const connectorsSchema = z.array(
-  z.object({ manifest: z.object({ title: z.string() }) })
-);
-
 /**
  * Builds `source` alone, as the release's one connector, with `files`
  * beside it and each read within `timeoutMs`: its manifest, or why it
@@ -1008,13 +1039,7 @@ const builtAlone = async (
   const outFile = path.join(folder, "connectors.js");
   try {
     await buildConnectors([entry], outFile, { timeoutMs });
-    const [written] = connectorsSchema.parse(
-      JSON.parse(
-        readFileSync(outFile, "utf-8")
-          .replace(/^export default /u, "")
-          .replace(/;\n$/u, "")
-      )
-    );
+    const [written] = writtenIn(outFile);
     return { entry, built: written?.manifest };
   } catch (error) {
     return { entry, built: error };

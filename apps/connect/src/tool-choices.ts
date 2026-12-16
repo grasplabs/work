@@ -38,7 +38,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { oneRow, recordEventWith, recordEventIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
-import { nativeConnectors, suiteRecord } from "./bundled-connectors.ts";
+import { releaseManifests, suiteRecord } from "./bundled-connectors.ts";
 import { liveClientManifest } from "./client-connectors.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
@@ -779,9 +779,10 @@ export const readsAllowedAtFirst = async (
   if (names.length === 0) {
     return [];
   }
-  const server = clientConnectorIdSchema.safeParse(connection.server).success
-    ? sql`EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${connection.server} AND ${clientConnectors.liveVersion} = ${found.release})`
-    : sql`1`;
+  const server =
+    found.liveVersion === undefined
+      ? sql`1`
+      : sql`EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${connection.server} AND ${clientConnectors.liveVersion} = ${found.liveVersion})`;
   return [allowAsRead(env.DB, connection, names, server, chosenBy, madeAt)];
 };
 
@@ -935,13 +936,10 @@ const suiteToolsOf = (
 }[] =>
   suiteRecord(provider) === undefined
     ? []
-    : nativeConnectors()
-        .filter(
-          ({ manifest }) =>
-            manifest.provider === provider && manifest.mcp === undefined
-        )
-        .flatMap(({ manifest }) =>
-          Object.entries(manifest.actions).flatMap(([name, declared]) =>
+    : releaseManifests()
+        .filter((each) => each.provider === provider && each.mcp === undefined)
+        .flatMap(({ actions }) =>
+          Object.entries(actions).flatMap(([name, declared]) =>
             isNeverTool(name)
               ? []
               : [

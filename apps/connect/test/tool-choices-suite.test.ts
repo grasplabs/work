@@ -2,7 +2,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { nativeConnectors, suiteRecords } from "../src/bundled-connectors.ts";
+import { releaseManifests, suiteRecords } from "../src/bundled-connectors.ts";
 import {
   agentFor,
   appFor,
@@ -814,12 +814,9 @@ describe("a suite's tool an admin blocked", () => {
 
 /** The tools `provider`'s suite declares in this release, by name. */
 const declared = (provider: string): string[] =>
-  nativeConnectors()
-    .filter(
-      ({ manifest }) =>
-        manifest.provider === provider && manifest.mcp === undefined
-    )
-    .flatMap(({ manifest }) => Object.keys(manifest.actions))
+  releaseManifests()
+    .filter((each) => each.provider === provider && each.mcp === undefined)
+    .flatMap(({ actions }) => Object.keys(actions))
     .toSorted();
 
 describe("a suite's tools in an admin's block view", () => {
