@@ -31,6 +31,11 @@
   },
   {
     "path": "src/components/attachment.tsx",
+    "reason": "Attachment actions fade on the UI duration and appear immediately with reduced motion, in a tray and inside a token.",
+    "since": "2026-12-16"
+  },
+  {
+    "path": "src/components/attachment.tsx",
     "reason": "A horizontal Attachment is a true pill with a round thumb, concentric with its end, and its two lines of words are together as tall as the thumb, so the margin round it is even; a vertical one's thumb takes the card's corner less its padding.",
     "since": "2026-12-15"
   },
@@ -198,6 +203,11 @@
     "path": "src/components/prompt-input-voice-field.ts",
     "reason": "Its grade and the other voice's are exported: a product's own drawing of a voice (PromptInput's voiceField) is drawn in the same light.",
     "since": "2026-11-25"
+  },
+  {
+    "path": "src/components/prompt-input.tsx",
+    "reason": "PromptInput can hand files to the caller with a selection-aware token inserter. Inline attachment tokens use the same keyboard-accessible remove action as the tray.",
+    "since": "2026-12-16"
   },
   {
     "path": "src/components/prompt-input.tsx",

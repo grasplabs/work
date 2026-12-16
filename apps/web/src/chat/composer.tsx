@@ -28,11 +28,11 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
-  usePromptInputAttachments,
 } from "@grasp-os/ui/components/prompt-input";
 import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/prompt-input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import {
+  fileMark,
   Icon,
   ListChecksIcon,
   MessageSquareIcon,
@@ -56,7 +56,7 @@ import { useAdmin } from "../use-admin.ts";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { AskOfferActions, AskOfferWords } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
-import { TrayFiles } from "./chat-files.tsx";
+import { fileMediaType, pictureType, TrayFiles } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { promptStatusOf } from "./chat-states.ts";
 import type { AnswerUnderWay, PromptStatus } from "./chat-states.ts";
@@ -65,6 +65,9 @@ import { ConnectAiProvider } from "./connect-ai-provider.tsx";
 import { useDictation } from "./dictation.ts";
 import type { StopNote } from "./dictation.ts";
 import {
+  boxCodec,
+  draftOf,
+  wordsOf,
   mentionsOf,
   textOf,
   useMentionTriggers,
@@ -74,6 +77,7 @@ import type { BoxMention, BoxValue } from "./mentions.tsx";
 import { isEffort } from "./model-choice.ts";
 import { RetryModels } from "./models-unavailable.tsx";
 import { NoProviderBox } from "./no-provider-box.tsx";
+import type { PendingFile } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
 import { QuotedInBox } from "./quoted.tsx";
 
@@ -99,12 +103,8 @@ import { QuotedInBox } from "./quoted.tsx";
 // context (mentions.tsx). The text is the page's (use-ask.ts):
 // the box follows it, and tells it each change. Files are the page's too:
 // whatever is picked, pasted or dropped is handed to it, which checks each
-// (a kind it doesn't take is said under the box) and shows each in the box,
-// over the words, on one line that scrolls sideways, until the question
-// carries them. What is said beside the box stands on a tray that looks out
-// from behind it, never in a box round it: over it what the question is
-// about, or a question offered over the draft; under it what went wrong,
-// with the way out.
+// (a kind it doesn't take is said under the box) and inserts each accepted file at the
+// caret. Only files without a position appear in the tray over the capsule.
 // While the organization has no AI provider, the box is one quiet line that
 // says so, the way to connect one for whoever can (no-provider-box.tsx). A maker's mark is the product's own only
 // for an AI provider whose id is exactly one it has a mark for
@@ -729,7 +729,7 @@ const usePasteAnywhere = ({
   inSight: boolean;
   /** The box takes nothing (no AI provider). */
   off: boolean;
-  onAttach: ((files: readonly File[]) => void) | undefined;
+  onAttach: ((files: readonly File[], text: string) => void) | undefined;
 }): void => {
   const pasted = useEffectEvent((event: ClipboardEvent) => {
     const data = event.clipboardData;
@@ -752,7 +752,7 @@ const usePasteAnywhere = ({
     event.preventDefault();
     controller.focus({ at: "end" });
     if (withFiles) {
-      onAttach(files);
+      onAttach(files, text);
     } else {
       controller.insert(text);
     }
@@ -793,23 +793,49 @@ const trayOver = (
   );
 };
 
-/**
- * Hands every file picked, pasted or dropped on the box to the page, which
- * keeps them: the box's own list stays empty.
- */
-const FilesToPage = ({
-  onAttach,
-}: {
-  onAttach: ((files: readonly File[]) => void) | undefined;
-}) => {
-  const { files, clear } = usePromptInputAttachments();
-  useEffect(() => {
-    if (files.length > 0) {
-      onAttach?.(files.map(({ file }) => file));
-      clear();
+const fileToken = ({ id, file }: PendingFile, description: string) => ({
+  type: "attachment",
+  id,
+  value: id,
+  label: file.name,
+  data: {
+    file,
+    description,
+    icon: fileMark(pictureType(file) ?? fileMediaType(file.name)),
+  },
+});
+
+// Draft offsets count the written forms of pills. Only plain text can
+// be split by a file, and consecutive files can share the same offset.
+const withFiles = (parts: BoxValue, files: readonly PendingFile[], description: string): BoxValue => {
+  if (files.length === 0) {
+    return parts;
+  }
+  const value: BoxValue = [];
+  let index = 0;
+  let start = 0;
+  for (const part of parts) {
+    const end = start + wordsOf(part).length;
+    let rest = part;
+    for (let file = files[index]; file !== undefined; file = files[index]) {
+      const at = file.offset ?? end;
+      if (at > start && (typeof rest !== "string" || at > end)) {
+        break;
+      }
+      if (typeof rest === "string" && at > start) {
+        value.push(rest.slice(0, at - start));
+        rest = rest.slice(at - start);
+        start = at;
+      }
+      value.push(fileToken(file, description));
+      index += 1;
     }
-  }, [files, onAttach, clear]);
-  return null;
+    if (rest !== "") {
+      value.push(rest);
+    }
+    start = end;
+  }
+  return [...value, ...files.slice(index).map((file) => fileToken(file, description))];
 };
 
 /** What `/` and `@` offer in a box that mentions: read from core only there. */
@@ -826,6 +852,7 @@ const noMentions: readonly BoxMention[] = [];
 
 /** Where no file waits for the question. */
 const noFiles: readonly CardFile[] = [];
+const noInlineFiles: readonly PendingFile[] = [];
 
 /**
  * Sending from the box: at once where it can; asked before core has said
@@ -933,9 +960,13 @@ const sameMentions = (
  */
 const useBoxValue = (
   text: string,
-  mentions: readonly BoxMention[]
+  mentions: readonly BoxMention[],
+  description: string,
+  files: readonly PendingFile[] = noInlineFiles
 ): [BoxValue, (value: BoxValue) => void] => {
-  const [value, setValue] = useState<BoxValue>(() => valueFor(text, mentions));
+  const [value, setValue] = useState<BoxValue>(() =>
+    withFiles(valueFor(text, mentions), files, description)
+  );
   // The mentions the page gave when the box last followed them: only a
   // change of them is taken, once, so a mention the words don't hold is
   // never asked for again.
@@ -944,11 +975,14 @@ const useBoxValue = (
   if (newMentions) {
     setGiven(mentions);
   }
+  const draft = draftOf(value);
   if (
-    textOf(value) !== text ||
+    draft.text !== text ||
+    files.length !== draft.files.length ||
+    files.some(({ id }, i) => draft.files[i]?.id !== id) ||
     (newMentions && !sameMentions(mentionsOf(value), mentions))
   ) {
-    setValue(valueFor(text, mentions));
+    setValue(withFiles(valueFor(text, mentions), files, description));
   }
   return [value, setValue];
 };
@@ -1040,6 +1074,8 @@ export const Composer = ({
   subject,
   offer,
   files = noFiles,
+  inlineFiles,
+  onInlineFiles,
   onAttach,
   onRemoveFile,
   plan,
@@ -1086,7 +1122,7 @@ export const Composer = ({
   failure?: string;
   /** The connection to Grasp is gone and coming back: said under the box. */
   reconnecting?: boolean;
-  onSend: () => void;
+  onSend: (question: string) => void;
   /** Stops the answer being written; only where one can be. */
   onStop?: () => void;
   /**
@@ -1111,7 +1147,12 @@ export const Composer = ({
   /** The files the question will carry, each shown as a card. */
   files?: readonly CardFile[];
   /** Adds files to the question; without it, the box takes none. */
-  onAttach?: (files: readonly File[]) => void;
+  onAttach?: (
+    files: readonly File[],
+    insert: (added: readonly PendingFile[]) => void
+  ) => void;
+  inlineFiles?: readonly PendingFile[];
+  onInlineFiles?: (files: readonly PendingFile[]) => void;
   onRemoveFile?: (id: string) => void;
   /** Plan mode: only in an App's chat, where the box turns it on and off. */
   plan?: BoxPlan;
@@ -1128,7 +1169,14 @@ export const Composer = ({
   };
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
   const [controller] = useState(createTokenInputController);
-  const [value, setValue] = useBoxValue(text, mentions);
+  const description = t`Attachment`;
+  const [value, setValue] = useBoxValue(
+    text,
+    mentions,
+    description,
+    inlineFiles
+  );
+  const question = textOf(value);
   const models = offered ?? noModels;
   // No AI provider to call yet: the box takes nothing. Not while the models
   // are still being read, so what is typed then stays.
@@ -1141,12 +1189,14 @@ export const Composer = ({
     note: stopNote,
   });
   const { held, heldFailure, submit, letGo } = useSend({
-    text,
+    text: question,
     busy,
     offered,
     model,
     unavailable,
-    onSend,
+    onSend: () => {
+      onSend(withQuote(question, quote));
+    },
   });
   const failed = heldFailure ?? failure;
   const note = noteOf(
@@ -1155,16 +1205,18 @@ export const Composer = ({
     onRetry,
     reconnecting
   );
-  const typed = text.trim() !== "";
+  const typed = question.trim() !== "";
   const canConnect = useAdmin();
   usePasteAnywhere({
     controller,
     inSight: dictates,
     off: noProvider,
-    onAttach,
+    onAttach: onAttach === undefined ? undefined : (chosen, words) => {
+      onAttach(chosen, (added) => {
+        controller.insert([...added.map((each) => fileToken(each, description)), words], { at: "end" });
+      });
+    },
   });
-  // Something typed to send: Send takes Stop's place. A file alone is no
-  // question (Send needs words), so Stop stays while it waits in the box.
   const status = statusesOf({
     answer,
     typed,
@@ -1200,6 +1252,16 @@ export const Composer = ({
       accent={light}
       compact={compact}
       controller={controller}
+      codec={boxCodec}
+      onFiles={(chosen, insert) => {
+        if (onAttach === undefined) {
+          insert([]);
+          return;
+        }
+        onAttach(chosen, (added) => {
+          insert(added.map((each) => fileToken(each, description)));
+        });
+      }}
       voiceField={loadVoiceHill}
       maxLength={maxQuestionLength - (whole.length - text.length)}
       onSubmit={() => {
@@ -1208,8 +1270,10 @@ export const Composer = ({
         submit();
       }}
       onValueChange={(next) => {
+        const draft = draftOf(next);
         setValue(next);
-        onText(textOf(next));
+        onInlineFiles?.(draft.files);
+        onText(draft.text);
         onMentions?.(mentionsOf(next));
       }}
       status={status.box}
@@ -1258,8 +1322,6 @@ export const Composer = ({
         </BoxTools>
       </PromptInputFooter>
       {mentioning ? <BoxMentions chatId={chatId} /> : null}
-      {/* Without a way to attach, what is dropped or pasted goes nowhere. */}
-      <FilesToPage onAttach={onAttach} />
     </PromptInput>
   );
 };

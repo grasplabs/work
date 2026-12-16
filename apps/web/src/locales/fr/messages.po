@@ -4559,6 +4559,10 @@ msgstr "A joint un fichier à une discussion"
 msgid "Attaches files from"
 msgstr "Joint des fichiers depuis"
 
+#: src/chat/composer.tsx
+msgid "Attachment"
+msgstr "Pièce jointe"
+
 #: src/home/home-meeting-body.tsx
 msgid "Attendees: {summary}"
 msgstr "Participants : {summary}"

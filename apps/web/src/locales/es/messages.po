@@ -4559,6 +4559,10 @@ msgstr "Adjuntó un archivo a un chat"
 msgid "Attaches files from"
 msgstr "Adjunta archivos de"
 
+#: src/chat/composer.tsx
+msgid "Attachment"
+msgstr "Archivo adjunto"
+
 #: src/home/home-meeting-body.tsx
 msgid "Attendees: {summary}"
 msgstr "Asistentes: {summary}"

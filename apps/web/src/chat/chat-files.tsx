@@ -1,4 +1,9 @@
-import { chatFileTypes } from "@grasp-os/shared/chat";
+import {
+  chatFileTypes,
+  chatFileTypeOf,
+  chatPictureTypes,
+  isChatPictureType,
+} from "@grasp-os/shared/chat";
 import {
   Attachment,
   AttachmentAction,
@@ -37,12 +42,51 @@ const styles = stylex.create({
   bytes: { flexShrink: 0 },
 });
 
-/** A file's media type, as core takes it by its extension; none for one it doesn't name. */
-const typeOf = (name: string): string | undefined => {
-  const extension = name.split(".").at(-1)?.toLowerCase() ?? "";
-  return Object.entries(chatFileTypes).find(
-    ([known]) => known === extension
-  )?.[1];
+const pictureByName = (name: string): string | undefined => {
+  const dot = name.lastIndexOf(".");
+  const extension = dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
+  if (extension === "jpg") {
+    return chatPictureTypes.jpeg;
+  }
+  return isChatPictureType(extension) ? chatPictureTypes[extension] : undefined;
+};
+
+/** A hint for the chip and upload limit. Core verifies the actual image bytes. */
+export const pictureType = (file: File): string | undefined =>
+  Object.values(chatPictureTypes).find((type) => type === file.type) ??
+  pictureByName(file.name);
+
+export const fileMediaType = (name: string): string | undefined => {
+  const type = chatFileTypeOf(name);
+  return type === undefined ? pictureByName(name) : chatFileTypes[type];
+};
+
+/** These references belong to the question sent to the model. */
+export const fileReference = (file: File): string =>
+  `[${pictureType(file) === undefined ? "File" : "Image"}: ${file.name}]`;
+
+/** Strip one reference per actual card. Leave unrelated bracketed text alone. */
+export const bubbleText = (
+  text: string,
+  files: readonly CardFile[] = []
+): string => {
+  let words = text;
+  for (const { name } of files) {
+    for (const kind of ["Image", "File"]) {
+      const marker = `[${kind}: ${name}]`;
+      const at = words.indexOf(marker);
+      if (at !== -1) {
+        const before = words.slice(0, at);
+        const after = words.slice(at + marker.length);
+        words =
+          before.endsWith(" ") && after.startsWith(" ")
+            ? before + after.slice(1)
+            : before + after;
+        break;
+      }
+    }
+  }
+  return words === text ? text : words.trim();
 };
 
 /** A file as its card shows it. */
@@ -60,7 +104,7 @@ export const FileCards = ({ files }: { files: readonly CardFile[] }) => {
       {files.map(({ id, name, bytes }) => (
         <li key={id} {...stylex.props(styles.file)}>
           <Attachment size="xs">
-            <Icon icon={fileMark(typeOf(name))} style={styles.mark} />
+            <Icon icon={fileMark(fileMediaType(name))} style={styles.mark} />
             <AttachmentTitle>{name}</AttachmentTitle>
             <AttachmentDescription style={styles.bytes}>
               {formatBytes(bytes)}
@@ -85,7 +129,7 @@ export const TrayFiles = ({
     <AttachmentGroup aria-label={t`Files`} style={styles.tray}>
       {files.map(({ id, name }) => (
         <Attachment key={id} size="xs">
-          <AttachmentMedia type={typeOf(name)} />
+          <AttachmentMedia type={fileMediaType(name)} />
           <AttachmentContent>
             <AttachmentTitle>{name}</AttachmentTitle>
           </AttachmentContent>

@@ -1020,6 +1020,42 @@ describe(ChatThread, () => {
     });
   });
 
+  it("shows each file once, keeping the person's other bracketed text and omitting empty bubbles", async () => {
+    const picture: ChatFile = {
+      id: "a",
+      name: "shot [1].png",
+      type: "png",
+      bytes: 42,
+      createdAt: asked.at,
+    };
+    await thread([
+      {
+        ...asked,
+        role: "user",
+        text: "Read [Image: shot [1].png] and [File: notes.txt]",
+        files: [picture],
+      },
+      {
+        ...asked,
+        role: "user",
+        id: 2,
+        text: "[Image: shot [1].png]",
+        files: [{ ...picture, id: "b" }],
+      },
+    ]);
+    expect({
+      titles: [
+        ...document.querySelectorAll('[data-slot="attachment-title"]'),
+      ].map((node) => node.textContent),
+      words: [...document.querySelectorAll('[data-slot="bubble"]')].map(
+        (node) => node.textContent
+      ),
+    }).toStrictEqual({
+      titles: ["shot [1].png", "shot [1].png"],
+      words: ["Read and [File: notes.txt]"],
+    });
+  });
+
   it("draws a question on its way as the person's own at once, after the chat's last answer", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread(
@@ -1044,7 +1080,7 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       {
-        text: "And 3 + 3?",
+        text: "[File: sums.csv] And 3 + 3?",
         mentions: [],
         files: [{ id: "f1", file: new File(["1,2"], "sums.csv") }],
         at,

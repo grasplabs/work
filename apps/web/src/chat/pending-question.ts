@@ -18,6 +18,8 @@ import type { BoxMention } from "./mentions.tsx";
 export interface PendingFile {
   id: string;
   file: File;
+  /** Position in the draft's words, without counting file tokens. */
+  offset?: number;
 }
 
 /** Where a question on its way stands. */
@@ -26,6 +28,8 @@ export type PendingState = "sending" | "sent" | { failed: string };
 /** A question on its way, taken by core, or refused. */
 export interface PendingQuestion {
   text: string;
+  /** The draft without the inline references, for taking back a failed send. */
+  draftText?: string;
   mentions: readonly BoxMention[];
   files: readonly PendingFile[];
   /** When it was sent, as this browser's clock says. */

@@ -80,7 +80,7 @@ import type { PlanStates } from "./app-plan.ts";
 import { askedOf } from "./asked-questions.tsx";
 import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
-import { FileCards } from "./chat-files.tsx";
+import { bubbleText, FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { answerStatusOf, stepFinished, stepStatusOf } from "./chat-states.ts";
 import type { HeldStatus, StepStatus } from "./chat-states.ts";
@@ -1263,6 +1263,7 @@ const Question = ({
   const answered =
     asked === undefined ? undefined : answeredOf(asked, message.text);
   const { quote, words } = quoteOf(message.text);
+  const visible = bubbleText(words, message.files);
   return (
     <Message align="end">
       <MessageContent>
@@ -1272,10 +1273,10 @@ const Question = ({
           </div>
         )}
         {quote === undefined ? null : <QuotedOver quote={quote} />}
-        <Bubble align="end" variant="tinted">
+        {visible === "" ? <SentAt at={message.at} /> : <Bubble align="end" variant="tinted">
           <BubbleContent>
             {answered === undefined ? (
-              <MentionText text={words} mentions={message.mentions} />
+              <MentionText text={visible} mentions={message.mentions} />
             ) : (
               <dl {...stylex.props(styles.answered)}>
                 {answered.map(({ question, answer }) => (
@@ -1292,7 +1293,7 @@ const Question = ({
             )}
           </BubbleContent>
           <SentAt at={message.at} style={styles.sentAt} />
-        </Bubble>
+        </Bubble>}
         {waits || unanswered ? (
           <div {...stylex.props(styles.standing)}>
             {waits ? <AnsweredOnceDecided /> : null}

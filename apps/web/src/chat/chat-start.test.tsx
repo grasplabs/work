@@ -1359,14 +1359,14 @@ describe("Chat's start", () => {
     expect({
       loadedAnew,
       page: path().startsWith("/chats/"),
-      box: box().textContent,
+      restored: box().textContent.endsWith("What does the plan say?"),
       files: cards(),
       notes: notes(),
       calls: keys,
     }).toStrictEqual({
       loadedAnew: [],
       page: true,
-      box: "What does the plan say?",
+      restored: true,
       files: ["Remove plan.md"],
       notes: ["Grasp can't be reached right now. Try again in a moment."],
       calls: [],
@@ -1766,8 +1766,123 @@ describe("Chat's start", () => {
     }
   });
 
+  it("pastes a screenshot between words and sends the files in reading order after keyboard deletion", async () => {
+    const { attached, questions } = await shown();
+    await write("Compare  with ");
+    const pasteImage = async (name: string) => {
+      await act(async () => {
+        const data = new DataTransfer();
+        data.items.add(new File(["image"], name, { type: "image/png" }));
+        box().dispatchEvent(
+          new ClipboardEvent("paste", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: data,
+          })
+        );
+        await Promise.resolve();
+      });
+    };
+    await pasteImage("after.png");
+    const start = box().firstChild;
+    if (start === null) {
+      throw new Error("Missing words");
+    }
+    const beforeWith = () => {
+      document.getSelection()?.collapse(start, "Compare ".length);
+      document.dispatchEvent(new Event("selectionchange"));
+    };
+    beforeWith();
+    await pasteImage("unused.png");
+    await act(async () => {
+      box().dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "deleteContentBackward",
+        })
+      );
+      await Promise.resolve();
+    });
+    const kept = cards();
+    beforeWith();
+    await pasteImage("before.png");
+    const inline = cards();
+    const draft = draftFor(identity.userId, undefined, "chat").text;
+    await act(async () => {
+      box().closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    expect({
+      kept,
+      inline,
+      draft,
+      attached,
+      text: questions[0]?.question.text.trim(),
+    }).toStrictEqual({
+      kept: ["Remove after.png"],
+      inline: ["Remove before.png", "Remove after.png"],
+      draft: "Compare  with  ",
+      attached: ["before.png", "after.png"],
+      text: "Compare [Image: before.png] with [Image: after.png]",
+    });
+  });
+
+  it("appends dropped files to a blurred draft and deletes just the selected namesake", async () => {
+    const { attached, questions } = await shown();
+    await write("Read this ");
+    await act(async () => {
+      box().blur();
+      const data = new DataTransfer();
+      data.items.add(new File(["one"], "notes.txt"));
+      data.items.add(new File(["two"], "notes.txt"));
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: data });
+      box().dispatchEvent(event);
+      await Promise.resolve();
+    });
+    const both = cards();
+    await act(async () => {
+      box().focus();
+      document.getSelection()?.collapse(box(), 1);
+      box().dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "deleteContentForward",
+        })
+      );
+      await Promise.resolve();
+    });
+    const left = cards();
+    await act(async () => {
+      box().closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    expect({
+      both,
+      left,
+      attached,
+      text: questions[0]?.question.text,
+    }).toStrictEqual({
+      both: ["Remove notes.txt", "Remove notes.txt"],
+      left: ["Remove notes.txt"],
+      attached: ["notes.txt"],
+      text: "Read this [File: notes.txt]",
+    });
+  });
+
   it("attaches the files picked for a question, takes one off, and sends the question with the other alone, the box then empty of files", async () => {
     const { asked, attached, named } = await shown();
+    await write("Read  first");
+    await act(async () => {
+      document.getSelection()?.collapse(box().firstChild, "Read ".length);
+      document.dispatchEvent(new Event("selectionchange"));
+      const add = buttonNamed("Add");
+      add?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      add?.focus();
+      await Promise.resolve();
+    });
     const picker =
       document.querySelector<HTMLInputElement>('input[type="file"]');
     // Picked with the box's own file input, as a person picks them.
@@ -1787,19 +1902,19 @@ describe("Chat's start", () => {
       await Promise.resolve();
     });
     const picked = cards();
-    // Both in the box, on one list that scrolls sideways.
-    const tray = [
-      ...document.querySelectorAll(
-        '[data-slot="prompt-input"] [data-slot="attachment-group"]'
-      ),
-    ].map((list) => list.querySelectorAll('[data-slot="attachment"]').length);
+    const inline = [...box().querySelectorAll("button")].map((button) =>
+      button.getAttribute("aria-label")
+    );
     await press(buttonNamed("Remove notes.txt"));
     const left = cards();
-    await asks("What does the plan say?");
+    await act(async () => {
+      box().closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
 
     expect({
       picked,
-      tray,
+      inline,
       left,
       attached,
       named,
@@ -1807,13 +1922,13 @@ describe("Chat's start", () => {
       after: cards(),
     }).toStrictEqual({
       picked: ["Remove plan.md", "Remove notes.txt"],
-      tray: [2],
+      inline: ["Remove plan.md", "Remove notes.txt"],
       left: ["Remove plan.md"],
       attached: ["plan.md"],
       named: [["file-1"]],
       asked: [
-        "create What does the plan say? null",
-        "send chat-1 What does the plan say?",
+        "create Read  first null",
+        "send chat-1 Read [File: plan.md] first",
       ],
       after: [],
     });

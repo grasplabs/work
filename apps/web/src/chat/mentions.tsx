@@ -12,6 +12,7 @@ import type {
 } from "@grasp-os/ui/components/prompt-input";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
+import { defaultCodec } from "@ui-sdk/react/token-input";
 import { useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
@@ -20,6 +21,8 @@ import { roleLabel } from "../labels.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useAdmin } from "../use-admin.ts";
 import { useCore } from "../use-core.ts";
+import { fileReference } from "./chat-files.tsx";
+import type { PendingFile } from "./pending-question.ts";
 import {
   marks,
   MentionRow,
@@ -260,7 +263,7 @@ const labelOf = (token: BoxToken) =>
 
 export const mentionsOf = (value: BoxValue): BoxMention[] =>
   value.flatMap((token) => {
-    if (typeof token === "string" || !token.value.includes(":")) {
+    if (typeof token === "string" || token.type === "attachment" || !token.value.includes(":")) {
       return [];
     }
     const kind = kindOf(token);
@@ -278,14 +281,46 @@ export const mentionsOf = (value: BoxValue): BoxMention[] =>
     ];
   });
 
+// A clipboard can carry a name, never a File. Only the editor's local
+// history can bring back the attachment itself.
+export const boxCodec = {
+  ...defaultCodec,
+  format: (token: BoxToken) =>
+    token.type === "attachment" ? token.label : defaultCodec.format(token),
+  parse: (text: string) =>
+    defaultCodec
+      .parse(text)
+      .map((part) =>
+        typeof part !== "string" && part.type === "attachment" ? part.label : part
+      ),
+};
+
+export const wordsOf = (part: BoxValue[number]): string =>
+  typeof part === "string" ? part : `${triggerOf(kindOf(part))}${labelOf(part)}`;
+
+/** The text sent to core, with each reference where the person put it. */
 export const textOf = (value: BoxValue): string =>
   value
-    .map((segment) =>
-      typeof segment === "string"
-        ? segment
-        : `${triggerOf(kindOf(segment))}${labelOf(segment)}`
+    .map((part) =>
+      typeof part !== "string" && part.data?.file instanceof File
+        ? fileReference(part.data.file)
+        : wordsOf(part)
     )
     .join("");
+
+/** Only the words go to local storage. Positions travel with the in-memory files. */
+export const draftOf = (value: BoxValue) => {
+  let text = "";
+  const files: PendingFile[] = [];
+  for (const part of value) {
+    if (typeof part !== "string" && part.data?.file instanceof File) {
+      files.push({ id: part.value, file: part.data.file, offset: text.length });
+    } else {
+      text += wordsOf(part);
+    }
+  }
+  return { text, files };
+};
 
 export const shownMentionsOf = (
   mentions: readonly BoxMention[]
