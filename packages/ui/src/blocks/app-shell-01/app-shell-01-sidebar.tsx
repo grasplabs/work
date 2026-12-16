@@ -50,7 +50,7 @@ import type {
   RefCallback,
 } from "react";
 
-import { AgentIndicator } from "../../components/agent-indicator";
+import { AgentIndicatorDot } from "../../components/agent-indicator";
 import { Avatar, AvatarFallback, AvatarImage } from "../../components/avatar";
 import {
   CollapsibleContent,
@@ -308,14 +308,6 @@ const styles = stylex.create({
     display: "inline-flex",
     color: { default: colors.mutedForeground, [FORCED]: "CanvasText" },
     [iconVars.size]: size.iconSm,
-  },
-  // The unread dot: small and round, in the primary colour that reads on the page, two of the Working mark's pixels across,
-  // so it stands as large as that mark's light.
-  unreadDot: {
-    width: `calc(${size.agentIndicatorDot} * 2)`,
-    height: `calc(${size.agentIndicatorDot} * 2)`,
-    borderRadius: radius.full,
-    backgroundColor: { default: colors.progressBg, [FORCED]: "CanvasText" },
   },
   // A quiet pin at the row's end for a pinned row with no pin of its own to press.
   pinnedMark: {
@@ -1104,18 +1096,11 @@ const endMarkOf = (
       said: status.label,
     };
   }
-  if (row.working === true) {
+  if (row.working === true || unread) {
     return {
-      slot: "sidebar-row-working",
-      mark: <AgentIndicator />,
-      said: words.working,
-    };
-  }
-  if (unread) {
-    return {
-      slot: "sidebar-row-unread",
-      mark: <span {...stylex.props(styles.unreadDot)} />,
-      said: words.unread,
+      slot: unread ? "sidebar-row-unread" : "sidebar-row-working",
+      mark: <AgentIndicatorDot ready={unread} />,
+      said: unread ? words.unread : words.working,
     };
   }
   return row.pinned === true && row.pin === undefined
@@ -1218,7 +1203,7 @@ const rowWords = (
       <EndMark
         beforePin={row.pinned === true && row.pin !== undefined}
         dots={dots}
-        key={end.slot}
+        key="mark"
         renaming={renaming}
         slot={end.slot}
       >

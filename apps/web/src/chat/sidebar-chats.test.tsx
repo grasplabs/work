@@ -26,6 +26,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { untilShown } from "../test-dom.ts";
 import { forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { closeChat, openChat } from "./chat-layout.ts";
 import { GlobalChatProvider } from "./global-chat.tsx";
@@ -712,6 +713,21 @@ describe("renaming a recent chat from its row", () => {
     await vi.waitFor(() => {
       expect(marks()).toStrictEqual({ working: 0, dot: 0, said: false });
     });
+  });
+
+  it("keeps the same mark as an answer settles into an unread dot and starts again", async () => {
+    const answering = chatNamed("chat-1", "Month-end", true);
+    const { push } = await shownWith({ chats: [answering] });
+    const working = "[data-slot=sidebar-row-working] svg";
+    const mark = await untilShown(working);
+
+    await push({ ...answering, running: false, unread: true });
+    expect(document.querySelector("[data-slot=sidebar-row-unread] svg")).toBe(
+      mark
+    );
+
+    await push(answering);
+    expect(document.querySelector(working)).toBe(mark);
   });
 
   it("draws an unread chat's title in the bold weight while its dot shows, and goes back to the regular weight once it is read or works again", async () => {

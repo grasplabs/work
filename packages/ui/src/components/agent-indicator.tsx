@@ -12,7 +12,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { CheckIcon, Icon } from "../lib/icons";
 import { visuallyHidden } from "../lib/styles";
@@ -309,6 +309,167 @@ const useSeen = () => {
     };
   };
   return { ref, seen };
+};
+
+// The same six cubic segments, stretched into two drops or gathered into one.
+// Clip to the view box: the waves moving inside would shift a fill-box clip.
+const drops =
+  'path("M1.61 11.83C.35 9.73 .99 7.02 3.14 5.73C5.88 4.08 8.52 7.5 9.78 4.55C10.6 2.64 13.32 2.38 14.39 4.17C15.46 5.96 13.95 8.24 11.88 8.06C8.68 7.78 10.46 11.71 7.71 13.36C5.56 14.65 2.87 13.93 1.61 11.83Z") view-box';
+const pool =
+  'path("M3.45 10.63C2 8.11 2.86 4.9 5.38 3.45C6.58 2.76 8.01 2.57 9.36 2.93C10.7 3.29 11.85 4.17 12.55 5.38C13.24 6.58 13.43 8.01 13.07 9.36C12.71 10.7 11.83 11.85 10.63 12.55C8.11 14 4.9 13.14 3.45 10.63Z") view-box';
+const gather = stylex.keyframes({
+  "0%, 100%": { clipPath: drops },
+  "50%": { clipPath: pool },
+});
+const nearDrop = stylex.keyframes({
+  "0%, 100%": { transform: "translate(0, 0)" },
+  "50%": { transform: "translate(1.6px, -3.25px) scale(1.18)" },
+});
+const farDrop = stylex.keyframes({
+  "0%, 100%": { transform: "translate(0, 0)", opacity: 1 },
+  "50%": { transform: "translate(-8px, -1.6px) scale(1.47)", opacity: 0 },
+});
+const tide = stylex.keyframes({
+  from: { transform: "translateX(0)" },
+  to: { transform: "translateX(-16px)" },
+});
+
+const liquid = stylex.create({
+  glass: {
+    color: {
+      default: "#36BD7F",
+      ":is([data-accent] *)": `oklch(from ${colors.primary} 0.7 min(c, 0.16) h)`,
+    },
+  },
+  body: { fill: { default: "currentColor", [FORCED]: "CanvasText" } },
+  ink: { fill: { default: colors.progressBg, [FORCED]: "CanvasText" } },
+  light: { display: { default: "inline", [FORCED]: "none" } },
+  loop: {
+    animationIterationCount: "infinite",
+    animationTimingFunction: duration.easeInOut,
+    animationDuration: duration.agentIndicatorOrbit,
+    animationPlayState: play,
+  },
+  surface: {
+    clipPath: drops,
+    animationName: { default: gather, [REDUCED]: "none" },
+  },
+  near: {
+    animationName: { default: nearDrop, [REDUCED]: "none" },
+  },
+  far: {
+    animationName: { default: farDrop, [REDUCED]: "none" },
+  },
+  wave: {
+    animationName: { default: tide, [REDUCED]: "none" },
+    animationTimingFunction: "linear",
+    animationDuration: duration.agentIndicatorWave,
+  },
+  back: {
+    animationDirection: "reverse",
+    animationDuration: duration.agentIndicatorGlide,
+  },
+  centered: { transformOrigin: "center" },
+  settle: {
+    transitionProperty: {
+      default: "transform, opacity, visibility",
+      [REDUCED]: "none",
+    },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.easeInOut,
+  },
+  seed: { transform: "scale(0.3)" },
+  gathered: { transform: "scale(0.38)", visibility: "hidden" },
+  level: { opacity: 0.38 },
+  full: { transform: "translateY(-8px)", opacity: 1 },
+});
+
+/**
+ * A working mark that settles into a dot. Pause the loop in place and draw
+ * that very outline inside the dot as the tide covers the glass. Reversing
+ * the transition wakes the drops at the same point in their cycle.
+ */
+export const AgentIndicatorDot = ({ ready }: { ready: boolean }) => {
+  const { ref, seen } = useSeen();
+  const id = useId();
+  const settle = seen && liquid.settle;
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="agent-indicator"
+      data-variant="liquid"
+      ref={ref}
+      {...stylex.props(styles.mark, (!seen || ready) && styles.paused)}
+    >
+      <svg
+        viewBox="0 0 16 16"
+        width="100%"
+        height="100%"
+        {...stylex.props(liquid.glass)}
+      >
+        <defs>
+          <radialGradient id={id} fx="32%" fy="24%">
+            <stop
+              stopColor={`color-mix(in oklch, currentColor 28%, ${colors.brandPaper})`}
+            />
+            <stop offset=".38" stopColor="currentColor" />
+            <stop
+              offset=".85"
+              stopColor={`color-mix(in oklch, currentColor 46%, ${colors.brandNight})`}
+            />
+            <stop
+              offset="1"
+              stopColor={`color-mix(in oklch, currentColor 77%, ${colors.brandPaper})`}
+            />
+          </radialGradient>
+        </defs>
+        <circle
+          cx="8"
+          cy="8"
+          r="3"
+          {...stylex.props(
+            liquid.ink,
+            liquid.centered,
+            settle,
+            !ready && liquid.seed
+          )}
+        />
+        <g {...stylex.props(liquid.centered, settle, ready && liquid.gathered)}>
+          <g {...stylex.props(liquid.loop, liquid.surface)}>
+            <rect width="16" height="16" {...stylex.props(liquid.body)} />
+            <g {...stylex.props(liquid.light)}>
+              <g {...stylex.props(liquid.loop, liquid.near)}>
+                <circle cx="5.43" cy="9.54" r="4.5" fill={`url(#${id})`} />
+                <path
+                  d="M2.1 9.3Q2.4 6 6.1 6.1Q3.4 6.9 2.1 9.3Z"
+                  fill={colors.brandPaper}
+                />
+              </g>
+              <g {...stylex.props(liquid.loop, liquid.far)}>
+                <circle cx="12.1" cy="5.5" r="2.7" fill={`url(#${id})`} />
+                <path
+                  d="M10.1 5.3Q10.4 3.2 12.5 3.5Q11 3.8 10.1 5.3Z"
+                  fill={colors.brandPaper}
+                />
+              </g>
+              <path
+                d="M0 7Q4 3 8 7T16 7T24 7T32 7V16H0Z"
+                fill={`color-mix(in oklch, currentColor 65%, ${colors.brandPaper})`}
+                opacity=".34"
+                {...stylex.props(liquid.loop, liquid.wave, liquid.back)}
+              />
+              <g {...stylex.props(settle, liquid.level, ready && liquid.full)}>
+                <path
+                  d="M0 8Q4 12 8 8T16 8T24 8T32 8V24H0Z"
+                  {...stylex.props(liquid.loop, liquid.wave, liquid.ink)}
+                />
+              </g>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </span>
+  );
 };
 
 const Dither = ({ path }: { path: AgentIndicatorPath }) => {
