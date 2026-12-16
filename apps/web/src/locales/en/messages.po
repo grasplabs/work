@@ -3650,6 +3650,14 @@ msgstr "An upload into the Brain failed"
 msgid "Analyze errors, logs, alerts, and performance"
 msgstr "Analyze errors, logs, alerts, and performance"
 
+#: src/connections/descriptions.ts
+msgid "Analyze recurring revenue, retention, and customers"
+msgstr "Analyze recurring revenue, retention, and customers"
+
+#: src/connections/descriptions.ts
+msgid "Analyze spending, suppliers, and card transactions"
+msgstr "Analyze spending, suppliers, and card transactions"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "and {more} more"
 msgstr "and {more} more"
@@ -13473,6 +13481,10 @@ msgid "Look up companies and contacts, billed per record"
 msgstr "Look up companies and contacts, billed per record"
 
 #: src/connections/descriptions.ts
+msgid "Look up contracts, bills, and journal entries"
+msgstr "Look up contracts, bills, and journal entries"
+
+#: src/connections/descriptions.ts
 msgid "Look up current docs for code libraries"
 msgstr "Look up current docs for code libraries"
 
@@ -13491,6 +13503,10 @@ msgstr "Look up meetings and group them into projects"
 #: src/connections/descriptions.ts
 msgid "Look up meetings, notes, and call insights"
 msgstr "Look up meetings, notes, and call insights"
+
+#: src/connections/descriptions.ts
+msgid "Look up the books and record expenses"
+msgstr "Look up the books and record expenses"
 
 #: src/connections/descriptions.ts
 msgid "Look up training, processes, and who completed them"
@@ -13706,6 +13722,10 @@ msgstr "Manage calendar events, to-dos, and meeting notes"
 #: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Manage contacts, deals, and pipelines"
+
+#: src/connections/descriptions.ts
+msgid "Manage contacts, estimates, stock, and projects"
+msgstr "Manage contacts, estimates, stock, and projects"
 
 #: src/connections/descriptions.ts
 msgid "Manage deals and pipelines from Gmail"
@@ -17912,6 +17932,10 @@ msgstr "Read entities from the Brain"
 msgid "Read everyone's calls of unknown outcome"
 msgstr "Read everyone's calls of unknown outcome"
 
+#: src/connections/descriptions.ts
+msgid "Read financial statements and categorize transactions"
+msgstr "Read financial statements and categorize transactions"
+
 #: src/activity/audit-event.tsx
 msgid "Read from"
 msgstr "Read from"
@@ -17941,6 +17965,10 @@ msgstr "Read from a shared connection, version {version}"
 #: src/activity/audit-words.ts
 msgid "Read how knowledge is used"
 msgstr "Read how knowledge is used"
+
+#: src/connections/descriptions.ts
+msgid "Read ledgers, bank transactions, and tax returns"
+msgstr "Read ledgers, bank transactions, and tax returns"
 
 #: src/connections/descriptions.ts
 msgid "Read meeting summaries, highlights, and analytics"
@@ -19862,6 +19890,10 @@ msgstr "Search doesn't cover your most recent messages. Delete chats you no long
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
 msgstr "Search events by person or ID"
+
+#: src/connections/descriptions.ts
+msgid "Search expenses and reports, and summarize spending"
+msgstr "Search expenses and reports, and summarize spending"
 
 #: ../research/client/enroll.tsx
 msgid "Search fictional people"
@@ -25574,6 +25606,10 @@ msgstr "Track open quotes"
 #: src/connections/descriptions.ts
 msgid "Track product feedback, ideas, and changelogs"
 msgstr "Track product feedback, ideas, and changelogs"
+
+#: src/connections/descriptions.ts
+msgid "Track recurring revenue, trials, and churn"
+msgstr "Track recurring revenue, trials, and churn"
 
 #: src/connections/descriptions.ts
 msgid "Track stories, epics, and docs"
