@@ -445,7 +445,7 @@ describe(ChatThread, () => {
       [
         {
           id: "7",
-          text: "/Check [Image: before.png] against [File: literal.txt]",
+          text: "/Check [Attachment 1] against [File: literal.txt]",
           mentions: [{ kind: "skill", id: "check", label: "Check" }],
           files: [
             {
@@ -459,7 +459,7 @@ describe(ChatThread, () => {
         },
       ],
       {
-        text: "[File: notes.txt]",
+        text: "[Attachment 1]",
         files: [{ id: "local", file: new File(["notes"], "notes.txt") }],
         mentions: [],
         at: asked.at,
@@ -1090,14 +1090,14 @@ describe(ChatThread, () => {
       {
         ...asked,
         role: "user",
-        text: "Read [Image: shot [1].png] and [File: notes.txt]",
+        text: "Read [Attachment 1] and [Attachment 2]",
         files: [picture],
       },
       {
         ...asked,
         role: "user",
         id: 2,
-        text: "[Image: shot [1].png]",
+        text: "[Attachment 1]",
         files: [{ ...picture, id: "b" }],
       },
     ]);
@@ -1110,7 +1110,7 @@ describe(ChatThread, () => {
       ),
     }).toStrictEqual({
       titles: ["shot [1].png", "shot [1].png"],
-      words: ["Read and [File: notes.txt]"],
+      words: ["Read and [Attachment 2]"],
     });
   });
 
@@ -1138,7 +1138,7 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       {
-        text: "[File: sums.csv] And 3 + 3?",
+        text: "[Attachment 1] And 3 + 3?",
         mentions: [],
         files: [{ id: "f1", file: new File(["1,2"], "sums.csv") }],
         at,

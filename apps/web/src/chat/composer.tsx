@@ -843,6 +843,10 @@ const withFiles = (
         start = at;
       }
       value.push(fileToken(file, description));
+      if (file.spaceAfter && typeof rest === "string" && rest.startsWith(" ")) {
+        rest = rest.slice(1);
+        start += 1;
+      }
       index += 1;
     }
     if (rest !== "") {

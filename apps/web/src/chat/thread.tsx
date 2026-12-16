@@ -1899,7 +1899,7 @@ const questionsOf = (rows: readonly Row[]): RailQuestion[] => {
       questions.push({
         id: row.id,
         rows: [row.id],
-        words: quoteOf(text).words.trim() || (files?.[0]?.name ?? text.trim()),
+        words: bubbleText(quoteOf(text).words, files).trim() || text.trim(),
         answer: "",
       });
     } else if (row.kind === "answer") {

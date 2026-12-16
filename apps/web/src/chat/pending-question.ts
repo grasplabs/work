@@ -20,6 +20,8 @@ export interface PendingFile {
   file: File;
   /** Position in the draft's words, without counting file tokens. */
   offset?: number;
+  /** A space added to separate the draft's words, removed when restoring this chip. */
+  spaceAfter?: true;
 }
 
 /** Where a question on its way stands. */

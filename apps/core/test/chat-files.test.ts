@@ -92,6 +92,7 @@ const follow = async (person: Person, chatId: string) => {
   return {
     tools: (): ChatToolEvent[] => updates.flatMap(({ tools = [] }) => tools),
     messages: () => updates.flatMap(({ messages }) => messages),
+    queued: () => updates.at(-1)?.queued ?? [],
     running: () => updates.at(-1)?.running,
   };
 };
@@ -281,7 +282,7 @@ describe("files attached to a question", slow, () => {
     );
     const followed = await follow(ann, chat.id);
     await ann.api.chats.send(chat.id, {
-      text: "What do these say?",
+      text: "What do [Attachment 1] and [Attachment 2] say?",
       model,
       files: [notes.id, policy.id],
     });
@@ -313,7 +314,10 @@ describe("files attached to a question", slow, () => {
       // its instructions on the first request, as a message after.)
       toldIds: [asked, readThem].map((request) => {
         const told = `${request?.system}${outsideToolResults(request?.messages ?? [])}`;
-        return told.includes(notes.id) && told.includes(policy.id);
+        return (
+          told.includes(`[Attachment 1]: ${notes.id}`) &&
+          told.includes(`[Attachment 2]: ${policy.id}`)
+        );
       }),
       inInstructions: [asked, readThem].some(
         (request) =>
@@ -571,6 +575,44 @@ describe("files attached to a question", slow, () => {
     });
   });
 
+  it("show the same file card while a question waits and once it is answered", async () => {
+    const ann = await signedInApi(idp, "user");
+    const chat = await startedChat(ann, "Notes");
+    const file = await ann.api.chats.attachFile(chat.id, {
+      name: attackName,
+      bytes: utf8("# Notes"),
+    });
+    const first = pausedReply(says("Ready."), 2);
+    const provider = await fakeProvider(first.reply, says("Read it."));
+    const tab = await follow(ann, chat.id);
+    const text = "Read [Attachment 1]";
+    try {
+      await ann.api.chats.send(chat.id, { text: "Ready?", model });
+      await vi.waitFor(
+        () => {
+          expect(provider.requests).toHaveLength(1);
+        },
+        { timeout: 10_000 }
+      );
+      await ann.api.chats.send(chat.id, { text, model, files: [file.id] });
+      await vi.waitFor(() => {
+        expect(tab.queued()).toMatchObject([{ text, files: [file] }]);
+      });
+    } finally {
+      first.release();
+    }
+    await settled(ann, chat.id, tab);
+    await vi.waitFor(() => {
+      expect(tab.queued()).toStrictEqual([]);
+      expect(
+        tab.messages().findLast(({ role }) => role === "user")
+      ).toMatchObject({
+        text,
+        files: [file],
+      });
+    });
+  });
+
   it("are attached once for a key, sent again on the next connection after the one it went on dropped mid-upload, and carried once", async () => {
     const ann = await signedInApi(idp, "user");
     const chat = await startedChat(ann, "Dropped");
@@ -758,7 +800,7 @@ describe("pictures attached to a question", slow, () => {
     });
     const provider = await fakeProvider(says("A chart."));
     const followed = await follow(ann, chat.id);
-    const text = `What is in @[Image 1](attachment:${shot.id}) and @[Image 2](attachment:${moving.id})?`;
+    const text = "What is in [Attachment 1] and [Attachment 2]?";
     await ann.api.chats.send(chat.id, {
       text,
       model,
@@ -906,7 +948,7 @@ describe("pictures attached to a question", slow, () => {
     });
     await fakeProvider(says("Seen."));
     await ann.api.chats.send(chat.id, {
-      text: `See @[Image 1](attachment:${carried.id})`,
+      text: "See [Attachment 1]",
       model,
       files: [carried.id],
     });
@@ -986,7 +1028,7 @@ describe("pictures attached to a question", slow, () => {
     const provider = await fakeProviderFor([textOnly], says("No picture."));
     const followed = await follow(ann, chat.id);
     await ann.api.chats.send(chat.id, {
-      text: `What is in @[Image 1](attachment:${shot.id})?`,
+      text: "What is in [Attachment 1]?",
       model: textOnly,
       files: [shot.id],
     });
@@ -997,7 +1039,7 @@ describe("pictures attached to a question", slow, () => {
       .findLast(({ role }) => role === "assistant");
 
     expect({
-      asked: sent.includes(`@[Image 1](attachment:${shot.id})`),
+      asked: sent.includes("What is in [Attachment 1]?"),
       line: sent.includes(`[Picture ${shot.id}]`),
       picture:
         sent.includes(btoa(String.fromCodePoint(...realPng))) ||

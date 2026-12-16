@@ -1,4 +1,4 @@
-import { chatMentionKinds } from "@grasp-os/shared/chat";
+import { chatMentionKinds, fileReference } from "@grasp-os/shared/chat";
 import type {
   ChatMention,
   ChatMentionKind,
@@ -21,7 +21,7 @@ import { roleLabel } from "../labels.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useAdmin } from "../use-admin.ts";
 import { useCore } from "../use-core.ts";
-import { fileReference } from "./chat-files.tsx";
+import { needsFileSpace } from "./chat-files.tsx";
 import {
   marks,
   MentionRow,
@@ -285,18 +285,19 @@ export const mentionsOf = (value: BoxValue): BoxMention[] =>
     ];
   });
 
-// A clipboard can carry a name, never a File. Only the editor's local
-// history can bring back the attachment itself.
+// Only local history can bring back a File. Copying a chip must not turn
+// its untrusted name into question text when pasted back into the box.
+const copiedFile = "[Attachment]";
 export const boxCodec = {
   ...defaultCodec,
   format: (token: BoxToken) =>
-    token.type === "attachment" ? token.label : defaultCodec.format(token),
+    token.type === "attachment" ? copiedFile : defaultCodec.format(token),
   parse: (text: string) =>
     defaultCodec
       .parse(text)
       .map((part) =>
         typeof part !== "string" && part.type === "attachment"
-          ? part.label
+          ? copiedFile
           : part
       ),
 };
@@ -307,14 +308,19 @@ export const wordsOf = (part: BoxValue[number]): string =>
     : `${triggerOf(kindOf(part))}${labelOf(part)}`;
 
 /** The text sent to core, with each reference where the person put it. */
-export const textOf = (value: BoxValue): string =>
-  value
-    .map((part) =>
-      typeof part !== "string" && part.data?.file instanceof File
-        ? fileReference(part.data.file)
-        : wordsOf(part)
-    )
-    .join("");
+export const textOf = (value: BoxValue): string => {
+  let text = "";
+  let index = 0;
+  for (const part of value) {
+    if (typeof part !== "string" && part.type === "attachment") {
+      text += fileReference(index);
+      index += 1;
+    } else {
+      text += wordsOf(part);
+    }
+  }
+  return text;
+};
 
 /** Only the words go to local storage. Positions travel with the in-memory files. */
 export const draftOf = (value: BoxValue) => {
@@ -324,7 +330,13 @@ export const draftOf = (value: BoxValue) => {
     if (typeof part !== "string" && part.data?.file instanceof File) {
       files.push({ id: part.value, file: part.data.file, offset: text.length });
     } else {
-      text += wordsOf(part);
+      const words = wordsOf(part);
+      const last = files.at(-1);
+      if (last?.offset === text.length && needsFileSpace(text, words)) {
+        last.spaceAfter = true;
+        text += " ";
+      }
+      text += words;
     }
   }
   return { text, files };

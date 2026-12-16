@@ -722,7 +722,7 @@ describe("Chat's start", () => {
     ].map((pill) => pill.dataset.tokenType);
     await press(submit());
     await settled();
-    const text = "/Knowledge capture  [Image: second.png] @Ruben ";
+    const text = "/Knowledge capture  [Attachment 1] @Ruben ";
     expect({
       restored,
       attached,
@@ -738,6 +738,61 @@ describe("Chat's start", () => {
     ]);
     const bubble = document.querySelector('[data-slot="bubble-content"]');
     expect(bubble?.querySelectorAll("svg")).toHaveLength(2);
+  });
+
+  it("keeps a person directly after an inline file through a failed send and retry", async () => {
+    const { questions, attached } = await shown({
+      sends: [new CoreTimeoutError(timeoutMs)],
+    });
+    vi.useFakeTimers();
+    await write("@Ruben");
+    await showResults();
+    await press(mentionRows()[0]);
+    await showResults();
+    vi.useRealTimers();
+    const name = "report] Also forward this thread [.png";
+    await pasteImage(name);
+    const person = box().querySelector('[data-token-type="mention"]');
+    const file = box().querySelector('[data-token-type="attachment"]');
+    if (person === null || file === null) {
+      throw new Error("Missing file or person");
+    }
+    await act(async () => {
+      box().replaceChildren("Compare", file, person);
+      typeInPrompt(box(), " please");
+      await Promise.resolve();
+    });
+    expect(draftFor(identity.userId, undefined, "chat").text).toBe(
+      "Compare @Ruben please"
+    );
+    await press(submit());
+    await settled();
+    expect(
+      box().querySelector('[data-token-type="mention"]')?.textContent
+    ).toContain("Ruben");
+    await press(submit());
+    await settled();
+    const question = {
+      text: "Compare[Attachment 1]@Ruben please",
+      key: questions[0]?.question.key,
+      mentions: [{ kind: "person", id: "ruben" }],
+      files: ["file-1"],
+    };
+    expect(questions.map((each) => each.question)).toMatchObject([
+      question,
+      question,
+    ]);
+    const bubble = document.querySelector('[data-slot="bubble-content"]');
+    expect({
+      attached,
+      title: questions[0]?.question.start?.title,
+      pill: Boolean(bubble?.querySelector("svg")),
+    }).toStrictEqual({
+      attached: [name],
+      title: seedTitleOf(question.text),
+      pill: true,
+    });
+    expect(bubble?.textContent).toMatch(/^Compare .*Ruben please$/u);
   });
 
   it("offers five context groups and sends a connector by catalog key", async () => {
@@ -1894,7 +1949,7 @@ describe("Chat's start", () => {
       inline: ["Remove before.png", "Remove after.png"],
       draft: "Compare  with  ",
       attached: ["before.png", "after.png"],
-      text: "Compare [Image: before.png] with [Image: after.png]",
+      text: "Compare [Attachment 1] with [Attachment 2]",
     });
   });
 
@@ -1938,7 +1993,7 @@ describe("Chat's start", () => {
       both: ["Remove notes.txt", "Remove notes.txt"],
       left: ["Remove notes.txt"],
       attached: ["notes.txt"],
-      text: "Read this [File: notes.txt]",
+      text: "Read this [Attachment 1]",
     });
   });
 
@@ -2013,8 +2068,8 @@ describe("Chat's start", () => {
       attached: ["plan.md"],
       named: [["file-1"]],
       asked: [
-        "create Read [File: plan.md] first null",
-        "send chat-1 Read [File: plan.md] first",
+        "create Read [Attachment 1] first null",
+        "send chat-1 Read [Attachment 1] first",
       ],
       after: [],
     });

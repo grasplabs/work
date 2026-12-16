@@ -82,6 +82,42 @@ describe(chatMarkdown, () => {
     );
   });
 
+  it("keeps the words between attachments and a neutral label for a file alone", () => {
+    const file = {
+      id: "a",
+      name: "notes.txt",
+      type: "txt",
+      bytes: 42,
+      createdAt: at,
+    } as const;
+    expect(
+      chatMarkdown({
+        title: "Notes",
+        messages: [
+          {
+            id: 1,
+            role: "user",
+            text: "Check[Attachment 1]please",
+            files: [file],
+            at,
+          },
+          {
+            id: 2,
+            role: "user",
+            text: "[Attachment 1]",
+            files: [{ ...file, id: "b" }],
+            at,
+          },
+        ],
+        provenance: none,
+        names: new Map(),
+        i18n,
+      })
+    ).toBe(
+      "# Notes\n\n**You:**\n\nCheck please\n\n**You:**\n\n\\[Attachment 1\\]"
+    );
+  });
+
   it("says how an answer ended when it didn't finish", () => {
     expect(
       chatMarkdown({

@@ -357,13 +357,14 @@ export const chatFilesPrefix = "/api/chat-files/";
 export const chatFilePath = (chatId: string, fileId: string): string =>
   `${chatFilesPrefix}${encodeURIComponent(chatId)}/${encodeURIComponent(fileId)}`;
 
+/** Number by position in the question, before core separates pictures from text files. */
+export const fileReference = (index: number): string =>
+  `[Attachment ${index + 1}]`;
+
 /** A file attached to a chat, as its person sees it. */
 export interface ChatFile {
   id: string;
-  /**
-   * The file's name as attached. Inline references in the question use
-   * `[Image: name]` or `[File: name]` in the order the files are sent.
-   */
+  /** For the card only. The question uses fileReference, never the name. */
   name: string;
   /** Its type: one of {@link chatFileTypes}, or a picture's (`chatFilePath`). */
   type: ChatFileType | ChatPictureType;
