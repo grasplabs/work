@@ -85,6 +85,7 @@ const styles = stylex.create({
     width: `calc(100% - 2 * ${space["3"]})`,
     margin: space["3"],
   },
+  bundledEdit: { width: "100%", marginBlock: space["3"] },
   followUp: {
     display: "flex",
     flexWrap: "wrap",
@@ -341,14 +342,13 @@ const AnswerPart = ({
       maxLength={homeBriefLimits.maxReplyLength}
       onValueChange={(words) => {
         onWork({
-          ...work,
           choice,
           texts: { ...work.texts, [choice]: words },
           revision: prepared.revision,
         });
       }}
       rows={6}
-      style={styles.edit}
+      style={bundled ? styles.bundledEdit : styles.edit}
       value={text}
     />
   ) : (
@@ -383,7 +383,7 @@ const AnswerPart = ({
               disabled={act.busy}
               key={label ?? String(no)}
               onPressedChange={() => {
-                onWork({ ...work, choice: index });
+                onWork({ choice: index });
               }}
               pressed={index === choice}
               size="sm"
@@ -506,7 +506,7 @@ export const HomeMailBody = ({
       "sent"
     );
     if (refused === "home.send_unknown") {
-      onWork({ ...work, uncertain: revision });
+      onWork({ uncertain: revision });
     }
     if (refused === "home.thread_moved") {
       reply.onStale(revision);
@@ -542,7 +542,7 @@ export const HomeMailBody = ({
           {
             label: work.editing ? t`Preview` : t`Edit`,
             onPress: () => {
-              onWork({ ...work, choice, editing: !work.editing });
+              onWork({ choice, editing: !work.editing });
             },
           },
         ];
@@ -574,14 +574,16 @@ export const HomeMailBody = ({
       <HomeAnswers
         act={{
           ...act,
-          problem: uncertain ? codeText("home.send_unknown", "") : act.problem,
+          problem:
+            act.problem ??
+            (uncertain ? codeText("home.send_unknown", "") : undefined),
           tools: (
             <MailTools
               act={act}
               prepared={prepared}
               muteFull={muteFull}
               onMute={onMute}
-              copy={subject.sending === "off" ? text : ""}
+              copy={subject.sending === "on" ? "" : text}
             />
           ),
         }}

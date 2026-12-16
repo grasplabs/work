@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
-import type { CardOutcome } from "./home-card.tsx";
+import type { CardOutcome, CardRequest } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
 import type { HomeRow } from "./home-list.tsx";
 
@@ -60,6 +60,7 @@ export interface MailWork {
   revision: string | null;
   /** A send with no certain outcome stays blocked even when a bundle becomes one card. */
   uncertain?: string;
+  request?: CardRequest;
 }
 
 /** An answer a card offers: what it says, and whether it is a no. */
@@ -181,6 +182,75 @@ const following = (
   return mails.slice(at + 1).find(({ id }) => ids.has(id)) ?? open[0];
 };
 
+// Once two drafts enter review, keep the same card down to the last draft.
+const useBundle = (
+  ready: MailItem[],
+  shown: MailItem | undefined,
+  works: Readonly<Record<string, MailWork>>,
+  setExpanded: (id: string) => void
+) => {
+  const [entered, setEntered] = useState(false);
+  const [single, setSingle] = useState<string>();
+  const id = shown?.id;
+  // An editor on a standalone card must keep its DOM node until Preview.
+  const holding =
+    single !== undefined &&
+    single === id &&
+    works[single]?.editing === true &&
+    ready.some((item) => item.id === id);
+  const bundle = ready.length >= (entered ? 1 : 2) && !holding;
+  if (bundle !== entered) {
+    setEntered(bundle);
+  }
+  const drafts = bundle ? ready : [];
+  const grouped = shown !== undefined && drafts.includes(shown);
+  const solo = grouped ? undefined : id;
+  if (solo !== single) {
+    setSingle(solo);
+    if (grouped && single !== undefined && single === id) {
+      setExpanded(id);
+    }
+  }
+  return { drafts, grouped };
+};
+
+// Derive the successor from this read, never from a send's original list.
+const useReview = (
+  mails: MailItem[],
+  open: MailItem[],
+  ready: MailItem[],
+  outcomes: ReadonlyMap<string, CardOutcome>,
+  works: Readonly<Record<string, MailWork>>,
+  chosen: string | undefined
+) => {
+  const [at, setAt] = useState(chosen);
+  const [expanded, setExpanded] = useState(chosen);
+  const [moved, setMoved] = useState(false);
+  const leaving = at !== undefined && outcomes.has(at);
+  const advance = leaving && expanded === at;
+  const shown =
+    open.find((item) => item.id === at) ??
+    following(mails, advance && ready.length > 0 ? ready : open, at);
+  const id = shown?.id;
+  if (id !== at) {
+    setAt(id);
+    if (leaving) {
+      setMoved(true);
+    }
+    if (advance) {
+      setExpanded((was) => (was === at ? id : was));
+    }
+  }
+  const { drafts, grouped } = useBundle(ready, shown, works, setExpanded);
+  const show = (next: string) => {
+    if (next !== at) {
+      setAt(next);
+      setMoved(true);
+    }
+  };
+  return { shown, drafts, grouped, expanded, moved, show, setExpanded };
+};
+
 /** Home's mail among `cards`, one shown at a time. */
 export const useMailStack = ({
   cards,
@@ -198,10 +268,6 @@ export const useMailStack = ({
 }) => {
   const core = useCore();
   const router = useRouter();
-  const [at, setAt] = useState(chosen);
-  const [expanded, setExpanded] = useState(chosen);
-  // Whether the person moved on from what Home opened with.
-  const [moved, setMoved] = useState(false);
   const [works, setWorks] = useState<Readonly<Record<string, MailWork>>>({});
   const [made, setMade] = useState<Readonly<Record<string, HomePrepared>>>({});
   const [dropped, setDropped] = useState<readonly string[]>([]);
@@ -211,18 +277,9 @@ export const useMailStack = ({
   const asking = useRef(new Set<string>());
   const rechecks = useRef(new Set<number>());
   const mounted = useRef(false);
+  const preparedAheadFor = useRef<string | undefined>(undefined);
   const mails = cards.filter((item) => isMail(item));
   const open = mails.filter(({ id }) => !outcomes.has(id));
-  const shown = open.find(({ id }) => id === at) ?? following(mails, open, at);
-  // Keeps to the mail shown, so a read that lists others moves nothing.
-  if (shown !== undefined && shown.id !== at) {
-    setAt(shown.id);
-    if (at !== undefined && outcomes.has(at)) {
-      setMoved(true);
-    }
-  }
-  const place = shown === undefined ? -1 : open.indexOf(shown);
-
   const preparedOf = (item: MailItem): HomePrepared | null =>
     [item.subject.prepared, made[keyOf(item)]].find(
       (prepared) =>
@@ -230,6 +287,16 @@ export const useMailStack = ({
         prepared !== undefined &&
         !dropped.includes(prepared.revision)
     ) ?? null;
+
+  const reviewable = mails.filter((item) => readyReply(item, preparedOf(item)));
+  const ready = reviewable.filter((item) => !outcomes.has(item.id));
+  const { shown, drafts, grouped, expanded, moved, show, setExpanded } =
+    useReview(mails, open, ready, outcomes, works, chosen);
+  const [first] = drafts;
+  const ids = new Set(drafts.map(({ id }) => id));
+  const current = grouped ? first : shown;
+  const stops = open.filter((item) => !ids.has(item.id) || item === first);
+  const index = current === undefined ? -1 : stops.indexOf(current);
 
   /** Where preparing `item` stands; what was never asked for, or is asked again, is on its way. */
   const preparingOf = (item: MailItem): Preparing => {
@@ -316,9 +383,16 @@ export const useMailStack = ({
     if (preparedOf(shown) === null && asks[keyOf(shown)]?.state === "again") {
       void ask([shown], true);
     }
+    // When the next stop joins the bundle, don't chain into the rest of the inbox.
+    const key = keyOf(shown);
+    const next =
+      preparedAheadFor.current === key ? undefined : stops[index + 1];
+    if (moved) {
+      preparedAheadFor.current = key;
+    }
     const ahead = (
       moved
-        ? open.slice(place, place + 2)
+        ? [shown, ...(next === undefined ? [] : [next])]
         : [shown, ...open.filter((item) => item !== shown)].slice(
             0,
             homeBriefLimits.maxPrepared
@@ -337,48 +411,37 @@ export const useMailStack = ({
     void ask([item], false);
   };
 
-  /** Shows the mail `id`, as the person asked. */
-  const show = (id: string) => {
-    if (id !== at) {
-      setAt(id);
-      setMoved(true);
-    }
-  };
-  // The pager and rail share one stop for all complete replies. Keep
-  // the real mail IDs for deep links, preparation, edits and every action.
-  const reviewable = mails.filter((item) => readyReply(item, preparedOf(item)));
-  const ready = reviewable.filter((item) => !outcomes.has(item.id));
-  const drafts = ready.length > 1 ? ready : [];
-  const ids = new Set(drafts.map(({ id }) => id));
-  const reviewed = new Set(
-    reviewable.filter(({ id }) => outcomes.has(id)).map(({ id }) => id)
-  );
-  const [first] = drafts;
   const count = drafts.length;
   const title = plural(count, {
     one: "Review # draft",
     other: "Review # drafts",
   });
-  const grouped = shown !== undefined && ids.has(shown.id);
-  const current = grouped ? first : shown;
-  const stops = open.filter((item) => !ids.has(item.id) || item === first);
-  const index = current === undefined ? -1 : stops.indexOf(current);
-  const receipts = mails.filter(({ id }) => outcomes.has(id));
-  const live = cards.filter((item) => !isMail(item) || item === current);
-  live.splice(
-    current === undefined ? live.length : live.indexOf(current) + 1,
-    0,
-    ...receipts
-  );
+  // A rail or pager selection names the first draft, even when another
+  // row is expanded. Keep the active cursor on that row.
+  const showStop = (id: string) => {
+    show(
+      id === first?.id && expanded !== undefined && ids.has(expanded)
+        ? expanded
+        : id
+    );
+  };
+  // Keep the whole mail area in the first mail's slot, including receipts.
+  const slot = Math.max(0, cards.findIndex(isMail));
+  const onPage: HomeItem[] = [
+    ...cards.slice(0, slot),
+    ...(current === undefined ? [] : [current]),
+    ...mails.filter(({ id }) => outcomes.has(id)),
+    ...cards.slice(slot).filter((item) => !isMail(item)),
+  ];
   return {
-    onPage: live,
+    onPage,
     rowsOf: (rows: readonly HomeRow[]) =>
       rows.flatMap((row) => {
         const { item } = row;
         if (item === first) {
           return [{ ...row, item: { ...item, title } }];
         }
-        if (ids.has(item.id) || reviewed.has(item.id)) {
+        if (ids.has(item.id)) {
           return [];
         }
         return [row];
@@ -394,30 +457,19 @@ export const useMailStack = ({
       }
       setExpanded(next ? id : undefined);
     },
-    advance: (id: string) => {
-      const next = following(
-        drafts,
-        drafts.filter((item) => item.id !== id),
-        id
-      );
-      if (next !== undefined) {
-        show(next.id);
-        setExpanded(next.id);
-      }
-    },
     place: index + 1,
     total: stops.length,
     /** A row was picked: shows its mail, if it is one still open. */
     pick: (id: string) => {
       if (open.some((item) => item.id === id)) {
-        show(id);
+        showStop(id);
       }
     },
     /** Shows the one `by` places on; nothing past the ends. */
     step: (by: 1 | -1) => {
       const next = stops[index + by];
       if (next !== undefined) {
-        show(next.id);
+        showStop(next.id);
       }
     },
     /** What the card of `item` draws and does with its reply. */
@@ -426,8 +478,11 @@ export const useMailStack = ({
       preparing: preparingOf(item),
       canPrepare,
       work: works[item.id] ?? untouched,
-      onWork: (work: MailWork) => {
-        setWorks((was) => ({ ...was, [item.id]: work }));
+      onWork: (patch: Partial<MailWork>) => {
+        setWorks((was) => ({
+          ...was,
+          [item.id]: { ...(was[item.id] ?? untouched), ...patch },
+        }));
       },
       onPrepare: () => {
         askFor(item);

@@ -22,6 +22,7 @@ import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import { CollapsibleSection } from "./collapsible-section.tsx";
 import { FirstAccount } from "./first-account.tsx";
+import type { CardOutcome, MailAction } from "./home-card.tsx";
 import { HomeCard } from "./home-card.tsx";
 import { HomeConnectMore } from "./home-connect-more.tsx";
 import { useDeparted } from "./home-departed.ts";
@@ -131,6 +132,24 @@ const stageOf = (
 ): DepartStage | undefined =>
   stage === "striking" && isMail(item) ? "done" : stage;
 
+// A keyboard action only hands off focus it still owns. In particular,
+// a late response must leave a different editor or the chat box alone.
+const ownsFocus = (from: HTMLElement) =>
+  document.activeElement === document.body ||
+  from.contains(document.activeElement);
+
+const draftTrigger = (stream: HTMLElement | null) => {
+  const triggers = [
+    ...(stream?.querySelectorAll<HTMLButtonElement>(
+      "[data-home-draft] button[aria-expanded]"
+    ) ?? []),
+  ].filter((node) => node.closest("[inert]") === null);
+  return (
+    triggers.find((node) => node.getAttribute("aria-expanded") === "true") ??
+    triggers[0]
+  );
+};
+
 export const HomePage = ({
   read: loaded,
   suites,
@@ -175,30 +194,40 @@ export const HomePage = ({
   });
   const rows = mail.rowsOf(allRows);
   const { bundle } = mail;
-  const advanceFocus = useRef<{ next: string | undefined } | undefined>(
-    undefined
-  );
+  const regroupFocus = useRef<string | undefined>(undefined);
+  const advanceFocus = useRef<{ from: HTMLElement; id: string } | null>(null);
   const mailLabel = useRef<HTMLSpanElement>(null);
   const { selected, flash, pick } = useLookedAt(stream, mail.litFor(chosen));
   useLayoutEffect(() => {
-    if (advanceFocus.current === undefined) {
+    const pending = advanceFocus.current;
+    const single = regroupFocus.current;
+    advanceFocus.current = null;
+    regroupFocus.current = undefined;
+    if (pending === null) {
+      if (
+        single !== undefined &&
+        single === bundle?.expanded &&
+        document.activeElement === document.body
+      ) {
+        draftTrigger(stream.current)?.focus();
+      }
       return;
     }
-    const { next: nextItem } = advanceFocus.current;
-    advanceFocus.current = undefined;
-    const next = stream.current?.querySelector<HTMLElement>(
-      '[data-home-draft] button[aria-expanded="true"]'
-    );
-    const openCards = [
-      ...(stream.current?.querySelectorAll<HTMLElement>(
-        '[data-home-card-stage="open"]'
-      ) ?? []),
+    if (!ownsFocus(pending.from)) {
+      return;
+    }
+    const cardsNow = [
+      ...(stream.current?.querySelectorAll<HTMLElement>("[data-home-item]") ??
+        []),
     ];
+    const start = cardsNow.findIndex(
+      (card) => card.dataset.homeItem === pending.id
+    );
+    const open = (card: HTMLElement) => card.dataset.homeCardStage === "open";
     const following =
-      openCards.find((card) => card.dataset.homeItem === nextItem) ??
-      openCards[0];
+      cardsNow.slice(start + 1).find(open) ?? cardsNow.find(open);
     (
-      next ??
+      draftTrigger(stream.current) ??
       mailLabel.current ??
       following?.querySelector<HTMLElement>('[tabindex="-1"]') ??
       leftCol.current
@@ -211,21 +240,25 @@ export const HomePage = ({
     });
     pick(id);
   };
-  const left: typeof onOutcome = async (item, outcome, words) => {
+  const left = async (
+    item: HomeItem,
+    outcome: CardOutcome | undefined,
+    words: string,
+    action?: MailAction
+  ) => {
     const back = outcome === undefined && outcomes.has(item.id);
-    if (outcome !== undefined && isMail(item)) {
-      if (bundle !== undefined) {
-        mail.advance(item.id);
-      }
-      if (bundle !== undefined || mail.total === 1) {
-        const after = cards
-          .slice(cards.indexOf(item) + 1)
-          .find((card) => !outcomes.has(card.id));
-        advanceFocus.current = { next: after?.id };
-      }
+    const from = action?.focusFrom;
+    if (outcome !== undefined && from && ownsFocus(from)) {
+      advanceFocus.current = { from, id: item.id };
     }
-    await onOutcome(item, outcome, words);
+    await onOutcome(item, outcome, words, action?.bundled);
     if (back && isMail(item)) {
+      if (from) {
+        if (!ownsFocus(from)) {
+          return;
+        }
+        advanceFocus.current = { from, id: item.id };
+      }
       mail.toggle(item.id, true);
     }
   };
@@ -393,7 +426,9 @@ export const HomePage = ({
                       <HomeCard
                         directory={read.directory}
                         flash={item.id === flash}
-                        focusNext={isMail(item) ? mailLabel : undefined}
+                        regroupFocus={
+                          item === mail.shown ? regroupFocus : undefined
+                        }
                         item={item}
                         key={item.id}
                         muteFull={muteFull}

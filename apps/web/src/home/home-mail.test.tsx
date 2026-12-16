@@ -59,6 +59,10 @@ const shown = (): HTMLElement => {
   return card;
 };
 
+const order = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-home-item]")].map(
+    (node) => node.dataset.homeItem
+  );
 const rail = () =>
   [...document.querySelectorAll("[data-home-row] a")].map((link) =>
     link.textContent.trim()
@@ -106,7 +110,36 @@ const write = async (text: string) => {
 
 const canMake = { canMake: true };
 
-const delivery = async () => {
+const pair = () =>
+  [
+    briefReply("1", "First", {
+      priority: 1,
+      prepared: preparedReply({ revision: "one" }),
+    }),
+    briefReply("2", "Second", {
+      priority: 2,
+      prepared: preparedReply({ revision: "two" }),
+    }),
+  ] as const;
+
+const keyboard = async (button: HTMLButtonElement | undefined) => {
+  act(() => {
+    button?.focus();
+    button?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    );
+  });
+  await press(button);
+};
+
+const release = async (gate: PromiseWithResolvers<null>) => {
+  await act(async () => {
+    gate.resolve(null);
+    await gate.promise;
+  });
+};
+
+const delivery = async (beforeSend = Promise.resolve(null)) => {
   const urgent = briefReply("1", "Confirm the delivery", {
     priority: 1,
     sentAt: "2026-11-16T08:00:00.000Z",
@@ -125,6 +158,7 @@ const delivery = async () => {
   });
   const { asked } = await openHome({
     items: [appMessage("note", "Invoices overdue"), third, second, urgent],
+    beforeSend,
     brief: canMake,
   });
   return { asked, urgent, second, third };
@@ -205,7 +239,7 @@ describe("Home's mail", () => {
     expect(first?.querySelector("textarea")?.value).toBe(
       "Confirmed for Friday."
     );
-    await press(buttonIn(first ?? document, "Send"));
+    await keyboard(buttonIn(first ?? document, "Send"));
     expect({
       rail: rail(),
       title: shown().querySelector("section")?.getAttribute("aria-label"),
@@ -228,12 +262,12 @@ describe("Home's mail", () => {
       place: place(),
       counts: counts(),
     }).toStrictEqual({
-      rail: ["Pick a date", "Invoices overdue"],
+      rail: ["Review 1 draft", "Invoices overdue"],
       shown: third.id,
-      place: "Mail",
+      place: undefined,
       counts: { home: 2, sidebar: 2 },
     });
-    const last = buttonIn(shown(), "Dismiss");
+    const last = buttonIn(draftRows()[0] ?? document, "Dismiss");
     act(() => {
       last?.focus();
     });
@@ -286,7 +320,7 @@ describe("Home's mail", () => {
         (item) => item.textContent.trim() === "In an hour"
       )
     );
-    expect(rail()).toStrictEqual(["Standup", "Reschedule"]);
+    expect(rail()).toStrictEqual(["Standup", "Review 1 draft"]);
     await press(buttonIn(stack().left[0] ?? document, "Undo"));
     expect({
       rail: rail(),
@@ -398,6 +432,232 @@ describe("Home's mail", () => {
       off: isOff(buttonIn(shown(), "Send")),
     }).toStrictEqual({ item: other.id, off: true });
   });
+
+  it("keeps the third draft and its focused editor when the first send finishes late", async () => {
+    const send = Promise.withResolvers<null>();
+    const { asked, urgent, third } = await delivery(send.promise);
+    await press(toggle(draftRows()[0]));
+    await keyboard(buttonIn(draftRows()[0] ?? document, "Send"));
+    const last = draftRows().at(-1);
+    await press(toggle(last));
+    await press(buttonIn(last ?? document, "Edit"));
+    const box = last?.querySelector("textarea");
+    act(() => {
+      box?.focus();
+    });
+    await write("Tuesday works.");
+    await release(send);
+    expect({
+      sent: asked.replies.map((r) => r.itemId),
+      rail: rail(),
+      open: document.activeElement?.closest<HTMLElement>("[data-home-draft]")
+        ?.dataset.homeDraft,
+      focused: document.activeElement === box,
+      value: box?.value,
+      expanded: toggle(last)?.getAttribute("aria-expanded"),
+    }).toStrictEqual({
+      sent: [urgent.id],
+      rail: ["Review 2 drafts", "Invoices overdue"],
+      open: third.id,
+      focused: true,
+      value: "Tuesday works.",
+      expanded: "true",
+    });
+  });
+
+  it("leaves pointer focus alone when a draft is dismissed", async () => {
+    await delivery();
+    await press(toggle(draftRows()[0]));
+    const button = buttonIn(draftRows()[0] ?? document, "Dismiss");
+    act(() => {
+      button?.focus();
+      button?.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" })
+      );
+    });
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    await press(button);
+    expect({
+      expanded: toggle(draftRows()[0])?.getAttribute("aria-expanded"),
+      focus: focus.mock.instances.includes(toggle(draftRows()[0])),
+    }).toStrictEqual({ expanded: "true", focus: false });
+  });
+
+  it("keeps an in-flight reply and its calendar refusal through a dismissal and paging away", async () => {
+    const send = Promise.withResolvers<null>();
+    const [first, second] = pair();
+    const question = briefReply("3", "Question", {
+      priority: 3,
+      prepared: preparedReply({
+        confidence: "low",
+        reply: null,
+        ask: "Which day?",
+      }),
+    });
+    const { asked } = await openHome({
+      items: [first, second, question],
+      brief: canMake,
+      beforeSend: send.promise,
+      sendRefusals: ["home.slot_taken"],
+    });
+    await press(toggle(draftRows()[0]));
+    await press(buttonIn(draftRows()[0] ?? document, "Send"));
+    await press(toggle(draftRows()[1]));
+    await press(buttonIn(draftRows()[1] ?? document, "Dismiss"));
+    const row = draftRows()[0] ?? document;
+    expect({
+      rail: rail(),
+      sending: isOff(buttonIn(row, "Send")),
+      expanded: toggle(draftRows()[0])?.getAttribute("aria-expanded"),
+    }).toStrictEqual({
+      rail: ["Review 1 draft", "Question"],
+      sending: true,
+      expanded: "true",
+    });
+    await step("Next mail");
+    await release(send);
+    await step("Previous mail");
+    const back = draftRows()[0] ?? document;
+    expect({
+      error: back.querySelector('[role="alert"]')?.textContent,
+      busy: isOff(buttonIn(back, "Send anyway")),
+    }).toStrictEqual({
+      error:
+        "A time in your reply is no longer free in your calendar. Change it, or send it anyway.",
+      busy: false,
+    });
+    await press(buttonIn(back, "Send anyway"));
+    expect(
+      asked.replies.map(({ itemId, anyway }) => [itemId, anyway])
+    ).toStrictEqual([
+      [first.id, false],
+      [first.id, true],
+    ]);
+  });
+
+  it("keeps the original textarea until preview when preparation adds a second draft", async () => {
+    const prepare = Promise.withResolvers<null>();
+    const [first, second] = pair();
+    await openHome({
+      items: [first, { ...second, prepared: null }],
+      brief: canMake,
+      drafts: { [second.id]: preparedReply() },
+      beforePrepare: prepare.promise,
+    });
+    await press(buttonIn(shown(), "Edit"));
+    const box = shown().querySelector("textarea");
+    act(() => {
+      box?.focus();
+    });
+    await write("First line");
+    await release(prepare);
+    expect({
+      same: shown().querySelector("textarea") === box,
+      focused: document.activeElement === box,
+      body: box?.value,
+    }).toStrictEqual({ same: true, focused: true, body: "First line" });
+    await write("First line and more");
+    await keyboard(buttonIn(shown(), "Preview"));
+    const [row] = draftRows();
+    expect({
+      rail: rail(),
+      open: toggle(row)?.getAttribute("aria-expanded"),
+      focused: document.activeElement === toggle(row),
+      body: row?.textContent.includes("First line and more"),
+    }).toStrictEqual({
+      rail: ["Review 2 drafts"],
+      open: "true",
+      focused: true,
+      body: true,
+    });
+  });
+
+  it.each([true, false])(
+    "keeps the mail being viewed open as it joins the bundle (already ready: %s)",
+    async (ready) => {
+      const prepare = Promise.withResolvers<null>();
+      const [first, second] = pair();
+      await openHome({
+        items: [
+          { ...first, prepared: ready ? first.prepared : null },
+          { ...second, prepared: ready ? null : second.prepared },
+        ],
+        brief: canMake,
+        drafts: { [first.id]: preparedReply(), [second.id]: preparedReply() },
+        beforePrepare: prepare.promise,
+      });
+      act(() => {
+        buttonIn(shown(), "Dismiss")?.focus();
+      });
+      await release(prepare);
+      const [row] = draftRows();
+      expect({
+        id: row?.dataset.homeDraft,
+        open: toggle(row)?.getAttribute("aria-expanded"),
+        focused: document.activeElement === toggle(row),
+      }).toStrictEqual({ id: first.id, open: "true", focused: true });
+    }
+  );
+
+  it("keeps mail before the meeting through paging, keyboard dismissal, Undo and the last receipt", async () => {
+    const [first, second] = pair();
+    const meeting = briefMeeting("4", "Standup");
+    const question = briefReply("3", "Clarify", {
+      priority: 4,
+      prepared: preparedReply({ reply: null, confidence: "low", ask: "When?" }),
+    });
+    await openHome({
+      items: [first, meeting, question, second],
+      brief: canMake,
+    });
+    await step("Next mail");
+    expect(order()).toStrictEqual([question.id, meeting.id]);
+    await keyboard(buttonIn(shown(), "Dismiss"));
+    expect(document.activeElement === toggle(draftRows()[0])).toBeTruthy();
+    await press(toggle(draftRows()[0]));
+    await keyboard(buttonIn(draftRows()[0] ?? document, "Dismiss"));
+    const receipt = stack().left.find(
+      (card) => card.dataset.homeItem === first.id
+    );
+    await keyboard(buttonIn(receipt ?? document, "Undo"));
+    expect({
+      focused: document.activeElement === toggle(draftRows()[0]),
+      open: toggle(draftRows()[0])?.getAttribute("aria-expanded"),
+    }).toStrictEqual({ focused: true, open: "true" });
+    await keyboard(buttonIn(draftRows()[0] ?? document, "Dismiss"));
+    await keyboard(buttonIn(draftRows()[0] ?? document, "Dismiss"));
+    expect(order()).toStrictEqual([
+      first.id,
+      second.id,
+      question.id,
+      meeting.id,
+    ]);
+    expect(document.activeElement?.textContent).toBe("Standup");
+  });
+
+  it.each(["Send", "Dismiss"])(
+    "keeps a standalone urgent draft's struck row and receipt after %s",
+    async (action) => {
+      const [first] = pair();
+      await openHome({ items: [first], brief: canMake });
+      expect(shown().querySelector('[data-slot="badge"]')?.textContent).toBe(
+        "Urgent"
+      );
+      await press(buttonIn(shown(), action));
+      const row = document.querySelector<HTMLElement>("[data-home-row]");
+      expect({
+        id: row?.dataset.homeRow,
+        stage: row?.dataset.homeRowStage,
+        receipt: stack().left[0]?.dataset.homeItem,
+        counts: counts(),
+      }).toStrictEqual({
+        id: first.id,
+        stage: "striking",
+        receipt: first.id,
+        counts: { home: 0, sidebar: 0 },
+      });
+    }
+  );
 
   it("brings a mail marked done back as the one shown with Undo, and shows the mail of a row picked", async () => {
     const first = briefReply("1", "Confirm the delivery", { priority: 1 });
@@ -565,7 +825,7 @@ describe("Home's mail", () => {
     });
   });
 
-  it("keeps an uncertain send blocked when another draft leaves and the last becomes a single card", async () => {
+  it("keeps an uncertain send blocked when only one draft remains", async () => {
     const first = briefReply("1", "Confirm", {
       priority: 1,
       prepared: preparedReply(),
@@ -730,7 +990,7 @@ describe("Home's mail", () => {
       ),
     });
     const opened = [...asked.prepares];
-    await press(toggle(draftRows()[2]));
+    await press(toggle(draftRows()[1]));
     expect(draftRows()).toHaveLength(4);
 
     expect({ opened, after: asked.prepares.slice(1) }).toStrictEqual({
@@ -912,6 +1172,42 @@ describe("Home's mail", () => {
       done: true,
       still: "Mail",
     });
+  });
+
+  it("copies a draft when the thread cannot be sent from Home", async () => {
+    const copied = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue();
+    const item = briefReply("1", "Reply elsewhere", {
+      sending: "none",
+      prepared: preparedReply({ reply: "Use the mailbox." }),
+    });
+    await openHome({ items: [item], brief: canMake });
+    await press(buttonIn(shown(), "Copy"));
+    expect(copied).toHaveBeenCalledWith("Use the mailbox.");
+    expect(whyHeld()).toBe(
+      "This mail can't be answered from Home. Answer it in your mailbox."
+    );
+  });
+
+  it("summarizes additional recipients and announces urgency once on the collapsed row", async () => {
+    const [first, second] = pair();
+    const prepared = preparedReply({
+      recipients: {
+        to: ["a@client.test", "b@client.test"],
+        cc: ["c@client.test"],
+        bcc: ["d@client.test"],
+      },
+    });
+    await openHome({ items: [{ ...first, prepared }, second], brief: canMake });
+    const [row] = draftRows();
+    expect(toggle(row)?.textContent).toContain(
+      "a@client.test and b@client.test +2"
+    );
+    expect(toggle(row)?.textContent).toContain("Urgent");
+    expect(
+      row?.querySelector('[data-slot="badge"]')?.getAttribute("aria-hidden")
+    ).toBe("true");
   });
 
   it("says why a reply can't go out from Home, and to whom it would", async () => {

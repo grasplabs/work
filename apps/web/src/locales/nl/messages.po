@@ -1849,6 +1849,10 @@ msgstr "{title} op {connection}"
 msgid "{title}: Show the sections"
 msgstr "{title}: secties tonen"
 
+#: src/home/home-draft-bundle.tsx
+msgid "{to} +{others}"
+msgstr "{to} +{others}"
+
 #: src/brain/interviews.tsx
 msgid "{toSend, plural, one {# link to send} other {# links to send}}"
 msgstr "{toSend, plural, one {# link te versturen} other {# links te versturen}}"
@@ -25479,6 +25483,7 @@ msgstr "Wordt geüpload…"
 msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Uploads die met een team of iedereen gedeeld zijn en die alleen een beheerder kan wissen."
 
+#: src/home/home-card-head.tsx
 #: src/home/home-draft-bundle.tsx
 msgid "Urgent"
 msgstr "Dringend"

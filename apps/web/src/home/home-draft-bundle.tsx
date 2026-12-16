@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/ui/components/collapsible";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -14,6 +15,7 @@ import type { Fact } from "../chat/approval-parts.tsx";
 import { Facts } from "../chat/approval-parts.tsx";
 import { DraftHead } from "../chat/call-head.tsx";
 import { People } from "../chat/draft-people.tsx";
+import { formatList } from "../format.ts";
 import { arrival } from "./collapsible-section.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { MailItem, MailReply } from "./home-mail-stack.ts";
@@ -62,7 +64,11 @@ export const DraftBundle = ({
       >
         <div {...stylex.props(cardStyles.bar)}>
           <HomeSourceMark source={first.source} />
-          <Text size="lg">{title}</Text>
+          <span tabIndex={-1} {...stylex.props(focusRingText)}>
+            <Text as="span" size="lg">
+              {title}
+            </Text>
+          </span>
         </div>
         <div {...stylex.props(cardStyles.under, cardStyles.parts, styles.rows)}>
           {children}
@@ -93,6 +99,9 @@ export const DraftRow = ({
   const { t } = useLingui();
   const { entry } = item.subject;
   const urgent = t`Urgent`;
+  const recipients = reply.prepared?.recipients;
+  const to = recipients ? formatList(recipients.to) : item.title;
+  const others = recipients ? recipients.cc.length + recipients.bcc.length : 0;
   return (
     <Collapsible
       asChild
@@ -108,15 +117,15 @@ export const DraftRow = ({
         {...stylex.props(styles.frame)}
       >
         <DraftHead
-          lead={reply.prepared?.recipients?.to.join(", ") ?? item.title}
+          lead={others === 0 ? to : t`${to} +${others}`}
           rest={entry.subject ?? item.title}
           mark={<HomeSourceMark source={item.source} />}
           open={disclosure.open}
           name={item.urgent ? urgent : undefined}
           end={
             item.urgent ? (
-              <Badge size="sm" variant="warning">
-                {urgent}
+              <Badge asChild size="sm" variant="warning">
+                <span aria-hidden="true">{urgent}</span>
               </Badge>
             ) : undefined
           }

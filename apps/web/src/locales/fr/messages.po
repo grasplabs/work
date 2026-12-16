@@ -1849,6 +1849,10 @@ msgstr "{title} sur {connection}"
 msgid "{title}: Show the sections"
 msgstr "{title} : afficher les sections"
 
+#: src/home/home-draft-bundle.tsx
+msgid "{to} +{others}"
+msgstr "{to} +{others}"
+
 #: src/brain/interviews.tsx
 msgid "{toSend, plural, one {# link to send} other {# links to send}}"
 msgstr "{toSend, plural, one {# lien à envoyer} other {# liens à envoyer}}"
@@ -25479,6 +25483,7 @@ msgstr "Import en cours…"
 msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Fichiers importés partagés avec une équipe ou tout le monde, que seul un administrateur peut effacer."
 
+#: src/home/home-card-head.tsx
 #: src/home/home-draft-bundle.tsx
 msgid "Urgent"
 msgstr "Urgent"
