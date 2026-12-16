@@ -20,6 +20,7 @@ import { brainItem, fitBrainItem, fitContents } from "./brain-item.ts";
 import type { BrainContent } from "./brain-item.ts";
 import { isClosed } from "./closed-schema.ts";
 import { maxContentBytes } from "./content.ts";
+import type { ConnectorTool } from "./define.ts";
 import type { EventManifest, PlacesManifest, Route } from "./manifest.ts";
 import {
   connectorIsolateRequests,
@@ -50,12 +51,7 @@ import {
   utf8Bytes,
 } from "./protocol.ts";
 import type { OwnRouteProblem } from "./protocol.ts";
-import {
-  contractSchemaOf,
-  issuesText,
-  outsideSync,
-  ToolError,
-} from "./server.ts";
+import { issuesText, outsideSync, ToolError } from "./server.ts";
 import type {
   JsonObject,
   PollAnswer,
@@ -63,6 +59,7 @@ import type {
   ServedEvent,
   ToolErrorDetails,
 } from "./server.ts";
+import { contractSchemaOf } from "./tool-contract.ts";
 import { isDeliveringPath } from "./tool-rules.ts";
 
 /**
@@ -146,7 +143,7 @@ export interface EventDeclaration<
 > {
   description: string;
   /** The connector's read-only tool whose permission carries the event. */
-  action: string;
+  action: string | ConnectorTool<true>;
   /** Strict: a poll with any other argument is refused. */
   args?: Args;
   payload: Payload;
@@ -162,23 +159,27 @@ export interface EventDeclaration<
    * vendor's 410 for a history position too old restarts the listing
    * from that time and answers its events, rather than `truncated`.
    */
-  poll: (
-    request: { cursor: string | null; args: ObjectOutput<Args> },
-    api: Api
+  handler: (
+    ctx: { api: Api; cursor: string | null },
+    args: ObjectOutput<Args>
   ) => Promise<EventPoll<Payload>>;
 }
 
 /** What an event knows of its connector, and of the tool that carries it. */
 export interface EventConnector extends ApiConnector {
   /** The event's read action: its routes, and its resource argument. */
-  read: { routes: readonly RouteText[]; resource: string | undefined };
+  read: {
+    action: string;
+    routes: readonly RouteText[];
+    resource: string | undefined;
+  };
 }
 
 /** An event or a sync, as `event` or `sync` declares it and `defineConnector` takes it. */
 export interface ConnectorEvent {
   readonly kind: "event" | "sync";
   /** The tool whose permission carries it (`EventDeclaration.action`). */
-  readonly action: string;
+  readonly action: string | ConnectorTool<true>;
   /** It as the runtime's server serves it, named `name`. */
   readonly serve: (name: string, connector: EventConnector) => ServedEvent;
 }
@@ -793,7 +794,7 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
     kind: "event",
     answers: "payload",
     description: declaration.description,
-    action: declaration.action,
+    action: connector.read.action,
     // SAFETY: an event without `args` takes none: its `Args` is the
     // default, no properties, which the empty shape is.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -804,7 +805,7 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
     poll: async ({ args, cursor }, api) => {
       let answer: unknown;
       try {
-        answer = await declaration.poll({ cursor, args }, api);
+        answer = await declaration.handler({ cursor, api }, args);
       } catch (error) {
         return pollFailure(error, false);
       }
@@ -962,7 +963,7 @@ export interface SyncDeclaration<
 > {
   description: string;
   /** The connector's read-only tool whose permission carries the sync. */
-  action: string;
+  action: string | ConnectorTool<true>;
   /**
    * Which of the action's resources it reads (a board, a mailbox): a
    * string, declared exactly when the action has a `resource`.
@@ -1022,13 +1023,9 @@ export interface SyncDeclaration<
    * null, fails as any other failure does, as there is nowhere further
    * back to start from.
    */
-  read: (
-    request: {
-      checkpoint: string | null;
-      mode: SyncMode;
-      args: SyncArgs<Place>;
-    },
-    api: Api
+  handler: (
+    ctx: { api: Api; checkpoint: string | null; mode: SyncMode },
+    args: SyncArgs<Place>
   ) => Promise<SyncPage<Item>>;
   /**
    * For a sync of Brain items (`record: brainItem`) alone: how the Brain
@@ -1613,7 +1610,7 @@ const builtSync = <
     kind: "sync",
     answers: "record",
     description: declaration.description,
-    action: declaration.action,
+    action: connector.read.action,
     args,
     payload: record,
     fromNull: "from the start",
@@ -1660,9 +1657,9 @@ const builtSync = <
       }
       let answer: unknown;
       try {
-        answer = await declaration.read(
-          { checkpoint: cursor, mode, args: placeArgsOf(given) },
-          api
+        answer = await declaration.handler(
+          { checkpoint: cursor, mode, api },
+          placeArgsOf(given)
         );
       } catch (error) {
         // The first page of a listing, read from null, is where a restart

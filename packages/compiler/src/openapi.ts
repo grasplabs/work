@@ -12,6 +12,15 @@ import {
   signInScopesSchema,
 } from "@grasp-os/runtime/connector";
 import type { DeclaredSpec } from "@grasp-os/runtime/connector";
+import {
+  isNamePart,
+  isRouteMethod,
+  pathSegments,
+  standardActions,
+  toolName,
+  truncate,
+} from "@grasp-os/runtime/connector/names";
+import type { HttpMethod, Segment } from "@grasp-os/runtime/connector/names";
 import type { SpecList } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 
@@ -25,16 +34,7 @@ import {
   schemaOf,
 } from "./openapi-schemas.ts";
 import type { Modifiable, Reading, Schema } from "./openapi-schemas.ts";
-import {
-  isNamePart,
-  isRouteMethod,
-  pathSegments,
-  routeName,
-  standardActions,
-  toolName,
-} from "./tool-names.ts";
-import type { HttpMethod, Segment } from "./tool-names.ts";
-import { truncate } from "./truncate.ts";
+import { routeName } from "./tool-names.ts";
 
 /** The methods OpenAPI names an operation by, in its own order. */
 const specMethods = [

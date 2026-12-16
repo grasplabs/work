@@ -15,6 +15,7 @@ import {
   soleParent,
 } from "./drive-readers.ts";
 import type { Folder, Reader } from "./drive-readers.ts";
+import { driveTools } from "./drive.ts";
 import { nextOf, userinfoHost } from "./google.ts";
 
 // A person's own Drive as the Brain's items (GRA-2311), on the declared
@@ -387,7 +388,7 @@ export const ownDriveItems = sync({
   // The tool of the person's own Drive, which names no drive: the sync
   // takes no place, and is read on a person's own connection alone. Its
   // route is the change feed this sync reads.
-  action: "drive.changes.list",
+  action: driveTools["drive.changes.list"],
   // Where the change feed stands, the listing of the person's own files
   // and of the folders the account can list, and who they are: none names
   // a parameter. This code holds each file to the person's own (above);
@@ -395,7 +396,7 @@ export const ownDriveItems = sync({
   // limited.
   routes: [`GET ${startRoute}`, `GET ${filesRoute}`, `GET ${userinfoRoute}`],
   record: brainItem,
-  read: async ({ checkpoint, mode }, api) =>
+  handler: async ({ api, checkpoint, mode }) =>
     await drivePage(api, ownFeed(api), { checkpoint, mode }),
   // A file by its ID, which connect's egress binds to the IDs asked for:
   // its metadata, its bytes, and its export.

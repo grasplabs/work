@@ -1,5 +1,6 @@
 import { importsAsItRuns } from "@grasp-os/compiler/connector-imports";
 import {
+  clientManifestMaxBytes as manifestMaxBytes,
   connectorManifestSchema,
   hostTemplateOf,
 } from "@grasp-os/runtime/connector";
@@ -148,12 +149,6 @@ import {
 //   audit event names the version that ran it, the claiming one for a
 //   repeat or a recovery, and why a version kept wasn't run (index.ts
 //   `versionAudited`).
-
-/**
- * Most bytes of a version's manifest as kept: with its code (at most
- * `connectorCodeMaxLength`), a row stays within D1's 2 MB.
- */
-const manifestMaxBytes = 512 * 1024;
 
 const encoder = new TextEncoder();
 

@@ -1,5 +1,5 @@
 import type { AppProvider } from "@grasp-os/shared/connect";
-import { isPlainObject, isRecord } from "@grasp-os/shared/json";
+import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
 import { checkedManifest } from "#connector-manifest";
@@ -16,6 +16,8 @@ import type {
 } from "./manifest.ts";
 import {
   accountAddressesMethod,
+  clientManifestMaxBytes,
+  utf8Bytes,
   attachmentsMetaKey,
   confirmedMetaKey,
   declarationMethod,
@@ -342,46 +344,6 @@ export const checkOneWrite = (
   }
 };
 
-/** A JSON Schema as a generated contract holds it: JSON data. */
-type ContractSchema = ActionManifest["contract"]["input"];
-
-/** Whether `value` is JSON data: what `JSON.parse` could have made. */
-const isJsonData = (value: unknown): boolean => {
-  if (Array.isArray(value)) {
-    return value.every(isJsonData);
-  }
-  if (isPlainObject(value)) {
-    return Object.values(value).every(isJsonData);
-  }
-  return (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    (typeof value === "number" && Number.isFinite(value))
-  );
-};
-
-/** Whether each of an object's values is JSON data. */
-const isJsonObject = (
-  value: Record<string, unknown>
-): value is ContractSchema => Object.values(value).every(isJsonData);
-
-/**
- * A tool's input or output schema as its generated contract holds it:
- * JSON data, without the `$schema` marker, which says nothing about the
- * values it allows.
- */
-export const contractSchemaOf = (
-  schema: Record<string, unknown>
-): ContractSchema => {
-  const { $schema: _marker, ...rest } = schema;
-  const contract: Record<string, unknown> = structuredClone(rest);
-  if (!isJsonObject(contract)) {
-    throw new Error("A tool's schema must be JSON data");
-  }
-  return contract;
-};
-
 /** What an error result says of the call besides its message. */
 export type FailureKind =
   | "failed"
@@ -570,56 +532,15 @@ const byName = <Named extends { name: string }>(
   return named;
 };
 
-/**
- * A connector's MCP server, from its tools, syncs and events, its
- * sign-in's reader of the account's addresses where it has one, and what
- * it answers `declarationMethod` with, where it is declared. Throws
- * if two tools, two syncs or two events share a name, or, outside a
- * connector's isolate, if the manifest they make isn't valid (a route to
- * a host it doesn't list, an event carried by a write). In the isolate
- * the manifest is built only when read (manifest-check.isolate.ts).
- */
-export const serveConnector = (
-  base: ConnectorBase,
-  toolList: readonly Tool[],
-  syncList: readonly Sync[] = [],
-  eventList: readonly ServedEvent[] = [],
+const connectorFetch = (
+  serverName: string,
+  tools: ReadonlyMap<string, Tool>,
+  syncs: ReadonlyMap<string, Sync>,
+  events: ReadonlyMap<string, ServedEvent>,
   addresses?: AddressesReader,
-  shapes?: () => DeclaredShapes
-): Connector => {
-  const tools = byName("tools", toolList);
-  const syncs = byName("syncs", syncList);
-  const events = byName("events", eventList);
-  const manifest = checkedManifest(() => ({
-    ...base,
-    actions: Object.fromEntries(
-      toolList.map(({ name, action }) => [name, action])
-    ),
-    ...(syncs.size === 0
-      ? {}
-      : {
-          syncs: Object.fromEntries(
-            [...syncs.values()].map(({ name, manifest: declared }) => [
-              name,
-              declared,
-            ])
-          ),
-        }),
-    ...(events.size === 0
-      ? {}
-      : {
-          events: Object.fromEntries(
-            [...events.values()].map(({ name, manifest: declared }) => [
-              name,
-              declared,
-            ])
-          ),
-        }),
-    ...(addresses === undefined
-      ? {}
-      : { addresses: { routes: [...addresses.routes] } }),
-  }));
-
+  shapes?: () => DeclaredShapes,
+  manifest?: () => ConnectorManifest
+): Connector["fetch"] => {
   const syncOf = ({ name }: JsonObject): Sync | undefined =>
     typeof name === "string" ? syncs.get(name) : undefined;
 
@@ -743,7 +664,7 @@ export const serveConnector = (
         return answer(id, {
           protocolVersion: mcpProtocolVersion,
           capabilities,
-          serverInfo: { name: base.name, version: "1.0.0" },
+          serverInfo: { name: serverName, version: "1.0.0" },
         });
       }
       case "ping": {
@@ -778,7 +699,9 @@ export const serveConnector = (
         return answer(id, await found.call(params));
       }
       case manifestMethod: {
-        return answer(id, manifest());
+        return manifest
+          ? answer(id, manifest())
+          : refusal(id, methodNotFound, "No such method");
       }
       case declarationMethod: {
         return respondWithShapes(id);
@@ -798,30 +721,118 @@ export const serveConnector = (
     }
   };
 
+  return async (request) => {
+    if (request.method !== "POST") {
+      return new Response(null, { status: 405 });
+    }
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return refusal(null, parseError, "Not JSON");
+    }
+    const message = requestOf(body);
+    if (message === undefined) {
+      return refusal(null, invalidRequest, "Not a JSON-RPC request");
+    }
+    const { id, method, params } = message;
+    // A notification (no ID) gets no answer.
+    if (id === undefined) {
+      return new Response(null, { status: 202 });
+    }
+    return await respond(id, method, params);
+  };
+};
+
+/**
+ * A connector's MCP server, from its tools, syncs and events, its
+ * sign-in's reader of the account's addresses where it has one, and what
+ * it answers `declarationMethod` with, where it is declared. Throws
+ * if two tools, two syncs or two events share a name, or, outside a
+ * connector's isolate, if the manifest they make isn't valid (a route to
+ * a host it doesn't list, an event carried by a write). In the isolate
+ * the manifest is built only when read (manifest-check.isolate.ts).
+ */
+export const serveConnector = (
+  base: ConnectorBase,
+  toolList: readonly Tool[],
+  syncList: readonly Sync[] = [],
+  eventList: readonly ServedEvent[] = [],
+  addresses?: AddressesReader,
+  shapes?: () => DeclaredShapes
+): Connector => {
+  const tools = byName("tools", toolList);
+  const syncs = byName("syncs", syncList);
+  const events = byName("events", eventList);
+  const manifest = checkedManifest(() => {
+    const result = {
+      ...base,
+      actions: Object.fromEntries(
+        toolList.map(({ name, action }) => [name, action])
+      ),
+      ...(syncs.size === 0
+        ? {}
+        : {
+            syncs: Object.fromEntries(
+              [...syncs.values()].map(({ name, manifest: declared }) => [
+                name,
+                declared,
+              ])
+            ),
+          }),
+      ...(events.size === 0
+        ? {}
+        : {
+            events: Object.fromEntries(
+              [...events.values()].map(({ name, manifest: declared }) => [
+                name,
+                declared,
+              ])
+            ),
+          }),
+      ...(addresses === undefined
+        ? {}
+        : { addresses: { routes: [...addresses.routes] } }),
+    };
+    // Optional execution metadata must not push an otherwise valid client
+    // connector past its approval limit. The bundled handlers still work.
+    if (
+      base.name.startsWith("cc_") &&
+      toolList.some(({ action }) => action.http !== undefined) &&
+      utf8Bytes(JSON.stringify(result)) > clientManifestMaxBytes
+    ) {
+      for (const [name, action] of Object.entries(result.actions)) {
+        const plain = { ...action };
+        delete plain.http;
+        result.actions[name] = plain;
+      }
+    }
+    return result;
+  });
+
   return {
     get manifest() {
       return manifest();
     },
-    fetch: async (request) => {
-      if (request.method !== "POST") {
-        return new Response(null, { status: 405 });
-      }
-      let body: unknown;
-      try {
-        body = await request.json();
-      } catch {
-        return refusal(null, parseError, "Not JSON");
-      }
-      const message = requestOf(body);
-      if (message === undefined) {
-        return refusal(null, invalidRequest, "Not a JSON-RPC request");
-      }
-      const { id, method, params } = message;
-      // A notification (no ID) gets no answer.
-      if (id === undefined) {
-        return new Response(null, { status: 202 });
-      }
-      return await respond(id, method, params);
-    },
+    fetch: connectorFetch(
+      base.name,
+      tools,
+      syncs,
+      events,
+      addresses,
+      shapes,
+      manifest
+    ),
   };
 };
+
+// The platform GET runner serves one already approved action. It has no
+// sign-in, discovery manifest, events or syncs to reconstruct.
+export const serveRead = (name: string, read: Tool) => ({
+  fetch: connectorFetch(
+    name,
+    new Map([[read.name, read]]),
+    new Map(),
+    new Map()
+  ),
+});

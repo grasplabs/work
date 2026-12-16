@@ -11,6 +11,9 @@ import {
   contentAs,
   defineConnector,
   egressTooLargeMessage,
+  http,
+  event,
+  httpServer,
   isPaid,
   page,
   tool,
@@ -105,7 +108,7 @@ const getStock = tool({
   routes: ["GET /v1/stock/{sku}"],
   args: { sku: v.string().max(64) },
   returns: Stock,
-  handler: async ({ sku }, api) =>
+  handler: async ({ api }, { sku }) =>
     await api.get("/v1/stock/{sku}", { path: { sku }, returns: Stock }),
 });
 
@@ -119,7 +122,7 @@ const listStock = tool({
     cursor: v.string().optional(),
   },
   returns: page(Stock),
-  handler: async (args, api) => {
+  handler: async ({ api }, args) => {
     const { data, next_cursor: next } = await api.get("/v1/stock", {
       query: args,
       returns: v.object({
@@ -141,7 +144,7 @@ const setStock = tool({
   returns: Stock,
   find: async ({ sku }, api) =>
     await api.get("/v1/stock/{sku}", { path: { sku }, returns: Stock }),
-  handler: async ({ sku, onHand }, api) =>
+  handler: async ({ api }, { sku, onHand }) =>
     await api.put("/v1/stock/{sku}", {
       path: { sku },
       body: { onHand },
@@ -157,7 +160,7 @@ const writeThenRead = tool({
   routes: ["GET /v1/stock/{sku}", "PUT /v1/stock/{sku}"],
   args: { sku: v.string() },
   returns: Stock,
-  handler: async ({ sku }, api) => {
+  handler: async ({ api }, { sku }) => {
     await api.put("/v1/stock/{sku}", { path: { sku }, body: { onHand: 1 } });
     return await api.get("/v1/stock/{sku}", { path: { sku }, returns: Stock });
   },
@@ -171,7 +174,7 @@ const writeDuringRead = tool({
   routes: ["GET /v1/stock/{sku}", "PUT /v1/stock/{sku}"],
   args: { sku: v.string() },
   returns: Stock,
-  handler: async ({ sku }, api) => {
+  handler: async ({ api }, { sku }) => {
     const [, written] = await Promise.all([
       api.get("/v1/stock/{sku}", { path: { sku } }),
       api.put("/v1/stock/{sku}", {
@@ -198,7 +201,7 @@ const findByWriting = tool({
       body: { onHand: 1 },
       returns: Stock,
     }),
-  handler: async ({ sku }, api) =>
+  handler: async ({ api }, { sku }) =>
     await api.put("/v1/stock/{sku}", {
       path: { sku },
       body: { onHand: 1 },
@@ -214,7 +217,7 @@ const readDuringWrite = tool({
   routes: ["GET /v1/stock/{sku}", "PUT /v1/stock/{sku}"],
   args: { sku: v.string() },
   returns: Stock,
-  handler: async ({ sku }, api) => {
+  handler: async ({ api }, { sku }) => {
     const [written] = await Promise.all([
       api.put("/v1/stock/{sku}", {
         path: { sku },
@@ -235,7 +238,7 @@ const throwAfterWrite = tool({
   routes: ["GET /v1/stock/{sku}", "PUT /v1/stock/{sku}"],
   args: { sku: v.string() },
   returns: Stock,
-  handler: async ({ sku }, api) => {
+  handler: async ({ api }, { sku }) => {
     const read = await api
       .get("/v1/stock/{sku}", { path: { sku } })
       .then(() => {})
@@ -253,7 +256,7 @@ const zeroStock = tool({
   routes: ["POST /v1/stock/{sku}/zero"],
   args: { sku: v.string() },
   returns: v.object({ answer: v.string() }),
-  handler: async ({ sku }, api) => ({
+  handler: async ({ api }, { sku }) => ({
     answer: String(await api.post("/v1/stock/{sku}/zero", { path: { sku } })),
   }),
 });
@@ -266,7 +269,7 @@ const strayRead = tool({
   routes: ["GET /v1/stock/{sku}"],
   args: { sku: v.string() },
   returns: Stock,
-  handler: async ({ sku }, api) =>
+  handler: async ({ api }, { sku }) =>
     await api.get("/v1/admin/{sku}", { path: { sku }, returns: Stock }),
 });
 
@@ -306,7 +309,7 @@ const vendorAnswers = (...responses: Response[]) => {
 };
 
 const rpc = async (
-  connector: Connector,
+  connector: Pick<Connector, "fetch">,
   method: string,
   params: Record<string, unknown>
 ) => {
@@ -328,6 +331,291 @@ const call = async (
 ) => await rpc(stock, "tools/call", { name, arguments: args, _meta: meta });
 
 const key = "a".repeat(64);
+
+describe("registered GETs", () => {
+  const request = http.get("/v2/warehouses/{warehouse}/stock", {
+    query: ["cursor"],
+    items: "data",
+    next: "after",
+  });
+  const options = {
+    description: "Lists products",
+    readOnly: true,
+    reach: "company",
+    args: { warehouse: v.string().segment(), cursor: v.string().optional() },
+    returns: page(Stock),
+  } as const;
+  const list = tool({ ...options, handler: request });
+  const base = { name: "stock", title: "Stock", hosts: [host], auth: keyAuth };
+  const changed = event({
+    description: "Stock changed",
+    action: list,
+    payload: Stock,
+    handler: async ({ cursor }) =>
+      await Promise.resolve({
+        events: [],
+        hasMore: false,
+        cursor: cursor ?? "start",
+      }),
+  });
+  const name = "warehouses.stock.list";
+  const defined = defineConnector({
+    ...base,
+    tools: [list, getStock],
+    events: { changed },
+  });
+
+  it("uses the same names for the manifest, tool references and server", async () => {
+    expect(Object.keys(defined.manifest.actions)).toStrictEqual([
+      name,
+      "stock.get",
+    ]);
+    expect(defined.manifest.events?.changed?.action).toBe(name);
+    expect(defined.manifest.actions["stock.get"]?.http).toBeUndefined();
+    expect(defined.declaration.tools?.[name]).toBe(list);
+    await expect(rpc(defined, "tools/list", {})).resolves.toMatchObject({
+      tools: [{ name }, { name: "stock.get" }],
+    });
+  });
+
+  it("keeps the public contract and route when replacing an explicit handler", () => {
+    const manual = tool({
+      ...options,
+      routes: [`GET ${request.path}`],
+      handler: async () => await Promise.resolve({ items: [], next: null }),
+    });
+    const original = defineConnector({ ...base, tools: { [name]: manual } });
+    const optimized = defined.manifest.actions[name];
+    expect(optimized?.http).toBeDefined();
+    const publicAction = { ...optimized };
+    delete publicAction.http;
+    expect(publicAction).toStrictEqual(original.manifest.actions[name]);
+  });
+
+  it("refuses ambiguous names, missing references and unused arguments", () => {
+    expect(() => defineConnector({ ...base, tools: [list, list] })).toThrow(
+      "Duplicate tool"
+    );
+    expect(() =>
+      defineConnector({ ...base, tools: [getStock], events: { changed } })
+    ).toThrow("exactly once");
+    expect(() =>
+      defineConnector({
+        ...base,
+        tools: { "stock.list": list, "stock.alt.list": list },
+        events: { changed },
+      })
+    ).toThrow("exactly once");
+    expect(() =>
+      defineConnector({
+        ...base,
+        tools: [tool({ ...options, handler: http.get(request.path) })],
+      })
+    ).toThrow("Every GET argument");
+  });
+
+  it("refuses conflicting route declarations and unsafe page fields", () => {
+    const mixed = {
+      ...options,
+      handler: request,
+      routes: ["GET /other"],
+    } as const;
+    // @ts-expect-error The same conflict must also be refused for untyped callers.
+    expect(() => tool(mixed)).toThrow("declares its own route");
+    expect(() =>
+      defineConnector({
+        ...base,
+        tools: [
+          tool({
+            ...options,
+            handler: { ...request, items: "constructor", next: "after" },
+          }),
+        ],
+      })
+    ).toThrow(Error);
+  });
+
+  it("leaves nested default handling inside the original connector", () => {
+    const nested = page(
+      v.object({ sku: v.string().default("draft"), onHand: v.number() })
+    );
+    const withDefault = tool({ ...options, returns: nested, handler: request });
+    expect(
+      defineConnector({ ...base, tools: [withDefault] }).manifest.actions[name]
+        ?.http
+    ).toBeUndefined();
+  });
+
+  it("keeps a large client connector callable without optional GET metadata", async () => {
+    const fields = Object.fromEntries(
+      Array.from({ length: 120 }, (_, i) => [`field${i}`, v.string()])
+    );
+    const large = tool({
+      ...options,
+      returns: page(v.object(fields)),
+      handler: request,
+    });
+    const client = { ...base, name: "cc_0123456789abcdef0123456789abcdef" };
+    expect(
+      defineConnector({ ...client, tools: [large] }).manifest.actions[name]
+        ?.http
+    ).toBeDefined();
+    const tools = Object.fromEntries(
+      Array.from({ length: 40 }, (_, i) => [`stock${i}.list`, large])
+    );
+    const many = defineConnector({ ...client, tools });
+    expect(many.manifest.actions["stock0.list"]?.http).toBeUndefined();
+    await expect(rpc(many, "tools/list", {})).resolves.toHaveProperty(
+      "tools.length",
+      40
+    );
+  });
+
+  it("allows an item GET with a numeric id, and refuses a list passed off as one item", () => {
+    const item = tool({
+      ...options,
+      answersItem: true,
+      returns: v.object({ id: v.number() }),
+      handler: http.get(request.path, { query: ["cursor"] }),
+    });
+    expect(
+      defineConnector({ ...base, tools: { "stock.get": item } }).manifest
+        .actions["stock.get"]?.http
+    ).toBeDefined();
+    const wrong = tool({ ...options, answersItem: true, handler: request });
+    expect(() => defineConnector({ ...base, tools: [wrong] })).toThrow(
+      "identifier at the top level"
+    );
+  });
+
+  it("rechecks the plan against the declared operation when a manifest is read", () => {
+    const action = defined.manifest.actions[name];
+    if (!action?.http) {
+      throw new Error("Missing GET");
+    }
+    const invalid = [
+      { ...action, answersFile: true },
+      { ...action, answersItem: true },
+      { ...action, resource: "missing" },
+      {
+        ...action,
+        http: { ...action.http, page: { items: "constructor", next: "after" } },
+      },
+      {
+        ...action,
+        http: {
+          ...action.http,
+          output: JSON.stringify(
+            page(
+              v.object({ sku: v.string().default("draft"), onHand: v.number() })
+            ).descriptor
+          ),
+        },
+      },
+      { ...action, routes: [{ host, method: "POST", path: "/stock" }] },
+      { ...action, http: { ...action.http, output: "{}" } },
+      { ...action, http: { ...action.http, query: ["warehouse"] } },
+      { ...action, http: { ...action.http, query: ["cursor", "cursor"] } },
+      { ...action, http: { ...action.http, host: "other.test" } },
+      {
+        ...action,
+        contract: { ...action.contract, output: action.contract.input },
+      },
+    ];
+    for (const bad of invalid) {
+      expect(
+        connectorManifestSchema.safeParse({
+          ...defined.manifest,
+          actions: { ...defined.manifest.actions, [name]: bad },
+        }).success
+      ).toBeFalsy();
+    }
+  });
+
+  it("preserves argument checks, URL encoding, paging, projection and provider failures", async () => {
+    const action = defined.manifest.actions[name];
+    if (!action?.http) {
+      throw new Error("Missing GET");
+    }
+    const requests: string[] = [];
+    const runner = httpServer(
+      { connector: defined.manifest, name, action },
+      async (outgoing) => {
+        requests.push(outgoing.url);
+        return await Promise.resolve(
+          requests.length === 1
+            ? Response.json({
+                data: [{ sku: "a", onHand: 2, secret: "private" }],
+                after: "b",
+              })
+            : new Response(null, { status: 429 })
+        );
+      }
+    );
+    const read = async (args: Record<string, unknown>) =>
+      await rpc(runner, "tools/call", { name, arguments: args });
+    await expect(read({ warehouse: ".." })).resolves.toMatchObject({
+      isError: true,
+    });
+    await expect(read({ warehouse: "test", extra: 1 })).resolves.toMatchObject({
+      isError: true,
+    });
+    const result = await read({ warehouse: "west", cursor: "a&b" });
+    expect(requests).toStrictEqual([
+      `https://${host}/v2/warehouses/west/stock?cursor=a%26b`,
+    ]);
+    expect(result.structuredContent).toStrictEqual({
+      items: [{ sku: "a", onHand: 2 }],
+      next: "b",
+    });
+    await expect(read({ warehouse: "west" })).resolves.toMatchObject({
+      isError: true,
+    });
+  });
+
+  it.each(["{host}", "{tenant}.stock.test"])(
+    "leaves %s for egress and binds only the path parameters",
+    async (template) => {
+      const original = defined.manifest.actions[name];
+      const route = original?.routes[0];
+      if (!original || !route) {
+        throw new Error("Missing GET");
+      }
+      const connector = {
+        ...defined.manifest,
+        hosts: [template],
+        credentialHosts: [template],
+      };
+      const sent: string[] = [];
+      const runner = httpServer(
+        {
+          connector,
+          name,
+          action: { ...original, routes: [{ ...route, host: template }] },
+        },
+        async (req) => {
+          sent.push(new URL(req.url).pathname);
+          return await Promise.resolve(Response.json({ data: [] }));
+        }
+      );
+      const answer = await rpc(runner, "tools/call", {
+        name,
+        arguments: { warehouse: "north" },
+      });
+      expect(answer.structuredContent).toStrictEqual({ items: [], next: null });
+      expect(sent).toStrictEqual(["/v2/warehouses/north/stock"]);
+    }
+  );
+
+  it("keeps vendor error callbacks in the connector isolate", () => {
+    const custom = defineConnector({
+      ...base,
+      tools: [list],
+      errors: { code: () => "custom" },
+    });
+    expect(custom.manifest.actions[name]?.http).toBeUndefined();
+  });
+});
 
 describe("a tool's definition", () => {
   it("refuses a tool that declares two write routes", () => {
@@ -432,13 +720,14 @@ const relabel = (args: Record<string, ReturnType<typeof v.string>>) =>
 /** A tool that answers the stock, declared as `changes` say. */
 const declared = (
   changes: Pick<
-    Parameters<typeof tool>[0],
+    Extract<Parameters<typeof tool>[0], { routes: unknown }>,
     "readOnly" | "reach" | "routes" | "args"
   >
 ) =>
   tool({
     description: "Declared",
     ...changes,
+    ...(changes.readOnly ? { readOnly: true } : { readOnly: false }),
     returns: Stock,
     handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
   });
@@ -2277,7 +2566,7 @@ const notesTools = {
     routes: ["GET /v1/sheets/{sheetId}"],
     args: { sheetId: v.string() },
     returns: Sheet,
-    handler: async ({ sheetId }, api) =>
+    handler: async ({ api }, { sheetId }) =>
       await api.get("/v1/sheets/{sheetId}", {
         path: { sheetId },
         returns: Sheet,
@@ -2290,7 +2579,7 @@ const notesTools = {
     routes: ["GET /v1/notes"],
     args: {},
     returns: page(Note),
-    handler: async (_args, api) =>
+    handler: async ({ api }, _args) =>
       await api.get("/v1/notes", { returns: page(Note) }),
   }),
   "notes.get": tool({
@@ -2301,7 +2590,7 @@ const notesTools = {
     routes: ["GET /v1/notes/{id}"],
     args: { id: v.string() },
     returns: v.object({ id: v.string().optional(), text: v.string() }),
-    handler: async ({ id }, api) =>
+    handler: async ({ api }, { id }) =>
       await api.get("/v1/notes/{id}", {
         path: { id },
         returns: v.object({ id: v.string().optional(), text: v.string() }),
@@ -2316,7 +2605,7 @@ const notesTools = {
     redirects: { "GET /v1/notes/{id}/file": ["*.files.notes.test"] },
     args: { id: v.string(), as: v.enum(["text", "base64"]) },
     returns: FileAnswer,
-    handler: async ({ id, as }, api) => ({
+    handler: async ({ api }, { id, as }) => ({
       name: "note.bin",
       contentType: "application/octet-stream",
       ...contentAs(
@@ -2345,7 +2634,7 @@ const notesTools = {
       stamp: v.string().nullable(),
       confirmed: v.boolean(),
     }),
-    handler: async ({ text, attachments: named }, api, toolCall) => {
+    handler: async ({ api, call: toolCall }, { text, attachments: named }) => {
       const files = attachedFiles(named, toolCall);
       const { id } = await api.post("/v1/notes", {
         body: { text, files: files.map(({ name }) => name) },
@@ -2373,7 +2662,7 @@ const notesTools = {
       times: v.number().integer(),
     },
     returns: Note,
-    handler: async ({ id, text, times }, api, toolCall) => {
+    handler: async ({ api, call: toolCall }, { id, text, times }) => {
       const note = await api.put("/v1/notes/{id}", {
         path: { id },
         body: { text },
@@ -2828,7 +3117,7 @@ describe("a call of a tool that answers items and files", () => {
           routes: ["GET /v1/deals"],
           args: {},
           returns: page(Deal),
-          handler: async (_args, api) =>
+          handler: async ({ api }, _args) =>
             await api.get("/v1/deals", { returns: page(Deal) }),
         }),
         "deals.get": tool({
@@ -2839,7 +3128,7 @@ describe("a call of a tool that answers items and files", () => {
           routes: ["GET /v1/deals/{id}"],
           args: { id: v.string() },
           returns: Deal,
-          handler: async ({ id }, api) =>
+          handler: async ({ api }, { id }) =>
             await api.get("/v1/deals/{id}", { path: { id }, returns: Deal }),
         }),
         "deals.find": tool({
@@ -2849,7 +3138,7 @@ describe("a call of a tool that answers items and files", () => {
           routes: ["GET /v1/deals/find"],
           args: {},
           returns: v.object({ id: v.boolean(), title: v.string() }),
-          handler: async (_args, api) =>
+          handler: async ({ api }, _args) =>
             await api.get("/v1/deals/find", {
               returns: v.object({ id: v.boolean(), title: v.string() }),
             }),
@@ -3081,7 +3370,7 @@ const sending = async (request: ApiRequest<undefined> & { as?: undefined }) => {
         routes: ["PUT /v1/files/{id}"],
         args: {},
         returns: v.object({}),
-        handler: async (_args, api) => {
+        handler: async ({ api }, _args) => {
           await api.put("/v1/files/{id}", { ...request, path: { id: "f1" } });
           return {};
         },

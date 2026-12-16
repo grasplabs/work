@@ -144,7 +144,7 @@ const boardItems = tool({
   routes: ["GET /boards/{board}/items"],
   args: { board: v.string() },
   returns: v.object({ items: v.array(Item) }),
-  handler: async ({ board }, api) =>
+  handler: async ({ api }, { board }) =>
     await api.get("/boards/{board}/items", {
       path: { board },
       returns: v.object({ items: v.array(Item) }),
@@ -159,7 +159,7 @@ const addItem = tool({
   routes: ["POST /boards/{board}/items"],
   args: { board: v.string(), title: v.string() },
   returns: Item,
-  handler: async ({ board, title }, api) =>
+  handler: async ({ api }, { board, title }) =>
     await api.post("/boards/{board}/items", {
       path: { board },
       body: { title },
@@ -192,7 +192,7 @@ const itemEvent = (action: string, args: ValueShape) =>
     action,
     args,
     payload: Item,
-    poll: async () => await Promise.resolve(quiet()),
+    handler: async () => await Promise.resolve(quiet()),
   });
 
 const onBoard = { board: v.string() };
@@ -438,7 +438,7 @@ describe("an event's definition", () => {
           action: "items.list",
           args: onBoard,
           payload: v.string(),
-          poll: async () =>
+          handler: async () =>
             await Promise.resolve({ events: [], cursor: "c", hasMore: false }),
         }),
       })
@@ -451,7 +451,7 @@ describe("an event's definition", () => {
           args: onBoard,
           // A free-form value is what payload minimality refuses.
           payload: v.object({ id: v.string(), raw: v.json() }),
-          poll: async () =>
+          handler: async () =>
             await Promise.resolve({ events: [], cursor: "c", hasMore: false }),
         }),
       })
@@ -472,7 +472,11 @@ describe("an event's definition", () => {
       title: "Deals",
       hosts: [dealsHost],
       credentialHosts: [dealsHost],
-      read: { routes: ["GET /deals"], resource: undefined },
+      read: {
+        action: "deals.list",
+        routes: ["GET /deals"],
+        resource: undefined,
+      },
     });
     expect(() =>
       serveConnector(
@@ -817,7 +821,7 @@ const hostile = boards({
     action: "items.list",
     args: onBoard,
     payload: Item,
-    poll: async ({ args }) =>
+    handler: async (_ctx, args) =>
       await Promise.resolve(hostileAnswers.get(args.board) ?? quiet()),
   }),
   "item.limited": event({
@@ -826,7 +830,7 @@ const hostile = boards({
     args: onBoard,
     payload: Item,
     // The connector's own error, with the wait its board names.
-    poll: async ({ args }) => {
+    handler: async (_ctx, args) => {
       await Promise.resolve();
       throw new ToolError("Slow down", {
         code: "throttled",
@@ -839,7 +843,7 @@ const hostile = boards({
     action: "items.list",
     args: onBoard,
     payload: Item,
-    poll: async (_request, api) => {
+    handler: async ({ api }) => {
       // Past its read action's routes: a write to the board.
       await api.post("/boards/{board}/items", { path: { board: "b" } });
       return quiet();

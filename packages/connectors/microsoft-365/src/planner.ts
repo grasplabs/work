@@ -72,7 +72,7 @@ export const plannerTools = {
     routes: [`GET ${planTasksRoute}`],
     args: { plan: graphId, completedDateTime: v.null().optional(), next },
     returns: page(Task),
-    handler: async ({ plan, completedDateTime, ...args }, api) => {
+    handler: async ({ api }, { plan, completedDateTime, ...args }) => {
       // Planner takes neither `$filter` nor `$top` on a plan's tasks: it
       // pages as it likes, and open tasks are kept here.
       const answer = await api.get(planTasksRoute, {
@@ -120,7 +120,7 @@ export const plannerTools = {
       ],
       shows: { kind: "task", title: ["title"], due: ["dueDateTime"] },
     },
-    handler: async ({ plan, title, dueDateTime }, api, call) => {
+    handler: async ({ api, call }, { plan, title, dueDateTime }) => {
       checkDue(dueDateTime);
       // Graph refuses a plan the person can't open before anything is made.
       await api.get(planRoute, {

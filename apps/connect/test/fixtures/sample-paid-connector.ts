@@ -32,7 +32,7 @@ export default defineConnector({
       routes: ["GET /matches"],
       args: { query: v.string() },
       returns: page(Person),
-      handler: async ({ query }, api) => {
+      handler: async ({ api }, { query }) => {
         const { items } = await api.get("/matches", {
           query: { query },
           returns: People,
@@ -47,7 +47,7 @@ export default defineConnector({
       routes: ["GET /people"],
       args: {},
       returns: page(Person),
-      handler: async (_args, api) => {
+      handler: async ({ api }, _args) => {
         const { items } = await api.get("/people", { returns: People });
         return { items, next: null };
       },
@@ -59,7 +59,7 @@ export default defineConnector({
       routes: ["POST /people"],
       args: { name: v.string() },
       returns: Person,
-      handler: async ({ name }, api) =>
+      handler: async ({ api }, { name }) =>
         await api.post("/people", {
           body: { name },
           returns: Person,

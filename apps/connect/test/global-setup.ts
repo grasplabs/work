@@ -87,6 +87,24 @@ const builtSchema = z.array(
   })
 );
 
+/** The first line holds the connectors. Preserve the platform runner unchanged. */
+const editableBundle = (file: string) => {
+  const source = readFileSync(file, "utf-8");
+  const end = source.indexOf(";\n");
+  const built = builtSchema.parse(
+    JSON.parse(source.slice("export default ".length, end))
+  );
+  return {
+    built,
+    save: () => {
+      writeFileSync(
+        file,
+        `export default ${JSON.stringify(built)}${source.slice(end)}`
+      );
+    },
+  };
+};
+
 /**
  * Adds a copy of the sample connector named `sample-unreached`, whose
  * `items.list` doesn't say whom it reaches: what a connector made before
@@ -94,10 +112,7 @@ const builtSchema = z.array(
  * written in after it, for the tests to show connect refuses it too.
  */
 const withUnreachedTool = (file: string): void => {
-  const source = readFileSync(file, "utf-8");
-  const built = builtSchema.parse(
-    JSON.parse(source.slice("export default ".length, source.lastIndexOf(";")))
-  );
+  const { built, save } = editableBundle(file);
   const sample = built.find(({ manifest }) => manifest.name === "sample");
   const listed = sample?.manifest.actions["items.list"];
   if (sample === undefined || listed === undefined) {
@@ -112,7 +127,7 @@ const withUnreachedTool = (file: string): void => {
     },
     code: sample.code,
   });
-  writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
+  save();
 };
 
 /**
@@ -177,10 +192,7 @@ export default {
  * show what connect refuses of a poll's answer whatever its isolate says.
  */
 const withRelayConnector = (file: string): void => {
-  const source = readFileSync(file, "utf-8");
-  const built = builtSchema.parse(
-    JSON.parse(source.slice("export default ".length, source.lastIndexOf(";")))
-  );
+  const { built, save } = editableBundle(file);
   const deals = built.find(({ manifest }) => manifest.name === "sample-deals");
   if (deals === undefined) {
     throw new Error("The sample-deals connector wasn't built");
@@ -194,7 +206,7 @@ const withRelayConnector = (file: string): void => {
     },
     code: relayCode,
   });
-  writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
+  save();
 };
 
 /**
@@ -206,10 +218,7 @@ const withRelayConnector = (file: string): void => {
  * class (test/refused-polls.test.ts).
  */
 const withSuiteDeals = (file: string): void => {
-  const source = readFileSync(file, "utf-8");
-  const built = builtSchema.parse(
-    JSON.parse(source.slice("export default ".length, source.lastIndexOf(";")))
-  );
+  const { built, save } = editableBundle(file);
   const deals = built.find(({ manifest }) => manifest.name === "sample-deals");
   if (deals === undefined) {
     throw new Error("The sample-deals connector wasn't built");
@@ -233,7 +242,7 @@ const withSuiteDeals = (file: string): void => {
     },
     code: deals.code,
   });
-  writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
+  save();
 };
 
 /**
@@ -350,7 +359,7 @@ export default defineConnector({
       routes: ["GET ${host}/items"],
       args: {},
       returns: Items,
-      handler: async (_args, api) =>
+      handler: async ({ api }, _args) =>
         await api.get("${host}/items", { returns: Items }),
     }),
   },

@@ -788,6 +788,9 @@ export const isEventTimestamp = (text: string): boolean => {
   );
 };
 
+/** Together with the 1 MiB bundle the manifest must fit in a D1 row. */
+export const clientManifestMaxBytes = 512 * 1024;
+
 /** How many bytes `text` takes as UTF-8. */
 export const utf8Bytes = (text: string): number =>
   new TextEncoder().encode(text).byteLength;

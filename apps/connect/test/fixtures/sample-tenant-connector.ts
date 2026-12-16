@@ -90,7 +90,7 @@ export default defineConnector({
       routes: ["GET /v1/boards/{board}/items"],
       args: { board: v.string().segment() },
       returns: Items,
-      handler: async ({ board }, api) =>
+      handler: async ({ api }, { board }) =>
         await api.get("/v1/boards/{board}/items", {
           path: { board },
           returns: Items,

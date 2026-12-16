@@ -8,6 +8,7 @@
 
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest, Route } from "@grasp-os/runtime/connector";
+import { truncate } from "@grasp-os/runtime/connector/names";
 import { readWhole } from "@grasp-os/shared/chunks";
 import type { ChunkRead } from "@grasp-os/shared/chunks";
 import { connectorCodeMaxLength } from "@grasp-os/shared/connect";
@@ -29,7 +30,6 @@ import { generateConnector } from "./openapi-source.ts";
 import type { GenerateOptions } from "./openapi-source.ts";
 import { readSpec } from "./openapi.ts";
 import type { Spec } from "./openapi.ts";
-import { truncate } from "./truncate.ts";
 
 /** A refusal of the spec, for whoever gave it. */
 const specRefusal = (message: string): Diagnostic[] => [

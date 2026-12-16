@@ -219,7 +219,7 @@ export const deals = sync({
   description: "Pipedrive's deals",
   action: "deals.list",
   record: Deal,
-  read: async ({ checkpoint, mode }, api) => {
+  handler: async ({ api, checkpoint, mode }) => {
     const position = checkpoint === null ? null : positionOf(checkpoint);
     // A whole checkpoint of the other mode is the caller's mistake: it fails.
     if (mode === "listing") {

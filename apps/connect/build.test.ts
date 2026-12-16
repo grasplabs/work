@@ -4,7 +4,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -24,12 +23,12 @@ import type {
   Fixtures,
 } from "@grasp-os/runtime/connector";
 import { afterAll, describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
 import {
   buildConnectors,
   connectorEntries,
   importRefusal,
+  readReleaseBundle,
   oldKitConnector,
   refuseUnwordedEvents,
 } from "./build.ts";
@@ -73,7 +72,7 @@ export default defineConnector({
       routes: ["GET /items"],
       args: { cursor: v.string().optional() },
       returns: page(Item),
-      handler: async ({ cursor }, api) => {
+      handler: async ({ api }, { cursor }) => {
         const answer = await api.get("/items", {
           query: { cursor },
           returns: v.object({ items: v.array(Item), next: v.string().nullable() }),
@@ -88,7 +87,7 @@ export default defineConnector({
       routes: ["GET /items/{id}"],
       args: { id: v.string().segment() },
       returns: Item,
-      handler: async ({ id }, api) =>
+      handler: async ({ api }, { id }) =>
         await api.get("/items/{id}", { path: { id }, returns: Item }),
     }),
     "tags.list": tool({
@@ -98,7 +97,7 @@ export default defineConnector({
       routes: ["GET /tags", "GET /labels"],
       args: { cursor: v.string().optional() },
       returns: page(Item),
-      handler: async ({ cursor }, api) => {
+      handler: async ({ api }, { cursor }) => {
         labels ??= await api.get("/labels");
         const answer = await api.get("/tags", {
           query: { cursor },
@@ -114,7 +113,7 @@ export default defineConnector({
       routes: ["GET /checks/{id}"],
       args: { id: v.string().segment() },
       returns: Item,
-      handler: async ({ id }, api) => {
+      handler: async ({ api }, { id }) => {
         await api.get("/checks/{id}", { path: { id } });
         return await api.get("/checks/{id}", { path: { id }, returns: Item });
       },
@@ -618,7 +617,7 @@ export default defineConnector({
       routes: ["GET /items/{id}"],
       args: { id: v.string().segment() },
       returns: v.object({ id: v.string() }),
-      handler: async ({ id }) => {
+      handler: async (_ctx, { id }) => {
         ${load}
         return { id };
       },
@@ -850,29 +849,11 @@ export default defineConnector({
       routes: ["GET /v1/items/{id}"],
       args: { id: v.string().segment() },
       returns: v.object({ id: v.string() }),
-      handler: async ({ id }) => ({ id }),
+      handler: async (_ctx, { id }) => ({ id }),
     }),
   },
 });
 `;
-
-/** What the build writes of a connector, as these tests read it. */
-const connectorsSchema = z.array(
-  z.object({
-    manifest: z.object({ title: z.string() }),
-    code: z.string().optional(),
-  })
-);
-
-/** The connectors the build wrote into `outFile`. */
-const writtenIn = (outFile: string): z.infer<typeof connectorsSchema> =>
-  connectorsSchema.parse(
-    JSON.parse(
-      readFileSync(outFile, "utf-8")
-        .replace(/^export default /u, "")
-        .replace(/;\n$/u, "")
-    )
-  );
 
 /**
  * Builds the connectors at `entries` and `sources`, each written to a file
@@ -880,8 +861,9 @@ const writtenIn = (outFile: string): z.infer<typeof connectorsSchema> =>
  */
 const buildRelease = async (
   entries: readonly string[],
-  sources: readonly string[]
-): Promise<z.infer<typeof connectorsSchema>> => {
+  sources: readonly string[],
+  against?: string
+) => {
   mkdirSync(scratch, { recursive: true });
   const folder = mkdtempSync(path.join(scratch, "release-"));
   folders.push(folder);
@@ -892,8 +874,12 @@ const buildRelease = async (
     return path.join(own, "connector.ts");
   });
   const outFile = path.join(folder, "connectors.js");
-  await buildConnectors([...entries, ...written], outFile);
-  return writtenIn(outFile);
+  await buildConnectors(
+    [...entries, ...written],
+    outFile,
+    against === undefined ? {} : { against }
+  );
+  return readReleaseBundle(outFile);
 };
 
 describe(
@@ -901,6 +887,73 @@ describe(
   { timeout: 60_000 },
   () => {
     afterAll(removeFolders);
+
+    it("compares public actions with an earlier bundle before writing a release", async () => {
+      const mailSuite = suiteApp.replace(
+        "readOnly: true,",
+        "readOnly: true, mail: true,"
+      );
+      const previous = await buildRelease([], [mailSuite]);
+      const file = path.join(
+        mkdtempSync(path.join(scratch, "previous-")),
+        "connectors.js"
+      );
+      folders.push(path.dirname(file));
+      writeFileSync(
+        file,
+        `export default ${JSON.stringify(previous)};\nthrow Error("Never import me");\n`
+      );
+      await expect(
+        buildRelease(
+          [],
+          [mailSuite.replace("Gets an item", "Reads one item")],
+          file
+        )
+      ).resolves.toHaveLength(1);
+      const withAddresses = mailSuite.replace(
+        "auth.oauth2({",
+        `auth.oauth2({
+        addresses: {
+          routes: ["GET /v1/me/aliases"],
+          handler: async () => ({ receives: [], sends: [] }),
+        },`
+      );
+      await Promise.all(
+        [
+          served(
+            "suite-app",
+            '{ url: "https://mcp.tracker.test/mcp", registration: "dcr" }'
+          ),
+          withAddresses,
+          mailSuite.replace('provider: "suite"', 'provider: "other-suite"'),
+        ].map(async (changed) => {
+          await expect(buildRelease([], [changed], file)).rejects.toThrow(
+            "suite-app connection changed"
+          );
+        })
+      );
+      await expect(
+        buildRelease(
+          [],
+          [
+            mailSuite.replace(
+              "returns: v.object({ id: v.string() })",
+              "returns: v.object({ id: v.string(), extra: v.string() })"
+            ),
+          ],
+          file
+        )
+      ).rejects.toThrow("suite-app.items.get changed");
+      await expect(
+        buildRelease(
+          connectorEntries().filter((entry) =>
+            entry.endsWith("vendor-servers.ts#linear")
+          ),
+          [],
+          file
+        )
+      ).rejects.toThrow("suite-app removed");
+    });
 
     it("ships a vendor's MCP server as its manifest alone, and a connector with tools of its own with the code connect runs", async () => {
       const linear = connectorEntries().filter((entry) =>
@@ -1039,7 +1092,7 @@ const builtAlone = async (
   const outFile = path.join(folder, "connectors.js");
   try {
     await buildConnectors([entry], outFile, { timeoutMs });
-    const [written] = writtenIn(outFile);
+    const [written] = readReleaseBundle(outFile);
     return { entry, built: written?.manifest };
   } catch (error) {
     return { entry, built: error };

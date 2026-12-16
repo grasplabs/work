@@ -450,7 +450,7 @@ export const mailTools = {
       conversationId: v.string().min(1).max(512).optional(),
     },
     returns: page(ConversationMessage),
-    handler: async ({ mailbox: mailboxId, ...filters }, api) =>
+    handler: async ({ api }, { mailbox: mailboxId, ...filters }) =>
       await listMessages(api, messagesRoute, { mailbox: mailboxId }, filters),
   }),
   "users.mailFolders.messages.list": tool({
@@ -463,7 +463,7 @@ export const mailTools = {
     routes: [`GET ${folderMessagesRoute}`],
     args: { ...listArgs, folder: graphId },
     returns: page(Message),
-    handler: async ({ mailbox: mailboxId, folder, ...filters }, api) =>
+    handler: async ({ api }, { mailbox: mailboxId, folder, ...filters }) =>
       await listMessages(
         api,
         folderMessagesRoute,
@@ -492,7 +492,7 @@ export const mailTools = {
     routes: [`GET ${ownFolderMessagesRoute}`, "GET /me"],
     args: { ...filterArgs, folder: graphId },
     returns: page(Message),
-    handler: async ({ folder, ...filters }, api) =>
+    handler: async ({ api }, { folder, ...filters }) =>
       await listMessages(api, ownFolderMessagesRoute, { folder }, filters),
   }),
   "users.messages.get": tool({
@@ -505,7 +505,7 @@ export const mailTools = {
     routes: [`GET ${messageRoute}`],
     args: { mailbox, message: graphId, bodyType: bodyType.optional() },
     returns: FullMessage,
-    handler: async ({ mailbox: mailboxId, message, ...args }, api) =>
+    handler: async ({ api }, { mailbox: mailboxId, message, ...args }) =>
       await api.get(messageRoute, {
         path: { mailbox: mailboxId, message },
         query: {
@@ -540,7 +540,10 @@ export const mailTools = {
       encoding: v.enum(["text", "base64"]),
       content: v.string(),
     }),
-    handler: async ({ mailbox: mailboxId, message, attachment, as }, api) => {
+    handler: async (
+      { api },
+      { mailbox: mailboxId, message, attachment, as }
+    ) => {
       const path = { mailbox: mailboxId, message, attachment };
       // Its size first: Graph sends the content inline, however large.
       const found = await api.get(attachmentRoute, {
@@ -602,9 +605,8 @@ export const mailTools = {
     // Graph answers 202, with nothing.
     returns: v.object({}),
     handler: async (
-      { mailbox: mailboxId, message, attachments: named },
-      api,
-      call
+      { api, call },
+      { mailbox: mailboxId, message, attachments: named }
     ) => {
       await api.post(sendRoute, {
         path: { mailbox: mailboxId },
@@ -637,9 +639,8 @@ export const mailTools = {
     args: draftArgs,
     returns: Draft,
     handler: async (
-      { mailbox: mailboxId, attachments: named, ...message },
-      api,
-      call
+      { api, call },
+      { mailbox: mailboxId, attachments: named, ...message }
     ) =>
       await api.post(messagesRoute, {
         path: { mailbox: mailboxId },

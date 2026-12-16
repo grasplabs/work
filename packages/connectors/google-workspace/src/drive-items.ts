@@ -26,6 +26,7 @@ import {
   startRoute,
 } from "./drive-feed.ts";
 import type { DriveFeed, FileEntry } from "./drive-feed.ts";
+import { driveTools } from "./drive.ts";
 import { apisHost, nextOf } from "./google.ts";
 
 // A shared connection's picked shared drives, as the Brain's items
@@ -316,14 +317,14 @@ const choicesOf = async (
 export const sharedDriveItems = sync({
   description:
     "The files of the shared drives an admin picked, with their changes and deletions",
-  action: "drive.files.list",
+  action: driveTools["drive.files.list"],
   place: driveId,
   choices: { routes: [`GET ${drivesRoute}`], list: choicesOf },
   // The drive itself, bound to the place by connect's egress, and its
   // change feed, which takes the drive in the query: this code holds it.
   routes: [`GET ${driveRoute}`, `GET ${startRoute}`, `GET ${changesRoute}`],
   record: brainItem,
-  read: async ({ checkpoint, mode, args }, api) =>
+  handler: async ({ api, checkpoint, mode }, args) =>
     await drivePage(api, sharedDriveFeed(api, args.place), {
       checkpoint,
       mode,

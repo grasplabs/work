@@ -353,7 +353,7 @@ export const calendarTools = {
       next,
     },
     returns: page(ViewEvent),
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       checkRange(args.startDateTime, args.endDateTime);
       const answer = await api.get(usersViewRoute, {
         path: { mailbox: args.mailbox },
@@ -387,7 +387,7 @@ export const calendarTools = {
     routes: [`GET ${eventRoute}`],
     args: { mailbox, event: graphId },
     returns: EventDetail,
-    handler: async (args, api) =>
+    handler: async ({ api }, args) =>
       await api.get(eventRoute, {
         path: { mailbox: args.mailbox, event: args.event },
         query: { $select: detailSelect },
@@ -438,7 +438,7 @@ export const calendarTools = {
         notes: ["body", "content"],
       },
     },
-    handler: async (args, api, call) => {
+    handler: async ({ api, call }, args) => {
       const timeZone = checkTimes(args.start, args.end);
       return await api.post(eventsRoute, {
         path: { mailbox: args.mailbox },
@@ -506,7 +506,7 @@ export const calendarTools = {
     // it changes nothing more, and it checks the event for guests and its
     // organiser again before it does.
     repeatable: true,
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       const { start, end } = args;
       if ((start === undefined) !== (end === undefined)) {
         throw new ToolError("An event's start and end change together", {
@@ -557,7 +557,7 @@ export const calendarTools = {
       next,
     },
     returns: page(BusyEvent),
-    handler: async (args, api) => {
+    handler: async ({ api }, args) => {
       checkRange(args.startDateTime, args.endDateTime, maxViewDays);
       const answer = await api.get(meViewRoute, {
         query: {

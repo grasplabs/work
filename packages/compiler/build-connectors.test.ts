@@ -59,7 +59,7 @@ export default defineConnector({
       routes: ["GET /pages/{id}"],
       args: { html: v.string() },
       returns: v.object({ elements: v.number() }),
-      handler: async ({ html }) => ({ elements: ${read} }),
+      handler: async (_ctx, { html }) => ({ elements: ${read} }),
     }),
   },
 });

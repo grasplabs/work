@@ -32,7 +32,7 @@ import {
 } from "@grasp-os/shared/connect";
 
 import { generateConnector } from "../packages/compiler/src/openapi-source.ts";
-import { isRouteMethod } from "../packages/compiler/src/tool-names.ts";
+import { isRouteMethod } from "../packages/runtime/src/connector/names.ts";
 
 const option = { type: "string" } as const;
 const { positionals, values } = parseArgs({

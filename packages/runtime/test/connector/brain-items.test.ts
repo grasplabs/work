@@ -82,7 +82,7 @@ const folderDocs = tool({
   routes: ["GET /folders/{folder}/docs"],
   args: { folder: v.string() },
   returns: v.object({ ids: v.array(v.string()) }),
-  handler: async ({ folder }, api) =>
+  handler: async ({ api }, { folder }) =>
     await api.get("/folders/{folder}/docs", {
       path: { folder },
       returns: v.object({ ids: v.array(v.string()) }),
@@ -124,7 +124,7 @@ const docsSync = (
     place: v.string(),
     record: brainItem,
     ...(content === null ? {} : { content }),
-    read: async () =>
+    handler: async () =>
       await Promise.resolve({
         // SAFETY: what a connector's code might answer, whatever its types say.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -270,7 +270,7 @@ describe("a sync of Brain items' definition", () => {
           place: v.string(),
           record: Doc,
           content: textContent,
-          read: async () =>
+          handler: async () =>
             await Promise.resolve({
               records: [],
               checkpoint: "c",
@@ -318,7 +318,7 @@ describe("a sync of Brain items' definition", () => {
           routes: ["GET /items/{item}/docs"],
           args: { item: v.string() },
           returns: Ids,
-          handler: async ({ item: each }, api) =>
+          handler: async ({ api }, { item: each }) =>
             await api.get("/items/{item}/docs", {
               path: { item: each },
               returns: Ids,
@@ -331,7 +331,7 @@ describe("a sync of Brain items' definition", () => {
           action: "items.docs.list",
           place: v.string(),
           record: v.object({ id: v.string() }),
-          read: async () =>
+          handler: async () =>
             await Promise.resolve({
               records: [],
               checkpoint: "c",
@@ -451,7 +451,7 @@ describe("a sync of Brain items' definition", () => {
             routes: ["GET /docs/{item}"],
             args: { item: v.string().segment() },
             returns: Text,
-            handler: async (args, api) =>
+            handler: async ({ api }, args) =>
               await api.get("/docs/{item}", {
                 path: { item: args.item },
                 returns: Text,
@@ -465,7 +465,7 @@ describe("a sync of Brain items' definition", () => {
             routes: ["GET /docs/{item}/readers"],
             record: brainItem,
             content: { routes, read: async () => await Promise.resolve([]) },
-            read: async () =>
+            handler: async () =>
               await Promise.resolve({
                 records: [],
                 checkpoint: "c",
@@ -559,7 +559,7 @@ describe("a sync of Brain items' definition", () => {
             free: "download",
             read: async () => await Promise.resolve([]),
           },
-          read: async () =>
+          handler: async () =>
             await Promise.resolve({
               records: [],
               checkpoint: "c",

@@ -52,7 +52,7 @@ import {
 import {
   primaryRoute,
   readRoute,
-} from "../packages/compiler/src/tool-names.ts";
+} from "../packages/runtime/src/connector/names.ts";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,

@@ -11,6 +11,7 @@ import {
 } from "./drive-delta.ts";
 import type { DriveFeed, FileReaders } from "./drive-delta.ts";
 import { Permissions, readersOfPermissions } from "./drive-sharing.ts";
+import { fileTools } from "./files.ts";
 
 // A person's own OneDrive as the Brain's items (GRA-2311), on the declared
 // sync: every file in it, then what changed and what went away, each
@@ -274,14 +275,14 @@ export const onedriveContent = async (
 /** The person's own OneDrive: its files, changes and deletions. */
 export const onedriveItems = sync({
   description: "The files of a person's own OneDrive, for the Brain",
-  action: "me.drive.items.content.download",
+  action: fileTools["me.drive.items.content.download"],
   // The drive's own read is the action's (`GET /me/drive`); the person's
   // ID (`GET /me`) takes no scope beyond the sign-in's own. A file's
   // permissions are read under the action's `GET /me/drive/items/{item}`,
   // which the egress lets through for any item of the person's drive.
   routes: [`GET ${meRoute}`, `GET ${deltaRoute}`, `GET ${permissionsRoute}`],
   record: brainItem,
-  read: async ({ checkpoint, mode }, api) =>
+  handler: async ({ api, checkpoint, mode }) =>
     await drivePage(api, ownFeed(api), { checkpoint, mode }),
   content: { read: onedriveContent },
 });

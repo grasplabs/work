@@ -5,7 +5,6 @@ import type {
 } from "@grasp-os/shared/connect";
 import {
   attachmentLimits,
-  attachmentRefsJsonSchema,
   attachmentsMatch,
   attachmentsProperty,
 } from "@grasp-os/shared/connector-attachment-rules";
@@ -16,7 +15,6 @@ import { runFileLimits, runFileTypes } from "@grasp-os/shared/run-file-limits";
 import { builtOnce } from "#connector-manifest";
 
 import { jsonSchemaOf } from "../common/json-schema.ts";
-import { descriptorVersion } from "../common/value-descriptor.ts";
 import type { JsonValue, ValueDescriptor } from "../common/value-descriptor.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type {
@@ -32,23 +30,24 @@ import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
 import type { DeclaredShapes, DeclaredSpec } from "./declared.ts";
 import type { ConnectorEvent } from "./event.ts";
+import { httpRead, runGet } from "./http.ts";
+import type { HttpGet } from "./http.ts";
 import type {
   ActionManifest,
   ConnectorCatalogInput,
   Route,
 } from "./manifest.ts";
+import { registeredName } from "./names.ts";
 import {
   changeMetaKey,
   maxChangeBytes,
   maxProvenanceItems,
   provenanceMetaKey,
-  readAs,
   resourceMetaKey,
 } from "./protocol.ts";
 import {
   callMetaOf,
   checkOneWrite,
-  contractSchemaOf,
   failure,
   isWriteMethod,
   issuesText,
@@ -76,6 +75,11 @@ import type {
   TenantKind,
 } from "./sign-in.ts";
 import type { Sync } from "./sync.ts";
+import {
+  answersFileShape,
+  isResourceField,
+  toolContractOf,
+} from "./tool-contract.ts";
 
 // How a connector is written (@grasp-os/sdk/connector): its tools, each one
 // route of the vendor's API with `v` for its arguments and what it
@@ -215,9 +219,8 @@ interface ToolBase<
    */
   paid?: true;
   handler: (
-    args: ToolArgs<Args>,
-    api: Api,
-    call: ToolCall
+    ctx: { api: Api; call: ToolCall },
+    args: ToolArgs<Args>
   ) => Promise<InferInput<Returns>>;
 }
 
@@ -311,16 +314,27 @@ interface WriteTool<
   ) => Promise<InferInput<Returns> | null>;
 }
 
-export type ToolDeclaration<
+type HandledTool<
   Args extends ValueShape,
   Returns extends AnySchema,
   Routes extends readonly RouteText[] = readonly RouteText[],
 > = ReadTool<Args, Returns, Routes> | WriteTool<Args, Returns, Routes>;
 
+export type ToolDeclaration<
+  Args extends ValueShape,
+  Returns extends AnySchema,
+  Routes extends readonly RouteText[] = readonly RouteText[],
+> =
+  | HandledTool<Args, Returns, Routes>
+  | (Omit<
+      ReadTool<Args, Returns, Routes>,
+      "handler" | "routes" | "redirects"
+    > & { handler: HttpGet; routes?: never; redirects?: never });
+
 /** A tool, as `tool` declares it and `defineConnector` takes it. */
-export interface ConnectorTool {
+export interface ConnectorTool<ReadOnly extends boolean = boolean> {
   /** Whether it only reads: only such a tool may carry an event. */
-  readonly readOnly: boolean;
+  readonly readOnly: ReadOnly;
   /** The argument that names the record it acts on, if it has one. */
   readonly resource: string | undefined;
   readonly scopes: readonly string[];
@@ -782,7 +796,7 @@ interface ApiConnectorDeclaration extends DeclarationBase {
    * vendor answers with another status than 429 is one.
    */
   errors?: VendorErrors;
-  tools: Readonly<Record<string, ConnectorTool>>;
+  tools: Readonly<Record<string, ConnectorTool>> | readonly ConnectorTool[];
 }
 
 /**
@@ -809,33 +823,6 @@ export type ConnectorDeclaration =
 
 const asJsonObject = (schema: Record<string, JsonValue>): JsonObject => schema;
 
-/** The properties a tool that answers a file answers it with (`contentAs`). */
-const fileAnswerFields = ["name", "contentType", "encoding", "content"];
-
-/**
- * Whether a tool that answers a file has its shape: an `as` arg that
- * takes each of `readAs` (core keeps a file read as text, a run's
- * files one read as base64), and the file answer's fields among its
- * answer's.
- */
-const answersFileShape = ({
-  args,
-  returns: { descriptor },
-}: {
-  args: ValueShape;
-  returns: AnySchema;
-}): boolean => {
-  const as = Object.hasOwn(args, "as") ? args.as : undefined;
-  return (
-    as !== undefined &&
-    readAs.every(
-      (each) => as["~standard"].validate(each).issues === undefined
-    ) &&
-    descriptor.kind === "object" &&
-    fileAnswerFields.every((field) => Object.hasOwn(descriptor.fields, field))
-  );
-};
-
 /**
  * Throws if what a tool declares of files doesn't fit it: one that takes
  * files has exactly `attachments` as its `attachments` arg; one that
@@ -858,7 +845,13 @@ const checkFiles = (
       `${name}: a tool that takes files has the SDK's \`attachments\` as its \`attachments\` argument`
     );
   }
-  if (declaration.answersFile === true && !answersFileShape(declaration)) {
+  if (
+    declaration.answersFile === true &&
+    !answersFileShape(
+      declaration.args.as?.descriptor,
+      declaration.returns.descriptor
+    )
+  ) {
     throw new Error(
       `${name}: a tool that answers a file takes \`as\` as text or base64, and answers \`name\`, \`contentType\`, \`encoding\` and \`content\``
     );
@@ -1111,46 +1104,20 @@ const descriptorsOf = (
     Object.entries(shape).map(([name, schema]) => [name, schema.descriptor])
   );
 
-/**
- * A tool's contract in its manifest (`ActionManifest["contract"]`), from
- * the descriptors of its arguments and its answer: the JSON Schemas they
- * make. Whoever reads a connector's declared shapes holds them to its
- * manifest by it (the compiler's `mirrorToolsOf`). What JSON Schema
- * doesn't say of a descriptor (a string's trim, a default, the table an
- * ID names) stays the descriptor's alone.
- */
-export const toolContractOf = (
-  args: Readonly<Record<string, ValueDescriptor>>,
-  returns: ValueDescriptor,
-  takesFiles: boolean
-): ActionManifest["contract"] => {
-  const input = asJsonObject(
-    jsonSchemaOf({
-      descriptorVersion,
-      nullable: false,
-      presence: "required",
-      kind: "object",
-      fields: args,
-    })
-  );
-  return {
-    // A workflow's action names the files by run file ID, which core
-    // turns into the digests and bytes the tool itself takes.
-    input: contractSchemaOf(
-      takesFiles
-        ? {
-            ...input,
-            properties: {
-              ...(isRecord(input.properties) ? input.properties : {}),
-              [attachmentsProperty]: attachmentRefsJsonSchema,
-            },
-          }
-        : input
-    ),
-    output: contractSchemaOf(
-      asJsonObject(jsonSchemaOf(returns, { exact: true }))
-    ),
-  };
+const httpPlan = (
+  connector: ApiConnector,
+  get: HttpGet | undefined,
+  input: ValueDescriptor,
+  output: ValueDescriptor,
+  idField?: string
+) => {
+  if (get === undefined) {
+    return {};
+  }
+  const plan = httpRead(get, input, output, idField);
+  return connector.errors === undefined && plan !== undefined
+    ? { http: plan }
+    : {};
 };
 
 /** A declared tool as the runtime's server serves it, built whole. */
@@ -1161,7 +1128,8 @@ const builtTool = <
 >(
   connector: ApiConnector,
   name: string,
-  declaration: ToolDeclaration<Args, Returns, Routes>
+  declaration: HandledTool<Args, Returns, Routes>,
+  get?: HttpGet
 ): Tool => {
   const { readOnly, reach, resource, handler } = declaration;
   const redirects: Readonly<Record<string, readonly string[] | undefined>> =
@@ -1190,14 +1158,7 @@ const builtTool = <
   const properties = isRecord(inputSchema.properties)
     ? inputSchema.properties
     : {};
-  const resourceProperty =
-    resource === undefined ? undefined : properties[resource];
-  if (
-    resource !== undefined &&
-    (typeof resourceProperty !== "object" ||
-      resourceProperty === null ||
-      Reflect.get(resourceProperty, "type") !== "string")
-  ) {
+  if (resource !== undefined && !isResourceField(properties[resource])) {
     throw new Error(`${name}: its resource must be a string argument`);
   }
   checkFiles(name, declaration);
@@ -1206,6 +1167,13 @@ const builtTool = <
   const takesFiles = declaration.takesFiles === true;
   const answersItem = declaration.answersItem === true;
   const action: ActionManifest = {
+    ...httpPlan(
+      connector,
+      get,
+      args.descriptor,
+      returns.descriptor,
+      declaration.idField
+    ),
     description: declaration.description,
     routes,
     readOnly,
@@ -1267,13 +1235,19 @@ const builtTool = <
     } else {
       const { api, wrote } = apiFor(connector, routes);
       try {
-        output = await handler(parsed.value, api, {
-          key: meta.key,
-          stamp: meta.stamp,
-          confirmed: meta.confirmed,
-          files,
-          changed,
-        });
+        output = await handler(
+          {
+            api,
+            call: {
+              key: meta.key,
+              stamp: meta.stamp,
+              confirmed: meta.confirmed,
+              files,
+              changed,
+            },
+          },
+          parsed.value
+        );
       } catch (error) {
         // Once its write may have done something, whatever the handler
         // throws leaves the outcome unknown: a read's refusal rethrown
@@ -1314,6 +1288,15 @@ const builtTool = <
   };
 };
 
+const isHandled = <
+  Args extends ValueShape,
+  Returns extends AnySchema,
+  Routes extends readonly RouteText[],
+>(
+  input: ToolDeclaration<Args, Returns, Routes>
+): input is HandledTool<Args, Returns, Routes> =>
+  typeof input.handler === "function";
+
 /**
  * A tool: one route of the vendor's API. Throws if it declares more than
  * one write, both `repeatable` and `find`, or redirects for anything but
@@ -1323,9 +1306,29 @@ export const tool = <
   const Args extends ValueShape,
   const Returns extends AnySchema,
   const Routes extends readonly RouteText[],
+  const ReadOnly extends boolean,
 >(
-  declaration: ToolDeclaration<Args, Returns, Routes>
-): ConnectorTool => {
+  input: ToolDeclaration<Args, Returns, Routes> & { readOnly: ReadOnly }
+): ConnectorTool<ReadOnly> => {
+  if (
+    !isHandled(input) &&
+    (input.routes !== undefined ||
+      input.redirects !== undefined ||
+      !input.readOnly)
+  ) {
+    throw new Error(
+      "A declarative GET must be read-only and declares its own route"
+    );
+  }
+  const get = isHandled(input) ? undefined : input.handler;
+  const declaration: HandledTool<Args, AnySchema> = isHandled(input)
+    ? input
+    : {
+        ...input,
+        routes: [`GET ${input.handler.path}`],
+        handler: async ({ api }, args) =>
+          await runGet(api, input.handler, args, input.returns),
+      };
   checkOneWrite(
     "A tool",
     declaration.routes.map((route) => ({ method: methodOf(route) }))
@@ -1340,20 +1343,20 @@ export const tool = <
     }
   }
   return {
-    readOnly: declaration.readOnly,
+    readOnly: input.readOnly,
     resource: declaration.resource,
     scopes: declaration.scopes ?? [],
     routes: declaration.routes,
     args: descriptorsOf(declaration.args),
     returns: declaration.returns.descriptor,
-    serve: (name, connector) => builtTool(connector, name, declaration),
+    serve: (name, connector) => builtTool(connector, name, declaration, get),
   };
 };
 
 /** A connector written on the SDK: its server, and what it declares. */
 export interface DefinedConnector extends Connector {
   /** What it declares, which `withNativeSyncs` serves again. */
-  readonly declaration: ConnectorDeclaration;
+  readonly declaration: RegisteredConnector;
 }
 
 /**
@@ -1376,9 +1379,56 @@ const addressesReaderOf = (
   };
 };
 
+type RegisteredConnector =
+  | (Omit<ApiConnectorDeclaration, "tools"> & {
+      tools: Readonly<Record<string, ConnectorTool>>;
+    })
+  | McpConnectorDeclaration;
+const isToolArray = (
+  entries: ApiConnectorDeclaration["tools"]
+): entries is readonly ConnectorTool[] => Array.isArray(entries);
+
+/** Leave name maps untouched: OpenAPI tools are getters, built only on use. */
+const registeredTools = (
+  declarations: ApiConnectorDeclaration["tools"]
+): Readonly<Record<string, ConnectorTool>> => {
+  if (!isToolArray(declarations)) {
+    return declarations;
+  }
+  const tools: Record<string, ConnectorTool> = {};
+  for (const entry of declarations) {
+    const name = registeredName(entry.routes, entry.returns);
+    if (Object.hasOwn(tools, name)) {
+      throw new Error(`Duplicate tool: ${name}`);
+    }
+    tools[name] = entry;
+  }
+  return tools;
+};
+
+/** A local reference must have exactly one public name. Never force unrelated lazy getters. */
+const actionName = (
+  tools: Readonly<Record<string, ConnectorTool>>,
+  action: string | ConnectorTool
+): string => {
+  if (typeof action === "string") {
+    return action;
+  }
+  const names = Object.keys(tools).filter(
+    (name) => Object.getOwnPropertyDescriptor(tools, name)?.value === action
+  );
+  const [name] = names;
+  if (name === undefined || names.length !== 1) {
+    throw new Error(
+      "A referenced tool must be registered exactly once on this connector"
+    );
+  }
+  return name;
+};
+
 /** A declared connector served with `nativeSyncs` (`defineConnector`). */
 const serveDeclared = (
-  declaration: ConnectorDeclaration,
+  declaration: RegisteredConnector,
   nativeSyncs: readonly Sync[]
 ): DefinedConnector => {
   const {
@@ -1390,6 +1440,7 @@ const serveDeclared = (
     tools = {},
     events = {},
   } = declaration;
+
   // An MCP server's sign-in is its own, sent by connect's MCP client: no
   // credential of a connection goes through the egress.
   const credentialHosts =
@@ -1436,17 +1487,16 @@ const serveDeclared = (
   // only what that tool's rules let it (tool-rules.ts): never a write,
   // never a path that delivers to people.
   const servedEvents = Object.entries(events).map(([eventName, each]) => {
-    const read = Object.hasOwn(tools, each.action)
-      ? tools[each.action]
-      : undefined;
+    const action = actionName(tools, each.action);
+    const read = Object.hasOwn(tools, action) ? tools[action] : undefined;
     if (read === undefined || !read.readOnly) {
       throw new Error(
-        `${eventName}: ${each.kind === "sync" ? "a sync" : "an event"} is carried by one of the connector's own read-only tools, which ${each.action} isn't`
+        `${eventName}: ${each.kind === "sync" ? "a sync" : "an event"} is carried by one of the connector's own read-only tools, which ${action} isn't`
       );
     }
     return each.serve(eventName, {
       ...connector,
-      read: { routes: read.routes, resource: read.resource },
+      read: { action, routes: read.routes, resource: read.resource },
     });
   });
   if (credentialHosts === undefined) {
@@ -1511,7 +1561,13 @@ const serveDeclared = (
  */
 export const defineConnector = (
   declaration: ConnectorDeclaration
-): DefinedConnector => serveDeclared(declaration, []);
+): DefinedConnector =>
+  serveDeclared(
+    declaration.mcp === undefined
+      ? { ...declaration, tools: registeredTools(declaration.tools) }
+      : declaration,
+    []
+  );
 
 /**
  * `connector` serving the runtime's own native syncs besides (sync.ts),

@@ -6,6 +6,7 @@ import type {
   SyncPage,
 } from "@grasp-os/sdk/connector";
 
+import { calendarTools } from "./calendar.ts";
 import { codeOf, itemId, requestsPerRead, restart } from "./drive-delta.ts";
 import { deltaTokenOf, tokenGoneCodes } from "./graph.ts";
 
@@ -796,10 +797,10 @@ const contentsOf = async (
  */
 export const calendarItems = sync({
   description: "The events of a person's own calendar, for the Brain",
-  action: "me.calendarView.list",
+  action: calendarTools["me.calendarView.list"],
   routes: [`GET ${me}`, `GET ${delta}`],
   record: brainItem,
-  read: async ({ checkpoint, mode }, api) => {
+  handler: async ({ api, checkpoint, mode }) => {
     const position = checkpoint === null ? null : positionOf(checkpoint);
     if (mode === "listing") {
       // A checkpoint of changes, read as a listing's: the caller asked wrong.

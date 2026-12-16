@@ -48,6 +48,7 @@ export const refuseDescriptor: (message: string) => never = (message) => {
 /** What reading one descriptor has spent of its limits so far. */
 export interface Budget {
   nodes: number;
+  rejectDefaults?: true;
 }
 
 /** The keys of a descriptor's kind, once every key it has is one of them. */
@@ -94,6 +95,9 @@ export const readDescriptor = (
   }
   if (!isPlainObject(input)) {
     return refuseDescriptor("A descriptor is a JSON object.");
+  }
+  if (budget.rejectDefaults && input.presence === "default") {
+    return refuseDescriptor("This contract cannot supply defaults.");
   }
   const kind = knownKind(input);
   const nested = (value: unknown): ValueDescriptor =>

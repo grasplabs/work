@@ -9,13 +9,7 @@ import {
   ToolError,
   v,
 } from "@grasp-os/sdk/connector";
-import type {
-  Api,
-  ConnectorTool,
-  Infer,
-  ToolArgs,
-  ToolCall,
-} from "@grasp-os/sdk/connector";
+import type { Api, Infer, ToolArgs, ToolCall } from "@grasp-os/sdk/connector";
 import { isMessageId } from "@grasp-os/sdk/connector/formats";
 
 import { checkAddressed, gmailHost, googleScope, nextOf } from "./google.ts";
@@ -350,7 +344,7 @@ const rawOf = (
     attachments: attachedFiles(args.attachments, call),
   });
 
-export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
+export const gmailTools = {
   "gmail.users.messages.list": tool({
     description: `Lists the messages of a mailbox by its address, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'. ${mailboxNamed}`,
     args: {
@@ -368,7 +362,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     scopes: [googleScope("gmail.readonly")],
     // Gmail lists IDs only; each message's metadata is one more request.
     routes: [`GET ${messages}`, `GET ${message}`],
-    handler: async ({ userId, ...args }, api) => {
+    handler: async ({ api }, { userId, ...args }) => {
       checkAddressed("userId", userId);
       return await messagesPage(
         api,
@@ -399,7 +393,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     reach: "own",
     scopes: [googleScope("gmail.readonly")],
     routes: [`GET ${ownMessages}`, `GET ${ownMessage}`],
-    handler: async (args, api) =>
+    handler: async ({ api }, args) =>
       await messagesPage(
         api,
         {
@@ -432,7 +426,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     resource: "userId",
     scopes: [googleScope("gmail.readonly")],
     routes: [`GET ${message}`, `GET ${attachment}`],
-    handler: async ({ userId, id, bodyType: prefer = "text" }, api) => {
+    handler: async ({ api }, { userId, id, bodyType: prefer = "text" }) => {
       checkAddressed("userId", userId);
       const { payload, ...read } = await api.get(message, {
         path: { userId, id },
@@ -502,7 +496,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     resource: "userId",
     scopes: [googleScope("gmail.readonly")],
     routes: [`GET ${attachment}`, `GET ${message}`],
-    handler: async ({ userId, messageId, partId, as = "base64" }, api) => {
+    handler: async ({ api }, { userId, messageId, partId, as = "base64" }) => {
       checkAddressed("userId", userId);
       // The message first, for the part's name, size and current attachment
       // ID: Gmail's attachment IDs change on every read, its part IDs don't.
@@ -542,7 +536,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     resource: "userId",
     scopes: [googleScope("gmail.readonly")],
     routes: [`GET ${thread}`],
-    handler: async ({ userId, id }, api) => {
+    handler: async ({ api }, { userId, id }) => {
       checkAddressed("userId", userId);
       const read = await api.get(thread, {
         path: { userId, id },
@@ -571,7 +565,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     resource: "userId",
     scopes: [googleScope("gmail.readonly")],
     routes: [`GET ${labels}`],
-    handler: async ({ userId }, api) => {
+    handler: async ({ api }, { userId }) => {
       checkAddressed("userId", userId);
       const listed = await api.get(labels, {
         path: { userId },
@@ -620,8 +614,8 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
       ],
     },
     handler: async (
-      { userId, id, addLabelIds = [], removeLabelIds = [] },
-      api
+      { api },
+      { userId, id, addLabelIds = [], removeLabelIds = [] }
     ) => {
       checkAddressed("userId", userId);
       if (
@@ -669,7 +663,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
         body: ["body"],
       },
     },
-    handler: async (args, api, call) => {
+    handler: async ({ api, call }, args) => {
       checkAddressed("userId", args.userId);
       checkThreading(args);
       return await api.post(send, {
@@ -691,7 +685,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     scopes: [googleScope("gmail.modify")],
     routes: [`POST ${drafts}`],
     describe: { title: "Create a draft email", fields: outgoingFields },
-    handler: async (args, api, call) => {
+    handler: async ({ api, call }, args) => {
       checkAddressed("userId", args.userId);
       checkThreading(args);
       return await api.post(drafts, {

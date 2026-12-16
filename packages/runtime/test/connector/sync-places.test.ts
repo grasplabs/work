@@ -105,7 +105,7 @@ const shelfItems = tool({
   routes: ["GET /shelves/{shelf}/items"],
   args: { shelf: v.string() },
   returns: v.object({ items: v.array(Item) }),
-  handler: async ({ shelf }, api) =>
+  handler: async ({ api }, { shelf }) =>
     await api.get("/shelves/{shelf}/items", {
       path: { shelf },
       returns: v.object({ items: v.array(Item) }),
@@ -120,7 +120,7 @@ const allItems = tool({
   routes: ["GET /items"],
   args: {},
   returns: v.object({ items: v.array(Item) }),
-  handler: async (_args, api) =>
+  handler: async ({ api }, _args) =>
     await api.get("/items", { returns: v.object({ items: v.array(Item) }) }),
 });
 
@@ -182,7 +182,7 @@ const shelfSync = (
     action: "items.list",
     place: v.string().segment(),
     record: Item,
-    read: async () =>
+    handler: async () =>
       await Promise.resolve({
         records: [],
         checkpoint: "done",
@@ -431,7 +431,7 @@ describe("a sync's places", () => {
         description: "Every item",
         action: "items.all",
         record: Item,
-        read: async () =>
+        handler: async () =>
           await Promise.resolve({
             records: [],
             checkpoint: "done",
@@ -500,7 +500,7 @@ describe("a sync's places, as declared", () => {
             action: "items.all",
             record: Item,
             places: listedShelves,
-            read: async () =>
+            handler: async () =>
               await Promise.resolve({
                 records: [],
                 checkpoint: "done",

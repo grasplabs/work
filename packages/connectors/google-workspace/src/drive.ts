@@ -6,7 +6,7 @@ import {
   ToolError,
   v,
 } from "@grasp-os/sdk/connector";
-import type { Api, ConnectorTool, Infer } from "@grasp-os/sdk/connector";
+import type { Api, Infer } from "@grasp-os/sdk/connector";
 
 import { apisHost, googleScope, nextOf } from "./google.ts";
 
@@ -269,7 +269,7 @@ const contentOf = (mimeType: string): string | null | undefined => {
 
 const readAs = v.enum(["text", "base64"]);
 
-export const driveTools: Readonly<Record<string, ConnectorTool>> = {
+export const driveTools = {
   "drive.files.list": tool({
     description:
       "Lists shared drive files and folders: those of one shared drive that match q, Drive's search query: \"'<folder ID>' in parents\" for a folder's (the drive's own ID for its top folder), \"fullText contains 'invoice'\" to search by name and content, most relevant first. Trashed items are left out.",
@@ -286,7 +286,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
     resource: "driveId",
     scopes: [googleScope("drive.readonly")],
     routes: [`GET ${files}`],
-    handler: async ({ driveId, q, orderBy, pageSize, pageToken }, api) => {
+    handler: async ({ api }, { driveId, q, orderBy, pageSize, pageToken }) => {
       const answered = await api.get(files, {
         query: {
           corpora: "drive",
@@ -325,7 +325,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
     reach: "own",
     scopes: [googleScope("drive.readonly")],
     routes: [`GET ${files}`],
-    handler: async ({ q, orderBy, pageSize, pageToken }, api) => {
+    handler: async ({ api }, { q, orderBy, pageSize, pageToken }) => {
       const answered = await api.get(files, {
         query: {
           corpora: "user",
@@ -364,7 +364,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
     reach: "company",
     scopes: [googleScope("drive.readonly")],
     routes: [`GET ${drives}`],
-    handler: async ({ pageSize, pageToken }, api) => {
+    handler: async ({ api }, { pageSize, pageToken }) => {
       const answered = await api.get(drives, {
         query: {
           pageSize: pageSize ?? 50,
@@ -407,7 +407,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
     // A file has no drive in its path: the handler checks its metadata
     // before its content.
     routes: [`GET ${file}`, `GET ${fileExport}`],
-    handler: async ({ driveId, fileId, as = "text" }, api) => {
+    handler: async ({ api }, { driveId, fileId, as = "text" }) => {
       const found = await fileIn(api, driveId, fileId);
       const exportType = contentOf(found.mimeType);
       if (exportType === undefined) {
@@ -452,7 +452,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
     reach: "own",
     scopes: [googleScope("drive.readonly")],
     routes: [`GET ${changes}`],
-    handler: async ({ pageToken, pageSize }, api) => {
+    handler: async ({ api }, { pageToken, pageSize }) => {
       const answered = await api.get(changes, {
         query: {
           pageToken,

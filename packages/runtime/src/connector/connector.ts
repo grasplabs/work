@@ -14,7 +14,6 @@ export {
   countedPage,
   page,
   tool,
-  toolContractOf,
   withNativeSyncs,
 } from "./define.ts";
 export { brainItem, mailAbout } from "./brain-item.ts";
@@ -85,7 +84,6 @@ export {
   ToolError,
   callMetaOf,
   checkOneWrite,
-  contractSchemaOf,
   failure,
   invalidCode,
   isWriteMethod,
@@ -183,6 +181,7 @@ export {
   egressKind,
   egressTooLargeMessage,
   findMetaKey,
+  clientManifestMaxBytes,
   httpMethods,
   isEventTimestamp,
   isTooLarge,
@@ -316,3 +315,8 @@ export type {
   SyncResult,
   SyncRoom,
 } from "./sync.ts";
+
+export { http } from "./http.ts";
+export { httpServer } from "./http-server.ts";
+export type { HttpCall } from "./http-server.ts";
+export { toolContractOf, contractSchemaOf } from "./tool-contract.ts";

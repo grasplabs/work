@@ -628,6 +628,47 @@ const withdraw = async (
 };
 
 describe("a client's connector", { timeout: 60_000 }, () => {
+  it("shares only the platform GET runner, with a different credential per entrypoint", async () => {
+    const id = clientConnectorId();
+    await live(id);
+    const first = await connectTo(id);
+    const second = await connectTo(id);
+    const keys: string[] = [];
+    const LOADER = new Proxy(env.LOADER, {
+      get: (target, property): unknown => {
+        if (property === "load") {
+          return () => {
+            throw new Error("Unexpected connector code");
+          };
+        }
+        if (property === "get") {
+          return (key: string, getCode: Parameters<WorkerLoader["get"]>[1]) => {
+            keys.push(key);
+            return target.get(key, getCode);
+          };
+        }
+        return Reflect.get(target, property, target);
+      },
+    });
+    const via = connectWith({ RUNTIME_PROFILE: "cloudflare", LOADER });
+    await Promise.all([
+      outputOf(list(first.connection, "east", via)),
+      outputOf(list(second.connection, "west", via)),
+    ]);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(1);
+    expect(
+      api.sent
+        .filter(({ path }) => path.endsWith("/items"))
+        .map(({ headers, path }) => [path, headers.authorization])
+    ).toStrictEqual(
+      expect.arrayContaining([
+        ["/v1/mailboxes/east/items", `Bearer ${first.secret}`],
+        ["/v1/mailboxes/west/items", `Bearer ${second.secret}`],
+      ])
+    );
+  });
+
   it("runs its live version, as approved, on its own connections", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);

@@ -21,6 +21,7 @@ import { z } from "zod";
 import { isBatchSegment } from "../common/value-formats.ts";
 import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
+import { httpProblem, httpDescriptorLimit } from "./http.ts";
 import {
   connectorIsolateRequests,
   contentItemParameter,
@@ -256,80 +257,107 @@ const jsonSchemaObject = z.record(z.string(), z.json());
  * the only requests it may send. And how a held call of it is shown
  * (`describe`), if the tool says.
  */
-const actionManifestSchema = z.strictObject({
-  /** What it does, as the tool says: what the chat's agent searches. */
-  description: z.string().max(descriptionMaxLength),
-  routes: z.array(routeSchema).max(maxRoutes),
-  readOnly: z.boolean(),
-  /**
-   * Whom it reaches (`toolReaches`), which with `readOnly` makes its class
-   * (`toolClassOf`). Required: a tool that doesn't say has no class, and a
-   * manifest holding one is refused, by the build and by connect.
-   */
-  reach: toolReachSchema,
-  /** How a call of unknown outcome may be recovered (`recoveryModes`). */
-  recovery: z.enum(recoveryModes),
-  resource: z
-    .string()
-    .regex(/^[A-Za-z_]\w*$/u)
-    .nullable(),
-  input: z.array(z.string().min(1).max(128)).max(128),
-  describe: actionDescribeSchema.optional(),
-  /**
-   * It reads a file and answers its content (`contentAs`), which a
-   * workflow action may ask core to keep as a file of its run (GRA-886).
-   */
-  answersFile: z.literal(true).optional(),
-  /**
-   * It reads one item and answers its content, naming exactly that item in
-   * its provenance: what core keeps as a source in the Brain (GRA-1730).
-   */
-  answersItem: z.literal(true).optional(),
-  /**
-   * It attaches files (GRA-887): its input has an `attachments` property
-   * naming each by digest, and its bytes come beside the input
-   * (`attachmentsMetaKey`). In its generated contract the property names
-   * run files by ID instead, which a workflow's action gives and core
-   * turns into the digests and bytes. Only a write takes files.
-   */
-  takesFiles: z.literal(true).optional(),
-  /**
-   * Each call of it spends the company's money at the vendor, whether or
-   * not it changes anything there (a data provider's search). It keeps its
-   * class, and asks first: nobody can let it run unasked, and the chat's
-   * agent is held on every call of it (`isPaid`).
-   */
-  paid: z.literal(true).optional(),
-  /**
-   * It reads or changes email (`true`), or mails someone: a write whose
-   * `recipients` input properties hold the addresses it mails. Mail tools
-   * are held by the platform's mail rules: a chat's agent reaches only its
-   * person's own mailbox or one pointed at for them (a mail tool's
-   * resource is its mailbox), a card says the turn read mail, and a run's
-   * mail is stamped with its recipients (core's workflows/mail-stamps.ts).
-   */
-  mail: z
-    .union([
-      z.literal(true),
-      z.strictObject({
-        recipients: z
-          .array(z.string().regex(/^[A-Za-z_]\w*$/u))
-          .min(1)
-          .max(16),
-      }),
-    ])
-    .optional(),
-  /**
-   * Its input and its output, as the JSON Schemas the connector's own
-   * schemas make: the generated contract an App's resource binding is
-   * checked against (spec 12), in both directions. Data only: connect
-   * never runs anything from them.
-   */
-  contract: z.strictObject({
-    input: jsonSchemaObject,
-    output: jsonSchemaObject,
-  }),
-});
+const actionManifestSchema = z
+  .strictObject({
+    // Only data crosses to the platform's GET runner. The authority (host,
+    // method, path and resource) always comes from the approved action.
+    http: z
+      .strictObject({
+        input: z.string().max(httpDescriptorLimit),
+        output: z.string().max(httpDescriptorLimit),
+        query: z.array(z.string().min(1).max(128)).max(128),
+        page: z
+          .strictObject({
+            items: z.string().min(1).max(128),
+            next: z.string().min(1).max(128),
+          })
+          .optional(),
+        idField: z.string().min(1).max(128).optional(),
+      })
+      .optional(),
+    /** What it does, as the tool says: what the chat's agent searches. */
+    description: z.string().max(descriptionMaxLength),
+    routes: z.array(routeSchema).max(maxRoutes),
+    readOnly: z.boolean(),
+    /**
+     * Whom it reaches (`toolReaches`), which with `readOnly` makes its class
+     * (`toolClassOf`). Required: a tool that doesn't say has no class, and a
+     * manifest holding one is refused, by the build and by connect.
+     */
+    reach: toolReachSchema,
+    /** How a call of unknown outcome may be recovered (`recoveryModes`). */
+    recovery: z.enum(recoveryModes),
+    resource: z
+      .string()
+      .regex(/^[A-Za-z_]\w*$/u)
+      .nullable(),
+    input: z.array(z.string().min(1).max(128)).max(128),
+    describe: actionDescribeSchema.optional(),
+    /**
+     * It reads a file and answers its content (`contentAs`), which a
+     * workflow action may ask core to keep as a file of its run (GRA-886).
+     */
+    answersFile: z.literal(true).optional(),
+    /**
+     * It reads one item and answers its content, naming exactly that item in
+     * its provenance: what core keeps as a source in the Brain (GRA-1730).
+     */
+    answersItem: z.literal(true).optional(),
+    /**
+     * It attaches files (GRA-887): its input has an `attachments` property
+     * naming each by digest, and its bytes come beside the input
+     * (`attachmentsMetaKey`). In its generated contract the property names
+     * run files by ID instead, which a workflow's action gives and core
+     * turns into the digests and bytes. Only a write takes files.
+     */
+    takesFiles: z.literal(true).optional(),
+    /**
+     * Each call of it spends the company's money at the vendor, whether or
+     * not it changes anything there (a data provider's search). It keeps its
+     * class, and asks first: nobody can let it run unasked, and the chat's
+     * agent is held on every call of it (`isPaid`).
+     */
+    paid: z.literal(true).optional(),
+    /**
+     * It reads or changes email (`true`), or mails someone: a write whose
+     * `recipients` input properties hold the addresses it mails. Mail tools
+     * are held by the platform's mail rules: a chat's agent reaches only its
+     * person's own mailbox or one pointed at for them (a mail tool's
+     * resource is its mailbox), a card says the turn read mail, and a run's
+     * mail is stamped with its recipients (core's workflows/mail-stamps.ts).
+     */
+    mail: z
+      .union([
+        z.literal(true),
+        z.strictObject({
+          recipients: z
+            .array(z.string().regex(/^[A-Za-z_]\w*$/u))
+            .min(1)
+            .max(16),
+        }),
+      ])
+      .optional(),
+    /**
+     * Its input and its output, as the JSON Schemas the connector's own
+     * schemas make: the generated contract an App's resource binding is
+     * checked against (spec 12), in both directions. Data only: connect
+     * never runs anything from them.
+     */
+    contract: z.strictObject({
+      input: jsonSchemaObject,
+      output: jsonSchemaObject,
+    }),
+  })
+  .refine(
+    ({ http, readOnly, routes, takesFiles, recovery }) =>
+      http === undefined ||
+      (readOnly &&
+        routes.length === 1 &&
+        routes[0]?.method === "GET" &&
+        !takesFiles &&
+        recovery === "none"),
+    "An HTTP read declares exactly one GET and no write"
+  );
 export type ActionManifest = z.infer<typeof actionManifestSchema>;
 
 /** Most hosts one connector may reach. */
@@ -1467,7 +1495,7 @@ export const connectorManifestSchema = z
     // than the rules find (GRA-2346): checked wherever a manifest is read,
     // at build and when connect loads it.
     for (const [name, action] of Object.entries(actions)) {
-      const problem = declarationProblem(name, action);
+      const problem = declarationProblem(name, action) ?? httpProblem(action);
       if (problem !== undefined) {
         context.addIssue({
           code: "custom",

@@ -2,11 +2,13 @@ import {
   connectorIsolateRequests,
   manifestMethod,
 } from "@grasp-os/runtime/connector";
+import type { HttpCall } from "@grasp-os/runtime/connector";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
+import type { ReadProps } from "./http-runner.ts";
 import { mcpServer } from "./mcp.ts";
 
 // How connect loads a native connector's code, a release's or a
@@ -86,4 +88,27 @@ export const manifestIn = async (
   } catch {
     return undefined;
   }
+};
+
+/** Only this fixed, networkless module can be shared. Egress is scoped
+ * to one call and never placed in an isolate setting or module global. */
+export const httpEntrypoint = (
+  loader: WorkerLoader,
+  httpRunner: { code: string; hash: string },
+  call: HttpCall,
+  egress: Fetcher
+) => {
+  const entry = quietLoader(loader)
+    .kept(
+      "connector:http",
+      httpRunner.hash,
+      { ...isolate, globalOutbound: null },
+      async () =>
+        await Promise.resolve({
+          mainModule: "read.js",
+          modules: { "read.js": httpRunner.code },
+        })
+    )
+    .getEntrypoint(undefined, { props: { call, egress } satisfies ReadProps });
+  return entry;
 };

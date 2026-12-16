@@ -5,3 +5,4 @@
 
 declare const connectors: readonly { manifest: unknown; code?: string }[];
 export default connectors;
+export declare const httpRunner: { code: string; hash: string };

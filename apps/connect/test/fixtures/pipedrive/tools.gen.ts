@@ -2,7 +2,7 @@
 // whose text hashes to `openapi.sha256`. Regeneration replaces this file:
 // change the connector in a file of its own.
 
-import { page, tool, v } from "@grasp-os/sdk/connector";
+import { http, page, tool, v } from "@grasp-os/sdk/connector";
 
 export const openapi = { url: "https://developers.pipedrive.com/docs/api/v1/openapi-v2.yaml", sha256: "69c949d06a1db47c78deba55a6c15038acea310bce7070d5194b01c7cc26bb2a", scheme: "api_key" } as const;
 
@@ -3135,7 +3135,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["activities.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/activities", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, person_id: args.person_id, org_id: args.org_id, done: args.done, updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -3191,7 +3191,7 @@ export const tools = {
         note: v.string().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/activities", { body: { subject: args.subject, type: args.type, owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, org_id: args.org_id, project_id: args.project_id, due_date: args.due_date, due_time: args.due_time, duration: args.duration, busy: args.busy, done: args.done, location: args.location, participants: args.participants, attendees: args.attendees, public_description: args.public_description, priority: args.priority, outcome: args.outcome, note: args.note }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/activities", { body: { subject: args.subject, type: args.type, owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, org_id: args.org_id, project_id: args.project_id, due_date: args.due_date, due_time: args.due_time, duration: args.duration, busy: args.busy, done: args.done, location: args.location, participants: args.participants, attendees: args.attendees, public_description: args.public_description, priority: args.priority, outcome: args.outcome, note: args.note }, returns: schema }),
     });
   },
   get "activities.get"() {
@@ -3206,7 +3206,7 @@ export const tools = {
         include_fields: v.array(v.enum(["attendees"])).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/activities/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/activities/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "activities.update"() {
@@ -3260,7 +3260,7 @@ export const tools = {
         note: v.string().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/activities/{id}", { path: { id: args.id }, body: { subject: args.subject, type: args.type, owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, org_id: args.org_id, project_id: args.project_id, due_date: args.due_date, due_time: args.due_time, duration: args.duration, busy: args.busy, done: args.done, location: args.location, participants: args.participants, attendees: args.attendees, public_description: args.public_description, priority: args.priority, outcome: args.outcome, note: args.note }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/activities/{id}", { path: { id: args.id }, body: { subject: args.subject, type: args.type, owner_id: args.owner_id, deal_id: args.deal_id, lead_id: args.lead_id, org_id: args.org_id, project_id: args.project_id, due_date: args.due_date, due_time: args.due_time, duration: args.duration, busy: args.busy, done: args.done, location: args.location, participants: args.participants, attendees: args.attendees, public_description: args.public_description, priority: args.priority, outcome: args.outcome, note: args.note }, returns: schema }),
     });
   },
   get "activityFields.list"() {
@@ -3276,7 +3276,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["activityFields.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/activityFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -3294,7 +3294,7 @@ export const tools = {
         include_fields: v.array(v.enum(["ui_visibility"])).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/activityFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/activityFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "deals.list"() {
@@ -3325,7 +3325,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["deals.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/deals", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, status: args.status?.join(","), updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -3363,7 +3363,7 @@ export const tools = {
         origin_id: v.string().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/deals", { body: { title: args.title, owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, value: args.value, currency: args.currency, is_archived: args.is_archived, archive_time: args.archive_time, status: args.status, probability: args.probability, lost_reason: args.lost_reason, visible_to: args.visible_to, close_time: args.close_time, won_time: args.won_time, lost_time: args.lost_time, expected_close_date: args.expected_close_date, label_ids: args.label_ids, channel: args.channel, channel_id: args.channel_id, origin_id: args.origin_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/deals", { body: { title: args.title, owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, value: args.value, currency: args.currency, is_archived: args.is_archived, archive_time: args.archive_time, status: args.status, probability: args.probability, lost_reason: args.lost_reason, visible_to: args.visible_to, close_time: args.close_time, won_time: args.won_time, lost_time: args.lost_time, expected_close_date: args.expected_close_date, label_ids: args.label_ids, channel: args.channel, channel_id: args.channel_id, origin_id: args.origin_id }, returns: schema }),
     });
   },
   get "deals.archived.list"() {
@@ -3392,7 +3392,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["deals.archived.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/deals/archived", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, status: args.status?.join(","), updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -3413,7 +3413,7 @@ export const tools = {
         include_labels: v.boolean().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/deals/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/deals/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: schema }),
     });
   },
   get "deals.update"() {
@@ -3449,7 +3449,7 @@ export const tools = {
         channel_id: v.string().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/deals/{id}", { path: { id: args.id }, body: { title: args.title, owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, value: args.value, currency: args.currency, is_deleted: args.is_deleted, is_archived: args.is_archived, archive_time: args.archive_time, status: args.status, probability: args.probability, lost_reason: args.lost_reason, visible_to: args.visible_to, close_time: args.close_time, won_time: args.won_time, lost_time: args.lost_time, expected_close_date: args.expected_close_date, label_ids: args.label_ids, channel: args.channel, channel_id: args.channel_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/deals/{id}", { path: { id: args.id }, body: { title: args.title, owner_id: args.owner_id, person_id: args.person_id, org_id: args.org_id, pipeline_id: args.pipeline_id, stage_id: args.stage_id, value: args.value, currency: args.currency, is_deleted: args.is_deleted, is_archived: args.is_archived, archive_time: args.archive_time, status: args.status, probability: args.probability, lost_reason: args.lost_reason, visible_to: args.visible_to, close_time: args.close_time, won_time: args.won_time, lost_time: args.lost_time, expected_close_date: args.expected_close_date, label_ids: args.label_ids, channel: args.channel, channel_id: args.channel_id }, returns: schema }),
     });
   },
   get "deals.followers.list"() {
@@ -3465,7 +3465,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["deals.followers.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/deals/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -3483,7 +3483,7 @@ export const tools = {
         user_id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/deals/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/deals/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
     });
   },
   get "deals.followers.changelog.list"() {
@@ -3499,7 +3499,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["deals.followers.changelog.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/deals/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -3520,7 +3520,7 @@ export const tools = {
         sort_direction: v.enum(["asc","desc"]).optional(),
       },
       returns: page(items["deals.products.getDealsProducts"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/deals/products", { query: { deal_ids: args.deal_ids?.join(","), cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -3545,7 +3545,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/deals/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, status: args.status, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/deals/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, status: args.status, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "deals.products.getDealProducts"() {
@@ -3563,7 +3563,7 @@ export const tools = {
         sort_direction: v.enum(["asc","desc"]).optional(),
       },
       returns: page(items["deals.products.getDealProducts"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/deals/{id}/products", { path: { id: args.id }, query: { cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -3593,7 +3593,7 @@ export const tools = {
         billing_start_date: v.string().date().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/deals/{id}/products", { path: { id: args.id }, body: { product_id: args.product_id, item_price: args.item_price, quantity: args.quantity, tax: args.tax, comments: args.comments, discount: args.discount, is_enabled: args.is_enabled, tax_method: args.tax_method, discount_type: args.discount_type, product_variation_id: args.product_variation_id, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles, billing_start_date: args.billing_start_date }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/deals/{id}/products", { path: { id: args.id }, body: { product_id: args.product_id, item_price: args.item_price, quantity: args.quantity, tax: args.tax, comments: args.comments, discount: args.discount, is_enabled: args.is_enabled, tax_method: args.tax_method, discount_type: args.discount_type, product_variation_id: args.product_variation_id, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles, billing_start_date: args.billing_start_date }, returns: schema }),
     });
   },
   get "deals.products.update"() {
@@ -3621,7 +3621,7 @@ export const tools = {
         billing_start_date: v.string().date().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/deals/{id}/products/{product_attachment_id}", { path: { id: args.id, product_attachment_id: args.product_attachment_id }, body: { product_id: args.product_id, item_price: args.item_price, quantity: args.quantity, tax: args.tax, comments: args.comments, discount: args.discount, is_enabled: args.is_enabled, tax_method: args.tax_method, discount_type: args.discount_type, product_variation_id: args.product_variation_id, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles, billing_start_date: args.billing_start_date }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/deals/{id}/products/{product_attachment_id}", { path: { id: args.id, product_attachment_id: args.product_attachment_id }, body: { product_id: args.product_id, item_price: args.item_price, quantity: args.quantity, tax: args.tax, comments: args.comments, discount: args.discount, is_enabled: args.is_enabled, tax_method: args.tax_method, discount_type: args.discount_type, product_variation_id: args.product_variation_id, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles, billing_start_date: args.billing_start_date }, returns: schema }),
     });
   },
   get "deals.products.bulk.create"() {
@@ -3650,7 +3650,7 @@ export const tools = {
         })),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/deals/{id}/products/bulk", { path: { id: args.id }, body: { data: args.data }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/deals/{id}/products/bulk", { path: { id: args.id }, body: { data: args.data }, returns: schema }),
     });
   },
   get "deals.discounts.getAdditionalDiscounts"() {
@@ -3659,12 +3659,11 @@ export const tools = {
       description: "List discounts added to a deal\nArguments: id: The ID of the deal",
       readOnly: true,
       reach: "company",
-      routes: ["GET /deals/{id}/discounts"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/deals/{id}/discounts", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/deals/{id}/discounts"),
     });
   },
   get "deals.discounts.create"() {
@@ -3681,7 +3680,7 @@ export const tools = {
         type: v.enum(["percentage","amount"]),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/deals/{id}/discounts", { path: { id: args.id }, body: { description: args.description, amount: args.amount, type: args.type }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/deals/{id}/discounts", { path: { id: args.id }, body: { description: args.description, amount: args.amount, type: args.type }, returns: schema }),
     });
   },
   get "deals.discounts.update"() {
@@ -3699,7 +3698,7 @@ export const tools = {
         type: v.enum(["percentage","amount"]).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/deals/{id}/discounts/{discount_id}", { path: { id: args.id, discount_id: args.discount_id }, body: { description: args.description, amount: args.amount, type: args.type }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/deals/{id}/discounts/{discount_id}", { path: { id: args.id, discount_id: args.discount_id }, body: { description: args.description, amount: args.amount, type: args.type }, returns: schema }),
     });
   },
   get "deals.installments.getInstallments"() {
@@ -3717,7 +3716,7 @@ export const tools = {
         sort_direction: v.enum(["asc","desc"]).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/deals/installments", { query: { deal_ids: args.deal_ids, cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/deals/installments", { query: { deal_ids: args.deal_ids, cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction }, returns: schema }),
     });
   },
   get "deals.installments.create"() {
@@ -3734,7 +3733,7 @@ export const tools = {
         billing_date: v.string(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/deals/{id}/installments", { path: { id: args.id }, body: { description: args.description, amount: args.amount, billing_date: args.billing_date }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/deals/{id}/installments", { path: { id: args.id }, body: { description: args.description, amount: args.amount, billing_date: args.billing_date }, returns: schema }),
     });
   },
   get "deals.installments.update"() {
@@ -3752,7 +3751,7 @@ export const tools = {
         billing_date: v.string().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/deals/{id}/installments/{installment_id}", { path: { id: args.id, installment_id: args.installment_id }, body: { description: args.description, amount: args.amount, billing_date: args.billing_date }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/deals/{id}/installments/{installment_id}", { path: { id: args.id, installment_id: args.installment_id }, body: { description: args.description, amount: args.amount, billing_date: args.billing_date }, returns: schema }),
     });
   },
   get "deals.convert.lead.create"() {
@@ -3766,7 +3765,7 @@ export const tools = {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/deals/{id}/convert/lead", { path: { id: args.id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/deals/{id}/convert/lead", { path: { id: args.id }, returns: schema }),
     });
   },
   get "dealFields.list"() {
@@ -3782,7 +3781,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["dealFields.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/dealFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -3800,7 +3799,7 @@ export const tools = {
         include_fields: v.array(v.enum(["ui_visibility","important_fields","required_fields"])).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/dealFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/dealFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "deals.convert.status.get"() {
@@ -3815,7 +3814,7 @@ export const tools = {
         conversion_id: v.string().segment(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/deals/{id}/convert/status/{conversion_id}", { path: { id: args.id, conversion_id: args.conversion_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/deals/{id}/convert/status/{conversion_id}", { path: { id: args.id, conversion_id: args.conversion_id }, returns: schema }),
     });
   },
   get "persons.list"() {
@@ -3843,7 +3842,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["persons.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/persons", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, org_id: args.org_id, deal_id: args.deal_id, updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -3898,7 +3897,7 @@ export const tools = {
         track_click: v.enum(["no_preference_set","consent_given","consent_declined"]).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/persons", { body: { name: args.name, owner_id: args.owner_id, org_id: args.org_id, add_time: args.add_time, emails: args.emails, phones: args.phones, visible_to: args.visible_to, label_ids: args.label_ids, postal_address: args.postal_address, notes: args.notes, im: args.im, birthday: args.birthday, job_title: args.job_title, marketing_status: args.marketing_status, track_open: args.track_open, track_click: args.track_click }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/persons", { body: { name: args.name, owner_id: args.owner_id, org_id: args.org_id, add_time: args.add_time, emails: args.emails, phones: args.phones, visible_to: args.visible_to, label_ids: args.label_ids, postal_address: args.postal_address, notes: args.notes, im: args.im, birthday: args.birthday, job_title: args.job_title, marketing_status: args.marketing_status, track_open: args.track_open, track_click: args.track_click }, returns: schema }),
     });
   },
   get "persons.get"() {
@@ -3916,7 +3915,7 @@ export const tools = {
         include_labels: v.boolean().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/persons/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/persons/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: schema }),
     });
   },
   get "persons.update"() {
@@ -3968,7 +3967,7 @@ export const tools = {
         track_click: v.enum(["no_preference_set","consent_given","consent_declined"]).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/persons/{id}", { path: { id: args.id }, body: { name: args.name, owner_id: args.owner_id, org_id: args.org_id, emails: args.emails, phones: args.phones, visible_to: args.visible_to, label_ids: args.label_ids, postal_address: args.postal_address, notes: args.notes, im: args.im, birthday: args.birthday, job_title: args.job_title, marketing_status: args.marketing_status, track_open: args.track_open, track_click: args.track_click }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/persons/{id}", { path: { id: args.id }, body: { name: args.name, owner_id: args.owner_id, org_id: args.org_id, emails: args.emails, phones: args.phones, visible_to: args.visible_to, label_ids: args.label_ids, postal_address: args.postal_address, notes: args.notes, im: args.im, birthday: args.birthday, job_title: args.job_title, marketing_status: args.marketing_status, track_open: args.track_open, track_click: args.track_click }, returns: schema }),
     });
   },
   get "persons.followers.list"() {
@@ -3984,7 +3983,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["persons.followers.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/persons/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4002,7 +4001,7 @@ export const tools = {
         user_id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/persons/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/persons/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
     });
   },
   get "persons.followers.changelog.list"() {
@@ -4018,7 +4017,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["persons.followers.changelog.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/persons/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4030,12 +4029,11 @@ export const tools = {
       description: "Get picture of a person\nArguments: id: The ID of the person",
       readOnly: true,
       reach: "company",
-      routes: ["GET /persons/{id}/picture"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/persons/{id}/picture", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/persons/{id}/picture"),
     });
   },
   get "personFields.list"() {
@@ -4051,7 +4049,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["personFields.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/personFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4087,7 +4085,7 @@ export const tools = {
         }).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/personFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/personFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "personFields.get"() {
@@ -4102,7 +4100,7 @@ export const tools = {
         include_fields: v.array(v.enum(["ui_visibility","important_fields","required_fields"])).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/personFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/personFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "personFields.update"() {
@@ -4132,7 +4130,7 @@ export const tools = {
         }).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/personFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/personFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "organizations.list"() {
@@ -4158,7 +4156,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["organizations.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/organizations", { query: { filter_id: args.filter_id, ids: args.ids?.join(","), owner_id: args.owner_id, updated_since: args.updated_since, updated_until: args.updated_until, sort_by: args.sort_by, sort_direction: args.sort_direction, include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4196,7 +4194,7 @@ export const tools = {
         employee_count: v.number().integer().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/organizations", { body: { name: args.name, owner_id: args.owner_id, add_time: args.add_time, visible_to: args.visible_to, label_ids: args.label_ids, address: args.address, website: args.website, linkedin: args.linkedin, industry: args.industry, annual_revenue: args.annual_revenue, employee_count: args.employee_count }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/organizations", { body: { name: args.name, owner_id: args.owner_id, add_time: args.add_time, visible_to: args.visible_to, label_ids: args.label_ids, address: args.address, website: args.website, linkedin: args.linkedin, industry: args.industry, annual_revenue: args.annual_revenue, employee_count: args.employee_count }, returns: schema }),
     });
   },
   get "organizations.get"() {
@@ -4214,7 +4212,7 @@ export const tools = {
         include_labels: v.boolean().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/organizations/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/organizations/{id}", { path: { id: args.id }, query: { include_fields: args.include_fields?.join(","), custom_fields: args.custom_fields?.join(","), include_option_labels: args.include_option_labels, include_labels: args.include_labels }, returns: schema }),
     });
   },
   get "organizations.update"() {
@@ -4249,7 +4247,7 @@ export const tools = {
         employee_count: v.number().integer().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/organizations/{id}", { path: { id: args.id }, body: { name: args.name, owner_id: args.owner_id, visible_to: args.visible_to, label_ids: args.label_ids, address: args.address, website: args.website, linkedin: args.linkedin, industry: args.industry, annual_revenue: args.annual_revenue, employee_count: args.employee_count }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/organizations/{id}", { path: { id: args.id }, body: { name: args.name, owner_id: args.owner_id, visible_to: args.visible_to, label_ids: args.label_ids, address: args.address, website: args.website, linkedin: args.linkedin, industry: args.industry, annual_revenue: args.annual_revenue, employee_count: args.employee_count }, returns: schema }),
     });
   },
   get "organizations.followers.list"() {
@@ -4265,7 +4263,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["organizations.followers.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/organizations/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4283,7 +4281,7 @@ export const tools = {
         user_id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/organizations/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/organizations/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
     });
   },
   get "organizations.followers.changelog.list"() {
@@ -4299,7 +4297,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["organizations.followers.changelog.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/organizations/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4318,7 +4316,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["organizationFields.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/organizationFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4358,7 +4356,7 @@ export const tools = {
         }).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/organizationFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/organizationFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "organizationFields.get"() {
@@ -4373,7 +4371,7 @@ export const tools = {
         include_fields: v.array(v.enum(["ui_visibility","important_fields","required_fields"])).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/organizationFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/organizationFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "organizationFields.update"() {
@@ -4407,7 +4405,7 @@ export const tools = {
         }).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/organizationFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/organizationFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "products.list"() {
@@ -4429,7 +4427,7 @@ export const tools = {
         updated_since: v.string().optional(),
       },
       returns: page(items["products.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/products", { query: { owner_id: args.owner_id, ids: args.ids?.join(","), custom_fields: args.custom_fields?.join(","), filter_id: args.filter_id, cursor: args.cursor, limit: args.limit, sort_by: args.sort_by, sort_direction: args.sort_direction, updated_since: args.updated_since }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4463,7 +4461,7 @@ export const tools = {
         billing_frequency_cycles: v.number().integer().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/products", { body: { name: args.name, code: args.code, description: args.description, unit: args.unit, tax: args.tax, category: args.category, owner_id: args.owner_id, is_linkable: args.is_linkable, visible_to: args.visible_to, prices: args.prices, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/products", { body: { name: args.name, code: args.code, description: args.description, unit: args.unit, tax: args.tax, category: args.category, owner_id: args.owner_id, is_linkable: args.is_linkable, visible_to: args.visible_to, prices: args.prices, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles }, returns: schema }),
     });
   },
   get "products.followers.list"() {
@@ -4479,7 +4477,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["products.followers.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/products/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4497,7 +4495,7 @@ export const tools = {
         user_id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/products/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/products/{id}/followers", { path: { id: args.id }, body: { user_id: args.user_id }, returns: schema }),
     });
   },
   get "products.followers.changelog.list"() {
@@ -4513,7 +4511,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["products.followers.changelog.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/products/{id}/followers/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4535,7 +4533,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/products/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/products/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "products.get"() {
@@ -4544,12 +4542,11 @@ export const tools = {
       description: "Get one product\nArguments: id: The ID of the product",
       readOnly: true,
       reach: "company",
-      routes: ["GET /products/{id}"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/products/{id}", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/products/{id}"),
     });
   },
   get "products.update"() {
@@ -4581,7 +4578,7 @@ export const tools = {
         billing_frequency_cycles: v.number().integer().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/products/{id}", { path: { id: args.id }, body: { name: args.name, code: args.code, description: args.description, unit: args.unit, tax: args.tax, category: args.category, owner_id: args.owner_id, is_linkable: args.is_linkable, visible_to: args.visible_to, prices: args.prices, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/products/{id}", { path: { id: args.id }, body: { name: args.name, code: args.code, description: args.description, unit: args.unit, tax: args.tax, category: args.category, owner_id: args.owner_id, is_linkable: args.is_linkable, visible_to: args.visible_to, prices: args.prices, billing_frequency: args.billing_frequency, billing_frequency_cycles: args.billing_frequency_cycles }, returns: schema }),
     });
   },
   get "products.duplicate.create"() {
@@ -4595,7 +4592,7 @@ export const tools = {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/products/{id}/duplicate", { path: { id: args.id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/products/{id}/duplicate", { path: { id: args.id }, returns: schema }),
     });
   },
   get "products.variations.list"() {
@@ -4611,7 +4608,7 @@ export const tools = {
         limit: v.number().integer().optional(),
       },
       returns: page(items["products.variations.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/products/{id}/variations", { path: { id: args.id }, query: { cursor: args.cursor, limit: args.limit }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4636,7 +4633,7 @@ export const tools = {
         })).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/products/{id}/variations", { path: { id: args.id }, body: { name: args.name, prices: args.prices }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/products/{id}/variations", { path: { id: args.id }, body: { name: args.name, prices: args.prices }, returns: schema }),
     });
   },
   get "products.variations.update"() {
@@ -4659,7 +4656,7 @@ export const tools = {
         })).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/products/{id}/variations/{product_variation_id}", { path: { id: args.id, product_variation_id: args.product_variation_id }, body: { name: args.name, prices: args.prices }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/products/{id}/variations/{product_variation_id}", { path: { id: args.id, product_variation_id: args.product_variation_id }, body: { name: args.name, prices: args.prices }, returns: schema }),
     });
   },
   get "products.images.getProductImage"() {
@@ -4668,12 +4665,11 @@ export const tools = {
       description: "Get image of a product\nArguments: id: The ID of the product",
       readOnly: true,
       reach: "company",
-      routes: ["GET /products/{id}/images"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/products/{id}/images", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/products/{id}/images"),
     });
   },
   get "products.images.updateProductImage"() {
@@ -4687,7 +4683,7 @@ export const tools = {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.put("/products/{id}/images", { path: { id: args.id }, returns: schema }),
+      handler: async ({ api }, args) => await api.put("/products/{id}/images", { path: { id: args.id }, returns: schema }),
     });
   },
   get "products.images.create"() {
@@ -4701,7 +4697,7 @@ export const tools = {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/products/{id}/images", { path: { id: args.id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/products/{id}/images", { path: { id: args.id }, returns: schema }),
     });
   },
   get "productFields.list"() {
@@ -4717,7 +4713,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["productFields.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/productFields", { query: { include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4742,7 +4738,7 @@ export const tools = {
         }).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/productFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/productFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility }, returns: schema }),
     });
   },
   get "productFields.get"() {
@@ -4757,7 +4753,7 @@ export const tools = {
         include_fields: v.array(v.enum(["ui_visibility"])).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/productFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/productFields/{field_code}", { path: { field_code: args.field_code }, query: { include_fields: args.include_fields?.join(",") }, returns: schema }),
     });
   },
   get "productFields.update"() {
@@ -4776,7 +4772,7 @@ export const tools = {
         }).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/productFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/productFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility }, returns: schema }),
     });
   },
   get "leads.search.searchLeads"() {
@@ -4797,7 +4793,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/leads/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/leads/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "leads.convert.deal.create"() {
@@ -4813,7 +4809,7 @@ export const tools = {
         pipeline_id: v.number().integer().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/leads/{id}/convert/deal", { path: { id: args.id }, body: { stage_id: args.stage_id, pipeline_id: args.pipeline_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/leads/{id}/convert/deal", { path: { id: args.id }, body: { stage_id: args.stage_id, pipeline_id: args.pipeline_id }, returns: schema }),
     });
   },
   get "leads.convert.status.get"() {
@@ -4828,7 +4824,7 @@ export const tools = {
         conversion_id: v.string().segment(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/leads/{id}/convert/status/{conversion_id}", { path: { id: args.id, conversion_id: args.conversion_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/leads/{id}/convert/status/{conversion_id}", { path: { id: args.id, conversion_id: args.conversion_id }, returns: schema }),
     });
   },
   get "organizations.search.searchOrganization"() {
@@ -4846,7 +4842,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/organizations/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, limit: args.limit, cursor: args.cursor }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/organizations/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "persons.search.searchPersons"() {
@@ -4866,7 +4862,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/persons/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, organization_id: args.organization_id, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/persons/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, organization_id: args.organization_id, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "itemSearch.searchItem"() {
@@ -4887,7 +4883,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/itemSearch", { query: { term: args.term, item_types: args.item_types?.join(","), fields: args.fields?.join(","), search_for_related_items: args.search_for_related_items, exact_match: args.exact_match, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/itemSearch", { query: { term: args.term, item_types: args.item_types?.join(","), fields: args.fields?.join(","), search_for_related_items: args.search_for_related_items, exact_match: args.exact_match, include_fields: args.include_fields?.join(","), limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "itemSearch.field.list"() {
@@ -4906,7 +4902,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["itemSearch.field.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/itemSearch/field", { query: { term: args.term, entity_type: args.entity_type, match: args.match, field: args.field, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4927,7 +4923,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["stages.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/stages", { query: { pipeline_id: args.pipeline_id, sort_by: args.sort_by, sort_direction: args.sort_direction, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -4948,7 +4944,7 @@ export const tools = {
         days_to_rotten: v.number().integer().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/stages", { body: { name: args.name, pipeline_id: args.pipeline_id, deal_probability: args.deal_probability, is_deal_rot_enabled: args.is_deal_rot_enabled, days_to_rotten: args.days_to_rotten }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/stages", { body: { name: args.name, pipeline_id: args.pipeline_id, deal_probability: args.deal_probability, is_deal_rot_enabled: args.is_deal_rot_enabled, days_to_rotten: args.days_to_rotten }, returns: schema }),
     });
   },
   get "stages.get"() {
@@ -4957,12 +4953,11 @@ export const tools = {
       description: "Get one stage\nArguments: id: The ID of the stage",
       readOnly: true,
       reach: "company",
-      routes: ["GET /stages/{id}"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/stages/{id}", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/stages/{id}"),
     });
   },
   get "stages.update"() {
@@ -4981,7 +4976,7 @@ export const tools = {
         days_to_rotten: v.number().integer().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/stages/{id}", { path: { id: args.id }, body: { name: args.name, pipeline_id: args.pipeline_id, deal_probability: args.deal_probability, is_deal_rot_enabled: args.is_deal_rot_enabled, days_to_rotten: args.days_to_rotten }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/stages/{id}", { path: { id: args.id }, body: { name: args.name, pipeline_id: args.pipeline_id, deal_probability: args.deal_probability, is_deal_rot_enabled: args.is_deal_rot_enabled, days_to_rotten: args.days_to_rotten }, returns: schema }),
     });
   },
   get "pipelines.list"() {
@@ -4998,7 +4993,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["pipelines.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/pipelines", { query: { sort_by: args.sort_by, sort_direction: args.sort_direction, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -5016,7 +5011,7 @@ export const tools = {
         is_deal_probability_enabled: v.boolean().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/pipelines", { body: { name: args.name, is_deal_probability_enabled: args.is_deal_probability_enabled }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/pipelines", { body: { name: args.name, is_deal_probability_enabled: args.is_deal_probability_enabled }, returns: schema }),
     });
   },
   get "pipelines.get"() {
@@ -5025,12 +5020,11 @@ export const tools = {
       description: "Get one pipeline\nArguments: id: The ID of the pipeline",
       readOnly: true,
       reach: "company",
-      routes: ["GET /pipelines/{id}"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/pipelines/{id}", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/pipelines/{id}"),
     });
   },
   get "pipelines.update"() {
@@ -5046,7 +5040,7 @@ export const tools = {
         is_deal_probability_enabled: v.boolean().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/pipelines/{id}", { path: { id: args.id }, body: { name: args.name, is_deal_probability_enabled: args.is_deal_probability_enabled }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/pipelines/{id}", { path: { id: args.id }, body: { name: args.name, is_deal_probability_enabled: args.is_deal_probability_enabled }, returns: schema }),
     });
   },
   get "projectFields.list"() {
@@ -5061,7 +5055,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["projectFields.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/projectFields", { query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -5093,7 +5087,7 @@ export const tools = {
         }).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/projectFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/projectFields", { body: { field_name: args.field_name, field_type: args.field_type, options: args.options, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "projectFields.get"() {
@@ -5102,12 +5096,11 @@ export const tools = {
       description: "Get one project field\nArguments: field_code: The unique code identifying the field",
       readOnly: true,
       reach: "company",
-      routes: ["GET /projectFields/{field_code}"],
       args: {
         field_code: v.string().segment(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/projectFields/{field_code}", { path: { field_code: args.field_code }, returns: schema }),
+      handler: http.get("/projectFields/{field_code}"),
     });
   },
   get "projectFields.update"() {
@@ -5133,7 +5126,7 @@ export const tools = {
         }).optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/projectFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/projectFields/{field_code}", { path: { field_code: args.field_code }, body: { field_name: args.field_name, ui_visibility: args.ui_visibility, important_fields: args.important_fields, required_fields: args.required_fields }, returns: schema }),
     });
   },
   get "projects.list"() {
@@ -5154,7 +5147,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["projects.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/projects", { query: { filter_id: args.filter_id, status: args.status, phase_id: args.phase_id, deal_id: args.deal_id, person_id: args.person_id, org_id: args.org_id, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -5184,7 +5177,7 @@ export const tools = {
         template_id: v.number().integer().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/projects", { body: { title: args.title, description: args.description, status: args.status, board_id: args.board_id, phase_id: args.phase_id, owner_id: args.owner_id, start_date: args.start_date, end_date: args.end_date, deal_ids: args.deal_ids, person_ids: args.person_ids, org_ids: args.org_ids, label_ids: args.label_ids, health_status: args.health_status, template_id: args.template_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/projects", { body: { title: args.title, description: args.description, status: args.status, board_id: args.board_id, phase_id: args.phase_id, owner_id: args.owner_id, start_date: args.start_date, end_date: args.end_date, deal_ids: args.deal_ids, person_ids: args.person_ids, org_ids: args.org_ids, label_ids: args.label_ids, health_status: args.health_status, template_id: args.template_id }, returns: schema }),
     });
   },
   get "projects.archived.list"() {
@@ -5202,7 +5195,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["projects.archived.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/projects/archived", { query: { filter_id: args.filter_id, status: args.status, phase_id: args.phase_id, limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -5214,12 +5207,11 @@ export const tools = {
       description: "Get details of a project\nArguments: id: The ID of the project",
       readOnly: true,
       reach: "company",
-      routes: ["GET /projects/{id}"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/projects/{id}", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/projects/{id}"),
     });
   },
   get "projects.update"() {
@@ -5247,7 +5239,7 @@ export const tools = {
         template_id: v.number().integer().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/projects/{id}", { path: { id: args.id }, body: { title: args.title, description: args.description, status: args.status, board_id: args.board_id, phase_id: args.phase_id, owner_id: args.owner_id, start_date: args.start_date, end_date: args.end_date, deal_ids: args.deal_ids, person_ids: args.person_ids, org_ids: args.org_ids, label_ids: args.label_ids, health_status: args.health_status, template_id: args.template_id }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/projects/{id}", { path: { id: args.id }, body: { title: args.title, description: args.description, status: args.status, board_id: args.board_id, phase_id: args.phase_id, owner_id: args.owner_id, start_date: args.start_date, end_date: args.end_date, deal_ids: args.deal_ids, person_ids: args.person_ids, org_ids: args.org_ids, label_ids: args.label_ids, health_status: args.health_status, template_id: args.template_id }, returns: schema }),
     });
   },
   get "projectTemplates.list"() {
@@ -5262,7 +5254,7 @@ export const tools = {
         limit: v.number().integer().optional(),
       },
       returns: page(items["projectTemplates.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/projectTemplates", { query: { cursor: args.cursor, limit: args.limit }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -5274,12 +5266,11 @@ export const tools = {
       description: "Get details of a template\nArguments: id: The ID of the project template",
       readOnly: true,
       reach: "company",
-      routes: ["GET /projectTemplates/{id}"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/projectTemplates/{id}", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/projectTemplates/{id}"),
     });
   },
   get "projects.search.searchProjects"() {
@@ -5299,7 +5290,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/projects/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, limit: args.limit, cursor: args.cursor }, returns: schema }),
+      handler: async ({ api }, args) => await api.get("/projects/search", { query: { term: args.term, fields: args.fields?.join(","), exact_match: args.exact_match, person_id: args.person_id, organization_id: args.organization_id, limit: args.limit, cursor: args.cursor }, returns: schema }),
     });
   },
   get "projects.archive.create"() {
@@ -5313,7 +5304,7 @@ export const tools = {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/projects/{id}/archive", { path: { id: args.id }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/projects/{id}/archive", { path: { id: args.id }, returns: schema }),
     });
   },
   get "projects.permittedUsers.getProjectUsers"() {
@@ -5322,12 +5313,11 @@ export const tools = {
       description: "List permitted users\nArguments: id: The ID of the project",
       readOnly: true,
       reach: "company",
-      routes: ["GET /projects/{id}/permittedUsers"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/projects/{id}/permittedUsers", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/projects/{id}/permittedUsers"),
     });
   },
   get "projects.changelog.list"() {
@@ -5343,7 +5333,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["projects.changelog.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/projects/{id}/changelog", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -5366,7 +5356,7 @@ export const tools = {
         parent_task_id: v.string().optional(),
       },
       returns: page(items["tasks.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/tasks", { query: { cursor: args.cursor, limit: args.limit, is_done: args.is_done, is_milestone: args.is_milestone, assignee_id: args.assignee_id, project_id: args.project_id, parent_task_id: args.parent_task_id }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },
@@ -5393,7 +5383,7 @@ export const tools = {
         priority: v.number().integer().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/tasks", { body: { title: args.title, project_id: args.project_id, parent_task_id: args.parent_task_id, description: args.description, done: args.done, milestone: args.milestone, due_date: args.due_date, start_date: args.start_date, assignee_id: args.assignee_id, assignee_ids: args.assignee_ids, priority: args.priority }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/tasks", { body: { title: args.title, project_id: args.project_id, parent_task_id: args.parent_task_id, description: args.description, done: args.done, milestone: args.milestone, due_date: args.due_date, start_date: args.start_date, assignee_id: args.assignee_id, assignee_ids: args.assignee_ids, priority: args.priority }, returns: schema }),
     });
   },
   get "tasks.get"() {
@@ -5402,12 +5392,11 @@ export const tools = {
       description: "Get details of a task\nArguments: id: The ID of the task",
       readOnly: true,
       reach: "company",
-      routes: ["GET /tasks/{id}"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/tasks/{id}", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/tasks/{id}"),
     });
   },
   get "tasks.update"() {
@@ -5432,7 +5421,7 @@ export const tools = {
         priority: v.number().integer().nullable().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/tasks/{id}", { path: { id: args.id }, body: { title: args.title, project_id: args.project_id, parent_task_id: args.parent_task_id, description: args.description, done: args.done, milestone: args.milestone, due_date: args.due_date, start_date: args.start_date, assignee_id: args.assignee_id, assignee_ids: args.assignee_ids, priority: args.priority }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/tasks/{id}", { path: { id: args.id }, body: { title: args.title, project_id: args.project_id, parent_task_id: args.parent_task_id, description: args.description, done: args.done, milestone: args.milestone, due_date: args.due_date, start_date: args.start_date, assignee_id: args.assignee_id, assignee_ids: args.assignee_ids, priority: args.priority }, returns: schema }),
     });
   },
   get "boards.getProjectsBoards"() {
@@ -5441,10 +5430,9 @@ export const tools = {
       description: "Get all project boards",
       readOnly: true,
       reach: "company",
-      routes: ["GET /boards"],
       args: {},
       returns: schema,
-      handler: async (_args, api) => await api.get("/boards", { returns: schema }),
+      handler: http.get("/boards"),
     });
   },
   get "boards.create"() {
@@ -5459,7 +5447,7 @@ export const tools = {
         order_nr: v.number().integer().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/boards", { body: { name: args.name, order_nr: args.order_nr }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/boards", { body: { name: args.name, order_nr: args.order_nr }, returns: schema }),
     });
   },
   get "boards.get"() {
@@ -5468,12 +5456,11 @@ export const tools = {
       description: "Get details of a project board\nArguments: id: The ID of the project board",
       readOnly: true,
       reach: "company",
-      routes: ["GET /boards/{id}"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/boards/{id}", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/boards/{id}"),
     });
   },
   get "boards.update"() {
@@ -5489,7 +5476,7 @@ export const tools = {
         order_nr: v.number().integer().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/boards/{id}", { path: { id: args.id }, body: { name: args.name, order_nr: args.order_nr }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/boards/{id}", { path: { id: args.id }, body: { name: args.name, order_nr: args.order_nr }, returns: schema }),
     });
   },
   get "phases.getProjectsPhases"() {
@@ -5498,12 +5485,11 @@ export const tools = {
       description: "Get project phases\nArguments: board_id: The ID of the board for which phases are requested",
       readOnly: true,
       reach: "company",
-      routes: ["GET /phases"],
       args: {
         board_id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/phases", { query: { board_id: args.board_id }, returns: schema }),
+      handler: http.get("/phases", { query: ["board_id"] }),
     });
   },
   get "phases.create"() {
@@ -5519,7 +5505,7 @@ export const tools = {
         order_nr: v.number().integer().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.post("/phases", { body: { name: args.name, board_id: args.board_id, order_nr: args.order_nr }, returns: schema }),
+      handler: async ({ api }, args) => await api.post("/phases", { body: { name: args.name, board_id: args.board_id, order_nr: args.order_nr }, returns: schema }),
     });
   },
   get "phases.get"() {
@@ -5528,12 +5514,11 @@ export const tools = {
       description: "Get details of a project phase\nArguments: id: The ID of the project phase",
       readOnly: true,
       reach: "company",
-      routes: ["GET /phases/{id}"],
       args: {
         id: v.number().integer(),
       },
       returns: schema,
-      handler: async (args, api) => await api.get("/phases/{id}", { path: { id: args.id }, returns: schema }),
+      handler: http.get("/phases/{id}"),
     });
   },
   get "phases.update"() {
@@ -5550,7 +5535,7 @@ export const tools = {
         order_nr: v.number().integer().optional(),
       },
       returns: schema,
-      handler: async (args, api) => await api.patch("/phases/{id}", { path: { id: args.id }, body: { name: args.name, board_id: args.board_id, order_nr: args.order_nr }, returns: schema }),
+      handler: async ({ api }, args) => await api.patch("/phases/{id}", { path: { id: args.id }, body: { name: args.name, board_id: args.board_id, order_nr: args.order_nr }, returns: schema }),
     });
   },
   get "users.followers.list"() {
@@ -5566,7 +5551,7 @@ export const tools = {
         cursor: v.string().optional(),
       },
       returns: page(items["users.followers.list"]),
-      handler: async (args, api) => {
+      handler: async ({ api }, args) => {
         const answer = await api.get("/users/{id}/followers", { path: { id: args.id }, query: { limit: args.limit, cursor: args.cursor }, returns: schema });
         return { items: answer.data ?? [], next: answer.additional_data?.next_cursor ?? null };
       },

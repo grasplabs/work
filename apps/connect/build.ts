@@ -5,13 +5,14 @@
  * manifest and its MCP server built into one ES module by the compiler's
  * `connector` target, which core builds a connector made from a URL with
  * too (@grasp-os/compiler/connector). Connect imports
- * the result through `#connectors` and loads a connector's module into an
- * isolate of its own for each call, so adding a connector is adding a
+ * the result through `#connectors`. Eligible GETs use the platform runner.
+ * Custom code gets a fresh isolate per call. Adding a connector means a
  * package, or an entry to that list: no Worker, no wrangler.jsonc entry.
  * A connector that serves its vendor's MCP server is built and checked as
  * any other, and shipped as its manifest alone: connect calls the vendor's
  * server, never its module.
  */
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -24,6 +25,7 @@ import {
 import path from "node:path";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 
 import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
 import {
@@ -64,6 +66,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type {
   ConnectorManifest,
+  ActionManifest,
   DeclaredShapes,
   Fixtures,
 } from "@grasp-os/runtime/connector";
@@ -916,10 +919,12 @@ const chunksOf = (
 const isolateCondition = "connector-isolate";
 
 /**
- * A connector on the old kit (`kit`), bundled with what it imports into
- * one module, until it moves to `sdkConnector` and its `connector` target.
+ * One module for the platform GET runner or a legacy connector entry.
  */
-const oldKitBundle = async (entry: string, kit: OldKit): Promise<string> => {
+const isolateBundle = async (
+  entry: string,
+  plugins: Plugin[] = []
+): Promise<string> => {
   const chunks = chunksOf(
     await build({
       configFile: false,
@@ -928,7 +933,7 @@ const oldKitBundle = async (entry: string, kit: OldKit): Promise<string> => {
       envDir: false,
       logLevel: "warn",
       mode: "production",
-      plugins: [connectorImports(ownFolderOf(entry), kit), entryModule(entry)],
+      plugins,
       resolve: { conditions: [...defaultClientConditions, isolateCondition] },
       build: {
         write: false,
@@ -940,7 +945,7 @@ const oldKitBundle = async (entry: string, kit: OldKit): Promise<string> => {
         // into the module.
         assetsInlineLimit: 0,
         rolldownOptions: {
-          input: entryId,
+          input: entry,
           preserveEntrySignatures: "strict",
           // The runtime's own modules, which the isolate refuses anyway:
           // it gets no env and no bindings to import.
@@ -1041,7 +1046,7 @@ const readBundle = async (
 };
 
 /**
- * A connector on the old kit, bundled by its rules (`oldKitBundle`, the
+ * A connector on the old kit, bundled by its rules (`isolateBundle`, the
  * release's `theOldKit` unless a test gives `kit`) and read as any is
  * (`readBundle`) within `timeoutMs`. A declared one's module may import
  * nothing as it runs, as the `connector` target's may not
@@ -1058,7 +1063,10 @@ export const oldKitConnector = async (
 ): Promise<ReadConnector> => {
   const read = await readBundle(
     entry,
-    await oldKitBundle(entry, kit),
+    await isolateBundle(entryId, [
+      connectorImports(ownFolderOf(entry), kit),
+      entryModule(entry),
+    ]),
     timeoutMs
   );
   if (
@@ -1191,6 +1199,95 @@ export const refuseUnwordedEvents = async (
   }
 };
 
+// Read only the JSON export, never execute a previous release's JavaScript.
+export const readReleaseBundle = (file: string) => {
+  const source = readFileSync(file, "utf-8");
+  const prefix = "export default ";
+  const end = source.indexOf(";\n");
+  if (!source.startsWith(prefix) || end === -1) {
+    throw new Error("Expected a connector bundle");
+  }
+  return z
+    .array(
+      z.object({
+        manifest: connectorManifestSchema,
+        code: z.string().optional(),
+      })
+    )
+    .min(1)
+    .parse(JSON.parse(source.slice(prefix.length, end)));
+};
+
+// Compare public contracts and access constraints, ignoring display copy
+// and the choice of executor. An addition leaves existing callers intact.
+const publishedAction = (action: ActionManifest) => {
+  const {
+    description: _description,
+    describe: _describe,
+    http: _http,
+    input: _argumentNames,
+    ...published
+  } = action;
+  return published;
+};
+
+const connectionContract = (manifest: ConnectorManifest) => {
+  const {
+    title: _title,
+    catalog: _catalog,
+    actions: _actions,
+    events: _events,
+    syncs: _syncs,
+    ...connection
+  } = manifest;
+  return connection;
+};
+
+const checkPrevious = (
+  file: string,
+  current: readonly { manifest: ConnectorManifest }[]
+) => {
+  const byName = new Map(
+    current.map(({ manifest }) => [manifest.name, manifest])
+  );
+  const changes: string[] = [];
+  for (const { manifest: previous } of readReleaseBundle(file)) {
+    const next = byName.get(previous.name);
+    if (!next) {
+      changes.push(`${previous.name} removed`);
+      continue;
+    }
+    if (
+      !isDeepStrictEqual(connectionContract(previous), connectionContract(next))
+    ) {
+      changes.push(`${previous.name} connection changed`);
+    }
+    for (const group of ["events", "syncs"] as const) {
+      for (const [name, definition] of Object.entries(previous[group] ?? {})) {
+        if (!isDeepStrictEqual(definition, next[group]?.[name])) {
+          changes.push(`${previous.name}.${group}.${name} changed or removed`);
+        }
+      }
+    }
+    for (const [name, action] of Object.entries(previous.actions)) {
+      const updated = next.actions[name];
+      if (
+        !updated ||
+        !isDeepStrictEqual(publishedAction(action), publishedAction(updated))
+      ) {
+        changes.push(
+          `${previous.name}.${name} ${updated ? "changed" : "removed"}`
+        );
+      }
+    }
+  }
+  if (changes.length) {
+    throw new Error(
+      `Review connector contract changes before publishing:\n${changes.join("\n")}`
+    );
+  }
+};
+
 /**
  * Builds the connectors at `entries` into `outFile`. Each one's manifest
  * comes from its bundled module, as it answers in an isolate that reaches
@@ -1208,8 +1305,9 @@ export const buildConnectors = async (
   outFile: string,
   {
     recording,
+    against,
     timeoutMs = callTimeoutMs,
-  }: { recording?: string; timeoutMs?: number } = {}
+  }: { recording?: string; against?: string; timeoutMs?: number } = {}
 ): Promise<ConnectorManifest[]> => {
   const connectors: { manifest: ConnectorManifest; code?: string }[] = [];
   const builder = await connectorBuilder();
@@ -1284,8 +1382,16 @@ export const buildConnectors = async (
       `${recordless} carries no provider record, and no suite's signs in for it`
     );
   }
+  if (against !== undefined) {
+    checkPrevious(against, connectors);
+  }
   mkdirSync(path.dirname(outFile), { recursive: true });
-  writeFileSync(outFile, `export default ${JSON.stringify(connectors)};\n`);
+  const runner = await isolateBundle(path.join(root, "src/http-runner.ts"));
+  const hash = createHash("sha256").update(runner).digest("hex");
+  writeFileSync(
+    outFile,
+    `export default ${JSON.stringify(connectors)};\nexport const httpRunner = ${JSON.stringify({ code: runner, hash })};\n`
+  );
   for (const { manifest, code } of connectors) {
     console.info(
       `Connector ${manifest.name}: ${code === undefined ? "its manifest alone" : `${(code.length / 1e3).toFixed(0)} kB`}`
@@ -1297,5 +1403,6 @@ export const buildConnectors = async (
 if (import.meta.main) {
   const entries = connectorEntries();
   await refuseUnwordedEvents(entries);
-  await buildConnectors(entries, connectorsFile);
+  const { values } = parseArgs({ options: { against: { type: "string" } } });
+  await buildConnectors(entries, connectorsFile, values);
 }

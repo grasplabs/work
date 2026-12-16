@@ -367,6 +367,7 @@ export interface ApiConnector {
   credentialHosts: readonly string[];
   base?: string;
   errors?: VendorErrors;
+  request?: (url: URL, init: RequestInit) => Promise<Response>;
 }
 
 /**
@@ -406,24 +407,34 @@ const sentFailure = (name: string, write: boolean, error: unknown): unknown =>
  * a tool's, or a sync's, which reads its own besides its action's.
  */
 export const apiFor = (
-  { title: name, hosts, credentialHosts, base = "", errors = {} }: ApiConnector,
+  {
+    title: name,
+    hosts,
+    credentialHosts,
+    base = "",
+    errors = {},
+    request: sendRequest,
+  }: ApiConnector,
   routes: readonly Route[],
   owner: "tool" | "sync" = "tool"
 ): { api: Api; wrote: () => boolean } => {
-  const vendor = providerFetch({
-    name,
-    errorCodeOf: errors.code ?? errorCodeOf,
-    ...(errors.isThrottled === undefined
-      ? {}
-      : { isThrottled: errors.isThrottled }),
-    ...(errors.isServiceOff === undefined
-      ? {}
-      : { isServiceOff: errors.isServiceOff }),
-    ...(errors.isOrgBlocked === undefined
-      ? {}
-      : { isOrgBlocked: errors.isOrgBlocked }),
-    invalidStatuses: errors.invalid ?? [400, 422],
-  });
+  const vendor = providerFetch(
+    {
+      name,
+      errorCodeOf: errors.code ?? errorCodeOf,
+      ...(errors.isThrottled === undefined
+        ? {}
+        : { isThrottled: errors.isThrottled }),
+      ...(errors.isServiceOff === undefined
+        ? {}
+        : { isServiceOff: errors.isServiceOff }),
+      ...(errors.isOrgBlocked === undefined
+        ? {}
+        : { isOrgBlocked: errors.isOrgBlocked }),
+      invalidStatuses: errors.invalid ?? [400, 422],
+    },
+    sendRequest
+  );
   let wrote = false;
   /** Whether the write's own answer says it did nothing. */
   let writeDidNothing = false;
