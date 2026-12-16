@@ -245,7 +245,11 @@ const serverWith = (
   const entrypoint =
     read === undefined
       ? loadConnector(env.LOADER, code, egress).getEntrypoint()
-      : httpEntrypoint(env.LOADER, httpRunner, read, egress);
+      : httpEntrypoint(env.LOADER, httpRunner, {
+          call: read,
+          egress,
+          expiresAt,
+        });
   const server = mcpServer(
     connectorEndpoint,
     async (request) => await entrypoint.fetch(request),

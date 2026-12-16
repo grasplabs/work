@@ -2,7 +2,6 @@ import {
   connectorIsolateRequests,
   manifestMethod,
 } from "@grasp-os/runtime/connector";
-import type { HttpCall } from "@grasp-os/runtime/connector";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
@@ -96,8 +95,7 @@ export const manifestIn = async (
 export const httpEntrypoint = (
   loader: WorkerLoader,
   httpRunner: { code: string; hash: string },
-  call: HttpCall,
-  egress: Fetcher
+  props: ReadProps
 ) => {
   const quiet = quietLoader(loader);
   const settings = { ...isolate, globalOutbound: null };
@@ -105,7 +103,7 @@ export const httpEntrypoint = (
     mainModule: "read.js",
     modules: { "read.js": httpRunner.code },
   };
-  const options = { props: { call, egress } satisfies ReadProps };
+  const options = { props };
   const kept = quiet
     .kept(
       "connector:http",
