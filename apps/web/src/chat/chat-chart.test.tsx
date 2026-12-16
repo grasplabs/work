@@ -608,7 +608,11 @@ describe(ChatChart, () => {
       true
     );
     const writing = document.body.textContent;
-    await draw(`Here it is.\n\n${whole}\n\nMore`, true);
+    await shown(
+      `Here it is.\n\n${whole}\n\nMore`,
+      '[data-slot="chat-chart"]',
+      true
+    );
     expect(writing).toContain("Drawing chart…");
     expect(writing).not.toContain("title");
     expect(part("-waiting")).toBeNull();

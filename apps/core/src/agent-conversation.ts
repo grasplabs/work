@@ -884,7 +884,7 @@ export class AgentConversation {
   async heldAppCallDecided(
     personId: string,
     held: { id: string; function: string; appId: string; agentId: string },
-    outcome: Exclude<HeldOutcome, "expired" | "unknown">
+    outcome: Exclude<HeldOutcome, "edited" | "expired" | "unknown">
   ): Promise<void> {
     await this.ownedBy(personId);
     const { id } = z.strictObject({ id: z.uuid() }).parse({ id: held.id });

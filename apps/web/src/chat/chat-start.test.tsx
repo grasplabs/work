@@ -905,10 +905,7 @@ describe("Chat's start", () => {
       afterFirstFail: {
         where: "/",
         box: prompt,
-        notes: [
-          "Could not send. Your message is kept.",
-          "Grasp can't be reached right now. Try again in a moment.",
-        ],
+        notes: ["Grasp can't be reached right now. Try again in a moment."],
       },
       fromBox: {
         count: 2,
@@ -1115,10 +1112,7 @@ describe("Chat's start", () => {
     }).toStrictEqual({
       failed: {
         box: "What waits on me today?",
-        notes: [
-          "Could not send. Your message is kept.",
-          "Grasp can't be reached right now. Try again in a moment.",
-        ],
+        notes: ["Grasp can't be reached right now. Try again in a moment."],
       },
       // Each try made the chat again with the same key, which core
       // answers with the chat the first made, and sent it with the same.
@@ -1148,10 +1142,7 @@ describe("Chat's start", () => {
     }).toStrictEqual({
       page: true,
       box: "What waits on me today?",
-      notes: [
-        "Could not send. Your message is kept.",
-        "Grasp can't be reached right now. Try again in a moment.",
-      ],
+      notes: ["Grasp can't be reached right now. Try again in a moment."],
       calls: [],
     });
   });
@@ -1199,10 +1190,7 @@ describe("Chat's start", () => {
       page: true,
       box: "What does the plan say?",
       files: ["Remove plan.md"],
-      notes: [
-        "Could not send. Your message is kept.",
-        "Grasp can't be reached right now. Try again in a moment.",
-      ],
+      notes: ["Grasp can't be reached right now. Try again in a moment."],
       calls: [],
     });
   });
@@ -1409,8 +1397,8 @@ describe("Chat's start", () => {
       asked: [],
       box: "What waits on me today?",
       busy: null,
-      notes: ["Could not send. Your message is kept.", reason],
-      inComposer: 2,
+      notes: [`${reason}Try again`],
+      inComposer: 1,
       starter: "Grasp can't be reached.",
       retry: true,
     });
@@ -1451,7 +1439,7 @@ describe("Chat's start", () => {
     }).toStrictEqual({
       // One read of the models and their efforts as the page loads, and
       // one more on Try again.
-      before: { notes: 2, reads: 1 },
+      before: { notes: 1, reads: 1 },
       notes: [],
       box: "What waits on me today?",
       reads: 2,
@@ -1614,10 +1602,10 @@ describe("Chat's start", () => {
       await Promise.resolve();
     });
     const picked = cards();
-    // Both in the tray over the box, on one list that scrolls sideways.
+    // Both in the box, on one list that scrolls sideways.
     const tray = [
       ...document.querySelectorAll(
-        '[data-slot="prompt-input-tray"] [data-slot="attachment-group"]'
+        '[data-slot="prompt-input"] [data-slot="attachment-group"]'
       ),
     ].map((list) => list.querySelectorAll('[data-slot="attachment"]').length);
     await press(buttonNamed("Remove notes.txt"));

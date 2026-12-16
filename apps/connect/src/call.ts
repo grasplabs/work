@@ -26,6 +26,7 @@ import {
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { maxCallInputBytes } from "@grasp-os/shared/held-edits";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -196,22 +197,20 @@ export interface CallProgress extends Repeat, BuildRan {
 
 type Input = Record<string, Json>;
 
-/** Largest input a call may carry, in bytes of JSON. */
-const maxInputBytes = 64 * 1024;
-
 const isInput = (input: Json): input is Input =>
   typeof input === "object" && input !== null && !Array.isArray(input);
 
 /**
  * A call's input as its tool takes it: an object of arguments, as MCP
- * tools take, of at most `maxInputBytes`.
+ * tools take, of at most `maxCallInputBytes`.
  */
 const inputOf = (input: Json): Input => {
   if (!isInput(input)) {
     throw connectErrors.create("connect.invalid");
   }
   if (
-    new TextEncoder().encode(JSON.stringify(input)).byteLength > maxInputBytes
+    new TextEncoder().encode(JSON.stringify(input)).byteLength >
+    maxCallInputBytes
   ) {
     throw connectErrors.create("connect.input_too_large");
   }

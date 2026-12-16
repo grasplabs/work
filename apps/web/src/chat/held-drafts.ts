@@ -1,6 +1,7 @@
 import { shownVisibly } from "@grasp-os/shared/chat";
 import { actionShowsSchema } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
+import { editablePath } from "@grasp-os/shared/held-edits";
 import { isRecord } from "@grasp-os/shared/json";
 
 // A held call as the thing it makes, when its tool says it makes one a
@@ -292,6 +293,9 @@ const shownOf = (
     return under.length > 0 && covers(under, input[name]);
   });
 
+/** The texts a draft shows that its person may change, by the draft's own names. */
+type DraftText = "body" | "location" | "notes" | "subject" | "title";
+
 /** A held call as its draft shows it. */
 export type HeldDraft = (
   | {
@@ -335,7 +339,29 @@ export type HeldDraft = (
 ) & {
   /** The input's properties the draft shows all of. */
   shown: readonly string[];
+  /**
+   * Where the input holds each text its person may change on the card
+   * (`HeldEdits`): one the draft shows exactly as it is. A text with a
+   * character nobody sees is shown with it escaped, so changing what is
+   * shown would change what it says.
+   */
+  places: Partial<Record<DraftText, Path>>;
 };
+
+/** The places of `texts`, each by its name, that hold what the draft shows of them. */
+const placesOf = (
+  input: object,
+  texts: Partial<Record<DraftText, Path | undefined>>
+): HeldDraft["places"] =>
+  Object.fromEntries(
+    Object.entries(texts).filter(([, path]) => {
+      if (path === undefined || !editablePath(path)) {
+        return false;
+      }
+      const text = textAt(input, path);
+      return text !== undefined && shownVisibly(text) === text;
+    })
+  );
 
 /** The input as a JSON object, if it is one. */
 const objectOf = (input: string): Record<string, unknown> | undefined => {
@@ -379,6 +405,7 @@ export const draftOf = (
         subject: shownVisibly(required(text(shows.subject))),
         body: shownVisibly(required(text(shows.body))),
         shown,
+        places: placesOf(input, { subject: shows.subject, body: shows.body }),
       };
     }
     if (shows.kind === "event") {
@@ -408,6 +435,11 @@ export const draftOf = (
         location: shownText(text(shows.location)),
         notes: shownText(text(shows.notes)),
         shown,
+        places: placesOf(input, {
+          title: shows.title,
+          location: shows.location,
+          notes: shows.notes,
+        }),
       };
     }
     const due = text(shows.due);
@@ -417,6 +449,7 @@ export const draftOf = (
       due: due === undefined ? undefined : dueOf(due),
       notes: shownText(text(shows.notes)),
       shown,
+      places: placesOf(input, { title: shows.title, notes: shows.notes }),
     };
   } catch (error) {
     if (error instanceof UnreadableError) {

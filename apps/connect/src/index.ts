@@ -201,6 +201,7 @@ import {
   dropForEndedRuns,
   dropForRemovedApp,
   dropStaleBinding,
+  editedBy,
   heldFor,
   declineChatActions,
   declineUnwaited,
@@ -1069,7 +1070,9 @@ export default class Connect
    * the normal path, once. Only with the capability core signed for
    * confirming this action for this person, from their session, once it
    * checked the permission and the context again; and only while the input
-   * is the one they were shown.
+   * is the one they were shown. The texts they changed on its card
+   * (`edits`) take their place in it first (`editedBy`), so everything
+   * below checks, sends and records the input as it runs.
    *
    * What can still refuse it is checked before it is taken, so a refusal
    * leaves it waiting and is recorded as refused, not confirmed: the
@@ -1082,11 +1085,13 @@ export default class Connect
     if (!parsed.success) {
       throw connectErrors.create("connect.invalid");
     }
-    const { capability, person, id, inputHash, via, attachments } = parsed.data;
-    const held = await heldFor(this.env, person, id, "confirm", via);
+    const { capability, person, id, inputHash, edits, via, attachments } =
+      parsed.data;
+    const waiting = await heldFor(this.env, person, id, "confirm", via);
     // Its day over: declined as expired, whatever the press carries.
-    await refuseEnded(this.env, person, held, via);
-    const call = callOf(held);
+    await refuseEnded(this.env, person, waiting, via);
+    let held = waiting;
+    let call = callOf(held);
     let claims: CapabilityClaims | undefined;
     try {
       claims = await verifyCapability(signingKeys(this.env), capability, call);
@@ -1098,6 +1103,8 @@ export default class Connect
       if (inputHash !== held.inputHash) {
         throw connectErrors.create("connect.pending_changed");
       }
+      held = await editedBy(waiting, edits);
+      call = callOf(held);
       const connection = await connectionFor(
         this.env,
         claims,
@@ -1116,7 +1123,7 @@ export default class Connect
         "confirm",
         id,
         codeOf(error) ?? "internal",
-        held,
+        waiting,
         via
       );
       throw error;
@@ -1126,6 +1133,7 @@ export default class Connect
       this.env,
       person,
       held,
+      inputHash,
       keptOf(claims, call.input),
       via
     );

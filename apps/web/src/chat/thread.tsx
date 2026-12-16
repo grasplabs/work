@@ -12,14 +12,12 @@ import type { ModelWait } from "@grasp-os/shared/models";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { Button } from "@grasp-os/ui/components/button";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
-import { Link } from "@grasp-os/ui/components/link";
-import { Marker, MarkerContent } from "@grasp-os/ui/components/marker";
 import {
   Message,
   MessageAction,
   MessageActions,
+  MessageAfter,
   MessageContent,
-  MessageError,
   MessageFooter,
   MessageResponse,
   MessageSkeleton,
@@ -33,15 +31,25 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
-import { Separator } from "@grasp-os/ui/components/separator";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  CircleAlertIcon,
+  Icon,
+  InfoIcon,
+  RefreshCwIcon,
+} from "@grasp-os/ui/lib/icons";
+import {
+  colors,
+  font,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link as RouterLink, useLocation } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import {
   lazy,
   Suspense,
@@ -50,12 +58,12 @@ import {
   useId,
   useRef,
 } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../brain/thinking/play.ts";
 import { formatDuration, formatList, formatTime } from "../format.ts";
 import { useAdmin } from "../use-admin.ts";
-import { AnswerSteps } from "./answer-steps.tsx";
+import { AnswerSteps, stepAtWork, workWaits } from "./answer-steps.tsx";
 import type { AnswerStep, AnswerWork, StepKind } from "./answer-steps.tsx";
 import {
   SeeInBrain,
@@ -76,19 +84,28 @@ import type { CardFile } from "./chat-files.tsx";
 import { answerStatusOf, stepFinished, stepStatusOf } from "./chat-states.ts";
 import type { HeldStatus, StepStatus } from "./chat-states.ts";
 import { modelName } from "./composer.tsx";
-import { ConnectAiProvider } from "./connect-ai-provider.tsx";
+import { ConnectAiProvider, ToAiProviders } from "./connect-ai-provider.tsx";
 import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
 import { CutOff } from "./cut-off.tsx";
 import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
 import { pendingCard } from "./make-card.tsx";
+import { ChatNote } from "./note.tsx";
 import type { PendingQuestion } from "./pending-question.ts";
+import { QuestionRail } from "./question-rail.tsx";
+import type { RailQuestion } from "./question-rail.tsx";
+import { QuoteSelection } from "./quote-selection.tsx";
+import { quoteOf } from "./quote.ts";
+import { QuotedOver } from "./quoted.tsx";
+import { KeepReadingPlace } from "./reading-place.ts";
 import { recoveredSteps } from "./recovered.ts";
 import { SavedMemoryLine } from "./saved-memory.tsx";
+import { useSendFlight } from "./send-flight.ts";
 import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
 import type { SourceName } from "./sources.tsx";
 import { turnsOf, workedFor } from "./turns.ts";
 import { newLineRow, OpenAtNewLine } from "./unread.ts";
+import { Working } from "./working-words.tsx";
 
 /**
  * An answer's thinking as a card (thinking-card.tsx), loaded once an
@@ -124,6 +141,7 @@ type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
 const styles = stylex.create({
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
@@ -152,9 +170,42 @@ const styles = stylex.create({
     gap: space["1"],
   },
   flat: { margin: 0 },
-  // A day line, as #2503's thread draws it: the day between two hairlines.
-  dayLine: { display: "flex", alignItems: "center", gap: space["3"] },
-  dayRule: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
+  // Where the conversation stands in time, in the middle: the day in quiet
+  // words, or New in a small round pill. No lines: the room around says it.
+  moment: {
+    display: "flex",
+    justifyContent: "center",
+    paddingBlock: space["1"],
+  },
+  new: {
+    paddingInline: space["3"],
+    paddingBlock: space["1"],
+    borderRadius: radius.full,
+    backgroundColor: colors.infoSubtle,
+    color: colors.info,
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+  },
+  // When a question was sent: beside its bubble, level with its middle.
+  sentAt: {
+    position: "absolute",
+    insetInlineEnd: `calc(100% + ${space["3"]})`,
+    insetBlockEnd: `calc((${size.messageTextLine} + ${space["5"]} - ${font.textXsLine}) / 2)`,
+    width: "max-content",
+  },
+  // A question not asked yet: how it stands, and the way to ask it now.
+  standing: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space["1"],
+    minHeight: size.controlXs,
+    paddingInlineEnd: space["4"],
+  },
+  // The files a question came with, over its words, at its end.
+  files: { width: "100%", maxWidth: size.messageBubbleWidth },
   // A loading pair: the person's question over Grasp's answer.
   pair: { display: "grid", gap: space["6"] },
   // The questions a stop withdrew, as far apart as rows of their own are
@@ -280,7 +331,7 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
     const binding = fieldOf(input, "binding");
     switch (tool) {
       case "createApp": {
-        return done ? t`Created the App ${name}` : t`Creating the App ${name}`;
+        return done ? t`Created the app ${name}` : t`Creating the app ${name}`;
       }
       case "readFile": {
         return done ? t`Read ${path}` : t`Reading ${path}`;
@@ -293,8 +344,8 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       }
       case "searchFiles": {
         return done
-          ? t`Searched the App's files for ${text}`
-          : t`Searching the App's files for ${text}`;
+          ? t`Searched the app's files for ${text}`
+          : t`Searching the app's files for ${text}`;
       }
       case "searchBrain": {
         return brainLineOf(input, done);
@@ -329,8 +380,8 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       return lineOf(call, done);
     }
     return done
-      ? t`Changed the App's definition`
-      : t`Changing the App's definition`;
+      ? t`Changed the app's definition`
+      : t`Changing the app's definition`;
   };
 };
 
@@ -437,7 +488,7 @@ const useCallStep = (): ((
         return t`Looked at this chat`;
       }
       case "apps": {
-        return t`Used an App`;
+        return t`Used an app`;
       }
       case "workflows": {
         return t`Used a workflow`;
@@ -558,20 +609,17 @@ const useWorkingLabel = (): ((
   return (doing, file, checking, modelWait) => {
     if (checking) {
       return t({
-        message: "Checking the App…",
+        message: "Checking the app…",
         comment:
           "Grasp checks the App it changed (its types, lint and preview) before its turn ends.",
       });
     }
     if (modelWait?.kind === "rate_limited") {
-      const { seconds } = modelWait;
+      const time = formatDuration(modelWait.seconds * 1000, "narrow");
       return t({
-        message: plural(seconds, {
-          one: "Your AI provider is busy. Grasp tries again in # second.",
-          other: "Your AI provider is busy. Grasp tries again in # seconds.",
-        }),
+        message: `Your AI provider is busy. Trying again in ${time}.`,
         comment:
-          "The AI provider asked Grasp to wait before asking again (its rate limit); Grasp waits, then asks again by itself.",
+          "The AI provider asked Grasp to wait before asking again (its rate limit); Grasp waits, then asks again by itself. {time} is how long, written short (12s, 2m).",
       });
     }
     if (modelWait?.kind === "fallback") {
@@ -606,17 +654,11 @@ const needsProvider: ReadonlySet<unknown> = new Set([
   "model.unconfigured",
 ]);
 
-/**
- * An answer that failed because the organization's AI provider refuses
- * its key: its admins get the way to check or replace it.
- */
-const KeyFailed = () => (
-  <Link asChild variant="plain">
-    <RouterLink to="/settings/ai-providers">
-      <Trans>Check or replace it in Settings › AI and spend</Trans>
-    </RouterLink>
-  </Link>
-);
+/** The failures an admin mends under AI providers: a new key, or a provider of the company's own. */
+const mendedByAdmins: ReadonlySet<unknown> = new Set([
+  "model.provider_key_failed",
+  "model.grasp_limit_reached",
+]);
 
 /** What the questions a reply asked were about, in a line, among the answer's steps. */
 const useAskedWords = (): ((asked: ChatAsked) => string) => {
@@ -666,7 +708,14 @@ type Row =
       /** Asked after the step whose change waits: answered once it is decided. */
       waits?: boolean;
     }
-  | { kind: "pending"; id: string; at?: undefined; question: PendingQuestion }
+  | {
+      kind: "pending";
+      id: string;
+      at?: undefined;
+      question: PendingQuestion;
+      /** The questions it answers, so it reads as core's copy of it will. */
+      asked: Answer["asked"];
+    }
   | AnswerTurn
   | {
       /**
@@ -737,7 +786,20 @@ const withDayLines = (rows: readonly Row[], now = new Date()): Row[] => {
   return lined;
 };
 
-/** A day line: the day in the middle, a hairline each side; today, yesterday, or the day as the page's language writes it. */
+const ThreadSeparator = ({
+  words,
+  children,
+}: {
+  words: string;
+  children: ReactNode;
+}) => (
+  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an hr holds no words, and this one is named and seen by its own
+  <div aria-label={words} role="separator" {...stylex.props(styles.moment)}>
+    {children}
+  </div>
+);
+
+/** The day a part of the conversation is from, in the middle: today, yesterday, or the day as the page's language writes it. */
 const DayLine = ({
   day,
   ago,
@@ -756,13 +818,11 @@ const DayLine = ({
     words = t({ message: "Yesterday", context: "a day line in a chat" });
   }
   return (
-    <div {...stylex.props(styles.dayLine)}>
-      <Separator decorative style={styles.dayRule} />
+    <ThreadSeparator words={words}>
       <Text as="span" color="muted" size="xs" weight="medium">
         {words}
       </Text>
-      <Separator decorative style={styles.dayRule} />
-    </div>
+    </ThreadSeparator>
   );
 };
 
@@ -789,7 +849,7 @@ const withNewLine = (rows: readonly Row[], before: number | undefined) => {
 
 /**
  * The New line, over what the person hadn't seen: a separator named New,
- * its word in the middle of a hairline, in the primary colour as news is.
+ * its word in a small round pill in the middle, in the colour news has.
  * Never focused: the thread opens with it near the top instead.
  */
 const NewLine = () => {
@@ -799,9 +859,9 @@ const NewLine = () => {
     context: "the line in a chat over the answers the person hasn't read",
   });
   return (
-    <Marker color="primary" decorative={false} variant="separator">
-      <MarkerContent>{words}</MarkerContent>
-    </Marker>
+    <ThreadSeparator words={words}>
+      <span {...stylex.props(styles.new)}>{words}</span>
+    </ThreadSeparator>
   );
 };
 
@@ -826,6 +886,16 @@ const questionRowId = (
 
 /** The row ID of the question on its way: the one core's copy takes. */
 const pendingRowId = (question: PendingQuestion): string => `q:${question.key}`;
+
+/** The row ID of the question on its way as it goes into the thread: its own, or the queue's while Grasp answers. */
+const flyingRowId = (
+  question: PendingQuestion | undefined
+): string | undefined => {
+  if (question === undefined) {
+    return undefined;
+  }
+  return question.queues ? "pending" : pendingRowId(question);
+};
 
 /**
  * An answer's row ID: after the question it answers, and how many answers
@@ -1115,19 +1185,10 @@ const withCutOff = (
     </>
   );
 
-/** When a message was sent, at its foot: the time of day, after what else stands there (an answer's actions). */
-const SentAt = ({
-  at,
-  children,
-  style,
-}: {
-  at: string | undefined;
-  children?: ReactNode;
-  style?: LayoutStyle;
-}) => (
-  <MessageFooter {...(style === undefined ? {} : { style })}>
-    {children}
-    {at === undefined ? null : <time dateTime={at}>{formatTime(at)}</time>}
+/** When a message was sent: the time of day, beside it while it is pointed at. */
+const SentAt = ({ at, style }: { at: string; style: LayoutStyle }) => (
+  <MessageFooter style={style}>
+    <time dateTime={at}>{formatTime(at)}</time>
   </MessageFooter>
 );
 
@@ -1136,7 +1197,7 @@ const SentAt = ({
  * says under it: Grasp answers it once they decide on the change.
  */
 const AnsweredOnceDecided = () => (
-  <Text color="muted" size="sm">
+  <Text color="muted" size="xs">
     <Trans>This is answered once you decide on the change.</Trans>
   </Text>
 );
@@ -1161,16 +1222,20 @@ const Question = ({
 }) => {
   const answered =
     asked === undefined ? undefined : answeredOf(asked, message.text);
+  const { quote, words } = quoteOf(message.text);
   return (
     <Message align="end">
       <MessageContent>
         {message.files === undefined || message.files.length === 0 ? null : (
-          <FileCards files={message.files} />
+          <div {...stylex.props(styles.files)}>
+            <FileCards align="end" files={message.files} />
+          </div>
         )}
+        {quote === undefined ? null : <QuotedOver quote={quote} />}
         <Bubble align="end" variant="tinted">
           <BubbleContent>
             {answered === undefined ? (
-              message.text
+              words
             ) : (
               <dl {...stylex.props(styles.answered)}>
                 {answered.map(({ question, answer }) => (
@@ -1186,13 +1251,17 @@ const Question = ({
               </dl>
             )}
           </BubbleContent>
+          <SentAt at={message.at} style={styles.sentAt} />
         </Bubble>
-        <SentAt at={message.at} />
-        {waits ? <AnsweredOnceDecided /> : null}
-        {unanswered ? (
-          <Text color="muted" size="sm">
-            <Trans>Not answered</Trans>
-          </Text>
+        {waits || unanswered ? (
+          <div {...stylex.props(styles.standing)}>
+            {waits ? <AnsweredOnceDecided /> : null}
+            {unanswered ? (
+              <Text color="muted" size="xs">
+                <Trans>Not answered</Trans>
+              </Text>
+            ) : null}
+          </div>
         ) : null}
       </MessageContent>
     </Message>
@@ -1205,8 +1274,7 @@ const Question = ({
  * words in an outlined bubble, as it isn't asked yet, saying it is queued,
  * or, while a change waits for the person, that it is answered once they
  * decide. That line is how it stands, so it shows at all times, under the
- * bubble as an asked question's does, not in the footer a pointer shows
- * only on a hover. On the newest, Send now (Claude Code's and T3 Code's)
+ * bubble. On the newest, Send now beside it (Claude Code's and T3 Code's)
  * has Grasp take them all at once.
  */
 const QueuedQuestion = ({
@@ -1217,22 +1285,22 @@ const QueuedQuestion = ({
   <Message align="end">
     <MessageContent>
       <Bubble align="end" variant="outline">
-        <BubbleContent>{text}</BubbleContent>
+        <BubbleContent>{quoteOf(text).words}</BubbleContent>
       </Bubble>
-      {waits ? (
-        <AnsweredOnceDecided />
-      ) : (
-        <Text color="muted" size="sm">
-          <Trans>Queued</Trans>
-        </Text>
-      )}
-      {onSendNow === undefined ? null : (
-        <MessageFooter>
-          <Button onClick={onSendNow} size="sm" variant="ghost">
+      <div {...stylex.props(styles.standing)}>
+        {waits ? (
+          <AnsweredOnceDecided />
+        ) : (
+          <Text color="muted" size="xs">
+            <Trans>Queued</Trans>
+          </Text>
+        )}
+        {onSendNow === undefined ? null : (
+          <Button onClick={onSendNow} size="xs" variant="ghost">
             <Trans>Send now</Trans>
           </Button>
-        </MessageFooter>
-      )}
+        )}
+      </div>
     </MessageContent>
   </Message>
 );
@@ -1273,7 +1341,7 @@ interface AnswerContext extends StepContext {
   appPlan: ThreadAppPlan | undefined;
   /** How the chat's App plans stand: the newest, and those approved. */
   plans: PlanStates;
-  /** What the chat read, folded under its words: the last answer's alone, once it is done. */
+  /** What the chat read, under its words: the last answer's alone, once it is done. */
   sources: ReactNode;
 }
 
@@ -1298,7 +1366,7 @@ const AnswerAfter = ({
     return null;
   }
   return (
-    <>
+    <MessageAfter>
       {appPlan === undefined ? null : (
         <AppPlanCard
           actions={context.appPlan}
@@ -1318,7 +1386,7 @@ const AnswerAfter = ({
           waiting={context.waiting === reply.planned.callId}
         />
       )}
-    </>
+    </MessageAfter>
   );
 };
 
@@ -1351,8 +1419,8 @@ interface Ending {
   thought: boolean;
   /** No AI provider to call: the way to connect one, never an error. */
   providerMissing: boolean;
-  /** The provider refuses the key, said to one of the organization's admins. */
-  keyFailedForAdmin: boolean;
+  /** One of the organization's admins can mend it under AI providers: the way there. */
+  toProviders: boolean;
 }
 
 /** Under an answer that did not simply finish: why, and the way on. */
@@ -1369,35 +1437,22 @@ const AnswerEnding = ({
 }) => (
   <>
     {ending.cutOff ? (
-      <Text as="p" color="muted" size="sm">
+      <ChatNote icon={InfoIcon}>
         {ending.thought && thinkingControl ? (
           <Trans>
-            The answer reached its length limit before it finished. To leave
-            more room for the answer, choose a lower level under “How hard it
-            thinks”.
+            The answer reached its length limit. A lower thinking level leaves
+            more room.
           </Trans>
         ) : (
-          <Trans>The answer reached its length limit before it finished.</Trans>
+          <Trans>The answer reached its length limit.</Trans>
         )}
-      </Text>
+      </ChatNote>
     ) : null}
-    {ending.providerMissing ? <ConnectAiProvider /> : null}
-    {ending.providerMissing && retry !== undefined ? (
-      <Button
-        onClick={() => {
-          retry();
-        }}
-        size="sm"
-        variant="ghost"
-      >
-        <Icon icon={RefreshCwIcon} />
-        <Trans>Try again</Trans>
-      </Button>
-    ) : null}
+    {ending.providerMissing ? <ConnectAiProvider retry={retry} /> : null}
   </>
 );
 
-/** What an answer holds under its one line: what its steps saved, its words, and how it ended. */
+/** What an answer holds under its one line: its words, how it ended, and what its steps saved. */
 const AnswerBody = ({
   turn,
   context,
@@ -1416,30 +1471,39 @@ const AnswerBody = ({
     .join("\n\n");
   return (
     <div {...stylex.props(styles.stack)}>
-      {stepped.flatMap((reply) =>
-        reply.tools.flatMap(({ callId }) => {
-          const saved = context.results.get(callId)?.saved;
-          return saved === undefined
-            ? []
-            : [<SavedMemoryLine key={callId} saved={saved} />];
-        })
-      )}
       {context.card}
       {context.again === undefined ? null : (
         <SeeInBrain chatId={context.chatId} thinking={context.again} />
       )}
       {/* All its replies' words as one response, as Damsko draws a
-        Message: so a stopped answer says Stopped once under its words,
+        Message: so a screen reader is told once that it was stopped,
         and also when it was stopped before any. */}
       {text === "" && status !== "stopped" ? null : (
         <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
       )}
-      <AnswerEnding
-        ending={ending}
-        retry={context.onRetry}
-        thinkingControl={context.thinkingControl}
-      />
-      {context.sources}
+      {/* What comes with it, each once the last word is out. */}
+      {ending.cutOff || ending.providerMissing ? (
+        <MessageAfter>
+          <AnswerEnding
+            ending={ending}
+            retry={context.onRetry}
+            thinkingControl={context.thinkingControl}
+          />
+        </MessageAfter>
+      ) : null}
+      {/* What it saved to memory on the way, under its words: they come first. */}
+      {stepped.flatMap((reply) =>
+        reply.tools.flatMap(({ callId }) => {
+          const saved = context.results.get(callId)?.saved;
+          return saved === undefined
+            ? []
+            : [
+                <MessageAfter key={callId}>
+                  <SavedMemoryLine saved={saved} />
+                </MessageAfter>,
+              ];
+        })
+      )}
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
       ))}
@@ -1476,93 +1540,92 @@ const workedTime = (
     : formatDuration(seconds * 1000, "narrow");
 };
 
+/** An answer's work, and what Grasp does on it now, while it does anything its words don't say. */
+interface WorkingOn {
+  work: readonly AnswerWork[];
+  line: string;
+  working: { words: string; says: boolean } | undefined;
+}
+
 /**
- * An answer's one line: "Thought for 6s",
- * how long Grasp worked on the question (or thought, where that alone is
- * known), with what it thought, did and asked inside. While Grasp works,
- * what it does now, in the shimmer: Thinking, or the step at work.
+ * What an answer's one line says: "Thought for 6s", how long Grasp worked
+ * on the question (or thought, where that alone is known), with what it
+ * thought, did and asked inside. While Grasp works, what it does now: the
+ * step at work, or that it thinks, checks or waits on its model. While its
+ * words arrive, they say it themselves.
  */
-const AnswerLine = ({
-  turn,
-  context,
-  steps,
-  thinking,
-}: {
-  turn: AnswerTurn;
-  context: AnswerContext;
+const useWorkOf = (): ((
+  turn: AnswerTurn,
+  context: AnswerContext,
   /** Each reply's steps, the one being written last (`useAnswerSteps`). */
-  steps: readonly AnswerStep[][];
-  thinking: boolean;
-}) => {
+  steps: readonly AnswerStep[][],
+  thinking: boolean
+) => WorkingOn) => {
   const { t } = useLingui();
   const askedWords = useAskedWords();
-  const { replies, partial, live } = turn;
-  // Each reply's work as it happened: what it thought, its steps, what it asked.
-  const rounds = [
-    ...replies.map((reply) => ({
-      thought: reply.reasoning?.text ?? "",
-      asked: reply.asked,
-    })),
-    ...(partial === null
-      ? []
-      : [{ thought: partial.reasoning, asked: undefined }]),
-  ];
-  const work: AnswerWork[] = rounds.flatMap(({ thought, asked }, at) => [
-    ...(thought.trim() === ""
-      ? []
-      : [
-          {
-            kind: "thought" as const,
-            text: thought,
-            streaming: partial !== null && at === rounds.length - 1,
-          },
-        ]),
-    ...(steps[at] ?? []).map((step) => ({ kind: "step" as const, step })),
-    ...(asked === undefined
-      ? []
-      : [{ kind: "asked" as const, words: askedWords(asked) }]),
-  ]);
-  const time = workedTime(replies, context, thoughtSecondsOf(replies, partial));
-  // Grasp works with nothing else to show for it: it thinks, checks, waits
-  // on its model, or is between two replies. While its words arrive, they
-  // say it themselves.
-  const busy =
-    live &&
-    (thinking ||
-      stillThinks(partial) ||
-      context.checking ||
-      context.modelWaits ||
-      partial === null);
-  if (work.length === 0 && !busy) {
-    return null;
-  }
-  // What Grasp does next is work, never a second "Thinking", once it has
-  // thought: the shimmer says what it does now.
-  const working =
-    !thinking &&
-    !stillThinks(partial) &&
-    !context.checking &&
-    !context.modelWaits &&
-    (context.doing ?? "thinking") === "thinking"
-      ? t`Working on it`
-      : context.workingLabel;
-  return (
-    <AnswerSteps
-      line={
+  return ({ replies, partial, live }, context, steps, thinking) => {
+    // Each reply's work as it happened: what it thought, its steps, what it asked.
+    const rounds = [
+      ...replies.map((reply) => ({
+        thought: reply.reasoning?.text ?? "",
+        asked: reply.asked,
+      })),
+      ...(partial === null
+        ? []
+        : [{ thought: partial.reasoning, asked: undefined }]),
+    ];
+    const work: AnswerWork[] = rounds.flatMap(({ thought, asked }, at) => [
+      ...(thought.trim() === ""
+        ? []
+        : [
+            {
+              kind: "thought" as const,
+              text: thought,
+              streaming: partial !== null && at === rounds.length - 1,
+            },
+          ]),
+      ...(steps[at] ?? []).map((step) => ({ kind: "step" as const, step })),
+      ...(asked === undefined
+        ? []
+        : [{ kind: "asked" as const, words: askedWords(asked) }]),
+    ]);
+    const time = workedTime(
+      replies,
+      context,
+      thoughtSecondsOf(replies, partial)
+    );
+    const step = stepAtWork(work);
+    // Grasp works with nothing else to show for it: it thinks, checks,
+    // waits on its model, or is between two replies.
+    const busy =
+      step !== undefined ||
+      (live &&
+        (thinking ||
+          stillThinks(partial) ||
+          context.checking ||
+          context.modelWaits ||
+          partial === null));
+    const words = step ?? context.workingLabel;
+    return {
+      work,
+      line:
         time === undefined
           ? t({ message: "Thought", context: "the model thought first" })
           : t({
               message: `Thought for ${time}`,
               comment:
                 "The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).",
-            })
-      }
-      live={busy}
-      sourceNames={context.sourceNames}
-      work={work}
-      workingLabel={working}
-    />
-  );
+            }),
+      working:
+        busy && !workWaits(work)
+          ? {
+              words,
+              // What it waits on is said as it is: the person may act on it.
+              says: step === undefined && context.modelWaits,
+            }
+          : undefined,
+    };
+  };
 };
 
 /** Where an answer stands: its words so far, its last reply, and how it ended. */
@@ -1584,8 +1647,7 @@ const answerStateOf = (
     thought: last?.reasoning !== undefined,
     providerMissing,
     // The organization's admins get the way to check or replace the key; anyone else, who to ask.
-    keyFailedForAdmin:
-      failed && last?.failure === "model.provider_key_failed" && admin,
+    toProviders: failed && admin && mendedByAdmins.has(last?.failure),
   };
   return {
     words,
@@ -1602,53 +1664,37 @@ const answerStateOf = (
 };
 
 /**
- * An answer's foot: its actions, then when it was given, on one line;
- * with no words to act on (its turn asked the person instead, or it
- * failed), the time alone. The actions stand in the time's own
- * MessageFooter, so they come and go exactly as it does: where a pointer
- * hovers, while the message is hovered or holds the focus (so the
- * keyboard reaches them, and they show as it does); on touch always;
- * never hidden from a screen reader, and their room always kept. They
- * are there from the start, while it is written too: the Message keeps
- * them unseen and out of reach until the answer is done, so the end
- * moves nothing. A stopped answer keeps them out of the footer, always
- * shown: Damsko says Stopped on the actions' row, and that must not hide.
+ * An answer's foot: its actions, then when it was given, on one line; with no words to act on (its turn asked the
+ * person instead, or it failed), nothing. The actions always show, quiet, as ChatGPT's do; the
+ * time beside them comes while the message is hovered or holds the focus
+ * (MessageFooter). They are there from the start, while it is written too:
+ * the Message keeps them unseen and out of reach until the answer is done,
+ * so the end moves nothing.
  */
 const AnswerFoot = ({
   at,
   copyText,
   retry,
-  stopped,
 }: {
   at: string | undefined;
   copyText: string;
   retry: (() => void) | undefined;
-  stopped: boolean;
 }) => {
   const { t } = useLingui();
-  if (copyText === "") {
-    return at === undefined ? null : <SentAt at={at} />;
-  }
-  const actions = (
-    <MessageActions aria-label={t`Answer actions`}>
-      <CopyButton aria-label={t`Copy the answer`} value={copyText} />
-      {retry === undefined ? null : (
-        <MessageAction aria-label={t`Ask again`} onClick={retry}>
-          <Icon icon={RefreshCwIcon} />
-        </MessageAction>
-      )}
-    </MessageActions>
+  return copyText === "" ? null : (
+    <div {...stylex.props(styles.foot)}>
+      <MessageActions aria-label={t`Answer actions`}>
+        <CopyButton aria-label={t`Copy the answer`} value={copyText} />
+        {retry === undefined ? null : (
+          <MessageAction aria-label={t`Ask again`} onClick={retry}>
+            <Icon icon={RefreshCwIcon} />
+          </MessageAction>
+        )}
+      </MessageActions>
+      {/* Level with the actions, in the middle of their line. */}
+      {at === undefined ? null : <SentAt at={at} style={styles.beside} />}
+    </div>
   );
-  if (stopped) {
-    return (
-      <div {...stylex.props(styles.foot)}>
-        {actions}
-        {/* Level with the actions, in the middle of their line. */}
-        {at === undefined ? null : <SentAt at={at} style={styles.beside} />}
-      </div>
-    );
-  }
-  return <SentAt at={at}>{actions}</SentAt>;
 };
 
 /**
@@ -1660,33 +1706,42 @@ const AnswerFoot = ({
  */
 const AnswerFailure = ({
   failure,
-  keyFailedForAdmin,
+  toProviders,
   onContinue,
 }: {
   failure: unknown;
-  keyFailedForAdmin: boolean;
+  toProviders: boolean;
   onContinue: (() => void) | undefined;
 }) => {
   const { t, i18n } = useLingui();
   if (onContinue !== undefined && endsCutOff(failure)) {
     return <CutOff onContinue={onContinue} />;
   }
+  const again =
+    onContinue === undefined || !retryMends(failure) ? null : (
+      <Button onClick={onContinue} size="sm" variant="outline">
+        <Trans>Try again</Trans>
+      </Button>
+    );
   return (
-    <MessageError
-      {...(onContinue === undefined || !retryMends(failure)
-        ? {}
-        : { onRetry: onContinue })}
+    <ChatNote
+      action={
+        toProviders ? (
+          <>
+            {again}
+            <ToAiProviders />
+          </>
+        ) : (
+          again
+        )
+      }
+      icon={CircleAlertIcon}
+      problem
     >
-      {keyFailedForAdmin ? (
-        <>
-          {t`Your AI provider is refusing your company's key.`}{" "}
-          {/* With the failure it fixes: the way to check or replace the key. */}
-          <KeyFailed />
-        </>
-      ) : (
-        answerFailureMessage(failure, i18n)
-      )}
-    </MessageError>
+      {toProviders && failure === "model.provider_key_failed"
+        ? t`Your company's AI key was refused.`
+        : answerFailureMessage(failure, i18n)}
+    </ChatNote>
   );
 };
 
@@ -1700,6 +1755,7 @@ const AnswerRow = ({
 }) => {
   const admin = useAdmin();
   const answerSteps = useAnswerSteps();
+  const workOf = useWorkOf();
   const { replies, partial } = turn;
   const stepped: Stepped[] = partial === null ? replies : [...replies, partial];
   const writing = stepped.map(
@@ -1716,15 +1772,22 @@ const AnswerRow = ({
   const retry = context.onRetry;
   const { onContinue } = context;
   const thinking = status === "thinking";
+  const written = words.length > 0;
+  const { work, line, working } = workOf(turn, context, stepsByReply, thinking);
   return (
     <Message aria-label="Grasp" status={status}>
       <MessageContent>
-        <AnswerLine
-          context={context}
-          steps={stepsByReply}
-          thinking={thinking}
-          turn={turn}
-        />
+        {/* Before its first words the working line stands where they will;
+          after them it goes on under them, where the next ones come. */}
+        {work.length === 0 && (working === undefined || written) ? null : (
+          <AnswerSteps
+            late={written && turn.live}
+            line={line}
+            sourceNames={context.sourceNames}
+            work={work}
+            working={written ? undefined : working}
+          />
+        )}
         {thinking ? null : (
           <AnswerBody
             context={context}
@@ -1733,23 +1796,56 @@ const AnswerRow = ({
             turn={turn}
           />
         )}
+        {written && working !== undefined ? (
+          <MessageAfter>
+            <Working {...working} />
+          </MessageAfter>
+        ) : null}
         {status === "error" ? (
           <AnswerFailure
             failure={last?.failure}
-            keyFailedForAdmin={ending.keyFailedForAdmin}
+            toProviders={ending.toProviders}
             onContinue={onContinue}
           />
         ) : null}
-        {turn.forYou}
+        {written && status !== "error" ? context.sources : null}
+        {turn.forYou === undefined ? null : (
+          <MessageAfter>{turn.forYou}</MessageAfter>
+        )}
         <AnswerFoot
           at={last?.at}
           copyText={status === "error" ? "" : copyText}
           retry={retry}
-          stopped={status === "stopped"}
         />
       </MessageContent>
     </Message>
   );
+};
+
+/** The chat's questions, each with its answer, as the rail beside the chat goes between them. */
+const questionsOf = (rows: readonly Row[]): RailQuestion[] => {
+  const questions: (RailQuestion & { rows: string[] })[] = [];
+  for (const row of rows) {
+    if (row.kind === "question") {
+      const { text, files } = row.message;
+      questions.push({
+        id: row.id,
+        rows: [row.id],
+        words: quoteOf(text).words.trim() || (files?.[0]?.name ?? text.trim()),
+        answer: "",
+      });
+    } else if (row.kind === "answer") {
+      const question = questions.at(-1);
+      if (question !== undefined) {
+        question.rows.push(row.id);
+        question.answer ||= row.replies
+          .map(({ text }) => text.trim())
+          .filter((text) => text !== "")
+          .join("\n\n");
+      }
+    }
+  }
+  return questions;
 };
 
 /** Where the page passes no calls of the chat's code. */
@@ -1879,9 +1975,20 @@ const withLast = (
   // one that stopped (`asksAgain`). Else under the question core's copy
   // of it takes the place of, as one row.
   const again = asksAgain(rows, pending);
+  const before = rows.at(-1);
   const asked: Row[] = again
     ? []
-    : [{ kind: "pending", id: pendingRowId(pending), question: pending }];
+    : [
+        {
+          kind: "pending",
+          id: pendingRowId(pending),
+          question: pending,
+          asked:
+            before?.kind === "answer"
+              ? before.replies.at(-1)?.asked
+              : undefined,
+        },
+      ];
   const last = lastAsked(rows);
   const answerId = again
     ? answerRowId(last.id, last.answers)
@@ -1903,6 +2010,14 @@ const pendingMessage = ({ text, files, at }: PendingQuestion) => ({
     bytes: file.size,
   })),
 });
+
+/** What a question's row draws, on its way or core's copy of it. */
+const questionOf = (
+  row: Extract<Row, { kind: "question" | "pending" }>
+): ComponentProps<typeof Question> =>
+  row.kind === "question"
+    ? { asked: row.asked, message: row.message, waits: row.waits }
+    : { asked: row.asked, message: pendingMessage(row.question) };
 
 /** What the thread has of the chat's earlier messages (`ChatView.older`). */
 export interface ThreadOlder {
@@ -1976,17 +2091,21 @@ const EarlierMessages = ({
   }
   return (
     <div ref={row} {...stylex.props(styles.older)}>
-      <Button
-        aria-busy={older.reading || undefined}
-        disabled={older.reading}
-        onClick={() => {
-          older.onRead();
-        }}
-        size="sm"
-        variant="ghost"
-      >
-        {label}
-      </Button>
+      {older.reading ? (
+        <Working says words={label} />
+      ) : (
+        <Button
+          onClick={() => {
+            older.onRead();
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          <Text as="span" color="muted" size="xs">
+            {label}
+          </Text>
+        </Button>
+      )}
     </div>
   );
 };
@@ -2058,6 +2177,8 @@ export const ChatThread = ({
   older,
   greeting,
   forYou,
+  onQuote,
+  allRead,
   children,
 }: {
   /** The chat, whose answers' sources core is asked for. */
@@ -2119,8 +2240,7 @@ export const ChatThread = ({
   newLineBefore?: number;
   /**
    * What the chat read (its provenance, kept for the chat as a whole):
-   * under the last answer's words once it is done, as Damsko's Sources
-   * folds what an answer drew on under it.
+   * under the last answer's words once it is done (sources.tsx).
    */
   sources?: ReactNode;
   /** The question on its way, drawn as the person's own until core's copy comes. */
@@ -2141,6 +2261,16 @@ export const ChatThread = ({
   greeting?: ReactNode;
   /** What waits for the person: in the last answer, else after the messages. */
   forYou?: ReactNode;
+  /**
+   * Puts words picked in an answer over the question in the box; without
+   * it, nothing offers to.
+   */
+  onQuote?: ((text: string) => void) | undefined;
+  /**
+   * Whether nothing in it is unread: it then opens where the person was
+   * reading, if they left it before its end (reading-place.ts).
+   */
+  allRead?: boolean;
   /** Shown after the messages, in the thread: why it stopped. */
   children?: ReactNode;
 }) => {
@@ -2257,6 +2387,8 @@ export const ChatThread = ({
     };
   };
   const logId = useId();
+  // The question just sent flies from the box to its place in the thread.
+  useSendFlight(logId, flyingRowId(pending));
   const waitingRows = queuedRowsOf(queued, {
     running,
     waits: changeWaits === true,
@@ -2289,6 +2421,13 @@ export const ChatThread = ({
           <OpenAtNewLine
             line={loaded ? newLineBefore : undefined}
             logId={logId}
+          />
+          <KeepReadingPlace
+            chatId={chatId}
+            logId={logId}
+            line={newLineBefore}
+            loaded={loaded}
+            read={allRead}
           />
           <MessageScroller>
             <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
@@ -2323,18 +2462,11 @@ export const ChatThread = ({
                         }
                         {...column}
                       >
-                        {row.kind === "question" ? (
-                          <Question
-                            asked={row.asked}
-                            message={row.message}
-                            waits={row.waits}
-                          />
-                        ) : null}
-                        {row.kind === "pending" ? (
-                          <Question
-                            asked={undefined}
-                            message={pendingMessage(row.question)}
-                          />
+                        {/* One element for both, so core's copy takes the
+                          place of the question on its way and nothing of it
+                          is drawn anew. */}
+                        {row.kind === "question" || row.kind === "pending" ? (
+                          <Question {...questionOf(row)} />
                         ) : null}
                         {row.kind === "answer" ? (
                           <AnswerRow context={contextOf(row)} turn={row} />
@@ -2377,8 +2509,10 @@ export const ChatThread = ({
             </MessageScrollerViewport>
             <MessageScrollerButton />
           </MessageScroller>
+          <QuestionRail questions={questionsOf(rows)} />
         </MessageScrollerProvider>
       </AnswerLinks>
+      <QuoteSelection logId={logId} onQuote={onQuote} />
     </div>
   );
 };

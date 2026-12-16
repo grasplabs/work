@@ -14,11 +14,13 @@ import { heldStartMs } from "./held-starts.ts";
 // request emptied in the write that decides or lapses it.
 
 /**
- * How a write a chat's agent had held for its person ended: `skipped` is
+ * How a write a chat's agent had held for its person ended: `edited` is
+ * carried out with texts they changed on its card first; `skipped` is
  * declined unrun as an earlier write on its chat app card failed.
  */
 export type HeldOutcome =
   | "confirmed"
+  | "edited"
   | "declined"
   | "skipped"
   | "expired"
@@ -57,7 +59,7 @@ export interface HeldAppCallRow extends HeldAppCallInput {
  * again: a repeat would be another write.
  */
 export const heldOutcomes: Record<
-  Exclude<HeldOutcome, "expired" | "unknown">,
+  Exclude<HeldOutcome, "edited" | "expired" | "unknown">,
   string
 > = {
   confirmed:

@@ -106,11 +106,11 @@ describe(chatMarkdown, () => {
         "**You:**\n\na",
         "**Grasp:**\n\nThe answer was cut off.",
         "**You:**\n\nb",
-        "**Grasp:**\n\nHalf\n\nThe answer reached its length limit before it finished.",
+        "**Grasp:**\n\nHalf\n\nThe answer reached its length limit.",
         "**You:**\n\nc",
         "**Grasp:**\n\nStopped.",
         "**You:**\n\nd",
-        "**Grasp:**\n\nThis AI model can't write an answer that long. Ask for a shorter answer, or choose another model.",
+        "**Grasp:**\n\nThat answer is too long for this AI model. Ask for a shorter one.",
       ].join("\n\n")
     );
   });

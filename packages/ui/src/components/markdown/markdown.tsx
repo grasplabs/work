@@ -60,6 +60,7 @@ import {
 } from "../../lib/utils";
 import type { LayoutStyle } from "../../lib/utils";
 import { iconVars, motionVars } from "../../lib/vars.stylex";
+import { UNSPACED } from "../../lib/word-beat";
 import { Alert, AlertDescription, AlertTitle } from "../alert";
 import type { AlertVariant } from "../alert";
 import { Button } from "../button";
@@ -197,6 +198,12 @@ export interface MarkdownProps {
   /** Layout only: where it sits and how much room it takes. */
   style?: LayoutStyle;
 }
+const focus = stylex.keyframes({
+  from: { opacity: 0, filter: `blur(${space["1"]})` },
+  to: { opacity: 1, filter: "none" },
+});
+const inked = stylex.keyframes({ from: { color: "transparent" } });
+
 const styles = stylex.create({
   root: {
     display: "flex",
@@ -210,7 +217,10 @@ const styles = stylex.create({
     whiteSpace: "normal",
     overflowWrap: "anywhere",
   },
+  // What stands apart in an answer (its code) is as round as the chat around it.
   message: {
+    "--damsko-radius-xl": space["4"],
+    "--damsko-radius-shape": "round",
     fontSize: size.messageText,
     lineHeight: size.messageTextLine,
     [tableVars.text]: size.messageText,
@@ -225,8 +235,14 @@ const styles = stylex.create({
   },
   paragraph: { margin: 0, textWrap: "pretty" },
   greedy: { textWrap: "wrap" },
-  // A word's fade ends with it: a finished one holds no animation the page keeps weighing.
-  word: { animationFillMode: "backwards" },
+  // A word comes into focus where it stands: from a soft blur to sharp. Its fade ends with it: a
+  // finished one holds no animation the page keeps weighing.
+  word: {
+    animationName: { default: focus, [media.reducedMotion]: "none" },
+    animationDuration: duration.open,
+    animationTimingFunction: "ease-out",
+    animationFillMode: "backwards",
+  },
   heading: {
     margin: 0,
     color: colors.foreground,
@@ -297,6 +313,13 @@ const styles = stylex.create({
     paddingInlineStart: space["1"],
     "::marker": { color: colors.mutedForeground },
   },
+  itemComes: {
+    "::marker": {
+      animationName: inked,
+      animationDuration: duration.open,
+      animationTimingFunction: "ease-out",
+    },
+  },
   itemBody: { display: "flex", flexDirection: "column", gap: space["2"] },
   // A task: Checkbox's box, read only, before the words.
   task: {
@@ -360,15 +383,50 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     listStyleType: "decimal",
   },
+  // A card as round as the code beside it.
+  table: {
+    position: "relative",
+    minWidth: 0,
+    [tableVars.corner]: radius.xl,
+    [tableVars.text]: font.textSm,
+    [tableVars.line]: font.textSmLine,
+  },
+  // Copy and Download lie at the end of the card's head, over its words, while the table is pointed
+  // at, holds the focus or one of them is open; on a touch screen on a line of their own under it.
   tableActions: {
+    position: { default: "absolute", [media.pointerCoarse]: "static" },
+    insetBlockStart: space["1"],
+    insetInlineEnd: space["1"],
+    zIndex: 1,
     display: "flex",
+    alignItems: "center",
     justifyContent: "flex-end",
-    gap: space["2"],
-    // Each button's touch target reaches the middle of the gap to the next, and the room under it.
-    "--tap-room-inline": `calc(${space["2"]} / 2)`,
-    marginBlockEnd: space["2"],
-    // and past the last one's end, inside the answer: a target past it would scroll a box round it.
-    paddingInlineEnd: `calc((${size.tapTarget} - ${size.controlSm}) / 2)`,
+    gap: { default: space["1"], [media.pointerCoarse]: space["2"] },
+    boxSizing: "border-box",
+    height: size.tableHeadHeightCompact,
+    paddingInlineStart: space["6"],
+    paddingInlineEnd: {
+      default: `calc((${size.tableHeadHeightCompact} - ${size.controlSm}) / 2)`,
+      [media.pointerCoarse]: `calc((${size.tapTarget} - ${size.controlSm}) / 2)`,
+    },
+    // Each button's touch target reaches the middle of the gap to the next.
+    "--tap-room-inline": `calc(${space["1"]} / 2)`,
+    borderStartEndRadius: `calc(${tableVars.corner} - ${space["1"]})`,
+    cornerShape: radius.shape,
+    color: colors.mutedForeground,
+    backgroundImage: {
+      default: `linear-gradient(to right, transparent, ${colors.muted} ${space["6"]})`,
+      ":dir(rtl)": `linear-gradient(to left, transparent, ${colors.muted} ${space["6"]})`,
+      [media.pointerCoarse]: "none",
+    },
+    opacity: {
+      default: 0,
+      ":is([data-slot=markdown-table]:is(:hover, :focus-within, :has([data-open])) > *)": 1,
+      [media.pointerCoarse]: 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
   },
   more: {
     margin: 0,
@@ -845,7 +903,7 @@ const TableActions = ({
     void copy.run();
   };
   return (
-    <div {...stylex.props(styles.tableActions)}>
+    <div data-slot="table-actions" {...stylex.props(styles.tableActions)}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild disabled={disabled}>
           <Button
@@ -972,10 +1030,16 @@ const TableBlock = ({ node, shared, kids, name }: Part<Of<"table">>) => {
   };
   const own = (
     <>
-      <TableActions rows={cells} disabled={shared.streaming} />
-      <Tables.Table aria-label={label} streaming={shared.greedy}>
-        {children}
-      </Tables.Table>
+      <div data-slot="markdown-table" {...stylex.props(styles.table)}>
+        <Tables.Table
+          aria-label={label}
+          streaming={shared.greedy}
+          variant="card"
+        >
+          {children}
+        </Tables.Table>
+        <TableActions rows={cells} disabled={shared.streaming} />
+      </div>
       {more > 0 && <p {...stylex.props(styles.more)}>{words.moreRows(more)}</p>}
     </>
   );
@@ -1008,9 +1072,6 @@ const anchor = (node: Linked, shared: Shared, kids: Kids) => (
       : (node.alt ?? "")}
   </Anchor>
 );
-// Scripts written without spaces (Chinese, Japanese, Korean, and their punctuation): each character
-// is a word, as Streamdown animates them.
-const UNSPACED = String.raw`\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\u3000-\u303F\uFF00-\uFFEF`;
 // A word with what follows it.
 const WORDS = new RegExp(
   String.raw`[${UNSPACED}]\s*|[^\s${UNSPACED}]+\s*|\s+`,
@@ -1036,7 +1097,7 @@ const Words = ({
   // ranges); past many words, all but what came since the last read (`shown`).
   const [kept, setKept] = useState({
     length: value.length,
-    plain: [0, Math.max(shown, 0)],
+    plain: [0, shared.streaming ? Math.max(shown, 0) : value.length],
     shown,
     many,
   });
@@ -1046,6 +1107,10 @@ const Words = ({
     const plain =
       end > kept.length ? [...kept.plain, kept.length, end] : kept.plain;
     next = { ...next, length: value.length, plain };
+  }
+  // Written, at least for now: what it has never fades in again, also when the answer goes on.
+  if (!shared.streaming && next.plain[1] !== value.length) {
+    next = { ...next, plain: [0, value.length] };
   }
   if (many && (!kept.many || shown > kept.shown)) {
     next = { ...next, shown, many };
@@ -1063,7 +1128,7 @@ const Words = ({
     ) : (
       <>
         {value.slice(0, cut)}
-        <span key={kept.shown} {...stylex.props(fadeIn, styles.word)}>
+        <span key={kept.shown} {...stylex.props(styles.word)}>
           {value.slice(cut)}
         </span>
       </>
@@ -1074,7 +1139,7 @@ const Words = ({
   const fading = (start: number, end: number) => {
     for (const word of value.slice(start, end).matchAll(WORDS)) {
       parts.push(
-        <span key={start + word.index} {...stylex.props(fadeIn, styles.word)}>
+        <span key={start + word.index} {...stylex.props(styles.word)}>
           {word[0]}
         </span>
       );
@@ -1090,7 +1155,13 @@ const Words = ({
   fading(at, value.length);
   return parts;
 };
-const framed = new Set(["code", "math", "table", "thematicBreak"]);
+const framed = new Set([
+  "blockquote",
+  "code",
+  "math",
+  "table",
+  "thematicBreak",
+]);
 
 /** Draws `tex` into `box` with KaTeX, loaded the first time; false once the formula has gone. */
 const drawFormula = async (
@@ -1176,14 +1247,36 @@ const Placed = ({
   node: Node;
   shared: Shared;
   children: ReactElement;
-}) =>
-  node.type === "section" ? (
+}) => {
+  // Once: an answer that goes on after a pause never fades what it had in again.
+  // oxlint-disable-next-line react/hook-use-state -- as it was first drawn, never replaced
+  const [comes] = useState(shared.streaming && framed.has(node.type));
+  return node.type === "section" ? (
     children
   ) : (
-    <div {...stylex.props(shared.streaming && framed.has(node.type) && fadeIn)}>
-      {children}
-    </div>
+    <div {...stylex.props(comes && fadeIn)}>{children}</div>
   );
+};
+
+/** A list's item: while written, its mark fades in beside its first word. */
+const Item = ({ node, shared, kids }: Part<Of<"list">["children"][number]>) => {
+  const reduced = useReducedMotion();
+  // oxlint-disable-next-line react/hook-use-state -- as it was first drawn, never replaced
+  const [comes] = useState(shared.streaming && !reduced);
+  const task = typeof node.checked === "boolean";
+  const children = (
+    <>
+      {task && <TaskBox done={node.checked === true} />}
+      {body(node.children, kids)}
+    </>
+  );
+  return part(shared, "li", node, { dir: dirOf(shared), children }, [
+    styles.indent,
+    styles.item,
+    comes && styles.itemComes,
+    task && styles.task,
+  ]);
+};
 
 /**
  * A section (parse.ts): the chevron before its summary, its blocks under the summary's first letter,
@@ -1415,20 +1508,9 @@ const draw: { [T in Node["type"]]?: Draw<T> } = {
         ])
       : part(shared, "ul", node, { children }, [styles.list, styles.unordered]);
   },
-  listItem: (node, shared, kids) => {
-    const task = typeof node.checked === "boolean";
-    const children = (
-      <>
-        {task && <TaskBox done={node.checked === true} />}
-        {body(node.children, kids)}
-      </>
-    );
-    return part(shared, "li", node, { dir: dirOf(shared), children }, [
-      styles.indent,
-      styles.item,
-      task && styles.task,
-    ]);
-  },
+  listItem: (node, shared, kids) => (
+    <Item node={node} shared={shared} kids={kids} />
+  ),
   blockquote: (node, shared, kids) => (
     <Quote node={node} shared={shared} kids={kids} />
   ),
@@ -1793,7 +1875,8 @@ const useBlocks = (
   const nodes = code ?? ending.nodes;
   // Words shown before are never faded again: a block shown whole before is shown (Infinity).
   const reach = last + ending.whole.length;
-  const [seen, setSeen] = useState({ reach: 0, before: 0 });
+  // What is there when it is first drawn (an answer opened part way) was shown before, too.
+  const [seen, setSeen] = useState({ reach, before: reach });
   if (seen.reach !== reach) {
     setSeen({ reach, before: seen.reach });
   }

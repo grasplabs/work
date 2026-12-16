@@ -30,10 +30,7 @@ import { Composer } from "./composer.tsx";
 import { useFirstStarters } from "./home-first-run.ts";
 import { returningStarters } from "./home-starters.ts";
 import type { HomeStarter, HomeStarterLink } from "./home-starters.ts";
-import {
-  ModelsUnavailableNotice,
-  unavailableText,
-} from "./models-unavailable.tsx";
+import { unavailableText } from "./models-unavailable.tsx";
 import { useOwnBackdrop } from "./own-backdrop.ts";
 import { StarterTip } from "./starter-tip.tsx";
 import { useNewChat } from "./use-new-chat.ts";
@@ -360,9 +357,9 @@ export const ChatStart = () => {
         placeholder={t`Ask anything, or describe a process`}
         style={styles.box}
         {...(unavailable === undefined ? {} : { unavailable })}
+        onRetry={retry}
         {...composer}
       />
-      <ModelsUnavailableNotice onRetry={retry} why={modelsUnavailable} />
     </div>
   );
   return (

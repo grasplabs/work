@@ -146,7 +146,10 @@ describe("a long chat's thread, read back a page at a time", () => {
       await Promise.resolve();
     });
     await show({ ...shown, older: older(true) });
-    const reading = earlier();
+    const reading = {
+      label: document.querySelector('[data-slot="working"]')?.textContent,
+      canReadAgain: earlier() !== undefined,
+    };
     await show({
       messages: [...turn(1), ...turn(2), ...turn(3), ...turn(4)],
       older: undefined,
@@ -156,11 +159,7 @@ describe("a long chat's thread, read back a page at a time", () => {
     expect({
       offered,
       reads,
-      reading: {
-        label: reading?.textContent,
-        disabled: reading?.disabled,
-        busy: reading?.getAttribute("aria-busy"),
-      },
+      reading,
       // The rows there before are the same elements, after the page read.
       kept: before.every((row) => after.includes(row)),
       order: after.map(
@@ -172,8 +171,7 @@ describe("a long chat's thread, read back a page at a time", () => {
       reads: ["read"],
       reading: {
         label: "Loading earlier messages…",
-        disabled: true,
-        busy: "true",
+        canReadAgain: false,
       },
       kept: true,
       order: [...turn(1), ...turn(2), ...turn(3), ...turn(4)].map(
