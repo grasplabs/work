@@ -8,6 +8,7 @@ import type {
   ChatFile,
   ChatListUpdate,
   ChatQuestion,
+  ChatUpdate,
 } from "@grasp-os/shared/chat";
 import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -119,6 +120,7 @@ const shown = async ({
 } = {}) => {
   const asked: string[] = [];
   const questions: { id: string; question: ChatQuestion }[] = [];
+  const watches = new Map<string, (update: ChatUpdate) => void>();
   /** The model and effort each question went with. */
   const askedWith: Pick<ChatQuestion, "model" | "effort">[] = [];
   /** Each file attached, by name, and the files each question named. */
@@ -194,7 +196,14 @@ const shown = async ({
       );
       await Promise.resolve();
     },
-    watch: async () => await Promise.withResolvers<never>().promise,
+    watch: async (
+      chatId: string,
+      _after: number | null,
+      onUpdate: (update: ChatUpdate) => void
+    ) => {
+      watches.set(chatId, onUpdate);
+      return await Promise.withResolvers<never>().promise;
+    },
     summary: async () => await Promise.withResolvers<never>().promise,
   };
   const core = {
@@ -335,9 +344,40 @@ const shown = async ({
   };
   /** How often the page asked core which models there are. */
   const modelsRead = () => modelReads;
+  /** The composer waits for the chat's own copy of the question before another send. */
+  const echoQuestion = () => {
+    const sent = questions.at(-1);
+    if (sent?.question.key === undefined) {
+      throw new Error("Expected a question with a key");
+    }
+    const update = watches.get(sent.id);
+    if (update === undefined) {
+      throw new Error("Expected a watch on the question's chat");
+    }
+    const { key, text } = sent.question;
+    act(() => {
+      update({
+        messages: [
+          {
+            id: questions.length,
+            role: "user",
+            key,
+            text,
+            at: "2026-11-01T09:00:00.000Z",
+          },
+        ],
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        worked: [],
+      });
+    });
+  };
   return {
     asked,
     questions,
+    echoQuestion,
     askedWith,
     attached,
     named,
@@ -1486,6 +1526,7 @@ describe("Chat's start", () => {
     const again = await shown(offer);
     const reloaded = modelControl()?.getAttribute("aria-label");
     await asks("And again.");
+    again.echoQuestion();
     // Back to the model that doesn't think, then Claude by a click on its
     // row: picked in one click, at its own default.
     await press(modelControl());
