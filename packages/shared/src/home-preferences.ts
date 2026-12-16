@@ -300,6 +300,7 @@ export type RelatedThread = z.output<typeof relatedThreadSchema>;
 export const replyBriefEntrySchema = z.strictObject({
   ...briefEntryBase,
   kind: z.literal("reply"),
+  expiresAt: z.iso.datetime({ offset: true }).nullish(),
   /** Null uses Home's localized Dismiss button. */
   dismissLabel: homeDismissLabelSchema.nullable(),
   /** What it needs of them. */
@@ -471,6 +472,15 @@ export const homePreparedSchema = z.strictObject({
   recipients: homeRecipientsSchema.nullable(),
 });
 export type HomePrepared = z.output<typeof homePreparedSchema>;
+
+/** Only a reply or a decision offers mail to send. */
+export const hasDraft = (prepared: HomePrepared): boolean =>
+  prepared.reply !== null || prepared.options.length > 0;
+
+/** A clarification calls for an answer in chat. An action can stand on its own. */
+export const needsAnswer = (prepared: HomePrepared): boolean =>
+  (prepared.confidence === "low" || prepared.confidence === "conflict") &&
+  !hasDraft(prepared);
 
 /** The ID of a brief item (waiting.ts `briefItemIdPattern`). */
 const briefItemId = z.string().regex(/^brief:[0-9a-f]{64}$/u);

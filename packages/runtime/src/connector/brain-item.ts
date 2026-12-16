@@ -150,6 +150,15 @@ export interface BrainContent {
   moved?: true;
 }
 
+// Shared by support desks and automated senders. Delivery through one
+// of these services alone says nothing about who composed a message.
+const serviceHeaders = new Set([
+  "x-ses-outgoing",
+  "x-sg-eid",
+  "x-mailgun-sid",
+  "x-postmark-message-id",
+]);
+
 /** A message's own headers are hints, never proof of its owner. */
 export const mailAbout = (
   message: {
@@ -157,6 +166,8 @@ export const mailAbout = (
     title: string;
     thread: string;
     sent: boolean | null;
+    inInbox: boolean | null;
+    category: Extract<SyncAbout, { thread: string }>["category"];
     from: string | null;
     to: string[];
   },
@@ -173,6 +184,8 @@ export const mailAbout = (
     thread:
       message.thread.length <= syncItemLimits.idLength ? message.thread : "",
     sent: message.sent,
+    inInbox: message.inInbox,
+    category: message.category,
     from:
       from.length > 0 && from.length <= syncItemLimits.idLength ? from : null,
     to:
@@ -184,8 +197,33 @@ export const mailAbout = (
               (email) =>
                 email.length > 0 && email.length <= syncItemLimits.idLength
             ),
+    ...(headers.some(({ name }) => serviceHeaders.has(name.toLowerCase()))
+      ? { viaService: true }
+      : {}),
     automated: headers.some(({ name, value }) => {
       switch (name.toLowerCase()) {
+        case "return-path": {
+          if (
+            /^<?(?:srs[01][=+-]|bounces\+srs=|[^@]+\+caf_=)/iu.test(
+              value.trim()
+            )
+          ) {
+            return false;
+          }
+          return /^(?:<>|<?(?:[^@]*[._+-])?(?:bounces?|verp)(?:[._+=-]|@)|<?[^@+=]+[+=][^@=]+=[^@]+@)/iu.test(
+            value.trim()
+          );
+        }
+        case "x-auto-response-suppress": {
+          return value
+            .split(",")
+            .some((part) =>
+              /^(?:all|autoreply|dr|ndr|rn|nrn|oof)$/iu.test(part.trim())
+            );
+        }
+        case "feedback-id":
+        case "x-mc-user":
+        case "x-campaign-id":
         case "list-id":
         case "list-unsubscribe": {
           return true;
@@ -210,8 +248,13 @@ const facts = v.union(
     ...common,
     thread: v.string().max(syncItemLimits.idLength),
     sent: v.boolean().nullable(),
+    inInbox: v.boolean().nullable(),
+    category: v
+      .enum(["primary", "promotions", "updates", "forums", "social"])
+      .nullable(),
     to: v.array(readerId).max(syncItemLimits.toAddresses),
     automated: v.boolean(),
+    viaService: v.boolean().optional(),
     from: readerId.nullable(),
   }),
   v.object({ ...common, pending: v.boolean() })

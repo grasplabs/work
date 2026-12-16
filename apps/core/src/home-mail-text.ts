@@ -76,9 +76,48 @@ export const ownWordsOf = (body: string): string => {
   );
 };
 
+// A choice or an offer to send a document can be addressed to the
+// recipient. Look for drafting instructions or a choice paired with an
+// offer to write the answer. Explicit offers to compose a reply can go
+// on to describe it. Bare verbs and "I can" need a clearer ending.
+const assistantPhrases = [
+  /\b(?:(?:do you want|would you like) me to|shall i) (?:reply|respond|draft)(?: for you)?(?=\s*[?!.]|$)/iu,
+  /\b(?:(?:do you want|would you like) me to|shall i) (?:draft|write|prepare|compose) (?:a|the|your) (?:reply|response|answer)\b/iu,
+  /\bi can (?:draft|write|prepare|compose) (?:a|the|your) (?:reply|response|answer)(?= for you\b|\s*[?!.]|$)/iu,
+  /\b(?:let me know|tell me) (?:which|how) you(?:'d like| want) to (?:respond|reply|answer)\b/iu,
+  /\b(?:tell me which|let me know (?:which|how)|do you want to)\b.{0,140}\bi(?:'ll| will| can) (?:draft|write|compose) (?:it(?= (?:accordingly|based on|to reflect|using your|with that)\b|\s*[?!.]|$)|(?:a|the|your) (?:reply|response|answer)\b)/iu,
+  /\bi(?:'ll| will| can) (?:draft|write|compose) (?:it|(?:a|the|your) (?:reply|response|answer)) for you\b/iu,
+  /\bzal ik (?:(?:het|iets|dit) )?(?:voor je )?(?:opstellen|antwoorden|reageren|versturen|sturen|schrijven)(?=\s*[?!.]|$)/iu,
+  /\bzal ik een (?:antwoord|reactie) (?:voor je )?(?:opstellen\b|schrijven\b|(?:versturen|sturen)(?=\s*[?!.]|$))/iu,
+  /\bwil je dat ik (?:antwoord|reageer|(?:het|dit) (?:bevestig|opstel|verstuur|stuur|schrijf))(?=\s*[?!.]|$)/iu,
+  /\bwil je dat ik een (?:antwoord|reactie) (?:voor je )?(?:opstel\b|schrijf\b|(?:verstuur|stuur)(?=\s*[?!.]|$))/iu,
+  /\b(?:(?:laat me weten|zeg me) hoe je wilt reageren|ik stel (?:het|de reactie|een antwoord) voor je op)\b/iu,
+  /\bsoll ich (?:für (?:sie|dich) )?antworten(?=\s*[?!.]|$)/iu,
+  /\bsoll ich (?:eine |die |ihre |deine )?antwort (?:für (?:sie|dich) )?(?:verfassen|entwerfen|schreiben)\b/iu,
+  /\b(?:möchtest du|möchten sie),? dass ich (?:antworte(?=\s*[?!.]|$)|eine antwort (?:verfasse|entwerfe|schreibe)\b)/iu,
+  /\b(?:(?:möchtest du|möchten sie) (?:zusagen oder absagen|absagen oder zusagen)|(?:sag mir|sagen sie mir|lass mich wissen|lassen sie mich wissen),? wie (?:du|sie) antworten)\b/iu,
+  /\b(?:quieres|quiere|te gustaría) que (?:te )?(?:(?:responda|conteste)(?=\s*[?!.]|$)|redacte (?:la|una) respuesta\b)/iu,
+  /\b(?:dime|dígame) cómo (?:quieres|quiere) responder\b/iu,
+  /\b(?:(?:veux-tu|souhaites-tu|voulez-vous|souhaitez-vous|tu veux|vous voulez) que je (?:réponde(?: pour (?:toi|vous))?(?=\s*[?!.]|$)|rédige (?:la|une) réponse)|(?:dis-moi|dites-moi) comment (?:tu veux|vous voulez) répondre)\b/iu,
+];
+
+export const asksForInstructions = (body: string): boolean => {
+  const line = body.replaceAll("’", "'").replaceAll(/\s+/gu, " ").trim();
+  return assistantPhrases.some((pattern) => pattern.test(line));
+};
+
 /** The part before the "@" of an address nobody reads. */
 const unreadSender =
-  /^(?:no|do-?not|donot)[._-]?reply\b|^noreply|^(?:mailer-daemon|postmaster|bounces?|notifications?|newsletters?)(?:[._+-]|$)/iu;
+  /^(?:(?:no|do-?not|auto)[._-]?reply|mailer-daemon|postmaster|bounces?|notifications?|newsletters?)(?:[._+-]|$)/iu;
+
+const securitySubject =
+  /^(?:confirm (?:your )?(?:[\w.-]+ )?(?:sign[ -]?in|login)|(?:your )?(?:[\w.-]+ )?(?:verification code|one[- ]time (?:code|password|passcode)|otp|password reset|security alert)|reset your password)\b/iu;
+
+const deliveryAlert =
+  /^(?:please reconnect your sender\b|(?:your )?(?:sender|mailbox|email (?:sending|warm-?up)|deliverability monitoring) (?:is |has been )?paused\b)/iu;
+
+const servicePrompt = (line: string) =>
+  deliveryAlert.test(line) || /^(?:still )?need help\?/iu.test(line);
 
 /** A calendar's word on an invitation, in a subject. */
 const invitationSubject =
@@ -134,7 +173,11 @@ const askingWords =
 const hasUnsubscribe = (body: string): boolean => {
   const lines = body.split("\n").filter((line) => line.trim() !== "");
   const footer = lines.findIndex(
-    (line, at) => at >= lines.length - footerLines && offersWayOut(line)
+    (line, at) =>
+      at >= lines.length - footerLines &&
+      (offersWayOut(line) ||
+        (unsubscribeLabel.test(line.trim()) &&
+          lines.some((row) => servicePrompt(bare(row)))))
   );
   return (
     footer !== -1 &&
@@ -142,7 +185,11 @@ const hasUnsubscribe = (body: string): boolean => {
       .slice(0, footer)
       // A link's own "?" asks nothing.
       .map((line) => line.replaceAll(/https?:\/\/\S+/gu, ""))
-      .some((line) => line.includes("?") || askingWords.test(line))
+      .some(
+        (line) =>
+          !servicePrompt(bare(line)) &&
+          (line.includes("?") || askingWords.test(line))
+      )
   );
 };
 
@@ -206,14 +253,21 @@ export const needsNobody = ({
   name,
   subject,
   words,
+  known = false,
+  viaService = false,
 }: {
   from: string | null;
   /** What who sent it is called, as their mail says. */
   name: string | null;
   subject: string;
   words: string;
+  known?: boolean;
+  viaService?: boolean;
 }): boolean =>
-  (from !== null && unreadSender.test(from)) ||
+  (!known &&
+    ((from !== null && unreadSender.test(from.split("@")[0] ?? "")) ||
+      securitySubject.test(subject) ||
+      (viaService && deliveryAlert.test(subject)))) ||
   (invitationSubject.test(subject) &&
     (words === "" || invitationText.test(words)) &&
     !askingWords.test(`${subject}\n${words}`)) ||

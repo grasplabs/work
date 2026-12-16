@@ -65,6 +65,7 @@ import { insertWhere } from "./db/insert-where.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
+import { expired } from "./home-brief.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
 import { withMeetingPrep } from "./home-meeting-prep.ts";
 import { modelSettings } from "./models.ts";
@@ -741,9 +742,14 @@ const parts: Parts = {
             ownActive.has(id)
           );
     const enabledSet = new Set(enabledIds);
+    const now = Date.now();
     const entries = keptBrief.entries.filter(({ entry }) => {
       const connectionId = entry.cites[0]?.connectionId;
-      return connectionId !== undefined && enabledSet.has(connectionId);
+      return (
+        connectionId !== undefined &&
+        enabledSet.has(connectionId) &&
+        !expired(entry, now)
+      );
     });
     const items: BriefItem[] = entries.map(
       ({ id, entry, prepared, state }) => ({
@@ -776,7 +782,7 @@ const parts: Parts = {
             : [[connectionId, Date.parse(unreadAt)] as const]
         )
       ),
-      Date.now()
+      now
     );
     return {
       items,
@@ -1037,8 +1043,12 @@ const itemStatesOf = async (
   const states: WaitingFeed["itemStates"] = {};
   let anyStale = false;
   for (const { itemId, status, snoozeUntil, updatedAt } of rows) {
-    if (status === "dismissed") {
-      states[itemId] = { status, updatedAt: updatedAt.toISOString() };
+    if (status !== "snoozed") {
+      // A sent reply stays off the feed under the same rules as a dismissal.
+      states[itemId] = {
+        status: "dismissed",
+        updatedAt: updatedAt.toISOString(),
+      };
     } else if (snoozeUntil === null || snoozeUntil.getTime() <= now) {
       anyStale = true;
     } else {

@@ -197,6 +197,7 @@ describe("a triage", () => {
           nudge: false,
           commitment: false,
           nextEvaluationAt: null,
+          expiresAt: null,
           needsCalendar: false,
           needsBrain: false,
           declineSuitable: false,

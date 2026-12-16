@@ -146,6 +146,8 @@ describe("private facts on the current source", () => {
       sent: false,
       to: [],
       automated: false,
+      inInbox: null,
+      category: null,
       from: null,
     };
     await add("early", { ...about, at: "2026-12-01T08:00:00Z" });

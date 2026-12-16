@@ -413,6 +413,8 @@ const mailFacts = (sent: boolean | null) => ({
   from: "sales@example.test",
   to: ["me@example.test"],
   automated: false,
+  inInbox: null,
+  category: null,
 });
 
 /** Whether `personId` finds `marker` as an App's or a workflow's recall reads: at the company's reach. */

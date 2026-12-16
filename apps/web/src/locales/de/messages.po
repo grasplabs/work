@@ -3716,6 +3716,10 @@ msgstr "Antworte so, wie {name} es tun würde, in deinen eigenen Worten. Das Int
 msgid "Answer as {name} would, in your own words. You can read this again during the interview."
 msgstr "Antworte so, wie {name} es tun würde, in deinen eigenen Worten. Du kannst das während des Interviews noch einmal lesen."
 
+#: src/home/home-card-tools.tsx
+msgid "Answer in chat"
+msgstr "Im Chat antworten"
+
 #: src/agents/agent-templates.ts
 msgid "Answer my team's questions from what our company knows, and say where the answer comes from."
 msgstr "Beantworte die Fragen meines Teams mit dem, was unser Unternehmen weiß, und sag, woher die Antwort stammt."

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { syncContentResultSchemaOf } from "../../src/connector/brain-content.ts";
-import { fitContents } from "../../src/connector/brain-item.ts";
+import { fitContents, mailAbout } from "../../src/connector/brain-item.ts";
 import { maxContentBytes } from "../../src/connector/content.ts";
 
 const id = "message";
@@ -11,6 +11,8 @@ const about = {
   title: "Review",
   thread: "thread",
   sent: null,
+  inInbox: true,
+  category: null,
   from: "buyer@example.test",
   to: ["sales@example.test"],
   automated: false,
@@ -22,6 +24,55 @@ const answer = (entry: unknown) =>
   }).success;
 
 describe("mail and event content answers", () => {
+  it.each([
+    ["Feedback-ID", "campaign"],
+    ["X-Auto-Response-Suppress", "All"],
+    ["X-Auto-Response-Suppress", "AutoReply"],
+    ["X-Auto-Response-Suppress", "OOF, RN"],
+    ["X-MC-User", "a"],
+    ["X-Campaign-Id", "a"],
+    ["Return-Path", "<bounce+123@example.test>"],
+    ["Return-Path", "<list+alice=company.test@example.test>"],
+  ])("recognises automated delivery via %s", (name, value) => {
+    const mail = { ...about, at: Date.parse(about.at) };
+    expect(mailAbout(mail, [{ name, value }])).toMatchObject({
+      automated: true,
+    });
+  });
+
+  it.each([
+    ["X-Auto-Response-Suppress", "None"],
+    ["X-Auto-Response-Suppress", "  "],
+    ["Return-Path", "<alice@example.test>"],
+    ["Return-Path", "<SRS0=abc=def=example.test=alice@forward.test>"],
+    ["Return-Path", "SRS1=hash=domain=alice@forward.test"],
+    ["Return-Path", "<bounces+SRS=alice=company.test@forward.test>"],
+    ["Return-Path", "<alice+caf_=bob=company.test@forward.test>"],
+  ])("keeps personal mail with %s %s", (name, value) => {
+    expect(
+      mailAbout({ ...about, at: Date.parse(about.at) }, [{ name, value }])
+    ).toMatchObject({ automated: false });
+  });
+
+  it.each([
+    "X-SES-Outgoing",
+    "X-SG-EID",
+    "X-Mailgun-Sid",
+    "X-Postmark-Message-Id",
+  ])("treats %s as a delivery hint even for personal replies", (name) => {
+    const mail = { ...about, at: Date.parse(about.at) };
+    const service = { name, value: "abc" };
+    const facts = mailAbout(mail, [service]);
+    expect(facts).toMatchObject({ automated: false, viaService: true });
+    expect(answer({ id, content, about: facts })).toBeTruthy();
+    expect(
+      mailAbout(mail, [
+        service,
+        { name: "Auto-Submitted", value: "auto-replied" },
+      ])
+    ).toMatchObject({ automated: true });
+  });
+
   it("takes only bounded mail and event facts with text", () => {
     expect(answer({ id, content, about })).toBeTruthy();
     for (const invalid of [

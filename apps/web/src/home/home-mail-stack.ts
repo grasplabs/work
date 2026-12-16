@@ -82,7 +82,7 @@ export const pickedOf = (
   const answer = answers[choice];
   return {
     choice,
-    text: work.texts[choice] ?? answer?.body ?? "",
+    text: answer === undefined ? "" : (work.texts[choice] ?? answer.body),
     declines: answer?.declines ?? false,
   };
 };

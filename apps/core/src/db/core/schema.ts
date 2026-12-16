@@ -3480,7 +3480,7 @@ export const notifications = sqliteTable(
 
 /**
  * What a person set aside of what waits on them (waiting-rpc.ts): an item
- * of their feed, by its ID there, snoozed until a time or dismissed. Only
+ * of their feed, by its ID there, snoozed, dismissed or answered. Only
  * theirs, never read for anyone else. Expired snoozes are pruned on read
  * or write. Dismissals stay until the person reopens the notice or it
  * is deleted. A fresh announcement of dropped events starts open.
@@ -3492,8 +3492,10 @@ export const homeItemState = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     itemId: text("item_id").notNull(),
-    status: text("status", { enum: ["snoozed", "dismissed"] }).notNull(),
-    /** Until when a snoozed item stays aside; null for a dismissed one. */
+    status: text("status", {
+      enum: ["snoozed", "dismissed", "sent"],
+    }).notNull(),
+    /** Until when a snoozed item stays aside; null once dismissed or answered. */
     snoozeUntil: timestamp("snooze_until"),
     updatedAt: timestamp("updated_at").notNull(),
   },
@@ -3506,7 +3508,7 @@ export const homeItemState = sqliteTable(
     ),
     check(
       "home_item_state_status_check",
-      sql`status IN ('snoozed', 'dismissed')`
+      sql`status IN ('snoozed', 'dismissed', 'sent')`
     ),
   ]
 );

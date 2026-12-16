@@ -68,6 +68,7 @@ export interface Mailbox {
 /** The well-known names Graph takes for folders. */
 const wellKnown: Record<string, string> = {
   msgfolderroot: "root",
+  sentitems: "sent",
   searchfolders: "searches",
   deleteditems: "deleted",
   junkemail: "junk",
@@ -92,6 +93,7 @@ export const newMailbox = (owner: string): Mailbox => ({
     root: "top",
     searches: "root",
     inbox: "root",
+    sent: "root",
     projects: "inbox",
     archive: "root",
     deleted: "root",

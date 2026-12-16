@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { needsNobody, ownWordsOf } from "../src/home-mail-text.ts";
+import {
+  asksForInstructions,
+  needsNobody,
+  ownWordsOf,
+} from "../src/home-mail-text.ts";
 
 // What a mail says before any model reads it (home-mail-text.ts). The ways
 // it can fail: a mail that asks for something is left out as a machine's or
@@ -13,6 +17,147 @@ const nobody = (
 ) => needsNobody({ from, name, subject, words });
 
 describe("a mail's own words", () => {
+  it.each([
+    "Tell me which, and I’ll draft it.",
+    "Would you like me to reply?",
+    "Would you like me to draft a reply confirming Tuesday?",
+    "Would you like me to draft a response to Lena?",
+    "Shall I write the reply now?",
+    "Do you want me to draft a reply accepting the offer, or declining it?",
+    "I'll draft it for you.",
+    "Tell me which option you prefer and I'll draft it accordingly.",
+    "Tell me which option you prefer and I'll draft it based on your choice.",
+    "Let me know how you want to respond.",
+    "Let me know which option you prefer and I'll write the reply.",
+    "I can write a response.",
+    "I can prepare the reply for you.",
+    "Wil je dat ik het bevestig?",
+    "Wil je dat ik antwoord?",
+    "Wil je dat ik reageer?",
+    "Wil je dat ik een reactie schrijf?",
+    "Wil je dat ik een antwoord schrijf waarin ik dinsdag bevestig?",
+    "Wil je dat ik een antwoord voor je opstel?",
+    "Zal ik een reactie schrijven waarin ik bedank voor de uitnodiging?",
+    "Zal ik het versturen?",
+    "Zal ik iets opstellen?",
+    "Zal ik antwoorden?",
+    "Zal ik reageren?",
+    "Zal ik het sturen?",
+    "Zal ik een antwoord schrijven?",
+    "Möchtest du zusagen oder absagen?",
+    "Sagen Sie mir, wie Sie antworten möchten.",
+    "Soll ich eine Antwort verfassen?",
+    "Möchten Sie, dass ich eine Antwort verfasse?",
+    "Soll ich antworten?",
+    "Soll ich eine Antwort für Sie verfassen?",
+    "Soll ich eine Antwort schreiben, die den Termin bestätigt?",
+    "Möchtest du, dass ich antworte?",
+    "Soll ich für Sie antworten?",
+    "¿Quieres que responda?",
+    "¿Quieres que conteste?",
+    "¿Quieres que redacte la respuesta?",
+    "¿Quieres que redacte una respuesta para ti?",
+    "Souhaitez-vous que je réponde ?",
+  ])("recognises a request for drafting instructions: %s", (text) => {
+    expect(asksForInstructions(text)).toBeTruthy();
+  });
+
+  it.each([
+    "Would you like me to send the revised quote?",
+    "I can write a response to the RFP by Friday.",
+    "I can prepare the response to the tender this week.",
+    "Tell me which dates suit and I'll write it up.",
+    "Let me know which clauses you want and I'll draft it this week.",
+    "Wil je dat ik het bevestig bij het hotel?",
+    "Soll ich antworten, sobald das Angebot vorliegt?",
+    "¿Quieres que responda a las preguntas del cliente?",
+    "I'll draft it this week and share it on Friday.",
+    "Two invoices are open. Could you tell me which?",
+    "Let me know which address to use and I'll send it tomorrow.",
+    "Do you want to accept the offer or decline?",
+    "Laat me weten welke dag je uitkomt.",
+    "Zal ik de afspraak voor dinsdag bevestigen?",
+    "Soll ich Ihnen die Unterlagen schicken?",
+    "Dime cuál te viene mejor.",
+    "Dites-moi lequel vous convient.",
+  ])("keeps recipient-facing mail: %s", (text) => {
+    expect(asksForInstructions(text)).toBeFalsy();
+  });
+
+  it.each(["accounts", "billing", "security", "status", "invoices", "verify"])(
+    "keeps a first request from a staffed %s mailbox",
+    (local) => {
+      expect(
+        nobody("Could you approve this purchase order?", {
+          from: `${local}@client.test`,
+          subject: "Purchase order",
+        })
+      ).toBeFalsy();
+    }
+  );
+
+  it("keeps a recipient's question and a customer's request beside an unsubscribe link", () => {
+    const question = "Could you send the revised contract?";
+    expect(asksForInstructions(question)).toBeFalsy();
+    expect(
+      asksForInstructions("Could you tell me which invoice is overdue?")
+    ).toBeFalsy();
+    expect(nobody(`${question}\n[Unsubscribe](https://a.test)`)).toBeFalsy();
+  });
+
+  it("drops sign-in and service mail with calls to action before triage", () => {
+    expect(
+      nobody("Is this you?", {
+        subject: "Confirm Google sign-in linked to your YC account",
+      })
+    ).toBeTruthy();
+    expect(
+      nobody(
+        "Please reconnect your sender.\nNeed help?\n[Unsubscribe](https://a.test)",
+        { subject: "lemwarm paused" }
+      )
+    ).toBeTruthy();
+    expect(
+      nobody("Your sender has been paused.\nNeed help?\nUnsubscribe")
+    ).toBeTruthy();
+    expect(
+      needsNobody({
+        from: "team@example.test",
+        name: null,
+        subject: "Your mailbox is paused",
+        words: "Please reconnect your sender.",
+        viaService: true,
+      })
+    ).toBeTruthy();
+  });
+
+  it("keeps a personal support reply sent through a delivery service", () => {
+    expect(
+      needsNobody({
+        from: "support@client.test",
+        name: "Anne",
+        subject: "Need help?",
+        words: "Could you send me your support case number?",
+        viaService: true,
+      })
+    ).toBeFalsy();
+  });
+
+  it("recognises verification codes, resets and security alerts", () => {
+    expect(
+      nobody("Your code is 405621", { subject: "Your verification code" })
+    ).toBeTruthy();
+    expect(
+      nobody("Reset now", { subject: "Reset your password" })
+    ).toBeTruthy();
+    expect(
+      nobody("Was this you?", {
+        from: "account-security@example.test",
+        subject: "Security alert",
+      })
+    ).toBeTruthy();
+  });
+
   it.each([
     ["On Mon, 14 Dec 2026 at 09:00, Sam <sam@acme.test> wrote:\n> Hi", "en"],
     [
