@@ -28,6 +28,7 @@ import type { CardAct } from "./home-card.tsx";
 import { DraftFields } from "./home-draft-bundle.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { MailDetails } from "./home-mail-details.tsx";
+import { AttachFiles, MailFiles, useFileHold } from "./home-mail-files.tsx";
 import { answersOf, isMail, pickedOf } from "./home-mail-stack.ts";
 import type { MailItem, MailReply } from "./home-mail-stack.ts";
 import { HomeReplyEditor } from "./home-reply-editor.tsx";
@@ -247,6 +248,7 @@ const AnswerPart = ({
           }}
         />
       </div>
+      <MailFiles reply={reply} disabled={act.busy} />
       {includeSignature === undefined ||
       item.subject.sending !== "on" ||
       prepared.recipients === null ? null : (
@@ -383,6 +385,11 @@ const usePreparation = ({
   };
 };
 
+const canSendAnyway = (refused: CardAct["refused"]) =>
+  refused === "home.slot_taken" ||
+  refused === "home.calendar_unread" ||
+  refused === "home.times_changed";
+
 /** The body of a mail that needs the person. */
 export const HomeMailBody = ({
   bundled = false,
@@ -409,9 +416,19 @@ export const HomeMailBody = ({
   const { prepared, work, onWork } = reply;
   const { choice, text, declines } = pickedOf(prepared, work);
   const uncertain = prepared !== null && work.uncertain === prepared.revision;
-  const held = useHeld({ item, prepared, text, refused: act.refused });
+  const fileHold = useFileHold(reply.files);
+  const held =
+    useHeld({ item, prepared, text, refused: act.refused }) ?? fileHold;
+  const attachmentIds = reply.files.flatMap(({ status }) =>
+    status.state === "done" ? [status.attachmentId] : []
+  );
   const send = async (anyway: boolean) => {
-    if (prepared === null) {
+    if (
+      prepared === null ||
+      held !== undefined ||
+      uncertain ||
+      attachmentIds.length !== reply.files.length
+    ) {
       return;
     }
     const { revision } = prepared;
@@ -421,6 +438,7 @@ export const HomeMailBody = ({
           itemId: item.id,
           revision,
           body: text,
+          ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
           includeSignature: reply.includeSignature ?? false,
           declines,
           anyway,
@@ -436,6 +454,10 @@ export const HomeMailBody = ({
     }
   };
   const preparation = usePreparation(reply);
+  const sendState = {
+    disabled: held !== undefined || uncertain,
+    ...(held === undefined ? {} : { describedBy: heldId }),
+  };
   const answers: Answer[] =
     prepared === null || !hasDraft(prepared)
       ? preparation.answers
@@ -444,19 +466,16 @@ export const HomeMailBody = ({
             label: t({ message: "Send", context: "sends a mail reply" }),
             primary: true,
             filled: true,
-            disabled: held !== undefined || uncertain,
-            ...(held === undefined ? {} : { describedBy: heldId }),
+            ...sendState,
             onPress: () => {
               void send(false);
             },
           },
-          ...(act.refused === "home.slot_taken" ||
-          act.refused === "home.calendar_unread" ||
-          act.refused === "home.times_changed"
+          ...(canSendAnyway(act.refused)
             ? [
                 {
                   label: t`Send anyway`,
-                  disabled: held !== undefined,
+                  ...sendState,
                   onPress: () => {
                     void send(true);
                   },
@@ -504,13 +523,20 @@ export const HomeMailBody = ({
             preparation.problem ??
             (uncertain ? codeText("home.send_unknown", "") : undefined),
           tools: (
-            <MailTools
-              act={act}
-              prepared={prepared}
-              muteFull={muteFull}
-              onMute={onMute}
-              copy={subject.sending === "on" ? "" : text}
-            />
+            <>
+              <AttachFiles
+                reply={reply}
+                sending={subject.sending === "on"}
+                disabled={act.busy || uncertain}
+              />
+              <MailTools
+                act={act}
+                prepared={prepared}
+                muteFull={muteFull}
+                onMute={onMute}
+                copy={subject.sending === "on" ? "" : text}
+              />
+            </>
           ),
         }}
         answers={answers}

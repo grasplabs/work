@@ -89,6 +89,31 @@ const partsOf = (mime: string) => {
 };
 
 describe("a Gmail write that attaches files", () => {
+  it("sends the file and reply headers together in the original conversation", async () => {
+    const connection = await connected();
+    const file = await attach("notes.txt", "text/plain", "Paid");
+    await call(
+      connection,
+      "gmail.users.messages.send",
+      {
+        ...mail([file]),
+        threadId: "thread1",
+        inReplyTo: "<invoice@example.com>",
+        references: ["<invoice@example.com>"],
+      },
+      {
+        resource: invoices,
+        idempotencyKey: "reply-file",
+        attachments: bytesOf([file]),
+      }
+    );
+    const [sent] = writes();
+    expect(sent?.body).toMatchObject({ threadId: "thread1" });
+    const { head, parts } = partsOf(rawOf(sent?.body));
+    expect(head).toContain("In-Reply-To: <invoice@example.com>");
+    expect(parts[1]?.body).toBe(toBase64(file.bytes));
+  });
+
   it("is given to Gmail as a multipart message: the body, then each file as it is, named and typed as its entry says", async () => {
     const connection = await connected();
     const notes = await attach("notes.txt", "text/plain", "Paid in full.");

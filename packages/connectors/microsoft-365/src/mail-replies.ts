@@ -1,10 +1,11 @@
-import { tool, ToolError, v } from "@grasp-os/sdk/connector";
+import { attachments, tool, ToolError, v } from "@grasp-os/sdk/connector";
 import type { Api } from "@grasp-os/sdk/connector";
 
 import { effectTag, graphId, mailbox, mailboxNamed } from "./graph.ts";
 import {
   Draft,
   findByEffect,
+  graphAttachments,
   messageRoute,
   messagesRoute,
   recipients,
@@ -174,9 +175,10 @@ export const mailReplyTools = {
       await findByEffect(api, mailboxId, call.key),
   }),
   "users.messages.reply": tool({
-    description: `Sends a reply to one message of a mailbox, in its conversation, keeping a copy in its Sent Items. toRecipients is the message's sender (or its reply-to address); with replyAll, the recipients may also be the message's other recipients. The body is plain text, and all the reply holds. ${mailboxNamed}`,
+    description: `Sends a reply to one message of a mailbox, in its conversation, keeping a copy in its Sent Items. toRecipients is the message's sender (or its reply-to address); with replyAll, the recipients may also be the message's other recipients. The body is plain text. Files can be attached. ${mailboxNamed}`,
     readOnly: false,
     reach: "others",
+    takesFiles: true,
     // To send, and to read the message answered.
     scopes: [
       "Mail.Send",
@@ -198,6 +200,7 @@ export const mailReplyTools = {
         { label: "Cc", arg: "ccRecipients" },
         { label: "Bcc", arg: "bccRecipients" },
         { label: "Body", arg: "body" },
+        { label: "Attachments", arg: "attachments" },
       ],
     },
     args: {
@@ -207,6 +210,7 @@ export const mailReplyTools = {
       toRecipients: recipients.min(1),
       ccRecipients: recipients.optional(),
       bccRecipients: recipients.optional(),
+      attachments,
       body: v
         .string()
         .min(1)
@@ -226,6 +230,7 @@ export const mailReplyTools = {
             toRecipients: args.toRecipients,
             ccRecipients: args.ccRecipients ?? [],
             bccRecipients: args.bccRecipients ?? [],
+            ...graphAttachments(args.attachments, call),
             ...stampOf(call.stamp),
             ...effectTag(call.key),
           },

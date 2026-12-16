@@ -19,9 +19,11 @@ import type {
   CompanyToolClass,
   ConnectionPerson,
 } from "@grasp-os/shared/connect";
+import type { AttachmentEntry } from "@grasp-os/shared/connector-attachments";
 import { toHex } from "@grasp-os/shared/encoding";
 import { authErrors, internalErrors } from "@grasp-os/shared/errors";
 import {
+  hasDraft,
   homeBriefSchema,
   homePreferencesErrors,
   homePreferencesLimits,
@@ -105,6 +107,14 @@ import {
 } from "./db/workspace/schema.ts";
 import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
 import { brainMemorySchema } from "./history-access.ts";
+import {
+  attachmentLifetime,
+  pruneAttachments,
+  storeAttachment,
+  removeAttachments,
+  readAttachments,
+} from "./home-attachments.ts";
+import type { ReplyFiles } from "./home-attachments.ts";
 import {
   homeBriefAutoMinIntervalMs,
   homeBriefMailWindowMs,
@@ -1192,6 +1202,7 @@ export class Workspace extends CoreObject {
    * which stays up for it (chat-session.ts).
    */
   override async alarm(): Promise<void> {
+    await this.expireHomeAttachments(Date.now());
     await this.expireEventPayloads();
     await this.#finishDeletes();
     // Audit events the log didn't take yet go first: a turn may run long.
@@ -2646,6 +2657,82 @@ export class Workspace extends CoreObject {
     return { ...kept, entries };
   }
 
+  async expireHomeAttachments(now: number): Promise<void> {
+    const next = this.ctx.storage.transactionSync(() =>
+      pruneAttachments(this.ctx.storage.kv, now)
+    );
+    if (Number.isFinite(next)) {
+      await this.#alarmBy(next);
+    }
+  }
+
+  #attachmentDraft(
+    personId: string,
+    card: Pick<HomeCard, "entry" | "state">,
+    revision: string
+  ) {
+    this.#ownPersonal(personId);
+    const { prepared } = this.#preparedFor(card.entry.key, card.state);
+    if (
+      prepared?.revision !== revision ||
+      !hasDraft(prepared) ||
+      prepared.recipients === null
+    ) {
+      throw homePreferencesErrors.create("home.thread_moved");
+    }
+  }
+
+  async addHomeAttachment(
+    personId: string,
+    draft: { itemId: string; revision: string },
+    entry: AttachmentEntry,
+    bytes: Uint8Array
+  ) {
+    this.#ownPersonal(personId);
+    const expires = Date.now() + attachmentLifetime;
+    await this.#alarmBy(expires);
+    const [card] = await this.homeCards(personId, [draft.itemId]);
+    if (!card) {
+      throw homePreferencesErrors.create("home.thread_moved");
+    }
+    return this.ctx.storage.transactionSync(() => {
+      this.#attachmentDraft(personId, card, draft.revision);
+      return storeAttachment(
+        this.ctx.storage.kv,
+        draft,
+        card.entry.key,
+        entry,
+        bytes,
+        expires
+      );
+    });
+  }
+
+  homeAttachments(
+    personId: string,
+    card: HomeCard,
+    revision: string,
+    ids: string[]
+  ): ReplyFiles {
+    this.#attachmentDraft(personId, card, revision);
+    return readAttachments(
+      this.ctx.storage.kv,
+      { itemId: card.itemId, revision },
+      ids
+    );
+  }
+
+  removeHomeAttachments(
+    personId: string,
+    draft: { itemId: string; revision?: string },
+    id?: string
+  ): void {
+    this.#ownPersonal(personId);
+    this.ctx.storage.transactionSync(() => {
+      removeAttachments(this.ctx.storage.kv, draft, id);
+    });
+  }
+
   /** What is prepared for the card `key` in `state`, whether a run prepares it now, and its failed sends. */
   #preparedFor(
     key: string,
@@ -2786,6 +2873,11 @@ export class Workspace extends CoreObject {
   /** Drops what was prepared for a card, so it is prepared again: what it said is no longer so. */
   dropHomeCard(personId: string, key: string): void {
     this.#ownPersonal(personId);
+    pruneAttachments(
+      this.ctx.storage.kv,
+      Date.now(),
+      (cardKey) => cardKey !== key
+    );
     this.#db
       .update(homeCards)
       .set({ prepared: null })
@@ -3225,6 +3317,10 @@ export class Workspace extends CoreObject {
             )
           )
           .run();
+        const liveKeys = new Set(parsed.entries.map(({ key }) => key));
+        pruneAttachments(this.ctx.storage.kv, Date.now(), (key) =>
+          liveKeys.has(key)
+        );
         this.#db
           .delete(homeCards)
           .where(
@@ -3303,6 +3399,7 @@ export class Workspace extends CoreObject {
       if (forgotten.length > 0) {
         this.#db.delete(homeBriefThreads).run();
         this.#db.delete(homeCards).run();
+        pruneAttachments(this.ctx.storage.kv, Date.now(), () => false);
       }
       this.#db
         .delete(homeBriefs)
@@ -3338,6 +3435,7 @@ export class Workspace extends CoreObject {
         this.#db.delete(homeBriefThreads).run();
         this.#db.delete(homeCards).run();
         this.#db.delete(homeSpend).run();
+        pruneAttachments(this.ctx.storage.kv, Date.now(), () => false);
       }
     });
   }

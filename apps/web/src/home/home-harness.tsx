@@ -131,10 +131,12 @@ export const openHome = async ({
   unmade = {},
   sendRefusals = [],
   beforeSend,
+  beforeUpload,
   beforePrepare,
 }: {
   items: WaitingItem[];
   beforeSend?: Promise<null>;
+  beforeUpload?: Promise<null>;
   beforePrepare?: Promise<null>;
   /** Optional Home brief metadata on the feed. */
   brief?: Partial<WaitingBriefMeta>;
@@ -238,6 +240,8 @@ export const openHome = async ({
   const saves: { preferences: HomePreferences; version: number }[] = [];
   const muted: { itemId: string }[] = [];
   const prepares: Parameters<HomeApi["prepareCards"]>[0][] = [];
+  const uploads: Parameters<HomeApi["uploadAttachment"]>[0][] = [];
+  const removed: Parameters<HomeApi["removeAttachment"]>[0][] = [];
   const replies: Parameters<HomeApi["sendReply"]>[0][] = [];
   const followUps: Parameters<HomeApi["followUp"]>[0][] = [];
   const refusals = [...sendRefusals];
@@ -259,6 +263,8 @@ export const openHome = async ({
     muted,
     prepares,
     replies,
+    uploads,
+    removed,
     followUps,
     get refreshes() {
       return refreshes;
@@ -544,6 +550,16 @@ export const openHome = async ({
             })
           ),
         };
+      },
+      uploadAttachment: async (input: (typeof uploads)[number]) => {
+        uploads.push(input);
+        const attachmentId = `file-${String(uploads.length)}`;
+        await beforeUpload;
+        return { attachmentId, name: input.name };
+      },
+      removeAttachment: async (input: (typeof removed)[number]) => {
+        removed.push(input);
+        await Promise.resolve();
       },
       sendReply: async (input: (typeof replies)[number]) => {
         replies.push(input);

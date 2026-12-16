@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { connectionTokens } from "../src/db/schema.ts";
 import { accessTokenFor, grantedScopesOf } from "../src/tokens.ts";
+import { attach, bytesOf } from "./attachments.ts";
 import {
   appFor,
   callAs,
@@ -1478,6 +1479,49 @@ describe("the Microsoft 365 connector's reply drafts", () => {
             toRecipients: [{ emailAddress: { address: sender } }],
             ccRecipients: [],
             bccRecipients: [],
+          },
+        },
+      },
+    ]);
+  });
+
+  it("validates every file before sending a single threaded reply with its attachments", async () => {
+    const connection = await connected();
+    const file = await attach("notes.txt", "text/plain", "Paid");
+    const input = {
+      mailbox: invoices,
+      message: messageId(invoices, 1),
+      body: "Attached.",
+      toRecipients: recipientsOf(sender),
+      attachments: [file.entry],
+    };
+    await expect(
+      outcome(
+        call(connection, "users.messages.reply", input, {
+          resource: invoices,
+          idempotencyKey: "missing-file",
+        })
+      )
+    ).resolves.toBe("connect.invalid");
+    expect(writes()).toStrictEqual([]);
+    await call(connection, "users.messages.reply", input, {
+      resource: invoices,
+      idempotencyKey: "reply-file",
+      attachments: bytesOf([file]),
+    });
+    expect(writes()).toMatchObject([
+      {
+        path: `${replyPath}/reply`,
+        body: {
+          message: {
+            attachments: [
+              {
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                name: "notes.txt",
+                contentType: "text/plain",
+                contentBytes: "UGFpZA==",
+              },
+            ],
           },
         },
       },

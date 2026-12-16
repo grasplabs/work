@@ -361,6 +361,25 @@ export const stampOf = (stamp: string | null) =>
     ? {}
     : { internetMessageHeaders: [{ name: stampHeader, value: stamp }] };
 
+/** Attach checked bytes in the message itself, including on a threaded reply.
+ * Connect permits one provider write, so no partial draft can be left behind. */
+export const graphAttachments = (
+  named: ToolArgs<typeof draftArgs>["attachments"],
+  call: ToolCall
+) => {
+  const files = attachedFiles(named, call);
+  return files.length === 0
+    ? {}
+    : {
+        attachments: files.map(({ name, type, bytes }) => ({
+          "@odata.type": fileAttachment,
+          name,
+          contentType: type,
+          contentBytes: toBase64(bytes),
+        })),
+      };
+};
+
 /**
  * A message as Graph takes it, with the run's files `named` inline,
  * tagged with the call's effect key if any and carrying its stamp if any.
@@ -369,35 +388,20 @@ const graphMessage = (
   message: ToolArgs<typeof outgoing>,
   named: ToolArgs<typeof draftArgs>["attachments"],
   call: ToolCall
-) => {
-  const files = attachedFiles(named, call);
-  return {
-    subject: message.subject,
-    body: {
-      contentType: message.body.contentType ?? "text",
-      content: message.body.content,
-    },
-    toRecipients: message.toRecipients,
-    ccRecipients: message.ccRecipients ?? [],
-    bccRecipients: message.bccRecipients ?? [],
-    replyTo: message.replyTo ?? [],
-    // Inline file attachments, as Graph's JSON takes them: the name and
-    // type are the run file's own (a name no folder or control character
-    // is in, a type from a closed list) in JSON strings, the content base64.
-    ...(files.length === 0
-      ? {}
-      : {
-          attachments: files.map(({ name, type, bytes }) => ({
-            "@odata.type": fileAttachment,
-            name,
-            contentType: type,
-            contentBytes: toBase64(bytes),
-          })),
-        }),
-    ...stampOf(call.stamp),
-    ...effectTag(call.key),
-  };
-};
+) => ({
+  subject: message.subject,
+  body: {
+    contentType: message.body.contentType ?? "text",
+    content: message.body.content,
+  },
+  toRecipients: message.toRecipients,
+  ccRecipients: message.ccRecipients ?? [],
+  bccRecipients: message.bccRecipients ?? [],
+  replyTo: message.replyTo ?? [],
+  ...graphAttachments(named, call),
+  ...stampOf(call.stamp),
+  ...effectTag(call.key),
+});
 
 /** What a draft Graph made tells of it. */
 export const Draft = v.object({

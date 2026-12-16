@@ -1,3 +1,4 @@
+import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import type {
   HomePrepared,
   PreparedCards,
@@ -28,6 +29,8 @@ import {
   drafted,
   homeModel,
   ownGmail,
+  ownOutlook,
+  reachingOthers,
   syncedMail,
   triaged,
 } from "./home-mail-harness.ts";
@@ -47,6 +50,9 @@ import { connectDb } from "./test-env.ts";
 //   brackets, to people other than the card showed, in another thread, to
 //   a conversation that went on since, or for a time taken meanwhile; or
 //   while the company doesn't let Grasp write to others.
+// - A forged ID, another person's file, another draft's file, a deleted or
+//   expired upload, or repeated IDs change what a reply delivers. Concurrent
+//   uploads bypass the combined limit. A name injects a second MIME header.
 // - Someone else prepares, reads or sends a card of theirs.
 // - What one person wrote, or what the company's CRM says of a deal,
 //   turns up in a reply to someone else, or is written to another app.
@@ -68,17 +74,6 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 const objectOf = (person: Person) =>
   workspace(env, personalWorkspaceId(person.userId));
-
-/** Whether the company lets Grasp write to others. */
-const reachingOthers = async (on: boolean): Promise<void> => {
-  await env.DB.prepare(
-    on
-      ? "INSERT OR REPLACE INTO tool_class_settings (tool_class, who, teams, changed_by, changed_at) VALUES ('reach-others', 'everyone', '[]', 'test-admin', ?)"
-      : "DELETE FROM tool_class_settings WHERE tool_class = 'reach-others' AND changed_at <= ?"
-  )
-    .bind(Date.now())
-    .run();
-};
 
 const contract: Mail = {
   thread: "t-contract",
@@ -497,6 +492,237 @@ describe("a mail card on Home", slow, () => {
       refused: "home.send_failed",
       sent: [{ text: press.body }],
     });
+  });
+
+  it("attaches only this draft's live files and keeps them through an uncertain send", async () => {
+    await homeModel({
+      ...allWait("t1", "t2"),
+      draft: () => ({ c1: drafted("Attached."), c2: drafted("Thanks.") }),
+    });
+    const { person, gmail, cards } = await someoneWith([contract, quote]);
+    const other = await signedInApi(idp, "admin");
+    const [first, second] = cards.map(({ id }) => id);
+    const prepared = await person.api.home.prepareCards({
+      itemIds: cards.map(({ id }) => id),
+      ahead: false,
+    });
+    const draft = (id = "") => ({
+      itemId: id,
+      revision: readyOf(prepared, id)?.revision ?? "",
+    });
+    const { home } = person.api;
+    const upload = {
+      ...draft(first),
+      name: "notes\r\nBcc: other.txt",
+      type: "text/plain",
+      bytes: new Uint8Array(new TextEncoder().encode("Signed")),
+    };
+    const send = async (id: string | undefined, ...attachmentIds: string[]) =>
+      await outcome(
+        home.sendReply({
+          ...draft(id),
+          attachmentIds,
+          body: "Attached.",
+          declines: false,
+          anyway: false,
+        })
+      );
+    const { attachmentId, name } = await home.uploadAttachment(upload);
+    const refused = {
+      upload: await outcome(other.api.home.uploadAttachment(upload)),
+      disguised: await outcome(
+        home.uploadAttachment({ ...upload, type: "application/pdf" })
+      ),
+      otherDraft: await send(second, attachmentId),
+      unknown: await send(first, crypto.randomUUID()),
+      repeated: await send(first, attachmentId, attachmentId),
+    };
+    await home.removeAttachment({ ...draft(first), attachmentId });
+    expect({
+      ...refused,
+      deleted: await send(first, attachmentId),
+      sent: await gmail.sent(),
+      name,
+    }).toStrictEqual({
+      upload: "home.thread_moved",
+      disguised: "home.invalid_attachment",
+      otherDraft: "home.attachment_missing",
+      unknown: "home.attachment_missing",
+      repeated: "home.invalid_reply",
+      deleted: "home.attachment_missing",
+      sent: [],
+      name: "notesBcc: other.txt",
+    });
+    const file = await home.uploadAttachment(upload);
+    await other.api.home.removeAttachment({
+      ...draft(first),
+      attachmentId: file.attachmentId,
+    });
+    await gmail.failSend("lost");
+    await expect(send(first, file.attachmentId)).resolves.toBe(
+      "home.send_unknown"
+    );
+    await expect(send(first, file.attachmentId)).resolves.toBe(
+      "home.send_unknown"
+    );
+    const mails = await gmail.sent();
+    expect(mails.map((mail) => mail.thread)).toStrictEqual([contract.thread]);
+    expect(mails[0]?.text).toContain("U2lnbmVk");
+  });
+
+  it("refuses another mailbox's file and sends the person's own bytes on the Outlook thread", async () => {
+    await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Attached.") }),
+    });
+    const { person: owner, cards } = await someoneWith([contract]);
+    const original = cards[0]?.id ?? "";
+    const file = {
+      name: "signed.txt",
+      type: "text/plain",
+      bytes: new Uint8Array([80, 97, 105, 100]),
+    };
+    const originalDraft = await opened(owner, original);
+    const foreign = await owner.api.home.uploadAttachment({
+      ...file,
+      itemId: original,
+      revision: originalDraft.revision,
+    });
+    const person = await signedInApi(idp, "user");
+    const replies = await ownOutlook(person, {
+      ...contract,
+      from: "bob@customer.test",
+      thread: "conversation1",
+    });
+    const { home } = person.api;
+    await home.makeBrief();
+    const outlookCards = await cardsOf(person);
+    const itemId = outlookCards[0]?.id ?? "";
+    const { revision } = await opened(person, itemId);
+    const send = async (attachmentId: string) =>
+      await home.sendReply({
+        itemId,
+        revision,
+        body: "Attached.",
+        attachmentIds: [attachmentId],
+        declines: false,
+        anyway: false,
+      });
+    await expect(outcome(send(foreign.attachmentId))).resolves.toBe(
+      "home.attachment_missing"
+    );
+    const uploaded = await home.uploadAttachment({ ...file, itemId, revision });
+    await send(uploaded.attachmentId);
+    await expect(replies()).resolves.toMatchObject([
+      {
+        message: {
+          toRecipients: [{ emailAddress: { address: "bob@customer.test" } }],
+          attachments: [
+            {
+              name: file.name,
+              contentType: file.type,
+              contentBytes: "UGFpZA==",
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("counts even empty files and discards them when the card is marked done", async () => {
+    await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Attached.") }),
+    });
+    const { person, cards } = await someoneWith([contract]);
+    const itemId = cards[0]?.id ?? "";
+    const { revision } = await opened(person, itemId);
+    const { home, waiting } = person.api;
+    const upload = {
+      itemId,
+      revision,
+      name: "empty.txt",
+      type: "text/plain",
+      bytes: new Uint8Array(),
+    };
+    const files = await Promise.all(
+      Array.from(
+        { length: attachmentLimits.files },
+        async () => await home.uploadAttachment(upload)
+      )
+    );
+    await expect(outcome(home.uploadAttachment(upload))).resolves.toBe(
+      "home.attachment_limit"
+    );
+    await waiting.dismiss({ kind: "brief", itemId });
+    await expect(
+      outcome(
+        home.sendReply({
+          itemId,
+          revision,
+          body: "Attached.",
+          declines: false,
+          anyway: false,
+          attachmentIds: files.map((file) => file.attachmentId),
+        })
+      )
+    ).resolves.toBe("home.attachment_missing");
+  });
+
+  it("reserves the remaining space once and releases files when sent", async () => {
+    await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Attached.") }),
+    });
+    const { person, cards } = await someoneWith([contract]);
+    const itemId = cards[0]?.id ?? "";
+    const { revision } = await opened(person, itemId);
+    const { home } = person.api;
+    const upload = {
+      itemId,
+      revision,
+      name: "notes.txt",
+      type: "text/plain",
+      bytes: new Uint8Array(attachmentLimits.totalBytes / 2 + 1).fill(65),
+    };
+    const results = await Promise.all([
+      outcome(home.uploadAttachment(upload)),
+      outcome(home.uploadAttachment(upload)),
+    ]);
+    expect(results.toSorted()).toStrictEqual(["home.attachment_limit", "ok"]);
+    await expect(
+      outcome(
+        home.uploadAttachment({
+          ...upload,
+          bytes: new Uint8Array(attachmentLimits.fileBytes + 1),
+        })
+      )
+    ).resolves.toBe("home.attachment_limit");
+    const { attachmentId } = await home.uploadAttachment({
+      ...upload,
+      bytes: new Uint8Array([72, 105]),
+    });
+    const press = {
+      itemId,
+      revision,
+      body: "Attached.",
+      attachmentIds: [attachmentId],
+      declines: false,
+      anyway: false,
+    };
+    await objectOf(person).expireHomeAttachments(Number.MAX_SAFE_INTEGER);
+    await expect(outcome(home.sendReply(press))).resolves.toBe(
+      "home.attachment_missing"
+    );
+    const live = await home.uploadAttachment({
+      ...upload,
+      bytes: new Uint8Array([72, 105]),
+    });
+    press.attachmentIds = [live.attachmentId];
+    await home.sendReply(press);
+    await expect(outcome(home.sendReply(press))).resolves.toBe(
+      "home.attachment_missing"
+    );
   });
 
   it("sends nothing with a gap left, of another draft, of someone else's card, while the company doesn't let Grasp write to others, or once the conversation went on", async () => {

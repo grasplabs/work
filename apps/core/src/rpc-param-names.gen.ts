@@ -310,8 +310,10 @@ export const rpcParamNames: ParamNames = {
     "muteSimilar": ["input"],
     "preferences": [],
     "prepareCards": ["input"],
+    "removeAttachment": ["input"],
     "sendReply": ["input"],
     "setPreferences": ["preferences","version"],
+    "uploadAttachment": ["input"],
   },
   "InstructionsRpc": {
     "read": ["file"],

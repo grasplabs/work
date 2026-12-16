@@ -6,10 +6,15 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 import { addSource } from "../src/brain-next.ts";
-import { consentCode, stephenGoogleUrl } from "./connect-providers.ts";
+import {
+  askedAnd,
+  consentCode,
+  stephenGoogleUrl,
+  stephenGraphUrl,
+} from "./connect-providers.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
-import { signInConfig } from "./sign-in-config.ts";
+import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import { routed } from "./sign-in.ts";
 import type { signedInApi } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
@@ -19,24 +24,38 @@ import { testBinding } from "./test-env.ts";
 // them, and the same mail in the mailbox and in the person's Brain, where
 // their own sync keeps it.
 
+/** Whether the company lets Grasp write to others. */
+export const reachingOthers = async (on: boolean): Promise<void> => {
+  await env.DB.prepare(
+    on
+      ? "INSERT OR REPLACE INTO tool_class_settings (tool_class, who, teams, changed_by, changed_at) VALUES ('reach-others', 'everyone', '[]', 'test-admin', ?)"
+      : "DELETE FROM tool_class_settings WHERE tool_class = 'reach-others' AND changed_at <= ?"
+  )
+    .bind(Date.now())
+    .run();
+};
+
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 const isFetcher = (value: unknown): value is Fetcher =>
   typeof value === "object" && value !== null && "fetch" in value;
 
-/** Sets or reads Google's side (`stephenGoogleFake`'s control). */
-const google = async (body?: unknown): Promise<Response> => {
+/** Sets or reads a mailbox in the test provider. */
+const mailboxWorld = async (url: string, body?: unknown): Promise<Response> => {
   const fetcher = testBinding("CONNECT_PROVIDERS");
   if (!isFetcher(fetcher)) {
     throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
   }
   return await fetcher.fetch(
-    stephenGoogleUrl,
+    url,
     body === undefined
       ? undefined
       : { method: "POST", body: JSON.stringify(body) }
   );
 };
+
+const google = async (body?: unknown) =>
+  await mailboxWorld(stephenGoogleUrl, body);
 
 /** What a person lets Grasp do at Google, all of it their consent asks for. */
 const rights = [
@@ -213,6 +232,7 @@ export const ownGmail = async (person: Person, clock?: Date) => {
       world.signature = signature;
       await set();
     },
+    mailbox,
     /** The Message-ID of the latest mail of `thread`. */
     latestId: (thread: string) => latest.get(thread),
     /** A mail arrives: in the mailbox, and, unless `unsynced`, in their Brain. */
@@ -310,6 +330,61 @@ export const ownGmail = async (person: Person, clock?: Date) => {
           return { thread: threadId, ...readMail(raw) };
         });
     },
+  };
+};
+
+/** One message in the person's own Outlook and in their synced mail. */
+export const ownOutlook = async (person: Person, mail: Mail) => {
+  const subject = String(person.person.oid);
+  const mailbox = `${subject}@acme.test`;
+  const { url } = await person.api.connections.start({
+    provider: "microsoft",
+    scope: "personal",
+  });
+  const asked = new URL(url);
+  const query = new URLSearchParams({
+    code: consentCode(
+      asked,
+      acmeTenant,
+      subject,
+      askedAnd(
+        asked,
+        "Mail.ReadWrite Mail.Send Mail.ReadWrite.Shared Mail.Send.Shared"
+      )
+    ),
+    state: asked.searchParams.get("state") ?? "",
+  });
+  await routed(`/api/connections/callback?${query.toString()}`, {
+    headers: { cookie: person.session },
+  });
+  const accounts = await person.api.connections.list();
+  const account = accounts.find((each) => each.accountName === mailbox);
+  if (!account) {
+    throw new Error("Expected the person's Outlook");
+  }
+  const id = `message${crypto.randomUUID()}`;
+  const at = Date.now() - mail.ago * 60_000;
+  await mailboxWorld(stephenGraphUrl, {
+    mailbox,
+    messages: [
+      {
+        id,
+        conversationId: mail.thread,
+        internetMessageId: `<${id}@mail.test>`,
+        subject: mail.subject,
+        receivedDateTime: new Date(at).toISOString(),
+        from: { emailAddress: { address: mail.from } },
+        toRecipients: [{ emailAddress: { address: mailbox } }],
+      },
+    ],
+  });
+  await syncedMail(person, account.id, mailbox, { id, at, mail });
+  return async () => {
+    const response = await mailboxWorld(stephenGraphUrl);
+    const { writes } = sentSchema.parse(await response.json());
+    return writes
+      .filter(({ path }) => path.endsWith(`/messages/${id}/reply`))
+      .map(({ body }) => z.json().parse(JSON.parse(body)));
   };
 };
 

@@ -6,6 +6,7 @@ import {
   chatPictureMaxBytes,
   chatPictureMaxPixels,
 } from "@grasp-os/shared/chat";
+import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import {
   internalErrors,
   requestIdOf,
@@ -35,6 +36,8 @@ import { msg } from "@lingui/core/macro";
 /** The most records one export of a table holds. */
 const exportMax = appDataExportMaxRecords;
 /** The largest file an App takes, in MB. */
+const filesPerReply = attachmentLimits.files;
+const replyMiB = attachmentLimits.totalBytes / 1024 / 1024;
 const fileMax = platformLimits.appFileBytes / 1024 / 1024;
 /** The most linked records one deletion takes with it. */
 const linkedMax = cascadeJobMaxRecords;
@@ -325,6 +328,9 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "home.mute_not_supported": msg`Only mail items can leave out similar ones.`,
   "home.prepare_failed": msg`The reply couldn't be prepared this time. Try again, or answer it in your mailbox.`,
   "home.placeholder_left": msg`Fill in all the details in [brackets] before sending your reply.`,
+  "home.attachment_missing": msg`An attachment is no longer available. Remove it and attach it again.`,
+  "home.attachment_limit": msg`Attach up to ${filesPerReply} files totalling ${replyMiB} MiB or less.`,
+  "home.invalid_attachment": msg`Check the file name and format, then try again.`,
   "home.invalid_reply": msg`Write your reply first, then send it.`,
   "home.thread_moved": msg`This conversation changed since the reply was written. Look again before you answer.`,
   "home.slot_taken": msg`A time in your reply is no longer free in your calendar. Change it, or send it anyway.`,
