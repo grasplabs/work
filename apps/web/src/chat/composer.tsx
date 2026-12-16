@@ -53,7 +53,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useShortcutHint } from "@ui-sdk/react/shortcuts";
 import { createTokenInputController } from "@ui-sdk/react/token-input";
 import type { TokenInputController } from "@ui-sdk/react/token-input";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { makerMark } from "../frame/brands.ts";
@@ -511,6 +511,10 @@ export interface BoxPlan {
   onToggle: () => void;
 }
 
+/** Editable fields keep their own paste and text-entry shortcuts. */
+const typedIn =
+  "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]";
+
 /** A paste or shortcut is not for the box under an open layer. */
 const overPage =
   ":is([role=dialog], [role=alertdialog], [role=menu], [role=listbox]):not([hidden], [inert])";
@@ -519,6 +523,7 @@ const overPage =
 const ModeMenu = ({ plan, disabled }: { plan: BoxPlan; disabled: boolean }) => {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const { text: shortcut, ariaKeyshortcuts } = useShortcutHint("alt+p");
   const build = t({ message: "Build", context: "change the app directly" });
   const planLabel = t({
@@ -538,6 +543,15 @@ const ModeMenu = ({ plan, disabled }: { plan: BoxPlan; disabled: boolean }) => {
       !event.defaultPrevented &&
       (open || document.querySelector(overPage) === null)
     ) {
+      // Option+P types π on macOS. Only this box takes it from a text field.
+      const { target } = event;
+      if (
+        target instanceof Element &&
+        target.closest(typedIn) !== null &&
+        trigger.current?.form?.contains(target) !== true
+      ) {
+        return;
+      }
       event.preventDefault();
       setOpen(false);
       plan.onToggle();
@@ -555,6 +569,7 @@ const ModeMenu = ({ plan, disabled }: { plan: BoxPlan; disabled: boolean }) => {
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild disabled={disabled}>
         <Toggle
+          ref={trigger}
           pressed={plan.on}
           disabled={disabled}
           aria-keyshortcuts={ariaKeyshortcuts}
@@ -850,10 +865,6 @@ const overWords = ({
       )}
     </PromptInputHeader>
   );
-
-/** What can be typed in, whose paste is its own. */
-const typedIn =
-  "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]";
 
 const fileToken = ({ id, file }: PendingFile, description: string) => ({
   type: "attachment",

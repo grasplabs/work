@@ -348,7 +348,7 @@ const styles = stylex.create({
   },
   handleGone: { display: "none" },
   pullingClosed: (distance: number) => ({
-    opacity: 1 - distance * 0.28,
+    opacity: 1 - Math.abs(distance) * 0.28,
     translate: { default: `${distance * 16}px`, [media.reducedMotion]: "none" },
     transitionDuration: motionVars.hover,
   }),
@@ -954,7 +954,7 @@ const useRoom = ({
 };
 
 interface SideProps {
-  pull: number;
+  closePull: number;
   panels: ReactNode;
   /** The host gives panels, open or not: closed, they stay drawn out of sight. */
   given: boolean;
@@ -981,7 +981,7 @@ const openLook = (docked: boolean, measured: boolean) =>
 
 /** What stands in the panels' side: their card, held at its final width while the side moves. */
 const PanelsCard = ({
-  pull,
+  closePull,
   panels,
   given,
   phase,
@@ -1013,7 +1013,7 @@ const PanelsCard = ({
             styles.panelsNarrow,
             ...placeLook({ measured, covered, crowded, moving, cover, shown }),
             ...openLook(docked, measured),
-            docked && pull < 0 && styles.pullingClosed(-pull),
+            docked && closePull !== 0 && styles.pullingClosed(closePull),
             styles.panelsUnderRow,
             aside && styles.panelsAside,
             // The phone's leaving first, then the wide one: the phone's sets no opacity on a wide
@@ -1083,12 +1083,14 @@ const usePanelDrag = ({
 }) => {
   const handle = useRef<HTMLDivElement>(null);
   const [wanted, setWanted] = useState<number>();
+  const [endDirection, setEndDirection] = useState(1);
   // Keep the edge width for the departure, including the first frame of a view transition.
   // The next time the panels dock they take their saved width again.
   if (
     !enabled &&
     phase !== "going" &&
     cover !== "lifting" &&
+    cover !== "covering" &&
     wanted !== undefined
   ) {
     setWanted(undefined);
@@ -1117,7 +1119,8 @@ const usePanelDrag = ({
     ) {
       return null;
     }
-    const direction = readsBackward(grip) ? 1 : -1;
+    const towardEnd = readsBackward(grip) ? -1 : 1;
+    setEndDirection(towardEnd);
     const at = shown;
     const listeners = new AbortController();
     const { signal } = listeners;
@@ -1129,7 +1132,7 @@ const usePanelDrag = ({
       if (event.pointerId !== pointer.pointerId) {
         return;
       }
-      const width = at + (pointer.clientX - event.clientX) * direction;
+      const width = at - (pointer.clientX - event.clientX) * towardEnd;
       if (pointer.type === "pointerup") {
         listeners.abort();
         finish(width, at);
@@ -1142,11 +1145,13 @@ const usePanelDrag = ({
     window.addEventListener("pointermove", follow, { signal });
     window.addEventListener("pointerup", follow, { signal });
     window.addEventListener("pointercancel", follow, { signal });
-    window.addEventListener(
+    // Listen alongside the resizer so it can also release pointer capture on Escape.
+    grip.ownerDocument.addEventListener(
       "keydown",
       (key) => {
         if (key.key === "Escape") {
           key.preventDefault();
+          key.stopPropagation();
           cancel();
         }
       },
@@ -1178,7 +1183,7 @@ const usePanelDrag = ({
   return {
     handle,
     width,
-    pull,
+    closePull: Math.max(0, -pull) * endDirection,
     glow: stylex.props(styles.pullingOpen(Math.max(0, pull))),
   };
 };
@@ -1256,7 +1261,7 @@ export const Panels = ({
   const {
     handle,
     width: shown,
-    pull,
+    closePull,
     glow,
   } = usePanelDrag({
     enabled: still,
@@ -1375,7 +1380,7 @@ export const Panels = ({
         >
           <div data-slot="app-shell-fit" {...stylex.props(styles.fit)}>
             <PanelsCard
-              pull={pull}
+              closePull={closePull}
               panels={panels}
               given={given}
               phase={phase}

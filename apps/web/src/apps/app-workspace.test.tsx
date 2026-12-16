@@ -895,6 +895,21 @@ const reviewed = async (): Promise<void> => {
 const cardOf = (title: string): HTMLElement | null =>
   document.querySelector(`section[aria-label="Plan: ${title}"]`);
 
+const modeShortcut = (target: Element, options: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+    altKey: true,
+    code: "KeyP",
+    key: "π",
+    ...options,
+  });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  return event.defaultPrevented;
+};
+
 /** Choose the other mode, checking what the menu says the current one does. */
 const changeMode = async (current: "Build" | "Plan") => {
   const trigger = button(current);
@@ -2845,34 +2860,35 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("keeps Option+P for text entry outside the App's chat", async () => {
+    await askingInApp("chat-mode-fields");
+    for (const tag of ["input", "textarea"]) {
+      const field = document.createElement(tag);
+      document.body.append(field);
+      expect(modeShortcut(field)).toBeFalsy();
+      expect(button("Build").getAttribute("aria-pressed")).toBe("false");
+    }
+    expect(modeShortcut(document.body)).toBeTruthy();
+    expect(button("Plan").getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("switches the App's mode with Alt+P while typing, once per press", async () => {
     await askingInApp("chat-mode-shortcut");
     const box = document.querySelector('[data-slot="prompt-input-textarea"]');
-    const shortcut = (options: KeyboardEventInit = {}) => {
-      act(() => {
-        box?.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            bubbles: true,
-            cancelable: true,
-            altKey: true,
-            code: "KeyP",
-            key: "π",
-            ...options,
-          })
-        );
-      });
-    };
-    shortcut();
+    if (box === null) {
+      throw new Error("No box to ask in");
+    }
+    expect(modeShortcut(box)).toBeTruthy();
     expect(button("Plan").getAttribute("aria-pressed")).toBe("true");
     for (const options of [
       { repeat: true },
       { ctrlKey: true },
       { metaKey: true },
     ]) {
-      shortcut(options);
+      modeShortcut(box, options);
       expect(button("Plan").getAttribute("aria-pressed")).toBe("true");
     }
-    shortcut();
+    expect(modeShortcut(box)).toBeTruthy();
     expect(button("Build").getAttribute("aria-pressed")).toBe("false");
   });
 
