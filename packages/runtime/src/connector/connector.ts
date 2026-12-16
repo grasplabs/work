@@ -11,6 +11,7 @@ export {
   attachments,
   auth,
   defineConnector,
+  countedPage,
   page,
   tool,
   toolContractOf,
@@ -110,6 +111,7 @@ export type {
   ToolResult,
 } from "./server.ts";
 export {
+  descriptionMaxLength,
   connectorManifestSchema,
   connectorNameSchema,
   eventManifestSchema,
@@ -155,7 +157,11 @@ export type {
 } from "./manifest.ts";
 export { readContractSchema } from "./contract-schema.ts";
 export type { ReadSchema } from "./contract-schema.ts";
-export type { DeclaredShapes, DeclaredToolShapes } from "./declared.ts";
+export type {
+  DeclaredShapes,
+  DeclaredSpec,
+  DeclaredToolShapes,
+} from "./declared.ts";
 export {
   accountAddressesMethod,
   attachmentsMetaKey,
@@ -217,13 +223,16 @@ export {
 } from "../common/value-formats.ts";
 export {
   accountLookupSchema,
+  areItsFields,
   endpointHost,
+  fieldsFit,
   keyHeaderSchema,
   loginPlaceholderOf,
   openIdScopes,
   plainEndpointSchema,
   reservedAuthorizationParams,
   scopeToken,
+  signInHeaders,
   signInSchema,
   signInScopesSchema,
   tenantKinds,
@@ -240,6 +249,7 @@ export {
 export type {
   AccountLookup,
   DeclaredRights,
+  FieldsSignIn,
   ExtraGrantName,
   IdTokenCheck,
   LoginSignIn,

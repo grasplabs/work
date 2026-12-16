@@ -31,10 +31,12 @@ export const connectBundle = path.join(testRun, "connect");
  * OpenAPI spec, which an App calls too (resource-connectors-openapi.test.ts);
  * a CRM that declares events, which workflows' triggers start on
  * (declared-event-triggers.test.ts); two apps that sign in with a login,
- * one of them on a host set per connection (login-apps.test.ts); an app
- * that signs in with an API key on a host set per connection
- * (server-address-apps.test.ts); and a vendor's
- * MCP server whose every tool costs money (agent-connections.test.ts).
+ * one of them on a host set per connection (login-apps.test.ts); an
+ * app that signs in with an API key on a host set per connection
+ * (server-address-apps.test.ts); one serving its vendor's MCP server
+ * that signs in with Grasp's own app there (connections.test.ts); and one
+ * serving its vendor's whose every tool costs money
+ * (agent-connections.test.ts).
  */
 export const testConnectorEntries = (): string[] => [
   ...connectorEntries(),
@@ -46,6 +48,7 @@ export const testConnectorEntries = (): string[] => [
   path.join(connect, "test/fixtures/sample-login-host-connector.ts"),
   path.join(connect, "test/fixtures/sample-host-connector.ts"),
   path.join(connect, "test/fixtures/sample-mcp-paid-connector.ts"),
+  path.join(connect, "test/fixtures/sample-mcp-grasp-connector.ts"),
 ];
 
 /**

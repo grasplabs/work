@@ -58,6 +58,12 @@ import { declarationProblem, isDeliveringPath } from "./tool-rules.ts";
 // provider's token a call gets, and where that call may go (threat model
 // R9, Q11): the connector's code can't widen either.
 
+/**
+ * Longest description of a tool or an event: a model is given every one it
+ * may choose among, so none may take its context for itself.
+ */
+export const descriptionMaxLength = 2000;
+
 /** How a caller wants a file's content (`readAs`). */
 export const readAsSchema = z.enum(readAs);
 
@@ -252,7 +258,7 @@ const jsonSchemaObject = z.record(z.string(), z.json());
  */
 const actionManifestSchema = z.strictObject({
   /** What it does, as the tool says: what the chat's agent searches. */
-  description: z.string(),
+  description: z.string().max(descriptionMaxLength),
   routes: z.array(routeSchema).max(maxRoutes),
   readOnly: z.boolean(),
   /**
@@ -508,7 +514,7 @@ export type PlacesManifest = z.infer<typeof placesManifestSchema>;
  */
 export const eventManifestSchema = z
   .strictObject({
-    description: z.string().min(1),
+    description: z.string().min(1).max(descriptionMaxLength),
     action: permissionActionSchema,
     input: z.array(z.string().min(1).max(128)).max(128),
     contract: z
@@ -1087,7 +1093,7 @@ export const connectorManifestSchema = z
       (signIn.kind === "oauth2"
         ? scopes.every((scope) => signIn.scopes.includes(scope))
         : scopes.length === 0),
-    "A connector's scopes are among those its record asks for; an API key or a login has none"
+    "A connector's scopes are among those its record asks for; any other sign-in has none"
   )
   .refine(
     ({ mcp, credentialHosts }) =>
@@ -1116,6 +1122,12 @@ export const connectorManifestSchema = z
   )
   .refine(
     ({ signIn, credentialHosts }) =>
+      signIn?.kind !== "fields" ||
+      credentialHosts.includes(endpointHost(signIn.check.url) ?? ""),
+    "The sign-in's check goes to one of the hosts the credential goes to"
+  )
+  .refine(
+    ({ signIn, credentialHosts }) =>
       signIn?.kind !== "oauth2" ||
       signIn.idToken?.userinfo === undefined ||
       credentialHosts.includes(endpointHost(signIn.idToken.userinfo) ?? ""),
@@ -1130,15 +1142,15 @@ export const connectorManifestSchema = z
           template === undefined ||
           signIn?.kind === "api_key" ||
           signIn?.kind === "login" ||
+          signIn?.kind === "fields" ||
           (signIn?.kind === "oauth2" &&
             template.suffix !== null &&
             Object.hasOwn(signIn.hostsFrom ?? {}, host))
         );
       }),
-    // Given with the key or the login's fields when a connection signs
-    // in, or named by the token response under a fixed name: a whole host
+    // Given with the key or the fields when a connection signs in, or named by the token response under a fixed name: a whole host
     // only an admin types.
-    "A host template is filled by an API key's sign-in or a login's, or by the token response (hostsFrom) under a fixed name"
+    "A host template is filled by a sign-in with a key or fields, or by the token response (hostsFrom) under a fixed name"
   )
   .refine(
     ({ hosts }) => {

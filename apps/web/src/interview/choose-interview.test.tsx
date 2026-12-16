@@ -20,6 +20,8 @@ import {
 } from "../../../research/client/interview.tsx";
 import type { Claimed } from "../../../research/client/transport.ts";
 import { UiWords } from "../frame/ui-words.tsx";
+import { localeNames } from "../i18n.ts";
+import type { Locale } from "../i18n.ts";
 
 // A staff invitation's first screen on the research site: the language,
 // and whom the participant will be, before any notice, guide or microphone.
@@ -191,6 +193,34 @@ const pick = async (name: string, option: string) => {
   await press(item);
 };
 
+/** Once the page speaks `locale`: at once if it does, or as it changes to it. */
+const untilSpoken = async (locale: Locale): Promise<void> => {
+  if (i18n.locale === locale) {
+    return;
+  }
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const stop = i18n.on("change", () => {
+    if (i18n.locale === locale) {
+      resolve(true);
+    }
+  });
+  await promise;
+  stop();
+};
+
+/**
+ * Picks the interview's language, and waits until the page speaks it: its
+ * catalog comes on its own time, also when it was loaded before, as each
+ * import asks Vite for the module first. A test that went on without it
+ * would read the language before, and change the next test's.
+ */
+const pickLanguage = async (locale: Locale) => {
+  await pick("Interview language", localeNames[locale]);
+  await act(async () => {
+    await untilSpoken(locale);
+  });
+};
+
 const type = async (name: string, value: string) => {
   const element = document.querySelector(`input[name="${name}"]`);
   if (!(element instanceof HTMLInputElement)) {
@@ -238,7 +268,7 @@ describe("Choosing a staff invitation's interview", () => {
     const random = await open();
     await role("A fictional person, chosen for me");
     expect(document.querySelector('input[name="name"]')).toBeNull();
-    await pick("Interview language", "Français");
+    await pickLanguage("fr");
     await send();
     expect(random.submit.mock.calls).toStrictEqual([
       [{ locale: "fr", role: "random" }],
@@ -260,7 +290,7 @@ describe("Choosing a staff invitation's interview", () => {
     await type("name", "Ada");
     await type("company", "Northwind");
     await pick("What to talk about", "The work of a team I lead");
-    await pick("Interview language", "Nederlands");
+    await pickLanguage("nl");
     expect({
       page: i18n.locale,
       name: valueOf("name"),
@@ -303,7 +333,7 @@ describe("Choosing a staff invitation's interview", () => {
     );
     expect(document.querySelector('[role="radio"]')).toBeNull();
     expect(document.querySelector('input[name="name"]')).toBeNull();
-    await pick("Interview language", "Nederlands");
+    await pickLanguage("nl");
     await send();
     expect(calls.submit.mock.calls).toStrictEqual([
       [{ locale: "nl", role: "assigned" }],

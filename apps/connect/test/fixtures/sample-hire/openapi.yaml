@@ -1,0 +1,89 @@
+# A made-up vendor's spec that says as little as some real ones do: no
+# server anyone can call, its version in front of every path, a sign-in
+# in words alone, no operation names and no shape for an answer.
+openapi: 3.0.3
+info:
+  title: Sample hire
+  version: "2"
+servers:
+  - url: http://{{address}}
+security:
+  - hireKey: []
+components:
+  securitySchemes:
+    hireKey:
+      type: http
+      scheme: hire-key
+paths:
+  /v2/machines:
+    get:
+      summary: Lists the machines for hire
+      parameters:
+        - name: sheet
+          in: query
+          schema: { type: string }
+        - name: rented_after
+          in: query
+          description: Rented out after this day (yyyy.mm.dd)
+          schema: { type: string }
+      responses:
+        "200":
+          description: The machines
+          content:
+            application/json:
+              schema: { type: object }
+    post:
+      summary: Adds a machine
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+      responses:
+        "200":
+          description: The machine
+          content:
+            application/json:
+              schema: { type: object }
+  /v2/machines/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Reads one machine
+      responses:
+        "200":
+          description: The machine
+          content:
+            application/json: {}
+    put:
+      summary: Changes a machine
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+      responses:
+        "200":
+          description: The machine
+          content:
+            application/json:
+              schema: { type: object }
+  /v2/depots:
+    get:
+      summary: Lists the depots
+      parameters:
+        - name: sheet
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: The depots
+          content:
+            application/json: {}

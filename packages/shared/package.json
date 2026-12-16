@@ -209,6 +209,7 @@
     "./names": "./src/names.ts",
     "./router": "./src/router.ts",
     "./request-body": "./src/request-body.ts",
+    "./request-headers": "./src/request-headers.ts",
     "./rpc": "./src/rpc.ts",
     "./rpc-accounting": "./src/rpc-accounting.ts",
     "./rpc-answers": "./src/rpc-answers.ts",

@@ -214,6 +214,9 @@ export const connectorCodeContract = (
         "x-method-override",
         "x-original-url",
         "x-rewrite-url",
+        "x-forwarded-prefix",
+        "keep-alive",
+        "trailer",
         "te",
       ];
       await probe(
@@ -227,6 +230,9 @@ export const connectorCodeContract = (
             ["x-method-override", "DELETE"],
             ["x-original-url", "/v1/admin"],
             ["x-rewrite-url", "/v1/admin"],
+            ["x-forwarded-prefix", "/v1/admin"],
+            ["keep-alive", "timeout=5"],
+            ["trailer", "x-http-method"],
             ["te", "trailers"],
           ],
         },

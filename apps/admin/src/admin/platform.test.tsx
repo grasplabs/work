@@ -6,7 +6,7 @@ import type {
   ChangePreview,
   ChannelProgress,
 } from "@grasp-os/shared/deployer/rollout";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   act,
@@ -40,6 +40,9 @@ const blocked: Readiness = {
   blocking: 1,
   importFailures: 0,
 };
+
+/** The clock the tests that show a time or a pace read it at: 30 November 2026, 12:00 UTC. */
+const fixedNow = new Date(Date.UTC(2026, 10, 30, 12, 0));
 
 const ready: Readiness = { checks: [], blocking: 0, importFailures: 0 };
 
@@ -241,6 +244,51 @@ describe("Home's banner and Platform's Readiness", () => {
   });
 });
 
+/** What Grasp's own AI cost in `period`, all of it one model's. */
+const monthOf = (period: string, micros: number) => ({
+  period,
+  micros,
+  byFeature: [{ feature: null, micros }],
+  byModel: [{ model: "anthropic/claude-sonnet-5-5", micros }],
+});
+
+/** What Grasp's own AI cost in November 2026 so far and in October: Acme near its limit, Cork not read. */
+const novemberSpend: PlatformSpend = {
+  thisMonth: monthOf("2026-11", 300_000_000),
+  lastMonth: monthOf("2026-10", 200_000_000),
+  byOrganization: [
+    {
+      clientId: "acme",
+      name: "Acme",
+      thisMonth: 190_000_000,
+      lastMonth: 150_000_000,
+      graspAi: { spent: 190_000_000, limit: 200_000_000 },
+    },
+    {
+      clientId: "bolt",
+      name: "Bolt",
+      thisMonth: 110_000_000,
+      lastMonth: 50_000_000,
+      graspAi: { spent: 110_000_000, limit: 400_000_000 },
+    },
+  ],
+  organizations: 3,
+  unread: [{ clientId: "cork", name: "Cork" }],
+  unreported: [],
+};
+
+/** Platform with `novemberSpend`, opened at `now`. */
+const spendAt = async (now: Date) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
+  const page = await openAdmin("/platform", {
+    ...platformAnswers(ready),
+    fetchPlatformSpend: novemberSpend,
+  });
+  await until(() => figureOf(page.container, "Near AI limit") !== "");
+  return page;
+};
+
 describe("Platform's overview at a glance", () => {
   it("counts the cores that answer and the companies that need a look, once their accounts are read", async () => {
     const { container, main } = await openAdmin("/platform", {
@@ -352,50 +400,10 @@ describe("Platform's overview at a glance", () => {
   });
 
   it("sums what Grasp's own AI costs, with this month's pace and the organizations near their limit", async () => {
-    const now = new Date();
-    const period = (back: number) =>
-      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1))
-        .toISOString()
-        .slice(0, 7);
-    const month = (back: number, micros: number) => ({
-      period: period(back),
-      micros,
-      byFeature: [{ feature: null, micros }],
-      byModel: [{ model: "anthropic/claude-sonnet-5-5", micros }],
-    });
-    const spend: PlatformSpend = {
-      thisMonth: month(0, 300_000_000),
-      lastMonth: month(1, 200_000_000),
-      byOrganization: [
-        {
-          clientId: "acme",
-          name: "Acme",
-          thisMonth: 190_000_000,
-          lastMonth: 150_000_000,
-          graspAi: { spent: 190_000_000, limit: 200_000_000 },
-        },
-        {
-          clientId: "bolt",
-          name: "Bolt",
-          thisMonth: 110_000_000,
-          lastMonth: 50_000_000,
-          graspAi: { spent: 110_000_000, limit: 400_000_000 },
-        },
-      ],
-      organizations: 3,
-      unread: [{ clientId: "cork", name: "Cork" }],
-      unreported: [],
-    };
-    const { container, main } = await openAdmin("/platform", {
-      ...platformAnswers(ready),
-      fetchPlatformSpend: spend,
-    });
-    await until(() => figureOf(container, "Near AI limit") !== "");
+    const { container, main } = await spendAt(fixedNow);
     expect(main()).toContain(
       "Only organization requests count toward each monthly AI budget."
     );
-    // Before its third day a month's pace says too little, so it isn't said.
-    const paced = now.getUTCDate() > 3;
 
     const acme = container.querySelector(
       '[aria-labelledby="spend-by-organization"] a[href="/organizations/acme/ai-use"]'
@@ -405,13 +413,8 @@ describe("Platform's overview at a glance", () => {
       acme: acme
         ?.closest("li")
         ?.textContent?.includes("Near limit: 95% of $200"),
-      thisMonth: main().includes("$300.00"),
-      pace: main().includes("On pace for $"),
-      // Where its pace takes it, against last month in full.
-      compared: new RegExp(
-        `On pace for \\$[\\d,]+, (\\d+% (above|below)|level with) ${monthWords(now, 1)}`,
-        "u"
-      ).test(main()),
+      // Half a day before the month's end, at the pace of its first 29½ days, against last month in full.
+      thisMonth: figureOf(container, "Nov 2026"),
       lastMonth: main().includes("$200.00"),
       near: figureOf(container, "Near AI limit"),
       leftOut: main().includes(
@@ -419,13 +422,19 @@ describe("Platform's overview at a glance", () => {
       ),
     }).toStrictEqual({
       acme: true,
-      thisMonth: true,
-      pace: paced,
-      compared: paced,
+      thisMonth: "Nov 2026 (UTC)$300.00On pace for $305, 53% above Oct 2026",
       lastMonth: true,
       near: "Near AI limit1of 2 with a limit",
       leftOut: true,
     });
+  });
+
+  it("says no pace for a month not three days old yet, only that it is what it cost so far", async () => {
+    const { container } = await spendAt(new Date("2026-11-03T12:00:00.000Z"));
+
+    expect(figureOf(container, "Nov 2026")).toBe(
+      "Nov 2026 (UTC)$300.00Month to date"
+    );
   });
 });
 
@@ -1104,13 +1113,22 @@ const stableMove: ChangePreview = {
     complete: true,
   },
   cautions: [
-    { kind: "fresh_on_beta", since: new Date(Date.now() - 2 * 3_600_000) },
+    {
+      kind: "fresh_on_beta",
+      since: new Date(fixedNow.getTime() - 2 * 3_600_000),
+    },
   ],
   estimate: null,
 };
 
 describe("a change to Stable", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("says first what a move of Stable does, what is in it compared with what runs now, and why to stop; then moves it from the release it showed", async () => {
+    // Not a fake `Date`: the answers hold dates, which Start's serializer refuses while `Date` is faked.
+    vi.spyOn(Date, "now").mockReturnValue(fixedNow.getTime());
     const page = await openAdmin("/platform", {
       ...platformAnswers(ready),
       fetchPlatform: {
@@ -1172,9 +1190,6 @@ describe("a change to Stable", () => {
     });
   });
 });
-
-/** The clock the status screens' tests read their times at: 30 November 2026, 12:00 UTC (`readAt`). */
-const fixedNow = new Date(Date.UTC(2026, 10, 30, 12, 0));
 
 /** How long deploys usually take in these tests: 3 to 5 minutes, late past 6. */
 const usual = { low: 3 * 60_000, high: 5 * 60_000, lateAfter: 6 * 60_000 };

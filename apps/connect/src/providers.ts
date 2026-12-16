@@ -1,7 +1,10 @@
 import {
+  areItsFields,
+  fieldsFit,
   filledHost,
   hostTemplateOf,
   openIdScopes,
+  signInHeaders,
   tenantKinds,
   withTenant,
 } from "@grasp-os/runtime/connector";
@@ -29,6 +32,8 @@ import { appRecord, suiteRecord } from "./bundled-connectors.ts";
 import type { AppRecord } from "./bundled-connectors.ts";
 import { publicOutbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
+import { bearer, headerCredential } from "./credential.ts";
+import type { Credential } from "./credential.ts";
 import { hibobAccount, hibobCredential } from "./hibob.ts";
 import {
   idTokenClaims,
@@ -86,19 +91,6 @@ export interface ProviderAccount {
    */
   email: string | null;
 }
-
-/** Where a call's credential goes on a request, and what it says. */
-export interface Credential {
-  /** A lowercase header name. */
-  header: string;
-  value: string;
-}
-
-/** An OAuth access token, as a request carries it. */
-export const bearer = (accessToken: string): Credential => ({
-  header: "authorization",
-  value: `Bearer ${accessToken}`,
-});
 
 /**
  * The row of a connector a provider was read from, as far as a release's
@@ -304,11 +296,19 @@ export interface OAuthProviderConfig {
   ) => Promise<string | null>;
 }
 
+/** The fields a sign-in asks for, by name. */
+export interface TypedFields {
+  fields: readonly string[];
+  /** The one that names the account; every other is secret. */
+  account: string;
+}
+
 /** An app people connect with an API key they give. */
 export interface ApiKeyProviderConfig {
   kind: "api_key";
   id: string;
   server: string;
+  typed?: never;
   /**
    * For a connector's MCP server, the row it was read from: where
    * `account` checks a key, and the header the key goes in.
@@ -351,6 +351,36 @@ export interface ApiKeyProviderConfig {
 }
 
 /**
+ * An app people connect with several fields they give (`auth.fields`),
+ * which every request carries in its headers.
+ */
+export interface FieldsProviderConfig {
+  kind: "fields";
+  id: string;
+  server: string;
+  typed: TypedFields;
+  /** Whether each field can go where its sign-in puts it (`fieldsFit`). */
+  fits: (fields: Readonly<Record<string, string>>) => boolean;
+  /** The fields, as a call's requests carry them. */
+  credential: (fields: Readonly<Record<string, string>>) => Credential;
+  /**
+   * The account the fields name, once the app takes them, asked the
+   * connection's way out (`send`) at its `hosts`; `null` if it refused.
+   */
+  account: (
+    fields: Readonly<Record<string, string>>,
+    send: Outbound,
+    hosts: Readonly<Record<string, string>>
+  ) => Promise<ProviderAccount | null>;
+  /** As an API key's (`ApiKeyProviderConfig`). */
+  hostTemplates?: readonly string[];
+  /** Always: an account a field names has no address to prove whose it is. */
+  sharedOnly: true;
+  connector?: never;
+  companyNetwork?: never;
+}
+
+/**
  * An app people connect with the fields its login asks for (a user name
  * and a password, say), which connect logs in with, and logs in with again
  * when the session runs out (session-login.ts, tokens.ts).
@@ -359,9 +389,7 @@ export interface LoginProviderConfig {
   kind: "login";
   id: string;
   server: string;
-  /** The fields, by name: `account` names the account, the rest are secret. */
-  fields: readonly string[];
-  account: string;
+  typed: TypedFields;
   /** The session, as a call's requests carry it. */
   credential: (session: string) => Credential;
   /**
@@ -384,7 +412,19 @@ export interface LoginProviderConfig {
 export type ProviderConfig =
   | OAuthProviderConfig
   | ApiKeyProviderConfig
+  | FieldsProviderConfig
   | LoginProviderConfig;
+
+/**
+ * Whether `fields` are what `provider`'s sign-in asks for now: each of its
+ * fields, no other, and each able to go where it puts them. Asked as they
+ * are given, and again as they are read from a connection, which a release
+ * before this one may have made by another sign-in.
+ */
+export const takesFields = (
+  { typed, fits }: FieldsProviderConfig,
+  fields: Readonly<Record<string, string>>
+): boolean => areItsFields(typed, fields) && fits(fields);
 
 const credentials = (
   id: string | undefined,
@@ -654,8 +694,7 @@ export const appProvider = ({
       kind: "login",
       id: provider,
       server,
-      fields: signIn.fields,
-      account: signIn.account,
+      typed: { fields: signIn.fields, account: signIn.account },
       credential: (session) => sessionCredential(signIn.token, session),
       logIn: async (fields, send, given) =>
         await logIn(provider, signIn, fields, send, given),
@@ -665,10 +704,8 @@ export const appProvider = ({
     };
   }
   if (signIn.kind === "api_key") {
-    const credential = (key: string): Credential => ({
-      header: signIn.header,
-      value: `${signIn.prefix ?? ""}${key}`,
-    });
+    const credential = (key: string): Credential =>
+      headerCredential(signIn.header, key, signIn.prefix);
     return {
       kind: "api_key",
       id: provider,
@@ -682,6 +719,33 @@ export const appProvider = ({
       ...(sharedOnly || signIn.account.email === undefined
         ? { sharedOnly: true }
         : {}),
+    };
+  }
+  if (signIn.kind === "fields") {
+    const { fields, check } = signIn;
+    const credential = (values: Readonly<Record<string, string>>): Credential =>
+      signInHeaders(signIn, values);
+    return {
+      kind: "fields",
+      id: provider,
+      server,
+      typed: { fields, account: signIn.account },
+      fits: (values) => fieldsFit(signIn, values),
+      credential,
+      account: async (values, send, given) => {
+        const taken = await accountAt(
+          { url: check.url, id: check.holds },
+          credential(values),
+          send,
+          given
+        );
+        const name = values[signIn.account];
+        return taken === null || name === undefined
+          ? null
+          : atHosts({ id: name, name, email: null }, given);
+      },
+      hostTemplates: templates,
+      sharedOnly: true,
     };
   }
   const { account, idToken, tenant, refusedTenants = [] } = signIn;

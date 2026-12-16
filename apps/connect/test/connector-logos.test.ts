@@ -217,6 +217,7 @@ describe("a connector's logo from logo.dev", () => {
         "sample-notes": null,
         "sample-lookup": null,
         "sample-outreach": null,
+        "sample-wiki": null,
         [id]: catalogLogoUrl("connector", id),
       };
       expect(logosOf(await withKey().catalog())).toStrictEqual(logos);

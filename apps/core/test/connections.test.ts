@@ -478,6 +478,65 @@ describe("connecting an account in relay mode", () => {
       connection: "active",
     });
   });
+
+  it("signs the relay's state for a built-in that signs in with Grasp's own app, and never once it signs in with the company's client", async () => {
+    // As no one connected it before, whatever an earlier try left.
+    await connectDb()
+      .prepare("DELETE FROM connectors WHERE id = 'sample-notes'")
+      .run();
+    const { session } = await signedInWithRole(idp, "admin");
+    const { core } = await openRpc(session, {
+      origin: hostedOrigin,
+      coreEnv: relayEnv,
+    });
+    /** Where the sign-in `url` starts returns to, and what the relay makes of its state. */
+    const askedOf = async (url: string) => {
+      const asked = new URL(url).searchParams;
+      const returned = new URL(asked.get("redirect_uri") ?? "");
+      const atRelay = new URL(`${relayOrigin}/callback/connections`);
+      atRelay.searchParams.set("state", asked.get("state") ?? "");
+      const relayed = readRelayRequest(atRelay, "production");
+      return {
+        client: asked.get("client_id"),
+        returned: `${returned.origin}${returned.pathname}`,
+        signed:
+          relayed !== null &&
+          (await relayStateValid(env.ROUTER_SECRET, relayed)),
+        onward:
+          relayed === null
+            ? null
+            : new URL(relayTarget(atRelay, relayed)).origin,
+      };
+    };
+    const { connections } = core.authenticate();
+    const asked = {
+      provider: "sample-notes",
+      scope: "personal",
+      returnTo: "/connectors",
+    } as const;
+    const grasps = await connections.start(asked);
+    const companys = await connections.start({
+      ...asked,
+      client: { id: "acme-notes", secret: "acme-notes-secret" },
+    });
+    expect({
+      grasps: await askedOf(grasps.url),
+      companys: await askedOf(companys.url),
+    }).toStrictEqual({
+      grasps: {
+        client: "grasp-sample-notes",
+        returned: `${relayOrigin}/callback/connections`,
+        signed: true,
+        onward: hostedOrigin,
+      },
+      companys: {
+        client: "acme-notes",
+        returned: `${hostedOrigin}/api/connections/callback`,
+        signed: false,
+        onward: null,
+      },
+    });
+  });
 });
 
 /** Someone signed in's `connections`. */
@@ -585,6 +644,12 @@ describe("the catalog", () => {
         entry: "connector:sample-lookup",
         group: "Other",
         auth: "key",
+      },
+      {
+        // Connect's sample built-in that signs in with Grasp's own app.
+        entry: "connector:sample-notes",
+        group: "Files and documents",
+        auth: "managed",
       },
     ]);
   });
@@ -787,6 +852,7 @@ describe("offering catalog entries", () => {
         "notion:true",
         "sentry:true",
         "sample-lookup:true",
+        "sample-notes:true",
       ],
       ours: false,
       anna: [
@@ -806,6 +872,7 @@ describe("offering catalog entries", () => {
         "connector:notion",
         "connector:sentry",
         "connector:sample-lookup",
+        "connector:sample-notes",
       ],
     });
     const refused = await auditedDuring(async () => {
@@ -913,6 +980,7 @@ describe("offering catalog entries", () => {
       "connector:notion",
       "connector:sentry",
       "connector:sample-lookup",
+      "connector:sample-notes",
       `connector:${connector}`,
     ]);
   });

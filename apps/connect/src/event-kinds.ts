@@ -53,7 +53,7 @@ export interface RequestBudget {
  */
 export type ProviderAccess = (
   | { token: string }
-  | { credential: { header: string; value: string } }
+  | { credential: { headers: Readonly<Record<string, string>> } }
 ) & {
   budget: RequestBudget;
   pauses:
@@ -582,16 +582,16 @@ const requestProvider = async (
     });
   }
   access.budget.spend();
-  const credential =
+  const signedIn =
     "credential" in access
-      ? access.credential
-      : { header: "authorization", value: `Bearer ${access.token}` };
+      ? access.credential.headers
+      : { authorization: `Bearer ${access.token}` };
   const response = await fetch(url, {
     method: post === undefined ? "GET" : "POST",
     headers: {
       ...headers,
       ...(post === undefined ? {} : { "content-type": post.contentType }),
-      [credential.header]: credential.value,
+      ...signedIn,
     },
     ...(post === undefined ? {} : { body: post.body }),
     redirect: "manual",

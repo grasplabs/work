@@ -3381,7 +3381,9 @@ export const platformVersions = sqliteTable("platform_versions", {
  * workflow their triggers start live (`trigger_workflow_changed`), that
  * connect stopped hearing a source their
  * triggers listen to (`events_stopped`) or began leaving out its records
- * that don't fit (`events_dropped`), that packages of an App they
+ * that don't fit (`events_dropped`), or stopped reading a source the Brain
+ * syncs on a connection they own (`brain_sync_stopped`) or a company one
+ * they administer (`company_brain_sync_stopped`), that packages of an App they
  * build were revoked as malware
  * (`package_revoked`), or what an App told them (`app_message`). A
  * `gap_asked` row has its gap alone, one per person and gap, unread again
@@ -3404,6 +3406,8 @@ export const notifications = sqliteTable(
         "events_stopped",
         "events_dropped",
         "app_message",
+        "brain_sync_stopped",
+        "company_brain_sync_stopped",
       ],
     }).notNull(),
     appId: text("app_id"),
@@ -3432,9 +3436,10 @@ export const notifications = sqliteTable(
     packageVersion: text("package_version"),
     advisory: text(),
     /**
-     * Where an `events_stopped` row says connect stopped hearing events,
-     * or an `events_dropped` row that it began leaving out records that
-     * don't fit (notifications.ts): the connection, the event type, the
+     * Where a row of a stopped source (`events_stopped`,
+     * `brain_sync_stopped`, `company_brain_sync_stopped`) says connect
+     * stopped hearing events, or an `events_dropped` row that it began
+     * leaving out records that don't fit (notifications.ts): the connection, the event type, the
      * part of it (a mailbox, a drive; null for the account's own), and,
      * for a stop, why (`EventsStopReason`: the provider refused access,
      * or its reads kept failing, and for what cause).

@@ -11,7 +11,7 @@ import { plural, t } from "@lingui/core/macro";
 
 import { eventNameOf } from "../connections/event-names.ts";
 import { formatDateTime } from "../format.ts";
-import { heardOf } from "./home-item-text.ts";
+import { brainSourceOf, heardOf } from "./home-item-text.ts";
 import type { Heard } from "./home-item-text.ts";
 
 // What a card on Home says of an item it draws on its generic body (a
@@ -81,16 +81,50 @@ const stoppedBody = (
     : t`Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.`;
 };
 
+/**
+ * What to do of a source the Brain syncs that connect stopped reading:
+ * the words of a stopped source where they name no trigger
+ * (`stoppedBody`), else the Brain's own.
+ */
+const brainStoppedBody = (
+  reason: StoppedEventsItem["notification"]["reason"]
+): string => {
+  if (reason === "refused") {
+    return t`The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day.`;
+  }
+  if (reason === "source_failed") {
+    return t`The service couldn't reliably tell Grasp what changed, so nothing new from there reaches the Brain for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support.`;
+  }
+  return reason === "failed"
+    ? t`Reading it kept failing, so nothing new from there reaches the Brain for now. Grasp keeps trying; if it doesn't come back, check the connection.`
+    : stoppedBody(reason);
+};
+
 const stoppedEvents = ({ notification }: StoppedEventsItem): ItemDetails => {
   const { at, reason, resource } = notification;
-  const heard = heardOf(notification.event);
+  const stopped = { label: t`Stopped`, value: formatDateTime(at) };
+  if (notification.readFor === "brain") {
+    const source = brainSourceOf(notification.event);
+    return {
+      paragraphs: [brainStoppedBody(reason)],
+      facts: [
+        ...(source === undefined ? [] : [{ label: t`Place`, value: source }]),
+        stopped,
+      ],
+    };
+  }
   return {
     paragraphs: [stoppedBody(reason)],
     facts: [
       ...(resource === null
         ? []
-        : [{ label: partLabel(heard), value: resource }]),
-      { label: t`Stopped`, value: formatDateTime(at) },
+        : [
+            {
+              label: partLabel(heardOf(notification.event)),
+              value: resource,
+            },
+          ]),
+      stopped,
     ],
   };
 };

@@ -13,6 +13,7 @@ export {
   event,
   fromBase64,
   mailAbout,
+  countedPage,
   page,
   stampHeader,
   sync,

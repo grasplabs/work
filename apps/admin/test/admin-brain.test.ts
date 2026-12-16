@@ -768,6 +768,17 @@ describe("how an organization's Brain is doing", () => {
             behindSince: "2026-11-12T08:00:00.000Z",
             relistOverdue: true,
           }),
+          // Connect's declared syncs, where it couldn't say how they stand.
+          syncRow("3d4e5f607182", {
+            provider: "microsoft",
+            feed: "libraries",
+            unread: "unreachable",
+          }),
+          syncRow("4e5f60718293", {
+            provider: "microsoft",
+            feed: "mail",
+            unread: "not_read",
+          }),
         ],
       },
     };
@@ -792,19 +803,25 @@ describe("how an organization's Brain is doing", () => {
 
     expect({
       needSomeone: text.includes("Needs attention"),
-      count: text.includes("2 of 3"),
+      count: text.includes("4 of 5"),
       failing: text.includes(
         "google · drive 1b2c3d4e5f60 · Initial listing 0 Never sync.provider_failed 5 min ago Failing"
       ),
       behind: text.includes(
         "google · calendar 2c3d4e5f6071 · Following changes 1,200 2 min ago None Behind since 2 hours ago Relist overdue"
       ),
+      unreachable: text.includes(
+        "microsoft · libraries 3d4e5f607182 · Following changes 1,200 2 min ago None Unknown: connect didn’t answer"
+      ),
+      notRead: text.includes(
+        "microsoft · mail 4e5f60718293 · Following changes 1,200 2 min ago None Not read by connect"
+      ),
       // The fine one after them, folded under Details.
-      fineLast: text.indexOf("0a1b2c3d4e5f") > text.indexOf("2c3d4e5f6071"),
+      fineLast: text.indexOf("0a1b2c3d4e5f") > text.indexOf("4e5f60718293"),
       details: buttonOf(synced, "Details") !== "",
       amber: synced.includes(amber),
       calm: {
-        none: calmText.includes("overdue for its daily relist. None"),
+        none: calmText.includes("or not read by connect. None"),
         keptError: calmText.includes("sync.throttled 1 hour ago Healthy"),
         amber: calmPart.includes(amber),
       },
@@ -813,10 +830,66 @@ describe("how an organization's Brain is doing", () => {
       count: true,
       failing: true,
       behind: true,
+      unreachable: true,
+      notRead: true,
       fineLast: true,
       details: true,
       amber: true,
       calm: { none: true, keptError: true, amber: false },
+    });
+  });
+
+  it("says connect didn't answer how its syncs stand, with none listed, only native ones, or others that need someone", async () => {
+    const syncs = {
+      none: [],
+      native: [syncRow("0a1b2c3d4e5f")],
+      failing: [
+        syncRow("1b2c3d4e5f60", {
+          error: {
+            code: "sync.provider_failed",
+            at: "2026-11-12T09:55:00.000Z",
+          },
+          failing: true,
+        }),
+      ],
+    };
+    const shown = async (connections: typeof syncs.failing) => {
+      const client = await liveClient();
+      client.core.admin = heardSnapshot("Unanswered");
+      client.core.brain = {
+        ...brainReport(1_000_000),
+        sync: { overdueRelists: 0, connections, connectAnswered: false },
+      };
+      const { html } = await brainPage(client.clientId);
+      const part = syncedPartOf(html);
+      const text = textOf(part);
+      return {
+        unanswered: text.includes("Unknown: connect didn’t answer"),
+        noneYet: text.includes("No synced connections yet"),
+        // The section's opening doesn't call it healthy either.
+        opening: textOf(html).includes(
+          "Connect didn’t answer how its syncs stand"
+        ),
+        noIssues: textOf(html).includes("No issues found"),
+        amber: part.includes(amber),
+      };
+    };
+    const unanswered = {
+      unanswered: true,
+      noneYet: false,
+      opening: true,
+      noIssues: false,
+      amber: true,
+    };
+
+    expect({
+      none: await shown(syncs.none),
+      native: await shown(syncs.native),
+      failing: await shown(syncs.failing),
+    }).toStrictEqual({
+      none: unanswered,
+      native: unanswered,
+      failing: unanswered,
     });
   });
 
