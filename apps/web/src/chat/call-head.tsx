@@ -1,3 +1,4 @@
+import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { CollapsibleTrigger } from "@grasp-os/ui/components/collapsible";
 import { ChevronDownIcon, Icon, ShieldAlertIcon } from "@grasp-os/ui/lib/icons";
 import { focusRingInset, visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -14,20 +15,17 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
+import { JiraLogo } from "../connections/brand-logos.ts";
+import { brands, isBrand } from "../connections/brands.ts";
 import { productOf } from "../connections/products.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { formatDraftEventTime, formatDue, formatList } from "../format.ts";
+import { BrandGitHub, BrandSlack, BrandTeams } from "../frame/brands.ts";
 import { useMinute } from "../use-minute.ts";
+import { DraftBadge } from "./approval-parts.tsx";
 import type { CardCall } from "./approval-parts.tsx";
 import { tellingOf } from "./held-summary.ts";
 import type { Editing } from "./held-text.tsx";
-
-// The head of a held call's card: the mark of the product it acts in, one
-// line of what it is (who an email goes to and its subject; a call's
-// sentence and the value that says most of it), the chevron that opens
-// and closes the card, and at its end the one press it takes, or how it
-// stands. It stays where it is through all of that: only its ground turns
-// and its chevron, so nothing under the pointer moves.
 
 const styles = stylex.create({
   head: {
@@ -36,21 +34,17 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     boxSizing: "border-box",
-    // As tall as two of the card's corners, so a closed card is a pill,
-    // and a press at its end lies in that corner, one step in.
-    minHeight: space["12"],
-    paddingInlineEnd: space["2"],
-    borderRadius: space["6"],
-    transitionProperty: "background-color",
-    transitionDuration: duration.ui,
-    transitionTimingFunction: duration.ease,
+    minHeight: size.controlLg,
+    borderStartStartRadius: `calc(${space["4"]} - ${size.hairline})`,
+    borderStartEndRadius: `calc(${space["4"]} - ${size.hairline})`,
+    position: "relative",
+    paddingInlineEnd: space["3"],
   },
-  // Open: a ground of its own over what it holds.
-  open: {
-    borderEndStartRadius: 0,
-    borderEndEndRadius: 0,
+  separated: {
     backgroundColor: colors.muted,
-    boxShadow: `0 1px 0 ${colors.borderStrongColor}`,
+    borderBlockEndWidth: size.hairline,
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
   },
   // The line, the whole of it a press where there is something to open.
   line: {
@@ -60,13 +54,13 @@ const styles = stylex.create({
     flexGrow: 1,
     gap: space["2"],
     minWidth: 0,
-    minHeight: space["12"],
+    alignSelf: "stretch",
     margin: 0,
     paddingBlock: 0,
-    paddingInlineStart: space["3"],
+    paddingInlineStart: space["4"],
     paddingInlineEnd: space["2"],
     borderWidth: 0,
-    borderRadius: space["6"],
+    borderRadius: space["4"],
     backgroundColor: "transparent",
     color: "inherit",
     fontFamily: font.sans,
@@ -74,7 +68,10 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     textAlign: "start",
   },
-  press: { cursor: "pointer" },
+  press: {
+    cursor: "pointer",
+    "::after": { content: '""', position: "absolute", inset: 0 },
+  },
   words: {
     flexShrink: 1,
     minWidth: 0,
@@ -104,27 +101,47 @@ const styles = stylex.create({
     display: "inline-flex",
     flexShrink: 0,
     alignItems: "center",
-    // How it stands is a smaller pill than a press: as far in as it is high.
-    paddingInlineEnd: {
-      default: 0,
-      ":has(output)": space["1"],
-    },
   },
 });
 
-/** The mark of where a call acts, named: nothing else of its card says so. */
-const WhereMark = ({ call: { where, makes } }: { call: CardCall }) => {
-  const product = productOf(where.provider, makes);
-  return (
-    <span {...stylex.props(styles.mark)}>
-      <ProviderMark
-        decorative={false}
-        id={product?.brand ?? where.provider}
-        logo={product === undefined ? where.logo : null}
-        name={where.name}
-        size="xs"
-      />
-    </span>
+// Use local vector artwork at its natural contrast, including the marks
+// shared with sign-in and chat. Catalog artwork covers other connectors.
+const suites = new Map([
+  ["microsoft 365", "microsoft"],
+  ["google workspace", "google"],
+]);
+const chatMarks = new Map([
+  ["slack", BrandSlack],
+  ["teams", BrandTeams],
+  ["microsoft-teams", BrandTeams],
+  ["microsoftteams", BrandTeams],
+  ["github", BrandGitHub],
+  ["jira", JiraLogo],
+  ["microsoft teams", BrandTeams],
+]);
+
+export const DraftMark = ({
+  where,
+  makes,
+}: {
+  where: CardCall["where"];
+  makes?: CardCall["makes"];
+}) => {
+  const idOfProvider = where.provider.toLowerCase();
+  const provider = suites.get(idOfProvider) ?? idOfProvider;
+  const product = productOf(provider, makes);
+  const id = product?.brand ?? provider;
+  const logo = isBrand(id) ? brands[id].logo : chatMarks.get(id);
+  return logo === undefined ? (
+    <ProviderMark
+      decorative={false}
+      id={id}
+      logo={where.logo}
+      name={where.name}
+      size="xs"
+    />
+  ) : (
+    <BrandIcon logo={logo} name={where.name} tile={false} />
   );
 };
 
@@ -162,12 +179,20 @@ const useLine = (
     };
   }
   const { places } = draft;
+  if (draft.kind === "message") {
+    return { lead: draft.target, rest: editing.now(places.body, draft.body) };
+  }
   if (draft.kind === "email") {
-    const [first = ""] = draft.to;
-    const others = draft.to.length + draft.cc.length + draft.bcc.length - 1;
+    const to = editing.to?.emails ?? draft.to;
+    const [first] = to;
+    const rest = editing.now(places.subject, draft.subject);
+    if (first === undefined) {
+      return { lead: t`Add recipient`, rest };
+    }
+    const others = to.length + draft.cc.length + draft.bcc.length - 1;
     return {
       lead: others === 0 ? t`To ${first}` : t`To ${first} +${others}`,
-      rest: editing.now(places.subject, draft.subject),
+      rest,
     };
   }
   if (draft.kind === "event") {
@@ -183,36 +208,42 @@ const useLine = (
     };
   }
   const due =
-    draft.due === undefined ? undefined : formatDue(draft.due, minute);
+    draft.kind === "task" && draft.due !== undefined
+      ? formatDue(draft.due, minute)
+      : undefined;
+  const team = call.summary?.rows.find(
+    (row) => row.key === "team" || row.key === "project"
+  )?.value;
+  const when = due === undefined ? undefined : t`Due ${due}`;
   return {
     lead: editing.now(places.title, draft.title),
-    rest: due === undefined ? undefined : t`Due ${due}`,
+    rest: team?.kind === "text" ? team.text : when,
   };
 };
 
-/**
- * The head of `call`'s card. `open`: whether the card is, where there is
- * something to open (`opens`); `end`: the press it takes while closed, or
- * how it stands.
- */
-export const CallHead = ({
-  call,
-  editing,
-  opens,
+export const DraftHead = ({
+  lead,
+  rest,
+  mark,
+  name,
+  warning = false,
+  opens = true,
   open,
   end,
 }: {
-  call: CardCall;
-  editing: Editing;
-  opens: boolean;
+  lead: string;
+  rest?: string | undefined;
+  mark: ReactNode;
+  name?: string | undefined;
+  warning?: boolean;
+  opens?: boolean;
   open: boolean;
   end?: ReactNode;
 }) => {
   const { t } = useLingui();
-  const { lead, rest } = useLine(call, editing);
   const line = (
     <>
-      <WhereMark call={call} />
+      <span {...stylex.props(styles.mark)}>{mark}</span>
       <span {...stylex.props(styles.words)}>
         <span {...stylex.props(styles.lead)}>{lead}</span>
         {rest === undefined || rest === "" ? null : (
@@ -223,13 +254,13 @@ export const CallHead = ({
         )}
       </span>
       {/* Two calls that read alike are told apart by their place. */}
-      {call.name === undefined ? null : (
-        <span {...stylex.props(visuallyHidden)}>{call.name}</span>
+      {name === undefined ? null : (
+        <span {...stylex.props(visuallyHidden)}>{name}</span>
       )}
     </>
   );
   return (
-    <div {...stylex.props(styles.head, open && styles.open)}>
+    <div {...stylex.props(styles.head, open && styles.separated)}>
       {opens ? (
         <CollapsibleTrigger asChild>
           <button
@@ -237,7 +268,7 @@ export const CallHead = ({
             {...stylex.props(styles.line, styles.press, focusRingInset)}
           >
             {line}
-            {open || call.warning === undefined ? null : (
+            {open || !warning ? null : (
               <span {...stylex.props(styles.warning)}>
                 <Icon icon={ShieldAlertIcon} />
                 <span
@@ -256,7 +287,37 @@ export const CallHead = ({
       ) : (
         <div {...stylex.props(styles.line)}>{line}</div>
       )}
-      <span {...stylex.props(styles.end)}>{end}</span>
+      <span {...stylex.props(styles.end)}>
+        {end ?? <DraftBadge>{t`Draft`}</DraftBadge>}
+      </span>
     </div>
+  );
+};
+
+export const CallHead = ({
+  call,
+  editing,
+  opens,
+  open,
+  end,
+}: {
+  call: CardCall;
+  editing: Editing;
+  opens: boolean;
+  open: boolean;
+  end: ReactNode;
+}) => {
+  const { lead, rest } = useLine(call, editing);
+  return (
+    <DraftHead
+      lead={lead || call.what}
+      rest={rest}
+      open={open}
+      opens={opens}
+      mark={<DraftMark where={call.where} makes={call.makes} />}
+      name={call.name}
+      warning={call.warning !== undefined || call.withheld !== undefined}
+      end={end}
+    />
   );
 };

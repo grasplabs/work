@@ -8,11 +8,17 @@ import {
 } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
+import type { ConnectorSkill } from "@grasp-os/shared/skills";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { keepAuditEvent } from "./audit-outbox.ts";
-import { addShippedSkill, listSkillsAs, readSkillAs } from "./brain-next.ts";
+import {
+  addShippedSkill,
+  listSkillsAs,
+  readListedSkillsAs,
+  readSkillAs,
+} from "./brain-next.ts";
 import type {
   Reach,
   SkillAt,
@@ -29,6 +35,7 @@ import {
   meets,
   needsAnything,
   skillNeedsOf,
+  skillProviderSchema,
 } from "./skill-needs.ts";
 import type { HeldCapabilities, HomeSkillMeta } from "./skill-needs.ts";
 
@@ -61,9 +68,8 @@ export type { SkillAt, SkillCardAt, SkillVersion } from "./brain-next.ts";
 // - Needs (skill-needs.ts): a skill that declares a connection or a tool
 //   the caller doesn't hold now is never listed, selected or read: it is
 //   as if it weren't there, so nothing of it reaches the model.
-// - Home alone: a skill that says it is for Home (`home: { only: true }`)
-//   is listed, selected and read only by Home (home-skills-resolve.ts);
-//   for every chat, App and workflow it is as if it weren't there.
+// - Home: `home.only` keeps a skill Home-only; `home.exclude` keeps a chat
+//   skill out of Home while leaving it available to chats.
 // - Which, of one name: Grasp's only by the names this release ships (one
 //   a release dropped stays in the Brain as history, never selected or
 //   read); then the company's over Grasp's, a team's over both for its
@@ -237,12 +243,93 @@ const cardOf = (skill: SkillListed): SkillCard =>
 
 /**
  * Who reads a listing or a skill: every chat, App and workflow, or Home
- * alone (home-skills-resolve.ts). A skill that says it is for Home alone
- * (`home: { only: true }`, skill-needs.ts) is as if it weren't there for
- * everyone else: its instructions answer Home's questions in Home's
- * shape, and would answer a chat's in that shape too.
+ * alone (home-skills-resolve.ts). `home.only` limits a skill to Home;
+ * `home.exclude` limits it away from Home while leaving it for chat.
  */
 type SkillsAudience = "everywhere" | "home";
+
+/** Resolve overrides after filtering for the audience. Keep ties between teams. */
+const highestByName = (usable: SkillListed[]): SkillListed[] => {
+  const top = new Map<string, number>();
+  for (const { name, scope } of usable) {
+    top.set(name, Math.max(top.get(name) ?? 0, rankOf[scope]));
+  }
+  return usable
+    .filter(({ name, scope }) => rankOf[scope] === top.get(name))
+    .toSorted(
+      (a, b) =>
+        a.name.localeCompare(b.name) ||
+        (a.scope === "team" && b.scope === "team"
+          ? a.team.localeCompare(b.team)
+          : 0)
+    );
+};
+
+/**
+ * A member browsing a connector can read how it works before connecting it.
+ * This never supplies instructions to a model or grants a tool. Resolve the
+ * audience from the session on both the listing and the pinned read, so a
+ * team they left cannot leak through a stale listing. Never show Home-only
+ * instructions, even if they replace a public skill.
+ */
+export const connectorSkillsFor = async (
+  env: Env,
+  personId: string,
+  connectorId: unknown
+): Promise<ConnectorSkill[]> => {
+  const provider = skillErrors.parse(
+    "skills.invalid",
+    skillProviderSchema,
+    connectorId
+  );
+  const reach = "person";
+  const listed = await listSkillsAs(env, personId, shippedNames, { reach });
+  const visible = listed.filter(({ home }) => !home.only);
+  // A rewrite without requirements still replaces the release's instructions
+  // on its connector. An explicit list of connections takes precedence.
+  const defaults = new Set(
+    visible
+      .filter(
+        ({ scope, needs }) =>
+          scope === "grasp" && needs.connections.includes(provider)
+      )
+      .map(({ name }) => name)
+  );
+  const matches = highestByName(visible).filter(({ name, needs }) =>
+    needs.connections.length === 0
+      ? defaults.has(name)
+      : needs.connections.includes(provider)
+  );
+  const texts = await readListedSkillsAs(
+    env,
+    personId,
+    matches.map((skill) => {
+      const { scope, name, version } = skill;
+      return scope === "team"
+        ? { scope, name, version, team: skill.team }
+        : { scope, name, version };
+    })
+  );
+  return matches.flatMap((skill, index): ConnectorSkill[] => {
+    const text = texts[index];
+    if (text === null || text === undefined) {
+      return [];
+    }
+    const { scope, name, version, description } = skill;
+    return [
+      {
+        name,
+        version,
+        description,
+        text,
+        source: scope === "person" ? "own" : scope,
+        ...(scope === "team"
+          ? { team: { id: skill.team, name: skill.teamName ?? skill.team } }
+          : {}),
+      },
+    ];
+  });
+};
 
 /**
  * The skills the code `by` acts with may use, by name, as far as `reach`
@@ -263,24 +350,14 @@ const usableSkills = async (
   audience: SkillsAudience
 ): Promise<SkillListed[]> => {
   const all = await listSkillsAs(env, personOf(by), shippedNames, { reach });
-  const listed = all.filter(({ home }) => audience === "home" || !home.only);
+  const listed = all.filter(({ home }) =>
+    audience === "home" ? !home.exclude : !home.only
+  );
   const holds = listed.some(({ needs }) => needsAnything(needs))
     ? await held()
     : heldNothing;
   const usable = listed.filter(({ needs }) => meets(holds, needs));
-  const top = new Map<string, number>();
-  for (const { name, scope } of usable) {
-    top.set(name, Math.max(top.get(name) ?? 0, rankOf[scope]));
-  }
-  return usable
-    .filter(({ name, scope }) => rankOf[scope] === top.get(name))
-    .toSorted(
-      (a, b) =>
-        a.name.localeCompare(b.name) ||
-        (a.scope === "team" && b.scope === "team"
-          ? a.team.localeCompare(b.team)
-          : 0)
-    );
+  return highestByName(usable);
 };
 
 /**
@@ -375,8 +452,9 @@ const skillAtSchema = z.strictObject({
  * alike, for a skill or version there isn't, one the person may no longer
  * read (a team's they left), one past `reach` (their own short of the
  * person's, a team's at the company's), one of Grasp's this release
- * doesn't ship, one whose needs `held` doesn't meet, and one for Home
- * alone unless `audience` is Home;
+ * doesn't ship, one whose needs `held` doesn't meet, one for Home alone
+ * unless `audience` is Home, and one excluded from Home when `audience`
+ * is Home;
  * `skills.invalid` for input that isn't a skill at a version. A skill
  * that another of its name replaces is still read when named by its
  * scope: the replacing decides what is listed and selected, so a task
@@ -402,7 +480,11 @@ const readUsableSkill = async (
     throw skillErrors.create("skills.not_found");
   }
   const home = homeSkillMetaOf(read.text);
-  if (home === null || (home.only && audience !== "home")) {
+  if (
+    home === null ||
+    (home.only && audience !== "home") ||
+    (home.exclude && audience === "home")
+  ) {
     throw skillErrors.create("skills.not_found");
   }
   const needs = skillNeedsOf(read.text);

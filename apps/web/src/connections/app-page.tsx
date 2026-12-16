@@ -2,6 +2,7 @@ import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
 import type { CatalogTool, ConnectorTools } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { ConnectorSkill } from "@grasp-os/shared/skills";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -45,6 +46,7 @@ import type { App, AppState } from "./app/model.ts";
 import { AppPage } from "./app/page.tsx";
 import { headSaysAdminConnects, needingLine, StateWord } from "./app/parts.tsx";
 import type { AppActions } from "./app/parts.tsx";
+import { ConnectorSkills } from "./app/skills.tsx";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { membersConnect, waitsForAdmin } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
@@ -388,6 +390,7 @@ export const IntegrationAppPage = ({
   view,
   tools,
   uses,
+  skills,
   blockable,
   audiences,
   pageChoices,
@@ -409,6 +412,7 @@ export const IntegrationAppPage = ({
   pageChoices: PageChoices;
   /** Which workflows use each connection, once read. */
   uses: Loaded<ConnectionWorkflows[]> | undefined;
+  skills?: Loaded<ConnectorSkill[]> | undefined;
   /** What the Brain keeps of the shared connections this person may read, once read; none if it can't be. */
   brain?: readonly BrainConnectedSource[] | undefined;
   /** Why the page can't say all it would, in either view. */
@@ -517,19 +521,34 @@ export const IntegrationAppPage = ({
     <FollowLinks>
       <AppPage
         about={
-          <ConnectorFacts
-            brain={brain}
-            chosen={chosen.overview}
-            connected={app.connection !== undefined}
-            integration={integration}
-            settingsLink={settingsLinkOf(integration, offers, shown.tools)}
-            tools={app.tools}
-            userId={identity.userId}
-          />
+          <>
+            {skills?.state === "ready" && skills.data.length > 0 ? (
+              <ConnectorSkills
+                integration={integration}
+                key={integration.key}
+                skills={skills.data}
+                usable={integration.connections.some(
+                  ({ status }) => status === "active"
+                )}
+              />
+            ) : null}
+            <ConnectorFacts
+              brain={brain}
+              chosen={chosen.overview}
+              connected={app.connection !== undefined}
+              integration={integration}
+              settingsLink={settingsLinkOf(integration, offers, shown.tools)}
+              tools={app.tools}
+              userId={identity.userId}
+            />
+          </>
         }
         back={<BackToOverview name={integration.name} />}
         notices={
           <>
+            {view === "overview" && skills !== undefined ? (
+              <PartNotLoaded page={skills} what={t`Skills`} />
+            ) : null}
             {/* Used by shows only what uses it: a read that failed says so. */}
             {view === "overview" && uses !== undefined ? (
               <PartNotLoaded page={uses} what={words.usedBy} />

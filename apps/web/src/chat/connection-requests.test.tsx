@@ -117,7 +117,11 @@ const Probe = ({ requests }: { requests: unknown }) => {
   useLayoutEffect(() => {
     if (requests !== undefined) {
       commits.push(
-        buttonNames().map((label) => ({ label, held: holding(label).held }))
+        buttonNames()
+          .filter((label) =>
+            /^(?:Cancel: |Allow (?:Gmail|Outlook),)/u.test(label)
+          )
+          .map((label) => ({ label, held: holding(label).held }))
       );
     }
   }, [requests]);
@@ -173,6 +177,7 @@ const Requests = () => {
       chatId="chat-1"
       pause={useAnswersPause()}
       requests={requests}
+      sourceNames={new Map()}
     />
   );
 };
@@ -267,6 +272,14 @@ const shown = async (
     await router.load();
   });
   await settled();
+  await act(async () => {
+    for (const card of document.querySelectorAll("[data-slot=chat-card]")) {
+      card
+        .querySelector<HTMLButtonElement>("button[aria-expanded=false]")
+        ?.click();
+    }
+    await Promise.resolve();
+  });
   return { decided, calls };
 };
 
@@ -316,9 +329,30 @@ describe("the chat's connection requests", () => {
     const { calls } = await shown([own]);
 
     expect({
-      shown: document.body.textContent.includes("Use Gmail"),
+      shown: document.body.textContent.includes("Allow Gmail"),
       calls,
     }).toStrictEqual({ shown: true, calls: [] });
+  });
+
+  it("shows the account and limit with the action, and names the exact tools in Details", async () => {
+    await shown([
+      {
+        ...own,
+        resource: "Invoices",
+        actions: ["GMAIL_SEND_EMAIL"],
+        binding: "billing",
+      },
+    ]);
+    const card = document.querySelector('[role="group"]');
+    expect(card?.textContent).toContain("sanne@acme.test");
+    expect(card?.textContent).toContain("Send email");
+    expect(card?.textContent).toContain("Invoices");
+    await press("Details: Gmail, sanne@acme.test");
+    const details = card?.querySelector('[aria-label^="Details:"]');
+    const id = details?.getAttribute("aria-controls") ?? "";
+    const panel = document.querySelector(`#${CSS.escape(id)}`);
+    expect(panel?.textContent).toContain("GMAIL_SEND_EMAIL");
+    expect(panel?.textContent).toContain("billing");
   });
 
   it("says why core couldn't read the requests, in the page's words for its code", async () => {
@@ -336,38 +370,48 @@ describe("the chat's connection requests", () => {
     }).toStrictEqual({ said: true, cards: 0 });
   });
 
-  it("names each Grant and Deny for the connection it decides, so two requests read apart", async () => {
+  it("names each Allow and Cancel for the connection it decides, so two requests read apart", async () => {
     await shown([own, other]);
 
     expect({
-      names: buttonNames(),
-      words: [...document.querySelectorAll("button")].map((button) =>
-        button.textContent.trim()
-      ),
+      names: buttonNames().filter((label) => label.includes(", sanne@")),
     }).toStrictEqual({
       names: [
-        "Grant Gmail, sanne@acme.test",
-        "Deny Gmail, sanne@acme.test",
-        "Grant Outlook, sanne@acme.test",
-        "Deny Outlook, sanne@acme.test",
+        "Allow Gmail, sanne@acme.test",
+        "Cancel: Gmail, sanne@acme.test",
+        "Details: Gmail, sanne@acme.test",
+        "Copy: Gmail, sanne@acme.test",
+        "Allow Outlook, sanne@acme.test",
+        "Cancel: Outlook, sanne@acme.test",
+        "Details: Outlook, sanne@acme.test",
+        "Copy: Outlook, sanne@acme.test",
       ],
-      words: ["Grant", "Deny", "Grant", "Deny"],
     });
+  });
+
+  it("distinguishes Details for two requests on one account", async () => {
+    await shown([own, { ...own, id: "request-2", binding: "billing" }]);
+    expect(
+      buttonNames().filter((label) => label.startsWith("Details:"))
+    ).toStrictEqual([
+      "Details: Gmail, sanne@acme.test, 1 of 2",
+      "Details: Gmail, sanne@acme.test, 2 of 2",
+    ]);
   });
 
   it("grants the person's own connection, naming only the request, and the card goes", async () => {
     const { decided } = await shown([own, other]);
     const asked = document.body.textContent.includes(
-      "Use Outlook, sanne@acme.test in this chat"
+      "Allow Outlook in this chat"
     );
 
-    await press("Grant Outlook, sanne@acme.test");
+    await press("Allow Outlook, sanne@acme.test");
 
     expect({
       asked,
       decided,
-      left: document.body.textContent.includes("Use Outlook"),
-      kept: document.body.textContent.includes("Use Gmail"),
+      left: document.body.textContent.includes("Allow Outlook"),
+      kept: document.body.textContent.includes("Allow Gmail"),
     }).toStrictEqual({
       asked: true,
       decided: ["grant request-3"],
@@ -378,13 +422,13 @@ describe("the chat's connection requests", () => {
 
   it("holds the answers of the request that moved into the place of one just granted, a moment", async () => {
     const { decided } = await shown([own, other]);
-    await press("Grant Gmail, sanne@acme.test");
-    const moved = holding("Grant Outlook, sanne@acme.test");
+    await press("Allow Gmail, sanne@acme.test");
+    const moved = holding("Allow Outlook, sanne@acme.test");
     // The second press of a double click, on what is now under the pointer.
-    await press("Grant Outlook, sanne@acme.test");
+    await press("Allow Outlook, sanne@acme.test");
     const pressedInThePause = [...decided];
     await pastThePause();
-    await press("Grant Outlook, sanne@acme.test");
+    await press("Allow Outlook, sanne@acme.test");
 
     expect({ moved, pressedInThePause, decided }).toStrictEqual({
       moved: { held: true, said: pauseSaid },
@@ -396,12 +440,12 @@ describe("the chat's connection requests", () => {
   it("takes a card decided here away at once, though core sends nothing more of it", async () => {
     const { decided } = await shown([own, other], false, { told: false });
 
-    await press("Grant Gmail, sanne@acme.test");
+    await press("Allow Gmail, sanne@acme.test");
 
     expect({
       decided,
-      left: document.body.textContent.includes("Use Gmail"),
-      kept: document.body.textContent.includes("Use Outlook"),
+      left: document.body.textContent.includes("Allow Gmail"),
+      kept: document.body.textContent.includes("Allow Outlook"),
     }).toStrictEqual({
       decided: ["grant request-1"],
       left: false,
@@ -416,8 +460,8 @@ describe("the chat's connection requests", () => {
       answering: answers.promise,
     });
     // Both pressed before core answers either.
-    await press("Grant Gmail, sanne@acme.test");
-    await press("Grant Outlook, sanne@acme.test");
+    await press("Allow Gmail, sanne@acme.test");
+    await press("Allow Outlook, sanne@acme.test");
     await act(async () => {
       answers.resolve(true);
       await Promise.resolve();
@@ -426,7 +470,7 @@ describe("the chat's connection requests", () => {
 
     expect({
       decided: decided.toSorted(),
-      left: ["Use Gmail", "Use Outlook"].filter((card) =>
+      left: ["Allow Gmail", "Allow Outlook"].filter((card) =>
         document.body.textContent.includes(card)
       ),
     }).toStrictEqual({
@@ -443,7 +487,7 @@ describe("the chat's connection requests", () => {
       await Promise.resolve();
     });
     const drawn = commits.find((commit) =>
-      commit.some(({ label }) => label === "Grant Outlook, sanne@acme.test")
+      commit.some(({ label }) => label === "Allow Outlook, sanne@acme.test")
     );
     await pastThePause();
     // The same two again, in a list of its own.
@@ -453,14 +497,14 @@ describe("the chat's connection requests", () => {
     });
     expect({
       drawn: drawn?.every(({ held }) => held),
-      again: holding("Grant Outlook, sanne@acme.test").held,
+      again: holding("Allow Outlook, sanne@acme.test").held,
     }).toStrictEqual({ drawn: true, again: false });
   });
 
   it("denies the person's own connection", async () => {
     const { decided } = await shown([own]);
 
-    await press("Deny Gmail, sanne@acme.test");
+    await press("Cancel: Gmail, sanne@acme.test");
 
     expect(decided).toStrictEqual(["deny request-1"]);
   });
@@ -468,11 +512,11 @@ describe("the chat's connection requests", () => {
   it("says a grant core refused on the card, and keeps it", async () => {
     await shown([own], true);
 
-    await press("Grant Gmail, sanne@acme.test");
+    await press("Allow Gmail, sanne@acme.test");
 
     expect({
       said: document.body.textContent.includes("Someone decided meanwhile."),
-      kept: document.body.textContent.includes("Use Gmail"),
+      kept: document.body.textContent.includes("Allow Gmail"),
     }).toStrictEqual({ said: true, kept: true });
   });
 });

@@ -1,21 +1,19 @@
+import { Card } from "@grasp-os/ui/components/card";
 import {
   colors,
   duration,
   font,
   media,
   shadow,
+  radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
-import { useGliding } from "./gliding.ts";
-
-// The one card of the chat's thread: a change to approve, an email to
-// send, a connection or packages to allow, a plan. White, very round, one
-// hairline round it; its head a mark and what it is, its answers at its
-// foot. It changes in place: its height glides as what it shows does.
+// A held call uses the full width of the shell for its expandable header.
+// Other approvals share the same inset for their header, content and actions.
 
 const arrive = stylex.keyframes({
   from: { opacity: 0, transform: `translateY(${space["2"]})` },
@@ -26,11 +24,12 @@ const styles = stylex.create({
   card: {
     boxSizing: "border-box",
     width: "100%",
+    maxWidth: size.confirmationWidth,
     minWidth: 0,
     borderWidth: { default: 0, [media.forcedColors]: 1 },
     borderStyle: "solid",
     borderColor: "currentColor",
-    borderRadius: space["6"],
+    borderRadius: radius.xl,
     backgroundColor: colors.card,
     boxShadow: shadow.sm,
     color: colors.foreground,
@@ -39,38 +38,49 @@ const styles = stylex.create({
     animationDuration: duration.ui,
     animationTimingFunction: duration.ease,
   },
-  narrow: { maxWidth: size.confirmationWidth },
+  draft: {
+    borderWidth: size.hairline,
+    borderColor: colors.border,
+    borderRadius: space["4"],
+    boxShadow: "none",
+  },
   // Its parts one under another, each across its whole width.
   inside: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
-    gap: space["3"],
+    gap: space["2"],
     minWidth: 0,
     padding: space["4"],
+    containerType: "inline-size",
   },
-  // Its answers: the yes first, the no and what else there is at the end.
   foot: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
+    justifyContent: "flex-end",
     gap: space["2"],
     marginBlockStart: space["1"],
   },
-  // Its words end where the card's do: a quiet button has no edge to see.
-  footEnd: {
+  tools: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    marginInlineStart: "auto",
-    marginInlineEnd: `calc(-1 * ${space["2"]})`,
+    marginInlineEnd: "auto",
+  },
+  answers: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space["1"],
   },
   head: {
     display: "flex",
     alignItems: "center",
-    gap: space["3"],
+    gap: space["2"],
     margin: 0,
-    fontSize: font.textBase,
-    lineHeight: font.textBaseLine,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
     fontWeight: font.weightMedium,
     overflowWrap: "anywhere",
   },
@@ -79,68 +89,55 @@ const styles = stylex.create({
     display: "inline-grid",
     placeItems: "center",
     flexShrink: 0,
-    width: size.avatarSm,
-    height: size.avatarSm,
-    borderRadius: "50%",
-    backgroundColor: colors.accent,
+    width: size.avatarXs,
+    height: size.avatarXs,
     color: colors.mutedForeground,
   },
 });
 
 /** The card's own frame, with nothing in it but `children`. */
 export const CardShell = ({
+  draft = false,
   label,
-  narrow = false,
-  ref,
   children,
 }: {
   /** What it is to a screen reader, where its words don't make it a group by themselves. */
   label?: string;
-  narrow?: boolean;
-  ref?: React.Ref<HTMLDivElement>;
+  draft?: boolean;
   children: ReactNode;
 }) => (
   <div
     data-slot="chat-card"
-    ref={ref}
     {...(label === undefined ? {} : { role: "group", "aria-label": label })}
-    {...stylex.props(styles.card, narrow && styles.narrow)}
+    {...stylex.props(styles.card, draft && styles.draft)}
   >
     {children}
   </div>
 );
 
-/**
- * The card. `shows`: what it shows now, in a word that changes when that
- * does (waits, made): its height then glides to the new one.
- */
 export const ChatCard = ({
-  shows = "",
   label,
   region = false,
-  narrow = false,
+  ref,
   children,
 }: {
-  shows?: string;
   label: string;
   /** A plan stands on its own. Requests are grouped within a named section. */
   region?: boolean;
-  narrow?: boolean;
+  ref?: Ref<HTMLElement>;
   children: ReactNode;
-}) => {
-  const card = useGliding<HTMLDivElement>(shows, "height");
-  return (
-    <CardShell {...(region ? {} : { label })} narrow={narrow} ref={card}>
-      {region ? (
-        <section aria-label={label} {...stylex.props(styles.inside)}>
-          {children}
-        </section>
-      ) : (
-        <div {...stylex.props(styles.inside)}>{children}</div>
-      )}
+}) =>
+  region ? (
+    <Card asChild size="sm">
+      <section ref={ref} aria-label={label}>
+        {children}
+      </section>
+    </Card>
+  ) : (
+    <CardShell label={label}>
+      <div {...stylex.props(styles.inside)}>{children}</div>
     </CardShell>
   );
-};
 
 /** The disc a card's mark stands in, where it isn't a company's own logo. */
 export const CardDisc = ({ children }: { children: ReactNode }) => (
@@ -163,18 +160,18 @@ export const CardHead = ({
   </div>
 );
 
-/** The card's answers: the yes first, `end` quiet at the end. */
+/** Tools stay at the start. The choice stays together at the end, even on a narrow card. */
 export const CardFoot = ({
-  end,
+  tools,
   children,
 }: {
-  end?: ReactNode;
+  tools?: ReactNode;
   children: ReactNode;
 }) => (
   <div {...stylex.props(styles.foot)}>
-    {children}
-    {end === undefined ? null : (
-      <div {...stylex.props(styles.footEnd)}>{end}</div>
+    {tools === undefined ? null : (
+      <div {...stylex.props(styles.tools)}>{tools}</div>
     )}
+    <div {...stylex.props(styles.answers)}>{children}</div>
   </div>
 );

@@ -1,7 +1,13 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { readSkillFor, skillsFor } from "../src/brain-skills.ts";
+import { readListedSkillsAs } from "../src/brain-next.ts";
+import {
+  homeSkillsFor,
+  readHomeSkillFor,
+  readSkillFor,
+  skillsFor,
+} from "../src/brain-skills.ts";
 import releaseSkills from "../src/release-skills.ts";
 import {
   chatOf,
@@ -12,6 +18,7 @@ import {
   returnedText,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
+import { breakOwnStore } from "./brain-next-own-store.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -21,9 +28,9 @@ import {
   toolsChosen,
 } from "./mail-connection.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { holding, holdsNothing } from "./stored-skills.ts";
+import { holding, holdsNothing, storeSkill } from "./stored-skills.ts";
 import { conversationTurn } from "./teams-door.ts";
-import { newTeam } from "./teams.ts";
+import { leaveTeam, newTeam } from "./teams.ts";
 import { connectDb } from "./test-env.ts";
 
 // What a skill needs (GRA-1844), from the threat model on the issue: a
@@ -98,6 +105,149 @@ const inPhases = (...listed: boolean[]): boolean[] =>
   listed.flatMap((each) => [each, each]);
 
 describe("what a skill needs", setUpTime, () => {
+  it("keeps chat skills out of Home and Home-only skills out of chat", async () => {
+    const author = await signedInApi(idp, "user");
+    const chatNames = ["chat-research", "chat-meeting", "chat-messages"];
+    await author.api.skills.save(
+      skillText("home-private", "Home only", "home:\n  only: true\n")
+    );
+    const chatSkills = chatNames.map((name) => {
+      const skill = releaseSkills.find((candidate) => candidate.name === name);
+      if (skill === undefined) {
+        throw new Error(`Missing shipped skill: ${name}`);
+      }
+      return skill;
+    });
+    await Promise.all(
+      chatSkills.map(async ({ text }) => {
+        await author.api.skills.save(text);
+      })
+    );
+    const agent = agentOf(author.userId);
+    const listed = await skillsFor(env, agent, "person", holdsNothing);
+    const names = new Set(listed.map(({ name }) => name));
+    const reads = await Promise.all(
+      chatNames.map(async (name) => {
+        const skill = listed.find((candidate) => candidate.name === name);
+        if (skill === undefined) {
+          return false;
+        }
+        const result = await readSkillFor(env, agent, "person", holdsNothing, {
+          skill,
+        });
+        return result.name === name;
+      })
+    );
+    const home = await homeSkillsFor(env, agent, holdsNothing);
+    const homeNames = new Set(home.map(({ card }) => card.name));
+    const excludedHomeRead = await outcome(
+      readHomeSkillFor(env, agent, holdsNothing, {
+        skill: { scope: "person", name: "chat-research", version: 1 },
+      })
+    );
+    const homeOnlyRead = await outcome(
+      readSkillFor(env, agent, "person", holdsNothing, {
+        skill: { scope: "person", name: "home-private", version: 1 },
+      })
+    );
+    expect({
+      listed: chatNames.every((name) => names.has(name)),
+      homeOnly: names.has("home-private"),
+      reads,
+      homeExcluded: chatNames.every((name) => !homeNames.has(name)),
+      homePrivateListed: homeNames.has("home-private"),
+      excludedHomeRead,
+      homeOnlyRead,
+    }).toStrictEqual({
+      listed: true,
+      homeOnly: false,
+      reads: [true, true, true],
+      homeExcluded: true,
+      homePrivateListed: true,
+      excludedHomeRead: "skills.not_found",
+      homeOnlyRead: "skills.not_found",
+    });
+  });
+
+  it("previews connector instructions by audience, even before connecting, leaving Home to Home", async () => {
+    const [author, reader, admin] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+      signedInApi(idp, "admin"),
+    ]);
+    const team = await newTeam(author.userId, reader.userId);
+    const name = `capture-knowledge-${unique()}`;
+    const needs = "requires:\n  connections: [attio]\n";
+    const publish = async (
+      description: string,
+      audience: "company" | { team: string }
+    ) => {
+      const saved = await author.api.skills.save(
+        skillText(name, description, needs)
+      );
+      const share = await author.api.skills.share(
+        name,
+        saved.version,
+        audience
+      );
+      await admin.api.skills.approve(share.id);
+    };
+    await publish("Company instructions", "company");
+    await publish("Team instructions", { team });
+    await author.api.skills.save(
+      skillText(name, "Private instructions", needs)
+    );
+    await reader.api.skills.save(
+      skillText("home-only", "Internal", `${needs}home:\n  only: true\n`)
+    );
+    await reader.api.skills.save(
+      skillText(
+        "attio-unrelated",
+        "Elsewhere",
+        "requires:\n  connections: [microsoft]\n"
+      )
+    );
+    const preview = async (person: typeof reader) =>
+      await person.api.skills.forConnector("attio");
+    await expect(preview(author)).resolves.toMatchObject([
+      { name, source: "own", description: "Private instructions" },
+    ]);
+    await expect(preview(reader)).resolves.toMatchObject([
+      { name, source: "team", description: "Team instructions" },
+    ]);
+    await leaveTeam(team, reader.userId);
+    await expect(preview(reader)).resolves.toMatchObject([
+      {
+        name,
+        source: "company",
+        description: "Company instructions",
+        text: skillText(name, "Company instructions", needs),
+      },
+    ]);
+  });
+
+  it("keeps the shared preview when the personal store goes away after listing", async () => {
+    const { api, userId } = await signedInApi(idp, "user");
+    const needs = "requires:\n  connections: [linear]\n";
+    const own = skillText("draft-issue", "Draft an issue", needs);
+    const shared = skillText("triage-issue", "Triage an issue", needs);
+    const saved = await api.skills.save(own);
+    const version = await storeSkill("company", "triage-issue", shared);
+    const read = async () =>
+      await readListedSkillsAs(env, userId, [
+        { scope: "person", name: saved.name, version: saved.version },
+        { scope: "company", name: "triage-issue", version },
+      ]);
+
+    const broken = await breakOwnStore(userId);
+    try {
+      await expect(read()).resolves.toStrictEqual([null, shared]);
+    } finally {
+      await broken.heal();
+    }
+    await expect(read()).resolves.toStrictEqual([own, shared]);
+  });
+
   it("refuses a skill whose declaration of what it needs isn't the format's, when it is saved", async () => {
     const author = await signedInApi(idp, "user");
     const name = `send-it-${unique()}`;
@@ -233,6 +383,8 @@ describe("what a skill needs", setUpTime, () => {
           await author.api.skills.save(skill.text);
         }
       }
+      const previews = await author.api.skills.forConnector("notion");
+      expect(previews.map(({ name }) => name)).toStrictEqual(names);
       // One that needs a Notion connection and nothing of it: listed once
       // the agent holds a connection of Notion's provider, whatever it lists.
       const anyNotion = `notion-anywhere-${unique()}`;

@@ -3,6 +3,7 @@ import type { ActionDescription } from "@grasp-os/shared/connect";
 import { editablePath } from "@grasp-os/shared/held-edits";
 
 import { toolWords } from "../connections/tool-choices.ts";
+import type { ChatDraft } from "./held-drafts.ts";
 
 // What a held call sends, as its card says it to someone who reads no
 // JSON: a few rows, each a label and the value the input holds there,
@@ -14,7 +15,7 @@ import { toolWords } from "../connections/tool-choices.ts";
 // sees shown as an escape (`shownVisibly`); a nested value is said by
 // what it holds ("2 items", "Name, email and phone"), never guessed at.
 // What a row can't show whole is cut where the card shows it, visibly
-// (`cutOf`), and the exact input is always one press away.
+// (`cutOf`), and generic calls keep the exact input one press away.
 
 /** Most rows a call's summary shows; the rest are counted, in the exact input. */
 const summaryRows = 6;
@@ -165,13 +166,80 @@ const parsed = (input: string): unknown => {
   }
 };
 
+// A structured draft has no raw disclosure. Show every remaining field,
+// including nested values such as Graph's replyTo, without repeating
+// the original recipients or prose alongside the person's edits.
+export const draftSummaryOf = (
+  input: string,
+  description: ActionDescription | undefined,
+  draft: ChatDraft
+): Summary => {
+  const held = parsed(input);
+  const rows: SummaryRow[] = [];
+  if (!isRecord(held)) {
+    return { rows, more: 0 };
+  }
+  const paths: readonly (readonly string[])[] =
+    description?.shows === undefined
+      ? Object.values(draft.places)
+      : Object.values(description.shows).filter(
+          (path) => typeof path !== "string"
+        );
+  const labels = new Map(
+    description?.fields.map((field) => [field.input, shownVisibly(field.label)])
+  );
+  const visit = (
+    value: unknown,
+    path: string[],
+    label: string,
+    covered: readonly (readonly string[])[]
+  ) => {
+    if (covered.some((part) => part.length === 0)) {
+      return;
+    }
+    if (isRecord(value)) {
+      for (const [key, child] of Object.entries(value)) {
+        visit(
+          child,
+          [...path, key],
+          label === ""
+            ? (labels.get(key) ?? labelOf(key))
+            : `${label} · ${labelOf(key)}`,
+          covered.filter(([first]) => first === key).map(([, ...rest]) => rest)
+        );
+      }
+      return;
+    }
+    if (
+      Array.isArray(value) &&
+      value.some((item) => typeof item === "object")
+    ) {
+      for (const [index, item] of value.entries()) {
+        visit(item, [...path, String(index)], `${label} ${index + 1}`, covered);
+      }
+      return;
+    }
+    const shown = valueOf(value);
+    const [key] = path;
+    if (shown !== undefined && key !== undefined) {
+      rows.push({
+        key: path.length === 1 ? key : JSON.stringify(path),
+        label,
+        value: shown,
+        ...(path.length === 1 ? placeOf(key, value, shown) : {}),
+      });
+    }
+  };
+  visit(held, [], "", [...paths, ...draft.shown.map((key) => [key])]);
+  return { rows, more: 0 };
+};
+
 /**
  * What a held call sends, as its card's rows: the tool's own description
  * first (`description`), then each property of `input` it doesn't
  * describe, in the input's order, labelled by its name. A property the
- * card shows elsewhere (`elsewhere`: a visit's address, what a draft
- * shows) is left out, and not counted. At most `summaryRows` rows; the
- * rest, and the empty values left out, are counted in `more`.
+ * card shows elsewhere (a visit's address) is left out, and not counted.
+ * At most `summaryRows` rows, with the rest and empty values in `more`.
  */
 export const summaryOf = (
   input: string,

@@ -1123,7 +1123,7 @@ describe("a chat's own page", () => {
     }).toStrictEqual({
       onItsWay: [expect.stringContaining("Queued")],
       queuedByCore: [expect.stringContaining("Queued")],
-      hidden: false,
+      hidden: true,
     });
   });
 
@@ -1442,7 +1442,7 @@ describe("a chat's own page", () => {
       asked,
       after: offered(),
       waiting: document.body.textContent.includes("Waiting for you"),
-      declined: document.body.textContent.includes("Declined"),
+      declined: document.body.textContent.includes("Cancelled"),
     }).toStrictEqual({
       empty: { stop: true, send: false, working: false },
       withText: { stop: false, send: true, working: false },

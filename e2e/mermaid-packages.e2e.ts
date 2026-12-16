@@ -57,6 +57,13 @@ test("a builder approves mermaid, and a page draws a diagram with it", async ({
     const card = page
       .getByRole("region", { name: "Package requests" })
       .filter({ hasText: "mermaid@11.17.2" });
+    const heading = card
+      .getByRole("button")
+      .filter({ hasText: `Packages for ${name}` });
+    await expect(heading).toBeVisible(drawn);
+    if ((await heading.getAttribute("aria-expanded")) === "false") {
+      await heading.click(drawn);
+    }
     await card
       .getByRole("button", { name: `Approve the packages for ${name}` })
       .click(drawn);

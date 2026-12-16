@@ -2429,7 +2429,7 @@ export const confirmActionSchema = z.strictObject({
   id: z.uuid(),
   inputHash: inputHashSchema,
   /**
-   * The texts the person changed on its card in their own chat, put in the
+   * The fields the person changed on its card in their own chat, put in the
    * input `inputHash` names as it is taken: what runs is what they saw.
    */
   edits: heldEditsSchema.optional(),

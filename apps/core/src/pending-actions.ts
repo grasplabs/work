@@ -271,7 +271,7 @@ const withServiceWordsCut = (error: unknown): unknown => {
  * made on (`via`), and the chat whose card made it (`inChat`), which
  * decides only that chat's own. `skipped`: a decline of one left unrun as
  * an earlier write on its chat app card failed, which its chat is told.
- * `edits`: the texts the person changed on that card before confirming.
+ * `edits`: the fields the person changed on that card before confirming.
  */
 interface Decided {
   via?: ChatPlatform;

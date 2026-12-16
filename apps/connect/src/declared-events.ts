@@ -16,7 +16,7 @@ import type {
 } from "@grasp-os/runtime/connector";
 import { isRecord } from "@grasp-os/shared/json";
 
-import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
+import { nativeConnector, releaseManifests } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
 import { eventServer } from "./connectors.ts";
@@ -162,9 +162,9 @@ export const declaredSyncOf = (type: string): DeclaredEvent | undefined =>
 
 /** The type of every sync the release's connectors declare. */
 export const declaredSyncTypes = (): string[] =>
-  nativeConnectors().flatMap(({ manifest }) =>
-    Object.entries(manifest.events ?? {}).flatMap(([name, { sync }]) =>
-      sync === true ? [`${manifest.name}${declaredTypeSeparator}${name}`] : []
+  releaseManifests().flatMap(({ name: connector, events = {} }) =>
+    Object.entries(events).flatMap(([name, { sync }]) =>
+      sync === true ? [`${connector}${declaredTypeSeparator}${name}`] : []
     )
   );
 

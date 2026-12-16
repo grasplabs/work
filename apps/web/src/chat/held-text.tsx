@@ -10,6 +10,8 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
+import type { RecipientEditor } from "./draft-people.tsx";
+
 // One text of a held call, on its card: read as plain words, and, where
 // its person may change it (`HeldEdits`), changed where it stands. The
 // field has no frame of its own: it lies on the very words it holds, a
@@ -36,6 +38,7 @@ const styles = stylex.create({
     fontFamily: font.sans,
     color: colors.foreground,
   },
+  xs: { fontSize: font.textXs, lineHeight: font.textXsLine },
   sm: { fontSize: font.textSm, lineHeight: font.textSmLine },
   base: { fontSize: font.textBase, lineHeight: font.textBaseLine },
   // A phone zooms in on a field with smaller words than these.
@@ -44,7 +47,11 @@ const styles = stylex.create({
     boxSizing: "border-box",
     paddingInline: space["2"],
     paddingBlock: space["1"],
-    fontSize: { default: null, [media.pointerCoarse]: size.inputTextTouch },
+    fontSize: {
+      default: "inherit",
+      [media.pointerCoarse]: size.inputTextTouch,
+    },
+    lineHeight: "inherit",
   },
   grows: { visibility: "hidden", pointerEvents: "none" },
   field: {
@@ -78,12 +85,11 @@ export const keyOfPlace = (place: Place): string => JSON.stringify(place);
 
 /** The texts of one call as its person has them now. */
 export interface Editing {
+  to?: RecipientEditor;
   /** What the text at `place` says now: as held, or as they changed it. */
   now: (place: Place | undefined, held: string) => string;
   /** Changes the text at `place`; none once the call is decided. */
-  change?: (place: Place, text: string) => void;
-  /** The ID of the field the card's Edit goes to, and the place it holds. */
-  first?: { id: string; key: string };
+  change?: (place: Place, text: string, held: string) => void;
 }
 
 /** Line ends, which a text of one line takes as a space. */
@@ -106,39 +112,32 @@ export const HeldText = ({
   place: Place | undefined;
   editing: Editing;
   lines?: boolean;
-  size?: "sm" | "base";
+  size?: "xs" | "sm" | "base";
 }) => {
-  const { change, first, now } = editing;
+  const { change, now } = editing;
   const text = now(place, held);
   if (change === undefined || place === undefined) {
     return <p {...stylex.props(styles.text, styles[textSize])}>{text}</p>;
   }
   return (
-    <div {...stylex.props(styles.place)}>
+    <div {...stylex.props(styles.place, styles[textSize])}>
       <div
         aria-hidden="true"
-        {...stylex.props(
-          styles.text,
-          styles[textSize],
-          styles.typed,
-          styles.grows
-        )}
+        {...stylex.props(styles.text, styles.typed, styles.grows)}
       >
         {/* A last line with nothing on it yet has its height too. */}
         {`${text}\u200B`}
       </div>
       <textarea
         aria-label={name}
-        id={first?.key === keyOfPlace(place) ? first.id : undefined}
         onChange={({ currentTarget: { value } }) => {
-          change(place, lines ? value : value.replaceAll(lineEnds, " "));
+          change(place, lines ? value : value.replaceAll(lineEnds, " "), held);
         }}
         rows={1}
         spellCheck
         value={text}
         {...stylex.props(
           styles.text,
-          styles[textSize],
           styles.typed,
           styles.field,
           focusField.default

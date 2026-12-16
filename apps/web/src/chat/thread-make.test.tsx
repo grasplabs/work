@@ -275,16 +275,26 @@ describe("making something in a chat's thread", () => {
     const card = document.querySelector(
       '[aria-label="Here\'s what Grasp will make"]'
     );
+    const review = card?.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Review the plan"]'
+    );
+    expect(review?.textContent).toContain("Month-end close");
+    expect(card?.textContent).toContain("Connect Outlook first");
+    act(() => {
+      review?.click();
+    });
+    await settle();
+    const sheet = document.querySelector('[role="dialog"]');
     const shown = {
-      parts: [...(card?.querySelectorAll("li") ?? [])].map(
+      parts: [...(sheet?.querySelectorAll("li") ?? [])].map(
         (each) => each.textContent
       ),
       connect: decodeURIComponent(
-        card
+        sheet
           ?.querySelector<HTMLAnchorElement>('a[href^="/connectors"]')
           ?.getAttribute("href") ?? ""
       ),
-      off: button("Build it")?.getAttribute("aria-disabled") === "true",
+      off: button("Build it")?.disabled,
     };
     connected.current = true;
     await act(async () => {
@@ -292,9 +302,12 @@ describe("making something in a chat's thread", () => {
       await Promise.resolve();
     });
     await settle();
-    const on = button("Build it")?.getAttribute("aria-disabled") !== "true";
+    const confirm = [...(sheet?.querySelectorAll("button") ?? [])].find(
+      (each) => each.textContent === "Build it"
+    );
+    const on = confirm?.disabled === false;
     await act(async () => {
-      button("Build it")?.click();
+      confirm?.click();
       await Promise.resolve();
     });
     await settle();

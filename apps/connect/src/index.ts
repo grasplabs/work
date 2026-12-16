@@ -129,6 +129,7 @@ import {
 } from "./client-connectors.ts";
 import { clock } from "./clock.ts";
 import { connectionOwners, personalAccounts } from "./connections.ts";
+import { manifestsFor } from "./connector-lookup.ts";
 import { connectorAt } from "./connector-providers.ts";
 import {
   actionShape,
@@ -1095,7 +1096,7 @@ export default class Connect
    * the normal path, once. Only with the capability core signed for
    * confirming this action for this person, from their session, once it
    * checked the permission and the context again; and only while the input
-   * is the one they were shown. The texts they changed on its card
+   * is the one they were shown. The fields they changed on its card
    * (`edits`) take their place in it first (`editedBy`), so everything
    * below checks, sends and records the input as it runs.
    *
@@ -1128,18 +1129,19 @@ export default class Connect
       if (inputHash !== held.inputHash) {
         throw connectErrors.create("connect.pending_changed");
       }
-      held = await editedBy(waiting, edits);
-      call = callOf(held);
       const connection = await connectionFor(
         this.env,
         claims,
         call.connectionId,
-        held
+        waiting
       );
+      const manifests = manifestsFor(this.env);
+      held = await editedBy(waiting, edits, manifests, connection);
+      call = callOf(held);
       // The files it attaches (GRA-887): only the bytes of the digests the
       // person was shown, checked before the action is taken, so bytes
       // that differ leave it waiting. None are kept with it.
-      await requireHeldFiles(this.env, connection, call, attachments);
+      await requireHeldFiles(manifests, connection, call, attachments);
       await requireUnpaused(this.env.DB, connection.id);
     } catch (error) {
       await auditRefusedDecision(

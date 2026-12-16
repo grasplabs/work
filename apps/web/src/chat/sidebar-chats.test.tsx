@@ -728,10 +728,20 @@ describe("renaming a recent chat from its row", () => {
       });
     });
 
+    const row = itemOf("chat-1");
+    const mark = (state: "working" | "unread") =>
+      row.querySelector(`[data-slot=sidebar-row-${state}] canvas`);
+    const canvas = mark("unread");
+    expect(canvas).toBeInstanceOf(HTMLCanvasElement);
+
     // Asked in again: the Working mark takes the dot's place, and the title
     // its regular weight.
     await push({ ...chatNamed("chat-1", "Month-end", true), unread: true });
     expect(bold("chat-1")).toBeFalsy();
+    expect(mark("working")).toBe(canvas);
+
+    await push({ ...chatNamed("chat-1", "Month-end"), unread: true });
+    expect(mark("unread")).toBe(canvas);
 
     // Read: no dot, nor the bold weight.
     await push(chatNamed("chat-1", "Month-end"));

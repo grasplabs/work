@@ -91,7 +91,16 @@ const nextTurn = async (provider: FakeProvider, go: () => Promise<unknown>) =>
 // What every chat is told, as Grasp ships it, with the company's files and
 // a builder's own file of the test above: each person's name as `<name>`.
 
-/** A builder's chat's shared part, before Grasp's docs. */
+/**
+ * `prompt` in the blocks it is sent in: what every chat of its kind
+ * shares, its code section last, then what is the chat's own.
+ */
+const inBlocks = (prompt: string): string[] => {
+  const end = prompt.indexOf("</code>") + "</code>".length;
+  return [prompt.slice(0, end), prompt.slice(end).trim()];
+};
+
+/** A builder's chat's prompt, before Grasp's docs. */
 const builderPrompt = `You are the Grasp assistant, in a chat with one person. You answer their questions, and you look things up or act for them with your tools. You act on their behalf and can do only what they may do, as far as you were given access in this workspace: when something is refused, say so, and don't try another way around it.
 
 Use the tool made for what you do when there is one: the person sees each as one line saying what you did. Write code only to compute, to read what no tool reads, and to check and test what you built.
@@ -360,8 +369,9 @@ describe("a chat's assistant", setUpTime, () => {
 
     expect({ builderWeb, memberWeb, memberTeams }).toStrictEqual({
       builderWeb: {
-        // The part every builder's chat shares, the docs last, then theirs.
-        system: [`${builderPrompt}\n\n${docsSection}`, builderChatPrompt],
+        system: inBlocks(
+          [builderPrompt, docsSection, builderChatPrompt].join("\n\n")
+        ),
         tools: [
           "codemode",
           "searchDocs",
@@ -404,7 +414,7 @@ describe("a chat's assistant", setUpTime, () => {
         model: "claude-sonnet-4-5",
       },
       memberWeb: {
-        system: [memberChatPrompt],
+        system: inBlocks(memberChatPrompt),
         tools: [
           "codemode",
           "searchBrain",
@@ -421,7 +431,7 @@ describe("a chat's assistant", setUpTime, () => {
         model: "claude-sonnet-4-5",
       },
       memberTeams: {
-        system: [memberTeamsPrompt],
+        system: inBlocks(memberTeamsPrompt),
         tools: [
           "codemode",
           "searchBrain",

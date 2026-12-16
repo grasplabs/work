@@ -139,6 +139,12 @@ const renderCard = async (
     await router.load();
   });
   await settled();
+  if (proposal.kind === "add_mcp") {
+    act(() => {
+      button("Review")?.click();
+    });
+    await settled();
+  }
   return { asked, sent, router };
 };
 
@@ -151,6 +157,44 @@ describe(ConnectorProposalCard, () => {
       root = undefined;
     }
     document.body.innerHTML = "";
+  });
+
+  it("discards edits on Cancel and lets the person review the original server again", async () => {
+    const { asked, sent } = await renderCard(
+      {
+        kind: "add_mcp",
+        name: "Granola",
+        url: "https://mcp.granola.ai/mcp",
+        auth: { kind: "oauth" },
+      },
+      undefined,
+      "client"
+    );
+    await type(field("Server URL"), "https://other.example/mcp");
+    act(() => {
+      button("Add MCP")?.click();
+    });
+    await settled();
+    await type(field("Client secret"), "vendor-issued");
+    act(() => {
+      button("Cancel")?.click();
+    });
+    await settled();
+    act(() => {
+      button("Review")?.click();
+    });
+    await settled();
+    expect(field("Server URL").value).toBe("https://mcp.granola.ai/mcp");
+    act(() => {
+      button("Add MCP")?.click();
+    });
+    await settled();
+    expect(asked).toStrictEqual([
+      "https://other.example/mcp",
+      "https://mcp.granola.ai/mcp",
+    ]);
+    expect(field("Client secret").value).toBe("");
+    expect(sent).toStrictEqual([]);
   });
 
   it("shows the name and the server URL for add_mcp, adds it on one click where the server takes Grasp as it is, and flips to Connect link", async () => {

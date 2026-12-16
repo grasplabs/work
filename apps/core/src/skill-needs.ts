@@ -26,7 +26,7 @@ import { z } from "zod";
  * built-in's name, a connector made from a URL's ID, or a client
  * connector's.
  */
-const providerSchema = z.union([
+export const skillProviderSchema = z.union([
   appProviderSchema,
   urlConnectorIdSchema,
   clientConnectorIdSchema,
@@ -34,7 +34,7 @@ const providerSchema = z.union([
 
 const needsSchema = z
   .strictObject({
-    connections: z.array(providerSchema).min(1).optional(),
+    connections: z.array(skillProviderSchema).min(1).optional(),
     tools: z.array(permissionActionSchema).min(1).optional(),
   })
   .optional();
@@ -125,6 +125,7 @@ export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
 //     alwaysInclude: true                # a policy every Home prompt holds
 //     only: true                         # for Home alone: no chat, App or
 //                                        # workflow lists, selects or reads it
+//     exclude: true                      # never for Home; chats may use it
 //
 // Like a need, it grants nothing: each tool is still the caller's own to
 // call, checked when it is called. Checked when a skill is written
@@ -137,8 +138,19 @@ const homeMetaSchema = z
     writeTools: z.array(permissionActionSchema).min(1).optional(),
     alwaysInclude: z.boolean().optional(),
     only: z.boolean().optional(),
+    exclude: z.boolean().optional(),
   })
-  .optional();
+  .optional()
+  .refine(
+    (value) =>
+      !(
+        value?.exclude === true &&
+        (value.only === true ||
+          value.alwaysInclude === true ||
+          value.readTools !== undefined ||
+          value.writeTools !== undefined)
+      )
+  );
 
 /** What a skill says of itself for Home; nothing of either when it says nothing. */
 export interface HomeSkillMeta {
@@ -147,6 +159,8 @@ export interface HomeSkillMeta {
   alwaysInclude: boolean;
   /** For Home alone (brain-skills.ts leaves it out everywhere else). */
   only: boolean;
+  /** Excluded from Home while remaining available to chats. */
+  exclude: boolean;
 }
 
 /**
@@ -167,5 +181,6 @@ export const homeSkillMetaOf = (text: string): HomeSkillMeta | null => {
     writeTools: parsed.data?.writeTools ?? [],
     alwaysInclude: parsed.data?.alwaysInclude ?? false,
     only: parsed.data?.only ?? false,
+    exclude: parsed.data?.exclude ?? false,
   };
 };
