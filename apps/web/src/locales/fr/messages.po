@@ -682,6 +682,10 @@ msgstr "{count, plural, one {Ouvrir une page web sur {where}} other {Ouvrir des 
 msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
 msgstr "{count, plural, one {Lecture de # tâche} other {Lecture de # tâches}}"
 
+#: src/home/home-mail-stack.ts
+msgid "{count, plural, one {Review # draft} other {Review # drafts}}"
+msgstr "{count, plural, one {Vérifier # brouillon} other {Vérifier # brouillons}}"
+
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {Saving leaves {readers} broken until it's changed.} other {Saving leaves {readers} broken until they're changed.}}"
 msgstr "{count, plural, one {Enregistrer empêche {readers} de fonctionner jusqu’à sa modification.} other {Enregistrer empêche {readers} de fonctionner jusqu’à leur modification.}}"
@@ -1844,6 +1848,10 @@ msgstr "{title} sur {connection}"
 #: src/frame/ui-words.tsx
 msgid "{title}: Show the sections"
 msgstr "{title} : afficher les sections"
+
+#: src/home/home-draft-bundle.tsx
+msgid "{to} +{others}"
+msgstr "{to} +{others}"
 
 #: src/brain/interviews.tsx
 msgid "{toSend, plural, one {# link to send} other {# links to send}}"
@@ -4687,6 +4695,7 @@ msgid "Bars"
 msgstr "Barres"
 
 #: src/chat/call-body.tsx
+#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Bcc"
@@ -5225,6 +5234,7 @@ msgid "Caution"
 msgstr "Attention"
 
 #: src/chat/call-body.tsx
+#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Cc"
@@ -9981,6 +9991,11 @@ msgstr "Trouvé dans {source}"
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
 msgstr "Fréquence"
+
+#: src/home/home-draft-bundle.tsx
+msgctxt "an email's field"
+msgid "From"
+msgstr "De"
 
 #: src/inbox/decision-confirmation.tsx
 msgctxt "where a decision comes from"
@@ -21297,6 +21312,7 @@ msgid "Stored encrypted. Only the last four characters remain visible."
 msgstr "Stockée de manière chiffrée. Seuls les quatre derniers caractères restent visibles."
 
 #: src/chat/call-body.tsx
+#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Subject"
@@ -24686,6 +24702,7 @@ msgid "To"
 msgstr "Au"
 
 #: src/chat/call-body.tsx
+#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -25458,6 +25475,11 @@ msgstr "Import en cours…"
 #: src/brain/sources-page.tsx
 msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Fichiers importés partagés avec une équipe ou tout le monde, que seul un administrateur peut effacer."
+
+#: src/home/home-card-head.tsx
+#: src/home/home-draft-bundle.tsx
+msgid "Urgent"
+msgstr "Urgent"
 
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."

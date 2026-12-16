@@ -128,8 +128,12 @@ export const openHome = async ({
   paused = false,
   unmade = {},
   sendRefusals = [],
+  beforeSend,
+  beforePrepare,
 }: {
   items: WaitingItem[];
+  beforeSend?: Promise<null>;
+  beforePrepare?: Promise<null>;
   /** Optional Home brief metadata on the feed. */
   brief?: Partial<WaitingBriefMeta>;
   /** Items added when Look again (`home.makeBrief`) runs. */
@@ -520,7 +524,7 @@ export const openHome = async ({
       },
       prepareCards: async (input: (typeof prepares)[number]) => {
         prepares.push(input);
-        await Promise.resolve();
+        await beforePrepare;
         return {
           cards: Object.fromEntries(
             input.itemIds.map((id): [string, PreparedCard] => {
@@ -541,6 +545,7 @@ export const openHome = async ({
       },
       sendReply: async (input: (typeof replies)[number]) => {
         replies.push(input);
+        await beforeSend;
         const refusal = refusals.shift();
         if (refusal !== undefined) {
           throw homePreferencesErrors.create(refusal);
