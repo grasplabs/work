@@ -8426,7 +8426,7 @@ msgstr "Rédiger et programmer des posts et des threads"
 
 #: src/connections/descriptions.ts
 msgid "Draft and schedule social media posts"
-msgstr "Rédiger et programmer des publications sociales"
+msgstr "Rédiger et programmer des publications sur les réseaux sociaux"
 
 #: src/connections/descriptions.ts
 msgid "Draft email broadcasts and manage subscribers"
@@ -8443,7 +8443,7 @@ msgstr "Rédiger un skill"
 
 #: src/connections/descriptions.ts
 msgid "Draft social posts for team review"
-msgstr "Préparer des publications sociales à faire relire par l'équipe"
+msgstr "Préparer des publications sur les réseaux sociaux à faire relire par l'équipe"
 
 #: src/connections/connector-prompts.ts
 msgid "Draft three subject lines for our next campaign, each in a different tone"
@@ -13700,10 +13700,6 @@ msgid "Manage contacts, deals, and pipelines"
 msgstr "Gérer contacts, affaires et pipelines"
 
 #: src/connections/descriptions.ts
-msgid "Manage contacts, email campaigns, and deals"
-msgstr "Gérer les contacts, les campagnes e-mail et les affaires"
-
-#: src/connections/descriptions.ts
 msgid "Manage deals and pipelines from Gmail"
 msgstr "Gérer affaires et pipelines depuis Gmail"
 
@@ -17278,11 +17274,11 @@ msgstr "Plan"
 
 #: src/connections/descriptions.ts
 msgid "Plan social posts and answer comments"
-msgstr "Planifier des publications sociales et répondre aux commentaires"
+msgstr "Planifier des publications sur les réseaux sociaux et répondre aux commentaires"
 
 #: src/connections/descriptions.ts
 msgid "Plan social posts and check their results"
-msgstr "Planifier des publications sociales et voir leurs résultats"
+msgstr "Planifier des publications sur les réseaux sociaux et voir leurs résultats"
 
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
@@ -17710,10 +17706,6 @@ msgstr "Requêtes de {app}"
 #: src/activity/pending.tsx
 msgid "Queries, mutations and actions of {app}"
 msgstr "Requêtes, mutations et actions de {app}"
-
-#: src/connections/descriptions.ts
-msgid "Query marketing data across ad platforms"
-msgstr "Interroger les données marketing des plateformes publicitaires"
 
 #: src/workflows/step-inspector.tsx
 msgid "Question"
@@ -19708,11 +19700,11 @@ msgstr "Planning de {workflow}"
 
 #: src/connections/descriptions.ts
 msgid "Schedule social posts and compare their results"
-msgstr "Programmer des publications sociales et comparer leurs résultats"
+msgstr "Programmer des publications sur les réseaux sociaux et comparer leurs résultats"
 
 #: src/connections/descriptions.ts
 msgid "Schedule social posts and track performance"
-msgstr "Programmer des publications sociales et suivre leurs performances"
+msgstr "Programmer des publications sur les réseaux sociaux et suivre leurs performances"
 
 #: src/onboarding/team-step.tsx
 msgid "Schedule the interviews"
@@ -20591,7 +20583,7 @@ msgstr "Libellé d’erreur court"
 
 #: src/connections/descriptions.ts
 msgid "Shorten links and see their clicks"
-msgstr "Raccourcir des liens et voir leurs clics"
+msgstr "Raccourcir des liens et suivre les clics"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
@@ -28124,7 +28116,7 @@ msgstr "Rédige chaque semaine un court rapport sur ce qui a été fait, ce qui 
 
 #: src/connections/descriptions.ts
 msgid "Write and optimize articles for search"
-msgstr "Rédiger et optimiser des articles pour la recherche"
+msgstr "Rédiger et optimiser des articles pour les moteurs de recherche"
 
 #: src/brain/skills-page.tsx
 msgid "Write down how something is done here, and Grasp follows it."

@@ -88,10 +88,6 @@ export const ownDescriptions: Readonly<
       msg`Look up companies and contacts, billed per record`,
       "Look up companies and contacts, billed per record"
     ),
-    brevo: tagline(
-      msg`Manage contacts, email campaigns, and deals`,
-      "Manage contacts, email campaigns, and deals"
-    ),
     buffer: tagline(
       msg`Draft and schedule social media posts`,
       "Draft and schedule social media posts"
@@ -341,10 +337,6 @@ export const ownDescriptions: Readonly<
     streak: tagline(
       msg`Manage deals and pipelines from Gmail`,
       "Manage deals and pipelines from Gmail"
-    ),
-    supermetrics: tagline(
-      msg`Query marketing data across ad platforms`,
-      "Query marketing data across ad platforms"
     ),
     supernormal: tagline(
       msg`Look up meetings and group them into projects`,

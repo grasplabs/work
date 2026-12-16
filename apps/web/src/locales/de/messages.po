@@ -8430,7 +8430,7 @@ msgstr "Social-Media-Beiträge entwerfen und planen"
 
 #: src/connections/descriptions.ts
 msgid "Draft email broadcasts and manage subscribers"
-msgstr "E-Mail-Rundschreiben entwerfen und Abonnenten verwalten"
+msgstr "Newsletter entwerfen und Abonnenten verwalten"
 
 #: src/connections/descriptions.ts
 msgid "Draft newsletters and manage email contacts"
@@ -13700,10 +13700,6 @@ msgid "Manage contacts, deals, and pipelines"
 msgstr "Kontakte, Deals und Pipelines verwalten"
 
 #: src/connections/descriptions.ts
-msgid "Manage contacts, email campaigns, and deals"
-msgstr "Kontakte, E-Mail-Kampagnen und Deals verwalten"
-
-#: src/connections/descriptions.ts
 msgid "Manage deals and pipelines from Gmail"
 msgstr "Deals und Pipelines aus Gmail verwalten"
 
@@ -17711,10 +17707,6 @@ msgstr "Abfragen von {app}"
 msgid "Queries, mutations and actions of {app}"
 msgstr "Abfragen, Mutationen und Aktionen von {app}"
 
-#: src/connections/descriptions.ts
-msgid "Query marketing data across ad platforms"
-msgstr "Marketingdaten aus allen Werbeplattformen abfragen"
-
 #: src/workflows/step-inspector.tsx
 msgid "Question"
 msgstr "Frage"
@@ -18808,7 +18800,7 @@ msgstr "Start-ups und die Menschen dahinter recherchieren"
 
 #: src/connections/descriptions.ts
 msgid "Research, write, and optimize search content"
-msgstr "Suchmaschineninhalte recherchieren, schreiben und optimieren"
+msgstr "Inhalte für Suchmaschinen recherchieren, schreiben und optimieren"
 
 #: ../research/client/words.ts
 msgid "Reserved"

@@ -13700,10 +13700,6 @@ msgid "Manage contacts, deals, and pipelines"
 msgstr "Contacten, deals en pipelines beheren"
 
 #: src/connections/descriptions.ts
-msgid "Manage contacts, email campaigns, and deals"
-msgstr "Contacten, e-mailcampagnes en deals beheren"
-
-#: src/connections/descriptions.ts
 msgid "Manage deals and pipelines from Gmail"
 msgstr "Deals en pipelines vanuit Gmail beheren"
 
@@ -17710,10 +17706,6 @@ msgstr "Queries van {app}"
 #: src/activity/pending.tsx
 msgid "Queries, mutations and actions of {app}"
 msgstr "Queries, mutaties en acties van {app}"
-
-#: src/connections/descriptions.ts
-msgid "Query marketing data across ad platforms"
-msgstr "Marketingdata van al je advertentieplatforms opvragen"
 
 #: src/workflows/step-inspector.tsx
 msgid "Question"

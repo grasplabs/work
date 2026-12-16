@@ -179,14 +179,6 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://api.blitz-api.ai/mcp", registration: "dcr" },
   },
   {
-    // The server of all of Brevo's features; it has one per feature too. Email,
-    // SMS and WhatsApp sends can use the company's credits (its pricing page).
-    name: "brevo",
-    title: "Brevo",
-    catalog: { group: "Marketing", categories: ["Email marketing", "CRM"] },
-    mcp: { url: "https://mcp.brevo.com/v1/brevo/mcp", registration: "dcr" },
-  },
-  {
     name: "buffer",
     title: "Buffer",
     catalog: { group: "Marketing", categories: ["Social media"] },
@@ -570,13 +562,19 @@ export const vendorServers: readonly VendorServer[] = [
     mcp: { url: "https://app.kit.com/mcp", registration: "dcr" },
   },
   {
+    // Klaviyo bills AI credits, one of its tools answers analytics questions,
+    // and no page of its own says calls through the server are free.
     name: "klaviyo",
     title: "Klaviyo",
     catalog: {
       group: "Marketing",
       categories: ["Email marketing", "SMS marketing"],
     },
-    mcp: { url: "https://mcp.klaviyo.com/mcp", registration: "dcr" },
+    mcp: {
+      url: "https://mcp.klaviyo.com/mcp",
+      registration: "dcr",
+      paid: true,
+    },
   },
   {
     // Enriching leads spends the company's credits, also when a lead enters or
@@ -1227,15 +1225,6 @@ export const vendorServers: readonly VendorServer[] = [
     title: "Superhuman Mail",
     catalog: { group: "Email and calendar", categories: ["Email", "Calendar"] },
     mcp: { url: "https://mcp.mail.superhuman.com/mcp", registration: "dcr" },
-  },
-  {
-    // Chats with other AI apps use none of its AI credits (its pricing page).
-    // New ad campaigns start paused; one that is turned on spends the company's
-    // ad budget.
-    name: "supermetrics",
-    title: "Supermetrics",
-    catalog: { group: "Data and analytics", categories: ["Marketing data"] },
-    mcp: { url: "https://mcp.supermetrics.com/mcp", registration: "dcr" },
   },
   {
     name: "supernormal",
