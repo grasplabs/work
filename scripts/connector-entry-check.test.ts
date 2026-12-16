@@ -28,6 +28,8 @@ const url = "https://mcp.vendor.test/mcp";
 const issuer = "https://login.vendor.test";
 const resourceUrl =
   "https://mcp.vendor.test/.well-known/oauth-protected-resource/mcp";
+const originsUrl =
+  "https://mcp.vendor.test/.well-known/oauth-protected-resource";
 const issuerUrl = `${issuer}/.well-known/oauth-authorization-server`;
 
 const resource = {
@@ -35,6 +37,7 @@ const resource = {
   authorization_servers: [issuer],
   scopes_supported: ["write", "read"],
 };
+const originsResource = { ...resource, resource: "https://mcp.vendor.test" };
 const authorizationServer = {
   issuer,
   authorization_endpoint: `${issuer}/authorize`,
@@ -188,6 +191,43 @@ const verdicts = {
   "a client ID metadata document": [
     vendor(document),
     "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
+  ],
+  "metadata that names its origin as its resource": [
+    networkOf({
+      [url]: mcp(),
+      [resourceUrl]: json(originsResource),
+      [originsUrl]: json(originsResource),
+      [issuerUrl]: json({ ...authorizationServer, ...document }),
+    }),
+    "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
+  ],
+  "metadata that names its origin, which its origin's doesn't": [
+    networkOf({
+      [url]: mcp(),
+      [resourceUrl]: json(originsResource),
+      [issuerUrl]: json({ ...authorizationServer, ...document }),
+    }),
+    "cannot be added with a sign-in: connect refuses its protected-resource metadata",
+  ],
+  "metadata that names its origin, whose own is down": [
+    networkOf({
+      [url]: mcp(),
+      [resourceUrl]: json(originsResource),
+      [originsUrl]: status(503),
+      [issuerUrl]: json({ ...authorizationServer, ...document }),
+    }),
+    "could not check: its protected-resource metadata answered 503",
+  ],
+  "metadata that names another path as its resource": [
+    networkOf({
+      [url]: mcp(),
+      [resourceUrl]: json({
+        ...resource,
+        resource: "https://mcp.vendor.test/other",
+      }),
+      [issuerUrl]: json({ ...authorizationServer, ...document }),
+    }),
+    "cannot be added with a sign-in: connect refuses its protected-resource metadata",
   ],
   "no way for a client to register": [
     vendor({}),

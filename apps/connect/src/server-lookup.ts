@@ -62,7 +62,11 @@ import { firstSignIn } from "./mcp-discovery.ts";
 //   itself that issuer. The addresses it lists for signing in must be public
 //   names as well, and are asked nothing.
 // - A host that answers 401 to everything passes for a server. It is one
-//   only when its metadata names that exact address as its resource.
+//   only when its metadata names that exact address as its resource. An
+//   address an admin typed may name a parent of it (mcp-discovery.ts); one
+//   guessed here may not, as a host that names itself whole says nothing of
+//   which of its paths has the server, or whether it is an MCP server at
+//   all. Such a vendor isn't found here, and is added by its address.
 // - Connect as a scanner. Only an admin may ask, checked in core and again
 //   here; they choose a domain, never a host, port or path; the addresses
 //   are three, asked in turn within one deadline, each answer capped. The

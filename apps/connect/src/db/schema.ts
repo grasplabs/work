@@ -360,9 +360,9 @@ export const connectors = sqliteTable(
     /** A connector made from a URL: its version. None for a built-in. */
     version: text().references(() => connectorVersions.id),
     /**
-     * The `resource` its metadata names (RFC 9728), the same URL as the
-     * server's spelled as the server spells it: what its sign-in asks
-     * tokens for (RFC 8707). None for a key.
+     * The `resource` its metadata names (RFC 9728), the server's URL or a
+     * parent of it (src/mcp-discovery.ts): what its sign-in asks tokens
+     * for (RFC 8707). None for a key.
      */
     resource: text(),
     auth: text({ enum: ["oauth", "header"] }).notNull(),

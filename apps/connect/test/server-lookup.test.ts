@@ -61,6 +61,22 @@ const foundWith = async (
 const challenge = (header = "Bearer"): Response =>
   new Response(null, { status: 401, headers: { "www-authenticate": header } });
 
+/**
+ * Stands a host up at `origin` that asks for a sign-in at every path, and
+ * whose one document of metadata, its origin's own, names `resource`.
+ */
+const signsInEverywhere = (origin: string, resource: string): void => {
+  signInServer(origin, { path: "/", resource: { resource } });
+  const root = servers.get(origin);
+  servers.set(origin, async (request) => {
+    const { pathname } = new URL(request.url);
+    const answer = pathname.startsWith("/.well-known/")
+      ? await root?.(request)
+      : challenge();
+    return answer ?? new Response("Not Found", { status: 404 });
+  });
+};
+
 describe("an app's server, looked for by its website", () => {
   it("is found at the first usual address that has one, with where people sign in, and nothing is registered or kept", async () => {
     dns.set("login.example.net", ["34.120.10.5"]);
@@ -202,6 +218,24 @@ describe("an app's server, looked for by its website", () => {
       unsafe: null,
       inside: null,
       askedInside: [],
+    });
+  });
+
+  it("is not an address whose host names itself whole, though the one to add it by may", async () => {
+    signsInEverywhere("https://api.example.com", "https://api.example.com");
+    const { found: api } = await find("example.com");
+    const typed = await exports.default.checkServer({
+      person: admin(),
+      url: "https://api.example.com/mcp",
+    });
+    // Its server is at its root, so that is where it is found.
+    signsInEverywhere("https://mcp.example.com", "https://mcp.example.com");
+    const { found: root } = await find("example.com");
+
+    expect({ api, typed: typed.signIn, root: root?.url }).toStrictEqual({
+      api: null,
+      typed: "client",
+      root: "https://mcp.example.com/",
     });
   });
 

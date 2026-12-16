@@ -232,6 +232,7 @@ export const serverOf = (row: ConnectorRow): ConnectorServer => ({
   url: row.url,
   auth: row.auth,
   header: row.header,
+  resource: row.resource,
   issuer: row.issuer,
   authorizationEndpoint: row.authorizationEndpoint,
   tokenEndpoint: row.tokenEndpoint,
@@ -249,6 +250,7 @@ export const sameServer = (
   row?.url === server.url &&
   row.auth === server.auth &&
   row.header === server.header &&
+  row.resource === server.resource &&
   row.issuer === server.issuer &&
   row.authorizationEndpoint === server.authorizationEndpoint &&
   row.tokenEndpoint === server.tokenEndpoint &&
@@ -270,7 +272,7 @@ export const stillServes = async (
 
 /** Connector row `server` as it was read, as SQL: none moved or replaced since. */
 const asIs = (server: ConnectorServer): SQL =>
-  sql`${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header} AND ${connectors.issuer} IS ${server.issuer} AND ${connectors.authorizationEndpoint} IS ${server.authorizationEndpoint} AND ${connectors.tokenEndpoint} IS ${server.tokenEndpoint} AND ${connectors.revocationEndpoint} IS ${server.revocationEndpoint} AND ${connectors.registration} IS ${server.registration} AND ${connectors.clientId} IS ${server.clientId} AND (${connectors.clientSecret} IS NOT NULL) = ${server.secretKept ? 1 : 0}`;
+  sql`${connectors.id} = ${server.id} AND ${connectors.url} = ${server.url} AND ${connectors.auth} = ${server.auth} AND ${connectors.header} IS ${server.header} AND ${connectors.resource} IS ${server.resource} AND ${connectors.issuer} IS ${server.issuer} AND ${connectors.authorizationEndpoint} IS ${server.authorizationEndpoint} AND ${connectors.tokenEndpoint} IS ${server.tokenEndpoint} AND ${connectors.revocationEndpoint} IS ${server.revocationEndpoint} AND ${connectors.registration} IS ${server.registration} AND ${connectors.clientId} IS ${server.clientId} AND (${connectors.clientSecret} IS NOT NULL) = ${server.secretKept ? 1 : 0}`;
 
 /** That the connector's row still holds `server`, as SQL, for a write. */
 export const serverStands = (server: ConnectorServer): SQL =>
@@ -962,7 +964,8 @@ const providerOf = async (
       : { revocationEndpoint: row.revocationEndpoint }),
     scopes: row.scopes?.split(" ") ?? [],
     scopeSeparator: " ",
-    // RFC 8707: every token is asked for this server alone.
+    // RFC 8707: every token is asked for the resource the server's
+    // metadata names: the server, or a parent of it (mcp-discovery.ts).
     authorizationParams: () => ({ resource: row.resource ?? row.url }),
     tokenParams: { resource: row.resource ?? row.url },
     issuer: { id: issuer, inAnswers: row.issParameter === true },
