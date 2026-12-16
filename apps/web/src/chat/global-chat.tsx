@@ -221,12 +221,17 @@ const isEmptyDraft = ({
   text,
   mentions,
   files,
+  inlineFiles,
 }: {
   text: string;
   mentions: readonly unknown[];
   files: readonly unknown[];
+  inlineFiles?: readonly unknown[];
 }): boolean =>
-  text.trim() === "" && mentions.length === 0 && files.length === 0;
+  text.trim() === "" &&
+  mentions.length === 0 &&
+  files.length === 0 &&
+  (inlineFiles?.length ?? 0) === 0;
 
 /**
  * The App the chat in `slot` is about, if it is an App's (`about`), and

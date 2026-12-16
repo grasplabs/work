@@ -432,6 +432,64 @@ describe(ChatThread, () => {
     });
   });
 
+  it("shows queued attachments once while sending and after core takes the queue", async () => {
+    await thread(
+      [asked],
+      { text: "Four", reasoning: "", code: [], tools: [] },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [
+        {
+          id: "7",
+          text: "/Check [Image: before.png] against [File: literal.txt]",
+          mentions: [{ kind: "skill", id: "check", label: "Check" }],
+          files: [
+            {
+              id: "picture",
+              name: "before.png",
+              type: "png",
+              bytes: 42,
+              createdAt: asked.at,
+            },
+          ],
+        },
+      ],
+      {
+        text: "[File: notes.txt]",
+        files: [{ id: "local", file: new File(["notes"], "notes.txt") }],
+        mentions: [],
+        at: asked.at,
+        queues: true,
+        alreadyQueued: 0,
+        key: "key",
+        owner: "box",
+        fromBox: true,
+        state: "sending",
+      }
+    );
+    const waiting = [
+      ...document.querySelectorAll('[data-slot="message"]'),
+    ].slice(-2);
+    expect(
+      waiting.map((row) => ({
+        file: row.querySelector('[data-slot="attachment-title"]')?.textContent,
+        bubble: row.querySelector('[data-slot="bubble"]')?.textContent,
+        queued: row.textContent.includes("Queued"),
+      }))
+    ).toStrictEqual([
+      {
+        file: "before.png",
+        bubble: "/Check against [File: literal.txt]",
+        queued: true,
+      },
+      { file: "notes.txt", bubble: undefined, queued: true },
+    ]);
+  });
+
   it("says under a call of remember who or what it is about, when it isn't the person", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread([
@@ -1047,7 +1105,7 @@ describe(ChatThread, () => {
       titles: [
         ...document.querySelectorAll('[data-slot="attachment-title"]'),
       ].map((node) => node.textContent),
-      words: [...document.querySelectorAll('[data-slot="bubble"]')].map(
+      words: [...document.querySelectorAll('[data-slot="bubble-content"]')].map(
         (node) => node.textContent
       ),
     }).toStrictEqual({

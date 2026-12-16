@@ -22,7 +22,6 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { useAdmin } from "../use-admin.ts";
 import { useCore } from "../use-core.ts";
 import { fileReference } from "./chat-files.tsx";
-import type { PendingFile } from "./pending-question.ts";
 import {
   marks,
   MentionRow,
@@ -30,6 +29,7 @@ import {
   tokenMark,
   triggerOf,
 } from "./mention-pills.tsx";
+import type { PendingFile } from "./pending-question.ts";
 
 export type BoxValue = NonNullable<PromptInputProps["value"]>;
 type BoxToken = Exclude<BoxValue[number], string>;
@@ -263,7 +263,11 @@ const labelOf = (token: BoxToken) =>
 
 export const mentionsOf = (value: BoxValue): BoxMention[] =>
   value.flatMap((token) => {
-    if (typeof token === "string" || token.type === "attachment" || !token.value.includes(":")) {
+    if (
+      typeof token === "string" ||
+      token.type === "attachment" ||
+      !token.value.includes(":")
+    ) {
       return [];
     }
     const kind = kindOf(token);
@@ -291,12 +295,16 @@ export const boxCodec = {
     defaultCodec
       .parse(text)
       .map((part) =>
-        typeof part !== "string" && part.type === "attachment" ? part.label : part
+        typeof part !== "string" && part.type === "attachment"
+          ? part.label
+          : part
       ),
 };
 
 export const wordsOf = (part: BoxValue[number]): string =>
-  typeof part === "string" ? part : `${triggerOf(kindOf(part))}${labelOf(part)}`;
+  typeof part === "string"
+    ? part
+    : `${triggerOf(kindOf(part))}${labelOf(part)}`;
 
 /** The text sent to core, with each reference where the person put it. */
 export const textOf = (value: BoxValue): string =>

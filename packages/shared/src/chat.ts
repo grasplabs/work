@@ -361,9 +361,8 @@ export const chatFilePath = (chatId: string, fileId: string): string =>
 export interface ChatFile {
   id: string;
   /**
-   * The file's name, as it was attached. A question's text names a
-   * picture by its ID, as the composer wrote it
-   * (`@[Image 1](attachment:<id>)`), kept as it was asked.
+   * The file's name as attached. Inline references in the question use
+   * `[Image: name]` or `[File: name]` in the order the files are sent.
    */
   name: string;
   /** Its type: one of {@link chatFileTypes}, or a picture's (`chatFilePath`). */
@@ -1337,6 +1336,8 @@ export interface ChatQueued {
   id: string;
   /** The person's own words. */
   text: string;
+  /** The same file cards the question will show once taken. */
+  files?: ChatFile[];
 }
 
 /**

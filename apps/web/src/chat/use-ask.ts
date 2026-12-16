@@ -10,7 +10,7 @@ import type { ChatMake, ChatStart } from "@grasp-os/shared/chat";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
@@ -52,6 +52,7 @@ import {
   usePending,
 } from "./pending-question.ts";
 import type { PendingFile, PendingQuestion } from "./pending-question.ts";
+import { quoteOf } from "./quote.ts";
 import { useReconnecting } from "./reconnecting.ts";
 
 // Asking in a chat, from the chat page or the chat dock on any other page:
@@ -154,7 +155,7 @@ const filesBack = (
   pending: PendingQuestion,
   own: readonly PendingFile[]
 ): { files: readonly PendingFile[]; problem: string | undefined } => {
-  const shift = (pending.draftText ?? pending.text).length + 2;
+  const shift = quoteOf(pending.draftText ?? pending.text).words.length + 2;
   const back = [
     ...pending.files,
     ...own.map((each) =>
@@ -347,10 +348,19 @@ export const useAsk = (
   // it stopped in may have gone (dictation.ts).
   const [stopped, setStopped] = useState<Problem>();
   const stopNote: StopNote = [stopped, setStopped];
-  // What the person mentioned in the box (`/` and `@`), each once, is the draft's
-  // too: what the question names exactly, beside its words, and the chips
-  // the box shows.
   const [files, setFiles] = useState<readonly PendingFile[]>([]);
+  // Two picker or editor changes can arrive before React commits either.
+  // Reserve only what the editor accepted and sync on a send, return or chat switch.
+  const latestFiles = useRef(files);
+  useLayoutEffect(() => {
+    latestFiles.current = files;
+  }, [files]);
+  const changeFiles = (
+    update: (now: readonly PendingFile[]) => readonly PendingFile[]
+  ) => {
+    latestFiles.current = update(latestFiles.current);
+    setFiles(update);
+  };
   // Why a file the person chose stays out of the box.
   const [fileProblem, setFileProblem] = useState<string>();
   // Why the question the box took back didn't go, until the next is sent.
@@ -473,10 +483,10 @@ export const useAsk = (
     const added = chosen
       .filter((file) => problemOf(file) === undefined)
       .map((file) => ({ id: crypto.randomUUID(), file }));
-    const room = chatFilesPerQuestionMax - files.length;
+    const room = chatFilesPerQuestionMax - latestFiles.current.length;
     const accepted = added.slice(0, Math.max(0, room));
     if (insert === undefined) {
-      setFiles([...files, ...accepted]);
+      changeFiles((now) => [...now, ...accepted]);
     } else {
       // Only a committed editor change adds a file. The editor may reject
       // or shorten the insertion at its character limit.
@@ -533,7 +543,7 @@ export const useAsk = (
     const key = questionKeyFor(unsent.current, question, askedAs);
     const draftText = fromBox ? text : question;
     const { chatId: askedIn, start } = chatFor(chatId, unsent.current, key, {
-      title: seedTitleOf(draftText.trim() || question),
+      title: seedTitleOf(question),
       ...purpose,
     });
     if (start !== undefined) {
@@ -558,7 +568,7 @@ export const useAsk = (
       // Clears the box only of what was sent from it: asking again sends
       // an earlier question, and a draft the person started stays.
       changeDraft((now) => (now.text === text ? emptyDraft : now));
-      setFiles((now) => now.filter((each) => !carried.includes(each)));
+      changeFiles((now) => now.filter((each) => !carried.includes(each)));
     }
     // A new chat is the open one, unless another was opened meanwhile, and
     // its page opens, once its first call is on its way: a read of it
@@ -813,10 +823,11 @@ export const useAsk = (
       onAttach: attach,
       inlineFiles: files.filter((each) => each.offset !== undefined),
       onInlineFiles: (next: readonly PendingFile[]) => {
-        if (next.length === 0 && files.length === 0) {
+        const { current } = latestFiles;
+        if (next.length === 0 && current.length === 0) {
           return;
         }
-        for (const each of files) {
+        for (const each of current) {
           if (
             each.offset !== undefined &&
             !next.some(({ id }) => id === each.id)
@@ -824,13 +835,13 @@ export const useAsk = (
             discard(each.id);
           }
         }
-        setFiles([
+        changeFiles((now) => [
           ...next,
-          ...files.filter((each) => each.offset === undefined),
+          ...now.filter((each) => each.offset === undefined),
         ]);
       },
       onRemoveFile: (id: string) => {
-        setFiles((now) => now.filter((each) => each.id !== id));
+        changeFiles((now) => now.filter((each) => each.id !== id));
         discard(id);
       },
       onSend: (question: string) => {

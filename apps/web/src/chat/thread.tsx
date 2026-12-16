@@ -769,8 +769,11 @@ type Row =
       kind: "queued";
       id: string;
       at?: undefined;
-      text: string;
-      mentions?: readonly ShownMention[] | undefined;
+      message: {
+        text: string;
+        mentions?: readonly ShownMention[];
+        files?: readonly CardFile[];
+      };
       /** Only on the newest: has Grasp take them all now. */
       onSendNow: (() => void) | undefined;
       /** A change waits for the person: it is answered once they decide. */
@@ -1221,7 +1224,7 @@ const withCutOff = (
   );
 
 /** When a message was sent: the time of day, beside it while it is pointed at. */
-const SentAt = ({ at, style }: { at: string; style: LayoutStyle }) => (
+const SentAt = ({ at, style }: { at: string; style?: LayoutStyle }) => (
   <MessageFooter style={style}>
     <time dateTime={at}>{formatTime(at)}</time>
   </MessageFooter>
@@ -1236,6 +1239,13 @@ const AnsweredOnceDecided = () => (
     <Trans>This is answered once you decide on the change.</Trans>
   </Text>
 );
+
+const QuestionFiles = ({ files }: { files: readonly CardFile[] | undefined }) =>
+  files === undefined || files.length === 0 ? null : (
+    <div {...stylex.props(styles.files)}>
+      <FileCards files={files} />
+    </div>
+  );
 
 /**
  * What the person asked, in their bubble: their answers to the agent's
@@ -1267,33 +1277,33 @@ const Question = ({
   return (
     <Message align="end">
       <MessageContent>
-        {message.files === undefined || message.files.length === 0 ? null : (
-          <div {...stylex.props(styles.files)}>
-            <FileCards files={message.files} />
-          </div>
-        )}
+        <QuestionFiles files={message.files} />
         {quote === undefined ? null : <QuotedOver quote={quote} />}
-        {visible === "" ? <SentAt at={message.at} /> : <Bubble align="end" variant="tinted">
-          <BubbleContent>
-            {answered === undefined ? (
-              <MentionText text={visible} mentions={message.mentions} />
-            ) : (
-              <dl {...stylex.props(styles.answered)}>
-                {answered.map(({ question, answer }) => (
-                  <div key={question} {...stylex.props(styles.answeredPair)}>
-                    <dt>
-                      <Text color="muted" size="sm">
-                        {question}
-                      </Text>
-                    </dt>
-                    <dd {...stylex.props(styles.flat)}>{answer}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </BubbleContent>
-          <SentAt at={message.at} style={styles.sentAt} />
-        </Bubble>}
+        {visible === "" ? (
+          <SentAt at={message.at} />
+        ) : (
+          <Bubble align="end" variant="tinted">
+            <BubbleContent>
+              {answered === undefined ? (
+                <MentionText text={visible} mentions={message.mentions} />
+              ) : (
+                <dl {...stylex.props(styles.answered)}>
+                  {answered.map(({ question, answer }) => (
+                    <div key={question} {...stylex.props(styles.answeredPair)}>
+                      <dt>
+                        <Text color="muted" size="sm">
+                          {question}
+                        </Text>
+                      </dt>
+                      <dd {...stylex.props(styles.flat)}>{answer}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </BubbleContent>
+            <SentAt at={message.at} style={styles.sentAt} />
+          </Bubble>
+        )}
         {waits || unanswered ? (
           <div {...stylex.props(styles.standing)}>
             {waits ? <AnsweredOnceDecided /> : null}
@@ -1311,37 +1321,47 @@ const Question = ({
 
 /** Like a timestamp, Queued shows beside the bubble. The action or decision stays in view. */
 const QueuedQuestion = ({
-  row: { text, mentions, onSendNow, waits },
+  row: {
+    message: { text, mentions, files },
+    onSendNow,
+    waits,
+  },
   style,
 }: {
   row: Extract<Row, { kind: "queued" }>;
   style: LayoutStyle;
-}) => (
-  <Message align="end" style={style}>
-    <MessageContent>
-      <div {...stylex.props(styles.queuedLine)}>
-        <Bubble align="end" variant="outline">
-          <BubbleContent>
-            <MentionText text={quoteOf(text).words} mentions={mentions} />
-          </BubbleContent>
-        </Bubble>
-        <MessageFooter style={styles.queuedLabel}>
-          <Trans>Queued</Trans>
-        </MessageFooter>
-      </div>
-      {waits ? (
-        <div {...stylex.props(styles.standing)}>
-          <AnsweredOnceDecided />
+}) => {
+  const words = bubbleText(quoteOf(text).words, files);
+  return (
+    <Message align="end" style={style}>
+      <MessageContent>
+        <QuestionFiles files={files} />
+        <div {...stylex.props(styles.queuedLine)}>
+          {words !== "" && (
+            <Bubble align="end" variant="outline">
+              <BubbleContent>
+                <MentionText text={words} mentions={mentions} />
+              </BubbleContent>
+            </Bubble>
+          )}
+          <MessageFooter style={styles.queuedLabel}>
+            <Trans>Queued</Trans>
+          </MessageFooter>
         </div>
-      ) : null}
-      {onSendNow === undefined ? null : (
-        <Button onClick={onSendNow} size="xs" variant="ghost">
-          <Trans>Send now</Trans>
-        </Button>
-      )}
-    </MessageContent>
-  </Message>
-);
+        {waits ? (
+          <div {...stylex.props(styles.standing)}>
+            <AnsweredOnceDecided />
+          </div>
+        ) : null}
+        {onSendNow === undefined ? null : (
+          <Button onClick={onSendNow} size="xs" variant="ghost">
+            <Trans>Send now</Trans>
+          </Button>
+        )}
+      </MessageContent>
+    </Message>
+  );
+};
 
 /** Everything an answer is drawn from, beyond its own replies. */
 interface AnswerContext extends StepContext {
@@ -1961,11 +1981,10 @@ const queuedRowsOf = (
     onSendNow,
   }: { running: boolean; waits: boolean; onSendNow: (() => void) | undefined }
 ): Row[] =>
-  queued.map(({ id, text, mentions }, index) => ({
-    mentions,
+  queued.map((message, index) => ({
     kind: "queued",
-    id: `queued:${id}`,
-    text,
+    id: `queued:${message.id}`,
+    message,
     onSendNow:
       running && !waits && index === queued.length - 1 ? onSendNow : undefined,
     waits,
@@ -1976,6 +1995,18 @@ const afterRow = (children: ReactNode): Row | undefined =>
   children === undefined || children === null
     ? undefined
     : { kind: "after", id: "after", children };
+
+/** The question on its way as the person's bubble shows it. */
+const pendingMessage = ({ text, files, at, mentions }: PendingQuestion) => ({
+  mentions: shownMentionsOf(mentions),
+  text,
+  at,
+  files: files.map(({ id, file }) => ({
+    id,
+    name: file.name,
+    bytes: file.size,
+  })),
+});
 
 /**
  * The thread's rows after its messages: the question on its way, as the
@@ -2014,8 +2045,7 @@ const withLast = (
     const waiting: Row = {
       kind: "queued",
       id: "pending",
-      text: pending.text,
-      mentions: shownMentionsOf(pending.mentions),
+      message: pendingMessage(pending),
       onSendNow: undefined,
       waits: false,
     };
@@ -2049,18 +2079,6 @@ const withLast = (
       : [];
   return [...rows, ...asked, ...answering, ...queuedRows, ...ending];
 };
-
-/** The question on its way as the person's bubble shows it. */
-const pendingMessage = ({ text, files, at, mentions }: PendingQuestion) => ({
-  mentions: shownMentionsOf(mentions),
-  text,
-  at,
-  files: files.map(({ id, file }) => ({
-    id,
-    name: file.name,
-    bytes: file.size,
-  })),
-});
 
 /** What a question's row draws, on its way or core's copy of it. */
 const questionOf = (

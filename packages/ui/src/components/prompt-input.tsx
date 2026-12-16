@@ -1426,7 +1426,7 @@ const styles = stylex.create({
   },
   fileToken: {
     boxSizing: "border-box",
-    height: "28px",
+    height: size.controlXs,
     maxWidth: `min(calc(100% - 2px), ${size.attachmentMaxWidth})`,
     verticalAlign: "middle",
     paddingInlineEnd: space["1"],
@@ -3755,11 +3755,11 @@ export const PromptInput = ({
         if (event.target === controller.editor.element) {
           pickerRange.current = controller.editor.selection();
         } else if (
-          event.key === "Enter" &&
+          (event.key === "Enter" || event.key === " ") &&
           event.target instanceof HTMLButtonElement &&
           controller.editor.element?.contains(event.target) === true
         ) {
-          // Enter activates the focused remove button, never the editor's submit shortcut.
+          // Leave Enter and Space to the focused remove button.
           event.stopPropagation();
         }
       }}

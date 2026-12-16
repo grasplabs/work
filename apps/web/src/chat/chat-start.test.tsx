@@ -4,6 +4,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { AppOverview } from "@grasp-os/shared/apps";
 import { defaultBackdrop } from "@grasp-os/shared/backdrop";
 import type { BackdropKind } from "@grasp-os/shared/backdrop";
+import { seedTitleOf } from "@grasp-os/shared/chat";
 import type {
   ChatFile,
   ChatListUpdate,
@@ -591,6 +592,21 @@ const showResults = async () => {
   });
 };
 
+const pasteImage = async (name: string) => {
+  await act(async () => {
+    const data = new DataTransfer();
+    data.items.add(new File(["image"], name, { type: "image/png" }));
+    box().dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: data,
+      })
+    );
+    await Promise.resolve();
+  });
+};
+
 const mentionRows = () => [
   ...document.querySelectorAll('[data-slot="trigger-menu-item"]'),
 ];
@@ -660,6 +676,68 @@ describe("Chat's start", () => {
     const bubble = document.querySelector('[data-slot="bubble-content"]');
     expect(bubble?.textContent).toContain("/Knowledge capture");
     expect(bubble?.querySelector("svg")).toBeTruthy();
+  });
+
+  it("keeps a skill and a person around pasted images through removal and retry", async () => {
+    const { questions, attached } = await shown({
+      sends: [new CoreTimeoutError(timeoutMs)],
+    });
+    vi.useFakeTimers();
+    await write("/notion");
+    await showResults();
+    await press(mentionRows()[0]);
+    await showResults();
+    await act(async () => {
+      typeInPrompt(box(), "@Ruben");
+      await Promise.resolve();
+    });
+    await showResults();
+    await press(mentionRows()[0]);
+    await showResults();
+    vi.useRealTimers();
+
+    const person = box().querySelector('[data-token-type="mention"]');
+    if (person === null) {
+      throw new Error("Missing person");
+    }
+    const selection = document.createRange();
+    selection.setStartBefore(person);
+    selection.collapse(true);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(selection);
+    document.dispatchEvent(new Event("selectionchange"));
+    await pasteImage("first.png");
+    await pasteImage("second.png");
+    const remove = buttonNamed("Remove first.png");
+    remove?.focus();
+    await press(remove);
+    expect(document.activeElement).toBe(box());
+    expect(draftFor(identity.userId, undefined, "chat").text).toMatch(
+      /^\/Knowledge capture +@Ruben $/u
+    );
+    await press(submit());
+    await settled();
+    const restored = [
+      ...box().querySelectorAll<HTMLElement>('[data-slot="token-input-host"]'),
+    ].map((pill) => pill.dataset.tokenType);
+    await press(submit());
+    await settled();
+    const text = "/Knowledge capture  [Image: second.png] @Ruben ";
+    expect({
+      restored,
+      attached,
+      sent: questions.map(({ question }) => question.text),
+    }).toStrictEqual({
+      restored: ["skill", "attachment", "mention"],
+      attached: ["second.png"],
+      sent: [text, text],
+    });
+    expect(questions[1]?.question.mentions).toStrictEqual([
+      { kind: "skill", id: "grasp:notion-knowledge-capture" },
+      { kind: "person", id: "ruben" },
+    ]);
+    const bubble = document.querySelector('[data-slot="bubble-content"]');
+    expect(bubble?.querySelectorAll("svg")).toHaveLength(2);
   });
 
   it("offers five context groups and sends a connector by catalog key", async () => {
@@ -1769,20 +1847,6 @@ describe("Chat's start", () => {
   it("pastes a screenshot between words and sends the files in reading order after keyboard deletion", async () => {
     const { attached, questions } = await shown();
     await write("Compare  with ");
-    const pasteImage = async (name: string) => {
-      await act(async () => {
-        const data = new DataTransfer();
-        data.items.add(new File(["image"], name, { type: "image/png" }));
-        box().dispatchEvent(
-          new ClipboardEvent("paste", {
-            bubbles: true,
-            cancelable: true,
-            clipboardData: data,
-          })
-        );
-        await Promise.resolve();
-      });
-    };
     await pasteImage("after.png");
     const start = box().firstChild;
     if (start === null) {
@@ -1813,12 +1877,18 @@ describe("Chat's start", () => {
       box().closest("form")?.requestSubmit();
       await Promise.resolve();
     });
+    const sent = questions[0]?.question;
+    if (sent === undefined) {
+      throw new Error("Missing question");
+    }
+    // Core starts auto-naming only when the title matches this exact seed.
+    expect(sent.start?.title).toBe(seedTitleOf(sent.text));
     expect({
       kept,
       inline,
       draft,
       attached,
-      text: questions[0]?.question.text.trim(),
+      text: sent.text.trim(),
     }).toStrictEqual({
       kept: ["Remove after.png"],
       inline: ["Remove before.png", "Remove after.png"],
@@ -1905,7 +1975,21 @@ describe("Chat's start", () => {
     const inline = [...box().querySelectorAll("button")].map((button) =>
       button.getAttribute("aria-label")
     );
-    await press(buttonNamed("Remove notes.txt"));
+    const remove = buttonNamed("Remove notes.txt");
+    const keys: string[] = [];
+    box().addEventListener("keydown", (event) => {
+      keys.push(event.key);
+    });
+    await act(async () => {
+      remove?.focus();
+      for (const key of ["Enter", " "]) {
+        remove?.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, key })
+        );
+      }
+      await Promise.resolve();
+    });
+    await press(remove);
     const left = cards();
     await act(async () => {
       box().closest("form")?.requestSubmit();
@@ -1915,6 +1999,7 @@ describe("Chat's start", () => {
     expect({
       picked,
       inline,
+      keys,
       left,
       attached,
       named,
@@ -1923,11 +2008,12 @@ describe("Chat's start", () => {
     }).toStrictEqual({
       picked: ["Remove plan.md", "Remove notes.txt"],
       inline: ["Remove plan.md", "Remove notes.txt"],
+      keys: [],
       left: ["Remove plan.md"],
       attached: ["plan.md"],
       named: [["file-1"]],
       asked: [
-        "create Read  first null",
+        "create Read [File: plan.md] first null",
         "send chat-1 Read [File: plan.md] first",
       ],
       after: [],

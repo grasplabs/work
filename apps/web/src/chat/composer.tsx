@@ -546,9 +546,8 @@ const BoxTools = ({
   unavailable: string | undefined;
   stop: (() => void) | undefined;
   /**
-   * Where Send (or Stop) stands: Stop while the answer hasn't ended and
-   * no words are typed (a file alone keeps Stop); once words are, Send,
-   * which sends them for core to queue, in the same place.
+   * While Grasp answers, typing words or inserting an inline file replaces
+   * Stop with Send so the next question can be queued.
    */
   status: PromptStatus;
   children: ReactNode;
@@ -713,6 +712,23 @@ const typedIn =
 const overPage =
   ":is([role=dialog], [role=alertdialog], [role=menu], [role=listbox]):not([hidden], [inert])";
 
+const fileToken = ({ id, file }: PendingFile, description: string) => ({
+  type: "attachment",
+  id,
+  value: id,
+  label: file.name,
+  data: {
+    file,
+    description,
+    icon: fileMark(pictureType(file) ?? fileMediaType(file.name)),
+  },
+});
+
+type AttachFiles = (
+  files: readonly File[],
+  insert: (added: readonly PendingFile[]) => void
+) => void;
+
 /**
  * What is pasted while nothing that takes text holds the focus (a click
  * in the thread took it from the box) goes into the box, at the end of its
@@ -720,6 +736,7 @@ const overPage =
  * Never while something lies over the page, nor for a box out of sight.
  */
 const usePasteAnywhere = ({
+  description,
   controller,
   inSight,
   off,
@@ -729,7 +746,8 @@ const usePasteAnywhere = ({
   inSight: boolean;
   /** The box takes nothing (no AI provider). */
   off: boolean;
-  onAttach: ((files: readonly File[], text: string) => void) | undefined;
+  description: string;
+  onAttach: AttachFiles | undefined;
 }): void => {
   const pasted = useEffectEvent((event: ClipboardEvent) => {
     const data = event.clipboardData;
@@ -752,7 +770,12 @@ const usePasteAnywhere = ({
     event.preventDefault();
     controller.focus({ at: "end" });
     if (withFiles) {
-      onAttach(files, text);
+      onAttach(files, (added) => {
+        controller.insert(
+          [...added.map((each) => fileToken(each, description)), text],
+          { at: "end" }
+        );
+      });
     } else {
       controller.insert(text);
     }
@@ -793,21 +816,13 @@ const trayOver = (
   );
 };
 
-const fileToken = ({ id, file }: PendingFile, description: string) => ({
-  type: "attachment",
-  id,
-  value: id,
-  label: file.name,
-  data: {
-    file,
-    description,
-    icon: fileMark(pictureType(file) ?? fileMediaType(file.name)),
-  },
-});
-
 // Draft offsets count the written forms of pills. Only plain text can
 // be split by a file, and consecutive files can share the same offset.
-const withFiles = (parts: BoxValue, files: readonly PendingFile[], description: string): BoxValue => {
+const withFiles = (
+  parts: BoxValue,
+  files: readonly PendingFile[],
+  description: string
+): BoxValue => {
   if (files.length === 0) {
     return parts;
   }
@@ -835,7 +850,10 @@ const withFiles = (parts: BoxValue, files: readonly PendingFile[], description: 
     }
     start = end;
   }
-  return [...value, ...files.slice(index).map((file) => fileToken(file, description))];
+  return [
+    ...value,
+    ...files.slice(index).map((file) => fileToken(file, description)),
+  ];
 };
 
 /** What `/` and `@` offer in a box that mentions: read from core only there. */
@@ -1147,10 +1165,7 @@ export const Composer = ({
   /** The files the question will carry, each shown as a card. */
   files?: readonly CardFile[];
   /** Adds files to the question; without it, the box takes none. */
-  onAttach?: (
-    files: readonly File[],
-    insert: (added: readonly PendingFile[]) => void
-  ) => void;
+  onAttach?: AttachFiles;
   inlineFiles?: readonly PendingFile[];
   onInlineFiles?: (files: readonly PendingFile[]) => void;
   onRemoveFile?: (id: string) => void;
@@ -1211,11 +1226,8 @@ export const Composer = ({
     controller,
     inSight: dictates,
     off: noProvider,
-    onAttach: onAttach === undefined ? undefined : (chosen, words) => {
-      onAttach(chosen, (added) => {
-        controller.insert([...added.map((each) => fileToken(each, description)), words], { at: "end" });
-      });
-    },
+    onAttach,
+    description,
   });
   const status = statusesOf({
     answer,

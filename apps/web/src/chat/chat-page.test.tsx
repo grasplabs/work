@@ -36,7 +36,12 @@ import { wordsOf } from "../test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { openedStarting, starting } from "./chat-starts.ts";
-import { GlobalChatProvider, useGlobalChat } from "./global-chat.tsx";
+import {
+  askOfferOf,
+  GlobalChatProvider,
+  useAskInChat,
+  useGlobalChat,
+} from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { setPending } from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
@@ -68,6 +73,8 @@ const identity: Identity = {
   expiresAt: "2026-11-01T09:00:00.000Z",
 };
 
+const csvFile = (name: string) => new File(["a,b"], name);
+
 const settled = async (): Promise<void> => {
   await act(async () => {
     const { promise, resolve } = Promise.withResolvers<boolean>();
@@ -79,12 +86,14 @@ const settled = async (): Promise<void> => {
 };
 
 /** Grasp's one chat as the page last drew it. */
-const seen: { chat?: GlobalChat } = {};
+const seen: { chat?: GlobalChat; ask?: ReturnType<typeof useAskInChat> } = {};
 
 const Probe = () => {
   const chat = useGlobalChat();
+  const ask = useAskInChat();
   useEffect(() => {
     seen.chat = chat;
+    seen.ask = ask;
   });
   return null;
 };
@@ -553,6 +562,7 @@ describe("a chat's own page", () => {
     forgetActiveChats();
     setActiveChat(undefined, "chat");
     seen.chat = undefined;
+    seen.ask = undefined;
   });
 
   it("opens Rename from the chat menu and waits for Save before closing the popup and showing the new title", async () => {
@@ -850,6 +860,67 @@ describe("a chat's own page", () => {
       });
     }
   );
+
+  it("offers a page question above an inline-only draft until the person adds it", async () => {
+    await opened("chat-files");
+    await act(async () => {
+      const data = new DataTransfer();
+      data.items.add(new File(["image"], "shot.png", { type: "image/png" }));
+      box()?.dispatchEvent(
+        new ClipboardEvent("paste", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData: data,
+        })
+      );
+      await Promise.resolve();
+    });
+    act(() => {
+      seen.ask?.("Summarise this", "Summary");
+    });
+    const offer = seen.chat === undefined ? undefined : askOfferOf(seen.chat);
+    const before = seen.chat?.composer.text.trim();
+    act(() => {
+      offer?.onAdd();
+    });
+    expect({
+      before,
+      offered: offer?.text,
+      after: seen.chat?.composer.text,
+      files: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+    }).toStrictEqual({
+      before: "",
+      offered: "Summarise this",
+      after: "Summarise this",
+      files: ["shot.png"],
+    });
+  });
+
+  it("keeps tray and inline changes in one tick and admits only the remaining files", async () => {
+    await opened("chat-files");
+    const composer = seen.chat?.composer;
+    act(() => {
+      composer?.onAttach([csvFile("one.csv"), csvFile("two.csv")]);
+      composer?.onInlineFiles([
+        { id: "inline", file: csvFile("three.csv"), offset: 0 },
+      ]);
+      composer?.onAttach([
+        csvFile("four.csv"),
+        csvFile("five.csv"),
+        csvFile("six.csv"),
+      ]);
+    });
+    expect({
+      tray: seen.chat?.composer.files.map(({ name }) => name),
+      inline: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      problem: seen.chat?.composer.failure,
+    }).toStrictEqual({
+      tray: ["one.csv", "two.csv", "four.csv", "five.csv"],
+      inline: ["three.csv"],
+      problem:
+        "A message can carry up to 5 files, and a chat up to 20. Start a new chat to attach more.",
+    });
+  });
 
   it("attaches a file again with the key it went with on the next connection when the one it went on broke mid-upload, and the question names it once", async () => {
     const { asked, attachedWith, named } = await opened(
