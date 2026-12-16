@@ -693,6 +693,11 @@ const GeneralForm = ({
             />
           </SettingRow>
           <SettingRow
+            help={
+              builds
+                ? t`Describe what it does in one sentence of 5–7 words.`
+                : undefined
+            }
             label={t({
               message: "What it is for",
               context: "what an app is for, in a sentence",

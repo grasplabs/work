@@ -1,6 +1,6 @@
 ---
 name: home-attio
-description: "Looks up account, deal stage, value, and owner in Attio for external threads and meetings on Home, and prepares 1-click Attio notes or deal stage updates."
+description: Surface Attio deal context on Home.
 status: accepted
 requires:
   connections: [attio]

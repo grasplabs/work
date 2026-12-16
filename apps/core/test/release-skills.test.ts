@@ -43,7 +43,22 @@ const toolsNamedIn = (text: string, prefix: string): string[] => {
   ];
 };
 
+const sentence = /^[^.!?…]+\.$/u;
+const routing = /\buse\s+(?:when|for|to)\b/iu;
+const whitespace = /\s+/u;
+
 describe("the skills this release ships", () => {
+  it.each(releaseSkills)(
+    "$name describes its job in one short sentence",
+    ({ text }) => {
+      const description = skillCardOf(text)?.description ?? "";
+      expect(description).toMatch(sentence);
+      expect(description.length).toBeLessThanOrEqual(65);
+      expect(description.split(whitespace).length).toBeLessThanOrEqual(9);
+      expect(description).not.toMatch(routing);
+    }
+  );
+
   it("are each one the Brain takes: in the format and an instruction file's length, named by its folder, with needs it can read", () => {
     expect(
       releaseSkills.map(({ name, text }) => ({

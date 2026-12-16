@@ -631,7 +631,7 @@ describe("the skills page", () => {
     const before = buttons("Save")[0]?.hasAttribute("disabled");
     await enter("Name", "Wöchentlicher Report ");
     const typed = field("Name").value;
-    await enter("When Grasp uses this", "When the week: ends");
+    await enter("What the skill does", "When the week: ends");
     await enter("Instructions", "1. Collect\n2. Send");
     await inDialog("Save");
     expect({
@@ -671,10 +671,10 @@ describe("the skills page", () => {
     const fields = {
       name: field("Name").value,
       locked: field("Name").readOnly,
-      description: field("When Grasp uses this").value,
+      description: field("What the skill does").value,
       body: field("Instructions").value,
     };
-    await enter("When Grasp uses this", "When a tender arrives");
+    await enter("What the skill does", "When a tender arrives");
     await inDialog("Save");
     expect({ composing, fields, saved }).toStrictEqual({
       composing: "Edit skill",
@@ -707,7 +707,7 @@ describe("the skills page", () => {
     await shown({ admin: false, refusal: "That isn't a task or a skill." });
     await press(buttons("New skill")[0]);
     await enter("Name", "a-skill");
-    await enter("When Grasp uses this", "Always");
+    await enter("What the skill does", "Always");
     await inDialog("Save");
     expect({
       said: dialogText().includes("That isn't a task or a skill."),
@@ -954,7 +954,7 @@ describe("the skills page", () => {
     });
     const drafted = {
       name: field("Name").value,
-      description: field("When Grasp uses this").value,
+      description: field("What the skill does").value,
       body: field("Instructions").value,
     };
     await inDialog("Save");
@@ -962,7 +962,7 @@ describe("the skills page", () => {
       drafted: {
         name: "beantwoorden-van-klantvragen-een-per-dag",
         description:
-          "How we handle “Beantwoorden van klantvragen: één per dag”, step by step.",
+          "Walk through “Beantwoorden van klantvragen: één per dag”.",
         body: [
           "# Beantwoorden van klantvragen: één per dag",
           "",

@@ -3538,6 +3538,10 @@ msgstr "Una App archivada se conserva tal como está y queda fuera de línea: na
 msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 msgstr "Una aplicación archivada se conserva tal como estaba y queda fuera de línea: nadie la abre, sus disparadores se detienen y sus ejecuciones sin terminar se cancelan. Un creador puede restaurarla como borrador."
 
+#: src/error-words.ts
+msgid "An attachment is no longer available. Remove it and attach it again."
+msgstr "Un archivo adjunto ya no está disponible. Quítalo y vuelve a adjuntarlo."
+
 #: src/interview/start.tsx
 msgid "An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said."
 msgstr "Una comprobación automática valora cómo hizo su trabajo el entrevistador, por ejemplo si cubrió tu trabajo o dio vueltas en círculo, en categorías fijas. Grasp ve esas valoraciones solo para tu empresa en su conjunto, nunca lo que dijo nadie."
@@ -3724,6 +3728,10 @@ msgstr "Respuesta"
 #: src/chat/thread.tsx
 msgid "Answer actions"
 msgstr "Acciones de la respuesta"
+
+#: src/connections/descriptions.ts
+msgid "Answer and assign online store support tickets"
+msgstr "Responde y asigna tickets de soporte de tu tienda online"
 
 #: src/interview/role.tsx
 msgid "Answer as {name} would, in your own words. The interview goes on meanwhile."
@@ -4566,6 +4574,14 @@ msgstr "Al final de la búsqueda, la flecha hacia el final de la línea marca o 
 #: src/settings/time-zone-field.tsx
 msgid "Athens"
 msgstr "Atenas"
+
+#: src/home/home-mail-files.tsx
+msgid "Attach files"
+msgstr "Adjuntar archivos"
+
+#: src/error-words.ts
+msgid "Attach up to {filesPerReply} files totalling {replyMiB} MiB or less."
+msgstr "Puedes adjuntar hasta {filesPerReply} archivos que sumen como máximo {replyMiB} MiB."
 
 #: src/activity/audit-words.ts
 msgid "Attached a file to a chat"
@@ -5645,10 +5661,6 @@ msgstr "Tipo de gráfico"
 msgid "Chase unpaid invoices"
 msgstr "Perseguir facturas impagadas"
 
-#: src/agents/agent-form.tsx
-msgid "Chases unpaid invoices"
-msgstr "Reclama facturas impagadas"
-
 #: src/agents/new-agent-chat.tsx
 #: src/chat/chat-edge.tsx
 #: src/chat/chat-page.tsx
@@ -5741,6 +5753,10 @@ msgstr "Revisa los datos de facturación: un correo válido, el nombre de la emp
 #: src/frame/ui-words.tsx
 msgid "Check the connection, then try again."
 msgstr "Comprueba la conexión y vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "Check the file name and format, then try again."
+msgstr "Comprueba el nombre y el formato del archivo y vuelve a intentarlo."
 
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
@@ -6088,6 +6104,10 @@ msgstr "ID de cliente"
 #: src/connections/connector-form.tsx
 msgid "Client secret"
 msgstr "Secreto de cliente"
+
+#: src/connections/descriptions.ts
+msgid "Clock in, request time off, and look up colleagues"
+msgstr "Ficha, pide vacaciones y busca a compañeros"
 
 #: src/agents/new-agent-stage.tsx
 #: src/brain/forget.tsx
@@ -7682,6 +7702,12 @@ msgstr "Dependencias"
 msgid "Describe the App"
 msgstr "Describe la App"
 
+#: src/agents/agent-form.tsx
+#: src/apps/app-settings.tsx
+#: src/brain/skill-doc-dialog.tsx
+msgid "Describe what it does in one sentence of 5–7 words."
+msgstr "Describe lo que hace en una frase de 5 a 7 palabras."
+
 #: src/chat/global-chat.tsx
 msgid "Describe your app"
 msgstr "Describe tu app"
@@ -8312,6 +8338,10 @@ msgstr "Redacta una primera versión del boletín para clientes de esta semana"
 #: src/connections/connector-prompts.ts
 msgid "Draft a friendly reminder for everyone who hasn't signed yet"
 msgstr "Redacta un recordatorio amable para todos los que aún no han firmado"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Draft a quote for a tender."
+msgstr "Prepara una oferta para una licitación."
 
 #: src/connections/connector-prompts.ts
 msgid "Draft a short cash update for the leadership team"
@@ -9397,6 +9427,10 @@ msgstr "Caduca hoy a las {time}"
 msgid "Expires tomorrow at {time}"
 msgstr "Caduca mañana a las {time}"
 
+#: src/connections/descriptions.ts
+msgid "Explore customer feedback from every channel"
+msgstr "Explora comentarios de clientes de todos los canales"
+
 #: src/chat/home-starters.ts
 msgid "Explore the Brain"
 msgstr "Explora el Brain"
@@ -9605,6 +9639,7 @@ msgstr "Archivo {where}: {message}"
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-item-text.ts
+#: src/home/home-mail-files.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Files"
 msgstr "Archivos"
@@ -9729,6 +9764,14 @@ msgstr "Encuentra y enriquece contactos profesionales y empresas"
 msgid "Find business contacts and buying signals"
 msgstr "Encuentra contactos profesionales y señales de compra"
 
+#: src/connections/descriptions.ts
+msgid "Find call summaries, transcripts, and action items"
+msgstr "Encuentra resúmenes, transcripciones y tareas de llamadas"
+
+#: src/connections/descriptions.ts
+msgid "Find candidates and run outreach sequences with plan credits"
+msgstr "Encuentra candidatos y gestiona secuencias de contacto con créditos del plan"
+
 #: src/agents/agent-templates.ts
 msgid "Find invoices that are overdue, and draft a friendly reminder for each one for me to check."
 msgstr "Busca las facturas vencidas y redacta para cada una un recordatorio amable que yo pueda revisar."
@@ -9736,6 +9779,10 @@ msgstr "Busca las facturas vencidas y redacta para cada una un recordatorio amab
 #: src/agents/agent-templates.ts
 msgid "Find leads that went quiet, and draft a follow-up for each one for me to check."
 msgstr "Busca los leads que se quedaron en silencio y redacta para cada uno un mensaje de seguimiento que yo pueda revisar."
+
+#: src/connections/descriptions.ts
+msgid "Find meetings, transcripts, and exact quotes"
+msgstr "Encuentra reuniones, transcripciones y citas exactas"
 
 #: src/connections/connector-prompts.ts
 msgid "Find on-brand presentation templates for a client pitch, and say which suits us best"
@@ -11556,10 +11603,6 @@ msgstr "Cómo responder"
 msgid "How was talking to {who}?"
 msgstr "¿Qué tal ha sido hablar con {who}?"
 
-#: src/brain/opportunity-drafts.ts
-msgid "How we handle “{title}”, step by step."
-msgstr "Cómo hacemos «{title}», paso a paso."
-
 #: src/brain/goals-editor.tsx
 msgid "How we notice it"
 msgstr "Cómo lo notamos"
@@ -11816,6 +11859,10 @@ msgstr "En documentos de {teams}"
 #: src/home/home-card-tools.tsx
 msgid "In an hour"
 msgstr "En una hora"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "In Markdown, explain when to use the skill and list the steps."
+msgstr "Explica en Markdown cuándo usar la skill y enumera los pasos."
 
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
@@ -13332,6 +13379,22 @@ msgstr "Consulta y actualiza cuentas y oportunidades"
 msgid "Look up companies and contacts, billed per record"
 msgstr "Consulta empresas y contactos, con cargo por registro"
 
+#: src/connections/descriptions.ts
+msgid "Look up goals, reviews, feedback, and absences"
+msgstr "Consulta objetivos, evaluaciones, comentarios y ausencias"
+
+#: src/connections/descriptions.ts
+msgid "Look up meeting notes, action items, and agendas"
+msgstr "Consulta notas de reuniones, tareas y órdenes del día"
+
+#: src/connections/descriptions.ts
+msgid "Look up meetings and group them into projects"
+msgstr "Consulta reuniones y agrúpalas en proyectos"
+
+#: src/connections/descriptions.ts
+msgid "Look up meetings, notes, and call insights"
+msgstr "Consulta reuniones, notas y análisis de llamadas"
+
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
 msgstr "Consultó el acceso que quitar a mano"
@@ -13524,6 +13587,10 @@ msgid "Manage {label}"
 msgstr "Gestionar {label}"
 
 #: src/connections/descriptions.ts
+msgid "Manage AI support agents and help desk tickets"
+msgstr "Gestiona agentes de soporte con IA y tickets"
+
+#: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Gestiona contactos, negocios y pipelines"
 
@@ -13531,13 +13598,33 @@ msgstr "Gestiona contactos, negocios y pipelines"
 msgid "Manage deals and pipelines from Gmail"
 msgstr "Gestiona negocios y pipelines desde Gmail"
 
+#: src/connections/descriptions.ts
+msgid "Manage employee records, time off, and documents"
+msgstr "Gestiona fichas de empleados, ausencias y documentos"
+
+#: src/connections/descriptions.ts
+msgid "Manage feedback, support conversations, and help articles"
+msgstr "Gestiona comentarios, conversaciones de soporte y artículos de ayuda"
+
 #: src/connections/connector-information.tsx
 msgid "Manage in Settings"
 msgstr "Gestionar en Configuración"
 
+#: src/connections/descriptions.ts
+msgid "Manage jobs, applications, and candidates"
+msgstr "Gestiona ofertas de empleo, solicitudes y candidatos"
+
+#: src/connections/descriptions.ts
+msgid "Manage jobs, candidates, and employee records"
+msgstr "Gestiona ofertas de empleo, candidatos y fichas de empleados"
+
 #: src/brain/sources-page.tsx
 msgid "Manage shared uploads…"
 msgstr "Gestionar archivos subidos compartidos…"
+
+#: src/connections/descriptions.ts
+msgid "Manage support issues, accounts, and help articles"
+msgstr "Gestiona incidencias de soporte, cuentas y artículos de ayuda"
 
 #: src/brain/brain-lists.tsx
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
@@ -15888,10 +15975,6 @@ msgstr "Uno de estos paquetes de código se sabe que es dañino, así que Grasp 
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "Una regla para {app}, aplicada a todas las conexiones de tu empresa."
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "One sentence. Grasp reads it to decide when the skill applies."
-msgstr "Una frase. Grasp la lee para decidir cuándo se aplica la skill."
-
 #: src/chat/connection-requests.tsx
 msgid "Only"
 msgstr "Solo"
@@ -17670,6 +17753,10 @@ msgstr "Leído de una conexión compartida, versión {version}"
 msgid "Read how knowledge is used"
 msgstr "Leyó cómo se usa el conocimiento"
 
+#: src/connections/descriptions.ts
+msgid "Read meeting summaries, highlights, and analytics"
+msgstr "Lee resúmenes, momentos destacados y análisis de reuniones"
+
 #: src/frame/ui-words.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Read only"
@@ -17892,6 +17979,10 @@ msgstr "Lee lo que ha llegado y responde en los campos que nombras."
 #: src/apps/draft-changes.tsx
 msgid "Reads your organization's people: names, emails and teams."
 msgstr "Lee las personas de tu organización: nombres, correos y equipos."
+
+#: src/home/home-mail-files.tsx
+msgid "Ready"
+msgstr "Listo"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Ready right away, nothing to configure."
@@ -18201,6 +18292,7 @@ msgstr "Quitar {model} de favoritos"
 #: src/brain/upload-files-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 #: src/workflows/output-fields.tsx
 msgid "Remove {name}"
@@ -18756,6 +18848,10 @@ msgstr "Retirándose"
 msgid "Retried"
 msgstr "Reintentado"
 
+#: src/home/home-mail-files.tsx
+msgid "Retry uploading {name}"
+msgstr "Volver a subir {name}"
+
 #: src/workflows/step-inspector.tsx
 msgid "Returned fields"
 msgstr "Campos devueltos"
@@ -18784,9 +18880,17 @@ msgstr "Revisar y añadir"
 msgid "Review and search meeting notes"
 msgstr "Revisa y busca notas de reuniones"
 
+#: src/connections/descriptions.ts
+msgid "Review candidates, interviews, and hiring pipelines"
+msgstr "Revisa candidatos, entrevistas y procesos de selección"
+
 #: src/workflows/workflow-menu.tsx
 msgid "Review in Inbox"
 msgstr "Revisar en la bandeja de entrada"
+
+#: src/connections/descriptions.ts
+msgid "Review recorded meetings and their summaries"
+msgstr "Revisa reuniones grabadas y sus resúmenes"
 
 #: src/apps/new-app-workspace.tsx
 msgid "Review the plan in chat."
@@ -19492,6 +19596,10 @@ msgid "Search all spaces"
 msgstr "Buscar en todos los espacios"
 
 #: src/connections/descriptions.ts
+msgid "Search and summarize recorded calls and meetings"
+msgstr "Busca y resume llamadas y reuniones grabadas"
+
+#: src/connections/descriptions.ts
 msgid "Search and update pages, wikis, and databases"
 msgstr "Busca y actualiza páginas, wikis y bases de datos"
 
@@ -19511,6 +19619,10 @@ msgstr "Buscar por nombre, correo o equipo"
 #: src/brain/interview-links.tsx
 msgid "Search by name, team or email"
 msgstr "Buscar por nombre, equipo o correo"
+
+#: src/connections/descriptions.ts
+msgid "Search calls, summaries, and follow-up tasks"
+msgstr "Busca llamadas, resúmenes y tareas de seguimiento"
 
 #: src/chat/chat-window.tsx
 #: src/frame/ui-words.tsx
@@ -19558,6 +19670,14 @@ msgstr "Buscar en {searched}"
 msgid "Search links"
 msgstr "Buscar enlaces"
 
+#: src/connections/descriptions.ts
+msgid "Search meeting notes, transcripts, and tasks"
+msgstr "Busca notas, transcripciones y tareas de reuniones"
+
+#: src/connections/descriptions.ts
+msgid "Search meeting transcripts and summaries"
+msgstr "Busca en transcripciones y resúmenes de reuniones"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Search members"
 msgstr "Buscar miembros"
@@ -19583,6 +19703,10 @@ msgstr "Buscar oportunidades"
 msgid "Search pages"
 msgstr "Buscar páginas"
 
+#: src/connections/descriptions.ts
+msgid "Search past meetings and their reports"
+msgstr "Busca reuniones pasadas y sus informes"
+
 #: src/onboarding/leads-step.tsx
 msgid "Search people"
 msgstr "Buscar personas"
@@ -19604,6 +19728,10 @@ msgstr "Resultados de la búsqueda"
 #: src/brain/skills-page.tsx
 msgid "Search skills"
 msgstr "Buscar skills"
+
+#: src/connections/descriptions.ts
+msgid "Search support conversations, customers, and reports"
+msgstr "Busca conversaciones de soporte, clientes e informes"
 
 #: src/activity/audit-log.tsx
 msgid "Search the archive"
@@ -19876,6 +20004,10 @@ msgstr "Enviar un evento"
 #: src/brain/interview-teams.tsx
 msgid "Send reminder"
 msgstr "Enviar recordatorio"
+
+#: src/agents/agent-form.tsx
+msgid "Send reminders for overdue invoices."
+msgstr "Envía recordatorios de facturas vencidas."
 
 #: src/connections/request-app-dialog.tsx
 msgid "Send request"
@@ -20916,6 +21048,10 @@ msgstr "Algo que contenía tu exportación se ha borrado desde entonces, así qu
 msgid "Sort by this next"
 msgstr "Ordenar después por esta"
 
+#: src/connections/descriptions.ts
+msgid "Sort feedback, plan the roadmap, and share updates"
+msgstr "Ordena comentarios, planifica la hoja de ruta y comparte novedades"
+
 #: src/frame/ui-words.tsx
 msgid "Sort high to low"
 msgstr "Ordenar de mayor a menor"
@@ -20953,6 +21089,10 @@ msgstr "Archivos fuente"
 #: src/workflows/version-source.tsx
 msgid "Source files of {label}"
 msgstr "Archivos fuente de {label}"
+
+#: src/connections/descriptions.ts
+msgid "Source, review, and track candidates"
+msgstr "Encuentra, revisa y sigue a candidatos"
 
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
@@ -23127,10 +23267,6 @@ msgstr "Los espacios cambiaron desde que los abriste. Vuelve a cargarlos y haz t
 msgid "The step did its work, then failed. What it already did stays done."
 msgstr "El paso hizo su trabajo y luego falló. Lo que ya hizo se mantiene."
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "The steps, in Markdown."
-msgstr "Los pasos, en Markdown."
-
 #: src/settings/stephen-settings.tsx
 msgid "The systems he acts in, with each person's own sign-in, and how his actions there went when he was asked in chat apps, not in Grasp's own chat."
 msgstr "Los sistemas en los que actúa con el inicio de sesión de cada persona, y cómo le fueron allí sus acciones cuando se lo pidieron en aplicaciones de chat, no en el chat propio de Grasp."
@@ -25182,6 +25318,14 @@ msgstr "Sigue leads, llamadas y correos de ventas"
 msgid "Track open quotes"
 msgstr "Seguir las ofertas abiertas"
 
+#: src/connections/descriptions.ts
+msgid "Track product feedback, ideas, and changelogs"
+msgstr "Sigue comentarios del producto, ideas y registros de cambios"
+
+#: src/connections/descriptions.ts
+msgid "Track support tickets from Slack and Teams"
+msgstr "Sigue tickets de soporte de Slack y Teams"
+
 #: src/interview/page.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
@@ -25690,6 +25834,7 @@ msgstr "Subiendo, {percent} %"
 
 #: src/brain/sources-page.tsx
 #: src/brain/upload-files-dialog.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 msgid "Uploading…"
 msgstr "Subiendo…"
@@ -26138,6 +26283,10 @@ msgstr "Esperar un evento"
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Espera a que termine la comprobación de que eres una persona."
 
+#: src/home/home-mail-files.tsx
+msgid "Wait for your files to finish uploading before sending."
+msgstr "Espera a que se terminen de subir los archivos antes de enviar el mensaje."
+
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
 #: src/workflows/workflow-diagram.tsx
@@ -26297,6 +26446,10 @@ msgstr "Espera hasta"
 #: src/workflows/canvas/action-picker.tsx
 msgid "Waits until something happens, at most so long."
 msgstr "Espera hasta que ocurra algo, como mucho este tiempo."
+
+#: src/brain/opportunity-drafts.ts
+msgid "Walk through “{title}”."
+msgstr "Explica «{title}» paso a paso."
 
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
@@ -26873,6 +27026,10 @@ msgstr "Qué hizo la ejecución de la versión {version}"
 msgid "What the sender needs: the URL, and the secret it signs with."
 msgstr "Lo que necesita el remitente: la URL y el secreto con el que firma."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "What the skill does"
+msgstr "Qué hace la skill"
+
 #: src/workflows/step-inspector.tsx
 msgid "What they see with the question, as JSON."
 msgstr "Lo que ven junto a la pregunta, en JSON."
@@ -27050,10 +27207,6 @@ msgstr "Cuando llega un correo"
 msgid "When an email arrives at its own address"
 msgstr "Cuando llega un correo a su propia dirección"
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "When Grasp uses this"
-msgstr "Cuándo lo usa Grasp"
-
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
 msgid "When it fails"
@@ -27095,10 +27248,6 @@ msgstr "Cuando se elimina el registro enlazado"
 #: src/interview/role.tsx
 msgid "When things go differently"
 msgstr "Cuando las cosas salen de otra manera"
-
-#: src/brain/skill-doc-dialog.tsx
-msgid "When to use it, in one sentence."
-msgstr "Cuándo usarla, en una frase."
 
 #: src/interview/start.tsx
 msgid "When works better for you?"
@@ -27556,6 +27705,10 @@ msgstr "cuentas de trabajo de {hostedDomain}"
 #: src/interview/words.ts
 msgid "Work of the team"
 msgstr "Trabajo del equipo"
+
+#: src/connections/descriptions.ts
+msgid "Work through customer support threads"
+msgstr "Atiende hilos de soporte de clientes"
 
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"

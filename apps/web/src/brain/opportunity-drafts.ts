@@ -176,14 +176,14 @@ const oneLineOf = (text: string): string =>
 
 /**
  * A SKILL.md for `opportunity`, as Skills' editor starts with it: a name
- * from the routine's, when to use it, its steps, and its figures and what
+ * from the routine's, a description, its steps, and its figures and what
  * to connect first, as the brief has them, for the admin to change and
  * save as their own.
  */
 export const skillOf = (opportunity: Opportunity, i18n: I18n): string => {
   const title = oneLineOf(titleOf(opportunity, i18n.locale));
   const figures = figureLinesOf(opportunity, i18n);
-  const description = i18n._(msg`How we handle “${title}”, step by step.`);
+  const description = i18n._(msg`Walk through “${title}”.`);
   return [
     "---",
     `name: ${skillNameOf(opportunity.name)}`,

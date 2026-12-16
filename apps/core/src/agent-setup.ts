@@ -614,7 +614,8 @@ const nameSchema = str({
 const jobSchema = str({
   minLength: 1,
   maxLength: agentJobMax,
-  description: "One plain sentence on what it does.",
+  description:
+    "Describe what the agent does in one short sentence of 5–7 words. Leave triggers and extra clauses out.",
 });
 const paletteSchema = oneOf(setupPalettes, {
   description: "The colour of its Orb: one that fits it.",

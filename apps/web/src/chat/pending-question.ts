@@ -54,10 +54,10 @@ export interface PendingQuestion {
    */
   owner: string;
   /**
-   * Whether the person sent it from the box: a question asked for them
-   * (Try again, "Carry on.") isn't put into the box if it fails.
+   * The chat's box takes back its own questions and page starters on
+   * failure. Actions like Try again leave the draft alone.
    */
-  fromBox: boolean;
+  restoreInBox: boolean;
   /** On its way, taken by core, or refused, and why. */
   state: PendingState;
 }
@@ -143,7 +143,7 @@ export const useSenderHere = (question: PendingQuestion | undefined): boolean =>
   );
 
 /**
- * Whether the box `owner` takes `question` back: a failed one from a box,
+ * Whether the box `owner` takes `question` back: a failed one,
  * by the box that sent it, or by any that shows its chat once that one is
  * gone (`senderHere`, `useSenderHere`).
  */
@@ -153,7 +153,7 @@ export const takesBack = (
   senderHere: boolean
 ): question is PendingQuestion & { state: { failed: string } } =>
   question !== undefined &&
-  question.fromBox &&
+  question.restoreInBox &&
   typeof question.state === "object" &&
   (question.owner === owner || !senderHere);
 

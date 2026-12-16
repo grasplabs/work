@@ -1,6 +1,6 @@
 ---
 name: notion-spec-to-implementation
-description: Turns a spec, PRD or design doc in Notion into an implementation plan and tasks in the team's task database, linked to the spec, and keeps their progress current. Use when your person asks to plan the implementation of a Notion spec, break it into tasks, or update the plan's progress.
+description: Turn Notion specs into task plans.
 license: MIT, Copyright 2025 Notion Labs, Inc. Adapted by Grasp; the full notice is in LICENSE.txt beside its source.
 requires:
   connections: [notion]

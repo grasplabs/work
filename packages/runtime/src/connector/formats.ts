@@ -6,6 +6,7 @@
 
 export { htmlNamespace, readHtml } from "./html.ts";
 export type { HtmlDocument, HtmlElement, HtmlNode } from "./html.ts";
+export { isMessageId, mimeMessage } from "./mime.ts";
 export { readXml } from "./xml.ts";
 export type { XmlAttribute, XmlElement, XmlReading } from "./xml.ts";
 export { unzip, zip } from "./zip.ts";

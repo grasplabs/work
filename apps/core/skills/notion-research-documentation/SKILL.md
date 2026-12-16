@@ -1,6 +1,6 @@
 ---
 name: notion-research-documentation
-description: Researches a question across the company's Notion pages and writes the findings up in Notion as a quick brief, research summary, comparison or full report, every claim cited to its source page. Use when your person asks to research, summarise or compare what Notion holds on a topic.
+description: Research Notion pages and write briefs.
 license: MIT, Copyright 2025 Notion Labs, Inc. Adapted by Grasp; the full notice is in LICENSE.txt beside its source.
 requires:
   connections: [notion]

@@ -11,11 +11,15 @@ import { plural } from "@lingui/core/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
+import { fileMediaType } from "../chat/chat-files.tsx";
 import { changeFailureText } from "../core-dropped-error.ts";
+import { codeText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import type { CardOutcome, CardRequest } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
 import type { HomeRow } from "./home-list.tsx";
+import { fitsReply } from "./home-mail-files.tsx";
+import type { MailFile } from "./home-mail-files.tsx";
 
 // Home pages through individual mails and one group of drafts. The way to the
 // one before and after it, and what was prepared for each. Sending a
@@ -62,6 +66,7 @@ export interface MailWork {
   /** A send with no certain outcome stays blocked even when a bundle becomes one card. */
   uncertain?: string;
   request?: CardRequest;
+  files?: readonly MailFile[];
 }
 
 /** An answer a card offers: what it says, and whether it is a no. */
@@ -413,6 +418,124 @@ export const useMailStack = ({
     void ask([item], false);
   };
 
+  // Async completions patch only their own row. Never overwrite another upload,
+  // an edit made meanwhile, or the work of the currently expanded card.
+  const fileActions = (item: MailItem) => {
+    const itemId = item.id;
+    const revision = preparedOf(item)?.revision;
+    const files = (works[itemId]?.files ?? []).filter(
+      (file) => file.revision === revision
+    );
+    const update = (
+      change: (previous: readonly MailFile[]) => readonly MailFile[]
+    ) => {
+      setWorks((previous) => {
+        const work = previous[itemId] ?? untouched;
+        return {
+          ...previous,
+          [itemId]: { ...work, files: change(work.files ?? []) },
+        };
+      });
+    };
+    const discard = async (attachmentId: string) => {
+      if (revision === undefined) {
+        return;
+      }
+      try {
+        await core.withSession(async (session) => {
+          await session.home.removeAttachment({
+            itemId,
+            revision,
+            attachmentId,
+          });
+        });
+      } catch {
+        // Only selected IDs go out. The Workspace expires abandoned files.
+      }
+    };
+    const upload = async (row: MailFile) => {
+      const { file, controller } = row;
+      const finish = (status: MailFile["status"]) => {
+        update((previous) =>
+          previous.map((each) =>
+            each.key === row.key ? { ...each, status } : each
+          )
+        );
+      };
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (controller.signal.aborted) {
+          return;
+        }
+        const uploaded = await core.withSession(
+          async (session) =>
+            await session.home.uploadAttachment({
+              itemId,
+              revision: row.revision,
+              name: file.name,
+              type: fileMediaType(file.name) ?? file.type,
+              bytes,
+            })
+        );
+        if (controller.signal.aborted) {
+          await discard(uploaded.attachmentId);
+          return;
+        }
+        finish({ state: "done", ...uploaded });
+      } catch (error) {
+        finish({ state: "error", reason: changeFailureText(error) });
+      }
+    };
+    const attach = (picked: File[], retry?: MailFile) => {
+      if (revision === undefined || picked.length === 0) {
+        return;
+      }
+      const kept = files
+        .filter((each) => each !== retry && each.status.state !== "error")
+        .map((each) => each.file);
+      const added = picked.map((file): MailFile => {
+        const fits = fitsReply([...kept, file]);
+        if (fits) {
+          kept.push(file);
+        }
+        return {
+          key: crypto.randomUUID(),
+          file,
+          revision,
+          controller: new AbortController(),
+          status: fits
+            ? { state: "uploading" }
+            : { state: "error", reason: codeText("home.attachment_limit", "") },
+        };
+      });
+      update((previous) => [
+        ...previous.filter(
+          (each) => each !== retry && each.revision === revision
+        ),
+        ...added,
+      ]);
+      for (const row of added) {
+        if (row.status.state === "uploading") {
+          void upload(row);
+        }
+      }
+    };
+    return {
+      files,
+      attach,
+      retry: (row: MailFile) => {
+        attach([row.file], row);
+      },
+      remove: (row: MailFile) => {
+        row.controller.abort();
+        update((previous) => previous.filter((each) => each.key !== row.key));
+        if (row.status.state === "done") {
+          void discard(row.status.attachmentId);
+        }
+      },
+    };
+  };
+
   const count = drafts.length;
   const title = plural(count, {
     one: "Review # draft",
@@ -476,6 +599,7 @@ export const useMailStack = ({
     },
     /** What the card of `item` draws and does with its reply. */
     replyOf: (item: MailItem) => ({
+      ...fileActions(item),
       prepared: preparedOf(item),
       preparing: preparingOf(item),
       canPrepare,
