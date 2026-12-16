@@ -40,9 +40,9 @@ const styles = stylex.create({
 
 /** What staff read when linking is refused, by its code. */
 const refusals: Readonly<Record<AttioLinkErrorCode, string>> = {
-  unknown_client: "There’s no such organization.",
+  unknown_client: "Organization not found.",
   record_id_invalid:
-    "That isn’t a company’s record id: it is the long code after /company/ in the company’s address in Attio.",
+    "Invalid Attio company record ID. Copy the ID after /company/ in the Attio URL.",
 };
 
 /** The form: the linked company's record id, to save, change or take away. */
@@ -79,19 +79,19 @@ export const AttioLink = ({
       }}
     >
       <Field>
-        <FieldLabel>Its company in Attio</FieldLabel>
+        <FieldLabel>Attio company record ID</FieldLabel>
         <Input
           defaultValue={recordId ?? ""}
           // Keyed by the link: the field starts again from it after a save.
           key={recordId ?? ""}
           maxLength={36}
           name="recordId"
-          placeholder="The company’s record id"
+          placeholder="Paste company record ID"
           required
         />
         <FieldDescription>
-          The long code after /company/ in the company’s address in Attio. Check
-          it is this company: its people and deals show here.
+          Found after /company/ in the Attio company URL. Verify it matches this
+          organization before linking.
         </FieldDescription>
       </Field>
       <div {...stylex.props(styles.buttons)}>

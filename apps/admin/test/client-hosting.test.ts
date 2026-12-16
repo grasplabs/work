@@ -589,7 +589,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       .get();
 
     expect({
-      offer: html.includes("Pin it to"),
+      offer: html.includes("Pin to release"),
       refused: refused.includes("answered 403"),
       pinned,
     }).toStrictEqual({

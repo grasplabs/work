@@ -3,7 +3,10 @@ import { adminSnapshotSchema } from "@grasp-os/shared/admin-snapshot";
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { emptyAdminSnapshot } from "../../../deployer/test/snapshots.ts";
+import {
+  emptyAdminSnapshot,
+  readySnapshot,
+} from "../../../deployer/test/snapshots.ts";
 import { companies } from "../../test/app.tsx";
 
 // An organization's onboarding (its steps, and its teams under
@@ -149,9 +152,7 @@ const bakery = (): AdminSnapshot =>
 /** The step titled `title` in a page's steps, as the link it opens by: its markup, or none. */
 const stepOf = (html: string, title: string): string => {
   const page = new DOMParser().parseFromString(html, "text/html");
-  const links = page.querySelectorAll(
-    'nav[aria-label="The steps of this onboarding"] a'
-  );
+  const links = page.querySelectorAll('nav[aria-label="Onboarding steps"] a');
   const step = [...links].find((link) =>
     (link.textContent ?? "").startsWith(`${title}:`)
   );
@@ -162,9 +163,8 @@ const stepOf = (html: string, title: string): string => {
 const markedOf = (html: string): number =>
   new DOMParser()
     .parseFromString(html, "text/html")
-    .querySelectorAll(
-      'nav[aria-label="The steps of this onboarding"] a[aria-current]'
-    ).length;
+    .querySelectorAll('nav[aria-label="Onboarding steps"] a[aria-current]')
+    .length;
 
 /** The row of the team named `name` in the interviews' table of teams: its markup, or none. */
 const teamRowOf = (html: string, name: string): string => {
@@ -203,8 +203,8 @@ describe("an organization's onboarding in the admin", () => {
       marked: markedOf(html),
       statuses: [
         stepOf(html, "Agreed").includes(": Done"),
-        stepOf(html, "Interviews").includes(": Now"),
-        stepOf(html, "Grasp opens").includes(": Later"),
+        stepOf(html, "Interviews").includes(": In progress"),
+        stepOf(html, "Grasp opens").includes(": Upcoming"),
       ],
       // What was agreed is the Contract's; the leads and the interviews are Interviews'.
       elsewhere: [
@@ -227,6 +227,40 @@ describe("an organization's onboarding in the admin", () => {
     });
   });
 
+  it("leads with what needs Grasp in its steps, the most pressing first, each going where it is settled, and how many steps are done", async () => {
+    const base = await liveClient(readySnapshot("Bakkerij Noord"));
+
+    const { html } = await page(`${base}/steps`);
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    const needs = [
+      ...parsed.querySelectorAll('ul[aria-labelledby="steps-needs"] > li'),
+    ]
+      // The rules between rows are list items too.
+      .filter((row) => row.querySelector("a") !== null)
+      .map((row) => ({
+        to: row.querySelector("a")?.getAttribute("href"),
+        first: row.textContent?.includes("Top priority"),
+        says: row.textContent ?? "",
+      }));
+
+    expect({
+      needs: needs.map(({ to, first }) => ({ to, first })),
+      go: needs[0]?.says.includes(
+        "85% known, meeting the 80% opening threshold"
+      ),
+      done: /\d+ of \d+ steps done/u.exec(parsed.body.textContent ?? "")?.[0],
+    }).toStrictEqual({
+      // The go first, then the two agreements, settled under the Contract.
+      needs: [
+        { to: `${base}/steps?stage=open`, first: true },
+        { to: `${base}/details?tab=contract`, first: false },
+        { to: `${base}/details?tab=contract`, first: false },
+      ],
+      go: true,
+      done: "1 of 7 steps done",
+    });
+  });
+
   it("opens the step a link names, with what staff can do there", async () => {
     const base = await liveClient(bakery());
 
@@ -239,11 +273,11 @@ describe("an organization's onboarding in the admin", () => {
         known: [
           "62%",
           "Opens at 80%",
-          "Not enough is known yet: it is ready to open once it is past 80%. Grasp can give its go before then.",
+          "Not ready yet: opens once knowledge passes 80%. Grasp staff can open it earlier if needed.",
           // Grasp's switches beside its go: the share, the go, the interviews.
-          "How much has to be known before it opens",
-          "Pause the interviews",
-          "Give the go",
+          "Knowledge required to open",
+          "Pause interviews",
+          "Open Grasp",
         ].map((text) => opens.html.includes(text)),
         go: opens.html.includes("Open Grasp for"),
       },
@@ -252,7 +286,7 @@ describe("an organization's onboarding in the admin", () => {
           'aria-current="page"'
         ),
         read: conversation.html.includes(
-          "Stephen has read it. What it brought stays in the company’s own Grasp."
+          "Stephen has read the transcript. Its contents stay in the organization’s Grasp."
         ),
       },
       // A step that isn't one opens where the steps open by themselves.
@@ -311,7 +345,7 @@ describe("an organization's onboarding in the admin", () => {
     const opens = await page(`${base}/steps?stage=open`);
 
     expect(opens.html).toContain(
-      "The company has paused its interviews: nobody can open or go on with one until it resumes them."
+      "Interviews are paused by the organization. Nobody can open or continue an interview until they resume."
     );
   });
 
@@ -327,12 +361,12 @@ describe("an organization's onboarding in the admin", () => {
         'aria-current="page"'
       ),
       conversation: html.includes(
-        "Once the transcript is in, Stephen reads it"
+        "Once the transcript is added, Stephen will read it"
       ),
       research: [
-        "It starts once Stephen has read the first conversation",
+        "Starts once Stephen has read the first conversation",
         "Company register",
-        "Not looked up yet",
+        "Not checked yet",
       ].map((text) => research.html.includes(text)),
     }).toStrictEqual({
       current: true,
@@ -350,7 +384,7 @@ describe("an organization's onboarding in the admin", () => {
     const logistics = teamRowOf(html, "Logistics");
 
     expect({
-      standing: html.includes("Where everyone stands"),
+      standing: html.includes("Interview overview"),
       // Three teams are read whole: nothing to search or narrow them with.
       search: html.includes("Find a team or a person"),
       sales: [

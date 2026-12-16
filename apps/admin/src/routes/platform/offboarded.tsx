@@ -3,6 +3,7 @@ import type {
   OffboardedClient,
   OffboardResult,
 } from "@grasp-os/shared/deployer/hosting";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import {
@@ -13,7 +14,14 @@ import {
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import {
+  Meter,
+  MeterLabel,
+  MeterValue,
+} from "@grasp-os/ui/components/progress";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
+import { Separator } from "@grasp-os/ui/components/separator";
+import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
 import { ArchiveIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -36,8 +44,11 @@ import {
   offboardRefusals,
   takeBackRefusals,
 } from "../../admin/hosting-refusals.ts";
+import { FindBar, NoMatch, useFind } from "../../admin/platform-find.tsx";
 import { PlatformPage, platformCrumb } from "../../admin/platform-nav.tsx";
 import { Actions, Failure, FormStack } from "../../admin/setup-parts.tsx";
+import { useMinute } from "../../admin/use-minute.ts";
+import { plural } from "../../admin/words.ts";
 import { thenRefresh, useAction } from "../../use-action.ts";
 
 /**
@@ -69,12 +80,12 @@ const TakeBack = ({ client }: { client: OffboardedClient }) => {
   return (
     <FormStack>
       <Text size="sm">
-        Taking it back deploys its current release onto the data it kept, and
-        its people can sign in again.
+        Restoring deploys this organization&apos;s current release onto its
+        retained data and re-enables user sign-in.
       </Text>
       <Actions>
         <Button disabled={busy} onClick={takeBack} size="sm" variant="outline">
-          Take it back
+          Restore organization
         </Button>
         <Failure failure={failure} />
       </Actions>
@@ -87,15 +98,76 @@ const TakeBack = ({ client }: { client: OffboardedClient }) => {
  * kept, or deletable; being deleted; or deleted.
  */
 const standingOf = (client: OffboardedClient, begun: boolean): string => {
-  const left = `${client.remaining} of its resources are still there.`;
+  const left = `${client.remaining} ${plural(client.remaining, "resource", "resources")} remaining.`;
   if (begun) {
     return client.remaining === 0
-      ? "Its Grasp and its data are deleted."
-      : `Deleting its Grasp and its data has begun. ${left}`;
+      ? "Deployment and data deleted."
+      : `Deletion in progress. ${left}`;
   }
   return client.deletable
-    ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data may be deleted now. ${left}`
-    : `Its Grasp is stopped. Its data is kept until ${formatTime(client.deletableFrom)} UTC. ${left}`;
+    ? `Deployment stopped. The ${retentionDays}-day retention period has ended, so stored data can now be deleted. ${left}`
+    : `Deployment stopped. Stored data is retained until ${formatTime(client.deletableFrom)} UTC. ${left}`;
+};
+
+/** Where an offboarded organization is on its way out. */
+type Stage = "kept" | "due" | "deleting" | "deleted";
+
+/** Whether deleting `client`'s resources has begun, by what was recorded. */
+const begunOf = (client: OffboardedClient): boolean =>
+  client.deleted > 0 || client.emptying.length > 0;
+
+const stageOf = (client: OffboardedClient): Stage => {
+  if (begunOf(client)) {
+    return client.remaining === 0 ? "deleted" : "deleting";
+  }
+  return client.deletable ? "due" : "kept";
+};
+
+const stageWords: Readonly<Record<Stage, string>> = {
+  kept: "Data retained",
+  due: "Ready to delete",
+  deleting: "Deleting",
+  deleted: "Deleted",
+};
+
+const stageVariant: Readonly<
+  Record<Stage, "default" | "warning" | "info" | "success">
+> = {
+  kept: "default",
+  due: "warning",
+  deleting: "info",
+  deleted: "success",
+};
+
+/** A day, in milliseconds. */
+const dayMs = 86_400_000;
+
+/**
+ * How much of its retention has run, as a reading: the days gone of
+ * `retentionDays`, and how many are left, on the minute's clock.
+ */
+const Retention = ({ client }: { client: OffboardedClient }) => {
+  const now = useMinute();
+  const left = Math.max(
+    0,
+    Math.ceil((client.deletableFrom.getTime() - now.getTime()) / dayMs)
+  );
+  const gone = Math.min(retentionDays, retentionDays - left);
+  return (
+    <Meter
+      getAriaValueText={() =>
+        `${left} of ${retentionDays} retention days remaining`
+      }
+      max={retentionDays}
+      size="sm"
+      value={gone}
+    >
+      <MeterLabel>Retention</MeterLabel>
+      <MeterValue>
+        {() => `${left} ${plural(left, "day", "days")} remaining`}
+      </MeterValue>
+    </Meter>
+  );
 };
 
 /**
@@ -105,7 +177,14 @@ const standingOf = (client: OffboardedClient, begun: boolean): string => {
  * when. A bucket still holding objects expires them, and deleting again
  * after deletes it: said from what was recorded, so it stays on reload.
  */
-const DeleteResources = ({ client }: { client: OffboardedClient }) => {
+const DeleteResources = ({
+  client,
+  first,
+}: {
+  client: OffboardedClient;
+  /** The first in the list: no hairline above it. */
+  first: boolean;
+}) => {
   const router = useRouter();
   const { busy, failure, run } = useAction(offboardRefusals);
   const [noExport, setNoExport] = useState(false);
@@ -114,7 +193,8 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
   const name = `${client.name} (${client.clientId})`;
   const more =
     client.remaining > 0 || deleted !== null || client.emptying.length > 0;
-  const begun = client.deleted > 0 || client.emptying.length > 0;
+  const begun = begunOf(client);
+  const stage = stageOf(client);
   const remove = () => {
     void run(async () => {
       const result = await thenRefresh(
@@ -133,13 +213,20 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
   const heading = `offboarded-${client.clientId}`;
   return (
     <li aria-labelledby={heading} {...stylex.props(styles.client)}>
+      {first ? null : <Separator />}
       <SectionHeader
-        description={`Offboarded on ${formatTime(client.offboardedAt)} UTC from ${client.destinationId}. ${standingOf(client, begun)}`}
+        badge={
+          <Badge dot size="sm" variant={stageVariant[stage]}>
+            {stageWords[stage]}
+          </Badge>
+        }
+        description={`Offboarded ${formatTime(client.offboardedAt)} UTC from ${client.destinationId}. ${standingOf(client, begun)}`}
         id={heading}
         size="sm"
         title={name}
         variant="group"
       />
+      {stage === "kept" ? <Retention client={client} /> : null}
       {client.deletable || begun || !client.wasLive ? null : (
         <TakeBack client={client} />
       )}
@@ -155,8 +242,8 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
                   }}
                 />
                 <FieldLabel>
-                  No export of it was made, and I delete its resources without
-                  one
+                  I confirm no data export was made and want to permanently
+                  delete this organization&apos;s resources without one
                 </FieldLabel>
               </Field>
               <Actions>
@@ -166,11 +253,11 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
                   size="sm"
                   variant="destructive"
                 >
-                  Delete its resources
+                  Delete resources
                 </Button>
                 {waits ? (
                   <Text color="muted" size="sm">
-                    {`It can be deleted from ${formatTime(client.deletableFrom)} UTC, once its ${retentionDays} days are over.`}
+                    {`Deletion is available from ${formatTime(client.deletableFrom)} UTC after the ${retentionDays}-day retention period ends.`}
                   </Text>
                 ) : null}
                 <Failure failure={failure} />
@@ -180,7 +267,7 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
           {deleted === null ? null : (
             <output>
               <Text as="span" size="sm">
-                {`Deleted ${deleted.deleted} of its resources.`}
+                {`Deleted ${deleted.deleted} ${plural(deleted.deleted, "resource", "resources")}.`}
               </Text>
             </output>
           )}
@@ -189,7 +276,7 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
               {client.emptying.map(({ physicalName, emptyBy }) => (
                 <li key={physicalName}>
                   <Text size="sm">
-                    {`${physicalName} still held objects, which expire by ${formatTime(emptyBy)} UTC: delete again after that to delete it.`}
+                    {`${physicalName} still contains objects expiring by ${formatTime(emptyBy)} UTC. Run deletion again after that time to remove the bucket.`}
                   </Text>
                 </li>
               ))}
@@ -201,18 +288,68 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
   );
 };
 
+/** Where every offboarded organization is on its way out, as figures. */
+const OffboardedFigures = ({
+  offboarded,
+}: {
+  offboarded: readonly OffboardedClient[];
+}) => {
+  const count = (stage: Stage) =>
+    offboarded.filter((client) => stageOf(client) === stage).length;
+  const back = offboarded.filter(
+    (client) => stageOf(client) === "kept" && client.wasLive
+  ).length;
+  const due = count("due");
+  return (
+    <StatGroup aria-label="Offboarded organizations summary" columns={4}>
+      <Stat label="Offboarded" value={String(offboarded.length)} />
+      <Stat
+        change={`Within the ${retentionDays}-day retention period`}
+        label="Restorable"
+        value={String(back)}
+      />
+      <Stat
+        change={due === 0 ? "None awaiting deletion" : "Retention period ended"}
+        label="Ready to delete"
+        value={String(due)}
+        {...(due > 0 ? { variant: "warning" as const } : {})}
+      />
+      <Stat
+        change="Resources remaining"
+        label="Deleting"
+        value={String(count("deleting"))}
+      />
+    </StatGroup>
+  );
+};
+
+const stageKinds = (["due", "kept", "deleting", "deleted"] as const).map(
+  (stage) => ({ value: stage, label: stageWords[stage] })
+);
+
 /**
  * Platform's Offboarded page: every organization staff offboarded from a
- * hosting destination, when, taking it back while its retention runs, and
- * deleting its resources once it's over
- * (apps/deployer/src/hosting/offboarding.ts). An offboarded client's page
- * among the organizations says only that.
+ * hosting destination, where each is on its way out at a glance, when,
+ * taking it back while its retention runs, and deleting its resources
+ * once it's over (apps/deployer/src/hosting/offboarding.ts), to search
+ * and filter once there are many. An offboarded client's page among the
+ * organizations says only that.
  */
 const OffboardedPage = () => {
   const offboarded = Route.useLoaderData();
+  const find = useFind({
+    rows: offboarded,
+    textOf: (client) => [client.name, client.clientId, client.destinationId],
+    filter: {
+      label: "Show",
+      all: "All organizations",
+      kinds: stageKinds,
+      kindsOf: (client) => [stageOf(client)],
+    },
+  });
   return (
     <PlatformPage
-      description={`Organizations offboarded from a hosting destination: each one's Grasp is stopped, and only its data is kept. For ${retentionDays} days an organization can be taken back; after that, someone at Grasp deletes its data here, one organization at a time.`}
+      description={`Offboarded organizations have their deployments stopped while their data is retained for ${retentionDays} days. During retention, an organization can be restored. After retention ends, staff can permanently delete each organization's data one at a time.`}
       parents={[platformCrumb]}
       title="Offboarded"
     >
@@ -220,19 +357,38 @@ const OffboardedPage = () => {
         <Empty>
           <EmptyHeader>
             <EmptyMedia icon={ArchiveIcon} />
-            <EmptyTitle>No organization is offboarded</EmptyTitle>
+            <EmptyTitle>No offboarded organizations</EmptyTitle>
             <EmptyDescription>
-              An organization offboarded from its Setup shows here, until its
-              data is deleted.
+              Organizations offboarded from their Setup page appear here until
+              their data is deleted.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul {...stylex.props(styles.list, styles.clients)}>
-          {offboarded.map((client) => (
-            <DeleteResources client={client} key={client.clientId} />
-          ))}
-        </ul>
+        <>
+          <OffboardedFigures offboarded={offboarded} />
+          {find.offered ? (
+            <FindBar
+              noun={["organization", "organizations"]}
+              placeholder="Organization, ID, or destination"
+              search="Search offboarded organizations"
+              find={find}
+            />
+          ) : null}
+          {find.shown.length === 0 ? (
+            <NoMatch>No matching offboarded organizations.</NoMatch>
+          ) : (
+            <ul {...stylex.props(styles.list, styles.clients)}>
+              {find.shown.map((client, at) => (
+                <DeleteResources
+                  client={client}
+                  first={at === 0}
+                  key={client.clientId}
+                />
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </PlatformPage>
   );

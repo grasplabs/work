@@ -214,11 +214,11 @@ describe("the admin's frame", () => {
       tab: true,
       rows: [
         [
-          expect.stringContaining("Team leads who haven’t talked yet"),
-          "/organizations/acme/steps",
+          expect.stringContaining("Lead interviews due"),
+          "/organizations/acme/interviews",
         ],
         [
-          expect.stringContaining("Interviews waiting to be read at Grasp"),
+          expect.stringContaining("Review interviews"),
           "/organizations/acme/interviews",
         ],
       ],
@@ -269,12 +269,12 @@ describe("the admin's frame", () => {
       first: lines[0],
       // Said in full, as its snapshot has it.
       go: lines.some(([line]) =>
-        (line ?? "").includes("85% of what Grasp needs is known")
+        (line ?? "").includes("85% known, meeting the 80% opening threshold")
       ),
     }).toStrictEqual({
       counted: true,
       first: [
-        expect.stringContaining("Update to see its counts"),
+        expect.stringContaining("Update required"),
         "/organizations/ready/setup",
       ],
       go: true,
@@ -329,7 +329,7 @@ describe("the admin's frame", () => {
 
     expect({
       title: heading?.textContent,
-      nothingAsked: main().includes("Nothing asked for yet"),
+      nothingAsked: main().includes("No apps requested yet"),
       table: page?.querySelector("table") ?? null,
       // Nothing to act on below its title.
       buttons: [...(page?.querySelectorAll("button") ?? [])].filter(
@@ -392,12 +392,12 @@ describe("the admin's frame", () => {
       twinfield: rowOf("twinfield").includes(acme.name),
       // Each company's requests added up, as the summaries count them.
       sidebar: sidebar.includes("3 apps asked for"),
-      nothingAsked: apps.main().includes("Nothing asked for yet"),
+      nothingAsked: apps.main().includes("No apps requested yet"),
       companyAsked:
         company.container.querySelector(
           'main a[href="/connectors?app=exact-online"]'
         ) !== null,
-      companyWords: company.main().includes("Asked of Grasp"),
+      companyWords: company.main().includes("Requested from Grasp"),
     }).toStrictEqual({
       rows: 2,
       links: [true, true],
@@ -481,7 +481,7 @@ const spendOf = (
 
 /** The text of Home's figure labelled `label`. */
 const figureOf = (root: Element, label: string): string =>
-  [...root.querySelectorAll('[aria-label="How Grasp is doing"] *')].find(
+  [...root.querySelectorAll('[aria-label="Organization summary"] *')].find(
     (element) => element.textContent === label
   )?.parentElement?.parentElement?.textContent ?? "";
 
@@ -525,6 +525,16 @@ describe("Home", () => {
       fetchPlatformSpend: null,
     });
     const rowOf = (id: string) => rowText(container, id);
+    const downLinks = container.querySelectorAll(
+      'main [aria-labelledby="home-organizations"] a[href="/organizations/down/monitoring"]'
+    );
+    expect(downLinks).toHaveLength(2);
+    const [tableLink, cardLink] = downLinks;
+    const description = cardLink?.getAttribute("aria-describedby");
+    expect(
+      container.querySelector(`[id="${description}"]`)?.textContent
+    ).toContain("Check Monitoring");
+    const downRow = tableLink?.closest("tr")?.textContent ?? "";
 
     expect({
       title: container.querySelector("main h1")?.textContent,
@@ -532,30 +542,28 @@ describe("Home", () => {
         "Live",
         "For 21 days",
         "3 workflows live",
-        "40 runs",
+        "43 runs",
         "3 failed",
         "8 active last week",
       ].map((text) => rowOf("live").includes(text)),
       talking: [
         "Interviews",
         "Day 4 of 14",
-        "30% of 80% known",
-        "No runs",
+        "30% knowledge (target 80%)",
+        "No finished runs",
         "1–4 active last week",
       ].map((text) => rowOf("talking").includes(text)),
-      down: ["Not answering", "Its core didn’t answer", "Not read now"].map(
-        (text) => rowOf("down").includes(text)
+      down: ["Unreachable", "Workspace unavailable", "Check Monitoring"].map(
+        (text) => downRow.includes(text)
       ),
-      waiting: ["Being set up", "Not deployed yet", "Not set up yet"].map(
-        (text) => rowOf("waiting").includes(text)
+      waiting: ["Provisioning", "Not deployed yet"].map((text) =>
+        rowOf("waiting").includes(text)
       ),
-      older: ["Update to see counts", "Update to see"].map((text) =>
-        rowOf("older").includes(text)
-      ),
+      older: ["Update required"].map((text) => rowOf("older").includes(text)),
       figures: {
-        live: figureOf(container, "Live"),
+        live: figureOf(container, "Live workspaces"),
         onboarding: figureOf(container, "Onboarding"),
-        ai: figureOf(container, "Grasp AI this month"),
+        ai: figureOf(container, "AI spend (USD, month to date)"),
       },
       snapshots: calls.filter(({ fn }) => fn.startsWith("fetchClientAdmin"))
         .length,
@@ -564,12 +572,13 @@ describe("Home", () => {
       live: [true, true, true, true, true, true],
       talking: [true, true, true, true, true],
       down: [true, true, true],
-      waiting: [true, true, true],
-      older: [true, true],
+      waiting: [true, true],
+      older: [true],
       figures: {
-        live: "Live1of 5 organizations",
-        onboarding: "Onboarding1None at risk",
-        ai: "Grasp AI this monthNot readIts cores couldn’t be read now",
+        // Down and Older aren't read; Waiting is still being set up.
+        live: "Live workspaces1 of 52 unavailable",
+        onboarding: "Onboarding2None at risk",
+        ai: "AI spend (USD, month to date)UnavailableCouldn’t load spend data",
       },
       snapshots: 0,
     });
@@ -609,7 +618,7 @@ describe("Home", () => {
         "InterviewsDay 10 of 14",
         "InterviewsDay 11 of 14",
         "At riskClosed at 55% of 80%",
-        "Waiting for the goEnough is known",
+        "Waiting to openThreshold reached",
       ],
       onboarding: "Onboarding52 at risk",
     });
@@ -642,9 +651,9 @@ describe("Home", () => {
 
     expect({
       cards: [
-        cards.includes("12 runs, 0 failed; 9 active last week"),
+        cards.includes("12 runs · 9 active last week"),
         cards.includes("Progress 3 workflows live, 2 Apps, 1 agent on"),
-        cards.includes("Use, 7 days Staff access off"),
+        cards.includes("Activity Staff access off"),
       ],
       sharing: ["3 workflows live", "12 runs", "9 active last week"].map(
         (text) => rowText(container, "sharing").includes(text)
@@ -723,17 +732,15 @@ describe("Home", () => {
       container
         .querySelector(`main table a[href="/organizations/${id}"]`)
         ?.closest("tr")
-        ?.querySelectorAll("td")[4]?.textContent;
+        ?.querySelectorAll("td")[2]?.textContent;
 
     expect({
       health: rows.map(({ id }) => health(id)),
-      people: rowText(container, "fine").includes(
-        "Active people not counted yet"
-      ),
+      people: rowText(container, "fine").includes("Activity pending"),
     }).toStrictEqual({
       health: [
-        "Connectors not read",
-        "2 connectors wait for a sign-in",
+        "Connectors unavailable",
+        "2 connectors need sign-in",
         "Last deploy failed",
         "2 releases behind",
         "Running",
@@ -766,7 +773,7 @@ describe("Home", () => {
       ),
       fetchPlatformSpend: null,
     });
-    const list = container.querySelector('[aria-label="Needs Grasp"]');
+    const list = container.querySelector('[aria-label="Open items"]');
     const items = [...(list?.querySelectorAll("a") ?? [])].map((link) => [
       link.textContent ?? "",
       link.getAttribute("href"),
@@ -778,14 +785,17 @@ describe("Home", () => {
       shown: items.length,
       more: container
         .querySelector("main")
-        ?.textContent?.includes("4 more in the sidebar’s Inbox."),
-      needs: figureOf(container, "Needs Grasp"),
+        ?.textContent?.includes("4 more in the inbox."),
+      inbox: container.querySelector(
+        '[aria-labelledby="home-needs"] a[href="/inbox"]'
+      )?.textContent,
+      needs: figureOf(container, "Open items"),
     }).toStrictEqual({
       first: [
-        expect.stringContaining("Its deploy of 2026.11.20-1 failed"),
+        expect.stringContaining("Deployment of 2026.11.20-1 failed"),
         // Birch's and Cobalt's, as their links say (hrefs).
-        "Ready for Grasp’s go",
-        "Ready for Grasp’s go",
+        "Ready to open",
+        "Ready to open",
       ],
       hrefs: [
         "/organizations/failing/setup",
@@ -795,7 +805,8 @@ describe("Home", () => {
       ],
       shown: 6,
       more: true,
-      needs: "Needs Grasp13at 3 organizations",
+      inbox: "Open inbox",
+      needs: "Open items13across 3 of 3 organizations",
     });
   });
 
@@ -833,15 +844,15 @@ describe("Home", () => {
     });
 
     expect({
-      figure: figureOf(container, "Grasp AI this month"),
-      near: ["$221 on Grasp’s keys", "Its AI $191 of $200"].every((text) =>
-        rowText(container, "near").includes(text)
+      figure: figureOf(container, "AI spend (USD, month to date)"),
+      near: ["$221 total", "Requests $191 of $200 budget", "Near limit"].every(
+        (text) => rowText(container, "near").includes(text)
       ),
-      own: rowText(container, "own").includes("No limit reported"),
+      own: rowText(container, "own").includes("Limit unavailable"),
       old: rowText(container, "old").includes("Not reported by its release"),
     }).toStrictEqual({
       figure:
-        "Grasp AI this month$221$100 last month · 1 near its limit · 1 not counted",
+        "AI spend (USD, month to date)$221$100 last month · 1 near limit · 1 not counted",
       near: true,
       own: true,
       old: true,
@@ -871,8 +882,8 @@ describe("Home", () => {
     });
     await settle();
 
-    expect(figureOf(container, "Grasp AI this month")).toBe(
-      "Grasp AI this month$12$0 last month"
+    expect(figureOf(container, "AI spend (USD, month to date)")).toBe(
+      "AI spend (USD, month to date)$12$0 last month"
     );
   });
 
@@ -898,15 +909,15 @@ describe("Home", () => {
     await until(() => rowText(container, "live") !== "");
 
     expect({
-      row: rowText(container, "live").includes("Reading…"),
-      live: figureOf(container, "Live"),
+      row: rowText(container, "live").includes("Loading…"),
+      live: figureOf(container, "Live workspaces"),
       // Its label over a placeholder: no figure yet.
       ai: container
-        .querySelector('[aria-label="How Grasp is doing"]')
-        ?.textContent?.endsWith("Grasp AI this month"),
+        .querySelector('[aria-label="Organization summary"]')
+        ?.textContent?.endsWith("AI spend (USD, month to date)"),
     }).toStrictEqual({
       row: true,
-      live: "Live1of 1 organization",
+      live: "Live workspaces1 of 1organization",
       ai: true,
     });
   });
@@ -914,6 +925,17 @@ describe("Home", () => {
   it("says plainly when there is nothing: no organizations yet, and nothing that needs Grasp", async () => {
     const empty = await openAdmin("/", { fetchPlatformSpend: null });
     const emptyMain = empty.main();
+    const down = row("unreachable");
+    const unavailable = await openAdmin("/", {
+      fetchClientGrid: [down],
+      fetchClientSummaries: [{ client: down, state: "unreachable" }],
+      fetchPlatformSpend: null,
+    });
+    expect(figureOf(unavailable.container, "Open items")).toContain(
+      "Partial count"
+    );
+    expect(unavailable.main()).toContain("No items in the available summaries");
+    expect(unavailable.main()).toContain("1 organization couldn’t be reached.");
     const calm = row("calm");
     const quiet = await openAdmin("/", {
       fetchClientGrid: [calm],
@@ -925,9 +947,376 @@ describe("Home", () => {
 
     expect({
       none: emptyMain.includes("No organizations yet"),
-      nothing: quiet.main().includes("Nothing needs Grasp now"),
-      next: rowText(quiet.container, "calm").includes("Nothing waits"),
+      nothing: quiet.main().includes("Nothing needs attention"),
+      next: rowText(quiet.container, "calm").includes("No action needed"),
     }).toStrictEqual({ none: true, nothing: true, next: true });
+  });
+});
+
+/** The names of the organizations Home's table lists, in its order. */
+const tableNames = (root: Element): string[] =>
+  [...root.querySelectorAll('main table a[href^="/organizations/"]')].map(
+    (link) => link.textContent ?? ""
+  );
+
+/** What the directory says of how many it shows. */
+const tallyOf = (root: Element): string =>
+  root.querySelector('main [aria-labelledby="home-organizations"] output')
+    ?.textContent ?? "";
+
+/** The button in Home's main part whose words are `words`. */
+const buttonOf = (root: Element, words: string): HTMLElement | undefined =>
+  [...root.querySelectorAll<HTMLElement>("main button")].find(
+    (button) => button.textContent?.trim() === words
+  );
+
+const press = async (element: HTMLElement | undefined) => {
+  await act(() => {
+    element?.click();
+  });
+  await settle();
+};
+
+/** Sets `control`'s value as a person types it, through its own setter. */
+const typeInto = async (control: HTMLInputElement | null, value: string) => {
+  await act(() => {
+    if (control === null) {
+      return;
+    }
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(control, value);
+    control.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+};
+
+/** Opens the Choice named `label` and picks `option` in its menu. */
+const choose = async (root: Element, label: string, option: string) => {
+  await press(
+    [...root.querySelectorAll<HTMLElement>("main button")].find(
+      (button) =>
+        button.getAttribute("aria-label")?.startsWith(`${label}:`) === true
+    )
+  );
+  await press(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+      (item) => item.textContent?.trim() === option
+    )
+  );
+};
+
+describe("Home's priorities and directory", () => {
+  it("puts what is blocked above everything, each organization a link to where it is fixed, and leaves out what only needs a look", async () => {
+    const down = row("down", { name: "Down Co" });
+    const stuck = row("stuck", {
+      name: "Stuck Co",
+      status: "provisioning",
+      hostname: null,
+      setup: { state: "needs_attention", reason: "needs_person" },
+    });
+    const failed = row("failed", {
+      name: "Failed Co",
+      rollout: {
+        failed: { releaseId: "2026.11.20-1", error: null },
+        retried: null,
+        behind: 0,
+        channelStopped: null,
+      },
+    });
+    const behind = row("behind", {
+      name: "Behind Co",
+      rollout: { failed: null, retried: null, behind: 1, channelStopped: null },
+    });
+    const open = { stage: "open", open: true, openedAt: daysAgo(5) } as const;
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: [down, stuck, failed, behind],
+      fetchClientSummaries: [
+        { client: down, state: "unreachable" },
+        { client: stuck, state: "not_deployed" },
+        summaryWith(failed, open),
+        summaryWith(behind, open),
+      ],
+      fetchPlatformSpend: null,
+    });
+    const main = container.querySelector("main");
+    const alert = main?.querySelector(
+      '[aria-label="Organizations with workspace issues"]'
+    );
+
+    expect({
+      title: main?.textContent?.includes("Workspace issues at 3 organizations"),
+      links: [...(alert?.querySelectorAll("a") ?? [])].map((link) => [
+        link.textContent,
+        link.getAttribute("href"),
+      ]),
+      // Before the figures, in the order the page is read.
+      order: [
+        ...(main?.querySelectorAll(
+          '[aria-label="Organizations with workspace issues"], [aria-label="Organization summary"]'
+        ) ?? []),
+      ].map((part) => part.getAttribute("aria-label")),
+    }).toStrictEqual({
+      title: true,
+      links: [
+        ["Down Co: Unreachable", "/organizations/down/monitoring"],
+        ["Failed Co: Last deploy failed", "/organizations/failed/setup"],
+        ["Stuck Co: Setup needs attention", "/organizations/stuck/setup"],
+      ],
+      order: ["Organizations with workspace issues", "Organization summary"],
+    });
+  });
+
+  it("finds an organization by its name or address, says how many are shown, and clears a search that finds none in one press", async () => {
+    const companies = ["birch", "cobalt", "aspen"].map((id) =>
+      row(id, { name: `${id[0]?.toUpperCase()}${id.slice(1)} BV` })
+    );
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: companies,
+      fetchClientSummaries: companies.map((client) =>
+        summaryWith(client, { stage: "open", open: true, openedAt: null })
+      ),
+      fetchPlatformSpend: null,
+    });
+    const listed = () => tableNames(container);
+    const search = container.querySelector<HTMLInputElement>(
+      'main input[aria-label="Search organizations"]'
+    );
+    await press(buttonOf(container, "Find organization"));
+    expect(document.activeElement).toBe(search);
+    await typeInto(search, "cobalt.grasp");
+    const byAddress = { names: listed(), tally: tallyOf(container) };
+    await typeInto(search, "BIRCH");
+    const byName = listed();
+    // The search's own clear button empties it.
+    await press(
+      container.querySelector<HTMLElement>(
+        'main button[aria-label="Clear search"]'
+      ) ?? undefined
+    );
+    const cleared = { names: listed().length, search: search?.value };
+    await typeInto(search, "nothing like it");
+    const none = {
+      table: container.querySelector("main table") !== null,
+      said: container
+        .querySelector("main")
+        ?.textContent?.includes("No organization matches"),
+    };
+    await press(buttonOf(container, "Show every organization"));
+
+    expect({
+      byAddress,
+      byName,
+      cleared,
+      none,
+      back: {
+        names: listed(),
+        search: search?.value,
+        tally: tallyOf(container),
+      },
+    }).toStrictEqual({
+      byAddress: { names: ["Cobalt BV"], tally: "1 of 3 organizations" },
+      byName: ["Birch BV"],
+      cleared: { names: 3, search: "" },
+      none: { table: false, said: true },
+      back: {
+        names: ["Aspen BV", "Birch BV", "Cobalt BV"],
+        search: "",
+        tally: "3 organizations",
+      },
+    });
+  });
+
+  it("narrows the directory to one kind in a press, each filter saying how many it holds, and orders it as chosen", async () => {
+    const live = row("live", { name: "Live Co" });
+    const busy = row("busy", { name: "Busy Co" });
+    const talking = row("talking", { name: "Talking Co" });
+    const down = row("down", { name: "Down Co" });
+    const open = { stage: "open", open: true, openedAt: daysAgo(5) } as const;
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: [live, busy, talking, down],
+      fetchClientSummaries: [
+        summaryWith(live, open, { activity: used({ done: 2, failed: 1 }) }),
+        summaryWith(busy, open, {
+          activity: used({ done: 30, failed: 0 }),
+          needs: [{ kind: "read", count: 2 }],
+        }),
+        summaryWith(talking, {
+          stage: "interviews",
+          day: 2,
+          days: 14,
+          told: true,
+        }),
+        { client: down, state: "unreachable" },
+      ],
+      fetchPlatformSpend: null,
+    });
+    const filters = () =>
+      [
+        ...(container
+          .querySelector('main [aria-label="Show"]')
+          ?.querySelectorAll("button") ?? []),
+      ].map((button) => button.textContent);
+    const offered = filters();
+    await choose(container, "Filter organizations", "Live (2)");
+    expect(tableNames(container)).toStrictEqual(["Busy Co", "Live Co"]);
+    await choose(container, "Filter organizations", "All (4)");
+    await press(buttonOf(container, "Live 2"));
+    const liveOnly = {
+      names: tableNames(container),
+      tally: tallyOf(container),
+    };
+    // Pressed again, the filter goes back to every organization.
+    await press(buttonOf(container, "Live 2"));
+    const all = tableNames(container);
+    await choose(container, "Order", "Most finished runs (7 days)");
+    const byRuns = tableNames(container);
+    await choose(container, "Order", "Most failed runs (7 days)");
+    const byFailed = tableNames(container);
+
+    expect({ offered, liveOnly, all, byRuns, byFailed }).toStrictEqual({
+      // Blocked and At risk hold none, so they aren't offered.
+      offered: [
+        "All 4",
+        "With open items 1",
+        "Workspace issues 1",
+        "Onboarding 1",
+        "Live 2",
+        "Unavailable 1",
+      ],
+      liveOnly: {
+        names: ["Busy Co", "Live Co"],
+        tally: "2 of 4 organizations",
+      },
+      // Most pressing first: what is blocked, then by standing.
+      all: ["Down Co", "Talking Co", "Busy Co", "Live Co"],
+      // Those that don't share their runs last.
+      byRuns: ["Busy Co", "Live Co", "Talking Co", "Down Co"],
+      byFailed: ["Live Co", "Busy Co", "Talking Co", "Down Co"],
+    });
+  });
+
+  it("keeps the chart and failure ranking on one UTC window as cached summaries roll over", async () => {
+    const acme = row("acme");
+    const prior = row("prior");
+    const open = { stage: "open", open: true, openedAt: daysAgo(40) } as const;
+    const yesterday = used({ failed: 80 });
+    yesterday.runs = yesterday.runs.map((run, at) => ({
+      ...run,
+      day: daysAgo(30 - at).slice(0, 10),
+    }));
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: [acme, prior],
+      fetchClientSummaries: [
+        summaryWith(acme, open, { activity: used({ done: 9, failed: 1 }) }),
+        summaryWith(prior, open, { activity: yesterday }),
+      ],
+      fetchPlatformSpend: null,
+    });
+    const part = container.querySelector('[aria-labelledby="home-runs"]');
+    expect(part?.textContent).toContain("9 completed, 1 failed");
+    expect(part?.textContent).toContain("1 of 2 organizations reporting");
+    expect(
+      part?.querySelectorAll('[aria-label="Most failed runs"] a')
+    ).toHaveLength(1);
+    expect(
+      part
+        ?.querySelector('[aria-label="Most failed runs"] a')
+        ?.getAttribute("href")
+    ).toBe("/organizations/acme#runs");
+  });
+
+  it("does not mistake missing outcomes for no workflow starts", async () => {
+    const acme = row("acme");
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: [acme],
+      fetchClientSummaries: [
+        summaryWith(
+          acme,
+          { stage: "open", open: true, openedAt: daysAgo(2) },
+          { activity: used({}) }
+        ),
+      ],
+      fetchPlatformSpend: null,
+    });
+    expect(
+      container.querySelector('[aria-labelledby="home-runs"]')?.textContent
+    ).toContain("No completed or failed runs started in the last 30 days.");
+  });
+
+  it("shows workflow runs over the last 30 or 7 days, out of the organizations that share them, and where most failed", async () => {
+    const acme = row("acme", { name: "Acme" });
+    const globex = row("globex", { name: "Globex" });
+    const ended = row("ended", { name: "Ended" });
+    const open = { stage: "open", open: true, openedAt: daysAgo(40) } as const;
+    // Acme's runs: 10 done and 2 failed today, 20 done and 4 failed 20 days ago.
+    const acmeRuns = used({ done: 10, failed: 2 });
+    acmeRuns.runs = acmeRuns.runs.map((day, at) =>
+      at === 9 ? { ...day, done: 20, failed: 4 } : day
+    );
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: [acme, globex, ended],
+      fetchClientSummaries: [
+        summaryWith(acme, open, { activity: acmeRuns }),
+        summaryWith(globex, open, { activity: used({ done: 5, failed: 1 }) }),
+        summaryWith(ended, open, { staffAccess: "off", activity: null }),
+      ],
+      fetchPlatformSpend: null,
+    });
+    const part = () =>
+      container.querySelector('main [aria-labelledby="home-runs"]');
+    const failing = () =>
+      [
+        ...(part()?.querySelectorAll('[aria-label="Most failed runs"] a') ??
+          []),
+      ].map((link) => [
+        // Its name, and what it is described by, as a screen reader hears it.
+        `${link.textContent ?? ""}: ${
+          document.querySelector(
+            `[id="${link.getAttribute("aria-describedby") ?? ""}"]`
+          )?.textContent ?? ""
+        }`,
+        link.getAttribute("href"),
+      ]);
+    const thirty = {
+      line: part()?.textContent?.includes(
+        "35 completed, 7 failed (16.7% of finished runs). Last 30 days by UTC start date. 2 of 3 organizations reporting."
+      ),
+      failing: failing(),
+    };
+    await press(buttonOf(container, "7 days"));
+
+    expect({
+      thirty,
+      seven: {
+        line: part()?.textContent?.includes(
+          "15 completed, 3 failed (16.7% of finished runs). Last 7 days by UTC start date."
+        ),
+        failing: failing(),
+      },
+    }).toStrictEqual({
+      thirty: {
+        line: true,
+        failing: [
+          ["Acme: 6 of 36 finished runs failed", "/organizations/acme#runs"],
+          ["Globex: 1 of 6 finished runs failed", "/organizations/globex#runs"],
+        ],
+      },
+      seven: {
+        line: true,
+        failing: [
+          [
+            "Acme: 2 of 12 finished runs failed",
+            "/organizations/acme?runDays=7#runs",
+          ],
+          [
+            "Globex: 1 of 6 finished runs failed",
+            "/organizations/globex?runDays=7#runs",
+          ],
+        ],
+      },
+    });
   });
 });
 
@@ -995,7 +1384,7 @@ describe("an organization's page and a new one", () => {
       labels: [
         "Name",
         "Web address",
-        "Company email domain",
+        "Organization email domain",
         "First admin's email",
         "Grasp Cloud",
         "On-premises",

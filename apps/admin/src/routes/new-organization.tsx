@@ -28,11 +28,14 @@ import {
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
+import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 
+import { Choice } from "../admin/choice.tsx";
 import { fetchCreateOptions } from "../admin/create-functions.ts";
 import { PageLoading } from "../admin/failure.tsx";
 import { HostingChoice } from "../admin/hosting-choice.tsx";
@@ -40,13 +43,16 @@ import {
   providerWords,
   useNewOrganizationForm,
 } from "../admin/new-organization-form.ts";
-import type { NewOrganizationForm } from "../admin/new-organization-form.ts";
+import type {
+  NewOrganizationForm,
+  SignInState,
+} from "../admin/new-organization-form.ts";
 import { OnboardingChoice, presetWords } from "../admin/onboarding-choice.tsx";
 import { AdminPage } from "../admin/page.tsx";
 import { GoogleLogo, MicrosoftLogo } from "../admin/sign-in-logos.ts";
 
 const styles = stylex.create({
-  // The fields in a measure a field can be read at, the summary beside
+  // The fields in a measure a field can be read at, the review beside
   // them on a wide screen and under them on a narrow one.
   page: {
     display: "grid",
@@ -55,7 +61,10 @@ const styles = stylex.create({
       "@media (min-width: 1100px)": "minmax(0, 32rem) minmax(0, 22rem)",
     },
     alignItems: "start",
-    gap: space["12"],
+    gap: {
+      default: space["8"],
+      "@media (min-width: 1100px)": space["12"],
+    },
   },
   fields: { display: "flex", flexDirection: "column", gap: space["6"] },
   stack: { display: "flex", flexDirection: "column", gap: space["2"] },
@@ -66,128 +75,214 @@ const styles = stylex.create({
     gap: space["2"],
   },
   wide: { width: "100%" },
+  // On a wide screen the review stays in view beside the fields, and
+  // scrolls on its own when the window is shorter than it.
   summary: {
     position: { default: "static", "@media (min-width: 1100px)": "sticky" },
     top: space["6"],
+    maxHeight: {
+      default: "none",
+      "@media (min-width: 1100px)": "calc(100dvh - 3rem)",
+    },
+    overflowY: { default: "visible", "@media (min-width: 1100px)": "auto" },
   },
-  steps: {
+  list: {
     margin: 0,
-    paddingInlineStart: 0,
-    listStyleType: "decimal",
-    listStylePosition: "inside",
+    paddingInlineStart: space["5"],
     display: "flex",
     flexDirection: "column",
-    gap: space["2"],
+    gap: space["1"],
   },
+  steps: { listStyleType: "decimal" },
+  needed: { listStyleType: "disc" },
+  // Words an address or an email can't break inside of wrap anyway, on a
+  // phone's width.
+  value: { overflowWrap: "anywhere" },
 });
 
 type Form = NewOrganizationForm;
+type Provider = "google" | "microsoft";
+
+const otherProvider = (provider: Provider): Provider =>
+  provider === "google" ? "microsoft" : "google";
 
 /**
- * How its people sign in, under its email domain: the provider found, as
- * its own mark, with a way to choose the other; or, when nothing was
- * found, the provider's id to give by hand.
+ * How its people sign in, under its email domain, while it is looked up
+ * or once it is found: the provider, as its own mark, with a way to
+ * choose the other. Chosen by hand, it is fields of its own (SignInByHand).
  */
-const SignIn = ({ form }: { form: Form }) => {
+const SignInFound = ({ form }: { form: Form }) => {
   const { signIn } = form;
-  if (signIn.kind === "none" || signIn.kind === "finding") {
-    return null;
-  }
-  if (signIn.kind === "found") {
+  if (signIn.kind === "finding") {
     return (
-      <div {...stylex.props(styles.row)}>
-        <Badge
-          icon={signIn.provider === "google" ? GoogleLogo : MicrosoftLogo}
-          variant="outline"
-        >
-          {providerWords[signIn.provider]}
-        </Badge>
-        <Button
-          onClick={() => {
-            form.chooseSignIn(
-              signIn.provider === "google" ? "microsoft" : "google"
-            );
-          }}
-          size="sm"
-          type="button"
-          variant="link"
-        >
-          Change
-        </Button>
-      </div>
+      <output {...stylex.props(styles.row)}>
+        <Spinner />
+        <Text as="span" color="muted" size="sm">
+          {`Looking up how ${form.firstDomain} signs in…`}
+        </Text>
+      </output>
     );
   }
-  const other = signIn.provider === "google" ? "microsoft" : "google";
+  if (signIn.kind !== "found") {
+    return null;
+  }
   return (
-    <div {...stylex.props(styles.stack)}>
-      <FieldDescription>
-        {`We couldn’t tell how ${form.firstDomain} signs in.`}
-      </FieldDescription>
-      <Input
-        aria-label={
-          signIn.provider === "google"
-            ? "Google Workspace primary domain"
-            : "Microsoft Entra tenant id"
-        }
-        onChange={(event) => {
-          form.chooseSignIn(signIn.provider, event.currentTarget.value);
+    <div {...stylex.props(styles.row)}>
+      <Badge
+        icon={signIn.provider === "google" ? GoogleLogo : MicrosoftLogo}
+        variant="outline"
+      >
+        {providerWords[signIn.provider]}
+      </Badge>
+      <Button
+        aria-label="Change sign-in provider"
+        onClick={() => {
+          form.chooseSignIn(otherProvider(signIn.provider));
         }}
-        placeholder={
-          signIn.provider === "google"
-            ? form.firstDomain
-            : "00000000-0000-0000-0000-000000000000"
-        }
-        value={signIn.value}
-      />
-      <div {...stylex.props(styles.row)}>
-        {signIn.failed ? (
-          <Button
-            onClick={() => {
-              form.retrySignIn();
-            }}
-            size="sm"
-            type="button"
-            variant="link"
-          >
-            Look it up again
-          </Button>
-        ) : null}
-        <Button
-          onClick={() => {
-            form.chooseSignIn(other);
-          }}
-          size="sm"
-          type="button"
-          variant="link"
-        >
-          {`Use ${providerWords[other]} instead`}
-        </Button>
-      </div>
+        size="sm"
+        type="button"
+        variant="link"
+      >
+        Change
+      </Button>
     </div>
   );
 };
 
 /**
- * What Grasp sets up, beside the fields: only what the fields don't show
- * (its full address, where it runs, its onboarding), what happens once it
- * is created, and the button that creates it.
+ * How its people sign in, chosen by hand: when nothing was found under its
+ * domain, the lookup failed, or staff changed what was found. Which
+ * provider, and the id that provider knows it by.
  */
-const Summary = ({ form, domain }: { form: Form; domain: string }) => {
+const SignInByHand = ({ form }: { form: Form }) => {
+  const { signIn } = form;
+  if (signIn.kind !== "choose") {
+    return null;
+  }
+  const google = signIn.provider === "google";
+  let why = "Choose the sign-in provider and enter its domain or tenant ID.";
+  if (signIn.failed) {
+    why =
+      "Provider lookup failed. Try again or enter the sign-in details manually.";
+  } else if (form.firstDomain !== "") {
+    why = `Choose the sign-in provider for ${form.firstDomain} and enter its domain or tenant ID.`;
+  }
+  return (
+    <>
+      <Field>
+        <FieldLabel>Signs in with</FieldLabel>
+        <Choice
+          items={[
+            { value: "google", label: providerWords.google },
+            { value: "microsoft", label: providerWords.microsoft },
+          ]}
+          label="Signs in with"
+          onValueChange={(next) => {
+            form.chooseSignIn(next === "microsoft" ? "microsoft" : "google");
+          }}
+          value={signIn.provider}
+        />
+        <FieldDescription>{why}</FieldDescription>
+        {signIn.failed ? (
+          <div>
+            <Button
+              onClick={() => {
+                form.retrySignIn();
+              }}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Look it up again
+            </Button>
+          </div>
+        ) : null}
+      </Field>
+      <Field>
+        <FieldLabel>
+          {google
+            ? "Google Workspace primary domain"
+            : "Microsoft Entra tenant id"}
+        </FieldLabel>
+        <Input
+          autoCapitalize="none"
+          onChange={(event) => {
+            form.chooseSignIn(signIn.provider, event.currentTarget.value);
+          }}
+          placeholder={
+            google ? form.firstDomain : "00000000-0000-0000-0000-000000000000"
+          }
+          spellCheck={false}
+          value={signIn.value}
+        />
+        <FieldDescription>
+          {google
+            ? "The domain its Google Workspace was set up with."
+            : "Shown on the Overview page of the Microsoft Entra admin center."}
+        </FieldDescription>
+      </Field>
+    </>
+  );
+};
+
+/** How its people sign in, as the review says it. */
+const signInWords = (signIn: SignInState, firstDomain: string): string => {
+  if (signIn.kind === "finding") {
+    return "Looking it up…";
+  }
+  if (signIn.kind === "found") {
+    return `${providerWords[signIn.provider]}, found from ${firstDomain}`;
+  }
+  if (signIn.kind === "choose") {
+    return signIn.value.trim() === ""
+      ? `${providerWords[signIn.provider]}, id still to give`
+      : `${providerWords[signIn.provider]}, ${signIn.value.trim()}`;
+  }
+  return "—";
+};
+
+/**
+ * Everything it is created with, to check before creating it: the fields'
+ * values, its full address, where it runs and its onboarding; what can't
+ * change later, with the way to change it now; what is still to do; what
+ * happens once it is created; and the button that creates it.
+ */
+const Review = ({
+  form,
+  domain,
+  onChangeHosting,
+}: {
+  form: Form;
+  domain: string;
+  onChangeHosting: () => void;
+}) => {
   const cloud = form.hosting.hosting === "grasp_cloud";
-  const admin =
-    form.adminEmail === "" || form.adminEmail.startsWith("@")
-      ? "Its first admin"
-      : form.adminEmail;
+  const named = !(form.adminEmail === "" || form.adminEmail.startsWith("@"));
   let runsOn = "Its own servers";
   if (cloud) {
     runsOn =
       form.hosting.jurisdiction === "eu" ? "Grasp Cloud, EU" : "Grasp Cloud";
   }
   const onboards = cloud && form.onboarding !== "none";
+  const value = (words: string) => (
+    <span {...stylex.props(styles.value)}>{words}</span>
+  );
+  const steps = cloud
+    ? [
+        "Deployed in a few minutes. Its Setup page shows each step.",
+        `${named ? form.adminEmail : "Its first admin"} gets an invite.`,
+        onboards
+          ? "They start the onboarding."
+          : "Everyone signs in straight away.",
+      ]
+    : [
+        "Nothing is deployed from here.",
+        "Its Setup page says what comes next.",
+      ];
   return (
     <Card>
       <CardHeader>
-        <CardTitle level={2}>What Grasp sets up</CardTitle>
+        <CardTitle level={2}>Check before creating</CardTitle>
       </CardHeader>
       <CardContent>
         <div {...stylex.props(styles.fields)}>
@@ -195,10 +290,35 @@ const Summary = ({ form, domain }: { form: Form; domain: string }) => {
             divided
             items={[
               {
+                id: "name",
+                label: "Organization",
+                value: value(form.name.trim() === "" ? "—" : form.name.trim()),
+              },
+              {
                 id: "address",
                 label: "Opens at",
-                value:
-                  form.clientId === "" ? "—" : `${form.clientId}.${domain}`,
+                value: value(
+                  form.clientId === "" ? "—" : `${form.clientId}.${domain}`
+                ),
+              },
+              {
+                id: "domains",
+                label: "Email domains",
+                value: value(
+                  form.typedDomains.length === 0
+                    ? "—"
+                    : form.typedDomains.join(", ")
+                ),
+              },
+              {
+                id: "sign-in",
+                label: "Sign-in",
+                value: value(signInWords(form.signIn, form.firstDomain)),
+              },
+              {
+                id: "admin",
+                label: "Invited admin",
+                value: value(named ? form.adminEmail : "—"),
               },
               { id: "hosting", label: "Runs on", value: runsOn },
               {
@@ -209,29 +329,56 @@ const Summary = ({ form, domain }: { form: Form; domain: string }) => {
             ]}
             orientation="horizontal"
           />
-          <ol {...stylex.props(styles.steps)}>
-            <li>
-              <Text as="span" color="secondary" size="sm">
-                Deployed in a few minutes
-              </Text>
-            </li>
-            <li>
-              <Text as="span" color="secondary" size="sm">
-                {`${admin} gets an invite`}
-              </Text>
-            </li>
-            <li>
-              <Text as="span" color="secondary" size="sm">
-                {onboards
-                  ? "They start the onboarding"
-                  : "Everyone signs in straight away"}
-              </Text>
-            </li>
-          </ol>
+          <div {...stylex.props(styles.stack)}>
+            <Text as="p" color="secondary" size="sm">
+              Its web address and where it runs can&apos;t change once it&apos;s
+              created.
+            </Text>
+            <div>
+              <Button
+                onClick={onChangeHosting}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                Change hosting or onboarding
+              </Button>
+            </div>
+          </div>
+          <div {...stylex.props(styles.stack)}>
+            <Text as="p" size="sm" weight="medium">
+              Once it&apos;s created
+            </Text>
+            <ol {...stylex.props(styles.list, styles.steps)}>
+              {steps.map((step) => (
+                <li key={step}>
+                  <Text as="span" color="secondary" size="sm">
+                    {step}
+                  </Text>
+                </li>
+              ))}
+            </ol>
+          </div>
         </div>
       </CardContent>
       <CardFooter>
         <div {...stylex.props(styles.stack, styles.wide)}>
+          {form.stillNeeded.length === 0 ? null : (
+            <div {...stylex.props(styles.stack)}>
+              <Text as="p" size="sm" weight="medium">
+                Still to do
+              </Text>
+              <ul {...stylex.props(styles.list, styles.needed)}>
+                {form.stillNeeded.map((each) => (
+                  <li key={each}>
+                    <Text as="span" color="secondary" size="sm">
+                      {each}
+                    </Text>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {form.failure === null ? null : (
             <Alert appearance="subtle" variant="destructive">
               <AlertDescription>{form.failure}</AlertDescription>
@@ -239,6 +386,7 @@ const Summary = ({ form, domain }: { form: Form; domain: string }) => {
           )}
           <Button
             disabled={form.busy || form.addressProblem !== null}
+            status={form.busy ? "loading" : "idle"}
             style={styles.wide}
             type="submit"
           >
@@ -254,12 +402,40 @@ const Summary = ({ form, domain }: { form: Form; domain: string }) => {
  * Adding an organization: the four things only staff know (its name, its
  * web address made from the name, its company's email domain, which tells
  * how its people sign in, and its first admin), the rest under More
- * options with a default, and beside them what Grasp sets up.
+ * options with a default, and beside them everything it is created with,
+ * to check first.
  */
 const NewOrganization = () => {
   const { clientDomain } = Route.useLoaderData();
   const domain = clientDomain ?? "…";
   const form = useNewOrganizationForm();
+  const [more, setMore] = useState(false);
+  // Each press of the review's Change: More options opened, and its
+  // hosting brought into view and focused, once drawn.
+  const [jump, setJump] = useState(0);
+  const hosting = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // A frame on, once the panel is open and its choices can take focus.
+    const frame =
+      jump === 0
+        ? null
+        : requestAnimationFrame(() => {
+            const chosen = hosting.current?.querySelector<HTMLElement>(
+              "[role=radio][aria-checked=true]"
+            );
+            hosting.current?.scrollIntoView({ block: "start" });
+            chosen?.focus();
+          });
+    return () => {
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [jump]);
+  const adminDomain =
+    form.typedDomains.length === 1
+      ? `Must end in @${form.typedDomains[0]}. They get the invite.`
+      : "Must be at one of its email domains. They get the invite.";
   return (
     <AdminPage title="New organization">
       <form
@@ -299,13 +475,15 @@ const NewOrganization = () => {
                 <InputGroupAddon align="inline-end">{`.${domain}`}</InputGroupAddon>
               </InputGroup>
               {form.addressProblem === null ? (
-                <FieldDescription>Can&apos;t change later.</FieldDescription>
+                <FieldDescription>
+                  Based on the organization name. The address is permanent.
+                </FieldDescription>
               ) : (
                 <FieldError>{form.addressProblem}</FieldError>
               )}
             </Field>
             <Field>
-              <FieldLabel>Company email domain</FieldLabel>
+              <FieldLabel>Organization email domain</FieldLabel>
               <Input
                 autoCapitalize="none"
                 onChange={(event) => {
@@ -316,8 +494,14 @@ const NewOrganization = () => {
                 spellCheck={false}
                 value={form.domains[0] ?? ""}
               />
-              <SignIn form={form} />
+              {form.signIn.kind === "none" ? (
+                <FieldDescription>
+                  Grasp uses this domain to find the sign-in provider.
+                </FieldDescription>
+              ) : null}
+              <SignInFound form={form} />
             </Field>
+            <SignInByHand form={form} />
             <Field>
               <FieldLabel>First admin&apos;s email</FieldLabel>
               <Input
@@ -330,9 +514,14 @@ const NewOrganization = () => {
                 type="email"
                 value={form.adminEmail}
               />
+              <FieldDescription>
+                {form.typedDomains.length === 0
+                  ? "They get the invite."
+                  : adminDomain}
+              </FieldDescription>
             </Field>
           </FieldGroup>
-          <Collapsible>
+          <Collapsible onOpenChange={setMore} open={more}>
             <CollapsibleTrigger>More options</CollapsibleTrigger>
             <CollapsibleContent>
               <div {...stylex.props(styles.fields)}>
@@ -352,6 +541,10 @@ const NewOrganization = () => {
                       value={each}
                     />
                   ))}
+                  <FieldDescription>
+                    Its people can sign in with these too. Leave one empty to
+                    drop it.
+                  </FieldDescription>
                   <div>
                     <Button
                       onClick={() => {
@@ -365,12 +558,14 @@ const NewOrganization = () => {
                     </Button>
                   </div>
                 </Field>
-                <HostingChoice
-                  onChange={(hosting) => {
-                    form.setHosting(hosting);
-                  }}
-                  value={form.hosting}
-                />
+                <div ref={hosting}>
+                  <HostingChoice
+                    onChange={(next) => {
+                      form.setHosting(next);
+                    }}
+                    value={form.hosting}
+                  />
+                </div>
                 {/* Grasp sets up only what it hosts: an organization on its own premises gets no flow from here. */}
                 {form.hosting.hosting === "grasp_cloud" ? (
                   <OnboardingChoice
@@ -384,8 +579,18 @@ const NewOrganization = () => {
             </CollapsibleContent>
           </Collapsible>
         </div>
-        <aside {...stylex.props(styles.summary)}>
-          <Summary domain={domain} form={form} />
+        <aside
+          aria-label="Check before creating"
+          {...stylex.props(styles.summary)}
+        >
+          <Review
+            domain={domain}
+            form={form}
+            onChangeHosting={() => {
+              setMore(true);
+              setJump((each) => each + 1);
+            }}
+          />
         </aside>
       </form>
     </AdminPage>

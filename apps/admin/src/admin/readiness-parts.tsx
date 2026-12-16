@@ -1,8 +1,9 @@
 /**
  * Platform's Readiness (apps/deployer/src/deploy/readiness.ts): a figure that says at a
- * glance whether anything stops onboarding, the lines that aren't ready
- * while one isn't, and the one-line banner across the frame while a
- * required line isn't ready.
+ * glance whether anything stops onboarding, the checklist while a line
+ * isn't ready (how far its required lines are, the open ones, the ready
+ * ones folded), and the one-line banner across the frame while a required
+ * line isn't ready.
  */
 import type {
   CheckLink,
@@ -10,9 +11,14 @@ import type {
   Readiness,
   ReadinessCheck,
 } from "@grasp-os/shared/deployer/platform";
-import { Alert, AlertAction, AlertTitle } from "@grasp-os/ui/components/alert";
+import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
 import {
   Item,
   ItemActions,
@@ -22,10 +28,24 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
+import {
+  Meter,
+  MeterLabel,
+  MeterValue,
+} from "@grasp-os/ui/components/progress";
 import { Stat } from "@grasp-os/ui/components/stat";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
 import { PagePart } from "./page-part.tsx";
+import { plural } from "./words.ts";
+
+const styles = stylex.create({
+  // How far the checklist has come, then its open lines, then the ready ones folded.
+  checklist: { display: "flex", flexDirection: "column", gap: space["4"] },
+});
 
 /** Where Platform holds its checklist, for a link to it. */
 export const readinessId = "readiness";
@@ -33,7 +53,7 @@ export const readinessId = "readiness";
 /** A check's status, as the checklist says it. */
 const statusWords: Readonly<Record<CheckStatus, string>> = {
   ready: "Ready",
-  blocked: "Needs fixing",
+  blocked: "Blocked",
   waiting: "Waiting",
   not_configured: "Not configured",
 };
@@ -81,7 +101,10 @@ const CheckRow = ({ check }: { check: ReadinessCheck }) => (
       <Badge variant={statusVariant[check.status]}>
         {statusWords[check.status]}
       </Badge>
-      {check.link === undefined ? null : <CheckLinkTo link={check.link} />}
+      {/* A ready line has nothing to do next. */}
+      {check.link === undefined || check.status === "ready" ? null : (
+        <CheckLinkTo link={check.link} />
+      )}
     </ItemActions>
   </Item>
 );
@@ -95,6 +118,15 @@ const openChecks = (readiness: Readiness): ReadinessCheck[] => {
   ];
 };
 
+/** The lines that are ready, required ones first: folded under the open ones. */
+const readyChecks = (readiness: Readiness): ReadinessCheck[] => {
+  const done = readiness.checks.filter(({ status }) => status === "ready");
+  return [
+    ...done.filter(({ required }) => required),
+    ...done.filter(({ required }) => !required),
+  ];
+};
+
 /** Whether anything stops onboarding an organization, as a figure. */
 export const ReadinessFigure = ({ readiness }: { readiness: Readiness }) => {
   const { blocking } = readiness;
@@ -102,8 +134,8 @@ export const ReadinessFigure = ({ readiness }: { readiness: Readiness }) => {
   if (blocking > 0) {
     return (
       <Stat
-        change={`${blocking} ${blocking === 1 ? "thing stops" : "things stop"} a new organization`}
-        label="Onboarding"
+        change={`${blocking} ${plural(blocking, "check blocks", "checks block")} new workspaces`}
+        label="New workspaces"
         value="Blocked"
         variant="warning"
       />
@@ -113,40 +145,76 @@ export const ReadinessFigure = ({ readiness }: { readiness: Readiness }) => {
     <Stat
       change={
         optional > 0
-          ? `${optional} optional ${optional === 1 ? "line" : "lines"} to set up`
-          : "Nothing stops a new organization"
+          ? `${optional} optional ${plural(optional, "check", "checks")} remaining`
+          : "All required checks passed"
       }
-      label="Onboarding"
+      label="New workspaces"
       value="Ready"
     />
   );
 };
 
 /**
- * What isn't ready, each line saying what to do next: required lines
- * first, then optional ones. Nothing while every line is ready, which the
- * figure says.
+ * What isn't ready, each line saying what to do next: how many of the
+ * required lines are ready, then the open lines, required ones first,
+ * then the ready ones folded under a line that counts them. Nothing while
+ * every line is ready, which the figure says.
  */
 export const ReadinessPart = ({ readiness }: { readiness: Readiness }) => {
   const ordered = openChecks(readiness);
   if (ordered.length === 0) {
     return null;
   }
+  const done = readyChecks(readiness);
+  const required = readiness.checks.filter((check) => check.required).length;
+  const requiredReady = required - readiness.blocking;
   return (
     <PagePart
       description={
         readiness.blocking === 0
-          ? "Onboarding an organization needs nothing more. Each line says what to do next."
-          : `${readiness.blocking} ${readiness.blocking === 1 ? "thing stops" : "things stop"} an organization being onboarded. Each line says what to do next.`
+          ? "You can create workspaces. Any remaining checks are optional."
+          : `${readiness.blocking} required ${plural(readiness.blocking, "check blocks", "checks block")} new workspaces. Resolve the checks below.`
       }
       id={readinessId}
       title="Readiness"
     >
-      <ItemGroup aria-labelledby={readinessId} separated>
-        {ordered.map((check) => (
-          <CheckRow check={check} key={check.id} />
-        ))}
-      </ItemGroup>
+      <div {...stylex.props(styles.checklist)}>
+        {required === 0 ? null : (
+          <Meter
+            getAriaValueText={() =>
+              `${requiredReady} of ${required} required checks ready`
+            }
+            max={required}
+            size="sm"
+            value={requiredReady}
+            variant={readiness.blocking === 0 ? "success" : "warning"}
+          >
+            <MeterLabel>Required for new workspaces</MeterLabel>
+            <MeterValue>
+              {() => `${requiredReady} of ${required} ready`}
+            </MeterValue>
+          </Meter>
+        )}
+        <ItemGroup aria-labelledby={readinessId} separated>
+          {ordered.map((check) => (
+            <CheckRow check={check} key={check.id} />
+          ))}
+        </ItemGroup>
+        {done.length === 0 ? null : (
+          <Collapsible>
+            <CollapsibleTrigger>
+              {`${done.length} ${plural(done.length, "check", "checks")} ready`}
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ItemGroup separated>
+                {done.map((check) => (
+                  <CheckRow check={check} key={check.id} />
+                ))}
+              </ItemGroup>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+      </div>
     </PagePart>
   );
 };
@@ -171,7 +239,7 @@ export const ReadinessBanner = ({
   const imports =
     importFailures === 0
       ? ""
-      : `${importFailures} ${importFailures === 1 ? "release didn't import" : "releases didn't import"}.`;
+      : `${importFailures} ${plural(importFailures, "release", "releases")} failed to import.`;
   return (
     <Alert
       appearance="banner"
@@ -180,23 +248,27 @@ export const ReadinessBanner = ({
       variant="warning"
     >
       <AlertTitle>
-        {blocking === 0
-          ? imports
-          : `Grasp can't onboard an organization yet: ${blocking} ${blocking === 1 ? "thing to fix" : "things to fix"}.${imports === "" ? "" : ` ${imports}`}`}
+        <TextLink asChild>
+          <Link
+            hash={blocking === 0 ? "needs-a-look" : readinessId}
+            to="/platform"
+          >
+            {blocking === 0
+              ? imports
+              : `New workspaces blocked by ${blocking} platform ${plural(blocking, "check", "checks")}.`}
+          </Link>
+        </TextLink>
+        {blocking > 0 && imports !== "" ? (
+          <>
+            {" "}
+            <TextLink asChild>
+              <Link hash="needs-a-look" to="/platform">
+                {imports}
+              </Link>
+            </TextLink>
+          </>
+        ) : null}
       </AlertTitle>
-      <AlertAction>
-        <Button asChild size="xs" variant="outline">
-          {blocking === 0 ? (
-            <Link hash="needs-a-look" to="/platform">
-              See why
-            </Link>
-          ) : (
-            <Link hash={readinessId} to="/platform">
-              Open Readiness
-            </Link>
-          )}
-        </Button>
-      </AlertAction>
     </Alert>
   );
 };

@@ -60,14 +60,14 @@ const TheBrain = () => {
   return (
     <>
       <Text color="muted">
-        {`${admin.client.name} doesn’t share its brain with Grasp’s staff, so only its counts show here. What people said stays in their own interviews.`}
+        {`${admin.client.name} does not share Brain content with Grasp staff. Only counts and operational status are shown here. Interview transcripts and stored knowledge stay in the organization's workspace.`}
       </Text>
 
-      <PagePart title="What it stands on">
+      <PagePart title="Knowledge sources">
         {brain.sources.length > 0 ? (
           <ChartBarList
-            aria-label="How much of each source is in"
-            config={{ share: { label: "In" } }}
+            aria-label="Coverage by knowledge source"
+            config={{ share: { label: "Coverage" } }}
             data={brain.sources.map(({ source, known }) => ({
               source: knowledgeSourceWords[source],
               share: Math.round(known * 100),
@@ -85,8 +85,8 @@ const TheBrain = () => {
         ) : (
           // The company's own Grasp counts what is known as one number, without its parts.
           <PartNote>
-            The company’s own Grasp counts what is known as one number, so how
-            much of each source is in doesn’t show here yet.
+            This organization&apos;s workspace reports a single total for known
+            items, so a per-source breakdown is not available yet.
           </PartNote>
         )}
       </PagePart>

@@ -96,10 +96,7 @@ const spendPartOf = (html: string): string =>
 
 /** The Upkeep section of a page's HTML. */
 const upkeepPartOf = (html: string): string =>
-  html.slice(
-    html.indexOf(">Upkeep<"),
-    html.indexOf(">People&#x27;s own stores<")
-  );
+  html.slice(html.indexOf(">Upkeep<"), html.indexOf(">Personal stores<"));
 
 /** The Synced connections section of a page's HTML. */
 const syncedPartOf = (html: string): string =>
@@ -126,8 +123,8 @@ const syncRow = (
 /** The part of `html` that shows people's own stores. */
 const ownStoresPartOf = (html: string): string =>
   html.slice(
-    html.indexOf(">People&#x27;s own stores<"),
-    html.indexOf(">Engine<")
+    html.indexOf(">Personal stores<"),
+    html.indexOf(">Indexing and embeddings<")
   );
 
 describe("how an organization's Brain is doing", () => {
@@ -148,15 +145,15 @@ describe("how an organization's Brain is doing", () => {
       parked: text.includes("What it works on can't be read. unreadable"),
       requeue: buttonOf(html, "Requeue") !== "",
       store: text.includes("1.2 GB 12% of 10.0 GB"),
-      near: text.includes("Near its limit"),
-      ledger: text.includes("Read through"),
+      near: text.includes("Near 10.0 GB limit"),
+      ledger: text.includes("Up to date"),
       embedding: [
         text.includes("Embedding model test-model@0a1b"),
         text.includes("Embedded 38 of 40 passages"),
         buttonOf(html, "Re-embed") !== "",
       ],
       erased: text.includes(
-        "3 deleted for good, 0 past their retention, 0 people erased, and 1 withdrawn"
+        "3 permanently deleted, 0 past retention, 0 people erased, and 1 withdrawn"
       ),
       askedBy: acme.core.brainAsks.map((asked) => asked.staff.email),
     }).toStrictEqual({
@@ -193,14 +190,12 @@ describe("how an organization's Brain is doing", () => {
     const text = textOf(html);
 
     expect({
-      near: text.includes(
-        "Near its limit of 10.0 GB: writes fail once it is full"
-      ),
+      near: text.includes("Near 10.0 GB limit. Writes fail when full."),
       ledger: text.includes(
-        "Replaying after a restore The Brain answers nothing until it is read through"
+        "Replaying after restore The Brain rejects all requests until ledger replay finishes"
       ),
       paused: text.includes(
-        "Since 10 min ago: the model is limiting its calls. It tries again in 5 min."
+        "Since 10 min ago: the model provider is rate-limiting requests. Next retry in 5 min."
       ),
     }).toStrictEqual({ near: true, ledger: true, paused: true });
   });
@@ -213,7 +208,7 @@ describe("how an organization's Brain is doing", () => {
     const text = textOf(html);
 
     expect(
-      text.includes("The company’s Grasp didn’t answer how its Brain is doing.")
+      text.includes("The organization's workspace did not return Brain health.")
     ).toBeTruthy();
   });
 
@@ -325,10 +320,12 @@ describe("how an organization's Brain is doing", () => {
       shown: button !== "",
       disabled: button.includes(' disabled=""'),
       pointer: text.includes(
-        "It waits on what it put on the queue, parked items included: see Parked above."
+        "Waiting on queued and parked items (see Parked items above)."
       ),
       // Passed over is the embedder's verdict on the text: shown, not flagged.
-      passedOver: text.includes("found by words only, until a re-embed. 2 "),
+      passedOver: text.includes(
+        "Found by keyword matching only until re-embedded. 2 "
+      ),
     }).toStrictEqual({
       shown: true,
       disabled: false,
@@ -357,7 +354,7 @@ describe("how an organization's Brain is doing", () => {
 
     expect({
       line: text.includes(
-        "No embedding model runs yet, so the Brain recalls by words alone."
+        "No embedding model is configured. Recall uses keyword matching only."
       ),
       counts: text.includes("Embedded 0 of 40"),
       reembed: buttonOf(html, "Re-embed") !== "",
@@ -398,7 +395,7 @@ describe("how an organization's Brain is doing", () => {
     };
 
     const { html } = await brainPage(acme.clientId);
-    const label = "Putting passages on the queue to embed";
+    const label = "Queueing passages for embedding";
     const row = html.slice(
       html.indexOf(label),
       html.indexOf("</div>", html.indexOf("Failed 5 min ago"))
@@ -438,17 +435,19 @@ describe("how an organization's Brain is doing", () => {
     const text = textOf(failing);
 
     expect({
-      since: text.includes("Since the store last started, 2 hours ago."),
+      since: text.includes(
+        "Since the Brain store last restarted (2 hours ago)."
+      ),
       ways: [
         text.includes("Words 40 0"),
-        text.includes("Exact parts 8 0"),
-        text.includes("Meaning 30 2"),
+        text.includes("Exact match 8 0"),
+        text.includes("Semantic 30 2"),
       ],
       without: text.includes(
         "3 timed out, 0 failed, 1 refused, and 0 unusable"
       ),
       amber: failing.includes(amber),
-      notYet: textOf(fine).includes("Meaning 0 0"),
+      notYet: textOf(fine).includes("Semantic 0 0"),
       calm: fine.includes(amber),
     }).toStrictEqual({
       since: true,
@@ -497,7 +496,7 @@ describe("how an organization's Brain is doing", () => {
       asked: acme.core.brainAsks.flatMap((asked) =>
         "lookup" in asked ? [[asked.staff.email, asked.lookup]] : []
       ),
-      offered: textOf(html).includes("Was it erased?"),
+      offered: textOf(html).includes("Erasure lookup"),
     }).toStrictEqual({
       refused: "refused",
       asksBefore: 0,
@@ -618,7 +617,9 @@ describe("how an organization's Brain is doing", () => {
     const text = textOf(spendPartOf(spentHtml));
 
     expect({
-      month: text.includes("Nov 2026, as the model gateway recorded"),
+      month: text.includes(
+        "Nov 2026 estimated spend from answered model gateway calls"
+      ),
       purposes: [
         text.includes("brain.extract 120 2.4M 36K $4.22"),
         text.includes("brain.recall_analysis 900 312K 9K under $0.01"),
@@ -667,11 +668,11 @@ describe("how an organization's Brain is doing", () => {
 
     expect({
       stores: text.includes(
-        "Stores Stores holding anything, as their own upkeep last found them. 12 people"
+        "Active stores Personal stores holding data as of their last upkeep cycle. 12 people"
       ),
       waiting: text.includes("Oldest added 1 hour ago. 30"),
       parked: text.includes("Parked"),
-      notRebuilt: text.includes("Embedding not done"),
+      notRebuilt: text.includes("Pending embedding"),
       amber: failing.includes(amber),
       one: textOf(fine).includes("1 person"),
       calm: fine.includes(amber),
@@ -714,19 +715,19 @@ describe("how an organization's Brain is doing", () => {
     expect({
       rest: textOf(recallPartOf(html)).includes("Words 40 0"),
       failedStep: upkeep.includes(
-        "Putting passages on the queue to embed Failed 5 min ago"
+        "Queueing passages for embedding Failed 5 min ago"
       ),
       // A step the core doesn't report shows as neither failed nor fine.
-      judging: upkeep.includes("Judging memories against their sources"),
+      judging: upkeep.includes("Verifying memories against sources"),
       entitiesNotYet: textOf(recallPartOf(html)).includes(
         "Entities Not available yet"
       ),
       notYet: own.includes(
-        "This client’s release doesn’t report people’s own stores yet."
+        "This organization's release does not report personal store totals yet."
       ),
       totals: own.includes("Waiting"),
       spendNotYet: spend.includes(
-        "This client’s release doesn’t report model spend yet."
+        "This organization's release does not report model spend yet."
       ),
     }).toStrictEqual({
       rest: true,
@@ -790,21 +791,21 @@ describe("how an organization's Brain is doing", () => {
     const calmText = textOf(calmPart);
 
     expect({
-      needSomeone: text.includes("Need someone"),
+      needSomeone: text.includes("Needs attention"),
       count: text.includes("2 of 3"),
       failing: text.includes(
-        "google · drive 1b2c3d4e5f60 · Listing everything 0 Never sync.provider_failed 5 min ago Failing"
+        "google · drive 1b2c3d4e5f60 · Initial listing 0 Never sync.provider_failed 5 min ago Failing"
       ),
       behind: text.includes(
-        "google · calendar 2c3d4e5f6071 · Following changes 1,200 2 min ago None Behind since 2 hours ago Relist past its day"
+        "google · calendar 2c3d4e5f6071 · Following changes 1,200 2 min ago None Behind since 2 hours ago Relist overdue"
       ),
       // The fine one after them, folded under Details.
       fineLast: text.indexOf("0a1b2c3d4e5f") > text.indexOf("2c3d4e5f6071"),
       details: buttonOf(synced, "Details") !== "",
       amber: synced.includes(amber),
       calm: {
-        none: calmText.includes("its daily relist past its day. None"),
-        keptError: calmText.includes("sync.throttled 1 hour ago Fine"),
+        none: calmText.includes("overdue for its daily relist. None"),
+        keptError: calmText.includes("sync.throttled 1 hour ago Healthy"),
         amber: calmPart.includes(amber),
       },
     }).toStrictEqual({
@@ -832,7 +833,7 @@ describe("how an organization's Brain is doing", () => {
     expect({
       rest: textOf(recallPartOf(html)).includes("Words 40 0"),
       notYet: textOf(syncedPartOf(html)).includes(
-        "This client’s release doesn’t report its synced connections yet."
+        "This organization's release does not report synced connections yet."
       ),
     }).toStrictEqual({ rest: true, notYet: true });
   });
@@ -845,7 +846,7 @@ describe("how an organization's Brain is doing", () => {
     const { html } = await brainPage(older.clientId);
 
     expect(textOf(syncedPartOf(html))).toContain(
-      "This client’s release doesn’t report its synced connections yet."
+      "This organization's release does not report synced connections yet."
     );
   });
 
@@ -865,7 +866,7 @@ describe("how an organization's Brain is doing", () => {
     expect({
       rest: textOf(recallPartOf(html)).includes("Words 40 0"),
       upkeep: textOf(upkeepPartOf(html)).includes(
-        "Judging memories against their sources Timed out 5 min ago"
+        "Verifying memories against sources Timed out 5 min ago"
       ),
     }).toStrictEqual({ rest: true, upkeep: true });
   });

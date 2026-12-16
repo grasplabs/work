@@ -88,11 +88,11 @@ const integrationsOf = (root: Element) => {
   );
   return {
     nothing: headings.has("Nothing connected yet"),
-    waits: main.includes("Grasp waits on the company’s own admin."),
-    notReported: headings.has("Its connections aren’t reported"),
-    asked: headings.has("Asked of Grasp"),
+    waits: main.includes("Waiting on the organization admin."),
+    notReported: headings.has("Connections are not reported"),
+    asked: headings.has("Requested from Grasp"),
     source: main.includes(
-      "What the company connected, and what its workflows still need connected: the company’s own Grasp doesn’t hold it yet."
+      "Connected apps and missing workflow connectors: not available from this workspace yet."
     ),
     toCome: main.includes("This section isn’t in the admin yet."),
   };
@@ -173,12 +173,12 @@ const sectionOf = async (
     // stands: not answering, or being set up.
     column:
       (column?.includes("Details") ?? false) &&
-      ["Not answering", "Being set up"].some((words) => page.includes(words)),
+      ["Unreachable", "Provisioning"].some((words) => page.includes(words)),
     failed: page.includes("This couldn’t be shown"),
     fromCore: [
-      "What else needs Grasp",
-      "People active last week",
-      "Talked",
+      "Other open items",
+      "Active people last week",
+      "Interviewed",
       "From the company",
     ].some((words) => page.includes(words)),
     toSetup:
@@ -187,8 +187,8 @@ const sectionOf = async (
       ) !== null,
     state: [
       "isn’t set up yet",
-      "See how its setting up goes",
-      "’s Grasp didn’t answer",
+      "View setup progress",
+      "’s workspace is unreachable",
       "has turned Grasp staff access off",
       "Try again",
     ].filter((words) => page.includes(words)),
@@ -227,6 +227,11 @@ describe("an organization's integrations, workflows and members", () => {
         asked: [{ id: "asked-1", name: "Exact Online", askedAt: daysAgo(2) }],
       });
 
+      expect(
+        container.querySelector(
+          'main a[href="/organizations/acme/setup?tab=releases"]'
+        )?.textContent
+      ).toBe(says.notReported ? "Check release in Setup" : undefined);
       expect(integrationsOf(container)).toStrictEqual({
         ...says,
         asked: true,
@@ -284,13 +289,13 @@ describe("an organization's integrations, workflows and members", () => {
       drive: page.includes(`${formatDate(daysAgo(3))}, by Anna de Vries`),
       account: page.includes("Its own account"),
       microsoft: page.includes("4 people"),
-      again: page.includes("1 to sign in again"),
+      again: page.includes("1 needs sign-in"),
       // Core sends the connector's ID, not the catalog's name for it.
       hubspot: page.includes("Hubspot"),
-      forCrmSync: page.includes("For CRM sync"),
+      forCrmSync: page.includes("Needed by CRM sync"),
       notConnected: page.includes("Not connected"),
       asked: page.includes(
-        `Asked for in 2 chats since ${formatDate(daysAgo(1))}, waiting on the person in the chat`
+        `Requested in 2 chats since ${formatDate(daysAgo(1))}, waiting on the person in the chat`
       ),
       notReported: page.includes("doesn’t report"),
     }).toStrictEqual({
@@ -378,7 +383,7 @@ describe("an organization's integrations, workflows and members", () => {
   it("says when nobody of an organization has made an account yet", async () => {
     const nobody = await openAcme("/details?tab=members", empty);
 
-    expect(nobody.main()).toContain("Nobody has made an account yet.");
+    expect(nobody.main()).toContain("No accounts yet");
   });
 });
 
@@ -392,13 +397,13 @@ describe("an organization's sections without its core", () => {
       which: "an organization whose core didn't answer",
       client: downRow,
       admin: downAdmin,
-      state: ["’s Grasp didn’t answer", "Try again"],
+      state: ["’s workspace is unreachable", "Try again"],
     },
     {
       which: "one not deployed yet",
       client: waitingRow,
       admin: waitingAdmin,
-      state: ["isn’t set up yet", "See how its setting up goes"],
+      state: ["isn’t set up yet", "View setup progress"],
     },
     {
       which: "one that turned Grasp staff access off",
@@ -427,21 +432,21 @@ describe("an organization's sections without its core", () => {
       client: downRow,
       admin: downAdmin,
       path: "",
-      says: "Its Grasp can’t be read now:",
+      says: "Workspace data unavailable ·",
     },
     {
       page: "its members",
       client: downRow,
       admin: downAdmin,
       path: "/details?tab=members",
-      says: "Its Grasp can’t be read now:",
+      says: "Workspace data unavailable ·",
     },
     {
       page: "the page of one not deployed yet",
       client: waitingRow,
       admin: waitingAdmin,
       path: "",
-      says: "Its Grasp isn’t deployed yet, so there is nothing of it to read.",
+      says: "Workspace data will be available after deployment.",
     },
   ])(
     "says why it can't be read on $page",
@@ -455,7 +460,9 @@ describe("an organization's sections without its core", () => {
   it("opens the Monitoring of an organization whose core didn't answer: Cloudflare's figures, read whatever its core does", async () => {
     const { main } = await openAt(downRow, downAdmin, "/monitoring");
 
-    expect(main()).toContain("Cloudflare’s own figures");
+    expect(main()).toContain(
+      "Cloudflare analytics for this organization’s Workers"
+    );
   });
 
   /** Back, being taken back, as the deployer's grid has it: no release, no rollout. */
@@ -488,11 +495,11 @@ describe("an organization's sections without its core", () => {
 
     expect({
       header,
-      title: overviewSays.includes("Back is being taken back"),
+      title: overviewSays.includes("Back is being restored"),
       why: detailsSays.includes(
-        "Its Grasp is being taken back, so there is nothing of it to read yet."
+        "Workspace data will be available once the restore finishes."
       ),
-      button: detailsSays.includes("See how taking it back goes"),
+      button: detailsSays.includes("View restore progress"),
       setUp: [overviewSays, detailsSays].some(
         (says) =>
           says.includes("isn’t set up yet") ||
@@ -547,7 +554,7 @@ describe("an organization's sections without its core", () => {
       expect({
         said: main().includes(`${gone.name} was offboarded`),
         stopped: main().includes(
-          "Its Grasp is stopped: its people can't reach it, and nothing of it runs. Its data is kept until 1 Mar 2027, 09:30 UTC, and until then it can be taken back from Platform's Offboarded page. After that, someone at Grasp deletes it there."
+          "The workspace is offline and all activity has stopped. Restore it from Offboarded organizations before 1 Mar 2027, 09:30 UTC. After that, staff can permanently delete its data."
         ),
         toOffboarded:
           container.querySelector('main a[href="/platform/offboarded"]') !==
@@ -576,12 +583,14 @@ describe("an organization's sections without its core", () => {
 
     expect({
       over: overSays.includes(
-        "its data is kept until someone at Grasp deletes it from Platform's Offboarded page. It can't be taken back any more."
+        "The data remains until staff delete it from Offboarded organizations. The workspace can no longer be restored."
       ),
       deleting: deletingSays.includes(
-        "Deleting its Grasp and its data has begun."
+        "The workspace and its data are being deleted."
       ),
-      deleted: deletedSays.includes("Its Grasp and its data are deleted."),
+      deleted: deletedSays.includes(
+        "The workspace and its data have been deleted."
+      ),
       stoppedOnceDeleted: deletedSays.includes("Its Grasp is stopped"),
     }).toStrictEqual({
       over: true,
@@ -603,7 +612,7 @@ describe("an organization's sections without its core", () => {
 
     expect({
       nothing: keptSays.includes(
-        "It never went live, so there's nothing to take back."
+        "This workspace never went live and cannot be restored."
       ),
       offered: [keptSays, overSays].some(
         (says) =>

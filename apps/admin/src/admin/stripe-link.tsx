@@ -40,9 +40,9 @@ const styles = stylex.create({
 
 /** What staff read when linking is refused, by its code. */
 const refusals: Readonly<Record<StripeLinkErrorCode, string>> = {
-  unknown_client: "There’s no such organization.",
+  unknown_client: "Organization not found.",
   customer_id_invalid:
-    "That isn’t a Stripe customer’s id: it starts with cus_, as Stripe shows it on the customer’s page.",
+    "Invalid Stripe customer ID. Enter the ID starting with cus_ from the Stripe customer page.",
 };
 
 /** The form: the linked customer's id, to save, change or take away. */
@@ -79,7 +79,7 @@ export const StripeLink = ({
       }}
     >
       <Field>
-        <FieldLabel>Its customer in Stripe</FieldLabel>
+        <FieldLabel>Stripe customer ID</FieldLabel>
         <Input
           defaultValue={customerId ?? ""}
           // Keyed by the link: the field starts again from it after a save.
@@ -91,8 +91,8 @@ export const StripeLink = ({
           required
         />
         <FieldDescription>
-          The customer’s id, as Stripe shows it on the customer’s page. Check it
-          is this company: its invoices show here.
+          Found on the Stripe customer page (starts with cus_). Verify it
+          matches this organization before linking.
         </FieldDescription>
       </Field>
       <div {...stylex.props(styles.buttons)}>
