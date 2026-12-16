@@ -1,4 +1,9 @@
+import { filledMark } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
+import { colors } from "@grasp-os/ui/lib/tokens.stylex";
+
+import { orbColours } from "./palette.ts";
+import type { AgentPalette } from "./palette.ts";
 
 /**
  * An agent in a list, as a line icon: the Orb with two eyes, smiling (the
@@ -25,3 +30,68 @@ export const orbIcon: IconData = [
     },
   ],
 ];
+
+/** The card's Orb at token size. Damsko scopes each gradient to its SVG. */
+const makeMiniOrb = (palette: AgentPalette): IconData => {
+  const colour = orbColours[palette];
+  return filledMark([
+    [
+      "linearGradient",
+      {
+        x1: "8",
+        y1: "0",
+        x2: "16",
+        y2: "24",
+        stops: `0 ${colors.primaryForegroundOnColor};0.36 ${colour};0.58 ${colour};1 ${colors.brandInk}`,
+      },
+    ],
+    ["circle", { cx: "12", cy: "12", r: "12", fill: colour }],
+    [
+      "circle",
+      {
+        cx: "12",
+        cy: "12",
+        r: "12",
+        fill: "url(#gradient)",
+        fillOpacity: "0.32",
+      },
+    ],
+    [
+      "rect",
+      {
+        x: "7",
+        y: "7",
+        width: "3.5",
+        height: "9",
+        rx: "1.75",
+        fill: colors.primaryForegroundOnColor,
+      },
+    ],
+    [
+      "rect",
+      {
+        x: "13.5",
+        y: "7",
+        width: "3.5",
+        height: "9",
+        rx: "1.75",
+        fill: colors.primaryForegroundOnColor,
+      },
+    ],
+  ]);
+};
+
+const miniOrbs: Record<AgentPalette, IconData> = {
+  evergreen: makeMiniOrb("evergreen"),
+  meadow: makeMiniOrb("meadow"),
+  ember: makeMiniOrb("ember"),
+  amber: makeMiniOrb("amber"),
+  ocean: makeMiniOrb("ocean"),
+  moon: makeMiniOrb("moon"),
+  dusk: makeMiniOrb("dusk"),
+  sage: makeMiniOrb("sage"),
+  clay: makeMiniOrb("clay"),
+};
+
+export const miniOrbIcon = (palette: AgentPalette): IconData =>
+  miniOrbs[palette];

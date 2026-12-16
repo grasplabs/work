@@ -1125,6 +1125,7 @@ const sameMentions = (
     (each, index) =>
       each.kind === b[index]?.kind &&
       each.id === b[index]?.id &&
+      each.face === b[index]?.face &&
       each.label === b[index]?.label
   );
 

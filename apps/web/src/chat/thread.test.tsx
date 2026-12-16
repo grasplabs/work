@@ -417,6 +417,30 @@ describe(ChatThread, () => {
     });
   });
 
+  it("keeps sent mentions readable once alongside the agent dot and the person's initial", async () => {
+    const text = "/Review with @Support Triage and @Éva.";
+    await thread([
+      {
+        ...asked,
+        text,
+        mentions: [
+          { kind: "skill", id: "review", label: "Review" },
+          { kind: "agent", id: "triage", label: "Support Triage" },
+          { kind: "person", id: "eva", label: "Éva" },
+        ],
+      },
+    ]);
+    const bubble = document.querySelector('[data-slot="bubble-content"]');
+    expect(bubble?.textContent).toBe(text);
+    expect(
+      bubble?.querySelector('[title="@Support Triage"] [aria-hidden="true"]')
+    ).toBeInstanceOf(HTMLSpanElement);
+    expect(
+      bubble?.querySelector<HTMLElement>('[title="@Éva"] [aria-hidden="true"]')
+        ?.dataset.initial
+    ).toBe("É");
+  });
+
   it("shows queued attachments once while sending and after core takes the queue", async () => {
     await thread(
       [asked],

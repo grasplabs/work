@@ -36,6 +36,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { orbColours } from "../agents/orb/palette.ts";
 import type { Repeat } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { liveBuild, loadAnewOnNavigation, runsEntry } from "../newer-build.ts";
@@ -255,7 +256,9 @@ const shown = async ({
         },
         connections: {
           ownAgents: async () =>
-            await Promise.resolve([{ id: "agent-1", name: "Scribe" }]),
+            await Promise.resolve([
+              { id: "agent-1", name: "Scribe", face: "orb-ember" },
+            ]),
           catalog: async () =>
             await Promise.resolve({
               entries: [
@@ -611,6 +614,9 @@ const mentionRows = () => [
   ...document.querySelectorAll('[data-slot="trigger-menu-item"]'),
 ];
 
+const colour = (node: Element | null | undefined) =>
+  node?.querySelector("svg circle")?.getAttribute("fill");
+
 describe("Chat's start", () => {
   afterEach(() => {
     act(() => {
@@ -737,7 +743,11 @@ describe("Chat's start", () => {
       { kind: "person", id: "ruben" },
     ]);
     const bubble = document.querySelector('[data-slot="bubble-content"]');
-    expect(bubble?.querySelectorAll("svg")).toHaveLength(2);
+    expect(
+      [...(bubble?.querySelectorAll("[title]") ?? [])].map(
+        (token) => token.textContent
+      )
+    ).toStrictEqual(["/Knowledge capture", "@Ruben"]);
   });
 
   it("keeps a person directly after an inline file through a failed send and retry", async () => {
@@ -786,11 +796,11 @@ describe("Chat's start", () => {
     expect({
       attached,
       title: questions[0]?.question.start?.title,
-      pill: Boolean(bubble?.querySelector("svg")),
+      person: bubble?.querySelector('[title="@Ruben"]')?.textContent,
     }).toStrictEqual({
       attached: [name],
       title: seedTitleOf(question.text),
-      pill: true,
+      person: "@Ruben",
     });
     expect(bubble?.textContent).toMatch(/^Compare .*Ruben please$/u);
   });
@@ -844,13 +854,32 @@ describe("Chat's start", () => {
         mentions: [{ kind, id }],
       });
       const bubble = document.querySelector('[data-slot="bubble-content"]');
-      expect(bubble?.textContent).toContain(label);
-      expect(bubble?.querySelector("svg")).toBeTruthy();
-      expect(bubble?.querySelector("svg text")?.textContent).toBe(
-        kind === "person" ? "R" : undefined
-      );
+      const chip = bubble?.querySelector(`[title="@${label}"]`);
+      expect(chip?.textContent).toBe(`@${label}`);
+      expect(chip?.querySelector('[aria-hidden="true"]')).toBeTruthy();
     }
   );
+
+  it("keeps the agent's Orb from the picker through insertion and sending", async () => {
+    await shown();
+    vi.useFakeTimers();
+    await write("@scr");
+    await showResults();
+    const [row] = mentionRows();
+    const menu = colour(row);
+    await press(row);
+    await showResults();
+    const token = colour(box().querySelector('[data-token-type="mention"]'));
+    vi.useRealTimers();
+    await press(submit());
+    await settled();
+    const sent = colour(document.querySelector('[data-slot="bubble-content"]'));
+    expect({ menu, token, sent }).toStrictEqual({
+      menu: orbColours.ember,
+      token: orbColours.ember,
+      sent: orbColours.ember,
+    });
+  });
 
   it("keeps typed names and commands as plain words when no token was picked", async () => {
     await shown();
