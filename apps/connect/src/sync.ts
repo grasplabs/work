@@ -43,8 +43,8 @@ import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { callTimeoutMs, McpError } from "./mcp.ts";
 import { pausedWait } from "./tokens.ts";
 
-// Only a release connector may list places. Its listing runs in a fresh
-// isolate held to the listing's own routes, with parameters of one path
+// Only a release connector may list places. Its listing gets an egress
+// held to the listing's own routes, with parameters of one path
 // segment. The manifest refuses any route that could also reach the
 // sync's own reads. Check the provider before giving the isolate access
 // to the connection, and check its whole answer before using any place.

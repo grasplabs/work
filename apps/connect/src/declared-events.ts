@@ -32,8 +32,8 @@ import { McpError } from "./mcp.ts";
 
 // Events a release's connector declares (MCP's Events extension,
 // SEP-3415; runtime/connector's event.ts), listened for as connect's own
-// types are (events.ts), each poll run in a fresh isolate of the
-// connector, as a call of the event's read action is. The type of one is
+// types are (events.ts). Each poll gets its own egress, like a call of
+// the event's read action. The type of one is
 // `<connector>/<event>`: a connector's name has no `/`, nor has an event's.
 // Only the release's connectors declare events, so their manifests are
 // read from the release itself, not through `connectorFor`.
@@ -380,8 +380,8 @@ const sendPoll = async (
 };
 
 /**
- * Polls `request`'s source of `event` on `connection`, in a fresh isolate
- * of its connector held to the event's read action, for the resource the
+ * Polls `request`'s source of `event` on `connection`, with egress
+ * held to the event's read action, for the resource the
  * source is held to, counted against the sync's budget. Its answer,
  * checked (`checkedAnswer`).
  */
@@ -406,8 +406,8 @@ export interface SyncPollRequest {
 }
 
 /**
- * Reads one page of `sync` on `connection`, as `request` says, in a fresh
- * isolate of its connector, as an event's poll is; its answer checked as
+ * Reads one page of `sync` on `connection`, as `request` says, with its own
+ * egress as for an event poll. The answer is checked as
  * outside input (`syncPollResultSchemaOf`: its shape, its IDs and sizes,
  * listing deletions only for Brain items, more only from another
  * checkpoint), or refused whole as a failed poll.

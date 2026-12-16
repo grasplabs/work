@@ -26,7 +26,9 @@ Release connectors with their own tools live as packages under `packages/connect
 
 ### Runtime boundaries
 
-Connect runs TypeScript connectors in isolated Workers, mediating all outbound traffic through connect's egress. Only explicitly audited Google Workspace and Microsoft 365 release packages can run as reusable networkless Workers, with permissions and egress passed per invocation and guarded concurrency that overflows to a fresh isolate before dispatch when busy. All other TypeScript connectors, including customer client connectors and unaudited release packages, run in a fresh isolate for each tool call, event poll or sync read.
+Connect runs TypeScript handlers in isolated Workers. Each invocation gets its own permissions and can reach the vendor only through Connect's egress checks.
+
+Customer code and most release connectors get a fresh isolate for each tool call, event poll or sync read. Only the audited Google Workspace and Microsoft 365 release packages can reuse an isolate. Those isolates have no direct network access. If the isolate is busy, Connect starts a fresh one before dispatching the operation.
 
 For a declarative `http.get` read with standard error handling (no custom `errors`, no schema `.default()` values, and within descriptor and manifest size limits), Connect can reuse a networkless Grasp runner that receives only the validated operation plan and a request function scoped to the current call, without loading the connector's JavaScript. When a declarative `GET` does not qualify for that runner, Connect runs it on the connector's TypeScript execution path instead. Remote MCP connectors continue to call the vendor's MCP server directly without running connector TypeScript. Every execution path enforces the same permission checks, egress allowlist, request limits and credential handling.
 
@@ -227,7 +229,7 @@ Use `http.get(...)` for a direct single-request read, and an SDK TypeScript hand
 | Redirects (`redirects`), custom `headers`, or file/byte responses (`answersFile`, `as: "bytes"`) | No | Required |
 | Enum/literal args, computed query values, or `countedPage`/custom envelopes | No | Required |
 | Response reshaping, filtering, `ToolError` checks, `find`, or `ctx.call.changed` | No | Required |
-| Execution path | Reusable networkless Grasp runner when `errors` is unset, schemas have no `.default()`, and descriptor/manifest limits fit. Otherwise, the connector's TypeScript execution path | Reusable networkless Worker with per-invocation permissions and egress, guarded concurrency and pre-dispatch fresh overflow for explicitly audited Google Workspace and Microsoft 365 release packages. Fresh isolate for all other TypeScript connectors, including customer code |
+| Execution path | Shared Grasp runner when eligible, otherwise the connector's TypeScript handler | Fresh isolate for customer code. Only audited built-ins can reuse an isolate. See [Runtime boundaries](#runtime-boundaries). |
 
 ### Declarative reads
 

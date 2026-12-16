@@ -2,7 +2,7 @@
 // the `_meta` keys of a call and its result, the JSON-RPC methods of a
 // sync, the egress's own answers, and how a route's path template matches
 // a request. Plain values, with no schema: every connector bundles this
-// and evaluates it each time an isolate loads, once per call, so it
+// and evaluates it each time an isolate loads, so it
 // imports nothing but the path segment rule `v` shares, how much a
 // poll may answer (@grasp-os/shared/poll-limits, which core reads too)
 // and what a declared host is (hosts.ts), none of which imports anything. The manifest's schemas, which only

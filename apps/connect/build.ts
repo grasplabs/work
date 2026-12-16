@@ -97,6 +97,8 @@ const root = import.meta.dirname;
 const packages = path.join(root, "../../packages/connectors");
 
 // Only these audited release sources may share an isolate across calls.
+// Recheck the whole bundle, including SDK dependencies, for mutable module
+// state and cross-call data retention whenever adding code here.
 // Neither a declared name nor a package elsewhere with the same layout qualifies.
 const retainedEntries = new Set([
   path.join(packages, "google-workspace/src/index.ts"),
@@ -1006,12 +1008,28 @@ export const buildConnectors = async (
     await builder({ ...files, [releaseEgress]: true });
   // Read together, each in an isolate of its own; checked one at a time.
   const reads = await eachOf(entries, async (entry) => {
-    const retained = retainedEntries.has(entry) && realOf(entry) === entry;
+    const retained = retainedEntries.has(entry);
+    // Canonicalize the checkout prefix (including the drive letter on
+    // Windows), while refusing links that replace an audited package.
+    if (
+      retained &&
+      realOf(entry) !==
+        path.join(realOf(packages), path.relative(packages, entry))
+    ) {
+      throw new Error(
+        `The audited connector entry resolves outside its expected path: ${entry}`
+      );
+    }
     const bundle = await readConnector(
       retained ? retainedBuilder : builder,
       entry,
       timeoutMs
     );
+    if (retained && bundle.manifest.mcp !== undefined) {
+      throw new Error(
+        `A vendor MCP server cannot be a retained Worker: ${entry}`
+      );
+    }
     return { entry, retained, ...bundle };
   });
   for (const { entry, retained, manifest, declared, code } of reads) {
@@ -1099,6 +1117,11 @@ if (import.meta.main) {
     options: { "update-contracts": { type: "boolean" } },
   });
   const entries = connectorEntries();
+  for (const entry of retainedEntries) {
+    if (!entries.includes(entry)) {
+      throw new Error(`Missing audited connector entry: ${entry}`);
+    }
+  }
   await refuseUnwordedEvents(entries);
   await buildConnectors(entries, connectorsFile, {
     contracts: {

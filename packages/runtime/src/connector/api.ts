@@ -369,7 +369,8 @@ export interface ApiConnector {
   request?: (url: URL, init: RequestInit) => Promise<Response>;
 }
 
-/** Only the transport varies per invocation. Routes and vendor rules stay on the definition. */
+/** A per-invocation transport replaces the definition's request function.
+ * The routes and vendor rules always come from the definition. */
 export type ApiTransport = Pick<ApiConnector, "request">;
 
 /**

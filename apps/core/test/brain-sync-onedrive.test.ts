@@ -59,6 +59,58 @@ describe("personal OneDrive through Microsoft Graph", () => {
   beforeEach(ownSourcesOnly);
 
   it(
+    "indexes plain text and Markdown directly while isolating the HTML parser on Cloudflare",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, subject } = await connectMicrosoft(
+        owner,
+        "Files.Read.All"
+      );
+      const driveId = `b!personal-${unique()}`;
+      const memo = markerOf();
+      const plan = markerOf();
+      const page = markerOf();
+      const contents = { memo, plan: `# ${plan}`, page: `<b>${page}</b>` };
+      const files = [
+        fileIn(driveId, "memo", memo),
+        {
+          ...fileIn(driveId, "plan", contents.plan),
+          name: "plan.md",
+          file: { mimeType: "text/markdown" },
+        },
+        {
+          ...fileIn(driveId, "page", contents.page),
+          name: "page.html",
+          file: { mimeType: "text/html" },
+        },
+      ];
+      await sharePointHolds(subject, {
+        ...worldOf({ [driveId]: files }, contents),
+        personal: { driveId, readers: {} },
+      });
+      const loading = vi.spyOn(env.LOADER, "load");
+      try {
+        await settle(connectionId, { ...env, RUNTIME_PROFILE: "cloudflare" });
+        expect(
+          loading.mock.calls.filter(([code]) =>
+            Object.hasOwn(code.modules, "extractor.js")
+          )
+        ).toHaveLength(1);
+      } finally {
+        loading.mockRestore();
+      }
+      await expect(
+        Promise.all(
+          [memo, plan, page].map(
+            async (marker) => await finds(owner.userId, marker)
+          )
+        )
+      ).resolves.toStrictEqual([true, true, true]);
+    }
+  );
+
+  it(
     "sweeps an emptied drive after confirmation, preserving files after one empty response",
     setUpTime,
     async () => {

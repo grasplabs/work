@@ -84,7 +84,7 @@ import { pausedWait } from "./tokens.ts";
 //    at the source's own time (`relistDueAt`), its relist (sync-index.ts)
 //    reads it in full alongside its changes, a page of each in turn
 //    (`syncPositionOf`), and deletes what it didn't see.
-// 2. The page, read in a fresh isolate of the connector, checked as
+// 2. The page, read with its own egress and checked as
 //    outside input (declared-events.ts `pollDeclaredSync`). A page that
 //    failed stages nothing and sends nothing; the next poll reads it
 //    again. A `restart` gives up the listing under way (`restart(at)`); a
@@ -1361,7 +1361,7 @@ export const withholdSyncRecords = async (
 
 /**
  * Reads the content of the items `request` names, of a release's sync of
- * Brain items on a connection, in a fresh isolate of its connector (the
+ * Brain items on a connection, with egress scoped to those items (the
  * threat model above), those its source's index holds; the others are
  * answered as not held. Refused as `brainContentSourceOf` says.
  */

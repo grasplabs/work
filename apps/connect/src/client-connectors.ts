@@ -108,7 +108,7 @@ import {
 //   was checked at proposal and the stored version is immutable.
 // - Code that reaches what it doesn't declare, reads another connection's
 //   credential or connect's env, or keeps state from one call for the
-//   next: run as a release's connector is, in a fresh isolate per call
+//   next: client code runs in a fresh isolate per call
 //   with an empty env and the same limits, its egress held to the routes
 //   its kept manifest declares and given only that call's connection's
 //   credential, on a connection to it alone (connectors.ts

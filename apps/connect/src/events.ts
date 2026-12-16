@@ -152,7 +152,7 @@ import { accessTokenFor, markIfGrantLacks, pausedWait } from "./tokens.ts";
 // audit log records the possible gap (`PollAnswer`).
 //
 // Besides connect's own types, a release's connector's declared events
-// (declared-events.ts), each polled in a fresh isolate of the connector,
+// (declared-events.ts), each polled with its own egress,
 // held to the event's read action as a call of it is, and its answer
 // checked as outside input. And its declared syncs, polled where a
 // listener names one, by the same rule and only where a workflow may read

@@ -68,10 +68,13 @@ export const runOnce = async (
 };
 
 /** Runs the sync until what the libraries hold now is read. */
-export const settle = async (connectionId: string): Promise<void> => {
+export const settle = async (
+  connectionId: string,
+  given: Env = env
+): Promise<void> => {
   for (let run = 0; run < 4; run += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one run after another, as the clock runs them
-    await runOnce(connectionId);
+    await runOnce(connectionId, given);
   }
 };
 

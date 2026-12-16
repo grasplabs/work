@@ -396,6 +396,11 @@ describe("a retained connector", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(100);
     const egress = { fetch: vi.fn<typeof fetch>() };
     const pending = Promise.withResolvers<Response>();
+    const invalid = await stock.fetch(mcpRequest("ping", {}), {
+      egress,
+      expiresAt: Number.NaN,
+    });
+    expect(invalid.status).toBe(504);
     const first = runExclusive(200, async () => await pending.promise);
     const message = mcpRequest("ping", {});
     const expired = await stock.fetch(message, { egress, expiresAt: 100 });
