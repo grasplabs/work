@@ -20,13 +20,35 @@ import { readCapped } from "./oauth-client.ts";
 // GRA-1375), so each answer is capped, read field by field, and refused
 // unless it is exactly what the specification says:
 // - the server's protected-resource metadata (RFC 9728) sits on the
-//   server's own origin and names the server's own URL as its resource;
+//   server's own origin and names as its resource the server's own URL, or
+//   a parent of it (`isResourceOf`);
 // - the authorization server's metadata (RFC 8414, or OpenID Connect's)
 //   names the issuer the resource named, exactly, offers PKCE with S256,
 //   and has HTTPS endpoints;
 // - no request follows a redirect, and none carries anything secret but
 //   a registration's client secret, which only goes to its issuer.
 // Any refusal is `connection.sign_in_unsupported`: nothing is stored.
+//
+// RFC 9728 (§3.3) takes only the server's own URL as its resource. Many
+// servers at `https://host/mcp` name `https://host`, which MCP's own SDKs
+// take, so connect takes a parent too. Tokens are then asked for the
+// resource as it is named (RFC 8707), since that is the one the issuer
+// knows, and are still sent to the server's own URL alone. What a server
+// could gain by naming more than itself, and what stops it:
+// - A token for somewhere else, to use there: another origin, scheme or
+//   port, a path beside the server's or below it, and one that only starts
+//   with the same letters are refused, as is any URL with credentials, a
+//   query or a fragment.
+// - On a host that serves many companies' servers, each at its own path,
+//   one company's server names the whole host, so that a person's token
+//   for it works at its neighbours': a parent is taken only from metadata
+//   at the origin's own well-known address, which whoever runs the host
+//   answers for, never from a document a server points to elsewhere on it.
+//   A neighbour's own URL is a path beside it, and is refused.
+// - Accepted: where the host itself says all of it is one resource, a
+//   token for one server there may work at the others. Whoever runs the
+//   host decided that, and an issuer that ignores `resource` gives such
+//   tokens whatever the metadata names.
 //
 // The same discovery also tells an admin what adding a server needs before
 // they add it (`checkServer`). What that could be abused for, and what
@@ -83,7 +105,10 @@ const ownTime: Deadline = () => AbortSignal.timeout(discoveryTimeoutMs);
 
 /** What connect learned of a server's sign-in, all checked. */
 export interface SignIn {
-  /** The server's URL, as its protected-resource metadata names it. */
+  /**
+   * The server's URL or a parent of it (`isResourceOf`), spelled as its
+   * protected-resource metadata names it: what tokens are asked for.
+   */
   resource: string;
   issuer: string;
   authorizationEndpoint: string;
@@ -416,15 +441,42 @@ export const isPublicName = async (
   !url.hostname.startsWith("[") &&
   (await resolvesPublic(url.hostname, deadline));
 
+/** Where an origin's protected-resource metadata is (RFC 9728 §3). */
+const resourceMetadataPath = "/.well-known/oauth-protected-resource";
+
 /** Where the protected-resource metadata of `server` may be (RFC 9728 §3). */
 const resourceMetadataUrls = (server: URL): string[] => {
   const path = server.pathname === "/" ? "" : server.pathname;
   return [
-    ...(path === ""
-      ? []
-      : [`${server.origin}/.well-known/oauth-protected-resource${path}`]),
-    `${server.origin}/.well-known/oauth-protected-resource`,
+    ...(path === "" ? [] : [`${server.origin}${resourceMetadataPath}${path}`]),
+    `${server.origin}${resourceMetadataPath}`,
   ];
+};
+
+/**
+ * Whether `resource`, named by metadata `server` pointed to at `pointed`
+ * (undefined for metadata found where RFC 9728 puts it), may be what
+ * `server` signs in for: its own URL, or a parent of it by whole path
+ * segments where the metadata is at the origin's well-known address (the
+ * threats are at the top of this file). `server` is an origin and a path
+ * alone, so no URL with anything more starts it.
+ */
+const isResourceOf = (
+  resource: string,
+  server: URL,
+  pointed: URL | undefined
+): boolean => {
+  const href = URL.parse(resource)?.href;
+  if (href === undefined) {
+    return false;
+  }
+  const isParent = server.href.startsWith(
+    href.endsWith("/") ? href : `${href}/`
+  );
+  const isOrigins =
+    pointed === undefined ||
+    `${pointed.pathname}/`.startsWith(`${resourceMetadataPath}/`);
+  return href === server.href || (isParent && isOrigins);
 };
 
 /** Where the metadata of `issuer` may be (RFC 8414 §3, OpenID Connect). */
@@ -483,7 +535,7 @@ const firstOf = async <T>(
  * named it, which must be on the server's own origin (it is fetched with
  * nothing secret, but it decides where the person signs in), else where
  * RFC 9728 puts it: undefined when it named none and none is there. Its
- * `resource` must be the server's URL exactly.
+ * `resource` must be one the server may name (`isResourceOf`).
  */
 const resourceOf = async (
   server: URL,
@@ -509,7 +561,7 @@ const resourceOf = async (
   }
   if (
     resource === undefined ||
-    URL.parse(resource.resource)?.href !== server.href
+    !isResourceOf(resource.resource, server, pointed)
   ) {
     throw unsupported();
   }

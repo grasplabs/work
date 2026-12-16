@@ -962,7 +962,8 @@ const providerOf = async (
       : { revocationEndpoint: row.revocationEndpoint }),
     scopes: row.scopes?.split(" ") ?? [],
     scopeSeparator: " ",
-    // RFC 8707: every token is asked for this server alone.
+    // RFC 8707: every token is asked for the resource the server's
+    // metadata names: the server, or a parent of it (mcp-discovery.ts).
     authorizationParams: () => ({ resource: row.resource ?? row.url }),
     tokenParams: { resource: row.resource ?? row.url },
     issuer: { id: issuer, inAnswers: row.issParameter === true },

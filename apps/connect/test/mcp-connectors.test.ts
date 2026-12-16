@@ -9,6 +9,7 @@ import {
   connectLinear,
   linear,
   mcpInternet,
+  sent,
 } from "./mcp-connectors-harness.ts";
 import { retryable } from "./tool-calls.ts";
 
@@ -93,6 +94,50 @@ describe("a connector made from Linear's MCP server URL", () => {
       },
     ]);
   });
+
+  it.each([linear.origin, `${linear.origin}/`])(
+    "signs in, reads and renews its token for the resource its server names, where that is the server's origin: %s",
+    async (resource) => {
+      linear.resource = resource;
+      // Its token is due for renewal as soon as it is issued.
+      linear.accessTokenLifetimeSeconds = 1;
+      const connector = await addLinear();
+      const anna = someone();
+      const connectionId = await connectLinear(connector, anna);
+
+      const read = await callAs(chatAgent(anna), {
+        connectionId,
+        action: "list_issues",
+        input: {},
+      });
+
+      expect({
+        read: read.output.includes("ENG-1"),
+        // As its server spells it, however often the token is renewed.
+        asked: new Set(
+          sent
+            .filter(({ url }) => url === `${linear.origin}/token`)
+            .map(({ body }) => {
+              const form = new URLSearchParams(body);
+              return `${form.get("grant_type")} for ${form.get("resource")}`;
+            })
+        ),
+        // The token went to the server's own address alone.
+        carryingIt: new Set(
+          sent
+            .filter(({ headers }) => headers.authorization !== undefined)
+            .map(({ url }) => url)
+        ),
+      }).toStrictEqual({
+        read: true,
+        asked: new Set([
+          `authorization_code for ${resource}`,
+          `refresh_token for ${resource}`,
+        ]),
+        carryingIt: new Set([linear.url]),
+      });
+    }
+  );
 
   it("is added, signed in to and read from a server that checks each request says who sends it before its token", async () => {
     linear.strict = true;

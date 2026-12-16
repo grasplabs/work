@@ -189,6 +189,25 @@ const verdicts = {
     vendor(document),
     "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
   ],
+  "metadata that names its origin as its resource": [
+    networkOf({
+      [url]: mcp(),
+      [resourceUrl]: json({ ...resource, resource: "https://mcp.vendor.test" }),
+      [issuerUrl]: json({ ...authorizationServer, ...document }),
+    }),
+    "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
+  ],
+  "metadata that names another path as its resource": [
+    networkOf({
+      [url]: mcp(),
+      [resourceUrl]: json({
+        ...resource,
+        resource: "https://mcp.vendor.test/other",
+      }),
+      [issuerUrl]: json({ ...authorizationServer, ...document }),
+    }),
+    "cannot be added with a sign-in: connect refuses its protected-resource metadata",
+  ],
   "no way for a client to register": [
     vendor({}),
     "needs Grasp's own registered app",

@@ -199,6 +199,11 @@ export interface LinearMcpFake {
   answerAs: "json" | "sse";
   accessTokenLifetimeSeconds: number;
   /**
+   * The resource its metadata names, and the only one its tokens are
+   * issued for and taken for: its own URL, unless a test names another.
+   */
+  resource: string;
+  /**
    * Answers the next request to `/mcp` in the server's place, then is
    * cleared; returning undefined lets the server answer it, and throwing
    * drops the connection.
@@ -333,11 +338,11 @@ const protectedResource = (at: Address, resource: string) => ({
   bearer_methods_supported: ["header"],
 });
 
-const metadataDocumentsOf = (at: Address) =>
+const metadataDocumentsOf = (at: Address, resource: string) =>
   new Map<string, unknown>([
     [
       "/.well-known/oauth-protected-resource/mcp",
-      protectedResource(at, at.mcpUrl),
+      protectedResource(at, resource),
     ],
     ["/.well-known/oauth-protected-resource", protectedResource(at, at.origin)],
     [
@@ -364,7 +369,7 @@ const metadataDocumentsOf = (at: Address) =>
         code_challenge_methods_supported: ["S256"],
         authorization_response_iss_parameter_supported: true,
         client_id_metadata_document_supported: true,
-        resource: at.mcpUrl,
+        resource,
         resource_metadata: at.resourceMetadataUrl,
       },
     ],
@@ -2088,7 +2093,10 @@ const checkClient = (
 const authorizationRequest = (
   at: Address,
   authorizationUrl: string,
-  registrations: readonly Registration[]
+  {
+    registrations,
+    resource: own,
+  }: Pick<LinearMcpFake, "registrations" | "resource">
 ) => {
   const url = new URL(authorizationUrl);
   if (`${url.origin}${url.pathname}` !== `${at.origin}/authorize`) {
@@ -2115,8 +2123,8 @@ const authorizationRequest = (
     refuse("code_challenge isn't an S256 challenge");
   }
   const resource = param("resource");
-  if (resource !== at.mcpUrl) {
-    refuse(`resource ${resource} isn't ${at.mcpUrl}`);
+  if (resource !== own) {
+    refuse(`resource ${resource} isn't ${own}`);
   }
   const scope = param("scope");
   if (!scope.split(" ").every((each) => grantableScopes.includes(each))) {
@@ -2182,7 +2190,8 @@ type FakeState = Omit<
   "origin" | "url" | "issuer" | "reset" | "consent" | "handle"
 >;
 
-const freshState = (): FakeState => ({
+const freshState = (at: Address): FakeState => ({
+  resource: at.mcpUrl,
   tools: linearTools(),
   ttlMs: defaultTtlMs,
   pageSize: undefined,
@@ -2209,8 +2218,7 @@ const forever = 2_147_483_647;
  */
 export const linearMcpFake = (origin: string = linearOrigin): LinearMcpFake => {
   const at = addressOf(origin);
-  const metadataDocuments = metadataDocumentsOf(at);
-  const fake = freshState();
+  const fake = freshState(at);
   const codes = new Map<string, Authorization>();
   const grants = new Map<string, Grant>();
   const refreshTokens = new Map<string, RefreshToken>();
@@ -2519,7 +2527,7 @@ export const linearMcpFake = (origin: string = linearOrigin): LinearMcpFake => {
       issued === undefined ||
       issued.revoked ||
       issued.expiresAt <= Date.now() ||
-      issued.resource !== at.mcpUrl
+      issued.resource !== fake.resource
     ) {
       return Response.json(
         {
@@ -2807,7 +2815,7 @@ export const linearMcpFake = (origin: string = linearOrigin): LinearMcpFake => {
     url: at.mcpUrl,
     issuer: at.issuer,
     reset: () => {
-      Object.assign(fake, freshState());
+      Object.assign(fake, freshState(at));
       codes.clear();
       grants.clear();
       refreshTokens.clear();
@@ -2816,11 +2824,7 @@ export const linearMcpFake = (origin: string = linearOrigin): LinearMcpFake => {
       authorizationUrl: string,
       options: { iss?: string | null } = {}
     ): Consent => {
-      const asked = authorizationRequest(
-        at,
-        authorizationUrl,
-        fake.registrations
-      );
+      const asked = authorizationRequest(at, authorizationUrl, fake);
       const { clientId, redirectUri, state } = asked;
       if (asked.registered === undefined) {
         const known = fake.documentClients.find(
@@ -2857,7 +2861,9 @@ export const linearMcpFake = (origin: string = linearOrigin): LinearMcpFake => {
           path: url.pathname,
           headers: headersOf(request),
         });
-        const document = metadataDocuments.get(url.pathname);
+        const document = metadataDocumentsOf(at, fake.resource).get(
+          url.pathname
+        );
         if (document === undefined) {
           return notFound();
         }
