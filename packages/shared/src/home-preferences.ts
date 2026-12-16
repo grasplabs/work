@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { attachmentLimits } from "./connector-attachment-rules.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
   homeDismissLabelSchema,
@@ -10,6 +11,7 @@ import {
 import { connectionIdSchema } from "./ids.ts";
 import type { ConnectionId } from "./ids.ts";
 import { oneLineText } from "./members.ts";
+import { runFileLimits } from "./run-file-limits.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
@@ -58,6 +60,10 @@ export const homePreferencesErrors = defineErrorFamily({
     "The reply couldn't be prepared this time. Try again, or answer it in your mailbox.",
   "home.placeholder_left":
     "Fill in all the details in [brackets] before sending your reply.",
+  "home.attachment_missing":
+    "An attachment is no longer available. Remove it and attach it again.",
+  "home.attachment_limit": `Attach up to ${attachmentLimits.files} files totalling ${attachmentLimits.totalBytes / 1024 / 1024} MiB or less.`,
+  "home.invalid_attachment": "Check the file name and format, then try again.",
   "home.invalid_reply": "Write your reply first, then send it.",
   // What the person saw on the card is no longer so: a newer message came,
   // it was answered elsewhere, or a reply would go to other people.
@@ -517,10 +523,31 @@ export interface PreparedCards {
   cards: Record<string, PreparedCard>;
 }
 
-/** Sends the person's reply to a card's thread, from their own mailbox. */
-export const sendReplySchema = z.strictObject({
+const replyDraft = {
   itemId: briefItemId,
   revision: z.string().min(1).max(128),
+};
+
+export const uploadAttachmentSchema = z.strictObject({
+  ...replyDraft,
+  name: z.string().min(1).max(runFileLimits.nameLength),
+  type: z.string().max(255),
+  bytes: z.instanceof(Uint8Array),
+});
+
+export const removeAttachmentSchema = z.strictObject({
+  ...replyDraft,
+  attachmentId: z.uuid(),
+});
+
+/** Sends the person's reply to a card's thread, from their own mailbox. */
+export const sendReplySchema = z.strictObject({
+  ...replyDraft,
+  attachmentIds: z
+    .array(z.uuid())
+    .max(attachmentLimits.files)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional(),
   body: z.string().trim().min(1).max(homeBriefLimits.maxReplyLength),
   /** Omit to include the primary mailbox signature when available. */
   includeSignature: z.boolean().optional(),
@@ -560,6 +587,12 @@ export interface HomeMutedSimilar {
 
 /** The signed-in person's Home. */
 export interface HomeApi {
+  uploadAttachment: (
+    input: z.input<typeof uploadAttachmentSchema>
+  ) => Promise<{ attachmentId: string; name: string }>;
+  removeAttachment: (
+    input: z.input<typeof removeAttachmentSchema>
+  ) => Promise<void>;
   /**
    * Their choices, without a connection they can no longer use: before
    * their first save (version 0), every connection they can use. Refused

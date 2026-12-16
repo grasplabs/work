@@ -3538,6 +3538,10 @@ msgstr "Une App archivée est conservée telle quelle et passe hors ligne : pers
 msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 msgstr "Une application archivée est conservée telle quelle et passe hors ligne : personne ne l’ouvre, ses déclencheurs s’arrêtent et ses exécutions inachevées sont annulées. Un créateur peut la restaurer, comme brouillon."
 
+#: src/error-words.ts
+msgid "An attachment is no longer available. Remove it and attach it again."
+msgstr "Une pièce jointe n’est plus disponible. Retirez-la et joignez-la à nouveau."
+
 #: src/interview/start.tsx
 msgid "An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said."
 msgstr "Une vérification automatique évalue comment l’intervieweur a fait son travail, par exemple s’il a couvert votre travail ou tourné en rond, selon des catégories fixes. Grasp ne voit ces évaluations que pour votre entreprise dans son ensemble, jamais ce que quelqu’un a dit."
@@ -4562,6 +4566,14 @@ msgstr "En fin de recherche, la flèche vers la fin de la ligne ajoute ou retire
 #: src/settings/time-zone-field.tsx
 msgid "Athens"
 msgstr "Athènes"
+
+#: src/home/home-mail-files.tsx
+msgid "Attach files"
+msgstr "Joindre des fichiers"
+
+#: src/error-words.ts
+msgid "Attach up to {filesPerReply} files totalling {replyMiB} MiB or less."
+msgstr "Vous pouvez joindre jusqu’à {filesPerReply} fichiers pour un total de {replyMiB} Mio maximum."
 
 #: src/activity/audit-words.ts
 msgid "Attached a file to a chat"
@@ -5733,6 +5745,10 @@ msgstr "Vérifiez les informations de facturation : une adresse e-mail valide, l
 #: src/frame/ui-words.tsx
 msgid "Check the connection, then try again."
 msgstr "Vérifiez la connexion, puis réessayez."
+
+#: src/error-words.ts
+msgid "Check the file name and format, then try again."
+msgstr "Vérifiez le nom et le format du fichier, puis réessayez."
 
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
@@ -9585,6 +9601,7 @@ msgstr "Fichier {where} : {message}"
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-item-text.ts
+#: src/home/home-mail-files.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Files"
 msgstr "Fichiers"
@@ -17841,6 +17858,10 @@ msgstr "Lit ce qui arrive et répond dans les champs que vous nommez."
 msgid "Reads your organization's people: names, emails and teams."
 msgstr "Lit les personnes de votre organisation : noms, e-mails et équipes."
 
+#: src/home/home-mail-files.tsx
+msgid "Ready"
+msgstr "Prêt"
+
 #: src/onboarding/ai-choice.tsx
 msgid "Ready right away, nothing to configure."
 msgstr "Prêt immédiatement, rien à configurer."
@@ -18149,6 +18170,7 @@ msgstr "Retirer {model} des favoris"
 #: src/brain/upload-files-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 #: src/workflows/output-fields.tsx
 msgid "Remove {name}"
@@ -18695,6 +18717,10 @@ msgstr "En cours de retrait"
 #: src/chat/answer-steps.tsx
 msgid "Retried"
 msgstr "Réessayé"
+
+#: src/home/home-mail-files.tsx
+msgid "Retry uploading {name}"
+msgstr "Réessayer d’importer {name}"
 
 #: src/workflows/step-inspector.tsx
 msgid "Returned fields"
@@ -25606,6 +25632,7 @@ msgstr "Envoi, {percent} %"
 
 #: src/brain/sources-page.tsx
 #: src/brain/upload-files-dialog.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 msgid "Uploading…"
 msgstr "Import en cours…"
@@ -26053,6 +26080,10 @@ msgstr "Attendre un événement"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Attendez la fin de la vérification que vous êtes une personne."
+
+#: src/home/home-mail-files.tsx
+msgid "Wait for your files to finish uploading before sending."
+msgstr "Attendez la fin de l’importation des fichiers avant d’envoyer le message."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts

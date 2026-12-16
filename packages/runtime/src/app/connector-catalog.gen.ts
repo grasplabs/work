@@ -336,7 +336,7 @@ export interface ConnectorCatalog {
       readonly output: { id: string; parentFolderId?: string | null };
     };
     readonly reply: {
-      readonly input: { bccRecipients?: Array<{ emailAddress: { address: string } }>; body: string; ccRecipients?: Array<{ emailAddress: { address: string } }>; mailbox: string; message: string; replyAll?: boolean; toRecipients: Array<{ emailAddress: { address: string } }> };
+      readonly input: { attachments?: Array<{ file: string }>; bccRecipients?: Array<{ emailAddress: { address: string } }>; body: string; ccRecipients?: Array<{ emailAddress: { address: string } }>; mailbox: string; message: string; replyAll?: boolean; toRecipients: Array<{ emailAddress: { address: string } }> };
       readonly output: Record<never, never>;
     };
     readonly update: {

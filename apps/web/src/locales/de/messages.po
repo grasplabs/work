@@ -3538,6 +3538,10 @@ msgstr "Eine archivierte App bleibt, wie sie ist, und geht offline: Niemand öff
 msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 msgstr "Eine archivierte App bleibt, wie sie war, und geht offline: Niemand öffnet sie, ihre Auslöser stoppen und ihre nicht abgeschlossenen Ausführungen werden abgebrochen. Ein Builder kann sie als Entwurf wiederherstellen."
 
+#: src/error-words.ts
+msgid "An attachment is no longer available. Remove it and attach it again."
+msgstr "Ein Anhang ist nicht mehr verfügbar. Entferne ihn und füge ihn erneut hinzu."
+
 #: src/interview/start.tsx
 msgid "An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said."
 msgstr "Eine automatische Prüfung bewertet, wie der Interviewer seine Aufgabe erledigt hat, zum Beispiel ob er Ihre Arbeit abgedeckt hat oder sich im Kreis gedreht hat, in festen Kategorien. Grasp sieht diese Bewertungen nur für Ihr Unternehmen als Ganzes, nie, was jemand gesagt hat."
@@ -4562,6 +4566,14 @@ msgstr "Am Ende der Suche markiert die Pfeiltaste zum Zeilenende das hervorgehob
 #: src/settings/time-zone-field.tsx
 msgid "Athens"
 msgstr "Athen"
+
+#: src/home/home-mail-files.tsx
+msgid "Attach files"
+msgstr "Dateien anhängen"
+
+#: src/error-words.ts
+msgid "Attach up to {filesPerReply} files totalling {replyMiB} MiB or less."
+msgstr "Du kannst bis zu {filesPerReply} Dateien mit insgesamt höchstens {replyMiB} MiB anhängen."
 
 #: src/activity/audit-words.ts
 msgid "Attached a file to a chat"
@@ -5733,6 +5745,10 @@ msgstr "Prüfen Sie die Rechnungsdaten: eine gültige E-Mail-Adresse, den Firmen
 #: src/frame/ui-words.tsx
 msgid "Check the connection, then try again."
 msgstr "Prüfen Sie die Verbindung und versuchen Sie es erneut."
+
+#: src/error-words.ts
+msgid "Check the file name and format, then try again."
+msgstr "Überprüfe den Dateinamen und das Format und versuche es erneut."
 
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
@@ -9585,6 +9601,7 @@ msgstr "Datei {where}: {message}"
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-item-text.ts
+#: src/home/home-mail-files.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Files"
 msgstr "Dateien"
@@ -17841,6 +17858,10 @@ msgstr "Liest, was hereinkam, und antwortet in den Feldern, die Sie nennen."
 msgid "Reads your organization's people: names, emails and teams."
 msgstr "Liest die Personen Ihrer Organisation: Namen, E-Mail-Adressen und Teams."
 
+#: src/home/home-mail-files.tsx
+msgid "Ready"
+msgstr "Bereit"
+
 #: src/onboarding/ai-choice.tsx
 msgid "Ready right away, nothing to configure."
 msgstr "Sofort einsatzbereit, keine Einrichtung nötig."
@@ -18149,6 +18170,7 @@ msgstr "{model} aus den Favoriten entfernen"
 #: src/brain/upload-files-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 #: src/workflows/output-fields.tsx
 msgid "Remove {name}"
@@ -18695,6 +18717,10 @@ msgstr "Wird außer Betrieb genommen"
 #: src/chat/answer-steps.tsx
 msgid "Retried"
 msgstr "Erneut versucht"
+
+#: src/home/home-mail-files.tsx
+msgid "Retry uploading {name}"
+msgstr "{name} erneut hochladen"
 
 #: src/workflows/step-inspector.tsx
 msgid "Returned fields"
@@ -25606,6 +25632,7 @@ msgstr "Wird hochgeladen, {percent} %"
 
 #: src/brain/sources-page.tsx
 #: src/brain/upload-files-dialog.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 msgid "Uploading…"
 msgstr "Wird hochgeladen…"
@@ -26053,6 +26080,10 @@ msgstr "Auf ein Ereignis warten"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Warte, bis die Prüfung, ob du ein Mensch bist, abgeschlossen ist."
+
+#: src/home/home-mail-files.tsx
+msgid "Wait for your files to finish uploading before sending."
+msgstr "Warte mit dem Senden, bis alle Dateien hochgeladen sind."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts

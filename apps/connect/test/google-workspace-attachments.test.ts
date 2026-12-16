@@ -89,6 +89,31 @@ const partsOf = (mime: string) => {
 };
 
 describe("a Gmail write that attaches files", () => {
+  it("sends the file and reply headers together in the original conversation", async () => {
+    const connection = await connected();
+    const file = await attach("notes.txt", "text/plain", "Paid");
+    await call(
+      connection,
+      "gmail.users.messages.send",
+      {
+        ...mail([file]),
+        threadId: "thread1",
+        inReplyTo: "<invoice@example.com>",
+        references: ["<invoice@example.com>"],
+      },
+      {
+        resource: invoices,
+        idempotencyKey: "reply-file",
+        attachments: bytesOf([file]),
+      }
+    );
+    const [sent] = writes();
+    expect(sent?.body).toMatchObject({ threadId: "thread1" });
+    const { head, parts } = partsOf(rawOf(sent?.body));
+    expect(head).toContain("In-Reply-To: <invoice@example.com>");
+    expect(parts[1]?.body).toBe(toBase64(file.bytes));
+  });
+
   it("is given to Gmail as a multipart message: the body, then each file as it is, named and typed as its entry says", async () => {
     const connection = await connected();
     const notes = await attach("notes.txt", "text/plain", "Paid in full.");
@@ -162,8 +187,8 @@ describe("a Gmail write that attaches files", () => {
     const [sent] = writes();
     const [, file] = partsOf(rawOf(sent?.body)).parts;
     expect(file?.headers).toStrictEqual([
-      "Content-Type: text/plain",
-      `Content-Disposition: attachment; filename="Q4 _final__ x__y_ _.txt"; filename*=UTF-8''Q4%20%22final%22%3B%20x%3D%22y%22%20%C3%A9.txt`,
+      'Content-Type: text/plain; name="Q4 _final__ x__y_ _.txt"',
+      `Content-Disposition: attachment; filename*=UTF-8''Q4%20%22final%22%3B%20x%3D%22y%22%20%C3%A9.txt`,
       "Content-Transfer-Encoding: base64",
     ]);
   });

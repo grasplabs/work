@@ -20,7 +20,7 @@ const mib = 1024 * kib;
 const gib = 1024 * mib;
 
 /** The extensions a run file of each type is saved under, the first by default. */
-const runFileSaveExtensions: Readonly<
+export const runFileSaveExtensions: Readonly<
   Record<RunFileType, readonly [string, ...string[]]>
 > = {
   "image/png": ["png"],
@@ -168,6 +168,21 @@ const withinLength = (text: string, length: number): string => {
   return last !== undefined && last >= 0xd8_00 && last <= 0xdb_ff
     ? cut.slice(0, -1)
     : cut;
+};
+
+/** A download name stored on a mail attachment must still fit a run file. */
+export const runFileAttachmentName = (
+  name: string,
+  type: RunFileType
+): string => {
+  const saved = runFileDownloadName(name, type);
+  if (saved.length <= runFileLimits.nameLength) {
+    return saved;
+  }
+  const extension = saved.slice(saved.lastIndexOf("."));
+  return (
+    withinLength(saved, runFileLimits.nameLength - extension.length) + extension
+  );
 };
 
 /**

@@ -3538,6 +3538,10 @@ msgstr "An archived App is kept as it is and goes offline: nobody opens its page
 msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 msgstr "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 
+#: src/error-words.ts
+msgid "An attachment is no longer available. Remove it and attach it again."
+msgstr "An attachment is no longer available. Remove it and attach it again."
+
 #: src/interview/start.tsx
 msgid "An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said."
 msgstr "An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said."
@@ -4562,6 +4566,14 @@ msgstr "At the end of the search, the arrow toward the line's end stars or unsta
 #: src/settings/time-zone-field.tsx
 msgid "Athens"
 msgstr "Athens"
+
+#: src/home/home-mail-files.tsx
+msgid "Attach files"
+msgstr "Attach files"
+
+#: src/error-words.ts
+msgid "Attach up to {filesPerReply} files totalling {replyMiB} MiB or less."
+msgstr "Attach up to {filesPerReply} files totalling {replyMiB} MiB or less."
 
 #: src/activity/audit-words.ts
 msgid "Attached a file to a chat"
@@ -5733,6 +5745,10 @@ msgstr "Check the billing details: a valid email, the company name on one line, 
 #: src/frame/ui-words.tsx
 msgid "Check the connection, then try again."
 msgstr "Check the connection, then try again."
+
+#: src/error-words.ts
+msgid "Check the file name and format, then try again."
+msgstr "Check the file name and format, then try again."
 
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
@@ -9585,6 +9601,7 @@ msgstr "File {where}: {message}"
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-item-text.ts
+#: src/home/home-mail-files.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Files"
 msgstr "Files"
@@ -17841,6 +17858,10 @@ msgstr "Reads what came in and answers in the fields you name."
 msgid "Reads your organization's people: names, emails and teams."
 msgstr "Reads your organization's people: names, emails and teams."
 
+#: src/home/home-mail-files.tsx
+msgid "Ready"
+msgstr "Ready"
+
 #: src/onboarding/ai-choice.tsx
 msgid "Ready right away, nothing to configure."
 msgstr "Ready right away, nothing to configure."
@@ -18149,6 +18170,7 @@ msgstr "Remove {model} from favourites"
 #: src/brain/upload-files-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 #: src/workflows/output-fields.tsx
 msgid "Remove {name}"
@@ -18695,6 +18717,10 @@ msgstr "Retiring"
 #: src/chat/answer-steps.tsx
 msgid "Retried"
 msgstr "Retried"
+
+#: src/home/home-mail-files.tsx
+msgid "Retry uploading {name}"
+msgstr "Retry uploading {name}"
 
 #: src/workflows/step-inspector.tsx
 msgid "Returned fields"
@@ -25606,6 +25632,7 @@ msgstr "Uploading, {percent}%"
 
 #: src/brain/sources-page.tsx
 #: src/brain/upload-files-dialog.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 msgid "Uploading…"
 msgstr "Uploading…"
@@ -26053,6 +26080,10 @@ msgstr "Wait for an event"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Wait for the check that you’re a person to finish."
+
+#: src/home/home-mail-files.tsx
+msgid "Wait for your files to finish uploading before sending."
+msgstr "Wait for your files to finish uploading before sending."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts

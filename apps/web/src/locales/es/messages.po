@@ -3538,6 +3538,10 @@ msgstr "Una App archivada se conserva tal como está y queda fuera de línea: na
 msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 msgstr "Una aplicación archivada se conserva tal como estaba y queda fuera de línea: nadie la abre, sus disparadores se detienen y sus ejecuciones sin terminar se cancelan. Un creador puede restaurarla como borrador."
 
+#: src/error-words.ts
+msgid "An attachment is no longer available. Remove it and attach it again."
+msgstr "Un archivo adjunto ya no está disponible. Quítalo y vuelve a adjuntarlo."
+
 #: src/interview/start.tsx
 msgid "An automated check rates how the interviewer did its job, for example whether it covered your work or went in circles, in fixed categories. Grasp sees those ratings only for your company as a whole, never what anyone said."
 msgstr "Una comprobación automática valora cómo hizo su trabajo el entrevistador, por ejemplo si cubrió tu trabajo o dio vueltas en círculo, en categorías fijas. Grasp ve esas valoraciones solo para tu empresa en su conjunto, nunca lo que dijo nadie."
@@ -4562,6 +4566,14 @@ msgstr "Al final de la búsqueda, la flecha hacia el final de la línea marca o 
 #: src/settings/time-zone-field.tsx
 msgid "Athens"
 msgstr "Atenas"
+
+#: src/home/home-mail-files.tsx
+msgid "Attach files"
+msgstr "Adjuntar archivos"
+
+#: src/error-words.ts
+msgid "Attach up to {filesPerReply} files totalling {replyMiB} MiB or less."
+msgstr "Puedes adjuntar hasta {filesPerReply} archivos que sumen como máximo {replyMiB} MiB."
 
 #: src/activity/audit-words.ts
 msgid "Attached a file to a chat"
@@ -5733,6 +5745,10 @@ msgstr "Revisa los datos de facturación: un correo válido, el nombre de la emp
 #: src/frame/ui-words.tsx
 msgid "Check the connection, then try again."
 msgstr "Comprueba la conexión y vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "Check the file name and format, then try again."
+msgstr "Comprueba el nombre y el formato del archivo y vuelve a intentarlo."
 
 #: src/agents/agent-page.tsx
 msgid "Check the instructions."
@@ -9585,6 +9601,7 @@ msgstr "Archivo {where}: {message}"
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-item-text.ts
+#: src/home/home-mail-files.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Files"
 msgstr "Archivos"
@@ -17841,6 +17858,10 @@ msgstr "Lee lo que ha llegado y responde en los campos que nombras."
 msgid "Reads your organization's people: names, emails and teams."
 msgstr "Lee las personas de tu organización: nombres, correos y equipos."
 
+#: src/home/home-mail-files.tsx
+msgid "Ready"
+msgstr "Listo"
+
 #: src/onboarding/ai-choice.tsx
 msgid "Ready right away, nothing to configure."
 msgstr "Listo al instante, sin configuración."
@@ -18149,6 +18170,7 @@ msgstr "Quitar {model} de favoritos"
 #: src/brain/upload-files-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 #: src/workflows/output-fields.tsx
 msgid "Remove {name}"
@@ -18695,6 +18717,10 @@ msgstr "Retirándose"
 #: src/chat/answer-steps.tsx
 msgid "Retried"
 msgstr "Reintentado"
+
+#: src/home/home-mail-files.tsx
+msgid "Retry uploading {name}"
+msgstr "Volver a subir {name}"
 
 #: src/workflows/step-inspector.tsx
 msgid "Returned fields"
@@ -25606,6 +25632,7 @@ msgstr "Subiendo, {percent} %"
 
 #: src/brain/sources-page.tsx
 #: src/brain/upload-files-dialog.tsx
+#: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 msgid "Uploading…"
 msgstr "Subiendo…"
@@ -26053,6 +26080,10 @@ msgstr "Esperar un evento"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Espera a que termine la comprobación de que eres una persona."
+
+#: src/home/home-mail-files.tsx
+msgid "Wait for your files to finish uploading before sending."
+msgstr "Espera a que se terminen de subir los archivos antes de enviar el mensaje."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts

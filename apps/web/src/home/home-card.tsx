@@ -409,6 +409,16 @@ export const HomeCard = ({
     };
   }, [regroupFocus, itemId]);
   const finish = async (result: CardOutcome | undefined, words: string) => {
+    if (
+      reply &&
+      result &&
+      (result.kind !== "setAside" || result.state.status === "dismissed")
+    ) {
+      for (const row of reply.files) {
+        row.controller.abort();
+      }
+      reply.onWork({ files: [] });
+    }
     const mail =
       reply === undefined
         ? undefined
