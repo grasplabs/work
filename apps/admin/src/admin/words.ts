@@ -218,10 +218,10 @@ export const allowanceUse = (
   if (partial) {
     return {
       over,
-      value: over ? "Over allowance" : amount,
+      value: over ? "Over allowance" : "Incomplete",
       detail: over
         ? `Priced usage alone exceeds ${amount}`
-        : "Some models have no price",
+        : `Unpriced usage prevents comparison with ${amount}`,
     };
   }
   if (over) {
@@ -480,7 +480,7 @@ export const needLine = (need: Need, view: OrgView): string => {
       return `${need.integration.name} requires a new sign-in. Ask the organization admin to reconnect it.`;
     }
     case "budget": {
-      return `Estimated AI costs exceeded the ${euro(need.included)} monthly allowance in ${formatMonth(need.month)}.`;
+      return `Estimated AI cost in ${formatMonth(need.month)} · ${allowanceUse(need.spend, need.included, false).detail}.`;
     }
     case "overdue": {
       const amount = money(need.amount, need.currency);

@@ -251,7 +251,7 @@ describe("an organization's AI use and hours", () => {
         "calculated from interviews, participants, and workflow runs"
       ),
       euros: has(
-        "Sample prices cover some models only. All tokens count. Usage before tracking began is estimated from activity."
+        "Only priced models contribute to the estimate. Token totals include all models. Earlier costs use activity estimates."
       ),
       month: figure(monthName(snapshot.now)),
       // Core doesn't send the contract yet: not known, never unsigned.
@@ -549,8 +549,8 @@ describe("monthly AI allowance", () => {
   it("only signals an overage when priced requests alone exceed the allowance", () => {
     expect(allowanceUse(100, 100, true)).toStrictEqual({
       over: false,
-      value: "€100",
-      detail: "Some models have no price",
+      value: "Incomplete",
+      detail: "Unpriced usage prevents comparison with €100",
     });
     expect(allowanceUse(100.25, 100, true)).toStrictEqual({
       over: true,

@@ -216,6 +216,10 @@ const Figures = ({
   const unread = rows.filter(isUnread).length;
   const needing = rows.filter(({ needs }) => needs.length > 0);
   const needs = needing.reduce((sum, row) => sum + needCount(row.needs), 0);
+  const partialScope =
+    needing.length === 0
+      ? "Partial count"
+      : `Across ${organizationCount(needing.length)} · Partial count`;
   const scope =
     needing.length === 0
       ? "No action needed"
@@ -238,11 +242,7 @@ const Figures = ({
         {...(risky > 0 ? { variant: "destructive" as const } : {})}
       />
       <Stat
-        change={
-          partial
-            ? `Partial count · items at ${organizationCount(needing.length)}`
-            : scope
-        }
+        change={partial ? partialScope : scope}
         label="Open items"
         value={String(needs)}
         {...(needs > 0 ? { variant: "warning" as const } : {})}

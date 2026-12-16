@@ -69,6 +69,7 @@ const columns: DataColumn<InboxItem>[] = [
     id: "organization",
     head: "Organization",
     cell: (row) => row.organization,
+    fact: () => null,
     wrap: true,
   },
   {
@@ -226,6 +227,7 @@ export const Inbox = ({
                 rowKey={(row) => row.key}
                 nameHead="Issue"
                 name={(row) => row.text}
+                lead={(row) => row.organization}
                 link={issueLink}
                 columns={columns}
               />

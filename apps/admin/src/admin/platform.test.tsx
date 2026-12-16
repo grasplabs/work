@@ -457,7 +457,7 @@ describe("Platform when one of its reads fails", () => {
       container.querySelector(`section[aria-labelledby="${id}"]`)
         ?.textContent ?? "";
     const unread = {
-      upToDate: figureOf(container, "Up to date"),
+      upToDate: figureOf(container, "On channel release"),
       channels: part("channels").includes("This didn’t load"),
       changes: part("changes").includes("This didn’t load"),
       imports: part("needs-a-look").includes(
@@ -485,7 +485,7 @@ describe("Platform when one of its reads fails", () => {
       ),
     }).toStrictEqual({
       unread: {
-        upToDate: "Up to dateUnavailableCould not load data",
+        upToDate: "On channel releaseUnavailableCould not load data",
         channels: true,
         changes: true,
         imports: true,
@@ -1059,8 +1059,8 @@ describe("Platform's figure of who is up to date", () => {
       },
     });
 
-    expect(figureOf(container, "Up to date")).toBe(
-      "Up to date1 of 1Running channel release"
+    expect(figureOf(container, "On channel release")).toBe(
+      "On channel release1 of 1Running channel release"
     );
   });
 });
@@ -1666,7 +1666,10 @@ describe("finding one thing in Platform's long lists", () => {
       ...platformAnswers(ready),
       fetchClientGrid: [...failed, ...silent],
       fetchGridLive: Object.fromEntries([
-        ...failed.map(({ id }) => [id, liveOf()]),
+        ...failed.map(({ id }) => [
+          id,
+          id === "bolt" ? liveOf("unreachable") : liveOf(),
+        ]),
         ...silent.map(({ id }) => [id, liveOf("unreachable")]),
       ]),
     });
@@ -1675,10 +1678,10 @@ describe("finding one thing in Platform's long lists", () => {
     const all = listed();
 
     await pressNamed("Show: All issues");
-    await pressNamed("Unreachable (3)");
+    await pressNamed("Unreachable (4)");
     const notAnswering = {
       names: listed(),
-      count: page.main().includes("3 of 8 organizations"),
+      count: page.main().includes("4 of 8 organizations"),
     };
     await search("Search organizations needing attention", "gu");
     const byName = listed();
@@ -1687,6 +1690,11 @@ describe("finding one thing in Platform's long lists", () => {
         .querySelector('ul[aria-labelledby="needs-a-look"] a')
         ?.getAttribute("href");
     const monitoring = destination();
+    await search("Search organizations needing attention", "bolt");
+    const unreachableWithFailure = destination();
+    await pressNamed("Show: Unreachable (4)");
+    await pressNamed("Deploy failed (5)");
+    const failedDeploy = destination();
     await search("Search organizations needing attention", "nobody");
     const none = page
       .main()
@@ -1700,9 +1708,13 @@ describe("finding one thing in Platform's long lists", () => {
       none,
       cleared: listed(),
       monitoring,
+      unreachableWithFailure,
+      failedDeploy,
       setup: destination(),
     }).toStrictEqual({
       monitoring: "/organizations/gull/monitoring",
+      unreachableWithFailure: "/organizations/bolt/monitoring",
+      failedDeploy: "/organizations/bolt/setup",
       setup: "/organizations/acme/setup",
       all: [
         "Fin",
@@ -1714,7 +1726,7 @@ describe("finding one thing in Platform's long lists", () => {
         "Dock",
         "Eel",
       ].toSorted((a, b) => a.localeCompare(b)),
-      notAnswering: { names: ["Fin", "Gull", "Hake"], count: true },
+      notAnswering: { names: ["Bolt", "Fin", "Gull", "Hake"], count: true },
       byName: ["Gull"],
       none: true,
       cleared: all,

@@ -134,7 +134,7 @@ export const sectionWords: Record<
   usage: {
     title: "AI use",
     about:
-      "Manage the monthly request budget in USD and review cost estimates for priced models in EUR.",
+      "The USD limit covers requests on Grasp’s keys. EUR estimates also include activity such as interviews.",
     icon: CoinsIcon,
   },
   value: {

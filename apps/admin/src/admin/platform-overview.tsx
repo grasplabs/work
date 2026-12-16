@@ -92,7 +92,7 @@ const UpToDateFigure = ({
                 .filter(({ pinnedReleaseId }) => pinnedReleaseId === null)
             ) ?? "Running channel release")
       }
-      label="Up to date"
+      label="On channel release"
       value={`${upToDate} of ${following}`}
       {...(failed ? { variant: "destructive" as const } : {})}
     />
@@ -305,12 +305,19 @@ const kindsOf = ({ needs, standing }: Looked): string[] => {
 };
 
 /** Open Monitoring for reachability issues and Setup for deployment or release issues. */
-const LookRow = ({ each }: { each: Looked }) => (
+const LookRow = ({
+  each,
+  filter,
+}: {
+  each: Looked;
+  filter: string | undefined;
+}) => (
   <Item asChild size="sm">
     <Link
       params={{ clientId: each.row.id }}
       to={
-        each.needs[0]?.kind === "unreachable"
+        each.needs.some((need) => need.kind === "unreachable") &&
+        (filter === undefined || filter === "all" || filter === "unreachable")
           ? "/organizations/$clientId/monitoring"
           : "/organizations/$clientId/setup"
       }
@@ -342,8 +349,7 @@ const LookRow = ({ each }: { each: Looked }) => (
 /**
  * What needs a look: releases that didn't import first, each a row to the
  * releases with why and when it's tried again; then the companies, each
- * a link to the page for its first issue. A
- * long list of companies offers a search and a filter by what they need.
+ * a link to the page for the selected issue. A long list of companies offers a search and a filter by what they need.
  */
 const NeedsALook = ({
   looked,
@@ -412,7 +418,11 @@ const NeedsALook = ({
             </Item>
           ))}
           {find.shown.map((each) => (
-            <LookRow each={each} key={each.row.id} />
+            <LookRow
+              each={each}
+              key={each.row.id}
+              filter={find.filter?.value}
+            />
           ))}
         </ItemGroup>
       ) : null}
@@ -466,7 +476,7 @@ export const PlatformOverview = ({
           <ReadinessFigure readiness={readiness} />
         )}
         {platform === undefined ? (
-          <UnreadFigure label="Up to date" />
+          <UnreadFigure label="On channel release" />
         ) : (
           <UpToDateFigure channels={channels} />
         )}
