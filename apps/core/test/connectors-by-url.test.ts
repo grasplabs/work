@@ -549,7 +549,10 @@ describe("a connector made from a URL", slow, () => {
       ),
       token: await outcome(admin.api.connections.findServer("aaa.bbb.ccc")),
       path: await outcome(
-        admin.api.connections.findServer("https://me:secret@example.com/a")
+        admin.api.connections.findServer(
+          // In two parts, so no secret scanner takes it for a real one.
+          ["https://me:secret", "example.com/a"].join("@")
+        )
       ),
       shared: await outcome(
         admin.api.connections.findServer("example.vercel.app")

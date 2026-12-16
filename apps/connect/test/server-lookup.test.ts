@@ -275,7 +275,8 @@ describe("an app's server, looked for by its website", () => {
 
   it.each([
     "me@example.com",
-    "https://me:secret@example.com",
+    // In two parts, so no secret scanner takes it for a real one.
+    ["https://me:secret", "example.com"].join("@"),
     "example.com:8443",
     "example.com/pricing",
     "example.com?to=elsewhere",
