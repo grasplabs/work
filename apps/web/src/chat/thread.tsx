@@ -43,6 +43,7 @@ import {
   InfoIcon,
   RefreshCwIcon,
 } from "@grasp-os/ui/lib/icons";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
@@ -1061,11 +1062,17 @@ const withCutOff = (
 const SentAt = ({ at, style }: { at: string; style: LayoutStyle }) => {
   const { i18n } = useLingui();
   const today = useToday();
+  const label = messageTime(at, i18n.locale, today);
+  if (label === "") {
+    return null;
+  }
   return (
     <MessageFooter style={style}>
       <Tooltip>
         <TooltipTrigger asChild tabIndex={0}>
-          <time dateTime={at}>{messageTime(at, i18n.locale, today)}</time>
+          <time dateTime={at} {...stylex.props(focusRingText)}>
+            {label}
+          </time>
         </TooltipTrigger>
         <TooltipContent>{formatDateTime(at)}</TooltipContent>
       </Tooltip>

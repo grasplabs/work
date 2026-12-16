@@ -2213,6 +2213,16 @@ describe("message times", () => {
     expect(log?.querySelectorAll('[role="separator"]')).toHaveLength(0);
   });
 
+  it("keeps a message with an invalid date readable and shows the next timestamp", async () => {
+    const reply = answerBy(2, "Friday.");
+    await thread([{ ...questionOf(1, "When?"), at: "invalid" }, reply]);
+    const log = document.querySelector('[role="log"]');
+    expect(log?.textContent).toContain("When?");
+    expect(
+      [...document.querySelectorAll("time")].map((time) => time.dateTime)
+    ).toStrictEqual([reply.at]);
+  });
+
   it("updates today's clock time to yesterday when the tab returns after midnight", async () => {
     const at = new Date(2026, 11, 31, 23, 59);
     vi.useFakeTimers({ now: at, toFake: ["Date"] });

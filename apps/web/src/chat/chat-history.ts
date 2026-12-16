@@ -78,13 +78,16 @@ export const messageTime = (
   now = new Date()
 ): string => {
   const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) {
+    return "";
+  }
   const days = daysAgo(at, now);
   if (days <= 0) {
     return new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(at);
   }
-  // Use a count for weeks so seven days reads "1 week ago", not "last week".
+  // Keep "yesterday" natural and count whole weeks, months and years.
   const age = new Intl.RelativeTimeFormat(locale, {
-    numeric: days >= 7 && days < 14 ? "always" : "auto",
+    numeric: days < 7 ? "auto" : "always",
   });
   if (days < 7) {
     return age.format(-days, "day");

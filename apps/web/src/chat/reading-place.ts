@@ -30,7 +30,7 @@ const keepPlace = (chatId: string, place: Place | undefined): void => {
 };
 
 const rowsIn = (log: HTMLElement): HTMLElement[] => [
-  ...log.querySelectorAll<HTMLElement>("[data-message-id]:not([data-aside])"),
+  ...log.querySelectorAll<HTMLElement>("[data-message-id]"),
 ];
 
 /** The first row in view, where the log is away from its end; none at its end. */
