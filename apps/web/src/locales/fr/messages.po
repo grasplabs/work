@@ -5649,10 +5649,6 @@ msgstr "Type de graphique"
 msgid "Chase unpaid invoices"
 msgstr "Relancer les factures impayées"
 
-#: src/agents/agent-form.tsx
-msgid "Chases unpaid invoices"
-msgstr "Relance les factures impayées"
-
 #: src/agents/new-agent-chat.tsx
 #: src/chat/chat-edge.tsx
 #: src/chat/chat-page.tsx
@@ -7686,6 +7682,12 @@ msgstr "Dépendances"
 msgid "Describe the App"
 msgstr "Décrivez l'App"
 
+#: src/agents/agent-form.tsx
+#: src/apps/app-settings.tsx
+#: src/brain/skill-doc-dialog.tsx
+msgid "Describe what it does in one sentence of 5–7 words."
+msgstr "Décrivez son rôle en une phrase de 5 à 7 mots."
+
 #: src/chat/global-chat.tsx
 msgid "Describe your app"
 msgstr "Décrivez votre app"
@@ -8316,6 +8318,10 @@ msgstr "Rédige une première version de la newsletter clients de cette semaine"
 #: src/connections/connector-prompts.ts
 msgid "Draft a friendly reminder for everyone who hasn't signed yet"
 msgstr "Rédige un rappel aimable pour tous ceux qui n’ont pas encore signé"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Draft a quote for a tender."
+msgstr "Préparer une offre pour un appel d’offres."
 
 #: src/connections/connector-prompts.ts
 msgid "Draft a short cash update for the leadership team"
@@ -11537,10 +11543,6 @@ msgstr "Comment répondre"
 msgid "How was talking to {who}?"
 msgstr "Comment s’est passé l’échange avec {who} ?"
 
-#: src/brain/opportunity-drafts.ts
-msgid "How we handle “{title}”, step by step."
-msgstr "Comment nous traitons « {title} », étape par étape."
-
 #: src/brain/goals-editor.tsx
 msgid "How we notice it"
 msgstr "Comment on le remarque"
@@ -11797,6 +11799,10 @@ msgstr "Dans les documents de {teams}"
 #: src/home/home-card-tools.tsx
 msgid "In an hour"
 msgstr "Dans une heure"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "In Markdown, explain when to use the skill and list the steps."
+msgstr "Expliquez en Markdown quand utiliser le skill et énumérez les étapes."
 
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
@@ -15853,10 +15859,6 @@ msgstr "L’un de ces paquets de code est connu pour être malveillant : Grasp l
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "Une règle pour {app}, appliquée à toutes les connexions de votre entreprise."
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "One sentence. Grasp reads it to decide when the skill applies."
-msgstr "Une phrase. Grasp la lit pour décider quand le skill s'applique."
-
 #: src/chat/connection-requests.tsx
 msgid "Only"
 msgstr "Uniquement"
@@ -19831,6 +19833,10 @@ msgstr "Envoyer un événement"
 msgid "Send reminder"
 msgstr "Envoyer un rappel"
 
+#: src/agents/agent-form.tsx
+msgid "Send reminders for overdue invoices."
+msgstr "Envoyer des relances pour les factures impayées."
+
 #: src/connections/request-app-dialog.tsx
 msgid "Send request"
 msgstr "Envoyer la demande"
@@ -23077,10 +23083,6 @@ msgstr "Les espaces ont changé depuis que vous les avez ouverts. Rechargez-les,
 msgid "The step did its work, then failed. What it already did stays done."
 msgstr "L’étape a fait son travail, puis a échoué. Ce qu’elle a déjà fait reste fait."
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "The steps, in Markdown."
-msgstr "Les étapes, en Markdown."
-
 #: src/settings/stephen-settings.tsx
 msgid "The systems he acts in, with each person's own sign-in, and how his actions there went when he was asked in chat apps, not in Grasp's own chat."
 msgstr "Les systèmes où il agit avec la connexion de chaque personne, et comment ses actions s’y sont passées quand on le lui a demandé dans les applications de chat, pas dans le chat de Grasp."
@@ -26245,6 +26247,10 @@ msgstr "Attend jusqu'au"
 msgid "Waits until something happens, at most so long."
 msgstr "Attend que quelque chose se produise, au plus pendant cette durée."
 
+#: src/brain/opportunity-drafts.ts
+msgid "Walk through “{title}”."
+msgstr "Expliquer « {title} » étape par étape."
+
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
 msgid "Warning"
@@ -26820,6 +26826,10 @@ msgstr "Ce qu’a fait l’exécution de la version {version}"
 msgid "What the sender needs: the URL, and the secret it signs with."
 msgstr "Ce dont l’expéditeur a besoin : l’URL et le secret avec lequel il signe."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "What the skill does"
+msgstr "Ce que fait le skill"
+
 #: src/workflows/step-inspector.tsx
 msgid "What they see with the question, as JSON."
 msgstr "Ce qu’ils voient avec la question, en JSON."
@@ -26997,10 +27007,6 @@ msgstr "Quand un e-mail arrive"
 msgid "When an email arrives at its own address"
 msgstr "Quand un e-mail arrive à sa propre adresse"
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "When Grasp uses this"
-msgstr "Quand Grasp l'utilise"
-
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
 msgid "When it fails"
@@ -27042,10 +27048,6 @@ msgstr "Quand l’enregistrement lié est supprimé"
 #: src/interview/role.tsx
 msgid "When things go differently"
 msgstr "Quand les choses se passent autrement"
-
-#: src/brain/skill-doc-dialog.tsx
-msgid "When to use it, in one sentence."
-msgstr "Quand l'utiliser, en une phrase."
 
 #: src/interview/start.tsx
 msgid "When works better for you?"
