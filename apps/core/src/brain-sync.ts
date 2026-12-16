@@ -973,8 +973,8 @@ const readerCalls = (readers: SourceReaders): number =>
  * At the version the row holds, every reader the plan names: how
  * memories are drawn goes along, as an add's, so a reader added at the
  * same version finds what was drawn from it as well as its text (a
- * narrowing draws nothing). At another version, the current text isn't
- * the one the plan's readers were given: only those the Brain's current
+ * narrowing draws nothing). At another version or without one (only an
+ * ID was reported), the text isn't verified: only those the Brain's current
  * version has already keep it (`narrowOnly`), so one removed loses it
  * now, and one added reads nothing of it until the add of the new text,
  * which gives them that alone.
@@ -982,11 +982,11 @@ const readerCalls = (readers: SourceReaders): number =>
 const changeReaders = async (
   applying: Applying,
   row: Item,
-  item: Extract<SyncItem, { gone: false }>,
+  item: Extract<SyncItem, { gone: false }> | null,
   plan: Extract<Plan, { store: "shared" }>
 ): Promise<Item> => {
   const { env, db, write, budget, readAt } = applying;
-  const same = row.marker === (await markerOf(item));
+  const same = item !== null && row.marker === (await markerOf(item));
   const change = await changeOf([
     same ? "readers" : "narrowed",
     plan.readersKey,
@@ -1293,13 +1293,12 @@ const add = async (
  */
 const rowsOf = async (
   applying: Applying,
-  items: readonly PageItem[]
+  ids: readonly string[]
 ): Promise<Map<string, Item>> => {
   const { db, budget, source } = applying;
-  if (items.length === 0) {
+  if (ids.length === 0) {
     return new Map();
   }
-  const ids = items.map(({ id }) => id);
   const rowsWhere = (column: SQLWrapper) =>
     db
       .select()
@@ -1514,7 +1513,10 @@ const stampListing = async (
 
 /** Apply all removals and reader changes in this batch before its additions. */
 const apply = async (applying: Applying, page: Applicable): Promise<void> => {
-  const rows = await rowsOf(applying, page.items);
+  const rows = await rowsOf(
+    applying,
+    page.items.map(({ id }) => id)
+  );
   const parts = unnamedParts(applying, page, rows);
   await stampListing(applying, [...rows.keys()]);
   await bringBack(applying, page, rows, parts.kept);
@@ -2726,6 +2728,9 @@ const completeSyncErasures = async (
 //   same version isn't held where it was (`applyPageItems`): it is read
 //   again and crosses, and what leaves the shared store, or is read by
 //   fewer there, does so before any content is read.
+// - A file named without a usable record proves presence alone. Its old
+//   sharing may have been revoked. Keep at most the connected account's
+//   existing access until a version and its readers are verified.
 // - A person erased, or who may not act, mid-page: their place is taken
 //   only while their erasure hasn't begun and they may act, and added only
 //   before it began, each in its own statement; a page that can't be
@@ -3315,6 +3320,31 @@ const withholdRecords = async (
   return true;
 };
 
+/** A named drop confirms presence but cannot confirm a personal file's readers. */
+const narrowUnverified = async (
+  applying: Applying,
+  ids: readonly string[],
+  rows: ReadonlyMap<string, Item>
+): Promise<void> => {
+  const { source } = applying;
+  const readers = readersOf(
+    source,
+    source.account === null ? [] : [{ kind: "account", id: source.account }]
+  );
+  const plan: Plan = {
+    store: "shared",
+    readers: { kind: "readers", readers },
+    readersKey: JSON.stringify(readers.map(readerKeyOf)),
+  };
+  for (const id of ids) {
+    const row = rows.get(id);
+    if (row?.store === "shared" && row.place === source.place) {
+      // oxlint-disable-next-line no-await-in-loop -- narrow before any reads, within the budget
+      await changeReaders(applying, row, null, plan);
+    }
+  }
+};
+
 /**
  * Applies `page`'s deletions and records through `applying`: first what
  * needs no content (what leaves the shared store or is read by fewer
@@ -3337,10 +3367,15 @@ const applyPageItems = async (
   ordered: boolean
 ): Promise<boolean> => {
   const { env, budget, source, routes } = applying;
-  const rows = await rowsOf(
-    applying,
-    page.records.map(({ id }) => ({ gone: true, id }))
-  );
+  const byReaders = source.personId !== null && routes === "readers";
+  const unverified = byReaders ? page.kept : [];
+  const rows = await rowsOf(applying, [
+    ...page.records.map(({ id }) => id),
+    ...unverified,
+  ]);
+  if (unverified.length > 0) {
+    await narrowUnverified(applying, unverified, rows);
+  }
   const held: BrainPage["records"] = [];
   let left: BrainPage["records"] = [];
   for (const record of page.records) {
@@ -3361,10 +3396,9 @@ const applyPageItems = async (
   // sharing never waits on a read of its content, nor on one that fails.
   // Only a person's own source routes by readers: a shared connection's
   // place keeps its group, whatever a version says (`planOf`).
-  const narrowed =
-    source.personId === null || routes !== "readers"
-      ? []
-      : left.filter(({ id }) => rows.get(id)?.store === "shared");
+  const narrowed = byReaders
+    ? left.filter(({ id }) => rows.get(id)?.store === "shared")
+    : [];
   if (narrowed.length > 0) {
     await applyRemovals(
       applying,

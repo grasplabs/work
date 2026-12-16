@@ -86,8 +86,8 @@ export const state = sqliteTable("state", {
     .notNull()
     .default(false),
   relistAfter: integer("relist_after"),
-  /** Every page of this listing so far permits empty confirmation. */
-  canConfirmEmpty: integer("can_confirm_empty", { mode: "boolean" })
+  /** Every page in this listing has verified all its records so far. */
+  allVerified: integer("all_verified", { mode: "boolean" })
     .notNull()
     .default(false),
   /** A whole empty listing committed, with no records read since. */
@@ -135,6 +135,10 @@ export const staged = sqliteTable("staged", {
   hasMore: integer("has_more", { mode: "boolean" }).notNull(),
   /** Whether every record left out has a known ID (`isWhole`). */
   whole: integer({ mode: "boolean" }).notNull().default(true),
+  /** A record was identified but could not be validated. */
+  namedDrops: integer("named_drops", { mode: "boolean" })
+    .notNull()
+    .default(false),
   /** Whether a second whole empty listing can confirm this place is empty. */
   confirmEmpty: integer("confirm_empty", { mode: "boolean" })
     .notNull()

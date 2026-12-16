@@ -95,9 +95,9 @@ import { pausedWait } from "./tokens.ts";
 //    only daily, until a page of its changes is kept, its listing
 //    finishing in between telling nothing again.
 // 3. Staged in the index, each record by its hash, which answers what
-//    changed: an unchanged record is never sent again. Each record the
-//    page left out is kept as the index has it, never deleted. Not for a
-//    connection whose owner's erasure began.
+//    changed. A Brain record dropped by name requires a fresh reader
+//    check even if its next valid hash is unchanged. No page is staged
+//    for a connection whose owner's erasure began.
 // 4. Kept by events.ts in one batch with its audit event: the page's
 //    changed records and deleted IDs as `records.changed`, in as many
 //    parts as keep each within what core takes of an event
@@ -998,7 +998,7 @@ export const readSyncPage = async (
   });
   // Core may already hold a pre-migration file that this index has
   // never seen. A named drop is evidence of presence, never of access.
-  const kept = confirmEmpty ? page._meta[droppedIdsMetaKey] : [];
+  const kept = brain === undefined ? [] : page._meta[droppedIdsMetaKey];
   // A listing's end is told the Brain even where nothing it saw changed,
   // so core knows the listing ended (`brainPagePartSchema`): its relist's
   // too, a listing to core. Never an empty page of changes.

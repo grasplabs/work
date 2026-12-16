@@ -68,9 +68,9 @@ const erasedTables = Object.values(schema).filter(
 //   can no longer read each list from none, and read their changes on
 //   from where that listing ends, missing nothing changed while it went
 //   on.
-// - Pass the ids a page names as left out (`kept`): the index keeps each
-//   it has as seen and unchanged, so a listing's end never deletes a
-//   record the connector couldn't pass on.
+// - A named drop (`kept`) prevents a sweep of that ID. A Brain
+//   source must deliver the next valid record to recheck its sharing.
+//   Other sources retain the last valid hash.
 // - Tell the index of a `restart` (`restart(at)`), with where the read
 //   began: it gives up the listing under way and answers where the sync
 //   stands since it last committed a page of changes: restarted for the
@@ -292,9 +292,9 @@ export interface Standing {
 /** A record's hash, as `recordHash` writes it. */
 const hashSchema = z.string().regex(/^[\da-f]{64}$/u);
 
-// A drive can name a file only core has from before cutover. Remember its
-// ID for reconciliation, without granting content access. Unlike a withheld
-// record (''), it has never been delivered by this index.
+// This ID was listed without a usable record. Keep it for reconciliation
+// but deny content and send the next valid record even at the same version.
+// A withheld record ('') has passed validation and can still be read.
 const droppedHash = "dropped";
 
 const indexedRecordSchema = z
@@ -319,8 +319,8 @@ export type IndexedRecord = z.input<typeof indexedRecordSchema>;
  * One page a sync read: the event source that read it, the stream, where
  * it was read from (`from` and `after`, as `checkpoint()` answered), its
  * records as ids and hashes, the ids the vendor said were deleted, the ids
- * it left out (`kept`: each the index has stays as it is, seen by the
- * page), the checkpoint it leads to (null for none), and whether the
+ * it left out (`kept`: seen but unverified), the checkpoint it leads
+ * to (null for none), and whether the
  * stream has more, which it can only with a checkpoint to read on from. A
  * page of changes always leads somewhere: none would start the stream
  * over. A Brain listing or relist may report explicit refusals on any
@@ -458,7 +458,7 @@ const noState = {
   relistTurn: false,
   relistFailures: 0,
   listingCut: false,
-  canConfirmEmpty: false,
+  allVerified: false,
   lastListingEmpty: false,
   relistAfter: null,
 } as const;
@@ -769,7 +769,7 @@ const keepNewer = (tx: Tx): void => {
   tx.run(sql`
     UPDATE ${stagedRecords}
     SET (hash, part_of) = (SELECT r.hash, r.part_of FROM ${records} r WHERE r.id = ${stagedRecords.id})
-    WHERE hash IS NOT NULL AND ${newer}`);
+    WHERE hash <> ${droppedHash} AND ${newer}`);
 };
 
 /** Records an unconfirmed empty listing keeps, excluding refusals and their parts. */
@@ -872,12 +872,6 @@ const listingCut = (
   page: Pick<typeof staged.$inferSelect, "whole" | "from">
 ) => !page.whole || (page.from !== null && current.listingCut);
 
-/** Every page must allow confirmation. A named drop clears it for this listing. */
-const confirmsEmpty = (
-  current: typeof state.$inferSelect,
-  page: Pick<typeof staged.$inferSelect, "confirmEmpty" | "from">
-) => page.confirmEmpty && (page.from === null || current.canConfirmEmpty);
-
 /**
  * [empty] Staging tells core exactly what committing this page will do.
  * A relist can span changes: an item added since its first page makes
@@ -888,14 +882,17 @@ const listingProgress = (
   current: typeof state.$inferSelect,
   page: Pick<
     typeof staged.$inferSelect,
-    "stream" | "from" | "hasMore" | "whole" | "confirmEmpty"
+    "stream" | "from" | "hasMore" | "whole" | "confirmEmpty" | "namedDrops"
   >
 ) => {
   if (page.stream === "changes") {
     return {
       complete: false,
       lastListingEmpty:
-        current.lastListingEmpty && page.whole && stagedCount(tx) === 0,
+        current.lastListingEmpty &&
+        page.whole &&
+        !page.namedDrops &&
+        stagedCount(tx) === 0,
     };
   }
   const starts = page.from === null;
@@ -903,25 +900,26 @@ const listingProgress = (
   const cut = listingCut(current, page);
   // A named drop blocks proof of emptiness, even on an earlier page.
   // Its known ID still lets a non-empty listing reconcile unrelated files.
-  const canConfirmEmpty = confirmsEmpty(current, page);
+  const allVerified =
+    !cut && !page.namedDrops && (starts || current.allVerified);
   if (page.hasMore) {
     return {
       seen,
-      canConfirmEmpty,
+      allVerified,
       listingCut: cut,
       lastListingEmpty: current.lastListingEmpty && !cut && seen === 0,
       complete: false,
     };
   }
   const empty =
-    canConfirmEmpty &&
-    !cut &&
+    page.confirmEmpty &&
+    allVerified &&
     seen === 0 &&
     !overtaken(tx, page.stream, starts, current.generation);
   return {
     seen,
     listingCut: false,
-    canConfirmEmpty: false,
+    allVerified,
     lastListingEmpty: empty,
     complete: (!cut && seen > 0) || (empty && current.lastListingEmpty),
   };
@@ -985,8 +983,7 @@ const commitRecords = (
 /** A complete listing reconciles unseen records. An unconfirmed empty one reports what it keeps. */
 const stagedEnd = (
   tx: Tx,
-  page: z.output<typeof indexPageSchema>,
-  drive: boolean
+  page: z.output<typeof indexPageSchema> & { namedDrops: boolean }
 ): { emptyListing?: number; complete?: true; listedAt?: number } => {
   if (page.stream === "changes" || page.hasMore) {
     return {};
@@ -994,10 +991,10 @@ const stagedEnd = (
   const current = stateOf(tx);
   const listedAt =
     page.from === null ? page.readAt : (current.listingBegan ?? page.readAt);
-  const { seen, complete } = listingProgress(tx, current, page);
+  const { seen, complete, allVerified } = listingProgress(tx, current, page);
   // A named drop can still allow a sweep of unrelated IDs. The
   // dropped file's readers, however, have not been verified.
-  const verified = drive && !confirmsEmpty(current, page) ? {} : { listedAt };
+  const verified = allVerified === true ? { listedAt } : {};
   if (complete) {
     return { complete: true, ...verified };
   }
@@ -1009,7 +1006,7 @@ const stagedEnd = (
   }
   // An empty new drive index can still have pre-cutover files at
   // Core. Its first empty listing cannot vouch for their readers.
-  return drive || listingCut(current, page) ? {} : verified;
+  return page.confirmEmpty ? {} : verified;
 };
 
 /** One sync source's index of what core has of it. */
@@ -1131,15 +1128,9 @@ export class SyncIndex extends DurableObject<Env> {
     if (!parsed.success) {
       throw new TypeError(`Not a page of records: ${parsed.error.message}`);
     }
-    const valid = parsed.data;
-    const drive = valid.record === "brainItem" && valid.confirmEmpty;
-    // Use the same evidence for the staged reply and the later commit.
-    if (valid.kept.length > 0) {
-      valid.confirmEmpty = false;
-      if (valid.stream === "changes") {
-        valid.whole = false;
-      }
-    }
+    const valid = { ...parsed.data, namedDrops: parsed.data.kept.length > 0 };
+    const brain = valid.record === "brainItem";
+    const drive = brain && valid.confirmEmpty;
     const digest =
       valid.checkpoint === null ? null : await sha256Hex(valid.checkpoint);
     const db = await this.#open();
@@ -1183,6 +1174,7 @@ export class SyncIndex extends DurableObject<Env> {
         leaseEnds: valid.leaseEnds,
         readAt: valid.readAt,
         whole: valid.whole,
+        namedDrops: valid.namedDrops,
         confirmEmpty: valid.confirmEmpty,
       });
       // The last of an id the page names twice counts; a deletion over
@@ -1199,10 +1191,11 @@ export class SyncIndex extends DurableObject<Env> {
         SELECT value, NULL FROM json_each(${JSON.stringify(valid.deleted)})
         WHERE true
         ON CONFLICT (id) DO UPDATE SET hash = NULL, part_of = NULL`);
-      // Keep known records unchanged. Only drives track unknown drops too.
+      // Brain keeps the ID but must revalidate the readers. The two
+      // migrated feeds can also have IDs that only Core knows about.
       tx.run(sql`
         INSERT INTO ${stagedRecords} (id, hash, part_of)
-        SELECT k.value, coalesce(r.hash, ${droppedHash}), r.part_of
+        SELECT k.value, ${brain ? droppedHash : sql`r.hash`}, r.part_of
         FROM json_each(${JSON.stringify(valid.kept)}) k
         LEFT JOIN ${records} r ON r.id = k.value
         WHERE r.id IS NOT NULL OR ${drive ? 1 : 0}
@@ -1244,7 +1237,7 @@ export class SyncIndex extends DurableObject<Env> {
         sequence,
         changed,
         deleted,
-        ...stagedEnd(tx, valid, drive),
+        ...stagedEnd(tx, valid),
       };
     });
   }

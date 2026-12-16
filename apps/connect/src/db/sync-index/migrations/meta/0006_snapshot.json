@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f1176b87-da2a-442e-9aea-9b3ad1f409c3",
+  "id": "a75ff042-0059-448e-a2dd-0917ba904eb0",
   "prevId": "69171bd7-735b-46f0-8e4d-55488fb5fedd",
   "tables": {
     "checkpoints": {
@@ -208,6 +208,14 @@
           "autoincrement": false,
           "default": true
         },
+        "named_drops": {
+          "name": "named_drops",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
         "confirm_empty": {
           "name": "confirm_empty",
           "type": "integer",
@@ -366,8 +374,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "can_confirm_empty": {
-          "name": "can_confirm_empty",
+        "all_verified": {
+          "name": "all_verified",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

@@ -155,46 +155,111 @@ describe("personal OneDrive through Microsoft Graph", () => {
   );
 
   it(
-    "preserves a named file without an eTag at cutover and removes it when a later listing omits it",
+    "keeps files without eTags at cutover, shares only after revalidation and removes omitted files",
     setUpTime,
     async () => {
-      const owner = await signedInApi(idp, "user");
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      await connectMicrosoft(colleague);
       const { connectionId, subject } = await connectMicrosoft(
         owner,
         "Files.Read.All"
       );
       const driveId = `b!personal-${unique()}`;
       const personal = { driveId, readers: {} };
+      const shared = {
+        driveId,
+        readers: { report: [String(colleague.person.oid)] },
+      };
       const memo = markerOf();
+      const report = markerOf();
       const plan = markerOf();
       const removed = markerOf();
       const file = fileIn(driveId, "memo", memo);
+      const reportFile = fileIn(driveId, "report", report);
       const retained = fileIn(driveId, "plan", plan);
       await sharePointHolds(subject, {
         ...worldOf(
-          { [driveId]: [file, retained, fileIn(driveId, "removed", removed)] },
-          { memo, plan, removed }
+          {
+            [driveId]: [
+              file,
+              reportFile,
+              retained,
+              fileIn(driveId, "removed", removed),
+            ],
+          },
+          { memo, report, plan, removed }
         ),
-        personal,
+        personal: shared,
       });
       await settle(connectionId);
+      await expect(finds(colleague.userId, report)).resolves.toBeTruthy();
       await migrateDrive(connectionId);
       await sharePointHolds(subject, {
         ...worldOf(
-          { [driveId]: [retained, { ...file, eTag: null }] },
+          {
+            [driveId]: [
+              retained,
+              { ...file, eTag: null },
+              { ...reportFile, eTag: null },
+            ],
+          },
           { plan }
         ),
         personal,
       });
       await settle(connectionId);
-      await expect(finds(owner.userId, memo)).resolves.toBeTruthy();
-      await expect(finds(owner.userId, removed)).resolves.toBeFalsy();
+      const reportAccess = async () => ({
+        owner: await finds(owner.userId, report),
+        colleague: await finds(colleague.userId, report),
+      });
+      expect({
+        memo: await finds(owner.userId, memo),
+        report: await reportAccess(),
+        removed: await finds(owner.userId, removed),
+      }).toStrictEqual({
+        memo: true,
+        report: { owner: true, colleague: false },
+        removed: false,
+      });
+      const revised = fileIn(driveId, "report", report, 2);
+      const restored = worldOf({ [driveId]: [revised] }, { report });
+      const pages = restored.feeds[driveId] ?? {};
+      pages.t1 = { entries: [revised], end: "t2" };
+      await sharePointHolds(subject, { ...restored, personal: shared });
+      await runOnce(connectionId);
+      const revalidated = await reportAccess();
+      // Once indexed, the same valid record must restore sharing after
+      // another named drop even though neither its bytes nor its eTag changed.
+      pages.t2 = { entries: [{ ...revised, eTag: null }], end: "t3" };
+      await sharePointHolds(subject, { ...restored, personal });
+      await runOnce(connectionId);
+      const unverified = await reportAccess();
+      pages.t3 = { entries: [revised], end: "expired" };
+      await sharePointHolds(subject, { ...restored, personal: shared });
+      await runOnce(connectionId);
+      expect({
+        revalidated,
+        unverified,
+        restored: await reportAccess(),
+      }).toStrictEqual({
+        revalidated: { owner: true, colleague: true },
+        unverified: { owner: true, colleague: false },
+        restored: { owner: true, colleague: true },
+      });
       await sharePointHolds(subject, {
         ...relisted(driveId, [retained], { plan }),
         personal,
       });
+      // Drain the relist triggered by the drop, the expired cursor,
+      // both replacement pages, then the index's separate deletions.
       await settle(connectionId);
+      await runOnce(connectionId);
+      await runOnce(connectionId);
       await expect(finds(owner.userId, memo)).resolves.toBeFalsy();
+      await expect(finds(colleague.userId, report)).resolves.toBeFalsy();
     }
   );
 

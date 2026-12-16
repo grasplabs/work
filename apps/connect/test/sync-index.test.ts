@@ -1365,7 +1365,29 @@ describe("a sync source's index", () => {
     await expect(drainDeletions(index)).resolves.toStrictEqual(["gone"]);
     await expect(
       index().held(index.source, ["kept"], [])
-    ).resolves.toStrictEqual(["kept"]);
+    ).resolves.toStrictEqual([]);
+  });
+
+  it("rechecks a dropped Brain record on a feed without empty confirmation", async () => {
+    const index = freshSource();
+    const files = await records(["private", "present"]);
+    await listAll(index, [files]);
+    const dropped = await stage(index, {
+      ...(await relist(index, [await record("present")])),
+      record: "brainItem",
+      kept: ["private"],
+    });
+    expect(dropped.complete).toBeTruthy();
+    expect(dropped.listedAt).toBeUndefined();
+    await index().commit(dropped.pageId);
+    await expect(
+      index().held(index.source, ["private"], [])
+    ).resolves.toStrictEqual([]);
+    const recovered = await apply(index, {
+      ...(await changes(index, files, { checkpoint: "restored" })),
+      record: "brainItem",
+    });
+    expect(recovered.changed).toStrictEqual(["private"]);
   });
 
   it("reconciles dropped drive IDs from cutover without allowing content reads until a record arrives", async () => {
