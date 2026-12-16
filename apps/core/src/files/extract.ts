@@ -24,6 +24,7 @@ import {
 } from "../sandbox-session.ts";
 import { sessionHost } from "../sandboxed.ts";
 import { extractedPart, extractorAsset } from "./extractor/asset.ts";
+import { markdownMaxBytes, strictUtf8 } from "./extractor/plain-text.ts";
 import type ExtractorWorker from "./extractor/worker.ts";
 
 // Extracting an uploaded file's text as Markdown. Every upload core reads
@@ -161,13 +162,6 @@ const extractorSource = async (assets: Fetcher): Promise<string> => {
 };
 
 /**
- * The most Markdown core takes from the sandbox, in bytes of UTF-8: a
- * document's limit (documents.ts). Checked here, whatever the sandbox
- * says of itself.
- */
-const markdownMaxBytes = 1024 * 1024;
-
-/**
  * A synced file that is already text, as the extractor's `textMarkdown`
  * would return it. Strict UTF-8 decoding and trimming cannot increase its
  * byte length. Leave larger inputs, other encodings (including UTF-16
@@ -183,12 +177,8 @@ const syncedUtf8Text = (
   ) {
     return undefined;
   }
-  try {
-    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-    return { markdown: decoder.decode(bytes).trim() };
-  } catch {
-    return undefined;
-  }
+  const text = strictUtf8(bytes);
+  return text === undefined ? undefined : { markdown: text.trim() };
 };
 
 /**

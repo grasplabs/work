@@ -85,24 +85,20 @@ const putModel = async ({
 };
 
 describe("core's embedder", () => {
-  it("warms on clock restarts from the verified copy, even after eviction, while the probe still checks the bucket", async () => {
+  it("reuses the verified model after eviction but still warns if the bucket loses a file", async () => {
     const question = "Wat staat er op de factuur?";
-    const heads = vi.spyOn(env.MODEL_FILES, "head");
+    const warnings = vi.spyOn(console, "warn").mockReturnValue();
     const reads = vi.spyOn(env.MODEL_FILES, "get");
     try {
       await warmQuestionEmbedder(env);
-      expect([heads.mock.calls.length, reads.mock.calls.length]).toStrictEqual([
-        3, 3,
-      ]);
+      expect(reads).toHaveBeenCalledTimes(3);
 
       await warmQuestionEmbedder(env);
       await runInDurableObject(questionEmbedderOf(env), (_, state) => {
         state.abort("evicted");
       }).catch(() => "evicted");
       await warmQuestionEmbedder(env);
-      expect([heads.mock.calls.length, reads.mock.calls.length]).toStrictEqual([
-        3, 3,
-      ]);
+      expect(reads).toHaveBeenCalledTimes(3);
 
       const {
         vectors: [expected],
@@ -112,10 +108,14 @@ describe("core's embedder", () => {
       ).resolves.toStrictEqual({ vector: expected, model: shippedModel.name });
 
       await env.MODEL_FILES.delete(modelFileKey(shippedModel.encoder));
-      await expect(holdsModelFiles(env.MODEL_FILES)).resolves.toBeFalsy();
-      expect(heads).toHaveBeenCalledTimes(6);
+      await warmQuestionEmbedder(env);
+      expect(warnings).toHaveBeenCalledWith({
+        event: "embed.model_files_missing",
+        from: "bucket",
+        model: shippedModel.name,
+      });
     } finally {
-      heads.mockRestore();
+      warnings.mockRestore();
       reads.mockRestore();
       await putTestModel(env.MODEL_FILES, shippedModel);
     }

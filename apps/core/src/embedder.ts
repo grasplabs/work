@@ -1,8 +1,4 @@
-import {
-  holdsModelFiles,
-  isModelFile,
-  questionEmbedder,
-} from "@grasp-os/embed/embedder";
+import { questionEmbedder } from "@grasp-os/embed/embedder";
 import type { Embedder } from "@grasp-os/embed/embedder";
 import {
   modelFileKey,
@@ -10,18 +6,21 @@ import {
   modelIdentity,
   shippedModel,
 } from "@grasp-os/embed/model-files";
-import type { EmbedModel, ModelIdentity } from "@grasp-os/embed/model-files";
+import type {
+  EmbedModel,
+  ModelFile,
+  ModelIdentity,
+} from "@grasp-os/embed/model-files";
 import { embedWithPool } from "@grasp-os/embed/pool";
 import type { PoolReply } from "@grasp-os/embed/pool";
 import { embedQuestion } from "@grasp-os/embed/question";
 import type { QuestionVector } from "@grasp-os/embed/question";
 import { withinTime } from "@grasp-os/shared/deadline";
+import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { deployedModelPrefix } from "@grasp-os/shared/release";
 
 import { inJurisdiction } from "./durable-objects.ts";
-
-export { holdsModelFiles } from "@grasp-os/embed/embedder";
 
 // Core's embedder: the `Embedder` class of @grasp-os/embed, bound as
 // EMBEDDER in the EU, running `shippedModel` from the MODEL_FILES bucket.
@@ -88,6 +87,36 @@ export const embedInBulk = async (
   await embedWithPool(inJurisdiction(env, env.EMBEDDER), texts, {
     timeoutMs,
   });
+
+/**
+ * Whether `head` is `file`: there at its size, and with its SHA-256 where
+ * the bucket kept one (R2 keeps the one a put was made with). One kept
+ * without a SHA-256 passes on its size: the embedder's own hash check, as
+ * it loads it, is the last line.
+ */
+const isFile = (head: R2Object | null, file: ModelFile): boolean => {
+  const sha256 = head?.checksums.sha256;
+  return (
+    head?.size === file.size &&
+    (sha256 === undefined || toHex(new Uint8Array(sha256)) === file.sha256)
+  );
+};
+
+/**
+ * Whether `bucket` holds every file of `model` (the one core runs), each
+ * at its size and, where the bucket kept it, its SHA-256.
+ */
+export const holdsModelFiles = async (
+  bucket: R2Bucket,
+  model: EmbedModel = shippedModel
+): Promise<boolean> => {
+  const held = await Promise.all(
+    modelFilesOf(model).map(async (file) =>
+      isFile(await bucket.head(modelFileKey(file)), file)
+    )
+  );
+  return held.every(Boolean);
+};
 
 /**
  * Whether this isolate last found the model's files missing from
@@ -158,7 +187,7 @@ export const questionVectorOf = async (
  * On-prem only: copies each file of `model` (the one core runs) from the
  * install's release directory (`source`, workerd's disk service over its
  * `blobs/models`, by hash) into `bucket` unless it's there already
- * (`isModelFile`), stored with its SHA-256, which the on-prem R2 service checks
+ * (`isFile`), stored with its SHA-256, which the on-prem R2 service checks
  * before it keeps a byte of it. Then removes every other model file from
  * `bucket`: the release that runs is the only one that reads it, and an
  * older one put back copies its own files again. `missing` when the
@@ -173,7 +202,7 @@ export const ensureModelFilesFrom = async (
   for (const file of files) {
     const key = modelFileKey(file);
     // oxlint-disable-next-line no-await-in-loop -- three files, one at a time
-    if (isModelFile(await bucket.head(key), file)) {
+    if (isFile(await bucket.head(key), file)) {
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- three files, one at a time
@@ -215,26 +244,24 @@ export const ensureModelFilesFrom = async (
  * time it starts, whether that works or not (clock.ts): a file that
  * doesn't check out fails the load, and loading it again at each alarm
  * would copy and clear the whole token table for nothing. The clock's
- * next start tries again. On-prem, always ensure the files first, even
- * with a warm question embedder: the bulk embedders need them too.
- * The deployment probe checks the bucket independently of any warm-up.
+ * next start tries again. On-prem it
+ * first copies the model's files from the release directory
+ * (`MODEL_SOURCE`). Without the model's files (a local stack started
+ * before they were on the machine, scripts/local-model-files.ts; an
+ * on-prem release directory that lacks them) it says so and does nothing
+ * more: a deployment without them fails its probe, never here.
  */
 export const warmQuestionEmbedder = async (env: Env): Promise<void> => {
-  if (
-    env.MODEL_SOURCE !== undefined &&
-    (await ensureModelFilesFrom(env.MODEL_SOURCE, env.MODEL_FILES)) ===
-      "missing"
-  ) {
+  const copied =
+    env.MODEL_SOURCE === undefined
+      ? "ensured"
+      : await ensureModelFilesFrom(env.MODEL_SOURCE, env.MODEL_FILES);
+  if (copied === "missing" || !(await holdsModelFiles(env.MODEL_FILES))) {
     log.warn("embed.model_files_missing", {
       model: shippedModel.name,
-      from: "release_directory",
+      from: copied === "missing" ? "release_directory" : "bucket",
     });
     return;
   }
-  if ((await questionEmbedderOf(env).warm()) === "files_missing") {
-    log.warn("embed.model_files_missing", {
-      model: shippedModel.name,
-      from: "bucket",
-    });
-  }
+  await questionEmbedderOf(env).warm();
 };

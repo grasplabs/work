@@ -85,18 +85,22 @@ interface Listing {
 const fenced = alias(brainListings, "brain_fence");
 const fencedConnection = alias(connections, "brain_fence_connection");
 
-/**
- * That `listing` still stands as it was read, nothing having written it
- * since (its generation), on a personal connection not disconnected whose
- * owner's erasure hasn't begun, as SQL: the fence of every write of a
- * read of it.
- */
-const standsSql = ({ connectionId, feed, generation }: Listing): SQL =>
+/** No newer page or completed listing has superseded this read. */
+const sameGeneration = ({ connectionId, feed, generation }: Listing): SQL =>
+  sql`${fenced.connectionId} = ${connectionId}
+    AND ${fenced.feed} = ${feed}
+    AND ${fenced.generation} = ${generation}`;
+
+/** The connection lookup already checks status, server kind and owner erasure. */
+const currentListing = (listing: Listing): SQL =>
+  sql`${connections.scope} = 'personal'
+    AND EXISTS (SELECT 1 FROM ${brainListings} AS ${fenced} WHERE ${sameGeneration(listing)})`;
+
+/** Every write independently checks both the generation and the owner's access. */
+const standsSql = (listing: Listing): SQL =>
   sql`EXISTS (SELECT 1 FROM ${brainListings} AS ${fenced}
     JOIN ${connections} AS ${fencedConnection} ON ${fencedConnection.id} = ${fenced.connectionId}
-    WHERE ${fenced.connectionId} = ${connectionId}
-      AND ${fenced.feed} = ${feed}
-      AND ${fenced.generation} = ${generation}
+    WHERE ${sameGeneration(listing)}
       AND ${fencedConnection.scope} = 'personal'
       AND ${fencedConnection.status} <> 'disconnected'
       AND NOT ${erasureBegan(sql`${fencedConnection.ownerUserId}`)})`;
@@ -321,7 +325,7 @@ export const listBrainPlaces = async (
     let read: { places: string[]; cursor: string | null } | undefined;
     try {
       // Another sync may have advanced this listing while earlier accounts
-      // were read. Check the same fence as the writes in the connection
+      // were read. Check the same generation as the writes in the connection
       // lookup, before loading a connector for a page that cannot land.
       // oxlint-disable-next-line no-await-in-loop -- a listing at a time, within the call's time
       read = await listCurrentSyncPlaces(
@@ -332,7 +336,7 @@ export const listBrainPlaces = async (
           cursor: listing.cursor,
         },
         pollTimeoutMs,
-        standsSql(listing)
+        currentListing(listing)
       );
     } catch (error) {
       // oxlint-disable-next-line no-await-in-loop -- as it failed

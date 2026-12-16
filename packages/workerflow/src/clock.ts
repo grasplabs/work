@@ -197,6 +197,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
     // to due times (no task left polling each minute); a deployment that
     // skipped this one then keeps the old table, unread.
     ctx.storage.sql.exec("DROP TABLE IF EXISTS clock_tasks");
+    // Schedule writes must refresh or invalidate #earliestDue (see #claim and #settle).
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS clock_schedule (
       name TEXT PRIMARY KEY,
       due_at INTEGER NOT NULL,

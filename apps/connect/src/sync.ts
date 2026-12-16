@@ -58,7 +58,7 @@ import type { Connection } from "./connections.ts";
 import { placesServer, syncServer } from "./connectors.ts";
 import { auditOutbox, connections, syncPicks } from "./db/schema.ts";
 import { rateLimitWait } from "./declared-events.ts";
-import { erasureBegan, ownerErased } from "./erased-people.ts";
+import { connectionOwnerErased, erasureBegan } from "./erased-people.ts";
 import { callTimeoutMs, McpError } from "./mcp.ts";
 import { pausedWait, pauseFor } from "./tokens.ts";
 
@@ -147,7 +147,7 @@ const connectionOf = async (
       and(
         eq(connections.id, connectionId),
         eq(connections.serverKind, "native"),
-        not(ownerErased(connectionId)),
+        not(connectionOwnerErased()),
         current
       )
     )
