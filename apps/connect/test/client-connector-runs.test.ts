@@ -52,6 +52,8 @@ import type { Connection, Extra } from "./tool-calls.ts";
 //   enforces neither its CPU time nor its subrequests, so neither is
 //   tested here;
 // - a stored manifest v1 no longer allows: refused as it is read;
+// - a GET plan that no longer matches its contract: refused before any
+//   request, without falling back to the connector's own code;
 // - code that isn't the SDK's reading the env its isolate is given: it is
 //   given an empty one;
 // - a version not approved, or withdrawn, asked to run: nothing runs;
@@ -477,6 +479,26 @@ const callsAudited = async ({
       : []
   );
 };
+
+const listAttempt = async (connection: Connection) => ({
+  listed: await outcome(list(connection)),
+  sent: api.sent,
+  audited: await callsAudited(connection),
+});
+
+const manifestRefusal = (version: string) => ({
+  listed: "connect.server_unavailable",
+  sent: [],
+  audited: [
+    {
+      action: "items.list",
+      outcome: "failed",
+      reason: "connect.server_unavailable",
+      connectorVersion: version,
+      versionRefused: "manifest_refused",
+    },
+  ],
+});
 
 /** The details of each connection the audit log says was connected or refused. */
 const connectsAudited = async (): Promise<unknown[]> => {
@@ -977,6 +999,66 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
+  it("checks a stored GET against its contract only when called, leaving other reads and writes available", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    const { connection } = await connectTo(id);
+    await changeKeptTools(version, (actions) => {
+      const listAction = z
+        .looseObject({ http: z.looseObject({ input: z.string() }) })
+        .parse(actions["items.list"]);
+      return {
+        ...actions,
+        "items.fetch": listAction,
+        // A valid descriptor in the wrong contract. The original connector
+        // could still serve items.list if connect fell back to its code.
+        "items.list": {
+          ...listAction,
+          http: { ...listAction.http, output: listAction.http.input },
+        },
+      };
+    });
+
+    await expect(
+      hosted.connectorContracts({ connectionId: connection.id })
+    ).resolves.toContain(`${id}.items@1`);
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
+    await expect(
+      outputOf(call(connection, "items.fetch", { mailbox: "west" }))
+    ).resolves.toStrictEqual({
+      items: [{ id: "west/item-1", subject: "Invoice" }],
+    });
+    await expect(
+      outputOf(
+        call(
+          connection,
+          "items.send",
+          { mailbox: "west", subject: "Paid" },
+          { resource: "west", idempotencyKey: "run-1:send" }
+        )
+      )
+    ).resolves.toStrictEqual({ id: "west-sent" });
+  });
+
+  it("refuses the whole version if even an uncalled action understates its permissions", async () => {
+    const id = clientConnectorId();
+    const { id: version } = await live(id);
+    const { connection } = await connectTo(id);
+    await changeKeptTools(version, (actions) => ({
+      ...actions,
+      "items.delete": { ...actions["items.list"] },
+    }));
+
+    await expect(
+      hosted.connectorContracts({ connectionId: connection.id })
+    ).resolves.toStrictEqual([]);
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
+  });
+
   it("refuses an approved version whose kept manifest v1 no longer allows, sending nothing, and audits why", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
@@ -1004,23 +1086,9 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       ).bind(JSON.stringify(manifest), version)
     );
 
-    expect({
-      listed: await outcome(list(connection)),
-      sent: api.sent,
-      audited: await callsAudited(connection),
-    }).toStrictEqual({
-      listed: "connect.server_unavailable",
-      sent: [],
-      audited: [
-        {
-          action: "items.list",
-          outcome: "failed",
-          reason: "connect.server_unavailable",
-          connectorVersion: version,
-          versionRefused: "manifest_refused",
-        },
-      ],
-    });
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
   });
 
   it("keeps running a version approved with a mail tool, which counts as its own class and never as in a person's own mailbox", async () => {
@@ -1120,23 +1188,9 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       ).bind(JSON.stringify(manifest), version)
     );
 
-    expect({
-      listed: await outcome(list(connection)),
-      sent: api.sent,
-      audited: await callsAudited(connection),
-    }).toStrictEqual({
-      listed: "connect.server_unavailable",
-      sent: [],
-      audited: [
-        {
-          action: "items.list",
-          outcome: "failed",
-          reason: "connect.server_unavailable",
-          connectorVersion: version,
-          versionRefused: "manifest_refused",
-        },
-      ],
-    });
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
   });
 
   it("is connected for the organization alone, never through the company network, its key sent nowhere otherwise, and each refusal audited", async () => {
@@ -1830,23 +1884,9 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       ).bind("{", version)
     );
 
-    expect({
-      listed: await outcome(list(connection)),
-      sent: api.sent,
-      audited: await callsAudited(connection),
-    }).toStrictEqual({
-      listed: "connect.server_unavailable",
-      sent: [],
-      audited: [
-        {
-          action: "items.list",
-          outcome: "failed",
-          reason: "connect.server_unavailable",
-          connectorVersion: version,
-          versionRefused: "manifest_refused",
-        },
-      ],
-    });
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
   });
 
   it("runs nothing on plain workerd, as on-prem, where its isolate's limits aren't enforced", async () => {

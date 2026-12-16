@@ -941,7 +941,7 @@ const connectorCatalogSchema = z.strictObject({
 });
 export type ConnectorCatalogInput = z.input<typeof connectorCatalogSchema>;
 
-export const connectorManifestSchema = z
+const manifestShape = z
   .strictObject({
     name: connectorNameSchema,
     /**
@@ -1489,13 +1489,17 @@ export const connectorManifestSchema = z
     // "nothing done" (429) for the call holds for all of it (R7): a tool
     // with two write routes could have written with the first.
     "An action may declare at most one write (a method other than GET or HEAD)"
-  )
-  .superRefine(({ actions }, context) => {
+  );
+
+const checkedManifest = (plans: "all" | "on_use") =>
+  manifestShape.superRefine(({ actions }, context) => {
     // Its class is what it declares, so the declaration may claim no less
     // than the rules find (GRA-2346): checked wherever a manifest is read,
     // at build and when connect loads it.
     for (const [name, action] of Object.entries(actions)) {
-      const problem = declarationProblem(name, action) ?? httpProblem(action);
+      const problem =
+        declarationProblem(name, action) ??
+        (plans === "all" ? httpProblem(action) : undefined);
       if (problem !== undefined) {
         context.addIssue({
           code: "custom",
@@ -1505,6 +1509,13 @@ export const connectorManifestSchema = z
       }
     }
   });
+
+/** Check every GET before accepting a new manifest or shipping a build. */
+export const connectorManifestSchema = checkedManifest("all");
+
+/** Only for immutable versions accepted with connectorManifestSchema.
+ * Connect checks the selected plan again with httpProblem before use. */
+export const storedConnectorManifestSchema = checkedManifest("on_use");
 export type ConnectorManifest = z.infer<typeof connectorManifestSchema>;
 
 /**

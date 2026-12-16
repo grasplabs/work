@@ -1,4 +1,8 @@
-import { contentRowsOf, itemIdPartNames } from "@grasp-os/runtime/connector";
+import {
+  contentRowsOf,
+  httpProblem,
+  itemIdPartNames,
+} from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
   HttpCall,
@@ -7,7 +11,10 @@ import type {
   SyncManifest,
 } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors } from "@grasp-os/shared/connect";
+import {
+  clientConnectorIdSchema,
+  connectErrors,
+} from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { exports } from "cloudflare:workers";
 
@@ -103,6 +110,19 @@ export const nativeAction = async (
   const declared = Object.hasOwn(actions, action) ? actions[action] : undefined;
   if (declared === undefined) {
     throw connectErrors.create("connect.action_not_found");
+  }
+  // Bundled plans are checked when the release loads. For an immutable
+  // client version, rebuild only this plan, before reading any credential.
+  if (
+    declared.http !== undefined &&
+    clientConnectorIdSchema.safeParse(connection.server).success &&
+    httpProblem(declared) !== undefined
+  ) {
+    ran.versionRefused = "manifest_refused";
+    log.error("client_connector.manifest_refused", {
+      version: connector.release,
+    });
+    throw connectErrors.create("connect.server_unavailable");
   }
   return {
     connector,
@@ -360,11 +380,11 @@ export const nativeServer = async (
   connection: Connection,
   { connector, declared, tool }: NativeAction,
   claims: Pick<CapabilityClaims, "jti" | "resource">,
-  routes: ActionManifest["routes"] = declared.routes
+  lookupRoutes?: ActionManifest["routes"]
 ): Promise<McpServer> => {
   const { name, title, hosts, credentialHosts } = connector.manifest;
   const read =
-    declared.http !== undefined && routes === declared.routes
+    declared.http !== undefined && lookupRoutes === undefined
       ? {
           name: tool.name,
           action: declared,
@@ -377,7 +397,7 @@ export const nativeServer = async (
     connector,
     {
       callId: claims.jti,
-      routes,
+      routes: lookupRoutes ?? declared.routes,
       values:
         declared.resource === null || claims.resource === null
           ? {}

@@ -131,6 +131,7 @@ export {
   routeSchema,
   shadowingConnectors,
   sharedMcpServers,
+  storedConnectorManifestSchema,
   syncManifestSchema,
   syncNameSchema,
   syncParamsSchema,
@@ -316,7 +317,7 @@ export type {
   SyncRoom,
 } from "./sync.ts";
 
-export { http } from "./http.ts";
+export { http, httpProblem } from "./http.ts";
 export { httpServer } from "./http-server.ts";
 export type { HttpCall } from "./http-server.ts";
 export { toolContractOf, contractSchemaOf } from "./tool-contract.ts";

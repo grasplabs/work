@@ -3,6 +3,7 @@ import {
   clientManifestMaxBytes as manifestMaxBytes,
   connectorManifestSchema,
   hostTemplateOf,
+  storedConnectorManifestSchema,
 } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
@@ -102,8 +103,9 @@ import {
 //   is hashed again as it is read, and runs only while that hash is the
 //   one it was proposed and approved with, under its version's ID.
 // - A stored manifest a later release no longer takes: held to the
-//   manifest's schema and v1's rules again as it is read, as a release's
-//   connectors are as connect loads them; one that fails doesn't run.
+//   manifest's schema and v1's rules again as it is read. Only GET plan
+//   reconstruction waits until nativeAction selects that tool. Every plan
+//   was checked at proposal and the stored version is immutable.
 // - Code that reaches what it doesn't declare, reads another connection's
 //   credential or connect's env, or keeps state from one call for the
 //   next: run as a release's connector is, in a fresh isolate per call
@@ -270,12 +272,13 @@ const codeIssues = (code: string): string[] => {
  */
 const manifestOrIssues = (
   answered: unknown,
-  id: string
+  id: string,
+  schema = connectorManifestSchema
 ): { manifest: ConnectorManifest } | { issues: string[] } => {
   if (answered === undefined) {
     return { issues: [issues.noManifest] };
   }
-  const read = connectorManifestSchema.safeParse(answered);
+  const read = schema.safeParse(answered);
   if (!read.success) {
     return { issues: issuesOf(read.error, "manifest") };
   }
@@ -330,7 +333,7 @@ const keptManifestOf = (
   } catch {
     kept = undefined;
   }
-  const read = manifestOrIssues(kept, id);
+  const read = manifestOrIssues(kept, id, storedConnectorManifestSchema);
   if ("issues" in read) {
     log.error("client_connector.manifest_refused", { version });
     return { refused: "manifest_refused", version };

@@ -614,11 +614,11 @@ describe("a client connector's versions", () => {
     const other = clientConnectorId();
     const signIn = z.looseObject({ name: z.string() }).parse(manifest.signIn);
     // The one action's own routes, which a sync of its items reads too.
-    const itemRoutes = z
+    const listAction = z
       .object({
         "items.list": z.looseObject({ routes: z.array(z.unknown()) }),
       })
-      .parse(manifest.actions)["items.list"].routes;
+      .parse(manifest.actions)["items.list"];
     const notNamed =
       "manifest.name: The connector must be named, and provided, by its own ID, and by no other connector's.";
     const signInNotKey =
@@ -653,7 +653,10 @@ describe("a client connector's versions", () => {
         signInNotKey,
       ],
       [
-        { ...manifest, syncs: { items: { kind: "file", routes: itemRoutes } } },
+        {
+          ...manifest,
+          syncs: { items: { kind: "file", routes: listAction.routes } },
+        },
         "manifest.syncs: A connector built in Grasp can't sync yet.",
       ],
     ] as const;
@@ -685,6 +688,16 @@ describe("a client connector's versions", () => {
         },
       },
       { ...manifest, catalog: { group: "crm" } },
+      // A structurally valid GET plan must be checked before it is kept.
+      {
+        ...manifest,
+        actions: {
+          "items.list": {
+            ...listAction,
+            http: { input: "{}", output: "{}", query: [] },
+          },
+        },
+      },
       // Events as the schema doesn't take them.
       { ...manifest, events: { "item.created": { action: "items.list" } } },
     ];
