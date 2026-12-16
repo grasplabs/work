@@ -82,9 +82,6 @@ const { manifest, declared } = await readConnector(
   await connectorBuilder(),
   path.resolve(entry)
 );
-if (declared === undefined) {
-  throw new Error(`${entry} declares no tools: it is on the old kit.`);
-}
 const { tools, problems } = mirrorToolsOf(declared, manifest);
 if (problems.length > 0) {
   const lines = problems.map(

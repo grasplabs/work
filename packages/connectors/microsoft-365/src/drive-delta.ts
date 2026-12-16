@@ -73,6 +73,7 @@ const facet = v.object({}).nullable().optional();
 
 /** A file as its content is read: its size and type, what it is and where. */
 const Item = v.object({
+  eTag: v.string().nullable().optional(),
   size: v.number().min(0).nullable().optional(),
   file: v
     .object({ mimeType: v.string().nullable().optional() })
@@ -97,6 +98,8 @@ export const itemId = v.string().segment();
  * filled with `path` and the item's ID as `{item}`.
  */
 export interface DriveFiles {
+  /** OneDrive files have individual readers, bound to the version read. */
+  perFileSharing?: true;
   driveId: string;
   routes: { item: string; content: string };
   path: Readonly<Record<string, string>>;
@@ -155,7 +158,7 @@ const tokenHeld = (held: string): string | null => {
 
 /**
  * The delta token of a link Graph handed back, in each form the delta
- * page's examples write it, as the native sync reads them: its last path
+ * page's examples write it: its last path
  * segment calling `delta(token='…')` (or `delta(token=…)`,
  * namespace-qualified or not), a query parameter `(token='…')` among any
  * others, or `?token=…`; only from Graph, over HTTPS. The link itself is
@@ -212,6 +215,10 @@ const DeltaEntry = v.object({
     .nullable()
     .optional(),
   deleted: facet,
+  folder: facet,
+  root: facet,
+  // Every key counts, even an unknown one. Only an empty facet means unshared.
+  shared: v.record(v.json()).nullable().optional(),
   remoteItem: facet,
   parentReference: v
     .object({ driveId: v.string().nullable().optional() })
@@ -264,6 +271,15 @@ const Checkpoint = v.union(
     changes: v.object({
       token: v.string().min(1),
       after: Split.nullable(),
+      // A folder lost its sharing. Finish the round, scan the drive from
+      // the root, then catch up from the round's saved delta token.
+      sharing: v
+        .union(
+          v.literal("pending"),
+          v.object({ scan: v.string().min(1).nullable() }),
+          v.literal("catchUp")
+        )
+        .optional(),
     }),
   })
 );
@@ -318,6 +334,8 @@ export interface OpenDrive {
  * isn't one to read, and nothing of the feed is passed on.
  */
 export interface DriveFeed {
+  /** OneDrive must refresh inherited permissions when a folder loses sharing. */
+  perFileSharing?: true;
   delta: string;
   path: Readonly<Record<string, string>>;
   headers: Readonly<Record<string, string>>;
@@ -373,7 +391,9 @@ const deltaOf = async (
     path: feed.path,
     query: {
       token: token ?? undefined,
-      $select: entryFields,
+      $select: feed.perFileSharing
+        ? `${entryFields},folder,root,shared`
+        : entryFields,
       $top: pageSize,
     },
     headers: feed.headers,
@@ -430,9 +450,8 @@ const keyOf = ({ id, eTag }: Entry): string => `${id} ${eTag ?? ""}`;
  * shortcut, or another drive's. An entry naming no drive is the drive's
  * own: it comes from the drive's own delta feed, Graph's itemReference
  * says `driveId` is "only returned if the item is located in a drive", and
- * the delta page says nothing of it being left out; the native syncs read
- * it so, and a reading that dropped such entries would erase items the
- * cutover keeps. Content, which could hand over another drive's bytes,
+ * the delta page says nothing of it being left out. Dropping such entries
+ * would erase items. Content, which could hand over another drive's bytes,
  * fails closed on it instead (`contentOf`).
  */
 const isGone = (driveId: string, entry: Entry): boolean =>
@@ -606,15 +625,52 @@ const listed = async (
   return goOn({ listing: { token: onward, began, after: null } });
 };
 
-/** A page of `feed`'s drive's changes since `token`. */
+/**
+ * With hierarchical sharing Graph reports a folder losing its grant as
+ * an empty shared facet. Its descendants need not be in the delta at all.
+ * The root itself is never such a folder.
+ * https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/scan-guidance
+ */
+const unsharedFolder = ({ folder, root, shared }: Entry): boolean =>
+  Boolean(folder && !root && shared && Object.keys(shared).length === 0);
+
+type Changes = Extract<Position, { changes: unknown }>["changes"];
+
+/**
+ * Finish the round so no change or deletion is skipped. A scan is itself
+ * paged as changes, keeping the delta token aside while every file's
+ * permissions are read again. Catch up from that token once before watching
+ * again, so a repeated folder signal cannot keep a poll relisting forever.
+ */
+const nextChanges = (
+  { token, sharing }: Changes,
+  onward: string,
+  more: boolean
+): Changes => {
+  if (typeof sharing === "object") {
+    return { token, after: null, sharing: more ? { scan: onward } : "catchUp" };
+  }
+  if (!more && sharing === "pending") {
+    return { token: onward, after: null, sharing: { scan: null } };
+  }
+  return {
+    token: onward,
+    after: null,
+    ...(more && sharing ? { sharing } : {}),
+  };
+};
+
+/** A page of the drive's changes, including inherited sharing changes. */
 const changed = async (
   api: Api,
   feed: DriveFeed,
-  { token, after }: { token: string; after: SplitAt | null }
+  position: Changes
 ): Promise<SyncPage<typeof brainItem>> => {
+  const { token, after, sharing } = position;
+  const from = typeof sharing === "object" ? sharing.scan : token;
   const [open, page] = await opened(
     feed,
-    async () => await feedPage(api, feed, token)
+    async () => await feedPage(api, feed, from)
   );
   const next = page["@odata.nextLink"];
   const end = next ?? page["@odata.deltaLink"];
@@ -629,19 +685,22 @@ const changed = async (
   const portion = portionOf(page, after);
   const { records, deleted, passed } = await said(open, portion.entries);
   const rest = restOf(page, portion, passed);
-  if (rest !== null) {
-    return {
-      records,
-      deleted,
-      checkpoint: JSON.stringify({ changes: { token, after: rest } }),
-      hasMore: true,
-    };
-  }
+  const current: Changes =
+    feed.perFileSharing &&
+    sharing === undefined &&
+    page.value.some(unsharedFolder)
+      ? { ...position, sharing: "pending" }
+      : position;
+  const changes =
+    rest === null
+      ? nextChanges(current, onward, next !== undefined)
+      : { ...current, after: rest };
   return {
     records,
     deleted,
-    checkpoint: JSON.stringify({ changes: { token: onward, after: null } }),
-    hasMore: next !== undefined,
+    checkpoint: JSON.stringify({ changes }),
+    hasMore:
+      rest !== null || next !== undefined || changes.sharing !== undefined,
   };
 };
 
@@ -674,13 +733,10 @@ const base64Length = (size: number): number => Math.ceil(size / 3) * 4;
 type FoundItem = Infer<typeof Item>;
 
 /**
- * Whether `item` is a file of the drive `driveId` with content to read: a
- * file, no shortcut, not deleted, in this drive (one moved to another
- * drive under the same ID, or named in no drive, could be another's
- * bytes), neither empty nor past `maxFileBytes`.
+ * A file in this drive, still present and no shortcut. A file in another
+ * drive or without a drive ID could give us another drive's bytes.
  */
-const isReadableIn = (driveId: string, item: FoundItem): boolean => {
-  const size = item.size ?? 0;
+const isFileIn = (driveId: string, item: FoundItem): boolean => {
   const inDrive = item.parentReference?.driveId;
   return (
     item.file !== undefined &&
@@ -688,9 +744,7 @@ const isReadableIn = (driveId: string, item: FoundItem): boolean => {
     (item.remoteItem === undefined || item.remoteItem === null) &&
     (item.deleted === undefined || item.deleted === null) &&
     typeof inDrive === "string" &&
-    inDrive.toLowerCase() === driveId.toLowerCase() &&
-    size > 0 &&
-    size <= maxFileBytes
+    inDrive.toLowerCase() === driveId.toLowerCase()
   );
 };
 
@@ -723,6 +777,35 @@ const downloadOf = async (
   }
 };
 
+/** Metadata for a file still in this drive, with its version for OneDrive. */
+const fileMetadata = async (api: Api, drive: DriveFiles, id: string) => {
+  try {
+    const item = await api.get(drive.routes.item, {
+      path: { ...drive.path, item: id },
+      query: {
+        $select: drive.perFileSharing ? `${itemFields},eTag` : itemFields,
+      },
+      returns: Item,
+    });
+    const version = drive.perFileSharing ? (item.eTag ?? "") : undefined;
+    if (version === "" || !isFileIn(drive.driveId, item)) {
+      return null;
+    }
+    const size = item.size ?? 0;
+    return {
+      version,
+      size,
+      readable: size > 0 && size <= maxFileBytes,
+      contentType: item.file?.mimeType ?? unknownType,
+    };
+  } catch (error) {
+    if (codeOf(error) === "not_found") {
+      return null;
+    }
+    throw error;
+  }
+};
+
 /**
  * The content of the file `id` of `drive`, or null where none is
  * readable (an ID no path can carry, not a file, a shortcut, deleted, in
@@ -742,30 +825,21 @@ const contentOf = async (
   { room, deadline }: { room: number; deadline: number }
 ): Promise<{
   content: BrainContent["content"] | "later";
+  version?: string;
+  moved?: true;
   requests: number;
 }> => {
   const named = itemId["~standard"].validate(id);
   if (named instanceof Promise || named.issues !== undefined) {
     return { content: null, requests: 0 };
   }
-  let item: FoundItem;
-  try {
-    item = await api.get(drive.routes.item, {
-      path: { ...drive.path, item: id },
-      query: { $select: itemFields },
-      returns: Item,
-    });
-  } catch (error) {
-    if (codeOf(error) === "not_found") {
-      return { content: null, requests: 1 };
-    }
-    throw error;
-  }
-  if (!isReadableIn(drive.driveId, item)) {
+  const item = await fileMetadata(api, drive, id);
+  if (item?.readable !== true) {
     return { content: null, requests: 1 };
   }
+  const { version } = item;
   if (
-    base64Length(item.size ?? 0) + contentOverheadBytes > room ||
+    base64Length(item.size) + contentOverheadBytes > room ||
     Date.now() >= deadline
   ) {
     return { content: "later", requests: 1 };
@@ -778,22 +852,45 @@ const contentOf = async (
   if (base64Length(bytes.byteLength) + contentOverheadBytes > room) {
     return { content: "later", requests: 2 };
   }
+  // OneDrive routes each version to its own readers. Confirm the file is
+  // still in this drive and at the same eTag before releasing any bytes.
+  if (version !== undefined) {
+    if (Date.now() >= deadline) {
+      return { content: "later", requests: 2 };
+    }
+    const current = await fileMetadata(api, drive, id);
+    if (current?.version === undefined) {
+      return { content: null, requests: 3 };
+    }
+    if (current.version !== version) {
+      return {
+        content: null,
+        moved: true,
+        version: current.version,
+        requests: 3,
+      };
+    }
+    if (!current.readable) {
+      return { content: null, requests: 3 };
+    }
+  }
   return {
     content: {
       type: "file",
-      contentType: item.file?.mimeType ?? unknownType,
+      contentType: item.contentType,
       base64: toBase64(bytes),
     },
-    requests: 2,
+    ...(version === undefined ? {} : { version }),
+    requests: drive.perFileSharing ? 3 : 2,
   };
 };
 
 /**
  * The content of `ids` in `drive`, one file at a time, in order, while
  * time, the `requests` the call has left and room last: a file takes up
- * to two requests. The IDs left out are the Brain's to ask for again. A
- * drive named by no ID has no files: asking for its content is a mistake
- * of the caller's.
+ * to three requests on OneDrive and two on SharePoint. The Brain asks
+ * for any IDs left out again. Asking for a drive without an ID is a
+ * mistake of the caller.
  */
 export const driveContent = async (
   api: Api,
@@ -808,10 +905,15 @@ export const driveContent = async (
     throw new Error("A drive's content is read by the drive's ID");
   }
   const read: BrainContent[] = [];
+  const requestsPerFile = drive.perFileSharing ? 3 : 2;
   let left = requests;
   let room = maxReadBytes;
   for (const id of ids) {
-    if (Date.now() >= deadline || !(left >= 2)) {
+    if (
+      Date.now() >= deadline ||
+      left < requestsPerFile ||
+      room <= contentOverheadBytes
+    ) {
       break;
     }
     // oxlint-disable-next-line no-await-in-loop -- one file after another, within the read's room
@@ -819,7 +921,12 @@ export const driveContent = async (
     if (each.content === "later") {
       break;
     }
-    read.push({ id, content: each.content });
+    read.push({
+      id,
+      content: each.content,
+      ...(each.version === undefined ? {} : { version: each.version }),
+      ...(each.moved === true ? { moved: true } : {}),
+    });
     left -= each.requests;
     room -=
       each.content?.type === "file"

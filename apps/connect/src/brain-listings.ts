@@ -7,8 +7,18 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { brainListedSyncsOf, brainMayRead } from "./brain-places.ts";
-import { brainListedPlaces, brainListings, connections } from "./db/schema.ts";
+import {
+  brainListedSyncsOf,
+  brainMayRead,
+  effectivePick,
+  listedPick,
+} from "./brain-places.ts";
+import {
+  brainListedPlaces,
+  brainListings,
+  connections,
+  syncPicks,
+} from "./db/schema.ts";
 import { pollTimeoutMs } from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
 import { connectionOwnerErased, erasureBegan } from "./erased-people.ts";
@@ -22,8 +32,10 @@ import { listSyncPlaces } from "./sync.ts";
 // list (`brain_listed_places`) and reads it from the connector's own
 // listing (sync.ts `listSyncPlaces`), a read a sync, within the Brain's
 // call's budget and a connector's share of its time (events.ts
-// `syncBrainSources`), only of a sync core takes and only on a personal
-// connection core names. What could go wrong, and what stops it:
+// `syncBrainSources`), only of a sync and connection core names. For a
+// shared connection with an authoritative membership list, the same
+// walk restricts the admin's picks. It never grants access by itself.
+// What could go wrong, and what stops it:
 //
 // - A listed sync read on a shared connection: no listing starts there,
 //   none is written there, and the rule reads one only on a personal
@@ -80,6 +92,7 @@ interface Listing {
   feed: string;
   cursor: string | null;
   generation: number;
+  scope: "personal" | "shared";
 }
 
 const fenced = alias(brainListings, "brain_fence");
@@ -87,17 +100,17 @@ const fencedConnection = alias(connections, "brain_fence_connection");
 
 /**
  * That `listing` still stands as it was read, nothing having written it
- * since (its generation), on a personal connection not disconnected whose
+ * since (its generation), on a connection of the same scope whose
  * owner's erasure hasn't begun, as SQL: the fence of every write of a
  * read of it.
  */
-const standsSql = ({ connectionId, feed, generation }: Listing): SQL =>
+const standsSql = ({ connectionId, feed, generation, scope }: Listing): SQL =>
   sql`EXISTS (SELECT 1 FROM ${brainListings} AS ${fenced}
     JOIN ${connections} AS ${fencedConnection} ON ${fencedConnection.id} = ${fenced.connectionId}
     WHERE ${fenced.connectionId} = ${connectionId}
       AND ${fenced.feed} = ${feed}
       AND ${fenced.generation} = ${generation}
-      AND ${fencedConnection.scope} = 'personal'
+      AND ${fencedConnection.scope} = ${scope}
       AND ${fencedConnection.status} <> 'disconnected'
       AND NOT ${erasureBegan(sql`${fencedConnection.ownerUserId}`)})`;
 
@@ -109,12 +122,18 @@ const among = (column: SQLiteColumn, ids: readonly string[]): SQL =>
   sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
 
 /** That the connection at hand may have `sync`'s places listed, as SQL. */
-const listableSql = (sync: DeclaredEvent): SQL =>
-  sql`${connections.scope} = 'personal'
+const listableSql = (sync: DeclaredEvent): SQL => {
+  const scope =
+    sync.declared.places?.kind === "picked"
+      ? sql`${connections.scope} = 'shared' AND EXISTS (SELECT 1 FROM ${syncPicks}
+        WHERE ${syncPicks.connectionId} = ${connections.id} AND ${syncPicks.feed} = ${sync.name})`
+      : sql`${connections.scope} = 'personal'`;
+  return sql`${scope}
     AND ${connections.serverKind} = 'native'
     AND ${connections.server} = ${sync.connector.manifest.name}
     AND ${connections.provider} = ${sync.connector.manifest.provider}
     AND NOT ${connectionOwnerErased()}`;
+};
 
 /** Keeps one read of `listing` that found `places` and goes on from `next`. */
 const keepRead = async (
@@ -149,6 +168,27 @@ const keepRead = async (
           FROM json_each(${JSON.stringify(places)}) WHERE ${stands}`
       )
       .onConflictDoNothing(),
+    // A changed membership moves the same version as an admin edit,
+    // before replacing the old list, in the same fenced transaction.
+    ...(whole && listing.scope === "shared"
+      ? [
+          db
+            .update(connections)
+            .set({
+              syncPicksVersion: sql`coalesce(${connections.syncPicksVersion}, 0) + 1`,
+            })
+            .where(
+              and(
+                eq(connections.id, listing.connectionId),
+                stands,
+                sql`EXISTS (SELECT 1 FROM ${syncPicks}
+                  WHERE ${syncPicks.connectionId} = ${listing.connectionId}
+                    AND ${syncPicks.feed} = ${listing.feed}
+                    AND ${effectivePick()} <> ${listedPick(false)})`
+              )
+            ),
+        ]
+      : []),
     // At its end, and only there, what it found replaces the list.
     db
       .delete(brainListedPlaces)
@@ -243,8 +283,8 @@ const failRead = async (
 };
 
 /**
- * Reads the listings due of each sync of listed places core takes on each
- * personal connection it names (`named`), a read each, the longest due
+ * Reads the place and membership listings due for the syncs and
+ * connections core names (`named`), a read each, the longest due
  * first, counted against the call's `budget`, starting none after
  * `until`: a listing that has never been read, one under way, and one
  * whose list was whole a day ago (`brainListingDayMs`), each given up
@@ -257,7 +297,7 @@ export const listBrainPlaces = async (
   budget: RequestBudget,
   until: number
 ): Promise<void> => {
-  const syncs = brainListedSyncsOf(types);
+  const syncs = brainListedSyncsOf(types, true);
   const named = [...new Set(ids)];
   if (syncs.length === 0 || named.length === 0) {
     return;
@@ -288,6 +328,7 @@ export const listBrainPlaces = async (
           .select({
             connectionId: brainListings.connectionId,
             feed: brainListings.feed,
+            scope: connections.scope,
             cursor: brainListings.cursor,
             generation: brainListings.generation,
             dueAt: brainListings.dueAt,

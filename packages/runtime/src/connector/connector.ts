@@ -14,7 +14,6 @@ export {
   countedPage,
   page,
   tool,
-  withNativeSyncs,
 } from "./define.ts";
 export { brainItem, mailAbout } from "./brain-item.ts";
 export { syncContentResultSchemaOf } from "./brain-content.ts";
@@ -132,10 +131,6 @@ export {
   shadowingConnectors,
   sharedMcpServers,
   storedConnectorManifestSchema,
-  syncManifestSchema,
-  syncNameSchema,
-  syncParamsSchema,
-  syncPlacesParamsSchema,
   isWhole,
   syncPollResultSchemaOf,
 } from "./manifest.ts";
@@ -150,8 +145,6 @@ export type {
   PlacesManifest,
   RecoveryMode,
   Route,
-  SyncManifest,
-  SyncParams,
   SyncPollResult,
 } from "./manifest.ts";
 export { readContractSchema } from "./contract-schema.ts";
@@ -206,7 +199,6 @@ export {
   stampMetaKey,
   stampPattern,
   syncEventMetaKey,
-  syncMethod,
   syncModeMetaKey,
   contentItemParameter,
   contentRowsOf,
@@ -214,7 +206,6 @@ export {
   pathParameters,
   syncContentMethod,
   syncModes,
-  syncPlacesMethod,
 } from "./protocol.ts";
 export type { EgressKind } from "./protocol.ts";
 export {
@@ -285,38 +276,6 @@ export {
   maxReadBytes,
   toBase64,
 } from "./content.ts";
-export {
-  RestartSyncError,
-  contentSize,
-  cursorPart,
-  defineSync,
-  fetchBefore,
-  fetchInRoom,
-  fillPage,
-  fitItem,
-  fromCursorPart,
-  fromInPagePart,
-  inPagePart,
-  mayRequest,
-  startOfPage,
-  syncFailureSchema,
-  syncPlacesResultSchema,
-  syncResultSchema,
-  syncRoom,
-  takeContent,
-} from "./sync.ts";
-export type {
-  EntryItems,
-  InPage,
-  PageFill,
-  Sync,
-  SyncDefinition,
-  SyncFailure,
-  SyncPlacesResult,
-  SyncResult,
-  SyncRoom,
-} from "./sync.ts";
-
 export { http, httpProblem } from "./http.ts";
 export { httpServer } from "./http-server.ts";
 export type { HttpCall } from "./http-server.ts";

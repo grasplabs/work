@@ -263,7 +263,7 @@ export const brainSyncPhases = ["listing", "relisting", "changes"] as const;
 export type BrainSyncPhase = (typeof brainSyncPhases)[number];
 
 /**
- * One sync (`feed`, such as `gmail`) of one connection, as native sync
+ * One sync (`feed`, such as `gmail`) of one connection, as Connect
  * last read it: never whose connection it is, its account or anything it
  * holds. The connection is named by a hash of its ID alone (`connection`,
  * the first 12 hex digits of its SHA-256), so the rows of one connection

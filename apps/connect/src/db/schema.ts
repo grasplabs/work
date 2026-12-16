@@ -154,9 +154,9 @@ export const connections = sqliteTable(
     accountSenders: text("account_senders", { mode: "json" }).$type<string[]>(),
     /**
      * For a shared connection whose places an admin picks: one up with
-     * each save that changed them (sync.ts `pickSyncPlaces`), so core
-     * hides what a save un-picked only for a save newer than the last it
-     * hid for (brain-sync.ts `hideUnpickedPlaces`). Null before the first.
+     * change to the picks or the memberships that restrict them, so core
+     * applies only a newer set (brain-sync.ts `hideUnpickedPlaces`).
+     * Null before the first change.
      */
     syncPicksVersion: integer("sync_picks_version"),
     connectedBy: text("connected_by"),
@@ -807,16 +807,13 @@ export const syncPicks = sqliteTable(
 );
 
 /**
- * Connect's listing, for the Brain, of the places of a personal
- * connection's sync of places its account lists itself (`places:
- * "listed"`: a mailbox's folders), as brain-listings.ts reads it, a read a
- * sync: where the listing under way goes on from (`cursor`, null when none
- * is), when it is next read (`due_at`), when its list was last whole
- * (`listed_at`, null before the first), the version of that list, one
- * more each time a whole listing replaces it, which core's copy follows,
- * and its generation, one more at every write of a read of it, which
- * fences the next: a read lands only on the listing as it read it. Its
- * list is `brain_listed_places`.
+ * Connect lists personal places (mail folders) and memberships that
+ * restrict shared picks (Google shared drives) one page at a time.
+ * `cursor` and `due_at` say where and when to continue. Only a complete
+ * listing advances `listed_at` and `version`. Every write, including a
+ * pick change, advances `generation` so an older read cannot land.
+ * Core follows `version` for personal places and `syncPicksVersion` for
+ * shared ones.
  */
 export const brainListings = sqliteTable(
   "brain_listings",
@@ -836,12 +833,9 @@ export const brainListings = sqliteTable(
 );
 
 /**
- * A place of a personal connection's sync of listed places, as connect
- * listed it for the Brain (`brain_listings`): of its last whole listing
- * (`whole`), the only places the Brain reads that sync at
- * (brain-places.ts); or found by the listing under way, which replaces
- * the whole list only once it reaches its end, so a listing given up
- * part-way changes nothing the Brain reads.
+ * A place from the last complete listing (`whole`) or the one under way.
+ * Only a completed listing can change what the Brain reads. Partial
+ * results stay separate in case the listing fails or starts over.
  */
 export const brainListedPlaces = sqliteTable(
   "brain_listed_places",

@@ -14,7 +14,7 @@ import {
 import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
 import { isRecord } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
-import { syncCursorSchema, syncItemKindSchema } from "@grasp-os/shared/sync";
+import { syncFeedSchema } from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
@@ -23,7 +23,6 @@ import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import { httpProblem, httpDescriptorLimit } from "./http.ts";
 import {
-  connectorIsolateRequests,
   contentItemParameter,
   freeRouteIssue,
   itemIdPartNames,
@@ -377,73 +376,6 @@ export const connectorNameSchema = z.union([
 ]);
 
 /**
- * A native sync's name, as core asks for it: `drive`, `mail`,
- * `calendar`. The native syncs (sync.ts) go with GRA-2311, and this with
- * them; a declared sync is named as an event is (`eventNameSchema`).
- */
-export const syncNameSchema = z.string().regex(/^[a-z][a-z\d-]{0,63}$/u);
-
-/**
- * A native sync (sync.ts), as the manifest declares it: the kind of item
- * it reads, and the only requests it may send, all reads. GRA-2311
- * removes it with the native syncs; a declared sync is an event's
- * (`eventManifestSchema`, `sync: true`).
- */
-export const syncManifestSchema = z.strictObject({
-  kind: syncItemKindSchema,
-  /**
-   * What it reads: of a personal connection, `own`, the whole account, or
-   * `listed`, places of the account the sync lists itself
-   * (`syncPlacesMethod`); of a shared connection, `picked`, the places of
-   * the connected account an admin picked from those it lists (shared
-   * drives, document libraries). Each place is read as a source of its
-   * own with its own cursor.
-   */
-  places: z.enum(["own", "listed", "picked"]).default("own"),
-  routes: z
-    .array(routeSchema)
-    .min(1)
-    .max(maxRoutes)
-    .refine(
-      (routes) => routes.every(({ method }) => method === "GET"),
-      "A sync only reads: its routes are GETs"
-    )
-    .refine(
-      (routes) => !routes.some(({ path }) => isDeliveringPath(path)),
-      // It runs on its own: one that delivers would on every run. Delivery
-      // only: never or change words would refuse real sync reads (a drive
-      // item's permissions, a changes start token).
-      "A sync runs on its own, so its paths may not deliver to people"
-    ),
-});
-export type SyncManifest = z.infer<typeof syncManifestSchema>;
-
-/** What connect asks a connector for a native sync's places. GRA-2311 removes it. */
-export const syncPlacesParamsSchema = z.strictObject({
-  name: syncNameSchema,
-  /** Where a listing too long for one read goes on; null from the start. */
-  cursor: syncCursorSchema.nullable(),
-});
-
-/** What connect asks a connector's native sync for. GRA-2311 removes it. */
-export const syncParamsSchema = z.strictObject({
-  name: syncNameSchema,
-  /** `own`, the connection's own account, or a picked place. */
-  place: z.string().min(1).max(256),
-  /** Null for the first listing. */
-  cursor: syncCursorSchema.nullable(),
-  /** A names-only listing (`SyncPageRequest.names`). */
-  names: z.boolean().optional(),
-  /** Those items alone, in full (`SyncPageRequest.ids`): one request each at most. */
-  ids: z
-    .array(z.string().min(1).max(1024))
-    .min(1)
-    .max(connectorIsolateRequests)
-    .optional(),
-});
-export type SyncParams = z.infer<typeof syncParamsSchema>;
-
-/**
  * An event's name, as `events/list` names it and a poll asks for it:
  * lowercase words joined by `.`, `_` or `-`, such as `deal.won`; never a
  * name every object has (`constructor`), which a lookup in a plain object
@@ -637,7 +569,6 @@ export const eventManifestSchema = z
   )
   .refine(
     ({ routes = [] }) => !routes.some(({ path }) => isDeliveringPath(path)),
-    // As a native sync's (`syncManifestSchema`): it runs on its own.
     "A sync runs on its own, so its routes may not deliver to people"
   );
 export type EventManifest = z.infer<typeof eventManifestSchema>;
@@ -985,19 +916,13 @@ const manifestShape = z
      * The vendor's own MCP server it serves: its tools are the server's,
      * as `tools/list` names them, and connect signs in there as the
      * server says (RFC 9728 and 8414) or with a person's key. Such a
-     * connector has no hosts, sign-in, scopes, actions or syncs of its own.
+     * connector has no hosts, sign-in, scopes, actions or events of its own.
      */
     mcp: mcpManifestSchema.optional(),
     /** Each action (tool) by name, and the only requests it may send. */
     actions: z.record(permissionActionSchema, actionManifestSchema),
     /**
-     * Each native sync (sync.ts) by name, and the only requests it may
-     * send: none for a connector that syncs nothing. GRA-2311 removes it
-     * with the native syncs; a declared sync is one of `events`.
-     */
-    syncs: z.record(syncNameSchema, syncManifestSchema).optional(),
-    /**
-     * Each event (SEP-3415) by name, and the read action that carries it:
+     * Each event or sync by name, and the read action that carries it:
      * none for a connector that declares none.
      */
     events: z.record(eventNameSchema, eventManifestSchema).optional(),
@@ -1059,14 +984,13 @@ const manifestShape = z
     "A connector serving an MCP server carries no provider record, as its own provider by an app's name or a URL-made connector's ID, with its title"
   )
   .refine(
-    ({ mcp, hosts, scopes, actions, syncs = {}, events = {} }) =>
+    ({ mcp, hosts, scopes, actions, events = {} }) =>
       mcp === undefined ||
       (hosts.length === 0 &&
         scopes.length === 0 &&
         Object.keys(actions).length === 0 &&
-        Object.keys(syncs).length === 0 &&
         Object.keys(events).length === 0),
-    "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
+    "A connector serving an MCP server has no hosts, scopes, actions or events of its own"
   )
   .refine(
     ({ name, provider, mcp, events = {} }) =>
@@ -1197,10 +1121,9 @@ const manifestShape = z
     "hostsFrom names only the connector's host templates"
   )
   .refine(
-    ({ hosts, actions, syncs = {}, events = {} }) =>
+    ({ hosts, actions, events = {} }) =>
       [
         ...Object.values(actions),
-        ...Object.values(syncs),
         ...Object.values(events),
         ...Object.values(events).flatMap(({ content }) => content ?? []),
         ...Object.values(events).flatMap(({ places }) => places ?? []),
@@ -1234,17 +1157,13 @@ const manifestShape = z
     "A listing of places stays off what its sync reads with: none of its routes may reach a request its read action or the sync itself declares"
   )
   .refine(
-    ({ syncs = {}, events = {} }) =>
+    ({ events = {} }) =>
       Object.entries(events).every(
         ([name, { places }]) =>
-          places === undefined ||
-          (syncNameSchema.safeParse(name).success &&
-            !Object.hasOwn(syncs, name))
+          places === undefined || syncFeedSchema.safeParse(name).success
       ),
-    // Connect and core name a sync's places, and an admin's picks of them,
-    // by the sync's name alone (shared sync.ts `syncFeedSchema`), a native
-    // sync's or a declared one's: one name is one sync.
-    "A sync that lists places is named in lowercase letters, digits and dashes, and no native sync shares its name"
+    // Connect and core key a listing and its picks by the sync's feed name.
+    "A sync that lists places is named in lowercase letters, digits and dashes"
   )
   .refine(
     ({ actions }) =>

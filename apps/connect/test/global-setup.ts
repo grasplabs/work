@@ -50,8 +50,7 @@ declare module "vite-plus/test" {
 
 /**
  * Connect's connectors as its tests load them: the release's, as build.ts
- * builds them, the sample connector the tests call through, one that
- * syncs (`sample-sync`), three apps
+ * builds them, the sample connector the tests call through, three apps
  * that sign in with their own records (OAuth 2.0, an API key, and OAuth
  * 2.0 pinned to a tenant as a suite's, `sample-tenant`), a built-in
  * serving its vendor's MCP server with a key (`sample-tracker`), three on
@@ -103,6 +102,46 @@ const editableBundle = (file: string) => {
       );
     },
   };
+};
+
+/**
+ * These two probes deliberately violate the release naming rules. The
+ * sample also tries importing Worker APIs that the SDK compiler refuses.
+ * Bundle them only here, then read their manifests in the usual isolate.
+ */
+const withProbes = async (file: string): Promise<void> => {
+  const { isolateEntry } = await import("@grasp-os/compiler/connector");
+  const { readBundle, bundleIsolate } = await import("../build.ts");
+  const { callTimeoutMs } = await import("../src/mcp.ts");
+  const { built, save } = editableBundle(file);
+  const probe = async (name: string) => {
+    const entry = path.join(
+      import.meta.dirname,
+      "fixtures",
+      `${name}-connector.ts`
+    );
+    const id = "\0probe";
+    const chunk = await bundleIsolate(id, [
+      {
+        name: "test-connector",
+        resolveId: (source) => (source === id ? id : null),
+        load: (source) => (source === id ? isolateEntry(entry) : null),
+      },
+    ]);
+    const { manifest, code } = await readBundle(
+      entry,
+      chunk.code,
+      callTimeoutMs
+    );
+    if (name === "sample") {
+      // The sample runs against the team's existing Microsoft connection.
+      const { signIn: _signIn, ...suite } = manifest;
+      return { manifest: { ...suite, provider: "microsoft" }, code };
+    }
+    return { manifest, code };
+  };
+  built.push(...(await Promise.all(["sample", "sample-oauth"].map(probe))));
+  save();
 };
 
 /**
@@ -447,9 +486,6 @@ const buildTestConnectors = async (): Promise<void> => {
     recording === undefined ? null : await recordingOf(recording);
   const entries = [
     ...connectorEntries(),
-    path.join(import.meta.dirname, "fixtures/sample-connector.ts"),
-    path.join(import.meta.dirname, "fixtures/sample-sync-connector.ts"),
-    path.join(import.meta.dirname, "fixtures/sample-oauth-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-key/connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-erp-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-tenant-connector.ts"),
@@ -489,6 +525,7 @@ const buildTestConnectors = async (): Promise<void> => {
     // Its cases are being recorded: they can't replay yet.
     { recording }
   );
+  await withProbes(testConnectorsFile);
   withUnreachedTool(testConnectorsFile);
   withRelayConnector(testConnectorsFile);
   withSuiteDeals(testConnectorsFile);

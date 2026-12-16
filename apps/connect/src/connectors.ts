@@ -8,7 +8,6 @@ import type {
   HttpCall,
   EventManifest,
   Route,
-  SyncManifest,
 } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import {
@@ -524,22 +523,3 @@ export const placesServer = async (
     nativeResponseBytes,
     timeoutMs
   );
-
-/**
- * The server for one native sync page of `connector` (sync.ts), in a
- * fresh isolate: the egress lets through only the sync's routes, with a
- * `{place}` path segment bound to `place`. GRA-2311 removes it with the
- * native syncs; a declared sync is polled through `eventServer`.
- */
-export const syncServer = async (
-  env: Env,
-  connection: Connection,
-  connector: NativeConnector,
-  routes: SyncManifest["routes"],
-  place: string
-): Promise<NativeMcpServer> =>
-  await isolateServer(env, connection, connector, {
-    callId: `sync-${crypto.randomUUID()}`,
-    routes: [...routes],
-    values: { place },
-  });

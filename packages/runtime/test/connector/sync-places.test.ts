@@ -629,20 +629,7 @@ describe("a sync's places, as declared", () => {
       ],
       [
         withPlaces(listedOn("/shelves"), "shelf.items"),
-        "A sync that lists places is named in lowercase letters, digits and dashes, and no native sync shares its name",
-      ],
-      [
-        {
-          ...withPlaces(listedOn("/shelves")),
-          syncs: {
-            items: {
-              kind: "file",
-              places: "own",
-              routes: [{ method: "GET", host, path: "/items" }],
-            },
-          },
-        },
-        "A sync that lists places is named in lowercase letters, digits and dashes, and no native sync shares its name",
+        "A sync that lists places is named in lowercase letters, digits and dashes",
       ],
       [
         {

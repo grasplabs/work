@@ -26,7 +26,7 @@ Release connectors with their own tools live as packages under `packages/connect
 
 ### Runtime boundaries
 
-Connect runs custom TypeScript in a fresh isolate for each tool call, event poll or sync read. For a declarative GET with standard error handling, Connect can reuse a network-isolated Grasp runner. It receives the validated operation and a request function scoped to the current call. It never loads the connector's JavaScript. Both paths use the same permission checks, request limits and credential handling.
+Connect runs custom TypeScript in a fresh isolate for each tool call, event poll or sync read. For a declarative `http.get` read with standard error handling (no custom `errors`, no schema `.default()` values, and within descriptor and manifest size limits), Connect can reuse a network-isolated Grasp runner that receives only the validated operation plan and a request function scoped to the current call, without loading the connector's JavaScript. When a declarative `GET` does not qualify for that runner, Connect runs it in a fresh connector isolate instead. Both paths enforce the same permission checks, egress allowlist, request limits and credential handling.
 
 - **Allowed imports:** `@grasp-os/sdk/connector`, `@grasp-os/sdk/connector/formats`, and the connector's own bundled modules. Dynamic runtime imports (`import()`) are refused.
 - **Credential handling.** Connect injects credentials only when sending a request to a declared credential host. It strips `Set-Cookie` and `Set-Cookie2` and redacts exact, bare and JSON-escaped copies of credentials in response headers. Vendor response bodies pass through unchanged. Before approving a connector, check that the vendor never echoes credentials in a response body, including error messages.
@@ -49,6 +49,14 @@ Connectors shipped in a Grasp release (`packages/connectors/`, `apps/connect/ven
 | Size limits | Standard release packaging | Built bundle <= 1 MiB; manifest <= 512 KiB |
 
 Admin-added URL MCP connectors are a third form: generated from the server URL without `catalog`, and the only connectors that accept `mcp.network: "company"`.
+
+#### Updating a client connector
+
+Edit the draft under the existing connector ID (`cc_<32 hex>`), check it, then propose the build. Live connections keep using the approved version while you edit.
+
+Connect stores each proposed build as an immutable version with its bundle, SHA-256 hash and manifest. Retrying the same build as the original proposer returns the existing version. A different proposer gets `connection.connector_version_exists` with that version's number.
+
+An admin approves the version number and hash. Only one version is live at a time. Switching versions clears saved choices for removed tools. Withdrawing the live version stops the connector immediately. An admin must explicitly select another version to resume it.
 
 ## Defining a connector
 
@@ -171,7 +179,9 @@ A tool's canonical name splits into its family and action: `customers.contacts.l
 
 ### Updating an existing connector
 
-Keep the registered names when editing a published connector. Existing grants, workflows and App bindings refer to those names. Switch to array registration only when the derived names match.
+Keep registered tool names stable. Grants, workflows, App bindings and saved tool choices refer to those names. Switch to array registration only when the derived names match. For client connectors, [propose the updated draft](#updating-a-client-connector) under the same ID.
+
+Release connectors such as Google Workspace and Microsoft 365 use `(ctx, args)` for tools, events and syncs. Client connectors use the same signature for tools. They cannot declare events or syncs.
 
 | Before | Current SDK |
 | --- | --- |
@@ -179,9 +189,11 @@ Keep the registered names when editing a published connector. Existing grants, w
 | Event `poll({ args, cursor }, api)` | `handler({ api, cursor }, args)` |
 | Sync `read({ args, checkpoint, mode }, api)` | `handler({ api, checkpoint, mode }, args)` |
 
-Before publishing, check the operations that existing Apps and workflows use. Keep the same argument and result shapes, routes, resource bindings and access requirements. Review OAuth scopes and vendor behavior separately. Matching schemas alone cannot establish compatibility.
+Auxiliary callbacks keep their direct `api` parameter: write recovery `find(args, api, call)`, sign-in `addresses.handler(api)`, place listings `list({ cursor, deadline, requests }, api)` and content reads `read({ ids, args, deadline }, api)`.
 
-[Regenerate OpenAPI tools](#generating-tools-from-openapi) from the pinned spec with the same options. For a client draft, replace only `tools.gen.ts` with that output and check the draft again. Creating another connector from the spec assigns a new ID. The generator uses `http.get` for direct reads it can express without changing validation or response handling. It keeps function handlers for other operations. Keep the existing signatures for write recovery (`find`), sign-in, place listings and content reads.
+Before publishing or proposing a new version, check the operations that existing Apps and workflows use. Keep the same argument and result shapes, routes, resource bindings and access requirements. Review OAuth scopes and vendor behavior separately — matching schemas alone cannot establish compatibility.
+
+[Regenerate OpenAPI tools](#generating-tools-from-openapi) from the pinned spec with the same options. For a client draft, replace only `tools.gen.ts` with that output and check the draft again; creating another connector from the spec assigns a new ID. The generator emits `http.get` for direct reads it can express without changing validation or response handling, and function handlers for everything else.
 
 ## Tools
 
@@ -201,6 +213,19 @@ Before publishing, check the operations that existing Apps and workflows use. Ke
 
 Type every known vendor field explicitly. Any free-form `v.json()` in a connector must carry a comment on the immediately preceding line explaining why; the linter refuses undocumented `v.json()`.
 
+### Declarative GET vs TypeScript handler
+
+Use `http.get(...)` for a direct single-request read, and an SDK TypeScript handler (`async (ctx, args) => ...` with `routes`) whenever a tool needs custom request or response logic:
+
+| Need | Declarative `http.get(...)` | TypeScript handler (`async (ctx, args) => ...`) |
+| --- | --- | --- |
+| Single read-only `GET` returning JSON matching `returns` or cursor `page(Item)` | Yes (omit `routes` and `redirects`) | Allowed, but unnecessary |
+| Writes (`POST`/`PUT`/`PATCH`), `HEAD`, or multiple requests | No | Required |
+| Redirects (`redirects`), custom `headers`, or file/byte responses (`answersFile`, `as: "bytes"`) | No | Required |
+| Enum/literal args, computed query values, or `countedPage`/custom envelopes | No | Required |
+| Response reshaping, filtering, `ToolError` checks, `find`, or `ctx.call.changed` | No | Required |
+| Execution path | Reusable Grasp runner when `errors` is unset, schemas have no `.default()`, and descriptor/manifest limits fit. Otherwise, a fresh connector isolate | Fresh connector isolate |
+
 ### Declarative reads
 
 For direct `GET` reads with no custom logic, pass `http.get(...)` as `handler` and omit `routes` and `redirects`:
@@ -208,11 +233,15 @@ For direct `GET` reads with no custom logic, pass `http.get(...)` as `handler` a
 - **Exact output:** `handler: http.get("/contacts/{id}")` with `returns: Contact` fetches the route (binding `{id}` from `args`), drops unknown vendor fields, and validates the response against `returns`.
 - **Paged list:** `handler: http.get("/customers/{customer}/contacts", { query: ["cursor"], items: "data", next: "next_cursor" })` with `returns: page(Contact)` forwards the named query args and maps the vendor's envelope fields into `{ items, next }` (requires `page(...)` with distinct `items` and `next` field names).
 
-Use a function handler for file responses (`answersFile`). Declarative handlers support direct `GET` reads only — no writes, no redirects, no custom headers, no multi-request orchestration, and no arbitrary response transforms. Bind every argument to a path parameter or a query field. A resource identifier must match the value authorized for the call exactly. Avoid transformations such as `trim()` on that argument. Path parameters take required strings or numbers. Use `v.string().segment()` for a path segment. Query fields take strings, numbers, booleans or arrays of those types. For enum or literal arguments, use a function handler.
+Every argument in `args` must bind to a path parameter or a `query` field:
+
+- **Path parameters:** required non-nullable strings or numbers; use `v.string().segment()` for a whole path segment.
+- **Resource IDs:** if `resource` is declared, it must match the authorized value unchanged (avoid transforms such as `trim()`).
+- **Query fields:** strings, numbers, booleans or arrays of those types (use a function handler for enum or literal arguments).
 
 ### Function handlers
 
-When a tool writes, sends multiple requests, sets custom headers, reads bytes, handles vendor-specific errors, or reshapes data, declare `routes` and write `handler: async (ctx, args) => ...`:
+When a tool writes, sends multiple requests, follows redirects, sets custom headers, reads files/bytes, handles vendor-specific errors or reshapes data, declare `routes` and write `handler: async (ctx, args) => ...`:
 
 - `ctx.api`: the route-constrained HTTP client (`get`, `head`, `post`, `put`, `patch`).
 - `ctx.call`: call metadata (`key`, `stamp`, `confirmed`, `files`, `changed`).
@@ -1079,14 +1108,14 @@ Register it in `defineConnector({ events: { "contact.added": added } })`.
 
 ## Syncs
 
-Syncs keep a set of vendor records up to date a page at a time from a checkpoint (release connectors only). Declare them with `sync()` inside `defineConnector`'s `events` map beside events; they are advertised on `events/list` with `_meta["grasp-os/sync"]: true` and polled through `events/poll`. Workflow triggers start on `event`s, not `sync`s.
+Syncs keep a set of vendor records up to date a page at a time from a checkpoint (release connectors only, including Google Workspace and Microsoft 365 mail, calendar, personal drive and shared drive/library sources; custom client connectors cannot declare `events` or `sync`). Declare them with `sync()` inside `defineConnector`'s `events` map beside events; they are advertised on `events/list` with `_meta["grasp-os/sync"]: true` and polled through `events/poll`. Workflow triggers start on `event`s, not `sync`s.
 
 `sync()` fields:
 
 - `description`: summary for the manifest (<= 2,000 chars).
 - `action`: typed read-only tool variable (e.g. `list`) or string tool name on the same connector (non-paid).
 - `routes`: optional extra `GET`/`HEAD` routes (non-delivering, on connector hosts) such as change feeds:
-  - When `action` has a `resource`, each route must name `{resource}` as its sole path parameter — unless none of the action's own routes puts `resource` in the path (e.g. query-parameter scoping like Drive's `?driveId=...`), in which case routes may omit it (taking no other path parameter) and stay on the action's hosts while the sync's code scopes requests.
+  - When `action` has a `resource`, each route must name `{resource}` as its sole path parameter — unless none of the action's own routes puts `resource` in the path (e.g. query-parameter scoping like Drive's `?driveId=...`), in which case routes may omit it (taking no other path parameter) and stay on the action's hosts. Because egress cannot bind the place on query-scoped routes, the sync handler must verify access to `args.place` and exclude records outside that place (leaving them out in `listing` and reporting them in `deleted` during `changes`).
   - When `action` has no `resource`, routes take no path parameters, except routes extending one of the action's `GET` routes with fixed trailing segments on the same host (e.g. `GET /files/{file}/permissions` under `GET /files/{file}`).
 - `place`: required string schema **if and only if** `action` has a `resource`; passed to the handler as `args.place` (syncs take no other arguments).
 - `record`: strict object schema (no `v.json()`) with a required string `id` (<= 1,024 chars); <= 16 KiB JSON per record.
@@ -1094,12 +1123,13 @@ Syncs keep a set of vendor records up to date a page at a time from a checkpoint
 
 **Modes, checkpoints and page guarantees:**
 
-- The caller chooses `ctx.mode`; the connector never switches mode on its own.
-- `listing` reads every record starting from `ctx.checkpoint === null` with `deleted` empty. Capture the starting change token **before** reading the first page so the final listing page (`hasMore: false`) returns the initial `changes` checkpoint without missing concurrent edits.
-- `changes` reads incremental updates and `deleted` IDs from a non-null checkpoint.
-- Checkpoints are <= 4 KiB and should tag their mode. Throw `new ToolError(msg, { code: "restart" })` for expired vendor tokens (e.g. translating `gone`/410) or unrecognized checkpoints so the caller restarts from a fresh listing. Throw a plain `Error` for a wrong-mode checkpoint (caller bug). `restart` thrown on `checkpoint === null` fails normally; loops and repeated restarts back off (dropping to hourly after a second consecutive restart before any changes page succeeds).
-- Each page returns <= 100 `records` and <= 100 `deleted` IDs, and `hasMore: true` must advance `checkpoint`. Duplicate IDs in `records` keep the last entry; an ID present in both `records` and `deleted` is dropped from both (fold mixed vendor feeds by ID first).
-- Invalid/oversized individual records or deleted IDs are dropped and reported in `_meta["grasp-os/dropped"]` and `_meta["grasp-os/dropped-ids"]` rather than stalling the page: listings preserve named dropped IDs (and skip deletions if unnamed records were dropped), while any drop in `changes` applies the page and schedules a fresh listing.
+- **Caller-driven modes:** The caller chooses `ctx.mode`; the connector never switches mode on its own.
+- **`listing`:** Reads every record starting from `ctx.checkpoint === null` with `deleted` empty. Capture the starting change/delta token **before** reading the first page and carry it in the listing checkpoint so the final listing page (`hasMore: false`) returns the initial `changes` checkpoint without missing concurrent edits.
+- **`changes`:** Reads incremental updates and `deleted` IDs from a non-null `changes` checkpoint.
+- **Checkpoints and restarts:** Checkpoints are <= 4 KiB and should tag their mode. Throw `new ToolError(msg, { code: "restart" })` when a kept vendor token expires (e.g. translating `gone`/410, or `404` for a kept token) or a checkpoint is unrecognized so the caller discards it and restarts from a fresh `listing`. Let initial-page (`ctx.checkpoint === null`) errors fail normally instead of throwing `restart` (`restart` on `checkpoint === null` fails normally anyway). Throw a plain `Error` for a wrong-mode checkpoint (caller bug). Repeated restarts before any `changes` page succeeds back off (dropping to hourly after a second consecutive restart).
+- **Stateless pages and budgets:** Each page runs in a fresh isolate with no in-memory state between pages, within the 10-second poll timeout and 50-request isolate limit. Keep per-page fan-out (such as permission reads) bounded so a page finishes in time and hands remaining work to the next page via `checkpoint`.
+- **Page limits and folding:** Each page returns <= 100 `records` and <= 100 `deleted` IDs, and `hasMore: true` must advance `checkpoint`. Duplicate IDs in `records` keep the last entry; an ID present in both `records` and `deleted` is dropped from both (fold mixed vendor feeds by ID first so the latest entry wins).
+- **Dropping bad items:** Invalid/oversized individual records or deleted IDs are dropped and reported in `_meta["grasp-os/dropped"]` and `_meta["grasp-os/dropped-ids"]` rather than stalling the page: `listing` preserves named dropped IDs (and skips deletions if unnamed records were dropped), while any drop in `changes` applies the page and schedules a fresh `listing`.
 
 ```ts items-sync.ts
 import { sync, ToolError, v } from "@grasp-os/sdk/connector";
@@ -1237,7 +1267,7 @@ Register it in `defineConnector({ events: { "contact.added": added, contacts } }
 
 A release sync with a `place` (and name matching `[a-z0-9-]+`) may declare either `places` (places on a personal connection, such as mailbox folders) or `choices` (places on a shared connection for an admin to pick, each `{ place, title, within: string | null }`), never both. Connect lists them, stores admin picks by sync name, and reads only the place a listener names.
 
-Each takes `routes` (non-delivering `GET`/`HEAD` routes that must **not** overlap any route of `action` or the sync, since listing path parameters are unbound) and `list: async ({ cursor, deadline, requests }, api) => ...` (callback signature unchanged):
+Each takes `routes` (non-delivering `GET`/`HEAD` routes that must **not** overlap any route of `action` or the sync, since listing path parameters are unbound) and `list: async ({ cursor, deadline, requests }, api) => ...`:
 
 - Respect the soft budget (`deadline` at 15 s, `requests` at 50); hard limits are 50 requests and 30 s.
 - Return `{ places, cursor }` or `{ choices, cursor }`. `cursor` is `null` when done, or <= 2,048 chars of `[A-Za-z0-9_.~=+!*-]` that advances (throw `ToolError` with `code: "restart"` if expired).
@@ -1290,7 +1320,7 @@ A release sync with `record: brainItem` syncs mail, files and calendar events in
 - `id`, `version`, `title` (<= 1,024 chars; longer `title` truncated on a character boundary).
 - `kind`: `"mail"`, `"file"` or `"event"`.
 - `changedAt`: RFC 3339 timestamp with offset.
-- `readers`: array of `{ kind: "account" | "group" | "tenant", id }` (<= 1,024 chars) or `{ kind: "link" }` (grants access to no one), or `null` if readers could not be read completely. Fitting fails closed: invalid individual readers are dropped; non-array or > 16 KiB `readers` becomes `null`; invalid `changedBy`/`partOf` become `null`; invalid core fields drop the item.
+- `readers`: array of `{ kind: "account" | "group" | "tenant", id }` (<= 1,024 chars) or `{ kind: "link" }` (grants access to no one), or `null` if readers could not be read completely or are not mirrored. Fitting fails closed: invalid individual readers are dropped; non-array or > 16 KiB `readers` becomes `null`; invalid `changedBy`/`partOf` become `null`; invalid core fields drop the item. On personal syncs `readers: null` restricts the item to the owner alone, and on shared connections (such as picked shared drives or SharePoint libraries) access follows the connection's admin-chosen Brain audience. Connect hashes the full record (including `readers`), so permission changes propagate even when `version` does not change.
 - `changedBy`, `partOf` (parent item ID for attachments): string or `null`.
 
 **Content reads (`content`):** Only `brainItem` syncs declare `content`, which the Brain invokes to fetch item bodies for indexed IDs (<= 50 IDs and <= 50 requests per call, 15 s soft / 30 s hard timeout, <= 8 MiB combined JSON for content + `about`):
@@ -1299,7 +1329,7 @@ A release sync with `record: brainItem` syncs mail, files and calendar events in
 - `itemId`: up to 8 unambiguous ID templates (<= 256 chars each, `/` or `:` separators, e.g. `["{message}", "{message}/{attachment}"]`) when IDs decompose into path parameters.
 - `free`: optional last-segment parameter under `{item}` or `itemId` parts for ephemeral child IDs looked up at read time (such as Gmail attachment IDs), never for independent containers or children with distinct readers.
 - `redirects`: allowed `*.<host>` storage redirect patterns for `content.routes` `GET`s.
-- `read: async ({ ids, args, deadline }, api) => ...` (signature unchanged): returns `{ id, content, about?, version?, moved? }[]`, where `content` is `{ type: "text", text }`, `{ type: "file", contentType, base64 }`, or `null`. Include `version` whenever readers can change between listing and content read; if an item changed mid-read, return `content: null, moved: true` (with the new `version` if known) rather than bare `null` (which removes the item). Stop starting new reads at `deadline` and omit unread IDs so the Brain requests them next.
+- `read: async ({ ids, args, deadline }, api) => ...`: returns `{ id, content, about?, version?, moved? }[]`, where `content` is `{ type: "text", text }`, `{ type: "file", contentType, base64 }`, or `null`. Include `version` whenever readers can change between listing and content read. If an item changed mid-read, return `content: null, moved: true` (with the new `version` if known) rather than bare `null` (which removes the item). Stop starting new reads at `deadline` and omit unread IDs so the Brain requests them next.
 
 Personal syncs may include `about` alongside message or event text (never on attachments, files, missing content or page records; `at` is ISO datetime with offset <= 64 chars; titles, threads and addresses <= 1,024 chars):
 

@@ -755,6 +755,10 @@ describe("a sync's listing and manifest", () => {
         routes: [
           route("/shelves/{shelf}/feed"),
           route("/shelves/{shelf}/feed", "HEAD"),
+          // Reads can name a reason, a language or a URL without delivering.
+          route("/shelves/{shelf}/decline-reasons"),
+          route("/shelves/{shelf}/accept-languages"),
+          route("/shelves/{shelf}/accept_url"),
         ],
       })
     ).toStrictEqual([]);

@@ -396,20 +396,6 @@ export const ownRouteProblem = (
 };
 
 /**
- * The JSON-RPC method connect asks a connector for a native sync's page
- * by (sync.ts `defineSync`), which GRA-2311 removes. Not the `_meta` key
- * that marks a declared sync in `events/list` (`syncEventMetaKey`),
- * whose string is the same: one names a method, the other a key.
- */
-export const syncMethod = "grasp-os/sync";
-
-/**
- * The JSON-RPC method connect asks a native sync's places by (sync.ts),
- * which GRA-2311 removes.
- */
-export const syncPlacesMethod = "grasp-os/sync-places";
-
-/**
  * Requests a connector's isolate may send per call, every one through
  * connect's egress: the limit connect loads each isolate with
  * (connect's connector-isolate.ts).
@@ -428,8 +414,7 @@ export const syncReadMillis = 15_000;
  * The JSON-RPC method connect asks a connector by for one read of a
  * declared sync's places (event.ts `SyncDeclaration.places` or
  * `choices`), with the sync's name and where the listing goes on from
- * (`cursor`, null from its start). Not `syncPlacesMethod`, a native
- * sync's, which goes with the native syncs.
+ * (`cursor`, null from its start).
  */
 export const placesMethod = "grasp-os/places";
 
@@ -441,12 +426,6 @@ const maxPlaceLength = 256;
  * (`/ \ ? # % ; :`) and no control character.
  */
 const placeCharacters = /^[^/\\?#%;:\p{Cc}]+$/u;
-
-/**
- * The connection's whole account, which no place a sync lists may be:
- * `own` names it to connect and core.
- */
-const wholeAccount = "own";
 
 /**
  * Whether `value` is a place a sync may list or offer to pick: one path
@@ -462,7 +441,7 @@ export const isSyncPlace = (value: unknown): value is string =>
   placeCharacters.test(value) &&
   value !== "." &&
   value !== ".." &&
-  value !== wholeAccount;
+  value !== "own";
 
 /**
  * A listing of places' cursor: a position of at most 2,048 characters in
@@ -576,9 +555,7 @@ export const droppedIdsMetaKey = "grasp-os/dropped-ids";
  * Event `_meta` key (`events/list`): `true` says the event is a declared
  * sync (event.ts `sync`), whose poll answers a page of records from a
  * checkpoint rather than what happened. Its own server says it; connect
- * decides by the manifest's copy alone (`sync`). Not the JSON-RPC method
- * of a native sync's page (`syncMethod`), whose string is the same: one
- * names a key, the other a method.
+ * decides by the manifest's copy alone (`sync`).
  */
 export const syncEventMetaKey = "grasp-os/sync";
 

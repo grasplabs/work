@@ -74,7 +74,6 @@ import type {
   SignInInput,
   TenantKind,
 } from "./sign-in.ts";
-import type { Sync } from "./sync.ts";
 import {
   answersFileShape,
   isResourceField,
@@ -1364,7 +1363,6 @@ export const tool = <
 
 /** A connector written on the SDK: its server, and what it declares. */
 export interface DefinedConnector extends Connector {
-  /** What it declares, which `withNativeSyncs` serves again. */
   readonly declaration: RegisteredConnector;
 }
 
@@ -1435,11 +1433,19 @@ const actionName = (
   return name;
 };
 
-/** A declared connector served with `nativeSyncs` (`defineConnector`). */
-const serveDeclared = (
-  declaration: RegisteredConnector,
-  nativeSyncs: readonly Sync[]
+/**
+ * A connector: its manifest, and the MCP server connect runs it as. Throws
+ * if a tool breaks the connector contract (a route to a host it doesn't
+ * list, args that aren't strict, a scope its sign-in doesn't ask for), or
+ * an event or a sync isn't carried by one of its own read-only tools.
+ */
+export const defineConnector = (
+  definition: ConnectorDeclaration
 ): DefinedConnector => {
+  const declaration: RegisteredConnector =
+    definition.mcp === undefined
+      ? { ...definition, tools: registeredTools(definition.tools) }
+      : definition;
   const {
     name,
     title,
@@ -1553,7 +1559,6 @@ const serveDeclared = (
         credentialHosts,
       },
       served,
-      nativeSyncs,
       servedEvents,
       reader === undefined ? undefined : addressesReaderOf(reader, connector),
       shapes
@@ -1561,32 +1566,3 @@ const serveDeclared = (
     { declaration }
   );
 };
-
-/**
- * A connector: its manifest, and the MCP server connect runs it as. Throws
- * if a tool breaks the connector contract (a route to a host it doesn't
- * list, args that aren't strict, a scope its sign-in doesn't ask for), or
- * an event or a sync isn't carried by one of its own read-only tools.
- */
-export const defineConnector = (
-  declaration: ConnectorDeclaration
-): DefinedConnector =>
-  serveDeclared(
-    declaration.mcp === undefined
-      ? { ...declaration, tools: registeredTools(declaration.tools) }
-      : declaration,
-    []
-  );
-
-/**
- * `connector` serving the runtime's own native syncs besides (sync.ts),
- * as connect's Brain sync reads them today: a suite's, kept on
- * `defineSync` until Phase 4 of the connector layer rewrites them as
- * declared syncs. GRA-2311 removes this. It isn't part of
- * `@grasp-os/sdk/connector`, and only the connector files the import
- * checks list (connect's build.ts, vite.config.ts) may reach it.
- */
-export const withNativeSyncs = (
-  connector: DefinedConnector,
-  syncs: readonly Sync[]
-): DefinedConnector => serveDeclared(connector.declaration, syncs);

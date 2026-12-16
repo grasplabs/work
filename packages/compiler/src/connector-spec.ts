@@ -182,7 +182,6 @@ const mirrorError = (message: string): Diagnostic[] => [
 /** Every route a manifest lets its connector send: its actions', syncs' and sign-in's. */
 const manifestRoutes = (manifest: ConnectorManifest): Route[] => [
   ...Object.values(manifest.actions).flatMap(({ routes }) => routes),
-  ...Object.values(manifest.syncs ?? {}).flatMap(({ routes }) => routes),
   ...(manifest.addresses?.routes ?? []),
 ];
 

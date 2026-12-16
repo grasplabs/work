@@ -15,7 +15,6 @@ import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change"
 import { env } from "cloudflare:workers";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -44,7 +43,6 @@ import {
   connectSharedLibraries,
   idp,
   ownSourcesOnly,
-  parkWorkerSources,
   setUpTime,
   sharePointHolds,
   signInShared,
@@ -330,7 +328,6 @@ const toldOfAmong = async (
 };
 
 describe("a connector's declared sync in Brain health, and who is told when it stops", () => {
-  beforeAll(parkWorkerSources, setUpTime.timeout);
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();

@@ -11,8 +11,8 @@ import type {
 } from "@grasp-os/shared/connect";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { placesListing, syncErrors } from "@grasp-os/shared/sync";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { syncErrors } from "@grasp-os/shared/sync";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -144,7 +144,6 @@ export const sharedPlacesRead = (db: DrizzleD1Database) =>
       and(
         isNull(brainSyncSources.personId),
         eq(brainSyncSources.dropped, false),
-        ne(brainSyncSources.place, placesListing),
         sql`EXISTS (SELECT 1 FROM ${connectionAudiences} WHERE ${connectionAudiences.connectionId} = ${brainSyncSources.connectionId})`
       )
     )

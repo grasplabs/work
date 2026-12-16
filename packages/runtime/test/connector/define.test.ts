@@ -876,17 +876,6 @@ const declared = (
     handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
   });
 
-/** What `stock`'s manifest is refused for with one sync reading `path`. */
-const syncing = (path: string) =>
-  connectorManifestSchema
-    .safeParse({
-      ...stock.manifest,
-      syncs: {
-        products: { kind: "file", routes: [{ method: "GET", host, path }] },
-      },
-    })
-    .error?.issues.map(({ message }) => message) ?? [];
-
 const connectorWithTool = (name: string, each: ReturnType<typeof tool>) => () =>
   defineConnector({
     name: "stock",
@@ -1830,22 +1819,6 @@ describe("a connector's definition", () => {
     ).toThrow("scopes");
   });
 
-  it("refuses a native sync's manifest whose path delivers to people, as it would on every run, but not one that reads an invitation's word as a noun", () => {
-    expect({
-      postMessage: syncing("/api/chat.postMessage"),
-      declineReasons: syncing("/v1/orders/{id}/decline-reasons"),
-      acceptLanguages: syncing("/v1/accept-languages"),
-      acceptUrl: syncing("/quotes/{id}/accept_url"),
-    }).toStrictEqual({
-      postMessage: [
-        "A sync runs on its own, so its paths may not deliver to people",
-      ],
-      declineReasons: [],
-      acceptLanguages: [],
-      acceptUrl: [],
-    });
-  });
-
   it("makes the manifest connect decides by: its sign-in, routes, recovery and resource, and what each tool says it does", () => {
     expect({
       provider: stock.manifest.provider,
@@ -2038,7 +2011,7 @@ describe("a connector's definition", () => {
     });
   });
 
-  it("refuses, beside its vendor's MCP server, a name that isn't an app's, tools, hosts, scopes or syncs of its own, and a URL that isn't a server's", () => {
+  it("refuses, beside its vendor's MCP server, a name that isn't an app's, tools, hosts or scopes of its own, and a URL that isn't a server's", () => {
     const { manifest } = tracker("tracker");
     const withOwn = (own: Partial<typeof manifest>) =>
       connectorManifestSchema
@@ -2046,7 +2019,7 @@ describe("a connector's definition", () => {
         .error?.issues.some(
           ({ message }) =>
             message ===
-            "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
+            "A connector serving an MCP server has no hosts, scopes, actions or events of its own"
         ) === true;
     expect(manifest.mcp?.registration).toStrictEqual({ header: "x-api-key" });
     expect(() => tracker("google-directory")).toThrow(
@@ -2062,16 +2035,7 @@ describe("a connector's definition", () => {
       tools: withOwn({ actions: stock.manifest.actions }),
       hosts: withOwn({ hosts: [host] }),
       scopes: withOwn({ scopes: ["read"] }),
-      syncs: withOwn({
-        syncs: {
-          stock: {
-            kind: "file",
-            places: "own",
-            routes: [{ method: "GET", host, path: "/v1/stock" }],
-          },
-        },
-      }),
-    }).toStrictEqual({ tools: true, hosts: true, scopes: true, syncs: true });
+    }).toStrictEqual({ tools: true, hosts: true, scopes: true });
   });
 
   it("takes how the catalog shows a connector of the release, its own tools or its vendor's MCP server, and none for one made from a URL", () => {

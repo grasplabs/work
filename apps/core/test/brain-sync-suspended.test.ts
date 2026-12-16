@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -9,19 +8,13 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { oneDrivePages, run } from "./brain-sync-outbox.ts";
 import {
-  connectSampleFeed,
-  feedPage,
   finds,
   idp,
-  later,
-  mailItem,
   markerOf,
   ownSourcesOnly,
-  parkWorkerSources,
-  pollMs,
   setUpTime,
-  sync,
 } from "./brain-sync-world.ts";
 import {
   connectedDirectory,
@@ -78,8 +71,7 @@ const memberInDirectory = async () => {
   return { session, userId, person, core, closed, api: core.authenticate() };
 };
 
-describe("native sync of a suspended member", () => {
-  beforeAll(parkWorkerSources, setUpTime.timeout);
+describe("OneDrive sync of a suspended member", () => {
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();
@@ -93,32 +85,21 @@ describe("native sync of a suspended member", () => {
       const owner = await memberInDirectory();
       const oid = String(owner.person.oid);
       const [first, meanwhile] = [markerOf(), markerOf()];
-      const { post, world } = await connectSampleFeed(owner, {
-        "": feedPage([mailItem("m1", `Note ${first}`)], "c1"),
-        c1: feedPage([], "c1"),
-      });
-      // Its folders list as none.
-      await world({ places: [] });
-      later(pollMs);
-      await sync();
+      const { box, offer } = await oneDrivePages(owner);
+      offer([{ id: "m1", text: `Note ${first}` }]);
+      await run(box);
       const before = await finds(owner.userId, first);
       // Turned off in the directory: suspended.
       await directoryHolds([user({ id: oid, accountEnabled: false })]);
       await directoryRead();
-      // A mail arrives while they are suspended; the sync runs.
-      await post({
-        "": feedPage([mailItem("m1", `Note ${first}`)], "c1"),
-        c1: feedPage([mailItem("m2", `Note ${meanwhile}`)], "c2"),
-        c2: feedPage([], "c2"),
-      });
-      later(pollMs);
-      await sync();
+      // A new file arrives while the member is suspended.
+      offer([{ id: "m2", text: `Note ${meanwhile}` }]);
+      await run(box);
       // Turned on again: lifted, and nothing synced in between.
       await directoryHolds([user({ id: oid })]);
       await directoryRead();
       const notYet = await finds(owner.userId, meanwhile);
-      later(pollMs);
-      await sync();
+      await run(box);
 
       expect({
         before,

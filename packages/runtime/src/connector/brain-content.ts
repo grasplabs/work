@@ -23,7 +23,7 @@ const recordIdSchema = z
  * the version the content is of where the connector says it (or, with
  * `moved`, the one the item changed to while it was read), and
  * their content together at most `maxContentBytes` as JSON, the bound of a
- * sync's page (sync.ts `syncPageLimits.contentBytes`), the server having
+ * sync's page (event.ts `syncPageLimits.contentBytes`), the server having
  * answered one alone past it with none (`fitContents`). IDs not answered
  * are the Brain's to ask for again.
  */

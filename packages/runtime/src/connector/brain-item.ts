@@ -6,11 +6,9 @@ import type { AnySchema } from "../common/value-schema.ts";
 import { v } from "../common/values.ts";
 import { maxEventDataBytes, utf8Bytes } from "./protocol.ts";
 
-// The Brain's record type (GRA-2452): what one item a sync of Brain items
-// keeps is, whichever system it comes from. Today's `SyncItem` of the
-// native syncs (shared/sync.ts) without its content, which the Brain asks
-// for by ID (`content` of a sync, event.ts), and without `gone`, which a
-// page says by its deleted IDs. Only the release's connectors carry it
+// A Brain item's record (GRA-2452) describes the item and who may read it.
+// The Brain asks for content by ID (event.ts), and a page names deleted
+// IDs separately. Only the release's connectors carry these records
 // (manifest.ts): who may read an item is the connector's word, so no
 // connector made from a URL, or written by a client, ever says it.
 //

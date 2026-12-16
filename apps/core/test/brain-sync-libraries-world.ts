@@ -88,9 +88,6 @@ export interface ConnectCalls {
   syncBrainSources: (
     request: Parameters<Env["CONNECT"]["syncBrainSources"]>[0]
   ) => Promise<unknown>;
-  syncSources: (
-    request: Parameters<Env["CONNECT"]["syncSources"]>[0]
-  ) => Promise<unknown>;
   personalConnections: (
     request: Parameters<Env["CONNECT"]["personalConnections"]>[0]
   ) => Promise<unknown>;
@@ -190,7 +187,7 @@ export const versionsOf = async (connectionId: string) => {
  * those of a read that stopped before its commit. Connect had no source
  * of the declared sync, so none is left.
  */
-export const asNativeKeptIt = async (): Promise<void> => {
+export const asNativeKeptIt = async (sync = feed): Promise<void> => {
   const { results } = await env.DB.prepare(
     "SELECT name FROM pragma_table_info('brain_sync_sources')"
   ).all();
@@ -203,13 +200,13 @@ export const asNativeKeptIt = async (): Promise<void> => {
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO brain_sync_sources (${columns.join(", ")}) SELECT ${columns.map((column) => listingRow[column] ?? column).join(", ")} FROM brain_sync_sources WHERE feed = ? GROUP BY connection_id`
-    ).bind(feed),
+    ).bind(sync),
     env.DB.prepare(
       "UPDATE brain_sync_sources SET kind = 'file', cursor = 'https://graph.microsoft.com/v1.0/drives/' || place || '/root/delta?token=t1', listing_open = 0, due_at = 0, relist_at = 0, added = 3, changed = 2, removed = 1, throttled = 1 WHERE feed = ? AND place <> ':places'"
-    ).bind(feed),
-    env.DB.prepare("DELETE FROM brain_sync_picks WHERE feed = ?").bind(feed),
+    ).bind(sync),
+    env.DB.prepare("DELETE FROM brain_sync_picks WHERE feed = ?").bind(sync),
     env.DB.prepare("DELETE FROM brain_sync_sequences WHERE feed = ?").bind(
-      feed
+      sync
     ),
   ]);
   // Connect reads for the Brain only what core names: naming none stops
@@ -226,12 +223,12 @@ export const asNativeKeptIt = async (): Promise<void> => {
  * Runs core's migration that moves the libraries' rows to connect's sync
  * (`*_libraries_cut_over.sql`), as the tests applied it.
  */
-export const cutOver = async (): Promise<void> => {
+export const cutOver = async (migration = "libraries"): Promise<void> => {
   const migrations = z
     .array(z.object({ name: z.string(), queries: z.array(z.string()) }))
     .parse(testBinding("CORE_MIGRATIONS"));
   const moving =
-    migrations.find(({ name }) => name.endsWith("_libraries_cut_over.sql"))
+    migrations.find(({ name }) => name.endsWith(`_${migration}_cut_over.sql`))
       ?.queries ?? [];
   expect(moving.length).toBeGreaterThan(0);
   await env.DB.batch(moving.map((query) => env.DB.prepare(query)));

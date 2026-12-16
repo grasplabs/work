@@ -153,9 +153,8 @@ export const declaredEventOf = (type: string): DeclaredEvent | undefined =>
 
 /**
  * The declared sync `type` names, if this release's connector declares
- * it: polled where a listener names it (declared-syncs.ts), but offered as
- * no trigger's event (`declaredTypesOf`) until a sync's page can reach a
- * run (GRA-2311's step 6).
+ * it. The Brain and workflow listeners can request sync pages. Only
+ * events are offered as triggers (`declaredTypesOf`).
  */
 export const declaredSyncOf = (type: string): DeclaredEvent | undefined =>
   declaredOf(type, true);

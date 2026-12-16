@@ -66,9 +66,9 @@ import { pausedWait } from "./tokens.ts";
 // `sync`), read where a listener names it, as declared events are
 // (events.ts): one page a poll, from where the source's index says
 // (sync-index.ts), staged there, told to core as `records.changed` in
-// connect's outbox (`recordsChangedSchema`), and committed. Offered as no
-// trigger's event yet (declared-events.ts `declaredSyncOf`): until a page
-// can reach a run (GRA-2311's step 6), production polls nothing here.
+// connect's outbox (`recordsChangedSchema`), and committed. The Brain
+// takes its own pages separately from workflow listeners (events.ts
+// `syncBrainSources`).
 //
 // One poll of a source, in order:
 //

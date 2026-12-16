@@ -652,13 +652,6 @@ describe("a client connector's versions", () => {
         },
         signInNotKey,
       ],
-      [
-        {
-          ...manifest,
-          syncs: { items: { kind: "file", routes: listAction.routes } },
-        },
-        "manifest.syncs: A connector built in Grasp can't sync yet.",
-      ],
     ] as const;
     // Refused by the manifest's own schema, which says why in its words.
     const refusedBySchema = [
@@ -697,6 +690,11 @@ describe("a client connector's versions", () => {
             http: { input: "{}", output: "{}", query: [] },
           },
         },
+      },
+      // A sync outside the SDK event declaration.
+      {
+        ...manifest,
+        syncs: { items: { kind: "file", routes: listAction.routes } },
       },
       // Events as the schema doesn't take them.
       { ...manifest, events: { "item.created": { action: "items.list" } } },

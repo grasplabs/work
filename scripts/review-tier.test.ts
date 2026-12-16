@@ -56,7 +56,7 @@ describe("ranking a pull request's complexity", () => {
       assess(
         [
           "apps/connect/src/call.ts",
-          "packages/connector-kit/src/manifest.ts",
+          "packages/runtime/src/connector/manifest.ts",
           "packages/connectors/microsoft-365/src/mail.ts",
           "packages/connectors/hubspot/src/deals.ts",
         ].map((filename) => changed(filename, 2))

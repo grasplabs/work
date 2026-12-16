@@ -38,11 +38,8 @@ import {
   stampMetaKey,
   stampPattern,
   syncContentMethod,
-  syncMethod,
-  syncPlacesMethod,
 } from "./protocol.ts";
 import type { SignInInput } from "./sign-in.ts";
-import type { Sync } from "./sync.ts";
 
 // The MCP server a connector becomes in its isolate: its tools, each with
 // what connect decides by (`action`), how `tools/list` describes it and
@@ -439,7 +436,7 @@ export interface Connector {
   fetch: (request: Request) => Promise<Response>;
 }
 
-/** What a connector is, besides its tools and syncs. */
+/** What a connector is, besides its tools and events. */
 export interface ConnectorBase {
   name: string;
   /** Its vendor's name, as people read it. */
@@ -535,15 +532,11 @@ const byName = <Named extends { name: string }>(
 const connectorFetch = (
   serverName: string,
   tools: () => ReadonlyMap<string, Tool>,
-  syncs: ReadonlyMap<string, Sync>,
   events: ReadonlyMap<string, ServedEvent>,
   addresses?: AddressesReader,
   shapes?: () => DeclaredShapes,
   manifest?: () => ConnectorManifest
 ): Connector["fetch"] => {
-  const syncOf = ({ name }: JsonObject): Sync | undefined =>
-    typeof name === "string" ? syncs.get(name) : undefined;
-
   // A connector that declares no events doesn't serve the extension.
   const capabilities = {
     tools: { listChanged: false },
@@ -591,18 +584,6 @@ const connectorFetch = (
     }
     const { code, message, data } = polled.error;
     return refusal(id, code, message, data);
-  };
-
-  /** Answers `syncPlacesMethod`: a native sync's places. */
-  const respondWithPlaces = async (
-    id: Id,
-    params: JsonObject
-  ): Promise<Response> => {
-    const found = syncOf(params);
-    if (found === undefined || found.manifest.places === "own") {
-      return refusal(id, invalidParams, "No such sync with places");
-    }
-    return answer(id, await found.places(params));
   };
 
   /** Answers `syncContentMethod`: a sync of Brain items' content. */
@@ -689,15 +670,6 @@ const connectorFetch = (
         }
         return answer(id, await tool.call(args, meta));
       }
-      case syncMethod: {
-        // The sync checks the rest of what it is asked, and fails a request
-        // it can't take (sync.ts).
-        const found = syncOf(params);
-        if (found === undefined) {
-          return refusal(id, invalidParams, "No such sync");
-        }
-        return answer(id, await found.call(params));
-      }
       case manifestMethod: {
         return manifest
           ? answer(id, manifest())
@@ -711,9 +683,6 @@ const connectorFetch = (
       }
       case syncContentMethod: {
         return await respondWithContent(id, params);
-      }
-      case syncPlacesMethod: {
-        return await respondWithPlaces(id, params);
       }
       default: {
         return refusal(id, methodNotFound, "No such method");
@@ -745,10 +714,10 @@ const connectorFetch = (
 };
 
 /**
- * A connector's MCP server, from its tools, syncs and events, its
+ * A connector's MCP server, from its tools and events, its
  * sign-in's reader of the account's addresses where it has one, and what
  * it answers `declarationMethod` with, where it is declared. Throws
- * if two tools, two syncs or two events share a name, or, outside a
+ * if two tools or two events share a name, or, outside a
  * connector's isolate, if the manifest they make isn't valid (a route to
  * a host it doesn't list, an event carried by a write). In the isolate
  * the manifest is built only when read (manifest-check.isolate.ts).
@@ -756,13 +725,11 @@ const connectorFetch = (
 export const serveConnector = (
   base: ConnectorBase,
   toolList: readonly Tool[],
-  syncList: readonly Sync[] = [],
   eventList: readonly ServedEvent[] = [],
   addresses?: AddressesReader,
   shapes?: () => DeclaredShapes
 ): Connector => {
   const tools = byName("tools", toolList);
-  const syncs = byName("syncs", syncList);
   const events = byName("events", eventList);
   const manifest = checkedManifest(() => {
     const result = {
@@ -770,16 +737,6 @@ export const serveConnector = (
       actions: Object.fromEntries(
         toolList.map(({ name, action }) => [name, action])
       ),
-      ...(syncs.size === 0
-        ? {}
-        : {
-            syncs: Object.fromEntries(
-              [...syncs.values()].map(({ name, manifest: declared }) => [
-                name,
-                declared,
-              ])
-            ),
-          }),
       ...(events.size === 0
         ? {}
         : {
@@ -817,7 +774,6 @@ export const serveConnector = (
     fetch: connectorFetch(
       base.name,
       () => tools,
-      syncs,
       events,
       addresses,
       shapes,
@@ -835,7 +791,6 @@ export const serveRead = (name: string, build: () => Tool) => ({
       const read = build();
       return new Map([[read.name, read]]);
     }),
-    new Map(),
     new Map()
   ),
 });

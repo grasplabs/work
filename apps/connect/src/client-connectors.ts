@@ -185,7 +185,6 @@ const issues = {
   mcp: "manifest.mcp: A connector built in Grasp can't serve its vendor's MCP server yet.",
   catalog:
     "manifest.catalog: A connector built in Grasp has no catalog entry: leave it out.",
-  syncs: "manifest.syncs: A connector built in Grasp can't sync yet.",
   events: "manifest.events: A connector built in Grasp can't take events yet.",
   mail: "manifest.actions: A connector built in Grasp can't declare a tool as reading, changing or sending email: Grasp holds only its own connectors' mail tools to its mail rules. Leave mail out.",
   accountEmail:
@@ -249,7 +248,6 @@ const rulesBroken = (manifest: ConnectorManifest, id: string): string[] =>
       issues.accountEmail,
     manifest.mcp !== undefined && issues.mcp,
     manifest.catalog !== undefined && issues.catalog,
-    Object.keys(manifest.syncs ?? {}).length > 0 && issues.syncs,
     Object.keys(manifest.events ?? {}).length > 0 && issues.events,
     reachedNames(manifest).some(offInternet) && issues.hostOffInternet,
   ].filter((issue) => issue !== false);

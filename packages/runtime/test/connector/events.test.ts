@@ -366,7 +366,7 @@ describe("an event's definition", () => {
       .safeParse({ ...manifest, events: deals.manifest.events })
       .error?.issues.map(({ message: text }) => text);
     expect(refusals).toContain(
-      "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
+      "A connector serving an MCP server has no hosts, scopes, actions or events of its own"
     );
   });
 
@@ -487,7 +487,6 @@ describe("an event's definition", () => {
           hosts: [dealsHost],
           credentialHosts: [dealsHost],
         },
-        [],
         [],
         [served, served]
       )

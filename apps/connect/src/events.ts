@@ -61,7 +61,7 @@ import {
   brainListedSourcesOf,
   listBrainPlaces,
 } from "./brain-listings.ts";
-import { brainMayRead } from "./brain-places.ts";
+import { brainMayRead, effectivePick } from "./brain-places.ts";
 import type { BrainAt } from "./brain-places.ts";
 import type { Connection } from "./connections.ts";
 import {
@@ -629,7 +629,7 @@ const pickKey = (connectionId: string, feed: string, place: string): string =>
  * would get them without that filter (the Brain listens through a
  * listener of its own). Never one whose read action reaches others (a
  * read receipt, attendees told): a source reads every minute, unattended.
- * And by its places as a native sync's are read (sync.ts `mayRead`), at
+ * A sync that declares places is held to its connection's scope at
  * `place` (the listener's part of the connection): one that lists places
  * of the account itself only on a personal connection, one whose places
  * an admin picks only on a shared one where an admin picked `place` for
@@ -3312,7 +3312,8 @@ const heldOf = async (
  * to its connector, for its provider, as `brainMayRead` has it), with the
  * connection's version of them, read in one transaction so the two agree:
  * connect's fact, which core's copy follows (core's brain-sync.ts
- * `hideUnpickedPlaces`), a sync with none picked too.
+ * `hideUnpickedPlaces`), a sync with none picked too. A completed
+ * membership listing restricts these picks without editing them.
  */
 const brainPicksOf = async (
   env: Env,
@@ -3351,7 +3352,7 @@ const brainPicksOf = async (
         place: syncPicks.place,
       })
       .from(syncPicks)
-      .where(among(syncPicks.connectionId, named)),
+      .where(and(among(syncPicks.connectionId, named), effectivePick())),
   ]);
   return shared.flatMap(({ id, version, server, provider }) =>
     picking.flatMap(({ name, connector: { manifest } }) =>

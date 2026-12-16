@@ -22,6 +22,8 @@ export interface LibraryFeedPage {
 
 /** What one account's SharePoint holds, as the test sets it. */
 export interface SharePointWorld {
+  /** The signed-in person's own drive, with explicit user grants by file ID. */
+  personal?: { driveId: string; readers: Record<string, string[]> };
   /** The sites a search finds, in one page. */
   sites: { id: string; displayName: string }[];
   /** Each site's drives. */
@@ -217,6 +219,40 @@ export const sharePointLibrariesFake = () => {
     const text = textOf(world, decodeURIComponent(id));
     return text === undefined ? notFound() : new Response(text);
   };
+  const personalAnswer = (
+    world: object,
+    subject: string,
+    url: URL
+  ): Response | undefined => {
+    const personal = field(world, "personal");
+    const driveId = field(personal, "driveId");
+    if (typeof driveId === "string") {
+      if (url.pathname === "/v1.0/me") {
+        return Response.json({ id: subject });
+      }
+      if (url.pathname === "/v1.0/me/drive") {
+        return Response.json({ id: driveId, owner: { user: { id: subject } } });
+      }
+      if (url.pathname.startsWith("/v1.0/me/drive/")) {
+        const path = url.pathname.slice("/v1.0/me/drive".length);
+        const permission = /^\/items\/(?<file>[^/]+)\/permissions$/u.exec(path)
+          ?.groups?.file;
+        if (permission !== undefined) {
+          const readers = listOf(
+            field(field(personal, "readers"), decodeURIComponent(permission))
+          );
+          return Response.json({
+            value: readers.map((id) => ({
+              roles: ["read"],
+              grantedToV2: { user: { id } },
+            })),
+          });
+        }
+        return driveCall(world, subject, driveId, path, url);
+      }
+    }
+    return undefined;
+  };
   /** Graph's answer for the account `request`'s token is of, if a test set its SharePoint. */
   const graphAnswer = (request: Request, url: URL): Response | undefined => {
     const token = tokenPattern.exec(request.headers.get("authorization") ?? "")
@@ -228,6 +264,10 @@ export const sharePointLibrariesFake = () => {
     const world = subject === undefined ? undefined : worlds.get(subject);
     if (subject === undefined || world === undefined) {
       return undefined;
+    }
+    const personal = personalAnswer(world, subject, url);
+    if (personal !== undefined) {
+      return personal;
     }
     if (url.pathname === "/v1.0/sites") {
       return Response.json({ value: listOf(field(world, "sites")) });
