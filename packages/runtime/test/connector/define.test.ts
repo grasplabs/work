@@ -496,6 +496,15 @@ describe("registered GETs", () => {
       defineConnector({ ...base, tools: { "stock.get": item } }).manifest
         .actions["stock.get"]?.http
     ).toBeDefined();
+    const flag = tool({
+      ...options,
+      answersItem: true,
+      returns: v.object({ id: v.boolean() }),
+      handler: http.get(request.path, { query: ["cursor"] }),
+    });
+    expect(() =>
+      defineConnector({ ...base, tools: { "stock.get": flag } })
+    ).toThrow("identifier at the top level");
     const wrong = tool({ ...options, answersItem: true, handler: request });
     expect(() => defineConnector({ ...base, tools: [wrong] })).toThrow(
       "identifier at the top level"
@@ -636,6 +645,16 @@ describe("registered GETs", () => {
         }).success
       ).toBeFalsy();
     }
+  });
+
+  it("rejects a cursor that would change on the next request", async () => {
+    vendorAnswers(Response.json({ data: [], after: "west\uD800" }));
+    await expect(
+      rpc(defined, "tools/call", {
+        name,
+        arguments: { warehouse: "west" },
+      })
+    ).resolves.toMatchObject({ isError: true });
   });
 
   it("treats an omitted cursor as the last page even for an inherited name", async () => {

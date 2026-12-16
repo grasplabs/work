@@ -1,5 +1,6 @@
 import { canonicalText, isRecord } from "@grasp-os/shared/json";
 
+import { indexBase } from "../common/schema-fields.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import { readDescriptor } from "../common/value-read.ts";
 import { schemaOf } from "../common/value-schema.ts";
@@ -29,6 +30,11 @@ const scalar = (field: ValueDescriptor): boolean =>
   field.kind === "string" ||
   field.kind === "number" ||
   field.kind === "boolean";
+const fieldOf = (schema: ValueDescriptor, key: string) =>
+  schema.kind === "object" && Object.hasOwn(schema.fields, key)
+    ? schema.fields[key]
+    : undefined;
+
 const bindings = (input: ValueDescriptor, get: HttpGet) => {
   if (input.kind !== "object") {
     throw new Error("A GET takes an object");
@@ -37,7 +43,7 @@ const bindings = (input: ValueDescriptor, get: HttpGet) => {
   const query = [...(get.query ?? [])];
   const bound = new Set(path);
   for (const key of path) {
-    const field = input.fields[key];
+    const field = fieldOf(input, key);
     if (
       !field ||
       field.nullable ||
@@ -50,7 +56,7 @@ const bindings = (input: ValueDescriptor, get: HttpGet) => {
     }
   }
   for (const key of query) {
-    const field = input.fields[key];
+    const field = fieldOf(input, key);
     if (
       bound.has(key) ||
       !field ||
@@ -87,6 +93,19 @@ const pageSchema = (item: ValueDescriptor, items: string, next: string) =>
     [next]: v.string().nullable().optional(),
   });
 
+// A union or arbitrary JSON can still supply an ID. The call checks
+// the actual value against the same provenance rules as a custom tool.
+const canIdentify = (field: ValueDescriptor): boolean => {
+  if (field.kind === "json") {
+    return true;
+  }
+  if (field.kind === "union") {
+    return field.members.some(canIdentify);
+  }
+  const type = indexBase(field);
+  return type === "string" || type === "number";
+};
+
 export const httpRead = (
   get: HttpGet,
   input: ValueDescriptor,
@@ -95,11 +114,13 @@ export const httpRead = (
   answersItem: boolean
 ): NonNullable<ActionManifest["http"]> | undefined => {
   const query = bindings(input, get);
-  if (
-    answersItem &&
-    (output.kind !== "object" || !Object.hasOwn(output.fields, idField ?? "id"))
-  ) {
-    throw new Error("An item GET must return its identifier at the top level");
+  if (answersItem) {
+    const field = fieldOf(output, idField ?? "id");
+    if (!field || !canIdentify(field)) {
+      throw new Error(
+        "An item GET must return a string or numeric identifier at the top level"
+      );
+    }
   }
   const page = pageIn(output);
   if (
@@ -183,10 +204,13 @@ export const runGet = async (
     query,
     returns: pageSchema(page.item, get.items, get.next),
   });
-  return {
-    items: result[get.items],
-    next: Object.hasOwn(result, get.next) ? (result[get.next] ?? null) : null,
-  };
+  const next = Object.hasOwn(result, get.next)
+    ? (result[get.next] ?? null)
+    : null;
+  if (typeof next === "string" && !next.isWellFormed()) {
+    throw new Error("Invalid GET pagination cursor");
+  }
+  return { items: result[get.items], next };
 };
 
 export const getFromPlan = (
@@ -233,7 +257,7 @@ export const httpProblem = (action: ActionManifest): string | undefined => {
       !requiredObject(input) ||
       !requiredObject(output) ||
       (plan.idField !== undefined &&
-        output.fields[plan.idField]?.kind !== "string")
+        fieldOf(output, plan.idField)?.kind !== "string")
     ) {
       return "Invalid GET argument, result or identifier";
     }
