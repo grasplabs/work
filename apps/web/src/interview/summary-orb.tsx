@@ -1,10 +1,11 @@
-import { durations } from "@grasp-os/ui/lib/tokens.values";
 import * as stylex from "@stylexjs/stylex";
+import { useEffect, useState } from "react";
 
 import { AgentOrb } from "../agents/orb/agent-orb.tsx";
 import { clamp, ease, faceRotation, mix } from "../agents/orb/engine.ts";
-import { orbColours, stephensPalette } from "../agents/orb/palette.ts";
+import { stephensPalette } from "../agents/orb/palette.ts";
 import type { OrbScene } from "../agents/orb/stage.ts";
+import notesUrl from "./assets/stephen-notes.png";
 
 type Context = CanvasRenderingContext2D;
 
@@ -16,265 +17,194 @@ const styles = stylex.create({
   },
 });
 
-const arrival = durations.open / 1000;
+const ready = 1.4;
 const lineTime = 1.45;
 const lines = 3;
 const pageTime = lines * lineTime;
 const cycle = pageTime + 1.55;
+const bookCentre = 0.84;
 
-// Both the ink and the nib travel this same little line of script on the curved page.
+// Orthographic projection of the curved sheets in the Cycles render.
+// The graphite tip and the ink share the same path, including the last sample.
 const scriptPoint = (row: number, progress: number) => {
   const phase = progress * Math.PI * (14 + row);
-  const x = 14 + (row === 2 ? 39 : 55) * progress;
-  const y = 81 + row * 11 - 0.21 * x + 0.0016 * x * x;
+  const u =
+    0.15 + (row === 2 ? 0.43 : 0.66) * progress + 0.013 * Math.sin(phase);
+  const v =
+    0.26 + row * 0.24 + 0.04 * Math.cos(phase) + 0.019 * Math.sin(phase * 2.6);
   return {
-    x: x + 1.2 * Math.sin(phase),
-    y: y + 2.2 * Math.cos(phase) + Math.sin(phase * 2.6),
+    x: u * (0.87 + 0.13 * v),
+    y: bookCentre - 0.24 + 0.46 * v - 0.135 * Math.sin(2.62 * u) - 0.014 * u,
   };
 };
 
 export const writingPose = (seconds: number, reduced: boolean) => {
-  const entry = reduced ? 1 : clamp(seconds / arrival);
-  const time = reduced ? 2.2 : Math.max(0, seconds - arrival) % cycle;
+  const elapsed = reduced ? ready + 2.2 : seconds;
+  const frames = ease(0, 0.56, elapsed);
+  const book = ease(0.52, 1.04, elapsed);
+  const reach = ease(0.62, 1.02, elapsed);
+  const pickup = ease(1.04, ready, elapsed);
+  const time = Math.max(0, elapsed - ready) % cycle;
   const line = Math.min(lines - 1, Math.floor(time / lineTime));
   const phase = time / lineTime - line;
   const progress = clamp(phase / 0.8);
   const glance =
-    ease(pageTime, pageTime + 0.28, time) - ease(cycle - 0.3, cycle, time);
-  const turn = ease(cycle - 0.3, cycle, time);
+    ease(pageTime, pageTime + 0.38, time) - ease(cycle - 0.48, cycle, time);
+  const turn = ease(cycle - 0.38, cycle, time);
   const returning = line === lines - 1 ? turn : ease(0.8, 1, phase);
   const tip = scriptPoint(line, progress);
   const next = scriptPoint((line + 1) % lines, 0);
+  const resting = scriptPoint(2, 0.82);
+  const angle =
+    0.94 + 0.055 * Math.sin(progress * Math.PI * 10) + 0.16 * glance;
   return {
-    frames: ease(0, 0.78, entry),
-    book: ease(0.24, 1, entry),
+    frames,
+    book,
+    reach,
     glance,
     turn,
     line,
     progress,
-    penX: mix(tip.x, next.x, returning),
+    penX: mix(resting.x, mix(tip.x, next.x, returning), pickup),
     penY:
-      mix(tip.y, next.y, returning) -
-      9 * Math.sin(Math.PI * returning) -
-      16 * glance,
-    angle: 0.64 + 0.08 * Math.sin(progress * 28) + 0.19 * glance,
+      mix(resting.y, mix(tip.y, next.y, returning), pickup) -
+      0.16 * Math.sin(Math.PI * pickup) -
+      0.09 * Math.sin(Math.PI * returning) -
+      0.16 * glance,
+    angle: mix(0.76, angle, pickup),
   };
 };
 
 type WritingPose = ReturnType<typeof writingPose>;
 
-const brass = (ctx: Context, left: number, right: number) => {
-  const metal = ctx.createLinearGradient(left, 0, right, 0);
-  metal.addColorStop(0, "#79401c");
-  metal.addColorStop(0.23, "#e0a14b");
-  metal.addColorStop(0.44, "#fff3b3");
-  metal.addColorStop(0.7, "#cc862f");
-  metal.addColorStop(1, "#703719");
-  return metal;
-};
-
-const glasses = (ctx: Context, frames: number) => {
+const writePage = (ctx: Context, pose: WritingPose, left: boolean) => {
   ctx.save();
-  ctx.globalAlpha = frames;
-  ctx.translate(0, (1 - frames) * 55);
-  ctx.rotate((1 - frames) * -0.3);
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = "#57321f";
-  ctx.beginPath();
-  ctx.moveTo(-9, -1);
-  ctx.quadraticCurveTo(0, -9, 9, -1);
-  ctx.stroke();
-  for (const side of [-1, 1]) {
-    ctx.save();
-    ctx.scale(side, 1);
-    ctx.translate(34, 0);
-    ctx.beginPath();
-    ctx.moveTo(27, -4);
-    ctx.lineTo(39, -6);
-    ctx.lineTo(61, -22);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, 28, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(244,255,255,0.12)";
-    ctx.fill();
-    ctx.lineWidth = 6;
-    ctx.stroke();
-    ctx.strokeStyle = brass(ctx, -28, 28);
-    ctx.lineWidth = 2.6;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, 21, 3.7, 4.26);
-    ctx.strokeStyle = "rgba(255,255,255,0.63)";
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
-};
-
-const hand = (ctx: Context, x: number, y: number, angle: number) => {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  const jade = ctx.createRadialGradient(-5, -8, 1, 0, 0, 19);
-  jade.addColorStop(0, "#83e3ac");
-  jade.addColorStop(0.5, orbColours[stephensPalette]);
-  jade.addColorStop(1, "#157451");
-  ctx.fillStyle = jade;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 14, 18, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-};
-
-const pen = (ctx: Context, pose: WritingPose) => {
-  ctx.save();
-  ctx.translate(pose.penX, pose.penY);
-  ctx.rotate(pose.angle);
-  ctx.fillStyle = brass(ctx, -6, 6);
-  ctx.strokeStyle = "#694220";
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  ctx.roundRect(-6, -89, 12, 72, 4);
-  ctx.moveTo(-5, -17);
-  ctx.lineTo(0, 0);
-  ctx.lineTo(5, -17);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = "#3e3426";
-  ctx.fillRect(-6, -82, 12, 2);
-  ctx.fillRect(-6, -23, 12, 3);
-  ctx.fillRect(-0.7, -9, 1.4, 9);
-  ctx.fillStyle = "#ffe89c";
-  ctx.fillRect(6, -82, 2, 22);
-  hand(ctx, 7, -39, -0.28);
-  ctx.restore();
-};
-
-const page = (ctx: Context, pose: WritingPose, left: boolean) => {
-  ctx.save();
-  if (left) {
-    ctx.scale(-1, 1);
-  }
-  const sheet = () => {
-    ctx.beginPath();
-    ctx.moveTo(0, 68);
-    ctx.quadraticCurveTo(29, 51, 84, 57);
-    ctx.lineTo(100, 105);
-    ctx.quadraticCurveTo(42, 101, 0, 119);
-    ctx.closePath();
-  };
-  ctx.lineJoin = "round";
-  ctx.save();
-  ctx.translate(0, 6);
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = "#865c39";
-  sheet();
-  ctx.stroke();
-  ctx.strokeStyle = "#d2ae77";
-  ctx.lineWidth = 6;
-  ctx.stroke();
-  ctx.setLineDash([1, 2]);
-  ctx.strokeStyle = "#ffefc4";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.translate(0, -3);
-  sheet();
-  ctx.fillStyle = "#e2d2b0";
-  ctx.fill();
-  ctx.restore();
-  const cream = ctx.createLinearGradient(0, 0, 94, 0);
-  cream.addColorStop(0, "#c9b894");
-  cream.addColorStop(0.17, "#f7eaca");
-  cream.addColorStop(0.54, "#fffaf0");
-  cream.addColorStop(1, "#f1e2c2");
-  ctx.fillStyle = cream;
-  sheet();
-  ctx.fill();
-  ctx.strokeStyle = "#af9364";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.strokeStyle = "#56675e";
-  ctx.lineWidth = 1.8;
-  ctx.globalAlpha *= left ? 0.64 : 1 - pose.turn;
+  ctx.globalAlpha *= left ? 0.62 : 1 - pose.turn;
+  ctx.lineWidth = 0.018;
+  ctx.strokeStyle = "#49594f";
+  ctx.lineCap = "round";
   for (let row = 0; row < lines; row += 1) {
-    const written = left || row < pose.line ? 1 : 0;
-    const end = !left && row === pose.line ? pose.progress : written;
+    if (!left && row > pose.line) {
+      break;
+    }
+    const end = left || row < pose.line ? 1 : pose.progress;
     ctx.beginPath();
-    for (let i = 0; i <= 80 * end; i += 1) {
-      const point = scriptPoint(row, i / 80);
-      ctx.lineTo(point.x, point.y);
+    for (let i = 0; i <= 80; i += 1) {
+      const t = Math.min(i / 80, end);
+      const point = scriptPoint(row, t);
+      ctx.lineTo(left ? -point.x : point.x, point.y);
+      if (t === end) {
+        break;
+      }
     }
     ctx.stroke();
   }
   ctx.restore();
 };
 
-const notebook = (ctx: Context, pose: WritingPose) => {
-  ctx.save();
-  ctx.globalAlpha = pose.book;
-  ctx.translate(0, 64 * (1 - pose.book));
-  ctx.rotate((pose.book - 1) * 0.12);
-  page(ctx, pose, true);
-  page(ctx, pose, false);
-  ctx.fillStyle = "#ad5834";
-  ctx.beginPath();
-  ctx.moveTo(-28, 109);
-  ctx.lineTo(-25, 133);
-  ctx.lineTo(-19, 127);
-  ctx.lineTo(-13, 131);
-  ctx.lineTo(-17, 108);
-  ctx.fill();
-  if (pose.turn > 0) {
-    ctx.save();
-    ctx.scale(Math.cos(Math.PI * pose.turn), 1);
-    ctx.fillStyle = "#fff8e4";
-    ctx.beginPath();
-    ctx.moveTo(0, 68);
-    ctx.lineTo(84, 57 - 28 * Math.sin(Math.PI * pose.turn));
-    ctx.lineTo(100, 105);
-    ctx.lineTo(0, 119);
-    ctx.fill();
-    ctx.restore();
-  }
-  hand(ctx, -91, 83, -0.32);
-  pen(ctx, pose);
-  ctx.restore();
-};
+// One transparent 512px atlas, rendered at 200px per Orb radius. The
+// glasses pivot at their bridge and the pencil pivots at its graphite tip.
+const writingScene = (atlas: HTMLImageElement): OrbScene => {
+  const scene: OrbScene = (parts, seconds, { reduced }) => {
+    const [head] = parts.parts;
+    if (!head) {
+      return null;
+    }
+    const pose = writingPose(seconds, reduced);
+    const { book, frames, glance, reach, angle, penX, penY } = pose;
+    // Turn from Welcome's resting gaze to meet the frames as they rise.
+    const pitch = mix(-0.196, -0.09, frames) + 0.34 * book * (1 - glance);
+    const roll = 0.08 * glance - 0.017 * (1 - frames);
+    head.rotation = faceRotation(pitch, roll, -0.19 * (1 - frames));
+    head.y += 0.16 * book + 0.055 * glance;
+    head.eh *= 1 - 0.26 * book - 0.32 * glance;
+    parts.fx.bend = 0.054 * glance;
+    return (ctx) => {
+      const radius = ctx.getTransform().a;
+      const lensY =
+        parts.sy * (0.95 * Math.sin(pitch) - 0.047 * Math.cos(pitch) - head.y) +
+        (1 - frames) * 1.16;
+      const tilt = -roll - 0.24 * (1 - frames);
+      ctx.shadowColor = "rgba(25,34,21,0.27)";
+      ctx.shadowBlur = radius * 0.048;
+      ctx.shadowOffsetY = radius * 0.043;
+      ctx.save();
+      ctx.globalAlpha = ease(0, 0.24, frames);
+      ctx.translate(0, lensY);
+      ctx.rotate(tilt);
+      ctx.drawImage(atlas, 0, 0, 512, 192, -1.28, -0.48, 2.56, 0.96);
+      ctx.restore();
 
-const writingScene: OrbScene = (parts, seconds, { reduced }) => {
-  const [head] = parts.parts;
-  if (!head) {
-    return null;
-  }
-  const pose = writingPose(seconds, reduced);
-  const pitch = mix(-0.05, 0.23, pose.book * (1 - pose.glance));
-  const roll = 0.065 * pose.glance;
-  head.rotation = faceRotation(pitch, roll);
-  head.y += 0.18 * pose.book + 0.04 * pose.glance;
-  head.eh *= 1 - 0.28 * pose.book - 0.4 * pose.glance;
-  parts.fx.bend = 0.044 * pose.glance;
-  return (ctx) => {
-    // Props use hundredths of the Orb's radius. Follow the projected eye
-    // centres through the nod so the rims never slide across his eyes.
-    ctx.scale(0.01, 0.01);
-    ctx.lineCap = "round";
-    ctx.save();
-    ctx.scale(parts.sx, parts.sy);
-    ctx.translate(0, -100 * head.y);
-    ctx.rotate(-roll);
-    ctx.translate(0, 95 * Math.sin(pitch) - 4.7 * Math.cos(pitch));
-    glasses(ctx, pose.frames);
-    ctx.restore();
-    notebook(ctx, pose);
+      const lift = (1 - book) * 0.98;
+      ctx.save();
+      ctx.globalAlpha = book;
+      ctx.translate(0, lift);
+      ctx.drawImage(
+        atlas,
+        0,
+        192,
+        512,
+        216,
+        -1.28,
+        bookCentre - 0.54,
+        2.56,
+        1.08
+      );
+      ctx.save();
+      ctx.shadowColor = "transparent";
+      writePage(ctx, pose, true);
+      writePage(ctx, pose, false);
+      ctx.restore();
+      ctx.translate(penX, penY);
+      ctx.rotate(-angle);
+      ctx.drawImage(atlas, 0, 416, 264, 80, -0.16, -0.2, 1.32, 0.4);
+      ctx.restore();
+
+      // Hold the hinge until the frames sit on his face, then reach for
+      // the barrel. From pickup on, the grip stays fixed in pencil space.
+      const handX = mix(
+        0.76 * Math.cos(tilt),
+        penX + 0.44 * Math.cos(angle),
+        reach
+      );
+      const handY = mix(
+        lensY + 0.76 * Math.sin(tilt),
+        lift + penY - 0.44 * Math.sin(angle),
+        reach
+      );
+      ctx.globalAlpha = ease(0, 0.24, frames);
+      ctx.translate(handX + 0.23 * Math.sin(Math.PI * reach), handY);
+      ctx.rotate(mix(tilt, 0.94 - angle, reach));
+      ctx.drawImage(atlas, 320, 408, 112, 104, -0.26, -0.24, 0.56, 0.52);
+    };
   };
+  return scene;
 };
 
-export const StephenSummaryOrb = () => (
-  <AgentOrb
-    live
-    palette={stephensPalette}
-    scene={writingScene}
-    style={styles.portrait}
-  />
-);
+export const StephenSummaryOrb = () => {
+  const [atlas, setAtlas] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    const image = new Image();
+    const loaded = () => {
+      setAtlas(image);
+    };
+    image.addEventListener("load", loaded);
+    image.src = notesUrl;
+    return () => {
+      image.removeEventListener("load", loaded);
+    };
+  }, []);
+  // The stage takes its scene on mount. Keep Stephen visible while the
+  // image loads, then start the scene on its first frame, even in a still.
+  return atlas === null ? (
+    <AgentOrb palette={stephensPalette} style={styles.portrait} />
+  ) : (
+    <AgentOrb
+      key="writing"
+      live
+      palette={stephensPalette}
+      scene={writingScene(atlas)}
+      style={styles.portrait}
+    />
+  );
+};

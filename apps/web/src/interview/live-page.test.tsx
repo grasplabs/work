@@ -621,11 +621,16 @@ describe("the interview page in its live conversation", () => {
       await twoMinutesTimes(5);
       await dropsWithCoreDown();
       await after(8 * minute);
+      const orb = document.querySelector<HTMLElement>(
+        '[data-slot="agent-orb"]'
+      );
       await press("Pause");
+      expect(orb?.dataset.state).toBe("sleep");
       await after(minute);
       core.down = false;
       await press("Continue");
       await says("Welcome back. Ready to continue?");
+      expect(document.querySelector('[data-slot="agent-orb"]')).toBe(orb);
       expect({
         told: core.minutesTold.map(Math.round),
         shown: countdown(),

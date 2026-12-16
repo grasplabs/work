@@ -31,6 +31,7 @@ import { chooseLocale } from "../i18n.ts";
 import { LanguageCards } from "../onboarding/language-cards.tsx";
 import { smoothly } from "../onboarding/smoothly.ts";
 import { Actions, Page, Quiet, Words } from "./calm.tsx";
+import { InterviewFlag } from "./interview-flag.tsx";
 import { StephenOrb } from "./orb.tsx";
 import { budgetMinutes } from "./progress.ts";
 import { useResearch } from "./research.tsx";
@@ -290,6 +291,7 @@ export const PickLanguage = ({
         </Heading>
         <div {...stylex.props(styles.cards)}>
           <LanguageCards
+            picture={InterviewFlag}
             chosen={research?.locale ?? null}
             onPick={(code) => {
               onPicked();

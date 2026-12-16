@@ -146,7 +146,8 @@ export interface Frame {
   restAge: number;
   phase: number;
   doneAge: number;
-  attentionAge: number;
+  acknowledge: number;
+  focus: number;
   reduced: boolean;
   blink: number;
   wobble: number;
@@ -185,10 +186,7 @@ const gesture = (o: Frame): Gesture => {
   const glance = ease(0.73, 0.97, scan) - ease(1.67, 1.98, scan);
   const secondLook = ease(2.84, 3.15, scan) - ease(4.12, 4.52, scan);
   const focus = glance + 0.7 * secondLook;
-  const attention = o.attentionAge % 4.8;
-  const acknowledge =
-    swell(1.04, 1.27, 1.65, attention) +
-    0.63 * swell(3.63, 3.87, 4.19, attention);
+  const { acknowledge } = o;
   const emphasis = speak * beat;
   const breath = 0.5 - 0.5 * cos((o.restAge * TAU) / 4.6);
   const pull = complete * swell(0, 0.18, 0.38, doneAge);
@@ -206,6 +204,7 @@ const gesture = (o: Frame): Gesture => {
       (-0.104 * o.wake -
         think * (0.089 - 0.049 * glance) +
         listen * (-0.046 + 0.129 * acknowledge) +
+        0.11 * o.focus +
         0.218 * sleep -
         0.106 * lift +
         0.239 * nod -
@@ -214,7 +213,8 @@ const gesture = (o: Frame): Gesture => {
     roll:
       strength *
       (-think * (0.113 - 0.085 * focus) +
-        listen * (0.122 - 0.052 * acknowledge) +
+        listen * (0.122 - 0.052 * acknowledge) -
+        0.125 * o.focus +
         0.137 * sleep +
         0.034 * speak * tilt +
         0.046 * lift -
@@ -222,7 +222,8 @@ const gesture = (o: Frame): Gesture => {
     yaw:
       strength *
       (think * (0.48 - 0.307 * glance - 0.544 * secondLook) +
-        listen * (0.207 + 0.051 * tilt) +
+        listen * (0.207 + 0.051 * tilt) -
+        o.focus * (0.08 + o.lookX * 0.22) +
         0.177 * sleep +
         0.17 * complete +
         0.141 * speak +
@@ -232,6 +233,7 @@ const gesture = (o: Frame): Gesture => {
       (0.073 * o.wake +
         think * (0.047 + 0.017 * focus) +
         listen * (0.067 - 0.039 * acknowledge) +
+        0.063 * o.focus +
         0.064 * emphasis +
         sleep * (-0.234 + 0.031 * breath) -
         0.042 * pull +
@@ -250,7 +252,8 @@ const gesture = (o: Frame): Gesture => {
       1 +
       strength *
         (0.114 * o.wake +
-          listen * (0.129 - 0.122 * acknowledge) -
+          listen * (0.129 - 0.122 * acknowledge) +
+          0.18 * o.focus -
           think * (0.15 + 0.083 * focus) +
           0.102 * lift +
           0.035 * settle -
@@ -593,6 +596,8 @@ interface Machine {
   separation: number;
   spawning: boolean;
   attentionAge: number;
+  heardPhrase: boolean;
+  lastNod: number;
   turnAge: number;
   restAge: number;
   /** How far into falling asleep or waking, in the kit's seconds. */
@@ -720,6 +725,26 @@ const blinkNow = (m: Machine) => {
   return m.calm ? 0 : sin(PI * clamp((m.clock - m.blinkAt) / 0.19)) ** 2;
 };
 
+// With a microphone, acknowledge a phrase as it trails off. Separate
+// thresholds and a short rest keep breaths from turning into repeated nods.
+const acknowledgement = (m: Machine) => {
+  if (m.level === null) {
+    const age = m.attentionAge % 4.8;
+    return swell(1.04, 1.27, 1.65, age) + 0.63 * swell(3.63, 3.87, 4.19, age);
+  }
+  if (m.mode === "listen") {
+    if (m.level > 0.32 && m.state.beat > 0.32) {
+      m.heardPhrase = true;
+    } else if (m.state.beat < 0.12 && m.heardPhrase) {
+      m.heardPhrase = false;
+      if (m.clock - m.lastNod > 0.85) {
+        m.lastNod = m.clock;
+      }
+    }
+  }
+  return swell(0, 0.42, 1, (m.clock - m.lastNod) / m.answer);
+};
+
 /** The frame the pose is drawn from. */
 const frameOf = (m: Machine, t: number): Frame => {
   const { calm } = m;
@@ -731,7 +756,8 @@ const frameOf = (m: Machine, t: number): Frame => {
     restAge: calm ? 0 : m.restAge,
     phase: calm ? 0.65 : m.phase,
     doneAge: m.doneAge,
-    attentionAge: calm ? 0 : m.attentionAge,
+    acknowledge: calm ? 0 : acknowledgement(m),
+    focus: calm || m.level === null ? 0 : m.state.listen * m.state.beat,
     reduced: calm,
     blink: m.externalBlink ? 0 : blinkNow(m),
     wobble: calm ? 0 : sin(f * TAU * 1.5) * sin(f * PI),
@@ -760,6 +786,7 @@ const enter = (m: Machine, next: OrbState) => {
   const fromThink = m.mode === "think";
   if (next === "listen" && m.mode !== next) {
     m.attentionAge = 0;
+    m.heardPhrase = false;
   }
   if ((m.mode === "sleep") !== (next === "sleep")) {
     m.restStart = m.state.sleep;
@@ -804,6 +831,8 @@ export const orbMotion = (
     separation: 0,
     spawning: false,
     attentionAge: 0,
+    heardPhrase: false,
+    lastNod: -1,
     turnAge: 10,
     restAge: 0,
     restShift: 1.5,

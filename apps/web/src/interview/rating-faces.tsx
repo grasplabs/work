@@ -3,8 +3,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { AgentOrb } from "../agents/orb/agent-orb.tsx";
-import { faceRotation, mix, rgbOf } from "../agents/orb/engine.ts";
-import { orbColours, stephensPalette } from "../agents/orb/palette.ts";
+import { faceRotation } from "../agents/orb/engine.ts";
+import { stephensPalette } from "../agents/orb/palette.ts";
 import type { OrbScene } from "../agents/orb/stage.ts";
 
 export type StephenRating = 1 | 2 | 3 | 4 | 5;
@@ -21,109 +21,35 @@ const styles = stylex.create({
   lit: { filter: `drop-shadow(0 0 0.25rem ${colors.successGlow})` },
 });
 
-// The corners of his mouth, the middle of the curve and the tilt of his head.
+// Shape his white eyes on the sphere itself so they keep their inset edges,
+// glow and foreshortening. His neutral face has Welcome's resting gaze.
 const moods = {
-  1: { roll: -0.07, corner: 0.48, middle: 0.14 },
-  2: { roll: 0.17, corner: 0.37, middle: 0.27 },
-  3: { roll: 0, corner: 0.36, middle: 0.36 },
-  4: { roll: -0.06, corner: 0.29, middle: 0.61 },
-  5: { roll: 0.08, corner: 0.21, middle: 0.76 },
-};
-
-const cool = rgbOf(orbColours.moon);
-const warm = rgbOf(orbColours.meadow);
-
-const glint = (
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  radius: number
-) => {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(radius, radius);
-  ctx.fillStyle = orbColours.amber;
-  ctx.beginPath();
-  ctx.moveTo(0, -1.2);
-  for (let side = 0; side < 4; side += 1) {
-    ctx.quadraticCurveTo(0.1, -0.1, 1.2, 0);
-    ctx.rotate(Math.PI / 2);
-  }
-  ctx.fill();
-  ctx.restore();
+  1: { pitch: 0.19, roll: -0.07, bend: -0.084, width: 0.2, height: 0.071 },
+  2: { pitch: 0.04, roll: 0.16, bend: -0.021, width: 0.139, height: 0.161 },
+  3: { pitch: -0.196, roll: -0.017, bend: 0, width: 0.129, height: 0.276 },
+  4: { pitch: -0.12, roll: -0.09, bend: 0.054, width: 0.155, height: 0.168 },
+  5: { pitch: -0.19, roll: 0.07, bend: 0.104, width: 0.215, height: 0.071 },
 };
 
 const expression = (value: StephenRating): OrbScene => {
-  const scene: OrbScene = (parts, t, { hop, wobble, blink }) => {
+  const scene: OrbScene = (parts, _, { hop, wobble }) => {
     const [head] = parts.parts;
-    if (!head) {
-      return null;
-    }
-    const mood = moods[value];
-    const roll =
-      mood.roll + (value === 1 ? 0.055 * Math.sin(t * 3) : 0.09 * wobble);
-    head.rotation = faceRotation(0, roll);
-    const tint = value < 3 ? cool : warm;
-    const amount = value < 3 ? 0.22 * (3 - value) : 0.13 * (value - 3);
-    const [r, g, b] = head.color;
-    head.color = [
-      mix(r, tint[0], amount),
-      mix(g, tint[1], amount),
-      mix(b, tint[2], amount),
-    ];
-    if (value === 1) {
-      parts.sy *= 0.93;
-      head.y -= 0.1;
-      head.eh *= 0.59;
-      parts.fx.shift = -0.12;
-      parts.fx.bend = -0.035;
-    } else if (value === 2) {
-      parts.fx.asym = -0.36;
-      head.eh *= 0.75;
-    } else if (value >= 4) {
-      head.y += hop * (value === 5 ? 0.24 : 0.12);
-      parts.fx.bend = value === 5 ? 0.084 : 0.044;
-      head.ew = value === 5 ? 0.209 : 0.17;
-      head.eh = value === 5 ? 0.065 : 0.137 - 0.08 * blink;
-    }
-    return (ctx) => {
-      if (value === 5) {
-        glint(ctx, 0.89, -0.8 - hop * 0.15, 0.15 + hop * 0.09);
-        glint(ctx, 1.16, -0.54, 0.08 + hop * 0.05);
-      }
-      ctx.scale(parts.sx, parts.sy);
-      ctx.translate(0, -head.y);
-      ctx.rotate(-roll);
-      ctx.strokeStyle = "white";
-      ctx.lineCap = "round";
-      ctx.lineWidth = 0.098;
-      ctx.beginPath();
-      const width = value === 5 ? 0.29 : 0.2;
-      ctx.moveTo(-width, mood.corner);
-      ctx.quadraticCurveTo(
-        0,
-        mood.middle,
-        width,
-        mood.corner + (value === 2 ? 0.1 : 0)
+    if (head) {
+      const mood = moods[value];
+      head.rotation = faceRotation(
+        mood.pitch + 0.12 * hop,
+        mood.roll + 0.08 * wobble,
+        -0.19
       );
-      if (value === 5) {
-        ctx.closePath();
-        ctx.fillStyle = "white";
-        ctx.fill();
-      }
-      ctx.stroke();
-      if (value <= 2) {
-        ctx.lineWidth = 0.076;
-        ctx.beginPath();
-        ctx.moveTo(-0.49, -0.27);
-        ctx.lineTo(-0.18, value === 1 ? -0.43 : -0.23);
-        ctx.moveTo(0.18, -0.43);
-        ctx.lineTo(0.49, value === 1 ? -0.27 : -0.5);
-        ctx.stroke();
-      }
-    };
+      head.y += (value === 1 ? -0.08 : 0) + hop * (value === 5 ? 0.11 : 0.05);
+      head.ew = mood.width;
+      head.eh = mood.height;
+      parts.fx.bend = mood.bend;
+      parts.fx.shift = value === 1 ? -0.05 : 0;
+      parts.fx.asym = value === 2 ? -0.32 : 0;
+    }
+    return null;
   };
-
   return scene;
 };
 
@@ -164,7 +90,6 @@ export const StephenRatingFace = ({
     >
       <AgentOrb
         key={value}
-        live
         nodOn={String(cue.count)}
         palette={stephensPalette}
         scene={ratingScenes[value]}

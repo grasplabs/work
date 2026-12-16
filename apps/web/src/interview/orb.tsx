@@ -7,7 +7,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { AgentOrb } from "../agents/orb/agent-orb.tsx";
@@ -15,6 +15,7 @@ import type { OrbState } from "../agents/orb/engine.ts";
 import { orbColours, stephensPalette } from "../agents/orb/palette.ts";
 import type { OrbScene } from "../agents/orb/stage.ts";
 import { liveLevels, useLoop } from "./loop.ts";
+import { micLevel } from "./mic.ts";
 import { voiceLevel } from "./speech.ts";
 
 // Stephen on the stage while they talk: his Orb, the one the agents' pages
@@ -23,7 +24,7 @@ import { voiceLevel } from "./speech.ts";
 // speaks; it leans in and looks at you as he listens; its eyes go up and
 // round while he thinks; while he speaks it talks with his voice, louder
 // as he is. Each state is eased into: paused, it falls asleep in grey and
-// wakes the same way. Its size never changes. With reduced motion, one
+// wakes the same way. With reduced motion, one
 // still picture of the state.
 
 export const orbStyles = stylex.create({
@@ -137,35 +138,21 @@ const stateOf = (doing: Doing, asleep: boolean): OrbState => {
   return "idle";
 };
 
-/**
- * How loud he is now, 0 to 1: as the session plays him, or, for a line
- * said outside one, a voice's rise and fall at the pace of speech.
- */
-const hisLevel = (heard: number, at: number): number => {
-  if (heard > 0.01) {
-    return Math.min(1, heard * 2.2);
-  }
-  // Syllables, about five a second, in phrases that rise and fall, with a breath now and then.
-  const syllable = Math.abs(Math.sin(at / 100)) ** 0.6;
-  const phrase = 0.5 + 0.5 * Math.sin(at / 900);
-  const breath = Math.sin(at / 2300) > 0.85 ? 0.3 : 1;
-  return (0.25 + 0.75 * syllable * phrase) * breath;
-};
-
-/** What the Orb on the stage shows now: the one there is, read by it every frame. */
-const shown: { doing: Doing; asleep: boolean } = {
-  doing: "idle",
-  asleep: false,
-};
-
-/** How loud he is now, 0 to 1, for his Orb's mouth while he speaks. */
-const voiceNow = (): number => {
-  if (shown.asleep || shown.doing !== "speaking") {
+/** Both sources can go quiet between words. Silence is part of the phrase. */
+const conversationLevel = (
+  doing: Doing,
+  simulated?: number | (() => number)
+) => {
+  if (doing !== "speaking" && doing !== "listening") {
     return 0;
   }
-  // In the session, or a line said outside one (the guide), as it is heard.
-  const heard = Math.max(liveLevels().his, voiceLevel());
-  return hisLevel(heard, performance.now());
+  if (simulated !== undefined) {
+    return typeof simulated === "number" ? simulated : simulated();
+  }
+  if (doing === "listening") {
+    return Math.max(0, (micLevel() - 0.08) * 1.65);
+  }
+  return Math.max(liveLevels().his, voiceLevel()) * 2.2;
 };
 
 /** His orb's size: smaller on the screen he isn't the whole of, and smallest on a short window. */
@@ -186,7 +173,22 @@ const onShortChange = (listener: () => void): (() => void) => {
   };
 };
 
-const thinkingDots: OrbScene = (_, seconds, { think, reduced }) => {
+const conversationScene: OrbScene = (
+  parts,
+  seconds,
+  { think, reduced, focus, beat, speak }
+) => {
+  if (!reduced) {
+    // Lean toward the speaker. His own voice lifts him on stressed syllables.
+    const emphasis = beat * speak;
+    parts.sx *= 1 + 0.064 * focus + 0.018 * emphasis;
+    parts.sy *= 1 + 0.064 * focus + 0.052 * emphasis;
+    const [head] = parts.parts;
+    if (head) {
+      head.y += 0.064 * emphasis;
+      head.eh *= 1 + 0.13 * emphasis;
+    }
+  }
   if (think < 0.01) {
     return null;
   }
@@ -218,10 +220,13 @@ const thinkingDots: OrbScene = (_, seconds, { think, reduced }) => {
 export const StephenOrb = ({
   asleep = false,
   doing: own,
+  simulatedLevel,
   small = false,
 }: {
   asleep?: boolean;
   doing?: Doing;
+  /** Preview input from 0 to 1, fixed or sampled each frame, for either voice. */
+  simulatedLevel?: number | (() => number);
   /** Smaller, for a screen he isn't the whole of (the welcome). */
   small?: boolean;
 }) => {
@@ -233,18 +238,14 @@ export const StephenOrb = ({
     () => window.matchMedia(shortQuery).matches,
     () => false
   );
-  useEffect(() => {
-    shown.doing = doing;
-    shown.asleep = asleep;
-  }, [doing, asleep]);
   return (
     <div {...stylex.props(styles.orb)}>
       <AgentOrb
         follow
-        levelOf={voiceNow}
+        levelOf={() => (asleep ? 0 : conversationLevel(doing, simulatedLevel))}
         live
         palette={stephensPalette}
-        scene={thinkingDots}
+        scene={conversationScene}
         size={orbSize(small, short)}
         state={stateOf(doing, asleep)}
       />

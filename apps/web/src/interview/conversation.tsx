@@ -175,8 +175,6 @@ const styles = stylex.create({
     // No word left alone on a line of its own.
     textWrap: "balance",
   },
-  /** The orb's room while paused: the word under it takes no room, so the orb stays where it stood. */
-  held: { position: "relative" },
   speaker: {
     display: "flex",
     flexDirection: "column",
@@ -348,31 +346,25 @@ const Asking = ({
   // is in the transcript beside it (the owner's ask, 2026-11-26). Typing, nobody hears him: his
   // question stands under it, to be read.
   const talking = mode === "talk";
-  if (paused) {
-    // Paused where it stood: the same orb falls asleep, with the guide's pill on it, "Continue",
-    // to press (Grasp, 2026-11-30): not a word under it that says what is plain.
-    return (
-      <div aria-live="polite" {...stylex.props(styles.question, styles.held)}>
-        <OrbPress label={t`Continue`} onPress={onResume}>
-          <StephenOrb asleep />
-          <span aria-hidden="true" {...stylex.props(orbStyles.pill, fadeIn)}>
-            {t`Continue`}
-          </span>
-        </OrbPress>
-      </div>
-    );
-  }
-  if (loop.summary !== null) {
+  if (!paused && loop.summary !== null) {
     return <SpokenSummary changing={changing} onChange={onChange} />;
   }
   return (
     <div {...stylex.props(styles.speaker, !talking && styles.typed)}>
-      <div {...stylex.props(!talking && styles.typedOrb)}>
-        <OrbPress label={t`Pause`} onPress={onPause}>
-          <StephenOrb {...(opening ? { doing: "idle" as const } : {})} />
+      <div aria-live="polite" {...stylex.props(!talking && styles.typedOrb)}>
+        <OrbPress
+          label={paused ? t`Continue` : t`Pause`}
+          onPress={paused ? onResume : onPause}
+        >
+          <StephenOrb asleep={paused} doing={opening ? "idle" : loop.doing} />
+          {paused && (
+            <span aria-hidden="true" {...stylex.props(orbStyles.pill, fadeIn)}>
+              {t`Continue`}
+            </span>
+          )}
         </OrbPress>
       </div>
-      {talking || loop.line === "" || shown === null ? null : (
+      {paused || talking || loop.line === "" || shown === null ? null : (
         <div
           aria-live="polite"
           key={loop.saying}
@@ -381,7 +373,7 @@ const Asking = ({
           {shown}
         </div>
       )}
-      {talking && loop.line !== "" ? (
+      {!paused && talking && loop.line !== "" ? (
         // What he says is still given to a screen reader, once it rests.
         <div aria-live="polite" {...stylex.props(visuallyHidden)}>
           {loop.doing === "speaking" ? "" : loop.line}

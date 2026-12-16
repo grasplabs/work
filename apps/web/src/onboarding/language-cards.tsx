@@ -81,7 +81,9 @@ const languages = Object.entries(localeNames).flatMap(([code, name]) =>
 export const LanguageCards = ({
   chosen,
   onPick,
+  picture: Picture = FlagPicture,
 }: {
+  picture?: typeof FlagPicture;
   /** The language in use, when they come back to the step; never on a first visit. */
   chosen: Locale | null;
   onPick: (locale: Locale) => void;
@@ -121,7 +123,7 @@ export const LanguageCards = ({
               focusRing
             )}
           >
-            <FlagPicture lit={lit === code} locale={code} />
+            <Picture lit={lit === code} locale={code} />
             <span {...stylex.props(styles.name)}>
               {chosen === code ? (
                 <Icon icon={CheckIcon} label={t`Chosen`} />
