@@ -1073,15 +1073,23 @@ describe("the picked SharePoint libraries' content", () => {
     }
     await held(connectionId, salesDocs.id, files);
 
-    // A refusal of the item, as a revoked token or Conditional Access
-    // answers (the SDK can't tell a 401 from a 403).
+    // A refusal of the item or a token that expires during download
+    // must not be mistaken for an empty file.
     sharePoint.refused.add("refused");
     const refused = await contentOf(connectionId, salesDocs.id, files);
     sharePoint.refused.delete("refused");
+    sharePoint.expired.add("refused");
+    const expired = await contentOf(connectionId, salesDocs.id, files);
+    sharePoint.expired.delete("refused");
     const allowed = await contentsOf(connectionId, salesDocs.id, files);
 
-    expect({ refused, allowed: Object.fromEntries(allowed) }).toStrictEqual({
+    expect({
+      refused,
+      expired,
+      allowed: Object.fromEntries(allowed),
+    }).toStrictEqual({
       refused: "sync.provider_failed",
+      expired: "sync.provider_failed",
       allowed: Object.fromEntries(
         files.map((id) => [
           id,

@@ -27,6 +27,7 @@ import {
   maxDeliveryAttempts,
   outboxMax,
   pollIntervalMs,
+  syncTimeMs,
 } from "../src/events.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import {
@@ -741,46 +742,120 @@ describe("the Brain's sources", () => {
     });
   });
 
-  it("stops and polls only within a complete connection range, including revoked IDs between pages and at the end", async () => {
+  it("stops revoked IDs in gaps and at the end before polling every range in due order", async () => {
     const first = await connected("personal");
     const second = await connected("personal", owner, otherKey);
     const [left, right] = first < second ? [first, second] : [second, first];
     const leftSource = await readBefore("brain", left, notes, ["n1"]);
     const rightSource = await readBefore("brain", right, notes, ["n1"]);
+    await env.DB.prepare("UPDATE event_sources SET poll_at = 0 WHERE id = ?")
+      .bind(rightSource)
+      .run();
     const gap = `${left}-revoked`;
     const tail = `${right}-revoked`;
     await readBefore("brain", gap, notes, ["n1"]);
     await readBefore("brain", tail, notes, ["n1"]);
-    const page = async (
-      id: string,
-      after: string | null,
-      through: string | null
-    ) =>
-      await exports.default.syncBrainSources({
-        connections: [id],
-        range: { after, through },
-        syncs: [notes],
-        dropped: [],
-      });
-
-    await page(left, null, left);
-    const before = await exports.default.takeBrainPages();
+    const { next } = await exports.default.syncBrainSources({
+      connections: [left],
+      range: { after: null, through: left },
+      syncs: [notes],
+      dropped: [],
+    });
+    await expect(exports.default.takeBrainPages()).resolves.toStrictEqual([]);
     await expect(sources()).resolves.toStrictEqual(
       [left, gap, right, tail].map((id) => `brain ${id}:${notes}:`)
     );
-    expect([
-      idsOn(before, left).length,
-      idsOn(before, right).length,
-    ]).toStrictEqual([1, 0]);
-
-    await page(right, left, null);
+    await exports.default.syncBrainSources({
+      connections: [right],
+      range: { after: left, through: null, progress: next },
+      syncs: [notes],
+      dropped: [],
+    });
     const after = await exports.default.takeBrainPages();
     await expect(sourceIds()).resolves.toStrictEqual({
       [`brain ${left}:${notes}:`]: leftSource,
       [`brain ${right}:${notes}:`]: rightSource,
     });
-    expect(idsOn(after, left)).toStrictEqual(idsOn(before, left));
-    expect(idsOn(after, right)).toHaveLength(1);
+    expect([
+      idsOn(after, left).length,
+      idsOn(after, right).length,
+    ]).toStrictEqual([1, 1]);
+    expect(
+      sent
+        .filter(({ path }) => path.startsWith("/v1/notes"))
+        .map(({ headers }) => headers[samplePlacesHeader])
+    ).toStrictEqual(
+      right === second ? [otherKey, "a-key"] : ["a-key", otherKey]
+    );
+  });
+
+  it("skips a failed stop from the first range even when its source is due again", async () => {
+    const first = await connected("personal");
+    const second = await connected("personal", owner, otherKey);
+    const [left, right] = first < second ? [first, second] : [second, first];
+    const revoked = await readBefore("brain", right, notes, ["n1"]);
+    // Start at the tail and wrap back to the beginning.
+    const { next } = await steeredIndexes({
+      erase: async () => await Promise.reject(new Error("Index unavailable")),
+    }).syncBrainSources({
+      connections: [],
+      range: { after: left, through: null },
+      syncs: [notes],
+      dropped: [],
+    });
+    // A failed stop need not have succeeded in moving the poll past the lease.
+    await env.DB.prepare(
+      "UPDATE event_sources SET poll_at = 0, leased_until = NULL WHERE id = ?"
+    )
+      .bind(revoked)
+      .run();
+    await exports.default.syncBrainSources({
+      connections: [left],
+      range: { after: null, through: left, progress: next },
+      syncs: [notes],
+      dropped: [],
+    });
+    const taken = await exports.default.takeBrainPages();
+    expect(idsOn(taken, left)).toHaveLength(1);
+    expect(idsOn(taken, right)).toHaveLength(0);
+    await expect(sources()).resolves.toStrictEqual(
+      [left, right].map((id) => `brain ${id}:${notes}:`)
+    );
+  });
+
+  it("finishes revocations after the shared polling deadline and leaves due work for the next run", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    await readBefore("brain", `${personal}-revoked`, notes, ["n1"]);
+    const { next } = await exports.default.syncBrainSources({
+      connections: [personal],
+      range: { after: null, through: personal },
+      syncs: [notes],
+      dropped: [],
+    });
+    // Skipping the gap would allow a global poll before revocations there.
+    const skipped = await exports.default
+      .syncBrainSources({
+        connections: [],
+        range: { after: `${personal}-revoked`, through: null, progress: next },
+        syncs: [notes],
+        dropped: [],
+      })
+      .catch((error: unknown) => connectErrors.codeOf(error));
+    expect(skipped).toBe("connect.invalid");
+    vi.setSystemTime(Date.now() + syncTimeMs);
+    await exports.default.syncBrainSources({
+      connections: [],
+      range: { after: personal, through: null, progress: next },
+      syncs: [notes],
+      dropped: [],
+    });
+    await expect(sources()).resolves.toStrictEqual([
+      `brain ${personal}:${notes}:`,
+    ]);
+    await expect(exports.default.takeBrainPages()).resolves.toStrictEqual([]);
+    await syncBrain([personal], [notes]);
+    await expect(exports.default.takeBrainPages()).resolves.toHaveLength(1);
   });
 
   it("starts a source only of a sync core takes, on a personal connection or a shared one, and refuses a call that doesn't name the syncs", async () => {
@@ -868,6 +943,33 @@ describe("the Brain's sources", () => {
       reads: [],
       stopped: [{ type: notes, consumer: "brain", dropped: 1 }],
     });
+  });
+
+  it("ignores an earlier membership list when the sync now accepts admin picks alone", async () => {
+    const connectionId = await connected("shared");
+    await pickSites(connectionId, ["s1"]);
+    await env.DB.prepare(
+      "INSERT INTO brain_listings (connection_id, feed, due_at, listed_at) VALUES (?, 'brain-sites', 0, 0)"
+    )
+      .bind(connectionId)
+      .run();
+    const saved = await exports.default.pickSyncPlaces({
+      person: owner,
+      connectionId,
+      feed: "brain-sites",
+      from: ["s1"],
+      places: ["s1"],
+      audience: { kind: "everyone" },
+    });
+    const { picks } = await exports.default.syncBrainSources({
+      connections: [connectionId],
+      syncs: ["sample-places/brain-sites"],
+      dropped: [],
+    });
+    expect(saved.places).toStrictEqual(["s1"]);
+    expect(picks).toStrictEqual([
+      { connectionId, feed: "brain-sites", ...saved },
+    ]);
   });
 
   it("asks the app nothing more of a site an admin unpicks while the same call reads another, and hands over none of it", async () => {

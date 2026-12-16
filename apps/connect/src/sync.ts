@@ -393,7 +393,7 @@ export const pickSyncPlaces = async (
   const { person, connectionId, feed, from, places, audience } =
     syncErrors.parse("sync.invalid", pickSyncPlacesSchema, request);
   await refuseUnlessAdmin(env, person, connectionId, feed);
-  await pickableOrRefused(env, person, connectionId, feed);
+  const { listing } = await pickableOrRefused(env, person, connectionId, feed);
   const db = drizzle(env.DB);
   const changed = async (): Promise<never> => {
     await auditRefusal(
@@ -423,7 +423,14 @@ export const pickSyncPlaces = async (
   const effective = db
     .select({ place: syncPicks.place })
     .from(syncPicks)
-    .where(and(ofSync, effectivePick()));
+    .where(
+      and(
+        ofSync,
+        listing.kind === "picked" && listing.membership === true
+          ? effectivePick()
+          : undefined
+      )
+    );
   if (same) {
     // Nothing to change: still, never answer a page left open as if
     // what it shows were what is held.

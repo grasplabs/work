@@ -409,8 +409,8 @@ export interface SyncPollRequest {
  * Reads one page of `sync` on `connection`, as `request` says, in a fresh
  * isolate of its connector, as an event's poll is; its answer checked as
  * outside input (`syncPollResultSchemaOf`: its shape, its IDs and sizes,
- * no deletions in a listing, more only from another checkpoint), or
- * refused whole as a failed poll.
+ * listing deletions only for Brain items, more only from another
+ * checkpoint), or refused whole as a failed poll.
  */
 export const pollDeclaredSync = async (
   env: Env,
@@ -424,7 +424,10 @@ export const pollDeclaredSync = async (
   });
   let page: SyncPollResult | undefined;
   try {
-    page = syncPollResultSchemaOf(request).safeParse(answer).data;
+    page = syncPollResultSchemaOf({
+      ...request,
+      record: sync.declared.record,
+    }).safeParse(answer).data;
   } catch {
     // Reading it may throw on one nested deep.
     page = undefined;

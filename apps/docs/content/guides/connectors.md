@@ -1124,12 +1124,12 @@ Syncs keep a set of vendor records up to date a page at a time from a checkpoint
 **Modes, checkpoints and page guarantees:**
 
 - **Caller-driven modes:** The caller chooses `ctx.mode`; the connector never switches mode on its own.
-- **`listing`:** Reads every record starting from `ctx.checkpoint === null` with `deleted` empty. Capture the starting change/delta token **before** reading the first page and carry it in the listing checkpoint so the final listing page (`hasMore: false`) returns the initial `changes` checkpoint without missing concurrent edits.
+- **`listing`:** Reads every record starting from `ctx.checkpoint === null`. Leave `deleted` empty except for explicit refusals of [Brain items](#brain-items). Capture the starting change/delta token **before** reading the first page and carry it in the listing checkpoint so the final listing page (`hasMore: false`) returns the initial `changes` checkpoint without missing concurrent edits.
 - **`changes`:** Reads incremental updates and `deleted` IDs from a non-null `changes` checkpoint.
 - **Checkpoints and restarts:** Checkpoints are <= 4 KiB and should tag their mode. Throw `new ToolError(msg, { code: "restart" })` when a kept vendor token expires (e.g. translating `gone`/410, or `404` for a kept token) or a checkpoint is unrecognized so the caller discards it and restarts from a fresh `listing`. Let initial-page (`ctx.checkpoint === null`) errors fail normally instead of throwing `restart` (`restart` on `checkpoint === null` fails normally anyway). Throw a plain `Error` for a wrong-mode checkpoint (caller bug). Repeated restarts before any `changes` page succeeds back off (dropping to hourly after a second consecutive restart).
 - **Stateless pages and budgets:** Each page runs in a fresh isolate with no in-memory state between pages, within the 10-second poll timeout and 50-request isolate limit. Keep per-page fan-out (such as permission reads) bounded so a page finishes in time and hands remaining work to the next page via `checkpoint`.
 - **Page limits and folding:** Each page returns <= 100 `records` and <= 100 `deleted` IDs, and `hasMore: true` must advance `checkpoint`. Duplicate IDs in `records` keep the last entry; an ID present in both `records` and `deleted` is dropped from both (fold mixed vendor feeds by ID first so the latest entry wins).
-- **Dropping bad items:** Invalid/oversized individual records or deleted IDs are dropped and reported in `_meta["grasp-os/dropped"]` and `_meta["grasp-os/dropped-ids"]` rather than stalling the page: `listing` preserves named dropped IDs (and skips deletions if unnamed records were dropped), while any drop in `changes` applies the page and schedules a fresh `listing`.
+- **Dropping bad items:** Invalid/oversized individual records or deleted IDs are dropped and reported in `_meta["grasp-os/dropped"]` and `_meta["grasp-os/dropped-ids"]`. A `listing` preserves named dropped IDs and skips sweeping unseen items if unnamed records were dropped. Any drop in `changes` applies the page and schedules a fresh `listing`.
 
 ```ts items-sync.ts
 import { sync, ToolError, v } from "@grasp-os/sdk/connector";
@@ -1317,7 +1317,9 @@ export const messages = sync({
 
 A release sync with `record: brainItem` syncs mail, files and calendar events into the Brain (requires `ownReader` on `auth`).
 
-By default, an empty listing keeps previously indexed items. Set `confirmEmpty: true` only when two consecutive complete empty listings reliably mean that the source is empty. The Brain can then remove all previously synced items. A single empty listing never confirms removal.
+When a fresh check on the current listing page confirms an item is missing or access is denied, include its ID in `deleted`. The Brain removes that item immediately, even on a first listing with no readable records. A missing entry in a listing alone never qualifies as an explicit refusal. Authentication failures and throttling should fail the page.
+
+By default, an empty listing keeps unseen items. Set `confirmEmpty: true` only when two consecutive complete empty listings reliably mean that the source is empty. The Brain can then remove the remaining items.
 
 `brainItem` is a strict object:
 
@@ -1333,7 +1335,7 @@ By default, an empty listing keeps previously indexed items. Set `confirmEmpty: 
 - `itemId`: up to 8 unambiguous ID templates (<= 256 chars each, `/` or `:` separators, e.g. `["{message}", "{message}/{attachment}"]`) when IDs decompose into path parameters.
 - `free`: optional last-segment parameter under `{item}` or `itemId` parts for ephemeral child IDs looked up at read time (such as Gmail attachment IDs), never for independent containers or children with distinct readers.
 - `redirects`: allowed `*.<host>` storage redirect patterns for `content.routes` `GET`s.
-- `read: async ({ ids, args, deadline }, api) => ...`: returns `{ id, content, about?, version?, moved? }[]`, where `content` is `{ type: "text", text }`, `{ type: "file", contentType, base64 }`, or `null`. Include `version` whenever readers can change between listing and content read. If an item changed mid-read, return `content: null, moved: true` (with the new `version` if known) rather than bare `null` (which removes the item). Stop starting new reads at `deadline` and omit unread IDs so the Brain requests them next.
+- `read: async ({ ids, args, deadline }, api) => ...`: returns `{ id, content, about?, version?, moved?, unavailable? }[]`, where `content` is `{ type: "text", text }`, `{ type: "file", contentType, base64 }`, or `null`. Include `version` whenever readers can change between listing and content read. If an item changed mid-read, return `content: null, moved: true` (with the new `version` if known) rather than bare `null` (which removes the item). If access to an item is temporarily refused, return `{ id, content: null, unavailable: true }` to remove its copy and allow a later listing to restore it even at the same version. An authentication failure fails the read. Stop starting new reads at `deadline` and omit unread IDs so the Brain requests them next.
 
 Personal syncs may include `about` alongside message or event text (never on attachments, files, missing content or page records; `at` is ISO datetime with offset <= 64 chars; titles, threads and addresses <= 1,024 chars):
 

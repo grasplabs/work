@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { syncForStaff } from "../src/brain-sync.ts";
 import {
   cutOver,
   fileIn,
@@ -36,7 +37,7 @@ const migrateDrive = async (connectionId: string) => {
       "DELETE FROM brain_sync_sequences WHERE connection_id = ? AND feed = 'drive'"
     ).bind(connectionId),
     env.DB.prepare(
-      "UPDATE brain_sync_sources SET kind = 'file', place = 'own', cursor = 'delta', relist_cursor = 'previous', lease_id = 'stale', lease_until = 8640000000000000, leaves_owed = 1, added = 1 WHERE connection_id = ? AND feed = 'drive'"
+      "UPDATE brain_sync_sources SET kind = 'file', place = 'own', cursor = 'delta', relist_at = 8640000000000000, relist_cursor = 'previous', lease_id = 'stale', lease_until = 8640000000000000, leaves_owed = 1, added = 1 WHERE connection_id = ? AND feed = 'drive'"
     ).bind(connectionId),
     env.DB.prepare(
       "UPDATE brain_sync_items SET place = 'own', marker = 'old-etag-and-readers' WHERE connection_id = ? AND feed = 'drive'"
@@ -46,6 +47,12 @@ const migrateDrive = async (connectionId: string) => {
     ).bind(connectionId),
   ]);
   await cutOver("drive_sync");
+  const source = await env.DB.prepare(
+    "SELECT relist_at - last_success_at AS grace FROM brain_sync_sources WHERE connection_id = ? AND feed = 'drive'"
+  )
+    .bind(connectionId)
+    .first<{ grace: number }>();
+  expect(source?.grace).toBe(86_400_000);
 };
 
 describe("personal OneDrive through Microsoft Graph", () => {
@@ -75,7 +82,22 @@ describe("personal OneDrive through Microsoft Graph", () => {
         personal,
       });
       await settle(connectionId);
-      await expect(finds(owner.userId, memo)).resolves.toBeTruthy();
+      const visible = await finds(owner.userId, memo);
+      vi.useFakeTimers({
+        toFake: ["Date"],
+        now: Date.now() + 3 * 24 * 60 * 60_000,
+      });
+      try {
+        const overdue = await syncForStaff(env);
+        expect({
+          visible,
+          overdue: overdue.connections.some(
+            ({ feed, relistOverdue }) => feed === "drive" && relistOverdue
+          ),
+        }).toStrictEqual({ visible: true, overdue: true });
+      } finally {
+        vi.useRealTimers();
+      }
       // Expire the change token to force another whole listing over the
       // same empty index, this time in two pages.
       await sharePointHolds(subject, {

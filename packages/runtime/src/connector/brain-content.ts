@@ -44,7 +44,16 @@ export const syncContentResultSchemaOf = (ids: readonly string[]) =>
                 .max(syncItemLimits.versionLength)
                 .optional(),
               moved: z.literal(true).optional(),
+              unavailable: z.literal(true).optional(),
             })
+            .refine(
+              ({ unavailable, content, version, moved }) =>
+                unavailable === undefined ||
+                (content === null &&
+                  version === undefined &&
+                  moved === undefined),
+              "An unavailable item has no content or version"
+            )
             .refine(
               ({ about, content }) =>
                 about === undefined || content?.type === "text",

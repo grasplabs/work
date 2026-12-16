@@ -13,8 +13,14 @@ UPDATE `brain_sync_sources` SET
   `place` = CASE WHEN `feed` = 'drive' THEN '' ELSE `place` END,
   `kind` = NULL, `cursor` = NULL, `listing_open` = 0, `relist_cursor` = NULL,
   `relisting` = 0, `relist_catch_up` = 0, `relist_since` = NULL, `seen_in` = NULL,
-  `due_at` = 8640000000000000, `relist_at` = 8640000000000000,
+  `due_at` = 8640000000000000,
+  `relist_at` = coalesce(`relist_since`, `relist_at`),
   `lease_id` = NULL, `lease_until` = NULL,
   `added` = 0, `changed` = 0, `removed` = 0, `throttled` = 0
 WHERE (`provider` = 'google' AND `feed` = 'shared-drives' AND `kind` IS NOT NULL)
-   OR (`provider` = 'microsoft' AND `feed` = 'drive' AND `place` = 'own');
+   OR (`provider` = 'microsoft' AND `feed` = 'drive' AND `place` = 'own');--> statement-breakpoint
+-- Until Connect delivers the next listing, give existing SDK sources
+-- without a deadline one day from their last successful page.
+UPDATE `brain_sync_sources` SET `relist_at` = `last_success_at` + 86400000
+WHERE `kind` IS NULL AND `dropped` = 0 AND `last_success_at` IS NOT NULL
+  AND `relist_at` = 8640000000000000;

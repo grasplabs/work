@@ -1663,10 +1663,7 @@ const sequenceWrite = (
 const settle = async (
   applying: Applying,
   page: Applicable,
-  listing: Pick<
-    Source,
-    "listingOpen" | "relisting" | "relistAt" | "relistSince"
-  >,
+  listing: Pick<Source, "listingOpen" | "relisting" | "relistAt">,
   sequence: ReturnType<typeof sequenceWrite>
 ): Promise<void> => {
   const { env, db, write, outbox, budget, source, counts } = applying;
@@ -2862,6 +2859,7 @@ interface BrainPage {
   more: boolean;
   /** Whether this listing authoritatively accounts for the whole place. */
   complete: boolean;
+  listedAt: number | undefined;
   /** Each part's event's ID at connect, by its part. */
   events: Map<number, string>;
   /** When connect put the first of its parts in its outbox, on connect's clock. */
@@ -2911,6 +2909,7 @@ const pagesOf = (
       stream: payload.data.stream,
       more: payload.data.more,
       complete: payload.data.complete,
+      listedAt: payload.data.listedAt,
       events: new Map(),
       createdAt,
       records: [],
@@ -3112,6 +3111,8 @@ interface ContentRead {
   version?: string;
   /** Changed while it was read: none read, `version` the one it changed to. */
   moved?: true;
+  /** Access lost, even if the record itself hasn't changed. */
+  unavailable?: true;
 }
 
 /**
@@ -3224,7 +3225,8 @@ const behindWaitMs = 30 * 60_000;
  * with none, what the Brain holds of it left as it is (`withheld`). One
  * possibly behind the version named waits (`behind`), unless the page
  * has waited for it long enough (`waited`): then it is withheld too, and
- * given up (`givenUp`).
+ * given up (`givenUp`). Lost access removes the copy at once, even at
+ * the same version. Both cases leave the record without a hash.
  */
 const applyRead = async (
   applying: Applying,
@@ -3235,21 +3237,27 @@ const applyRead = async (
     ordered,
     waited,
   }: { narrowed: ReadonlySet<string>; ordered: boolean; waited: boolean }
-): Promise<{ behind: string[]; givenUp: string[] }> => {
-  const items: PresentItem[] = [];
+): Promise<{ behind: string[]; givenUp: string[]; unavailable: string[] }> => {
+  const items: PageItem[] = [];
   const withheld = new Set<string>();
   const behind: string[] = [];
   const givenUp: string[] = [];
+  const unavailable: string[] = [];
   for (const record of asked) {
     const read = contents.get(record.id);
-    const at =
-      read === undefined
-        ? undefined
-        : whereRead(record, read, applying.routes, ordered);
+    if (read === undefined) {
+      continue;
+    }
+    if (read.unavailable) {
+      items.push({ gone: true, id: record.id });
+      unavailable.push(record.id);
+      continue;
+    }
+    const at = whereRead(record, read, applying.routes, ordered);
     if (at === "behind") {
       (waited ? givenUp : behind).push(record.id);
     }
-    if (read === undefined || (at === "behind" && !waited)) {
+    if (at === "behind" && !waited) {
       continue;
     }
     if (at !== "at") {
@@ -3258,11 +3266,11 @@ const applyRead = async (
     items.push(recordItem(record, at === "at" ? read : null));
   }
   await apply(applying, { items, narrowed, withheld });
-  return { behind, givenUp };
+  return { behind, givenUp, unavailable };
 };
 
 /**
- * Has connect commit `ids` of `page`, content given up on, with no hash
+ * Has connect commit `ids` of `page`, unavailable or given up on, with no hash
  * (connect's `withholdSyncRecords`), so the next page that names them,
  * the daily relist's at the latest, hands them again: a call for each
  * request's worth of IDs, as a content read takes. Whether it did; false
@@ -3368,6 +3376,7 @@ const applyPageItems = async (
   const waited = applying.readAt.getTime() - page.createdAt >= behindWaitMs;
   const behind: string[] = [];
   const givenUp: string[] = [];
+  const unavailable: string[] = [];
   while (left.length > 0) {
     const asked = left.slice(0, connectorIsolateRequests);
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
@@ -3388,6 +3397,7 @@ const applyPageItems = async (
     });
     behind.push(...read.behind);
     givenUp.push(...read.givenUp);
+    unavailable.push(...read.unavailable);
     left = left.filter(({ id }) => !contents.has(id));
   }
   if (givenUp.length > 0) {
@@ -3395,9 +3405,9 @@ const applyPageItems = async (
       connectionId: page.connectionId,
       items: givenUp.length,
     });
-    if (!(await withholdRecords(applying, page, givenUp))) {
-      return false;
-    }
+  }
+  if (!(await withholdRecords(applying, page, [...givenUp, ...unavailable]))) {
+    return false;
   }
   if (behind.length > 0) {
     log.warn("brain.sync.content_behind", {
@@ -3412,35 +3422,27 @@ const applyPageItems = async (
 type PageOutcome = "applied" | "waits" | "refused";
 
 /**
- * Track the daily check in the same commit as the page. Connect always
- * delivers the last listing page, even when no records changed. Use the
- * first delivered page's outbox time, so lag applying it cannot make old
- * data look fresh. Changes between pages never reset the deadline. This
- * avoids reading every Connect index on each staff health request.
+ * Connect sends the last page even if no record changed. Track its
+ * schedule independently of permission to sweep. A first empty listing
+ * sets the next deadline but keeps the old items. Pages already queued
+ * at cutover have only their outbox time.
  */
 const listingAfter = async (source: Source, page: BrainPage) => {
-  const { listingOpen, relistAt, relisting, relistSince } = source;
+  const { listingOpen, relistAt, relisting } = source;
   if (page.stream !== "listing") {
-    return { listingOpen, relistAt, relisting, relistSince };
+    return { listingOpen, relistAt, relisting };
   }
-  const began = relistSince ?? new Date(page.createdAt);
-  const completed = !page.more && page.complete;
+  if (page.more) {
+    return { listingOpen, relistAt, relisting: !listingOpen };
+  }
+  const due = await relistDueAt(
+    { connectionId: page.connectionId, type: page.type, resource: page.place },
+    page.listedAt ?? page.createdAt
+  );
   return {
-    listingOpen: listingOpen && !completed,
-    relisting: !listingOpen && page.more,
-    relistSince: page.more ? began : null,
-    relistAt: completed
-      ? new Date(
-          await relistDueAt(
-            {
-              connectionId: page.connectionId,
-              type: page.type,
-              resource: page.place,
-            },
-            began.getTime()
-          )
-        )
-      : relistAt,
+    listingOpen: listingOpen && !page.complete,
+    relisting: false,
+    relistAt: new Date(due),
   };
 };
 
@@ -3833,7 +3835,7 @@ const syncAtConnect = async (
     .limit(brainDroppedMax);
   // Cover even an empty set, gaps between pages and the tail beyond
   // the last named ID. Those are exactly where revoked connections lie.
-  const erasable = new Set<string>();
+  const ranges = [];
   let offset = 0;
   do {
     const after = connections[offset - 1] ?? null;
@@ -3850,13 +3852,25 @@ const syncAtConnect = async (
               compareBrainConnections(connectionId, through) > 0
           );
     const places = dropped.splice(0, next < 0 ? dropped.length : next);
+    ranges.push({ after, through, page, places });
+  } while (offset < connections.length);
+
+  // Rotate the first range every tick so every range gets a turn at
+  // the shared listing window. Connect polls once the walk wraps around.
+  const first = Math.floor(Date.now() / pollMs) % ranges.length;
+  const erasable = new Set<string>();
+  let progress: BrainSourcesHeld["next"];
+  for (const { after, through, page, places } of [
+    ...ranges.slice(first),
+    ...ranges.slice(0, first),
+  ]) {
     spend(budget, 1);
     let answer: BrainSourcesHeld;
     try {
       // oxlint-disable-next-line no-await-in-loop -- one complete range at a time
       answer = await env.CONNECT.syncBrainSources({
         connections: page,
-        range: { after, through },
+        range: { after, through, progress },
         syncs: Object.keys(brainSyncsTaken),
         dropped: places,
       });
@@ -3864,6 +3878,7 @@ const syncAtConnect = async (
       log.warn("brain.sync.connect_failed", { errorName: errorName(error) });
       return undefined;
     }
+    progress = answer.next;
     // oxlint-disable-next-line no-await-in-loop -- bound the picks and listings kept at once
     await followBrainPlaces(env, db, budget, personal, answer);
     const held = new Set(answer.held.map(placeKeyOf));
@@ -3872,7 +3887,10 @@ const syncAtConnect = async (
         erasable.add(place);
       }
     }
-  } while (offset < connections.length);
+  }
+  if (progress !== undefined) {
+    return undefined;
+  }
   return { named: new Set(connections), personal, erasable };
 };
 

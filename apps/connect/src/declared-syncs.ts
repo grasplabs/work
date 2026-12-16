@@ -197,7 +197,8 @@ import { pausedWait } from "./tokens.ts";
 //   read again from the start, not resumed.
 // - A listing that saw nothing: as an outage or a token that lost its
 //   scope answers one, it may be no listing at all. The first finishes
-//   without deleting anything, and the changes read on from where
+//   without deleting unseen records. Explicit refusals of Brain items
+//   still reach core on each page. The changes read on from where
 //   it ends, so what changed between the checkpoint before it and its
 //   start is never read. Staging its last page says so (sync-index.ts
 //   `emptyListing`), and the audit log records it with that page's
@@ -262,6 +263,7 @@ const partBaseLength = utf8Length(
     stream: "deletions",
     more: false,
     complete: false,
+    listedAt: Number.MAX_SAFE_INTEGER,
     source: "00000000-0000-0000-0000-000000000000",
   } satisfies BrainPagePart)
 );
@@ -563,7 +565,10 @@ export const relistReadAt = async (
  * told as the listing it is, whether that stream has more pages, whether
  * it ends a complete listing, and the source that read it.
  */
-type BrainTold = Pick<BrainPagePart, "stream" | "more" | "complete" | "source">;
+type BrainTold = Pick<
+  BrainPagePart,
+  "stream" | "more" | "complete" | "source" | "listedAt"
+>;
 
 /**
  * What a page of `source`, read from `stream` with `hasMore` after it,
@@ -576,7 +581,11 @@ type BrainTold = Pick<BrainPagePart, "stream" | "more" | "complete" | "source">;
 const toldOf = (
   source: Pick<EventSource, "consumer" | "id">,
   stream: IndexStream | "deletions",
-  { hasMore, complete }: { hasMore: boolean; complete: boolean }
+  {
+    hasMore,
+    complete,
+    listedAt,
+  }: { hasMore: boolean; complete: boolean; listedAt?: number | undefined }
 ): BrainTold | undefined => {
   if (source.consumer !== "brain") {
     return undefined;
@@ -585,6 +594,7 @@ const toldOf = (
     stream: stream === "relist" ? "listing" : stream,
     more: hasMore,
     complete,
+    ...(listedAt === undefined ? {} : { listedAt }),
     source: source.id,
   };
 };
@@ -948,6 +958,7 @@ export const readSyncPage = async (
     leaseEnds,
     readAt,
     whole: isWhole(page, mode),
+    record: sync.declared.record,
     confirmEmpty:
       source.consumer === "brain" && sync.declared.confirmEmpty === true,
     records: hashed,
@@ -970,6 +981,7 @@ export const readSyncPage = async (
   const brain = toldOf(source, began.stream, {
     hasMore: page.hasMore,
     complete: staged.complete === true,
+    listedAt: staged.listedAt,
   });
   // A listing's end is told the Brain even where nothing it saw changed,
   // so core knows the listing ended (`brainPagePartSchema`): its relist's

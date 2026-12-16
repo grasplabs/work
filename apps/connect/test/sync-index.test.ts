@@ -714,7 +714,7 @@ describe("a sync source's index", () => {
     });
   });
 
-  it("refuses a record that is part of itself, and a listing's or relist's page that deletes", async () => {
+  it("refuses a record that is part of itself and ordinary listings or relists that delete", async () => {
     const index = freshSource();
     await apply(index, await listing(index, [await record("m1")]));
     await apply(index, await changes(index, [], { checkpoint: "c1" }));
@@ -1250,6 +1250,56 @@ describe("a sync source's index", () => {
     ).resolves.toMatchObject([{ checkpoint: null }, null]);
   });
 
+  it("passes a Brain listing's explicit refusals to core even at cutover and keeps unseen files pending confirmation", async () => {
+    const index = freshSource();
+    const refused = await stage(index, {
+      ...(await listing(index, [])),
+      record: "brainItem",
+      confirmEmpty: true,
+      deleted: ["before-cutover"],
+    });
+    expect(refused.deleted).toStrictEqual(["before-cutover"]);
+    expect(refused.complete).toBeUndefined();
+    await index().commit(refused.pageId);
+
+    await listAll(index, [await records(["private", "unseen"])]);
+    const relisted = await stage(index, {
+      ...(await relist(index, [])),
+      record: "brainItem",
+      confirmEmpty: true,
+      deleted: ["private"],
+    });
+    expect({
+      deleted: relisted.deleted,
+      complete: relisted.complete,
+      kept: relisted.emptyListing,
+    }).toStrictEqual({ deleted: ["private"], complete: undefined, kept: 1 });
+    await index().commit(relisted.pageId);
+    await expect(
+      index().held(index.source, ["private", "unseen"], [])
+    ).resolves.toStrictEqual(["unseen"]);
+    await expect(deletionsPage(index)).resolves.toBeNull();
+  });
+
+  it("applies a fresh permission refusal even after an intervening change during a relist", async () => {
+    const index = freshSource();
+    await apply(index, await relist(index, [], { checkpoint: "r2" }));
+    await apply(
+      index,
+      await changes(index, [await record("a")], { checkpoint: "c1" })
+    );
+    const page = await apply(index, {
+      ...(await relist(index, [])),
+      record: "brainItem",
+      confirmEmpty: true,
+      deleted: ["a"],
+    });
+    expect(page).toStrictEqual({ changed: [], deleted: ["a"] });
+    await expect(index().held(index.source, ["a"], [])).resolves.toStrictEqual(
+      []
+    );
+  });
+
   it("reconciles an empty drive only after two whole listings, counting a committed listing once", async () => {
     const index = freshSource();
     await listAll(index, [await records(["a", "b"])]);
@@ -1284,6 +1334,38 @@ describe("a sync source's index", () => {
     await expect(drainDeletions(index)).resolves.toStrictEqual(["a", "b"]);
   });
 
+  it("keeps a named drop without shielding unrelated deletions on a non-empty drive", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["gone", "kept", "present"])]);
+    await apply(index, {
+      ...(await relist(index, [], { checkpoint: "r2" })),
+      confirmEmpty: true,
+      kept: ["kept"],
+    });
+    const last = await stage(index, {
+      ...(await relist(index, [await record("present")])),
+      confirmEmpty: true,
+    });
+    expect(last.complete).toBeTruthy();
+    await index().commit(last.pageId);
+    await expect(drainDeletions(index)).resolves.toStrictEqual(["gone"]);
+  });
+
+  it("agrees at staging and commit that a named drop cannot confirm emptiness", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a"])]);
+    const empty = async () => ({
+      ...(await listing(index, [])),
+      confirmEmpty: true,
+    });
+    await apply(index, await empty());
+    const named = await stage(index, { ...(await empty()), kept: ["unknown"] });
+    expect(named.complete).toBeUndefined();
+    await index().commit(named.pageId);
+    await apply(index, await empty());
+    await expect(deletionsPage(index)).resolves.toBeNull();
+  });
+
   it("starts confirmation over after a cut listing, a named drop or a change that brought a record", async () => {
     const index = freshSource();
     await listAll(index, [await records(["a"])]);
@@ -1301,7 +1383,13 @@ describe("a sync source's index", () => {
     await apply(index, await empty());
     await apply(index, await empty());
     await expect(deletionsPage(index)).resolves.toBeNull();
-    await apply(index, { ...(await empty()), kept: ["unknown"] });
+    await apply(index, {
+      ...(await empty()),
+      kept: ["unknown"],
+      hasMore: true,
+      checkpoint: "next",
+    });
+    await apply(index, await empty());
     await apply(index, await empty());
     await expect(deletionsPage(index)).resolves.toBeNull();
     await apply(
@@ -1608,6 +1696,7 @@ describe("a sync source's index", () => {
             ["relist_failures", 0],
             ["relist_cut", 0],
             ["relist_after", null],
+            ["can_confirm_empty", 0],
             ["last_listing_empty", 0],
           ],
         ],

@@ -28,8 +28,8 @@ import { graphHost } from "./graph.ts";
 // What goes away: an entry with the `deleted` facet, one that is a
 // shortcut to another drive's item (`remoteItem`), and one of another
 // drive. A change's page names them in `deleted`; a listing leaves them
-// out, as it says what there is. Folders are no items: a deleted one's ID
-// in `deleted` is one the Brain never held.
+// out. A live permission read that refuses a file or finds it gone names
+// it in `deleted` in either mode, even on an otherwise empty listing.
 //
 // NEEDS A REAL TENANT TO CONFIRM (not documented by Microsoft): that a
 // delta token read again answers the same entries in the same order (a
@@ -113,7 +113,7 @@ export const restart = (why: string): ToolError =>
 export const codeOf = (error: unknown): string | undefined =>
   error instanceof ToolError ? error.details?.code : undefined;
 
-/** OneDrive refused this item. A 401 fails the whole read, as does a throttle. */
+/** Graph refused this item. A 401 fails the whole read, as does a throttle. */
 export const itemForbidden = (error: unknown): boolean =>
   error instanceof ToolError && error.accessStatus === 403;
 
@@ -496,7 +496,8 @@ const isFile = (entry: Entry): boolean =>
  */
 const said = async (
   { driveId, readersOf }: OpenDrive,
-  entries: readonly Entry[]
+  entries: readonly Entry[],
+  mode: "listing" | "changes"
 ) => {
   const lastAt = new Map(entries.map((entry, index) => [entry.id, index]));
   const files = [...lastAt.values()]
@@ -528,7 +529,7 @@ const said = async (
     if (entry === undefined || index >= passed) {
       continue;
     }
-    if (isGone(driveId, entry) || readers === "gone") {
+    if (readers === "gone" || (mode === "changes" && isGone(driveId, entry))) {
       deleted.push(entry.id);
     } else if (readers !== undefined && readers !== "late") {
       records.push(itemOf(entry, readers));
@@ -611,12 +612,16 @@ const listed = async (
   }
   const onward = tokenOf(end);
   const portion = portionOf(page, position?.listing.after ?? null);
-  // A listing says what there is: what is gone is left out.
-  const { records, passed } = await said(open, portion.entries);
+  const { records, deleted, passed } = await said(
+    open,
+    portion.entries,
+    "listing"
+  );
   const rest = restOf(page, portion, passed);
   /** Where the listing goes on: in this Graph page, its next, or its changes. */
   const goOn = (checkpoint: Position) => ({
     records,
+    deleted,
     checkpoint: JSON.stringify(checkpoint),
     hasMore: "listing" in checkpoint,
   });
@@ -687,7 +692,11 @@ const changed = async (
   }
   const onward = tokenOf(end);
   const portion = portionOf(page, after);
-  const { records, deleted, passed } = await said(open, portion.entries);
+  const { records, deleted, passed } = await said(
+    open,
+    portion.entries,
+    "changes"
+  );
   const rest = restOf(page, portion, passed);
   const current: Changes =
     feed.perFileSharing &&
@@ -753,30 +762,32 @@ const isFileIn = (driveId: string, item: FoundItem): boolean => {
 };
 
 /**
- * The bytes of the file `id` of `drive`, or null where there are none to
- * read: gone, blocked from download, or past what connect's egress reads
- * of one answer (`too_large`), whatever Graph said of its size.
+ * A OneDrive file can become readable again with the same eTag and readers.
+ * Keep a refusal distinct from a permanent skip such as an oversized file.
  */
+const unavailableIn = (drive: DriveFiles, error: unknown): boolean =>
+  drive.perFileSharing === true &&
+  (codeOf(error) === "not_found" || itemForbidden(error));
+
+/** The bytes, a OneDrive refusal, or null where the download is skipped. */
 const downloadOf = async (
   api: Api,
   drive: DriveFiles,
   id: string
-): Promise<Uint8Array | null> => {
+): Promise<Uint8Array | "unavailable" | null> => {
   try {
     // Graph redirects to the file's storage, which the egress follows.
-    return await api.get(drive.routes.content, {
+    const bytes = await api.get(drive.routes.content, {
       path: { ...drive.path, item: id },
       as: "bytes",
     });
+    return bytes.byteLength > maxFileBytes ? null : bytes;
   } catch (error) {
+    if (unavailableIn(drive, error)) {
+      return "unavailable";
+    }
     const code = codeOf(error);
-    if (
-      code === "not_found" ||
-      (drive.perFileSharing
-        ? itemForbidden(error)
-        : code === "access_denied") ||
-      code === "too_large"
-    ) {
+    if (code === "not_found" || itemForbidden(error) || code === "too_large") {
       return null;
     }
     throw error;
@@ -805,10 +816,10 @@ const fileMetadata = async (api: Api, drive: DriveFiles, id: string) => {
       contentType: item.file?.mimeType ?? unknownType,
     };
   } catch (error) {
-    if (
-      codeOf(error) === "not_found" ||
-      (drive.perFileSharing && itemForbidden(error))
-    ) {
+    if (unavailableIn(drive, error)) {
+      return "unavailable" as const;
+    }
+    if (codeOf(error) === "not_found") {
       return null;
     }
     throw error;
@@ -821,8 +832,8 @@ const fileMetadata = async (api: Api, drive: DriveFiles, id: string) => {
  * another drive or in none, empty, past `maxFileBytes` as Graph says or
  * as connect's egress finds, one Graph no longer has, or one whose
  * download it refuses); "later" where it would take the read past `room`
- * bytes or past `deadline`; and the requests it took. A 403 on either
- * OneDrive metadata check withholds this file alone. SharePoint still
+ * bytes or past `deadline`; and the requests it took. A 403 or 404 during
+ * a OneDrive read marks this file alone unavailable. SharePoint still
  * fails the read on a refusal of the item itself.
  */
 const contentOf = async (
@@ -834,6 +845,7 @@ const contentOf = async (
   content: BrainContent["content"] | "later";
   version?: string;
   moved?: true;
+  unavailable?: true;
   requests: number;
 }> => {
   const named = itemId["~standard"].validate(id);
@@ -841,6 +853,9 @@ const contentOf = async (
     return { content: null, requests: 0 };
   }
   const item = await fileMetadata(api, drive, id);
+  if (item === "unavailable") {
+    return { content: null, unavailable: true, requests: 1 };
+  }
   if (item?.readable !== true) {
     return { content: null, requests: 1 };
   }
@@ -852,7 +867,10 @@ const contentOf = async (
     return { content: "later", requests: 1 };
   }
   const bytes = await downloadOf(api, drive, id);
-  if (bytes === null || bytes.byteLength > maxFileBytes) {
+  if (bytes === "unavailable") {
+    return { content: null, unavailable: true, requests: 2 };
+  }
+  if (bytes === null) {
     return { content: null, requests: 2 };
   }
   // Larger than Graph said: left for a read with room for it.
@@ -866,6 +884,9 @@ const contentOf = async (
       return { content: "later", requests: 2 };
     }
     const current = await fileMetadata(api, drive, id);
+    if (current === "unavailable") {
+      return { content: null, unavailable: true, requests: 3 };
+    }
     if (current?.version === undefined) {
       return { content: null, requests: 3 };
     }
@@ -933,6 +954,7 @@ export const driveContent = async (
       content: each.content,
       ...(each.version === undefined ? {} : { version: each.version }),
       ...(each.moved === true ? { moved: true } : {}),
+      ...(each.unavailable === true ? { unavailable: true } : {}),
     });
     left -= each.requests;
     room -=

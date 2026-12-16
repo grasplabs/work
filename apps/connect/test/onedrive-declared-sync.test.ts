@@ -128,9 +128,11 @@ const page = async (
   mode: Mode,
   checkpoint: string | null
 ) => {
-  const read = syncPollResultSchemaOf({ mode, cursor: checkpoint }).parse(
-    await poll(connectionId, mode, checkpoint)
-  );
+  const read = syncPollResultSchemaOf({
+    mode,
+    cursor: checkpoint,
+    record: "brainItem",
+  }).parse(await poll(connectionId, mode, checkpoint));
   return {
     ...read,
     records: read.records.map((record) => keptRecordSchema.parse(record)),
@@ -436,6 +438,7 @@ describe("a person's own OneDrive as the Brain's items", () => {
 
     const kept = fresh();
     const listing = await readOn(connectionId, kept);
+    expect(listing.flatMap(({ deleted }) => deleted)).toStrictEqual([]);
     const records = listing.flatMap(({ records: each }) => each);
     const contents = await contentOf(
       connectionId,
@@ -987,6 +990,10 @@ describe("who reads each file of a person's own OneDrive", () => {
         : undefined;
     };
     const listed = await readOn(connectionId, fresh());
+    expect(listed.flatMap(({ deleted }) => deleted)).toStrictEqual([
+      "refused",
+      "vanished",
+    ]);
     const declared = listed.flatMap(({ records }) => records);
     const me = owner();
     const them = { kind: "account", id: colleague };
@@ -1435,6 +1442,9 @@ describe("a person's own OneDrive's content", () => {
     ]);
     const downloads = internet.sent.filter(({ host }) => host === storageHost);
     expect({
+      unavailable: contents
+        .filter((item) => item.unavailable)
+        .map(({ id }) => id),
       contents: byId(contents, "content"),
       asked: sentToGraph()
         .map(({ path }) => path)
@@ -1444,6 +1454,7 @@ describe("a person's own OneDrive's content", () => {
         token: headers.authorization,
       })),
     }).toStrictEqual({
+      unavailable: ["gone"],
       contents: {
         plan: {
           type: "file",
@@ -1477,8 +1488,8 @@ describe("a person's own OneDrive's content", () => {
     };
     const read = await contentOf(connectionId, ids);
     expect(read).toStrictEqual([
-      { id: "before", content: null },
-      { id: "after", content: null },
+      { id: "before", content: null, unavailable: true },
+      { id: "after", content: null, unavailable: true },
       {
         id: "next",
         version: '"{next},1"',
@@ -1567,7 +1578,7 @@ describe("a person's own OneDrive's content", () => {
       { id: "edited", version: '"{edited},2"', content: null, moved: true },
       { id: "moved", content: null },
       { id: "unknown", content: null },
-      { id: "blocked", content: null },
+      { id: "blocked", content: null, unavailable: true },
     ]);
     expect(
       internet.sent

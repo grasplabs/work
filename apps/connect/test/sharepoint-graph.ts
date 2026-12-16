@@ -144,6 +144,8 @@ export interface SharePoint {
   refused: Set<string>;
   /** IDs whose download alone Graph refuses (403): a file blocked from download. */
   blocked: Set<string>;
+  /** Graph rejects the connection token on this file's download. */
+  expired: Set<string>;
   /**
    * IDs of deleted items Graph answers as its delta last said them, the
    * `deleted` facet included, rather than as not found.
@@ -166,6 +168,7 @@ export const sharePoint: SharePoint = {
   sizes: {},
   refused: new Set(),
   blocked: new Set(),
+  expired: new Set(),
   answersDeleted: new Set(),
   throttledDeltas: 0,
   gone: {},
@@ -264,6 +267,7 @@ export const reset = (): void => {
   sharePoint.sizes = {};
   sharePoint.refused = new Set();
   sharePoint.blocked = new Set();
+  sharePoint.expired = new Set();
   sharePoint.answersDeleted = new Set();
   sharePoint.throttledDeltas = 0;
   sharePoint.gone = {};
@@ -405,6 +409,12 @@ const driveCall = (library: Library, rest: string, url: URL): Response => {
   }
   if (content === undefined) {
     return itemCall(library, decodeURIComponent(item), url);
+  }
+  if (sharePoint.expired.has(item)) {
+    return Response.json(
+      { error: { code: "InvalidAuthenticationToken" } },
+      { status: 401 }
+    );
   }
   if (sharePoint.refused.has(item) || sharePoint.blocked.has(item)) {
     return accessDenied();

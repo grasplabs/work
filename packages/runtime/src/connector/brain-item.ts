@@ -146,6 +146,8 @@ export interface BrainContent {
   about?: SyncAbout;
   version?: string;
   moved?: true;
+  /** Access lost. Remove any copy and retry even an unchanged record. */
+  unavailable?: true;
 }
 
 // Shared by support desks and automated senders. Delivery through one
@@ -379,6 +381,9 @@ export const fitContents = (
         ...(about === undefined ? {} : { about }),
         ...version,
         ...moved,
+        ...(isRecord(each) && each.unavailable === true
+          ? { unavailable: true }
+          : {}),
       });
     } else if (kept.length === 0) {
       // Answered with none, which takes its own bytes of what's left: at

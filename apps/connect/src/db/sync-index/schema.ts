@@ -86,6 +86,10 @@ export const state = sqliteTable("state", {
     .notNull()
     .default(false),
   relistAfter: integer("relist_after"),
+  /** Every page of this listing so far permits empty confirmation. */
+  canConfirmEmpty: integer("can_confirm_empty", { mode: "boolean" })
+    .notNull()
+    .default(false),
   /** A whole empty listing committed, with no records read since. */
   lastListingEmpty: integer("last_listing_empty", { mode: "boolean" })
     .notNull()
@@ -129,10 +133,7 @@ export const staged = sqliteTable("staged", {
   checkpoint: text(),
   checkpointDigest: text("checkpoint_digest"),
   hasMore: integer("has_more", { mode: "boolean" }).notNull(),
-  /**
-   * Whether the page was whole (runtime/connector's `isWhole`). For a
-   * drive that confirms emptiness, even a named drop makes it incomplete.
-   */
+  /** Whether every record left out has a known ID (`isWhole`). */
   whole: integer({ mode: "boolean" }).notNull().default(true),
   /** Whether a second whole empty listing can confirm this place is empty. */
   confirmEmpty: integer("confirm_empty", { mode: "boolean" })

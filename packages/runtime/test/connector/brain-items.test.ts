@@ -90,7 +90,10 @@ const folderDocs = tool({
 });
 
 /** What the sync's read answers as its records, whatever they are. */
-let listed: unknown[] = [];
+let listed: { records: unknown[]; deleted: string[] } = {
+  records: [],
+  deleted: [],
+};
 
 /** A document's text, as the vendor answers it. */
 const Text = v.object({ text: v.string() });
@@ -129,7 +132,8 @@ const docsSync = (
       await Promise.resolve({
         // SAFETY: what a connector's code might answer, whatever its types say.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        records: listed as never[],
+        records: listed.records as never[],
+        deleted: listed.deleted,
         checkpoint: "c",
         hasMore: false,
       }),
@@ -176,8 +180,8 @@ const rpc = async (
 };
 
 /** The listing's page of the folder `front`, as connect takes it, the sync answering `records`. */
-const pageOf = async (records: unknown[]) => {
-  listed = records;
+const pageOf = async (records: unknown[], deleted: string[] = []) => {
+  listed = { records, deleted };
   const { result, error } = await rpc(store, "events/poll", {
     name: "docs",
     arguments: { folder: "front" },
@@ -185,9 +189,11 @@ const pageOf = async (records: unknown[]) => {
     _meta: { [syncModeMetaKey]: "listing" },
   });
   expect(error).toBeUndefined();
-  return syncPollResultSchemaOf({ mode: "listing", cursor: null }).parse(
-    result
-  );
+  return syncPollResultSchemaOf({
+    mode: "listing",
+    cursor: null,
+    record: store.manifest.events?.docs?.record,
+  }).parse(result);
 };
 
 /** A Brain item that fits, with `changes`. */
@@ -657,6 +663,16 @@ describe("a sync of Brain items' definition", () => {
 
 describe("a Brain item's readers, never more than the source said", () => {
   withVendor();
+
+  it("reports explicit refusals on a listing and drops conflicting or invalid IDs", async () => {
+    const page = await pageOf([item("a"), item("b")], ["a", "c", "c", ""]);
+    expect(page.records).toStrictEqual([item("b")]);
+    expect(page.deleted).toStrictEqual(["c"]);
+    expect(page._meta).toStrictEqual({
+      [droppedEventsMetaKey]: 2,
+      [droppedIdsMetaKey]: ["a"],
+    });
+  });
 
   it("drop each reader that isn't one of the four shapes alone, and keep the rest", async () => {
     const page = await pageOf([

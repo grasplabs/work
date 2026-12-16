@@ -717,7 +717,8 @@ const syncPageSchema = z
  * What a connector answers to `events/poll` of a sync (`sync: true`) in
  * `mode` from `cursor`, as connect takes it. At most `maxPollEvents`
  * records, each an object with its `id`, of at most `maxEventDataBytes`
- * of JSON; at most as many IDs of records gone, none in a listing; the
+ * of JSON; at most as many IDs of records gone (only explicit refusals
+ * for Brain items in a listing, as the manifest allows); the
  * checkpoint the next poll goes on from, as its `cursor`, which with
  * `hasMore` is another than `cursor`; how many records the connector's
  * server left out (`droppedEventsMetaKey`), and the IDs of those it could
@@ -745,14 +746,17 @@ const syncPageSchema = z
 export const syncPollResultSchemaOf = ({
   mode,
   cursor,
+  record,
 }: {
   mode: (typeof syncModes)[number];
   cursor: string | null;
+  record?: EventManifest["record"];
 }) =>
   syncPageSchema
     .refine(
-      ({ deleted }) => mode === "changes" || deleted.length === 0,
-      "A listing says what there is: it names no deleted IDs"
+      ({ deleted }) =>
+        mode === "changes" || record === "brainItem" || deleted.length === 0,
+      "Only a Brain listing can report explicit item refusals"
     )
     .refine(
       (result) => !result.hasMore || result.cursor !== cursor,

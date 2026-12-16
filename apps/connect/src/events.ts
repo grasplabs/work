@@ -1,6 +1,7 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   brainDeltaRequestSchema,
+  brainDroppedMax,
   brainSourcesSchema,
   connectErrors,
   connectorEventDayMs,
@@ -181,8 +182,8 @@ import { accessTokenFor, markIfGrantLacks, pausedWait } from "./tokens.ts";
 // - Someone but core naming a connection for the Brain: these are RPC
 //   methods of connect's entrypoint, which only core reaches, through
 //   its service binding. Core names every connection in each range it
-//   sends. A revoked one stops in its range, and another range's call
-//   never stops or polls it, even if discovery stops part-way.
+//   sends. A revoked one stops in its range. Only a complete walk polls,
+//   excluding failed stops from every range, even if their lease failed.
 // - A sync core can't apply read for it: core names the syncs it takes
 //   each time too, and connect reads no other. One it stops naming is
 //   wanted nowhere, so that call's reconcile stops its sources, their
@@ -2933,8 +2934,7 @@ const dueSources = async (
   places: Places,
   reading: boolean,
   polled: readonly string[],
-  spent: readonly string[],
-  scope?: SQL
+  spent: readonly string[]
 ) => {
   // A declared event's type starts with its connector's name and the
   // separator; connect's own types have no separator, so nothing.
@@ -2961,7 +2961,6 @@ const dueSources = async (
       .where(
         and(
           eq(eventSources.consumer, consumer),
-          scope,
           consumerMayRead(consumer, sourceAtSql),
           lte(eventSources.pollAt, new Date()),
           not(connectionOwnerErased()),
@@ -3017,8 +3016,7 @@ const pollDue = async (
   budget: RequestBudget,
   until: number,
   classesOn: readonly CompanyToolClass[],
-  skipped: readonly string[],
-  scope?: SQL
+  skipped: readonly string[]
 ): Promise<void> => {
   const db = drizzle(env.DB);
   let room = outboxMax - (await outboxHeld(env.DB, consumer));
@@ -3030,15 +3028,7 @@ const pollDue = async (
   const places: Places = { prime: primesPerSync, read: readsPerSync };
   const polled: string[] = [...skipped];
   const refusals: Refusals = { classesOn, stopped: new Set() };
-  let due = await dueSources(
-    env.DB,
-    consumer,
-    places,
-    reading,
-    polled,
-    [],
-    scope
-  );
+  let due = await dueSources(env.DB, consumer, places, reading, polled, []);
   for (let next = due.shift(); next !== undefined; next = due.shift()) {
     const { source, connection, place } = next;
     if (budget.left < requestsPerPrime) {
@@ -3138,8 +3128,7 @@ const pollDue = async (
         places,
         reading,
         polled,
-        shares.spent(),
-        scope
+        shares.spent()
       );
     }
   }
@@ -3362,7 +3351,15 @@ const brainPicksOf = async (
 ): Promise<BrainSourcesHeld["picks"]> => {
   const picking = [...new Set(syncs)].flatMap((type) => {
     const sync = declaredSyncOf(type);
-    return sync?.declared.places?.kind === "picked" ? [sync] : [];
+    return sync?.declared.places?.kind === "picked"
+      ? [
+          {
+            name: sync.name,
+            manifest: sync.connector.manifest,
+            membership: sync.declared.places.membership,
+          },
+        ]
+      : [];
   });
   const named = [...new Set(ids)];
   if (named.length === 0 || picking.length === 0) {
@@ -3391,12 +3388,13 @@ const brainPicksOf = async (
         connectionId: syncPicks.connectionId,
         feed: syncPicks.feed,
         place: syncPicks.place,
+        effective: effectivePick().mapWith(Boolean),
       })
       .from(syncPicks)
-      .where(and(among(syncPicks.connectionId, named), effectivePick())),
+      .where(among(syncPicks.connectionId, named)),
   ]);
   return shared.flatMap(({ id, version, server, provider }) =>
-    picking.flatMap(({ name, connector: { manifest } }) =>
+    picking.flatMap(({ name, manifest, membership }) =>
       server === manifest.name && provider === manifest.provider
         ? [
             {
@@ -3405,7 +3403,10 @@ const brainPicksOf = async (
               version: version ?? 0,
               places: picked
                 .filter(
-                  (pick) => pick.connectionId === id && pick.feed === name
+                  (pick) =>
+                    pick.connectionId === id &&
+                    pick.feed === name &&
+                    (membership !== true || pick.effective)
                 )
                 .map(({ place }) => place),
             },
@@ -3424,10 +3425,10 @@ const brainPicksOf = async (
  * Brain source in the range is stopped, its index erased and its waiting pages
  * with it, before this call returns. Then what core's copy follows is
  * read (`brainPicksOf`, brain-listings.ts `brainListedOf`), and which dropped places a stop that failed left
- * read (`heldOf`), and the sources are polled, with a budget, a time and
- * places of their own, into the Brain's lane of the outbox (`laneOf`), as
- * much as that lane has room for: a big listing for the Brain never holds
- * a workflow's events back, nor the reverse.
+ * read (`heldOf`). The last range polls in global due order with the
+ * time and requests left after all listings. It fills only the Brain's
+ * lane of the outbox (`laneOf`), so a big listing for the Brain never
+ * holds a workflow's events back, nor the reverse.
  */
 export const syncBrainSources = async (
   env: Env,
@@ -3443,32 +3444,45 @@ export const syncBrainSources = async (
       brainPlaceKey(connectionId, feed, place)
     )
   );
-  const budget = requestBudget(requestsPerSync);
-  const ends = Date.now() + syncTimeMs;
-  // Its listings first, so this call starts and stops sources by what
-  // they found: within a connector's share of the call's time, as one
-  // connector's reads (brain-listings.ts).
-  await listBrainPlaces(
-    env,
-    named,
-    budget,
-    Math.min(ends, Date.now() + connectorShareMs)
-  );
+  const { after, through, progress } = named.range ?? {
+    after: null,
+    through: null,
+  };
+  const {
+    start = after,
+    startedAt = Date.now(),
+    left = requestsPerSync,
+    unstopped: prior = [],
+  } = progress ?? {};
+  if (left > requestsPerSync || startedAt > Date.now()) {
+    throw connectErrors.create("connect.invalid");
+  }
+  const budget = requestBudget(left);
+  // All ranges share one listing window and spend from the poll budget.
+  const listUntil = startedAt + connectorShareMs;
+  if (Date.now() < listUntil && budget.left > 0) {
+    await listBrainPlaces(env, named, budget, listUntil);
+  }
   const wanted = await brainSourcesOf(env, named);
   for (const [key, { connectionId, type, resource }] of wanted) {
     if (dropped.has(brainPlaceKey(connectionId, feedOfType(type), resource))) {
       wanted.delete(key);
     }
   }
-  // Gaps in this range are revocations. Other ranges may still have
-  // sources awaiting revocation, so don't poll them either.
-  const { after, through } = named.range ?? { after: null, through: null };
+  // Gaps in this range are revocations. Poll only after the walk has
+  // returned to its starting boundary, including the open-ended tail.
   const scope = and(
     after === null ? undefined : gt(eventSources.connectionId, after),
     through === null ? undefined : lte(eventSources.connectionId, through)
   );
-  const unstopped = await reconcile(env, "brain", wanted, scope);
-  if (through === null) {
+  const failed = await reconcile(env, "brain", wanted, scope);
+  // Bound the continuation even during an outage. If the failures no
+  // longer fit, keep reconciling but skip polling this entire run.
+  const unstopped =
+    prior === null || prior.length + failed.length > brainDroppedMax
+      ? null
+      : [...prior, ...failed];
+  if (through === start) {
     await dropDisconnected(env, "brain");
   }
   const [held, picks, listed] = await Promise.all([
@@ -3476,9 +3490,19 @@ export const syncBrainSources = async (
     brainPicksOf(env, named),
     brainListedOf(env, named),
   ]);
+  if (through !== start) {
+    return {
+      picks,
+      listed,
+      held,
+      next: { start, after: through, startedAt, left: budget.left, unstopped },
+    };
+  }
   // No class is weighed as on: a poll of the Brain's the vendor refuses
   // marks no connection (`markIfRefusedForRights`), and fails as any other.
-  await pollDue(env, "brain", budget, ends, [], unstopped, scope);
+  if (unstopped !== null) {
+    await pollDue(env, "brain", budget, startedAt + syncTimeMs, [], unstopped);
+  }
   return { picks, listed, held };
 };
 

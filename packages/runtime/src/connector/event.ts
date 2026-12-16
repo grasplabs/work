@@ -467,7 +467,7 @@ const readRecord = (
 /**
  * A sync's page as `events/poll` answers it, from what its read answered,
  * checked as if it came from anyone: at most `maxPollEvents` records and
- * as many deleted IDs, none in a listing; a checkpoint, at most
+ * as many deleted IDs (only Brain items on a listing); a checkpoint, at most
  * `maxEventCursorBytes`; and, where it says `hasMore`, a checkpoint other
  * than the one it was read from, or it could never get anywhere.
  * Undefined for anything else.
@@ -493,12 +493,13 @@ const pageOf = (
     return undefined;
   }
   const { records, deleted = [], checkpoint, hasMore } = answer;
+  const deletionLimit =
+    mode === "changes" || record === brainItem ? maxPollEvents : 0;
   if (
     !Array.isArray(records) ||
     records.length > maxPollEvents ||
     !Array.isArray(deleted) ||
-    deleted.length > maxPollEvents ||
-    (mode === "listing" && deleted.length > 0) ||
+    deleted.length > deletionLimit ||
     !isCursor(checkpoint) ||
     typeof hasMore !== "boolean" ||
     (hasMore && checkpoint === from)
@@ -880,8 +881,9 @@ export interface SyncPage<Item extends AnySchema> {
    */
   records: InferInput<Item>[];
   /**
-   * The IDs of records gone since the checkpoint: in `changes` only, at
-   * most `maxPollEvents`. A listing says what there is, so it names none.
+   * The IDs of records gone since the checkpoint, at most `maxPollEvents`.
+   * In a listing only a Brain sync can name IDs here, for items the vendor
+   * explicitly refused when checked on this page. Never infer them from absence.
    * An ID also among `records` is left out of both, as left out, and
    * its reader then lists again: fold a feed that may name an ID twice
    * by ID, its last entry winning, before splitting it into these.

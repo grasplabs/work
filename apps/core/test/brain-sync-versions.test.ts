@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { fileIn, worldOf } from "./brain-sync-libraries-world.ts";
+import {
+  fileIn,
+  relisted,
+  runOnce,
+  settle,
+  worldOf,
+} from "./brain-sync-libraries-world.ts";
 import {
   connectMicrosoft,
   dueNow,
@@ -20,6 +26,60 @@ import { connectDb } from "./test-env.ts";
 mockIdpWith(idp);
 describe("OneDrive file versions", () => {
   beforeEach(ownSourcesOnly);
+
+  it(
+    "removes an inaccessible copy immediately and restores it on an identical listing",
+    setUpTime,
+    async () => {
+      const [owner, reader] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      await connectMicrosoft(reader);
+      const { connectionId, subject } = await connectMicrosoft(
+        owner,
+        "Files.Read.All"
+      );
+      const driveId = `b!personal-${unique()}`;
+      const plan = markerOf();
+      const memo = markerOf();
+      const planFile = fileIn(driveId, "plan", plan);
+      const files = [planFile, fileIn(driveId, "memo", memo)];
+      const world = worldOf({ [driveId]: [planFile] }, { plan });
+      await sharePointHolds(subject, {
+        ...world,
+        personal: { driveId, readers: {} },
+      });
+      await settle(connectionId);
+      await expect(finds(owner.userId, plan)).resolves.toBeTruthy();
+
+      // Sharing changes without an edit. Moving the plan to the shared
+      // store needs a fresh read, but Graph returns 404 for its metadata.
+      const personal = {
+        driveId,
+        readers: { plan: [String(reader.person.oid)] },
+      };
+      const pages = world.feeds[driveId] ?? {};
+      pages.t1 = { entries: files, end: "expired" };
+      await sharePointHolds(subject, {
+        ...world,
+        personal,
+        contents: { memo },
+      });
+      await runOnce(connectionId);
+      await expect(finds(owner.userId, plan)).resolves.toBeFalsy();
+      await expect(finds(reader.userId, plan)).resolves.toBeFalsy();
+      await expect(finds(owner.userId, memo)).resolves.toBeTruthy();
+
+      // The token expires. Only the listing repeats the same record.
+      await sharePointHolds(subject, {
+        ...relisted(driveId, files, { plan, memo }),
+        personal,
+      });
+      await settle(connectionId);
+      await expect(finds(reader.userId, plan)).resolves.toBeTruthy();
+    }
+  );
 
   // The delta's readers may see neither a private draft Graph still serves
   // nor a later edit. Either eTag could be the one lagging the delta.

@@ -2929,6 +2929,15 @@ export const brainPlaceSchema = z.strictObject({
 /** A place of a sync of the Brain's (`brainPlaceSchema`). */
 export type BrainPlace = z.infer<typeof brainPlaceSchema>;
 
+/** Passed back unchanged until adjacent ranges have circled back to the start. */
+const brainSyncProgressSchema = z.strictObject({
+  start: connectionIdSchema.nullable(),
+  after: connectionIdSchema.nullable(),
+  startedAt: z.int().nonnegative(),
+  left: z.int().nonnegative(),
+  unstopped: z.array(z.string()).max(brainDroppedMax).nullable(),
+});
+
 /**
  * What the Brain reads (`syncBrainSources`), complete within one ID range
  * (after, through], null for an open end. Without a range the call covers
@@ -2951,6 +2960,7 @@ export const brainSourcesSchema = z
       .strictObject({
         after: connectionIdSchema.nullable(),
         through: connectionIdSchema.nullable(),
+        progress: brainSyncProgressSchema.optional(),
       })
       .optional(),
     syncs: z.array(eventTypeSchema).max(brainSyncsMax),
@@ -2960,11 +2970,15 @@ export const brainSourcesSchema = z
     if (!range) {
       return true;
     }
-    const { after, through } = range;
+    const { after, through, progress } = range;
     const covered = (id: string) =>
       (after === null || compareBrainConnections(id, after) > 0) &&
       (through === null || compareBrainConnections(id, through) <= 0);
     return (
+      (progress === undefined || progress.after === after) &&
+      (after === null ||
+        through === null ||
+        compareBrainConnections(after, through) < 0) &&
       connections.every(covered) &&
       dropped.every(({ connectionId }) => covered(connectionId))
     );
@@ -3027,6 +3041,8 @@ export interface BrainSyncPlaces {
  * again at the next call).
  */
 export interface BrainSourcesHeld {
+  /** Present until the whole ID space has been reconciled. */
+  next?: z.infer<typeof brainSyncProgressSchema>;
   picks: BrainSyncPlaces[];
   listed: BrainSyncPlaces[];
   held: { connectionId: string; feed: string; place: string }[];
@@ -3085,6 +3101,8 @@ export const brainPagePartSchema = recordsChangedSchema.extend({
   stream: z.enum(brainPageStreams),
   more: z.boolean(),
   complete: z.boolean(),
+  /** First read of a finished listing, even when it cannot authorize deletion. */
+  listedAt: z.int().nonnegative().optional(),
   source: z.uuid(),
 });
 
@@ -3734,8 +3752,8 @@ export interface ConnectApi
    * `connections` for the Brain, and only there: starts a source of each
    * where connect's rules let it (a sync of the whole connection, or a
    * place an admin picked on a shared one), stops every other Brain source
-   * in the call's ID range and polls only that range into the Brain's own
-   * lane of the outbox. Core names every connection and sync in that range,
+   * in the call's ID range and polls once in due order after the last
+   * range. Core names every connection and sync in that range,
    * so one it no longer names stops at this call, its pages waiting in
    * the outbox with it, as each place core names
    * as dropped does. Never a workflow's source, nor its events. Answers
