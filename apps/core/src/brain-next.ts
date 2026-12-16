@@ -3795,7 +3795,7 @@ const readEachCurrent = async (
  * the listing and the read is left out, as if listed a moment later.
  */
 const sharedSkillsAs = async (
-  env: BrainEnv,
+  store: Brain,
   reader: Reader,
   prefix: string
 ): Promise<SkillListed[]> => {
@@ -3803,7 +3803,7 @@ const sharedSkillsAs = async (
   let after: { addedAt: Date; source: SourceId } | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- a page at a time, in order
-    const page = await brain(env).listSources({
+    const page = await store.listSources({
       reader,
       prefixes: [prefix],
       after,
@@ -3829,7 +3829,7 @@ const sharedSkillsAs = async (
     }
   }
   const read = await readEachCurrent(
-    brain(env),
+    store,
     reader,
     kept
       .filter(({ source, version }) => !known.has(cardKeyOf(source, version)))
@@ -3919,13 +3919,16 @@ export const listSkillsAs = async (
     const skill = skillSchema.safeParse({ scope: "grasp", name });
     return skill.success ? [skillKeyOf(skill.data)] : [];
   });
+  // Open the shared store before starting any reads. If that throws while
+  // building the array, allInOrder never sees the reads already started.
+  const store = brain(env);
   // Four reads of their own, none reading another's, so all at once, and
   // refused as one after the other would be. Their own part may go
   // missing when their store fails, never the shared part (`ownOr`).
   const [company, listedTeams, graspRead, own] = await allInOrder([
-    sharedSkillsAs(env, reader, `${skillsKind}:company:`),
-    reach === "company" ? [] : sharedSkillsAs(env, reader, teamSkillPrefix),
-    readEachCurrent(brain(env), reader, graspSources),
+    sharedSkillsAs(store, reader, `${skillsKind}:company:`),
+    reach === "company" ? [] : sharedSkillsAs(store, reader, teamSkillPrefix),
+    readEachCurrent(store, reader, graspSources),
     reach === "person"
       ? ownOr(async () => await ownSkillsAs(env, reader), [])
       : [],
