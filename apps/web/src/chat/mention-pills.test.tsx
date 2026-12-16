@@ -60,6 +60,33 @@ describe("mention pills", () => {
     expect(textOf(value)).toBe(draft);
   });
 
+  it("keeps picks beside pasted URLs and leaves names inside a URL alone", () => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    onTestFinished(() => {
+      act(() => {
+        root.unmount();
+      });
+    });
+    const url = "https://ai-sdk.dev/docs/ai-sdk-core/decisions";
+    act(() => {
+      root.render(
+        <MentionText
+          text={`@Ann Check ${url}. /Review ${url}/@Ann`}
+          mentions={[ann, { kind: "skill", id: "review", label: "Review" }]}
+        />
+      );
+    });
+    expect(
+      [...host.querySelectorAll("a")].map((link) => link.textContent)
+    ).toStrictEqual([url, `${url}/@Ann`]);
+    expect(
+      [...host.querySelectorAll(":scope > span")].map(
+        (pill) => pill.textContent
+      )
+    ).toStrictEqual(["AAnn", "/Review"]);
+  });
+
   it("uses the skill icon without a brand and replaces a failed catalog image with an initial", () => {
     const host = document.createElement("div");
     const root = createRoot(host);

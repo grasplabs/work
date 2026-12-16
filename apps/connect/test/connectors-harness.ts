@@ -281,7 +281,7 @@ export const tools = bundled.flatMap(({ manifest }) => {
     !parsed.success ||
     parsed.data.mcp !== undefined ||
     parsed.data.name === "sample-relay" ||
-    parsed.data.name === "pipedrive" ||
+    parsed.data.name === "sample-pipedrive" ||
     parsed.data.name === "sample-places" ||
     parsed.data.name === "sample-login-host" ||
     parsed.data.name === "sample-books" ||

@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 
 import { linkAddress } from "../link-address.ts";
 import { answerChart } from "./chat-chart.tsx";
+import { LinkMark } from "./link-mark.tsx";
 
 // The agent's words, as Damsko's Markdown draws them (the answer's
 // MessageResponse, its thinking's ReasoningContent), with one rule of
@@ -64,6 +65,7 @@ export const LeavingLink = ({
           }}
           type="button"
         >
+          <LinkMark href={address.href} />
           {children}
         </button>
       </Link>
