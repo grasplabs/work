@@ -4,6 +4,7 @@ import type { PendingAction } from "@grasp-os/shared/connect";
 import {
   editablePath,
   maxEditedRecipients,
+  recipientPathOf,
   recipientShape,
 } from "@grasp-os/shared/held-edits";
 import { isRecord } from "@grasp-os/shared/json";
@@ -517,27 +518,19 @@ const toFieldOf = (
   input: Record<string, unknown>,
   path: Path
 ): Extract<HeldDraft, { kind: "email" }>["toField"] => {
-  const [first, second, third, fourth] = path;
-  if (path.length === 1 && first === "to") {
-    const shape = recipientShape(input.to, path);
-    if (shape === "single" || shape === "list") {
-      return { path, limit: shape === "single" ? 1 : maxEditedRecipients };
-    }
+  const field = recipientPathOf(path);
+  if (field === undefined) {
+    return undefined;
   }
-  if (
-    first === "message" &&
-    second === "toRecipients" &&
-    third === "emailAddress" &&
-    fourth === "address" &&
-    path.length === 4 &&
-    isRecord(input.message)
-  ) {
-    const list = path.slice(0, 2);
-    if (recipientShape(input.message.toRecipients, list) === "graph") {
-      return { path: list, limit: maxEditedRecipients };
-    }
+  let value: unknown = input;
+  for (const key of field) {
+    value = isRecord(value) ? value[key] : undefined;
   }
-  return undefined;
+  const shape = recipientShape(value, field);
+  if (shape === undefined) {
+    return undefined;
+  }
+  return { path: field, limit: shape === "single" ? 1 : maxEditedRecipients };
 };
 
 const declaredDraft = (

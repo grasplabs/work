@@ -90,8 +90,6 @@ describe("recipient edits on a held call", () => {
     const edits = [
       subject,
       { path: ["message", "toRecipients"], emails: [jo, ben] },
-      { path: ["message", "ccRecipients"], emails: [] },
-      { path: ["message", "bccRecipients"], emails: [ben] },
     ];
     const decision = chatHeldDecisionSchema.parse({ ...approval, edits });
     if (decision.decision !== "approve") {
@@ -114,14 +112,12 @@ describe("recipient edits on a held call", () => {
           ...message,
           subject: "Revised",
           toRecipients: [graph(jo), graph(ben)],
-          ccRecipients: [],
-          bccRecipients: [graph(ben)],
         },
       })
     );
   });
 
-  it("preserves scalar, address list and Graph attendee shapes", () => {
+  it("preserves scalar and list shapes and leaves other addresses alone", () => {
     const input = {
       to: ben,
       cc: [jo],
@@ -129,21 +125,8 @@ describe("recipient edits on a held call", () => {
       attendees: [graph(ben)],
       body: "Original",
     };
-    expect(
-      editedInput(JSON.stringify(input), [
-        to,
-        { path: ["cc"], emails: [] },
-        { path: ["bcc"], emails: [jo, ben] },
-        { path: ["attendees"], emails: [jo] },
-      ])
-    ).toBe(
-      JSON.stringify({
-        ...input,
-        to: jo,
-        cc: [],
-        bcc: [jo, ben],
-        attendees: [graph(jo)],
-      })
+    expect(editedInput(JSON.stringify(input), [to])).toBe(
+      JSON.stringify({ ...input, to: jo })
     );
     expect(
       editedInput(JSON.stringify({ to: [ben] }), [
@@ -152,13 +135,30 @@ describe("recipient edits on a held call", () => {
     ).toBe(JSON.stringify({ to: [jo, ben] }));
   });
 
+  it("accepts a 254-character address and rejects one more character", () => {
+    const address = `${"a".repeat(64)}@${"b".repeat(62)}.${"c".repeat(62)}.${"d".repeat(60)}.co`;
+    expect(address).toHaveLength(254);
+    expect(
+      editedInput(JSON.stringify({ to: [ben] }), [{ ...to, emails: [address] }])
+    ).toBe(JSON.stringify({ to: [address] }));
+    expect(
+      editedInput(JSON.stringify({ to: [ben] }), [
+        { ...to, emails: [`${address}m`] },
+      ])
+    ).toBeUndefined();
+  });
+
   it.each([
+    [{ ...to, path: ["cc"] }],
+    [{ ...to, path: ["bcc"] }],
+    [{ ...to, path: ["attendees"] }],
+    [{ ...to, path: ["message", "ccRecipients"] }],
+    [{ ...to, path: ["message", "bccRecipients"] }],
+    [{ ...to, emails: [`${ben}\r\nBcc: ${jo}`] }],
+    [{ ...to, emails: Array.from({ length: 51 }, () => ben) }],
     [{ path: ["to"], emails: [] }],
     [{ path: ["message", "toRecipients"], emails: [] }],
     [{ path: ["to"], emails: ["ben"] }],
-    [{ path: ["cc"], emails: [`${ben}\r\nBcc: ${jo}`] }],
-    [{ path: ["bcc"], emails: [`${"a".repeat(321)}@example.com`] }],
-    [{ path: ["attendees"], emails: Array.from({ length: 51 }, () => ben) }],
     [{ path: ["to"], emails: [graph(ben)] }],
     [{ path: ["to"], text: jo }],
     [{ ...to, text: jo }],
@@ -186,6 +186,8 @@ describe("recipient edits on a held call", () => {
     { to: null },
     { to: 123 },
     { to: "folder" },
+    { to: [] },
+    { to: [graph(ben)] },
     { to: [ben, graph(ben)] },
     { to: [{ emailAddress: { address: ben, name: "Ben" } }] },
     { to: [{ ...graph(ben), type: "required" }] },
@@ -202,13 +204,32 @@ describe("recipient edits on a held call", () => {
     }
   );
 
+  it.each(
+    [
+      [],
+      [ben],
+      ben,
+      [graph(ben), jo],
+      [{ emailAddress: { address: ben, name: "Ben" } }],
+    ].map((value) => ({ value }))
+  )(
+    "rejects a Graph field without an existing list of plain Graph recipients (%#)",
+    ({ value }) => {
+      expect(
+        editedInput(JSON.stringify({ message: { toRecipients: value } }), [
+          { path: ["message", "toRecipients"], emails: [jo] },
+        ])
+      ).toBeUndefined();
+    }
+  );
+
   it("does not turn a single address into a list or add a missing Graph property", () => {
     expect(
       editedInput(JSON.stringify({ to: ben }), [{ ...to, emails: [ben, jo] }])
     ).toBeUndefined();
     expect(
       editedInput('{"message":{}}', [
-        { path: ["message", "ccRecipients"], emails: [jo] },
+        { path: ["message", "toRecipients"], emails: [jo] },
       ])
     ).toBeUndefined();
   });

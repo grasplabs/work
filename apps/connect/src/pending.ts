@@ -39,7 +39,11 @@ import {
   shownAttachment,
 } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentEntry } from "@grasp-os/shared/connector-attachments";
-import { editedInput, maxCallInputBytes } from "@grasp-os/shared/held-edits";
+import {
+  editedInput,
+  maxCallInputBytes,
+  recipientPathOf,
+} from "@grasp-os/shared/held-edits";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -394,18 +398,40 @@ export const decidedCallOf = (row: Row): DecidedCall => {
  */
 export const editedBy = async (
   row: HeldAction,
-  edits: HeldEdits | undefined
+  edits: HeldEdits | undefined,
+  manifests: Manifests,
+  connection: Connection
 ): Promise<HeldAction> => {
   if (edits === undefined) {
     return row;
   }
-  const input = editedInput(row.input, edits);
   if (
-    input === undefined ||
     row.binding !== null ||
     row.visits !== null ||
     decidedCallOf(row).origin?.context.type !== "chat"
   ) {
+    throw connectErrors.create("connect.invalid");
+  }
+  // An email-shaped argument alone grants nothing. Only the native
+  // manifest can identify this action as an email and name the To field
+  // its card displays. A remote tool cannot opt in via its input or name.
+  const recipients = edits.filter((edit) => "emails" in edit);
+  if (recipients.length > 0) {
+    const description = await describedBy(manifests, row.action, connection);
+    const shows = description?.shows;
+    const allowed =
+      shows?.kind === "email" ? recipientPathOf(shows.to) : undefined;
+    if (
+      allowed === undefined ||
+      recipients.some(
+        ({ path }) => JSON.stringify(path) !== JSON.stringify(allowed)
+      )
+    ) {
+      throw connectErrors.create("connect.invalid");
+    }
+  }
+  const input = editedInput(row.input, edits);
+  if (input === undefined) {
     throw connectErrors.create("connect.invalid");
   }
   // Account for escapes and multi-byte characters across the whole call

@@ -48,26 +48,37 @@ export const maxCallInputBytes = 64 * 1024;
 // A recipient edit replaces one entire list. An index, a similarly named
 // nested field or a text edit on the same path must never reach dispatch.
 const recipientPath = z.union([
-  z.tuple([z.enum(["to", "cc", "bcc", "attendees"])]),
-  z.tuple([
-    z.literal("message"),
-    z.enum(["toRecipients", "ccRecipients", "bccRecipients"]),
-  ]),
+  z.tuple([z.literal("to")]),
+  z.tuple([z.literal("message"), z.literal("toRecipients")]),
 ]);
 
-export const recipientEmailSchema = z.email().max(320);
+/** Map the native email card's declared To display path to its entire
+ * editable field. Both the card and Connect require this exact mapping. */
+export const recipientPathOf = (
+  shown: readonly string[]
+): readonly string[] | undefined => {
+  const [first, second, third, fourth] = shown;
+  if (shown.length === 1 && first === "to") {
+    return shown;
+  }
+  if (
+    shown.length === 4 &&
+    first === "message" &&
+    second === "toRecipients" &&
+    third === "emailAddress" &&
+    fourth === "address"
+  ) {
+    return [first, second];
+  }
+  return undefined;
+};
+
+export const recipientEmailSchema = z.email().max(254);
 export const maxEditedRecipients = 50;
-const recipientEdit = z
-  .strictObject({
-    path: inputPathSchema.refine(
-      (path) => recipientPath.safeParse(path).success
-    ),
-    emails: z.array(recipientEmailSchema).max(maxEditedRecipients),
-  })
-  .refine(
-    ({ path, emails }) =>
-      emails.length > 0 || (path[0] !== "to" && path[1] !== "toRecipients")
-  );
+const recipientEdit = z.strictObject({
+  path: inputPathSchema.refine((path) => recipientPath.safeParse(path).success),
+  emails: z.array(recipientEmailSchema).min(1).max(maxEditedRecipients),
+});
 
 export const heldEditsSchema = z
   .array(
@@ -92,8 +103,8 @@ const graphRecipient = z.strictObject({
   emailAddress: z.strictObject({ address: recipientEmailSchema }),
 });
 
-/** Reject mixed lists, unrelated strings and objects with extra metadata.
- * Only an empty list needs its path to tell us how to wrap a new address. */
+/** An empty, mixed or enriched list is never editable. The held value
+ * must already have the shape the card reads at this particular path. */
 export const recipientShape = (
   value: unknown,
   path: readonly string[]
@@ -102,13 +113,17 @@ export const recipientShape = (
     return undefined;
   }
   if (!Array.isArray(value)) {
-    return recipientEmailSchema.safeParse(value).success ? "single" : undefined;
+    return path[0] === "to" && recipientEmailSchema.safeParse(value).success
+      ? "single"
+      : undefined;
   }
   if (value.length === 0) {
-    return path[0] === "message" ? "graph" : "list";
+    return undefined;
   }
-  if (value.every((item) => recipientEmailSchema.safeParse(item).success)) {
-    return "list";
+  if (path[0] === "to") {
+    return value.every((item) => recipientEmailSchema.safeParse(item).success)
+      ? "list"
+      : undefined;
   }
   return value.every((item) => graphRecipient.safeParse(item).success)
     ? "graph"

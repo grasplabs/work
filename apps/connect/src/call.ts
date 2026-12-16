@@ -36,7 +36,7 @@ import { changeOf } from "./changes.ts";
 import type { CallChange } from "./changes.ts";
 import { usableConnection } from "./connections.ts";
 import type { Connection } from "./connections.ts";
-import { manifestsFor } from "./connector-lookup.ts";
+import type { Manifests } from "./connector-lookup.ts";
 import { nativeAction, nativeServer } from "./connectors.ts";
 import type { BuildRan } from "./connectors.ts";
 import {
@@ -1018,12 +1018,12 @@ const requireFiles = async (
  * so a refusal leaves it waiting.
  */
 export const requireHeldFiles = async (
-  env: Env,
+  manifests: Manifests,
   connection: Connection,
   call: Pick<ConnectCall, "action" | "input">,
   supplied: AttachmentBytes | undefined
 ): Promise<void> => {
-  const entries = await heldFilesOf(manifestsFor(env), call, connection);
+  const entries = await heldFilesOf(manifests, call, connection);
   if (entries === undefined) {
     if (supplied !== undefined) {
       throw connectErrors.create("connect.invalid");

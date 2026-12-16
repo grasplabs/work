@@ -96,7 +96,9 @@ export const useRecipients = (
     }
   } else if (!recipientEmailSchema.safeParse(address).success) {
     hint = t`Enter a valid email address.`;
-  } else if (emails.includes(address)) {
+  } else if (
+    emails.some((email) => email.toLowerCase() === address.toLowerCase())
+  ) {
     hint = t`This recipient is already on the list.`;
   } else {
     valid = true;

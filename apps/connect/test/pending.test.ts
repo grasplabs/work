@@ -5,13 +5,14 @@ import type {
   HeldCall,
   PendingAction,
 } from "@grasp-os/shared/connect";
-import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { fromBase64Url, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import {
   connections,
@@ -35,6 +36,9 @@ import {
   callAs,
   chatOrigin,
   classesNow,
+  connectWith,
+  connectAccount,
+  ownAccount,
   mailConnector,
   outcome,
   runMaintenance,
@@ -44,8 +48,12 @@ import {
   someone,
 } from "./connect.ts";
 import type { Call, Signed } from "./connect.ts";
+import { fakeGoogle } from "./google-api.ts";
+import { fakeGraph } from "./graph-api.ts";
 import { fakeMcpServer } from "./mcp-server.ts";
-import { racingDb } from "./racing-db.ts";
+import { fakeProviders } from "./oauth-provider.ts";
+import { racingBatch, racingDb } from "./racing-db.ts";
+import { parsedRequests } from "./tool-calls.ts";
 
 // Side effects held until the person they act for confirms them (threat
 // model R7, CN7, CN8, CN15). The ways it can fail come first: a write
@@ -54,15 +62,22 @@ import { racingDb } from "./racing-db.ts";
 // capability of its own); it runs after its connection was disconnected or
 // reconnected to another account, or with another input than the person
 // was shown; a confirmation for one App's or connection's action runs
-// another's; an edit on its card changes more than a text it was shown
-// with, or is recorded as the input it waited with; declining or dropping
-// it leaves anything behind but its
-// event; a refusal is recorded as a confirmation.
+// another's; a forged edit redirects a visit, a bound App call or a tool
+// with an unrelated To field, replaces a recipient the card didn't show,
+// claims a changed input, or records the original hash for the edited call;
+// declining or dropping it leaves anything behind but its event; a refusal
+// is recorded as a confirmation.
 
 const server = fakeMcpServer(serverUrl, [
   {
     name: "mail.send",
     run: ({ to }) => ({ output: { sent: to } }),
+  },
+  {
+    name: "mail.search",
+    readOnly: true,
+    inputs: ["query"],
+    run: () => ({ output: { messages: [] } }),
   },
   {
     name: "mail.archive",
@@ -136,13 +151,17 @@ const confirm = async (
     inputHash?: string;
     signed?: Signed;
     call?: Partial<Call>;
-    /** The texts they changed on its card first. */
+    /** The fields they changed on its card first. */
     edits?: HeldEdits;
     /** The chat platform it was pressed on, if not Grasp's own app. */
     via?: string;
-  } = {}
+  } = {},
+  connect: Pick<
+    ReturnType<typeof connectWith>,
+    "confirmAction"
+  > = exports.default
 ): Promise<ConnectResult> =>
-  await exports.default.confirmAction({
+  await connect.confirmAction({
     person,
     id: held.id,
     inputHash,
@@ -246,6 +265,188 @@ const eventsFor = async (connectionId: string) => {
       outcome: detail.outcome ?? detail.reason ?? null,
     }));
 };
+
+// A caller cannot substitute the edited hash for the one on the card.
+// The successful confirmation must claim the edited input under its own
+// hash, while the audit records which original input it replaced.
+const confirmRecipients = async (
+  person: ConnectionPerson,
+  call: Call,
+  edit: HeldEdits[number],
+  updated: Call["input"]
+) => {
+  const signed = { mailboxes: [person.email] };
+  await hold(inChat(person), call, signed);
+  const held = await heldFor(person);
+  const inputHash = await hashCall(held.resource, updated);
+  const approval = { signed, edits: [edit] };
+  await expect(
+    outcome(confirm(person, held, { ...approval, inputHash }))
+  ).resolves.toBe("connect.pending_changed");
+  await expect(waitingFor(person)).resolves.toStrictEqual([held]);
+  await confirm(person, held, approval);
+  const { answers, held: waiting } = await leftFor(call.connectionId);
+  const events = await audit.events();
+  const confirmed = events.find(
+    ({ action }) => action === "connection.action.confirmed"
+  );
+  expect({
+    waiting,
+    claimed: answers.map((answer) => answer.inputHash),
+    recorded: confirmed?.detail.inputHash,
+    from: confirmed?.detail.editedFrom,
+  }).toStrictEqual({
+    waiting: [],
+    claimed: [inputHash],
+    recorded: inputHash,
+    from: held.inputHash,
+  });
+};
+
+const recipient = (address: string) => ({ emailAddress: { address } });
+const addresses = ["jo@acme.test", "cleo@acme.test"];
+
+describe("a held Gmail delivery", () => {
+  const providers = fakeProviders();
+  const google = fakeGoogle(
+    (token) => providers.state.holders.get(token)?.email
+  );
+
+  it("claims the edited address list and sends it in the To header", async () => {
+    const person = someone();
+    const connectionId = await connectAccount(
+      providers,
+      person,
+      ownAccount(person, "google")
+    );
+    const input = {
+      userId: person.email,
+      to: ["ben@acme.test"],
+      subject: "Invoice",
+      body: "Attached.",
+    };
+    await confirmRecipients(
+      person,
+      {
+        connectionId,
+        action: "gmail.users.messages.send",
+        resource: person.email,
+        input,
+        idempotencyKey: "chat-1:send",
+      },
+      { path: ["to"], emails: addresses },
+      { ...input, to: addresses }
+    );
+    const sent = parsedRequests(google.sent).filter(
+      ({ method }) => method === "POST"
+    );
+    expect(sent).toHaveLength(1);
+    const { raw } = z.object({ raw: z.string() }).parse(sent[0]?.body);
+    const mime = new TextDecoder().decode(fromBase64Url(raw));
+    expect(mime.replaceAll("\r\n ", " ").split("\r\n")).toContain(
+      "To: jo@acme.test, cleo@acme.test"
+    );
+  });
+});
+
+describe("a held Graph delivery", () => {
+  const providers = fakeProviders();
+  const graph = fakeGraph();
+
+  it("claims and sends Graph recipient objects, leaving the other message fields alone", async () => {
+    const person = someone();
+    const connectionId = await connectAccount(
+      providers,
+      person,
+      ownAccount(person)
+    );
+    const message = {
+      toRecipients: [recipient("ben@acme.test")],
+      ccRecipients: [recipient("copy@acme.test")],
+      subject: "Invoice",
+      body: { content: "Attached." },
+    };
+    const input = { mailbox: person.email, message };
+    const updated = { ...message, toRecipients: addresses.map(recipient) };
+    await confirmRecipients(
+      person,
+      {
+        connectionId,
+        action: "users.sendMail",
+        resource: person.email,
+        input,
+        idempotencyKey: "chat-1:send",
+      },
+      { path: ["message", "toRecipients"], emails: addresses },
+      { ...input, message: updated }
+    );
+    const sent = parsedRequests(graph.sent).filter(
+      ({ method }) => method === "POST"
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({ message: updated });
+  });
+
+  it("leaves a replaced hold intact if its hash changes after verification but before the claim", async () => {
+    const person = someone();
+    const connectionId = await connectAccount(
+      providers,
+      person,
+      ownAccount(person)
+    );
+    const message = {
+      toRecipients: [recipient("ben@acme.test")],
+      subject: "Invoice",
+      body: { content: "Attached." },
+    };
+    const input = { mailbox: person.email, message };
+    await hold(inChat(person), {
+      connectionId,
+      action: "users.sendMail",
+      resource: person.email,
+      input,
+      idempotencyKey: "chat-1:send",
+    });
+    const held = await heldFor(person);
+    // Even an intervening replacement identical to the desired result
+    // must not satisfy the comparison against the original shown hash.
+    const changed = {
+      ...input,
+      message: { ...message, toRecipients: addresses.map(recipient) },
+    };
+    const inputHash = await hashCall(held.resource, changed);
+    const racing = connectWith({
+      DB: racingBatch(/insert into "idempotent_calls"/iu, async () => {
+        await drizzle(env.DB)
+          .update(pendingActions)
+          .set({ input: JSON.stringify(changed), inputHash })
+          .where(eq(pendingActions.id, held.id));
+      }),
+    });
+    const result = await outcome(
+      confirm(
+        person,
+        held,
+        {
+          edits: [{ path: ["message", "toRecipients"], emails: addresses }],
+        },
+        racing
+      )
+    );
+    const left = await leftFor(connectionId);
+    expect({
+      result,
+      waiting: left.held.map((row) => row.inputHash),
+      claims: left.answers,
+      writes: graph.writesDone(),
+    }).toStrictEqual({
+      result: "connect.pending_not_found",
+      waiting: [inputHash],
+      claims: [],
+      writes: 0,
+    });
+  });
+});
 
 describe("a side effect from chat", () => {
   it("isn't held for someone whose erasure began as it was asked, on a shared connection too", async () => {
@@ -485,7 +686,7 @@ describe("a side effect from chat", () => {
     const input = {
       mailbox: "anna@acme.test",
       message: { toRecipients: ["ben@acme.test", 7], subject: "Invoice" },
-      forwardTo: "eve@evil.test",
+      to: ["ben@acme.test"],
     };
     await hold(
       inChat(anna),
@@ -498,6 +699,17 @@ describe("a side effect from chat", () => {
       { mailboxes: [input.mailbox] }
     );
     const held = await heldFor(anna);
+    // A valid address list in another field must not override Graph's
+    // declared To path, even when both fields are present.
+    await expect(
+      outcome(
+        confirm(anna, held, {
+          signed: { mailboxes: [input.mailbox] },
+          edits: [{ path: ["to"], emails: addresses }],
+        })
+      )
+    ).resolves.toBe("connect.invalid");
+    await expect(waitingFor(anna)).resolves.toStrictEqual([held]);
     expect({
       connectionName: held.connectionName,
       description: held.description,
@@ -681,37 +893,82 @@ describe("a side effect from chat", () => {
     expect(server.ran).toHaveLength(1);
   });
 
-  it("takes no edit of an App's call through its approved binding", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    const authority = {
-      ...appFor(anna.userId, "app-crm"),
-      mode: "interactive" as const,
-    };
-    const signed = {
-      origin: {
-        ...chatOrigin,
-        binding: {
-          id: "binding-mail",
-          declarationHash: "a".repeat(64),
-          fingerprint: "b".repeat(64),
+  it.each([
+    { edit: { path: ["subject"], text: "Invoice INV-7" } },
+    { edit: { path: ["to"], emails: ["jo@acme.test"] } },
+  ])(
+    "takes no edit of an App's call through its approved binding (%#)",
+    async ({ edit }) => {
+      const anna = someone();
+      const connectionId = await addConnection();
+      const authority = {
+        ...appFor(anna.userId, "app-crm"),
+        mode: "interactive" as const,
+      };
+      const signed = {
+        origin: {
+          ...chatOrigin,
+          binding: {
+            id: "binding-mail",
+            declarationHash: "a".repeat(64),
+            fingerprint: "b".repeat(64),
+          },
         },
-      },
-    };
-    await hold(authority, mail(connectionId), signed);
-    const held = await heldFor(anna);
-    const refused = await outcome(
-      confirm(anna, held, {
-        authority,
-        signed,
-        edits: [{ path: ["subject"], text: "Invoice INV-7" }],
-      })
+      };
+      await hold(authority, mail(connectionId), signed);
+      const held = await heldFor(anna);
+      const refused = await outcome(
+        confirm(anna, held, {
+          authority,
+          signed,
+          edits: [edit],
+        })
+      );
+      expect({
+        refused,
+        ran: server.ran,
+        waiting: await waitingFor(anna),
+      }).toStrictEqual({
+        refused: "connect.invalid",
+        ran: [],
+        waiting: [held],
+      });
+    }
+  );
+
+  it("refuses recipient changes to a remote write and to a held visit, even with an email in To", async () => {
+    const person = someone();
+    const connectionId = await addConnection();
+    const url = "https://example.test/report";
+    await hold(inChat(person), mail(connectionId));
+    await hold(inChat(person), {
+      connectionId,
+      action: "mail.search",
+      // A loose search schema can still receive an extra email-shaped field.
+      input: { query: url, to: "ben@acme.test" },
+    });
+    const held = await waitingFor(person);
+    const outcomes = await Promise.all(
+      held.map(
+        async (item) =>
+          await outcome(
+            confirm(person, item, {
+              edits: [{ path: ["to"], emails: ["jo@acme.test"] }],
+            })
+          )
+      )
     );
     expect({
-      refused,
+      visits: held.flatMap((item) => item.visits ?? []),
+      outcomes,
       ran: server.ran,
-      waiting: await waitingFor(anna),
-    }).toStrictEqual({ refused: "connect.invalid", ran: [], waiting: [held] });
+      waiting: await waitingFor(person),
+    }).toStrictEqual({
+      visits: [url],
+      outcomes: ["connect.invalid", "connect.invalid"],
+      ran: [],
+      waiting: held,
+    });
   });
 
   it("runs once its person confirms it, exactly as held, and a repeat gets its answer", async () => {

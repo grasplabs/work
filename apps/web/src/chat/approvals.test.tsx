@@ -935,7 +935,7 @@ describe("a step's held calls", () => {
     await enterRecipient("zoe@acme.test", "Tab");
     expect(emailAnswersUsable()).toStrictEqual([true, false]);
     await enterRecipient("zoe@acme.test", "Enter");
-    await enterRecipient("zoe@acme.test", ",");
+    await enterRecipient("Zoe@ACME.test", ",");
     expect(pageText()).toContain("This recipient is already on the list.");
     expect(emailAnswersUsable()).toStrictEqual([true, false]);
   });
