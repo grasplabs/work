@@ -38,6 +38,7 @@ import { closeChat, openChat } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, starting } from "./chat-starts.ts";
+import { forgetKeptViews } from "./chat-watch.ts";
 import { GlobalChatProvider, useGlobalChat } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { setPending } from "./pending-question.ts";
@@ -497,6 +498,38 @@ const threadLog = () => {
     throw new Error("Missing message log");
   }
   return log;
+};
+
+const measureThread = () => {
+  // Let the browser finish measuring the opening and the restored row.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class extends ResizeObserver {
+      constructor(heard: ResizeObserverCallback) {
+        super(heard);
+        this.observe = (target) => {
+          if (target.closest('[role="log"]') !== null) {
+            queueMicrotask(() => {
+              heard([], this);
+            });
+          }
+        };
+      }
+    }
+  );
+};
+
+const scrollThread = async (top: number) => {
+  const log = threadLog();
+  await act(async () => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+    log.scrollTop = top;
+    log.dispatchEvent(new Event("scroll"));
+    const frame = Promise.withResolvers<number>();
+    requestAnimationFrame(frame.resolve);
+    await frame.promise;
+  });
+  expect(log.scrollTop).toBe(top);
 };
 
 /** One watch across the chat page and the dock on Apps. */
@@ -1040,37 +1073,102 @@ describe("a chat's own page", () => {
   });
 
   it("restores where the person scrolled after reading an unread answer and going to Apps", async () => {
-    // Let the browser finish measuring the opening and the restored row.
-    vi.stubGlobal(
-      "ResizeObserver",
-      class extends ResizeObserver {
-        constructor(heard: ResizeObserverCallback) {
-          super(heard);
-          this.observe = (target) => {
-            if (target.closest('[role="log"]') !== null) {
-              queueMicrotask(() => {
-                heard([], this);
-              });
-            }
-          };
-        }
-      }
-    );
+    measureThread();
     const chat = await followedThread("read", "answered");
     expect(chat.markRead).toHaveBeenCalledWith("read", 4);
     const log = threadLog();
     expect(log.scrollTop).toBe(384);
-    await act(async () => {
-      log.scrollTop = 32;
-      log.dispatchEvent(new Event("scroll"));
-      const frame = Promise.withResolvers<number>();
-      requestAnimationFrame(frame.resolve);
-      await frame.promise;
-    });
+    await scrollThread(32);
     await chat.leave();
     await chat.back();
     expect(threadLog().scrollTop).toBe(32);
   });
+
+  it.each([
+    { cached: true, scroll: false },
+    { cached: true, scroll: true },
+    { cached: false, scroll: false },
+    { cached: false, scroll: true },
+  ])(
+    "keeps the reading place across a return to chat while the watch catches up (cached $cached, scrolled $scroll)",
+    async ({ cached, scroll }) => {
+      tallThread();
+      measureThread();
+      const chatId = `return-${cached}-${scroll}`;
+      const snapshot: ChatUpdate = {
+        messages: [
+          message(1, "user"),
+          message(2, "assistant"),
+          message(3, "user"),
+          message(4, "assistant"),
+        ],
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        seenUpTo: 4,
+      };
+      const again = Promise.withResolvers<(update: ChatUpdate) => void>();
+      let first = true;
+      const { router, markRead } = await opened(
+        chatId,
+        undefined,
+        async (id, _after, push) => {
+          if (id === chatId) {
+            if (first) {
+              first = false;
+              push(snapshot);
+            } else {
+              again.resolve(push);
+            }
+          }
+          return await Promise.withResolvers<never>().promise;
+        }
+      );
+      const go = async (id: string) => {
+        await act(async () => {
+          await router.navigate({
+            to: "/chats/$chatId",
+            params: { chatId: id },
+          });
+        });
+        await settled();
+      };
+      await scrollThread(416);
+      await go("chat-b");
+      if (!cached) {
+        // The view was evicted, and the saved question is in the last frame.
+        forgetKeptViews();
+      }
+      await go(chatId);
+      const push = await again.promise;
+      if (!cached) {
+        act(() => {
+          push({
+            ...snapshot,
+            messages: snapshot.messages.slice(0, 2),
+            more: true,
+          });
+        });
+        await settled();
+      }
+      expect(threadLog().scrollTop).toBe(cached ? 416 : 1000);
+      expect(markRead).toHaveBeenCalledOnce();
+      if (scroll) {
+        await scrollThread(32);
+      }
+      act(() => {
+        push(
+          cached
+            ? snapshot
+            : { ...snapshot, messages: snapshot.messages.slice(2) }
+        );
+      });
+      await settled();
+      expect(markRead).toHaveBeenCalledTimes(2);
+      expect(threadLog().scrollTop).toBe(scroll ? 32 : 416);
+    }
+  );
 
   it("opens the dock at the question when the answer arrived while it was closed", async () => {
     const chat = await followedThread("docked", "running");
@@ -1089,6 +1187,12 @@ describe("a chat's own page", () => {
     await settled();
     expect(threadLog().scrollTop).toBe(384);
     expect(chat.markRead).toHaveBeenLastCalledWith("docked", 4);
+    const log = threadLog();
+    act(() => {
+      closeChat();
+    });
+    expect(threadLog()).toBe(log);
+    expect(log.scrollTop).toBe(384);
   });
 
   it("waits for the last frame of the opening snapshot before placing and reading the answer", async () => {

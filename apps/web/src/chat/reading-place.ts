@@ -17,7 +17,7 @@ const placesKept = 100;
 
 const places = new Map<string, Place>();
 
-/** Until the opening is decided, show the cached thread at its end. */
+/** A cached thread uses the ordinary opening, including its saved place. */
 export const openingPosition = (openedUnread: boolean | undefined) =>
   openedUnread === true ? "last-anchor" : "end";
 
@@ -66,11 +66,11 @@ export const KeepReadingPlace = ({
 }: {
   chatId: string;
   logId: string;
-  openedUnread: boolean;
+  openedUnread: boolean | undefined;
 }): null => {
   const { scrollToMessage } = useMessageScroller();
   // Once it stands where it opens, it is where the person has it.
-  const opened = useRef(false);
+  const stage = useRef<"waiting" | "placing" | "open">("placing");
   const scrollTo = useRef(scrollToMessage);
   useLayoutEffect(() => {
     scrollTo.current = scrollToMessage;
@@ -80,25 +80,29 @@ export const KeepReadingPlace = ({
     const none = () => {
       // Nothing to go back to.
     };
-    if (opened.current || log === null) {
+    if (stage.current === "open" || log === null) {
       return none;
     }
-    if (openedUnread) {
+    const unread = openedUnread === true;
+    if (unread) {
       places.delete(chatId);
     }
     const rows = rowsIn(log);
     const saved = places.get(chatId);
-    const row = openedUnread
+    const row = unread
       ? lastAnchor(rows)
       : rows.find(({ dataset }) => dataset.messageId === saved?.row);
     const id = row?.dataset.messageId;
     if (row === undefined || id === undefined) {
-      opened.current = true;
+      // A partial snapshot may not have reached the saved row. If the
+      // person scrolls first, carry their new place into the final frame.
+      stage.current = openedUnread === undefined ? "waiting" : "open";
       return none;
     }
+    stage.current = "placing";
     // A skipped answer initially looks short enough to fit. Measure the
     // whole unread turn, or just the saved row when restoring a place.
-    const measured = openedUnread ? rows.slice(rows.indexOf(row)) : [row];
+    const measured = unread ? rows.slice(rows.indexOf(row)) : [row];
     const visibility = (value: string) => {
       for (const item of measured) {
         item.style.contentVisibility = value;
@@ -110,9 +114,9 @@ export const KeepReadingPlace = ({
       Number(getComputedStyle(log).scrollPaddingTop.replace("px", ""));
     let placedAt: number | undefined;
     const go = () => {
-      if (openedUnread) {
+      if (unread) {
         if (
-          opened.current &&
+          stage.current === "open" &&
           (placedAt !== log.scrollTop || lastAnchor(rowsIn(log)) !== row)
         ) {
           return false;
@@ -134,7 +138,7 @@ export const KeepReadingPlace = ({
     // later still. Hold the question only until the reader scrolls.
     let frame = 0;
     const laidOut = new ResizeObserver(() => {
-      if (opened.current) {
+      if (stage.current === "open") {
         if (!go()) {
           laidOut.disconnect();
         }
@@ -143,14 +147,14 @@ export const KeepReadingPlace = ({
       go();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (!go() || !openedUnread) {
+        if (!go() || !unread) {
           laidOut.disconnect();
         }
         visibility("");
-        opened.current = true;
+        stage.current = "open";
       });
     });
-    laidOut.observe(openedUnread ? (row.parentElement ?? row) : row);
+    laidOut.observe(unread ? (row.parentElement ?? row) : row);
     return () => {
       cancelAnimationFrame(frame);
       laidOut.disconnect();
@@ -163,8 +167,14 @@ export const KeepReadingPlace = ({
     const read = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (log !== null && opened.current) {
-          keepPlace(chatId, placeIn(log));
+        if (log === null || stage.current === "placing") {
+          return;
+        }
+        const place = placeIn(log);
+        // The scroller opens at the end on its own. Don't let that erase
+        // a saved row that hasn't arrived yet.
+        if (stage.current === "open" || place !== undefined) {
+          keepPlace(chatId, place);
         }
       });
     };

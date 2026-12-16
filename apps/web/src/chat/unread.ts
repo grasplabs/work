@@ -29,18 +29,25 @@ export const useMarkRead = (
     : view.messages.findLast(({ role }) => role === "assistant")?.id;
   // The watch outlives the page and the open dock. Decide once with the
   // full opening snapshot, before the effect advances the read position.
-  const [openedUnread, setOpenedUnread] = useState<boolean>();
-  if (!seen && openedUnread !== undefined) {
-    setOpenedUnread(undefined);
+  const [opening, setOpening] = useState<{ seen: boolean; unread?: boolean }>({
+    seen,
+  });
+  if (seen !== opening.seen) {
+    // Keep the thread in place through the close. Choose again on reopen.
+    setOpening(seen ? { seen } : { ...opening, seen });
   } else if (
     seen &&
     current &&
     upTo !== undefined &&
-    openedUnread === undefined
+    opening.unread === undefined
   ) {
-    setOpenedUnread(
-      answer !== undefined && view.seenUpTo !== null && answer > view.seenUpTo
-    );
+    setOpening({
+      seen,
+      unread:
+        answer !== undefined &&
+        view.seenUpTo !== null &&
+        answer > view.seenUpTo,
+    });
   }
   const marked = useRef<{ chatId: string; answer: number } | undefined>(
     undefined
@@ -73,5 +80,5 @@ export const useMarkRead = (
       }
     })();
   }, [answer, chatId, core, current, looking, upTo]);
-  return openedUnread;
+  return opening.unread;
 };

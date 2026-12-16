@@ -2151,7 +2151,7 @@ export const ChatThread = ({
    * it, nothing offers to.
    */
   onQuote?: ((text: string) => void) | undefined;
-  /** Open at the latest unread turn. Undecided while closed or catching up. */
+  /** Open at the latest unread turn. Undecided while catching up. */
   openedUnread?: boolean | undefined;
   /** Shown after the messages, in the thread: why it stopped. */
   children?: ReactNode;
@@ -2303,7 +2303,7 @@ export const ChatThread = ({
           key={position}
           loading={!loaded}
         >
-          {openedUnread !== undefined && (
+          {loaded && (
             <KeepReadingPlace
               chatId={chatId}
               logId={logId}
