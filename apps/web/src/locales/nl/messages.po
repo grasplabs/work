@@ -2941,10 +2941,6 @@ msgstr "Aan concept toevoegen: {name}"
 msgid "Add to message"
 msgstr "Aan bericht toevoegen"
 
-#: src/home/home-preferences-dialog.tsx
-msgid "Add to replies by default"
-msgstr "Standaard toevoegen aan antwoorden"
-
 #: src/brain/upload-files-dialog.tsx
 msgctxt "uploading files into the Brain"
 msgid "Add to the Brain"
@@ -8663,10 +8659,6 @@ msgstr "Mail me mijn link"
 msgid "Email payment receipts"
 msgstr "Betaalbewijzen per e-mail"
 
-#: src/home/home-preferences-dialog.tsx
-msgid "Email signature"
-msgstr "E-mailhandtekening"
-
 #: src/brain/interview-links.tsx
 msgid "Email the link to {name}"
 msgstr "De link mailen naar {name}"
@@ -9634,10 +9626,6 @@ msgstr "Vul {label} in."
 #: src/error-words.ts
 msgid "Fill in all the details in [brackets] before sending your reply."
 msgstr "Vul alle gegevens tussen [haakjes] in voordat je je antwoord verstuurt."
-
-#: src/home/home-preferences-dialog.tsx
-msgid "Fill in the details in brackets before saving your signature."
-msgstr "Vul de gegevens tussen haakjes in voordat je je handtekening opslaat."
 
 #: src/workflows/start-run.tsx
 msgid "Fill this in."
@@ -13357,7 +13345,6 @@ msgid "Madrid"
 msgstr "Madrid"
 
 #: src/home/home-item-text.ts
-#: src/home/home-mail-bar.tsx
 msgid "Mail"
 msgstr "E-mail"
 
@@ -13505,6 +13492,10 @@ msgstr "Afvinken"
 #: src/brain/interview-links.tsx
 msgid "Mark selected as sent"
 msgstr "Markeer selectie als verstuurd"
+
+#: src/home/home-page.tsx
+msgid "Marked as done"
+msgstr "Gemarkeerd als afgehandeld"
 
 #: src/home/home-card-head.tsx
 msgid "Marked done · {time}"
@@ -16094,9 +16085,17 @@ msgstr "Openen in {name}"
 msgid "Open in a new tab"
 msgstr "Openen in een nieuw tabblad"
 
+#: src/home/home-mail-details.tsx
+msgid "Open in Gmail"
+msgstr "Openen in Gmail"
+
 #: src/inbox/conflict-detail.tsx
 msgid "Open in Memories"
 msgstr "Openen in Herinneringen"
+
+#: src/home/home-mail-details.tsx
+msgid "Open in Outlook"
+msgstr "Openen in Outlook"
 
 #: src/interview/lab.tsx
 msgid "Open interview"
@@ -16216,7 +16215,6 @@ msgid "Opening your conversation…"
 msgstr "Je gesprek wordt geopend…"
 
 #: src/frame/ui-words.tsx
-#: src/home/home-mail-details.tsx
 msgid "opens in a new tab"
 msgstr "opent in een nieuw tabblad"
 
@@ -25316,6 +25314,7 @@ msgid "Undo"
 msgstr "Ongedaan maken"
 
 #: src/home/home-card-head.tsx
+#: src/home/home-page.tsx
 msgctxt "puts a card set aside back on Home"
 msgid "Undo"
 msgstr "Ongedaan maken"
@@ -27785,10 +27784,6 @@ msgstr "Je kunt dit zo beantwoorden."
 #: src/interview/start.tsx
 msgid "You can change or delete everything up to 7 days after the conversation."
 msgstr "Je kunt tot 7 dagen na het gesprek alles wijzigen of verwijderen."
-
-#: src/home/home-preferences-dialog.tsx
-msgid "You can change whether to include your signature for each reply."
-msgstr "Je kunt per antwoord kiezen of je je handtekening toevoegt."
 
 #: src/error-words.ts
 msgid "You can choose places only on a connection shared with the company."

@@ -394,21 +394,13 @@ describe("a mail card on Home", slow, () => {
   });
 
   it.each([
-    { appendClientSignature: true, includeSignature: false, appended: false },
-    { appendClientSignature: false, includeSignature: true, appended: true },
-    {
-      appendClientSignature: true,
-      includeSignature: undefined,
-      appended: true,
-    },
-    {
-      appendClientSignature: false,
-      includeSignature: undefined,
-      appended: false,
-    },
+    { present: true, includeSignature: false, appended: false },
+    { present: true, includeSignature: true, appended: true },
+    { present: true, includeSignature: undefined, appended: true },
+    { present: false, includeSignature: undefined, appended: false },
   ])(
-    "sends a reply with signature default $appendClientSignature and override $includeSignature",
-    async ({ appendClientSignature, includeSignature, appended }) => {
+    "sends a reply with native signature $present and override $includeSignature",
+    async ({ present, includeSignature, appended }) => {
       await homeModel({
         ...allWait("t1"),
         draft: () => ({
@@ -418,15 +410,23 @@ describe("a mail card on Home", slow, () => {
           }),
         }),
       });
-      const { person, gmail, cards } = await someoneWith([contract]);
-      const { preferences, version } = await person.api.home.preferences();
-      const signature = { text: "Sam Smith\nAcme", appendClientSignature };
-      await person.api.home.setPreferences(
-        { ...preferences, signature },
-        version
+      const person = await signedInApi(idp, "user");
+      const gmail = await ownGmail(person);
+      await gmail.receive(contract);
+      await gmail.setSignature(
+        present
+          ? "<div>Sam Smith<br>Acme &amp; Co</div><script>hidden</script><img src='https://invalid.test/pixel'>"
+          : "<br>"
       );
-      const feed = await person.api.waiting.list();
-      expect(feed.brief?.appendClientSignature).toBe(appendClientSignature);
+      await person.api.home.makeBrief();
+      const cards = await cardsOf(person);
+      expect(cards[0]?.entry).toMatchObject({ snippet: contract.body });
+      // A second read and the send use the same cached mailbox value.
+      await gmail.setSignature("Changed after opening");
+      const again = await cardsOf(person);
+      expect(
+        [cards, again].map(([card]) => card?.hasSignature === true)
+      ).toStrictEqual([present, present]);
       const itemId = cards[0]?.id ?? "";
       const { revision, reply } = await opened(person, itemId);
       const body = "Costs: 300 and 200.\n\nBest, Sam";
@@ -452,10 +452,52 @@ describe("a mail card on Home", slow, () => {
       ).resolves.toBe("home.placeholder_left");
       await person.api.home.sendReply(press);
       await expect(gmail.sent()).resolves.toMatchObject([
-        { text: appended ? `${body}\n\n${signature.text}` : body },
+        { text: appended ? `${body}\n\nSam Smith\nAcme & Co` : body },
       ]);
     }
   );
+
+  it("honours a revoked mailbox read even after caching a signature", async () => {
+    await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Thanks, Bob.") }),
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    await gmail.receive(contract);
+    await gmail.setSignature("Sam Smith");
+    await person.api.home.makeBrief();
+    const [card] = await cardsOf(person);
+    const itemId = card?.id ?? "";
+    const { revision } = await opened(person, itemId);
+    await person.api.connections.setToolChoices({
+      connectionId: gmail.connectionId,
+      choices: [{ tool: "gmail.users.me.messages.list", choice: "never" }],
+    });
+    const [after] = await cardsOf(person);
+    const press = {
+      itemId,
+      revision,
+      body: "Thanks, Bob.",
+      declines: false,
+      anyway: false,
+    };
+    const refused = await outcome(
+      person.api.home.sendReply({ ...press, includeSignature: true })
+    );
+    await person.api.home.sendReply({ ...press, includeSignature: false });
+    expect({
+      before: card?.hasSignature,
+      after: after?.hasSignature,
+      refused,
+      sent: await gmail.sent(),
+    }).toMatchObject({
+      before: true,
+      after: undefined,
+      refused: "home.send_failed",
+      sent: [{ text: press.body }],
+    });
+  });
 
   it("sends nothing with a gap left, of another draft, of someone else's card, while the company doesn't let Grasp write to others, or once the conversation went on", async () => {
     await homeModel({

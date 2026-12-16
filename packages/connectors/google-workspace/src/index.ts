@@ -19,9 +19,10 @@ import {
 import { ownDriveItems } from "./own-drive-items.ts";
 import { sharedDriveSync } from "./shared-drive-sync.ts";
 import { sheetsTools } from "./sheets.ts";
+import { sendAsPath } from "./signature.ts";
 
 /** The addresses the signed-in account may send as. */
-const sendAsRoute = `${gmailHost}/gmail/v1/users/me/settings/sendAs`;
+const sendAsRoute = `${gmailHost}${sendAsPath}`;
 
 /** Gmail's list of them, as far as the reader of addresses goes. */
 const SendAsList = v.object({

@@ -1,6 +1,5 @@
 import type { ReplyBriefEntry } from "@grasp-os/shared/home-preferences";
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
-import { Card } from "@grasp-os/ui/components/card";
 import {
   Item,
   ItemContent,
@@ -8,22 +7,36 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import { ArrowUpRightIcon, Icon, MailIcon } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  Icon,
+  MailIcon,
+} from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useId, useState } from "react";
 
-import { formatSince } from "../format.ts";
+import { formatDateTime, formatSince } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
+import { CollapsibleSection } from "./collapsible-section.tsx";
 
-// The mail a card is about: a quiet inset row (sender, subject, time and
-// message count) that opens it in Gmail or Outlook, and what it asks.
-
+// A single Damsko Item owns the entire hover surface and its corners.
 const styles = stylex.create({
-  inset: { paddingInline: space["1"] },
+  message: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: space["2"],
+    paddingInline: space["4"],
+    paddingBlockStart: space["3"],
+    overflowWrap: "anywhere",
+    whiteSpace: "pre-wrap",
+  },
   mailOpenMark: {
     display: "inline-flex",
     flexShrink: 0,
@@ -35,7 +48,7 @@ const styles = stylex.create({
   block: { display: "block" },
 });
 
-/** Mail card content: clickable quoted mail row (opening in Gmail/Outlook) and plain summary. */
+/** Show the latest message here. Only the explicit provider link opens a tab. */
 export const MailDetails = ({
   entry,
   fallbackTitle,
@@ -45,20 +58,22 @@ export const MailDetails = ({
 }) => {
   const { t } = useLingui();
   const now = useMinute();
+  const [open, setOpen] = useState(false);
+  const id = useId();
   const parts: string[] = [];
   if (entry.from !== null) {
     parts.push(entry.from);
   }
-  if (entry.at !== null) {
-    parts.push(formatSince(entry.at, now));
-  }
+  parts.push(formatSince(entry.latestAt, now));
   const messageCount = entry.messages;
   if (messageCount > 1) {
     parts.push(plural(messageCount, { one: "# message", other: "# messages" }));
   }
   const heading = entry.subject ?? entry.from ?? fallbackTitle;
   const meta = parts.join(" · ");
-  const hasRow = entry.from !== null || entry.subject !== null || meta !== "";
+  const google =
+    entry.mailUrl !== null &&
+    new URL(entry.mailUrl).hostname === "mail.google.com";
   const isAddressSender = entry.from !== null && entry.from.includes("@");
   const rowContent = (
     <>
@@ -101,38 +116,45 @@ export const MailDetails = ({
           </ItemDescription>
         )}
       </ItemContent>
-      {entry.mailUrl === null ? null : (
-        <>
-          <span aria-hidden="true" {...stylex.props(styles.mailOpenMark)}>
-            <Icon icon={ArrowUpRightIcon} />
-          </span>
-          <span {...stylex.props(visuallyHidden)}>{t`opens in a new tab`}</span>
-        </>
-      )}
+      <span aria-hidden="true" {...stylex.props(styles.mailOpenMark)}>
+        <Icon icon={open ? ChevronUpIcon : ChevronDownIcon} />
+      </span>
     </>
   );
   return (
     <>
-      {hasRow ? (
-        <Card padding="none" size="sm" variant="outline">
-          <div {...stylex.props(styles.inset)}>
-            {entry.mailUrl === null ? (
-              <Item size="sm">{rowContent}</Item>
-            ) : (
-              <Item asChild showChevron={false} size="sm">
-                <a
-                  href={entry.mailUrl}
-                  rel="noopener noreferrer"
-                  target="_blank"
-                >
-                  {rowContent}
-                </a>
-              </Item>
+      <div>
+        <Item asChild showChevron={false} size="sm" variant="muted">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? id : undefined}
+            onClick={() => {
+              setOpen(!open);
+            }}
+          >
+            {rowContent}
+          </button>
+        </Item>
+        <CollapsibleSection open={open}>
+          <div id={id} {...stylex.props(styles.message)}>
+            <Text size="xs" color="muted">
+              {formatDateTime(entry.latestAt)}
+            </Text>
+            {entry.snippet === null ? null : (
+              <Text size="sm">{entry.snippet}</Text>
+            )}
+            {entry.mailUrl === null ? null : (
+              <Text size="xs">
+                <Link external href={entry.mailUrl}>
+                  {google ? t`Open in Gmail` : t`Open in Outlook`}
+                </Link>
+              </Text>
             )}
           </div>
-        </Card>
-      ) : null}
-      {entry.summary === null ? null : (
+        </CollapsibleSection>
+      </div>
+      {entry.summary === null || (open && entry.snippet !== null) ? null : (
         <Text color="muted" size="sm">
           {entry.summary}
         </Text>

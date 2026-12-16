@@ -1208,8 +1208,8 @@ const collectHtmlText = (nodes: readonly HtmlChild[], out: string[]): void => {
   }
 };
 
-/** Parses bounded HTML from a Google Calendar description with parse5 into plain text. */
-const htmlToPlainText = (bounded: string): string => {
+/** Parses bounded HTML from a Google Calendar description or Gmail signature with parse5 into plain text. */
+export const htmlToPlainText = (bounded: string): string => {
   try {
     const doc = parse(bounded, { treeAdapter: boundedHtmlTree(bounded) });
     const out: string[] = [];
@@ -2340,7 +2340,7 @@ const joinedWith = (
 
 /** What a card says of its own thread's latest message, read in `item`. */
 const messageOf = (
-  { thread, parsed }: ReadableThread,
+  { thread, parsed, words }: ReadableThread,
   own: ReadonlySet<string>
 ) => {
   const { about, source } = thread.latest;
@@ -2359,6 +2359,7 @@ const messageOf = (
     from: mailSenderOf(parsed.from, about.from),
     subject: shownLine(about.title, homeBriefLimits.maxSubjectLength),
     mailUrl: mailUrlOf(thread.connection, about.thread, parsed.link),
+    snippet: cutText(words, homeBriefLimits.maxSnippetLength) || null,
     messages: thread.messages,
     cites: citesOf(thread),
   };

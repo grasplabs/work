@@ -4220,3 +4220,9 @@ export const wasTaken = (error: unknown): boolean => {
     Reflect.get(details, "taken") === true
   );
 };
+
+/** A private Home read, signed and audited as itself. It takes the same
+ * permission as syncing the connected account's own Gmail inbox. */
+export const homeSignatureRead = "gmail.users.me.signature.get";
+export const homeReadPermission = (action: string): string =>
+  action === homeSignatureRead ? "gmail.users.me.messages.list" : action;

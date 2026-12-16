@@ -1,10 +1,11 @@
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
-import { connectErrors } from "@grasp-os/shared/connect";
+import {
+  connectErrors,
+  homeSignatureRead,
+  homeReadPermission,
+} from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import type {
-  HomePreferences,
-  HomeRecipients,
-} from "@grasp-os/shared/home-preferences";
+import type { HomeRecipients } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import type { Authority } from "@grasp-os/shared/permissions";
@@ -26,6 +27,7 @@ import {
   classOf,
   nativeClasses,
   readsOnly,
+  requireToolClassOn,
   toolKey,
   toolsClassedOn,
 } from "./tool-classes.ts";
@@ -269,6 +271,59 @@ export const homeCall = async (
     throw connectErrors.create("connect.action_failed");
   }
   return JSON.parse(output);
+};
+
+/** A cached signature still needs the inbox read permission. The feed
+ * and send already checked the mailbox is active, personal and enabled. */
+export const requireSignatureRead = async (
+  env: Env,
+  personId: string,
+  connectionId: ConnectionId
+) => {
+  await requireToolClassOn(
+    env,
+    homeAuthority(personId),
+    { type: "connection", connectionId },
+    homeReadPermission(homeSignatureRead),
+    true
+  );
+};
+
+/** Read only the primary signature. Parse bounded HTML with the same parser
+ * as Calendar. Mail is sent as text, never with remote images or markup. */
+export const gmailSignature = async (
+  env: Env,
+  personId: string,
+  connectionId: ConnectionId
+): Promise<string | null> => {
+  const html = z
+    .string()
+    .max(20_000)
+    .nullable()
+    .parse(
+      await homeCall(env, {
+        personId,
+        connectionId,
+        action: homeSignatureRead,
+        input: {},
+        press: null,
+      })
+    );
+  if (html === null || html === "") {
+    return null;
+  }
+  const { htmlToPlainText } = await import("./home-brief.ts");
+  const text = htmlToPlainText(html)
+    .split("\n")
+    .map((line) =>
+      line
+        .replaceAll(/[\p{Cc}\p{Bidi_Control}]/gu, "")
+        .replaceAll(/\s+/gu, " ")
+        .trim()
+    )
+    .filter(Boolean)
+    .join("\n");
+  return text || null;
 };
 
 /** The latest message of a thread as its mailbox has it now. */
@@ -526,24 +581,16 @@ export const sendInThread = async (
     thread,
     latest,
     recipients,
-    body: reply,
-    signature,
-    includeSignature,
+    body,
     attempt,
   }: {
     thread: string;
     latest: LatestMessage;
     recipients: HomeRecipients;
     body: string;
-    signature: HomePreferences["signature"];
-    includeSignature: boolean | undefined;
     attempt: number;
   }
 ): Promise<void> => {
-  const body =
-    signature && (includeSignature ?? signature.appendClientSignature)
-      ? `${reply}\n\n${signature.text}`
-      : reply;
   const press = await replyKeyOf(personId, suite, thread, latest, attempt);
   const { connectionId, mailbox } = suite;
   if (suite.provider === "google") {

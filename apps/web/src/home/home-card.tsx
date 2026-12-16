@@ -2,7 +2,6 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import type { HomePreferences } from "@grasp-os/shared/home-preferences";
 import { dismissItemSchema } from "@grasp-os/shared/waiting";
 import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
-import { Card } from "@grasp-os/ui/components/card";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -553,9 +552,6 @@ export const HomeCard = ({
       }
     );
   };
-  const appearance = isMail(item)
-    ? ({ variant: "outline", flash: cardStyles.mailFlash } as const)
-    : ({ variant: "default", flash: cardStyles.flash } as const);
   if (disclosure !== undefined && isMail(item) && reply !== undefined) {
     return (
       <DraftRow disclosure={disclosure} item={item} ref={cardRef} reply={reply}>
@@ -588,40 +584,38 @@ export const HomeCard = ({
           leaving && cardStyles.slotClipping
         )}
       >
-        <Card asChild padding="none" variant={appearance.variant}>
-          <div {...stylex.props(cardStyles.card, flash && appearance.flash)}>
-            {/* Named by what to do while it waits; once it left, by that and what became of it. */}
-            <section
-              aria-labelledby={open ? titleId : `${titleId} ${resultId}`}
-              ref={cardRef}
-              {...stylex.props(cardStyles.stack)}
-            >
-              <CardHead
-                busy={busy}
-                heading={heading}
+        <div {...stylex.props(cardStyles.frame, flash && cardStyles.flash)}>
+          {/* Named by what to do while it waits; once it left, by that and what became of it. */}
+          <section
+            aria-labelledby={open ? titleId : `${titleId} ${resultId}`}
+            ref={cardRef}
+            {...stylex.props(cardStyles.stack)}
+          >
+            <CardHead
+              busy={busy}
+              heading={heading}
+              item={item}
+              onHoverChange={(over) => {
+                setHovered(over);
+              }}
+              onUndo={undo}
+              outcome={shownOutcome}
+              problem={problem}
+              resultId={resultId}
+              titleId={titleId}
+            />
+            <CollapsibleSection open={open} style={cardStyles.under}>
+              <HomeCardBody
+                act={act}
+                directory={directory}
                 item={item}
-                onHoverChange={(over) => {
-                  setHovered(over);
-                }}
-                onUndo={undo}
-                outcome={shownOutcome}
-                problem={problem}
-                resultId={resultId}
-                titleId={titleId}
+                muteFull={muteFull}
+                onMute={mute}
+                reply={reply}
               />
-              <CollapsibleSection open={open} style={cardStyles.under}>
-                <HomeCardBody
-                  act={act}
-                  directory={directory}
-                  item={item}
-                  muteFull={muteFull}
-                  onMute={mute}
-                  reply={reply}
-                />
-              </CollapsibleSection>
-            </section>
-          </div>
-        </Card>
+            </CollapsibleSection>
+          </section>
+        </div>
         <PileEdges count={open ? pile : 0} />
       </div>
     </li>

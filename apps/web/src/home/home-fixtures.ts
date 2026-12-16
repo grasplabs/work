@@ -195,7 +195,7 @@ export const briefReply = (
   } & Partial<
     Pick<
       ReplyBriefEntry,
-      "dismissLabel" | "card" | "priority" | "related" | "latestAt"
+      "dismissLabel" | "card" | "priority" | "related" | "latestAt" | "snippet"
     >
   > = {}
 ): BriefItem => ({
@@ -225,6 +225,7 @@ export const briefReply = (
     declineSuitable: false,
     thread: `thread-${hexChar}`,
     latestAt: sentAt,
+    snippet: null,
     version: 1,
     people: ["lena@client.test"],
     related: [],

@@ -244,8 +244,9 @@ const useReview = (
   }
   const { drafts, grouped } = useBundle(ready, shown, works, setExpanded);
   const show = (next: string) => {
+    // A toast can restore the item that was current when it appeared.
+    setAt(next);
     if (next !== at) {
-      setAt(next);
       setMoved(true);
     }
   };
@@ -258,7 +259,6 @@ export const useMailStack = ({
   outcomes,
   chosen,
   canPrepare,
-  appendClientSignature,
 }: {
   /** Home's cards in their order, those that left this visit too. */
   cards: readonly HomeItem[];
@@ -267,7 +267,6 @@ export const useMailStack = ({
   chosen: string | undefined;
   /** Whether the company has an AI provider to prepare with. */
   canPrepare: boolean;
-  appendClientSignature: boolean | undefined;
 }) => {
   const core = useCore();
   const router = useRouter();
@@ -482,9 +481,9 @@ export const useMailStack = ({
       canPrepare,
       work: works[item.id] ?? untouched,
       includeSignature:
-        appendClientSignature === undefined
-          ? undefined
-          : (works[item.id]?.includeSignature ?? appendClientSignature),
+        item.subject.hasSignature === true
+          ? (works[item.id]?.includeSignature ?? true)
+          : undefined,
       onWork: (patch: Partial<MailWork>) => {
         setWorks((was) => ({
           ...was,

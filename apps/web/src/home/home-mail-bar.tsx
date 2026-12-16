@@ -46,37 +46,35 @@ export const MailBar = ({
     <li data-slot="home-mail-bar" {...stylex.props(styles.bar)}>
       <span ref={label} tabIndex={-1} {...stylex.props(focusRingText)}>
         <Text as="span" color="muted" size="sm">
-          {total > 1 ? t`Mail · ${place} of ${total}` : t`Mail`}
+          {t`Mail · ${place} of ${total}`}
         </Text>
       </span>
-      {total > 1 ? (
-        <span {...stylex.props(styles.steps)}>
-          <Button
-            aria-label={t`Previous mail`}
-            disabled={place <= 1}
-            focusableWhenDisabled
-            onClick={() => {
-              onStep(-1);
-            }}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <Icon icon={ChevronLeftIcon} />
-          </Button>
-          <Button
-            aria-label={t`Next mail`}
-            disabled={place >= total}
-            focusableWhenDisabled
-            onClick={() => {
-              onStep(1);
-            }}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <Icon icon={ChevronRightIcon} />
-          </Button>
-        </span>
-      ) : null}
+      <span {...stylex.props(styles.steps)}>
+        <Button
+          aria-label={t`Previous mail`}
+          disabled={place <= 1}
+          focusableWhenDisabled
+          onClick={() => {
+            onStep(-1);
+          }}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <Icon icon={ChevronLeftIcon} />
+        </Button>
+        <Button
+          aria-label={t`Next mail`}
+          disabled={place >= total}
+          focusableWhenDisabled
+          onClick={() => {
+            onStep(1);
+          }}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <Icon icon={ChevronRightIcon} />
+        </Button>
+      </span>
     </li>
   );
 };

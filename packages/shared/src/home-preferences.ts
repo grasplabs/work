@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import {
-  hasUnresolvedPlaceholders,
   homeDismissLabelSchema,
   homeDraftConfidenceSchema,
   homeFollowUpActionSchema,
@@ -20,7 +19,7 @@ import { oneLineText } from "./members.ts";
 // longer reach is left out whenever the choices are read: a choice never
 // outlives the person's access to what it names.
 
-/** The same plain-text limit for a reply and its separately saved signature. */
+/** The plain-text limit for a reply. */
 const maxReplyLength = 20_000;
 
 /** The bounds of a person's Home choices. */
@@ -31,7 +30,6 @@ export const homePreferencesLimits = {
   maxRulesPerList: 20,
   /** Longest topic, in characters. */
   maxRuleLength: 200,
-  maxSignatureLength: maxReplyLength,
 } as const;
 
 /** Why a call on a person's Home choices was refused. */
@@ -125,18 +123,6 @@ export const homePreferencesSchema = z.strictObject({
   focusRules: rulesSchema,
   /** What to leave out ("Don't show me"). */
   muteRules: rulesSchema,
-  /** A separate plain-text block, never part of the draft or model input. */
-  signature: z
-    .strictObject({
-      text: z
-        .string()
-        .trim()
-        .min(1)
-        .max(homePreferencesLimits.maxSignatureLength)
-        .refine((text) => !hasUnresolvedPlaceholders(text)),
-      appendClientSignature: z.boolean(),
-    })
-    .optional(),
 });
 export type HomePreferences = z.output<typeof homePreferencesSchema>;
 
@@ -202,6 +188,8 @@ export const homeBriefLimits = {
   maxSubjectLength: 160,
   /** Longest plain-text summary of what a mail asks, in characters. */
   maxSummaryLength: 240,
+  /** A preview of the latest mail, in the sender's own words. */
+  maxSnippetLength: 1200,
   /** Most other threads one card answers too. */
   maxRelated: 8,
   /** Most people of a thread kept with its card. */
@@ -216,7 +204,7 @@ export const homeBriefLimits = {
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-export const homeBriefFormat = 8;
+export const homeBriefFormat = 9;
 
 /** An invitation answer on a meeting card (null on an attendee when unreported). */
 export const briefResponseSchema = z.enum([
@@ -349,6 +337,8 @@ export const replyBriefEntrySchema = z.strictObject({
   subject: z.string().min(1).max(homeBriefLimits.maxSubjectLength).nullable(),
   /** One or two plain sentences summarizing what the latest message asks, or null. */
   summary: z.string().min(1).max(homeBriefLimits.maxSummaryLength).nullable(),
+  /** The latest sender's own words, when there is message text to show. */
+  snippet: z.string().min(1).max(homeBriefLimits.maxSnippetLength).nullable(),
   /** Validated HTTPS link to open the email in Gmail or Outlook, or null. */
   mailUrl: httpsUrlSchema,
   /** How many messages of the thread were read. */
@@ -532,7 +522,7 @@ export const sendReplySchema = z.strictObject({
   itemId: briefItemId,
   revision: z.string().min(1).max(128),
   body: z.string().trim().min(1).max(homeBriefLimits.maxReplyLength),
-  /** Omit to use the person's saved signature preference. */
+  /** Omit to include the primary mailbox signature when available. */
   includeSignature: z.boolean().optional(),
   /** Whether the body turns the ask down, so no time in the draft counts. */
   declines: z.boolean(),

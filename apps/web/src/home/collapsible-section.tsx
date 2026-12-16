@@ -1,4 +1,4 @@
-import { duration, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -21,14 +21,13 @@ const shrink = stylex.keyframes({
   to: { gridTemplateRows: "0fr", opacity: 0 },
 });
 
-/** Coming in: a little below its place, a soft blur clearing as it rises. */
+/** Coming in: a small vertical settle and fade, without blurring the text. */
 const riseIn = stylex.keyframes({
   from: {
     opacity: 0,
-    transform: `translateY(${space["2"]})`,
-    filter: size.swapBlur,
+    transform: `translateY(${space["1"]})`,
   },
-  to: { opacity: 1, transform: "none", filter: "none" },
+  to: { opacity: 1, transform: "none" },
 });
 
 /** Coming in where nothing may move: a fade only. */
@@ -62,8 +61,8 @@ const styles = stylex.create({
  */
 export const arrival = stylex.create({
   rise: {
-    animationName: riseIn,
-    animationDuration: motionVars.open,
+    animationName: { default: riseIn, [media.reducedMotion]: "none" },
+    animationDuration: duration.open,
     animationTimingFunction: duration.ease,
     animationFillMode: "both",
   },

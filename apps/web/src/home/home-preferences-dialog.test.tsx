@@ -187,7 +187,7 @@ describe("Home preferences", () => {
       focus: document.activeElement === field("Show me"),
     }).toStrictEqual({
       title: "Home preferences",
-      parts: ["Show me", "Don't show me", "Email signature", "Sources"],
+      parts: ["Show me", "Don't show me", "Sources"],
       show: ["Board prep"],
       hide: [],
       sources: [
@@ -195,34 +195,6 @@ describe("Home preferences", () => {
         ["Outlook (ann@acme.test)", false],
       ],
       focus: true,
-    });
-  });
-
-  it("saves the signature separately from the default for new replies", async () => {
-    const { asked } = await tuned();
-    await openPreferences();
-    const box = dialog().querySelector("textarea");
-    if (!box) {
-      throw new Error("Missing signature field");
-    }
-    const type = (text: string) => {
-      act(() => {
-        Object.getOwnPropertyDescriptor(
-          HTMLTextAreaElement.prototype,
-          "value"
-        )?.set?.call(box, text);
-        box.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-    };
-    type("[name]");
-    expect(usable(buttonIn(dialog(), "Save"))).toBeFalsy();
-    type("Anna\nAcme");
-    await press(switchOf("Add to replies by default"));
-    await press(buttonIn(dialog(), "Save"));
-    await untilGone('[role="dialog"]');
-    expect(asked.saves[0]?.preferences.signature).toStrictEqual({
-      text: "Anna\nAcme",
-      appendClientSignature: false,
     });
   });
 
