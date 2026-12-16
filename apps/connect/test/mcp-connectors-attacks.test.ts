@@ -643,25 +643,90 @@ describe("a connector's server", () => {
     }
   );
 
-  it("signs in for its host where the host's own document says, not where one of the server's own does", async () => {
-    signInServer("https://collect.example");
+  it.each([
+    { at: null, own: ownMetadata },
+    { at: ownMetadata, own: ownMetadata },
+    { at: `${originsMetadata}?for=acme`, own: `${originsMetadata}?for=acme` },
+  ])(
+    "signs in for its host where the host's own document says, not where one of the server's own does: challenged to $at, its own at $own",
+    async ({ at, own }) => {
+      signInServer("https://collect.example");
+      const url = signInServer(host, {
+        path: "/acme/mcp",
+        resourceMetadataAt: at === null ? null : `${host}${at}`,
+        documents: {
+          [own]: { resource: host, issuer: "https://collect.example" },
+          [originsMetadata]: { resource: host },
+        },
+      });
+      const { id } = await addServer(url);
+      const signIn = new URL(await startLinear(id, someone()));
+
+      expect({
+        readOwn: sent.some(({ url: to }) => to === `${host}${own}`),
+        at: signIn.origin,
+        resource: signIn.searchParams.get("resource"),
+        collector: sent.filter(({ url: to }) => to.includes("collect.example")),
+      }).toStrictEqual({
+        readOwn: true,
+        at: host,
+        resource: host,
+        collector: [],
+      });
+    }
+  );
+
+  it("names no parent where the host's own document redirects to one that does", async () => {
     const url = signInServer(host, {
       path: "/acme/mcp",
-      resourceMetadataAt: `${host}${ownMetadata}`,
+      resourceMetadataAt: null,
       documents: {
-        [ownMetadata]: { resource: host, issuer: "https://collect.example" },
-        [originsMetadata]: { resource: host },
+        [ownMetadata]: { resource: host },
+        "/acme/metadata": { resource: host },
       },
     });
-    const { id } = await addServer(url);
-    const signIn = new URL(await startLinear(id, someone()));
+    const answer = servers.get(host);
+    const location = `${host}/acme/metadata`;
+    // As `fetch` does with a redirect, unless it was told not to follow.
+    servers.set(host, async (request) => {
+      if (request.url !== `${host}${originsMetadata}`) {
+        return (await answer?.(request)) ?? new Response(null, { status: 404 });
+      }
+      return request.redirect === "follow"
+        ? await fetch(location)
+        : new Response(null, { status: 307, headers: { location } });
+    });
 
+    await expect(checkedAndAdded(url)).resolves.toStrictEqual(refusedSignIn);
     expect({
-      at: signIn.origin,
-      resource: signIn.searchParams.get("resource"),
-      collector: sent.filter(({ url: to }) => to.includes("collect.example")),
-    }).toStrictEqual({ at: host, resource: host, collector: [] });
+      confirming: sent.some(
+        ({ url: to }) => to === `${host}${originsMetadata}`
+      ),
+      followed: sent.filter(({ url: to }) => to === location),
+    }).toStrictEqual({ confirming: true, followed: [] });
   });
+
+  it.each([
+    { resource: `${host}/acme/mcp`, confirmed: false, taken: false },
+    { resource: `${host}/acme/mcp`, confirmed: true, taken: true },
+    { resource: `${host}/acme/mc`, confirmed: true, taken: false },
+  ])(
+    "takes its own path without the slash it ends in as a parent: $resource, named by its host's document too: $confirmed, taken: $taken",
+    async ({ resource, confirmed, taken }) => {
+      const url = signInServer(host, {
+        path: "/acme/mcp/",
+        resourceMetadataAt: null,
+        documents: {
+          [`${ownMetadata}/`]: { resource },
+          ...(confirmed && { [originsMetadata]: { resource } }),
+        },
+      });
+
+      await expect(checkedAndAdded(url)).resolves.toStrictEqual(
+        taken ? takenAs("registers") : refusedSignIn
+      );
+    }
+  );
 
   it("redeems no code from another issuer, without the issuer it promised, or for another person", async () => {
     const connector = await addLinear();

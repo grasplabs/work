@@ -222,7 +222,9 @@ export interface OAuthProviderConfig {
   };
   /**
    * Parameters every token request adds to the standard ones: an MCP
-   * server's `resource` (RFC 8707), so its tokens are for it alone.
+   * server's `resource` (RFC 8707), which is what its tokens are for: the
+   * server itself, or a parent of it that its origin's own document names,
+   * and then perhaps other servers there too (mcp-discovery.ts).
    */
   tokenParams?: Readonly<Record<string, string>>;
   /**
