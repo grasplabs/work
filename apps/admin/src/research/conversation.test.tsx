@@ -374,6 +374,14 @@ describe("role play in the comparison", () => {
         { value: "No role reviews" },
       ],
     ]);
+    const different = row({ roleReview: review({ adherence: "different" }) });
+    expect(cellsOf([different, different], "Matched style")).toStrictEqual([
+      {
+        value: "0%",
+        basis: "0 of 2 reviews · 2 mismatches",
+        short: "0/2 reviews · 2 mismatches",
+      },
+    ]);
     // Own work has no role to play and no persona score.
     expect(
       measuresOf(compare([row({ persona: undefined })], added), false).map(

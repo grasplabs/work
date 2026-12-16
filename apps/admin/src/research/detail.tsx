@@ -936,8 +936,8 @@ const Standing = ({
             <Alert variant="warning">
               <AlertTitle>Resend not confirmed</AlertTitle>
               <AlertDescription>
-                The new link may have arrived. Check with the recipient before
-                trying again. {linkExpiry(interview)}
+                Check whether the recipient got the new link before resending.{" "}
+                {linkExpiry(interview)}
               </AlertDescription>
             </Alert>
           ) : (

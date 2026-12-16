@@ -126,6 +126,12 @@ const styles = stylex.create({
     gridRow: 1,
     gridColumn: { default: 1, [NARROW]: "1 / -1" },
   },
+  query: {
+    display: "block",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   filtersButton: {
     display: { default: "none", [NARROW]: "inline-flex" },
     gridRow: { default: null, [NARROW]: 2 },
@@ -960,15 +966,21 @@ const FilterPanel = ({
   const { filters } = choosing;
   const active = filtered(filters);
   const empty = count === 0 && active;
+  const query = filters.query.trim();
   return (
     <>
       <DialogHeader>
         <DialogTitle>Filter interviews</DialogTitle>
-        {active && (filters.query.trim() !== "" || filters.sort !== newest) ? (
+        {active && (query !== "" || filters.sort !== newest) ? (
           <DialogDescription>
-            {filters.query.trim() === ""
-              ? "“Clear all” keeps the sort order."
-              : "“Clear all” resets the search and filters but keeps the sort order."}
+            {query === "" ? null : (
+              <span {...stylex.props(styles.query)}>
+                Searching for “<bdi>{query}</bdi>”
+              </span>
+            )}
+            {filters.sort === newest
+              ? null
+              : "“Clear all” keeps the sort order."}
           </DialogDescription>
         ) : null}
       </DialogHeader>
