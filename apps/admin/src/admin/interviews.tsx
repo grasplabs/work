@@ -811,4 +811,4 @@ export const InterviewPeople = ({
 export const noInterviewsYet = (view: OrgView): string =>
   view.told
     ? "No interviews yet. The team leads go first."
-    : "No interviews yet. They start once the company has told its team.";
+    : "Interviews can start once the organization notifies its team.";

@@ -277,13 +277,13 @@ describe("an organization's records", () => {
 
     const { html } = await page(`/organizations/${bakery.clientId}/log`);
     const text = textOf(html);
-    const added = `${headOf(bakery.added)} ${bakery.added.toISOString().slice(11, 16)} Added this organization. Grasp, by hand`;
+    const added = `${headOf(bakery.added)} ${bakery.added.toISOString().slice(11, 16)} Added this organization. Grasp staff`;
     const lines = [
       added,
-      "29 Sep 2026 In place: The company’s look at the risks to its people. The company",
-      "25 Sep 2026 In place: Agreement on handling data. The company",
-      "23 Sep 2026 1 person made their account. The company 1 person was invited into the platform. The company",
-      "22 Sep 2026 1 person made their account. The company 1 person was invited into the platform. The company",
+      "29 Sep 2026 In place: Risk assessment. Organization",
+      "25 Sep 2026 In place: Data processing agreement. Organization",
+      "23 Sep 2026 1 person made their account. Organization 1 person was invited into the platform. Organization",
+      "22 Sep 2026 1 person made their account. Organization 1 person was invited into the platform. Organization",
     ];
     const at = lines.map((line) => text.indexOf(line));
 
@@ -298,9 +298,10 @@ describe("an organization's records", () => {
       // Each organization's log is its own: the other one was added too.
       added: text.split("Added this organization.").length - 1,
       // The interviews as core counts them: the day the team was told, and who finished.
-      history: ["The company told its team.", "finished their interview."].map(
-        (line) => text.includes(line)
-      ),
+      history: [
+        "The organization notified its team.",
+        "finished their interview.",
+      ].map((line) => text.includes(line)),
     }).toStrictEqual({
       toCome: false,
       chart: false,
@@ -455,7 +456,7 @@ describe("looking something up in an organization's log", () => {
     const callsAtFirst = page.calls.length;
     const atFirst = { count: count(), rows: rows() };
 
-    await search("TOLD ITS TEAM");
+    await search("NOTIFIED ITS TEAM");
     const searched = { count: count(), days: days() };
     await press(control("button", "Clear filters"));
     const everything = count();
@@ -474,14 +475,14 @@ describe("looking something up in an organization's log", () => {
     await pick(
       controlFrom("button", "Filter"),
       "menuitemcheckbox",
-      "Grasp, by hand"
+      "Grasp staff"
     );
     const byHand = {
       count: count(),
       days: days(),
-      chosen: control("button", "Remove Grasp, by hand") !== undefined,
+      chosen: control("button", "Remove Grasp staff") !== undefined,
     };
-    await press(control("button", "Remove Grasp, by hand"));
+    await press(control("button", "Remove Grasp staff"));
     const taken = count();
 
     expect({

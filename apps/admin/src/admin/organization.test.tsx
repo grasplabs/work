@@ -106,7 +106,7 @@ describe("an organization's page", () => {
     const { container } = await openAcme("", readySnapshot("Acme"));
     const titles = [
       "Overview",
-      "Company",
+      "Organization",
       "Details",
       "Onboarding",
       "Steps",
@@ -581,7 +581,7 @@ describe("an organization's overview", () => {
     const first = figure();
     const again = [
       ...container.querySelectorAll<HTMLButtonElement>("main button"),
-    ].find((button) => button.textContent === "Read again");
+    ].find((button) => button.textContent === "Refresh workspace");
     await act(() => {
       again?.click();
     });

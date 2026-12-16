@@ -48,7 +48,6 @@ import {
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
 
 import type { ClientSummary } from "../clients/summary.ts";
 import { LoadingLines } from "./failure.tsx";
@@ -66,6 +65,7 @@ import {
   spendOf,
 } from "./home-rows.tsx";
 import type { Row, Spend, SpendRead } from "./home-rows.tsx";
+import { useListFilters } from "./list-filters.tsx";
 import { needsCoverage, needCount } from "./needs.ts";
 import { nearLimit } from "./platform-spend-sums.ts";
 import { RunCharts } from "./run-charts.tsx";
@@ -137,11 +137,11 @@ const Blocked = ({ rows }: { rows: readonly Row[] }) => {
   return (
     <Alert live="off" variant="destructive">
       <AlertTitle>
-        {`${organizationCount(blocked.length)} ${plural(blocked.length, "is", "are")} blocked`}
+        {`Platform issues at ${organizationCount(blocked.length)}`}
       </AlertTitle>
       <AlertDescription>
         <ul
-          aria-label="Blocked organizations"
+          aria-label="Organizations with platform issues"
           {...stylex.props(styles.blocked)}
         >
           {blocked.map((row) => (
@@ -468,6 +468,10 @@ const Failing = ({ rows, days }: { rows: readonly Row[]; days: number }) => {
           <Item asChild key={row.id} size="sm">
             <Link
               hash={row.standing === "live" ? "runs" : undefined}
+              hashScrollIntoView={false}
+              search={
+                row.standing === "live" && days === 7 ? { runDays: 7 } : {}
+              }
               params={{ clientId: row.id }}
               to="/organizations/$clientId"
             >
@@ -486,7 +490,10 @@ const Failing = ({ rows, days }: { rows: readonly Row[]; days: number }) => {
 };
 
 const Runs = ({ rows }: { rows: readonly Row[] }) => {
-  const [period, setPeriod] = useState<Period>("30");
+  const {
+    filters: { period },
+    change,
+  } = useListFilters("home");
   const days = Number(period);
   const data = runsByDay(rows, days);
   const sharing = rows.filter(
@@ -505,7 +512,7 @@ const Runs = ({ rows }: { rows: readonly Row[] }) => {
               onValueChange={(value) => {
                 const [next] = value;
                 if (isPeriod(next)) {
-                  setPeriod(next);
+                  change({ period: next });
                 }
               }}
               value={[period]}

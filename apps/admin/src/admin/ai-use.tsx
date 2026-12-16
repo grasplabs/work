@@ -149,6 +149,8 @@ const toneAt = (index: number) =>
   ];
 
 const styles = stylex.create({
+  modelTable: { display: { default: "none", [media.md]: "block" } },
+  modelCards: { display: { default: "grid", [media.md]: "none" } },
   // The page's parts, a step further apart than the lines within each, as the Overview's.
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
   month: { width: "12rem", maxWidth: "100%" },
@@ -587,47 +589,75 @@ const ByModel = ({ period }: { period: UsePeriod }) => {
   );
   const total = period.total.spend;
   return (
-    <Table aria-label="AI usage and estimated cost by model">
-      <TableHeader>
-        <TableRow>
-          <TableHead>Model</TableHead>
-          <TableHead align="end">Input tokens</TableHead>
-          <TableHead align="end">Output tokens</TableHead>
-          <TableHead align="end">Voice min</TableHead>
-          <TableHead align="end">Est. cost (EUR)</TableHead>
-          <TableHead align="end">Share</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
+    <>
+      <ItemGroup
+        style={styles.modelCards}
+        aria-label="Model usage and cost"
+        separated
+      >
         {models.map((model) => {
           const use = period.models[model];
-          const minutes = use.spoken + use.heard;
-          const tokens = use.tokensIn + use.tokensOut > 0;
+          const price =
+            use.spend > 0 && total > 0
+              ? `${euro(use.spend)} · ${formatPercent(use.spend / total)} of estimated cost`
+              : "Not priced";
           return (
-            <TableRow key={model}>
-              <TableCell rowHeader>{modelWords[model]}</TableCell>
-              <TableCell align="end">
-                {tokens ? shortCount(use.tokensIn) : "None"}
-              </TableCell>
-              <TableCell align="end">
-                {tokens ? shortCount(use.tokensOut) : "None"}
-              </TableCell>
-              <TableCell align="end">
-                {minutes > 0 ? whole(minutes) : "None"}
-              </TableCell>
-              <TableCell align="end">
-                {use.spend > 0 ? euro(use.spend) : "Not priced"}
-              </TableCell>
-              <TableCell align="end">
-                {use.spend > 0 && total > 0
-                  ? formatPercent(use.spend / total)
-                  : "None"}
-              </TableCell>
-            </TableRow>
+            <Item key={model}>
+              <ItemContent>
+                <ItemTitle>{modelWords[model]}</ItemTitle>
+                <ItemDescription>
+                  {[takenLine(use), price].filter(Boolean).join(" · ")}
+                </ItemDescription>
+              </ItemContent>
+            </Item>
           );
         })}
-      </TableBody>
-    </Table>
+      </ItemGroup>
+      <Table
+        style={styles.modelTable}
+        aria-label="AI usage and estimated cost by model"
+      >
+        <TableHeader>
+          <TableRow>
+            <TableHead>Model</TableHead>
+            <TableHead align="end">Input tokens</TableHead>
+            <TableHead align="end">Output tokens</TableHead>
+            <TableHead align="end">Voice min</TableHead>
+            <TableHead align="end">Est. cost (EUR)</TableHead>
+            <TableHead align="end">Share</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {models.map((model) => {
+            const use = period.models[model];
+            const minutes = use.spoken + use.heard;
+            const tokens = use.tokensIn + use.tokensOut > 0;
+            return (
+              <TableRow key={model}>
+                <TableCell rowHeader>{modelWords[model]}</TableCell>
+                <TableCell align="end">
+                  {tokens ? shortCount(use.tokensIn) : "None"}
+                </TableCell>
+                <TableCell align="end">
+                  {tokens ? shortCount(use.tokensOut) : "None"}
+                </TableCell>
+                <TableCell align="end">
+                  {minutes > 0 ? whole(minutes) : "None"}
+                </TableCell>
+                <TableCell align="end">
+                  {use.spend > 0 ? euro(use.spend) : "Not priced"}
+                </TableCell>
+                <TableCell align="end">
+                  {use.spend > 0 && total > 0
+                    ? formatPercent(use.spend / total)
+                    : "None"}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </>
   );
 };
 
@@ -773,8 +803,8 @@ const Spend = ({
         actions={choice}
         description={
           usage.counted
-            ? "Sample prices in EUR applied to recorded usage and estimates for earlier activity. This estimate is separate from the USD budget."
-            : "Sample prices in EUR applied to interviews, participants and workflow runs. This estimate is separate from the USD budget."
+            ? "This estimate uses sample prices for recorded activity and estimates earlier usage. The USD budget counts only organization requests on Grasp’s keys at provider prices."
+            : "This estimate uses sample prices for interviews, participants and workflow runs. The USD budget counts only organization requests on Grasp’s keys at provider prices."
         }
         id="spend"
         title="Estimated usage cost (EUR)"

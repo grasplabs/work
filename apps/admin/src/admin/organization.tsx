@@ -388,7 +388,7 @@ const ReadLine = ({ at }: { at: string }) => {
         Read <Ago at={at} />.
       </Text>
       <Button disabled={busy} onClick={readAgain} size="xs" variant="link">
-        {busy ? "Reading…" : "Read again"}
+        {busy ? "Refreshing…" : "Refresh workspace"}
       </Button>
     </span>
   );

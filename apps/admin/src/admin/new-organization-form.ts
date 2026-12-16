@@ -87,8 +87,8 @@ const signInOf = (
     if (choice.value.trim() === "") {
       throw new InvalidFieldError(
         choice.provider === "google"
-          ? "Give its Google Workspace primary domain."
-          : "Give its Microsoft Entra tenant id."
+          ? "Enter the primary Google Workspace domain."
+          : "Enter the Microsoft Entra tenant ID."
       );
     }
     return choice.provider === "google"
@@ -149,27 +149,27 @@ const stillNeededOf = ({
 }): string[] => {
   const needed: string[] = [];
   if (name.trim() === "") {
-    needed.push("Give its name.");
+    needed.push("Enter the organization name.");
   }
   if (addressProblem !== null) {
     needed.push("Choose another web address.");
   }
   if (firstDomain === "") {
-    needed.push("Give its company email domain.");
+    needed.push("Enter an email domain.");
   } else if (!firstDomain.includes(".")) {
-    needed.push("Give its company email domain in full, such as acme.com.");
+    needed.push("Enter a full email domain, such as acme.com.");
   }
   if (signIn.kind === "finding") {
-    needed.push("Wait while we find how its people sign in.");
+    needed.push("Checking sign-in settings…");
   } else if (signIn.kind === "choose" && signIn.value.trim() === "") {
     needed.push(
       signIn.provider === "google"
-        ? "Give its Google Workspace primary domain."
-        : "Give its Microsoft Entra tenant id."
+        ? "Enter the primary Google Workspace domain."
+        : "Enter the Microsoft Entra tenant ID."
     );
   }
   if (adminEmail === "" || adminEmail.startsWith("@")) {
-    needed.push("Give its first admin's email.");
+    needed.push("Enter the first admin’s email address.");
   } else {
     const problem = adminEmailProblem(adminEmail, typedDomains);
     if (problem !== null) {

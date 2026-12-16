@@ -279,7 +279,7 @@ describe("an organization's Grasp's AI", () => {
     const picked = button("Save model")?.disabled;
 
     now = graspAiOf({ models: [sonnet, gpt] });
-    await press(button("Read again"));
+    await press(button("Refresh workspace"));
     await until(
       () => modelChoice()?.value === `${opus.model} (no longer offered)`
     );

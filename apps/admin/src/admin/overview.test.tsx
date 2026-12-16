@@ -214,7 +214,7 @@ describe("the admin's frame", () => {
       tab: true,
       rows: [
         [
-          expect.stringContaining("Lead interviews"),
+          expect.stringContaining("Leads pending"),
           "/organizations/acme/interviews",
         ],
         [
@@ -1031,10 +1031,12 @@ describe("Home's priorities and directory", () => {
       fetchPlatformSpend: null,
     });
     const main = container.querySelector("main");
-    const alert = main?.querySelector('[aria-label="Blocked organizations"]');
+    const alert = main?.querySelector(
+      '[aria-label="Organizations with platform issues"]'
+    );
 
     expect({
-      title: main?.textContent?.includes("3 organizations are blocked"),
+      title: main?.textContent?.includes("Platform issues at 3 organizations"),
       links: [...(alert?.querySelectorAll("a") ?? [])].map((link) => [
         link.textContent,
         link.getAttribute("href"),
@@ -1042,7 +1044,7 @@ describe("Home's priorities and directory", () => {
       // Before the figures, in the order the page is read.
       order: [
         ...(main?.querySelectorAll(
-          '[aria-label="Blocked organizations"], [aria-label="Organization summary"]'
+          '[aria-label="Organizations with platform issues"], [aria-label="Organization summary"]'
         ) ?? []),
       ].map((part) => part.getAttribute("aria-label")),
     }).toStrictEqual({
@@ -1052,7 +1054,7 @@ describe("Home's priorities and directory", () => {
         ["Failed Co: Last deploy failed", "/organizations/failed/setup"],
         ["Stuck Co: Setup needs attention", "/organizations/stuck/setup"],
       ],
-      order: ["Blocked organizations", "Organization summary"],
+      order: ["Organizations with platform issues", "Organization summary"],
     });
   });
 
@@ -1165,7 +1167,7 @@ describe("Home's priorities and directory", () => {
       offered: [
         "All 4",
         "Needs attention 1",
-        "Blocked 1",
+        "Platform issues 1",
         "Onboarding 1",
         "Live 2",
         "Unavailable 1",
@@ -1243,8 +1245,11 @@ describe("Home's priorities and directory", () => {
       seven: {
         line: true,
         failing: [
-          ["Acme: 2 of 12 runs failed", "/organizations/acme#runs"],
-          ["Globex: 1 of 6 runs failed", "/organizations/globex#runs"],
+          ["Acme: 2 of 12 runs failed", "/organizations/acme?runDays=7#runs"],
+          [
+            "Globex: 1 of 6 runs failed",
+            "/organizations/globex?runDays=7#runs",
+          ],
         ],
       },
     });

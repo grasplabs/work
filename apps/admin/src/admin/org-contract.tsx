@@ -73,7 +73,7 @@ const agreementWords: Record<keyof Agreed, string> = {
   council: "Works council",
 };
 
-/** Subprocessors handling organization data for Grasp. */
+/** Examples from apps/core/src/platform-ai.ts, not a per-tenant contract or a live provider lookup. */
 const others = [
   { name: "Anthropic", what: "AI model for chat, drafting, and analysis." },
   {
@@ -192,7 +192,7 @@ const Agreements = ({
                   label: other.name,
                   value: other.what,
                 }))}
-                orientation="horizontal"
+                orientation="vertical"
               />
             </div>
           </CollapsibleContent>

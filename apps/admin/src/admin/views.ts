@@ -177,8 +177,7 @@ export const rolloutNeedLine = (need: RolloutNeed): string => {
     return `${need.releases} releases behind. Review the rollout in Setup.`;
   }
   if (need.kind === "channel_stopped") {
-    return `${channelWords[need.channel]} rollout stopped (${need.error}). Check Platform before resuming.`;
+    return `${channelWords[need.channel]} rollout stopped. Check Platform before resuming.`;
   }
-  const why = need.error === null ? "" : ` (${need.error})`;
-  return `Deployment of ${need.releaseId} failed${why}. Check Setup before retrying.`;
+  return `Deployment of ${need.releaseId} failed. Check Setup before retrying.`;
 };

@@ -97,9 +97,9 @@ describe("a new organization", () => {
       created: page.calls.some(({ fn }) => fn === "startClient"),
     }).toStrictEqual({
       empty: [
-        "Give its name.",
-        "Give its company email domain.",
-        "Give its first admin's email.",
+        "Enter the organization name.",
+        "Enter an email domain.",
+        "Enter the first admin’s email address.",
       ],
       elsewhere: [
         "Its first admin's email must be at one of its email domains.",
@@ -133,7 +133,7 @@ describe("a new organization", () => {
     const failed = {
       byHand: field("Google Workspace primary domain") !== null,
       line: lineOf(review(), "Sign-in"),
-      toDo: stillToDo().includes("Give its Google Workspace primary domain."),
+      toDo: stillToDo().includes("Enter the primary Google Workspace domain."),
     };
     await act(() => {
       again()?.click();

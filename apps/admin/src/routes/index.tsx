@@ -65,7 +65,9 @@ const FindOrganization = ({
       }}
     >
       <Icon icon={SearchIcon} />
-      <span {...stylex.props(styles.findLabel)}>Find organization</span>
+      <span>
+        Find<span {...stylex.props(styles.findLabel)}> organization</span>
+      </span>
     </Button>
   );
 };
@@ -83,7 +85,6 @@ const Home = () => {
           <NewOrganization />
         </>
       }
-      description="Blocked organizations, items needing attention, and current status."
       overview
       title="Home"
     >

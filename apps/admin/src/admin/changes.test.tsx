@@ -307,7 +307,7 @@ describe("a change on an organization's page", () => {
       // Changed elsewhere: by another staff member, or on the company's own Grasp.
       core.change();
       const again = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Read again"
+        (button) => button.textContent === "Refresh workspace"
       );
       await go(() => {
         again?.click();
@@ -350,7 +350,7 @@ describe("a change on an organization's page", () => {
       { held: { call: 2, until: slow.promise } }
     );
     const again = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Read again"
+      (button) => button.textContent === "Refresh workspace"
     );
     await act(async () => {
       again?.click();
@@ -388,7 +388,7 @@ describe("a change on an organization's page", () => {
     // Its core stops answering; Read again shows the last answer, marked.
     fail();
     const again2 = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Read again"
+      (button) => button.textContent === "Refresh workspace"
     );
     await go(() => {
       again2?.click();
@@ -496,7 +496,7 @@ describe("a change on an organization's page", () => {
         () =>
           router.state.resolvedLocation?.pathname === "/organizations/globex" &&
           [...container.querySelectorAll("button")].some(
-            (button) => button.textContent === "Read again"
+            (button) => button.textContent === "Refresh workspace"
           )
       );
       through.resolve(null);
@@ -508,7 +508,7 @@ describe("a change on an organization's page", () => {
       await act(async () => {
         if (second === "read again") {
           [...container.querySelectorAll("button")]
-            .find((button) => button.textContent === "Read again")
+            .find((button) => button.textContent === "Refresh workspace")
             ?.click();
         } else {
           void router.invalidate({
@@ -650,7 +650,7 @@ describe("a change on an organization's page", () => {
       { held: { call: 2, until: slow.promise } }
     );
     const again = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Read again"
+      (button) => button.textContent === "Refresh workspace"
     );
     await act(async () => {
       again?.click();

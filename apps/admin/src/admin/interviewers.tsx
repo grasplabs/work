@@ -87,7 +87,7 @@ const ratingWords = (rating: number): string => {
 const HowTheyWent = ({ reviewed }: { reviewed: StephenStats["reviewed"] }) => (
   <Part aria-labelledby="went">
     <SectionHeader
-      description="An automated check rates how each interview did its job, once the person agrees to it, if they were told of the check. Grasp sees only the company’s totals, never one person’s, and never what was said."
+      description="An automated check reviews interviews when participants were told about the check and agreed. Grasp sees only organization totals. Individual reviews and transcripts stay private."
       id="went"
       title="How the interviews went"
       variant="group"
@@ -265,7 +265,7 @@ export const InterviewersSetup = ({
                 label: "Languages he interviews in",
                 value: held(
                   setup.languages.map(languageOf),
-                  "None named yet: the company’s own Grasp doesn’t say which.",
+                  "The workspace hasn’t reported any names yet.",
                   true
                 ),
               },
@@ -285,7 +285,7 @@ export const InterviewersSetup = ({
       </Part>
       <Part aria-labelledby="knows">
         <SectionHeader
-          description="A line each, from the first conversation, the research and what the company connected."
+          description="Based on the first conversation, research and connected sources."
           id="knows"
           title="What he knows before he says hello"
           variant="group"

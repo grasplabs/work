@@ -126,7 +126,7 @@ describe("an organization's interviews", () => {
         ]),
         setup: missingIn(setup.html, [
           "How Stephen is set up here",
-          "None named yet: the company’s own Grasp doesn’t say which.",
+          "The workspace hasn’t reported any names yet.",
           "What he knows before he says hello",
         ]),
       },
@@ -167,7 +167,7 @@ describe("an organization's interviews", () => {
         "Nobody is on the list yet. The company’s admin shares its staff list in their onboarding."
       ),
       interviewers.html.includes(
-        "No interviews yet. They start once the company has told its team."
+        "Interviews can start once the organization notifies its team."
       ),
     ]).toStrictEqual([true, true]);
   });

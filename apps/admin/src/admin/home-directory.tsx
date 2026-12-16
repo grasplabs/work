@@ -115,12 +115,6 @@ const styles = stylex.create({
   },
   failed: { color: colors.destructive },
   meter: { display: "grid", gap: space["1"], minWidth: 0, width: "100%" },
-  clamp: {
-    display: "-webkit-box",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 2,
-    overflow: "hidden",
-  },
 });
 
 /** A need's line, with how many of it where there are more than one. */
@@ -353,7 +347,7 @@ const Next = ({ row }: { row: Row }) => {
   const more = needCount(row.needs) - first.count;
   return (
     <span {...stylex.props(styles.cell)}>
-      <span {...stylex.props(styles.clamp)}>{needText(first)}</span>
+      <span>{needText(first)}</span>
       {more > 0 ? (
         <span {...stylex.props(styles.quiet)}>{`and ${more} more`}</span>
       ) : null}

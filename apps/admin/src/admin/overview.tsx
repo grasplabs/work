@@ -67,10 +67,10 @@ import {
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { Suspense, use } from "react";
+import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
+import { Suspense, use, useEffect, useRef } from "react";
 
 import type { ClientSummary } from "../clients/summary.ts";
 import { LoadingLines } from "./failure.tsx";
@@ -120,6 +120,7 @@ const styles = stylex.create({
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
   // Runs and people side by side once there is room for both.
   charts: {
+    scrollMarginBlockStart: `calc(${size.appShellBar} + ${space["4"]})`,
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
@@ -613,18 +614,39 @@ const OnboardingFigures = ({
 // ---- Charts -------------------------------------------------------------
 
 /**
- * Runs per day over 30 days, and people active per week over 8, side by
+ * Runs per day over the requested period, and people active per week over 8, side by
  * side. A week of 1 to 4 people, as its summary sends it, is a bar of its
  * own up to 4, named as such: never one number.
  */
-const Charts = ({ activity }: { activity: Activity }) => {
-  const runs = activity.runs.map((day) => ({
+const Charts = ({
+  activity,
+  runDays,
+}: {
+  activity: Activity;
+  runDays: 7 | 30;
+}) => {
+  // A direct link from Home can arrive before the activity summary does.
+  const charts = useRef<HTMLDivElement>(null);
+  const hash = useLocation({ select: (location) => location.hash });
+  useEffect(() => {
+    if (hash !== "runs") {
+      return;
+    }
+    const group = charts.current;
+    const heading = group?.querySelector<HTMLElement>("#runs");
+    if (group && heading) {
+      heading.tabIndex = -1;
+      group.scrollIntoView({ block: "start" });
+      heading.focus({ preventScroll: true });
+    }
+  }, [hash]);
+  const runs = activity.runs.slice(-runDays).map((day) => ({
     day: formatDay(day.day),
     done: day.done,
     failed: day.failed,
   }));
-  const done = sum(activity.runs.map((day) => day.done));
-  const failed = sum(activity.runs.map((day) => day.failed));
+  const done = sum(runs.map((day) => day.done));
+  const failed = sum(runs.map((day) => day.failed));
   const weeks = activity.activePeople.map(({ week: monday, people }) => ({
     week: formatDay(monday),
     // A week of a few: its people said as core sends them, "1–4", in the
@@ -640,10 +662,10 @@ const Charts = ({ activity }: { activity: Activity }) => {
     ({ people }) => people === fewPeople
   ).length;
   return (
-    <div {...stylex.props(styles.charts)}>
+    <div ref={charts} {...stylex.props(styles.charts)}>
       <Part aria-labelledby="runs">
         <SectionHeader
-          description={`Last 30 days: ${whole(done)} completed, ${whole(failed)} failed`}
+          description={`Last ${runDays} days · ${whole(done)} completed, ${whole(failed)} failed`}
           id="runs"
           size="sm"
           title="Runs per day"
@@ -708,10 +730,12 @@ const Charts = ({ activity }: { activity: Activity }) => {
 };
 
 /** Its charts, once the frame's summaries are in: only while it shares how it is used. */
-const UseCharts = () => {
+const UseCharts = ({ runDays }: { runDays: 7 | 30 }) => {
   const { admin } = useOrganization();
   const used = useUse(admin.client.id);
-  return "activity" in used ? <Charts activity={used.activity} /> : null;
+  return "activity" in used ? (
+    <Charts activity={used.activity} runDays={runDays} />
+  ) : null;
 };
 
 // ---- What needs Grasp ---------------------------------------------------
@@ -1207,9 +1231,11 @@ const Sections = ({
  * is used) come in after, each into its own place.
  */
 export const Overview = ({
+  runDays,
   setup,
   aiStatus,
 }: {
+  runDays: 7 | 30;
   setup: Promise<ClientSetup | null>;
   aiStatus: Promise<AiStatusReport | null>;
 }) => {
@@ -1225,7 +1251,7 @@ export const Overview = ({
       {standing === "live" ? (
         <Suspense fallback={<LoadingLines lines={4} />}>
           <LiveFigures aiStatus={aiStatus} />
-          <UseCharts />
+          <UseCharts runDays={runDays} />
         </Suspense>
       ) : (
         <OnboardingFigures aiStatus={aiStatus} />

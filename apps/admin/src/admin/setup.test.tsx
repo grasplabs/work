@@ -260,7 +260,7 @@ describe("a Setup following what changes", () => {
     const beforeHand = reads();
     await act(() => {
       [...document.querySelectorAll("main button")]
-        .find((button) => button.textContent?.includes("Read again"))
+        .find((button) => button.textContent?.includes("Refresh workspace"))
         ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     await settle();

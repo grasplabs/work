@@ -32,7 +32,7 @@ const sidebarNames: Partial<Record<Need["kind"], string>> = {
   ask: "Kickoff questions",
   conflict: "Conflicting details",
   agreement: "Agreements due",
-  lead: "Lead interviews",
+  lead: "Leads pending",
   quiet: "Low response",
   blocked: "Workflow conflicts",
   split: "Review scope",
@@ -41,7 +41,7 @@ const sidebarNames: Partial<Record<Need["kind"], string>> = {
   short: "Below threshold",
   ending: "Renewal due",
   signin: "Sign-in needed",
-  budget: "Over AI allowance",
+  budget: "Over contract limit",
 };
 const setupSection: OrgSection = "setup";
 

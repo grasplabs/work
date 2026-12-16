@@ -50,7 +50,7 @@ export type OrgSection = (typeof orgSections)[number];
 
 /** The column's groups, in order. The overview stands above them, on its own. */
 export const sectionGroups = [
-  { id: "company", label: "Company", sections: ["details"] },
+  { id: "company", label: "Organization", sections: ["details"] },
   {
     id: "onboarding",
     label: "Onboarding",

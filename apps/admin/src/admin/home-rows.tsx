@@ -186,7 +186,7 @@ export type View = (typeof views)[number];
 export const viewWords: Readonly<Record<View, string>> = {
   all: "All",
   needs: "Needs attention",
-  blocked: "Blocked",
+  blocked: "Platform issues",
   at_risk: "At risk",
   onboarding: "Onboarding",
   live: "Live",
