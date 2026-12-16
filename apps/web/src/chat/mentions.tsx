@@ -41,6 +41,7 @@ export interface BoxMention {
   trigger: string;
   provider?: string;
   hasLogo?: boolean;
+  face?: string;
 }
 
 export interface Mentionable extends ShownMention {
@@ -127,9 +128,10 @@ const mentionSource = (
           ? read(async (session) => await session.connections.agents())
           : [],
       ]);
-      return [...mine, ...company].map(({ id, name }) => ({
+      return [...mine, ...company].map(({ id, name, face }) => ({
         kind,
         id,
+        face,
         label: name,
       }));
     }
@@ -172,6 +174,7 @@ const tokenOf = (mention: ShownMention): BoxToken => ({
     ...tokenMark(mention),
     trigger: triggerOf(mention.kind),
     ...(mention.provider === undefined ? {} : { provider: mention.provider }),
+    ...(mention.face === undefined ? {} : { face: mention.face }),
     ...(mention.hasLogo === true ? { hasLogo: true } : {}),
   },
 });
@@ -279,6 +282,9 @@ export const mentionsOf = (value: BoxValue): BoxMention[] =>
         trigger: triggerOf(kind),
         ...(typeof token.data?.provider === "string"
           ? { provider: token.data.provider }
+          : {}),
+        ...(typeof token.data?.face === "string"
+          ? { face: token.data.face }
           : {}),
         ...(token.data?.hasLogo === true ? { hasLogo: true } : {}),
       },

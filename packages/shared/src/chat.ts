@@ -109,6 +109,7 @@ export const shownMentionSchema = chatMentionSchema.extend({
   label: z.string(),
   provider: z.string().optional(),
   hasLogo: z.boolean().optional(),
+  face: z.string().optional(),
 });
 export type ShownMention = z.infer<typeof shownMentionSchema>;
 

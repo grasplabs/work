@@ -149,7 +149,7 @@ describe("a question's mentions", () => {
     const name = `notes-${suffix}`;
     const agent = await owner.api.connections.makeOwnAgent({
       name: "Scribe",
-      face: "orb-evergreen",
+      face: "orb-ember",
       job: "Draft notes.",
       modelRole: null,
     });
@@ -197,7 +197,7 @@ describe("a question's mentions", () => {
     ).toMatchObject([
       { kind: "skill", label: `Notes ${suffix}` },
       { kind: "connector", label: "Notion" },
-      { kind: "agent", label: "Scribe" },
+      { kind: "agent", label: "Scribe", face: "orb-ember" },
     ]);
     // An admin still cannot mention someone else's personal records.
     await asked(other.api, theirs.chat.id, {

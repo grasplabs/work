@@ -143,7 +143,9 @@ const mentionOf = async (
   }
   if (kind === "agent") {
     const found = lists.agents.find((each) => each.id === id);
-    return found === undefined ? undefined : { kind, id, name: found.name };
+    return found === undefined
+      ? undefined
+      : { kind, id, name: found.name, face: found.face };
   }
   if (kind === "app") {
     const app = await appFor(env, by, id, "user");
