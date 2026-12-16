@@ -16,7 +16,7 @@ describe("the catalog", () => {
     ).toStrictEqual([
       // The tests' apps that sign in with a key or a login, among the
       // suites, by how many tools each has, then by name.
-      ["native", "pipedrive", "Pipedrive"],
+      ["native", "sample-pipedrive", "Pipedrive"],
       ["native", "microsoft", "Microsoft 365"],
       ["native", "google", "Google Workspace"],
       ["native", "sample-login", "Sample login app"],
@@ -58,7 +58,7 @@ describe("the catalog", () => {
         ...(categories.length === 0 ? [] : [categories]),
       ])
     ).toStrictEqual([
-      ["pipedrive", undefined, "Other"],
+      ["sample-pipedrive", undefined, "Other"],
       [
         "microsoft",
         ["Outlook", "OneDrive", "SharePoint"],
@@ -110,7 +110,7 @@ describe("the catalog", () => {
         .filter(({ source }) => source === "native")
         .map(({ id, signInHost }) => [id, signInHost])
     ).toStrictEqual([
-      ["pipedrive", undefined],
+      ["sample-pipedrive", undefined],
       ["microsoft", "login.microsoftonline.com"],
       ["google", "accounts.google.com"],
       ["sample-login", undefined],

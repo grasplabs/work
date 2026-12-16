@@ -14,7 +14,8 @@ import { deals } from "./deals-sync.ts";
 import { base, hosts, openapi, signIn, tools } from "./tools.gen.ts";
 
 export default defineConnector({
-  name: "pipedrive",
+  // Not `pipedrive`, which is the release connector serving its MCP server.
+  name: "sample-pipedrive",
   title: "Pipedrive",
   hosts,
   base,

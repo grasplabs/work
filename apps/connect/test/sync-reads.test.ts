@@ -53,7 +53,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 // takes, and sync pages crowding out everyone else's events.
 
 const host = "api.pipedrive.com";
-const type = "pipedrive/deals";
+const type = "sample-pipedrive/deals";
 
 /** Longer than connect's read lease of two minutes (events.ts). */
 const leaseOutrun = 3 * 60_000;
@@ -294,7 +294,7 @@ const connected = async (scope: "shared" | "personal" = "shared") => {
   const { connectionId } = await exports.default.connectWithKey({
     classes: classesNow.classes,
     person,
-    provider: "pipedrive",
+    provider: "sample-pipedrive",
     scope,
     key: "a-pipedrive-key",
   });
@@ -3521,7 +3521,7 @@ describe("a sync connect reads where a listener names it", () => {
       await exports.default.connectWithKey({
         classes: classesNow.classes,
         person,
-        provider: "pipedrive",
+        provider: "sample-pipedrive",
         scope: "shared",
         key: "a-pipedrive-key-again",
       });
@@ -3568,7 +3568,7 @@ describe("a sync connect reads where a listener names it", () => {
     await exports.default.connectWithKey({
       classes: classesNow.classes,
       person,
-      provider: "pipedrive",
+      provider: "sample-pipedrive",
       scope: "shared",
       key: "a-pipedrive-key-again",
     });
@@ -3700,7 +3700,7 @@ describe("a sync connect reads where a listener names it", () => {
     await exports.default.connectWithKey({
       classes: classesNow.classes,
       person,
-      provider: "pipedrive",
+      provider: "sample-pipedrive",
       scope: "shared",
       key: "a-pipedrive-key-again",
     });
@@ -3735,7 +3735,7 @@ describe("a sync connect reads where a listener names it", () => {
       await exports.default.connectWithKey({
         classes: classesNow.classes,
         person,
-        provider: "pipedrive",
+        provider: "sample-pipedrive",
         scope: "shared",
         key: "a-pipedrive-key-again",
       });
@@ -3777,7 +3777,7 @@ describe("a sync connect reads where a listener names it", () => {
     await exports.default.connectWithKey({
       classes: classesNow.classes,
       person,
-      provider: "pipedrive",
+      provider: "sample-pipedrive",
       scope: "shared",
       key: "a-pipedrive-key-again",
     });
@@ -5202,7 +5202,7 @@ describe("a sync connect reads where a listener names it", () => {
     await exports.default.connectWithKey({
       classes: classesNow.classes,
       person,
-      provider: "pipedrive",
+      provider: "sample-pipedrive",
       scope: "shared",
       key: "a-pipedrive-key-again",
     });

@@ -4259,6 +4259,10 @@ msgstr "Eine Person fragen"
 msgid "Ask a person · Approve or choose"
 msgstr "Eine Person fragen · Freigeben oder wählen"
 
+#: src/connections/descriptions.ts
+msgid "Ask about sales calls and deals"
+msgstr "Fragen zu Verkaufsgesprächen und Deals stellen"
+
 #: src/chat/quote-selection.tsx
 msgid "Ask about this"
 msgstr "Dazu fragen"
@@ -4937,6 +4941,10 @@ msgstr "Erstelle eine App, die alle offenen Angebote mit Kunde, Wert, zuständig
 #: src/apps/app-ideas.ts
 msgid "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
 msgstr "Erstelle eine App für die Einarbeitung neuer Mitarbeiter mit Startdatum, Checkliste und zuständiger Person für jede Aufgabe."
+
+#: src/connections/descriptions.ts
+msgid "Build interactive demos and see how they perform"
+msgstr "Interaktive Demos erstellen und auswerten"
 
 #: src/chat/build-progress.tsx
 #: src/chat/plan-card.tsx
@@ -7117,6 +7125,10 @@ msgstr "Team erstellen"
 msgid "Create, review, and update team designs"
 msgstr "Team-Designs erstellen, prüfen und aktualisieren"
 
+#: src/connections/descriptions.ts
+msgid "Create, share, and analyze product demos"
+msgstr "Produktdemos erstellen, teilen und auswerten"
+
 #: src/chat/approval-parts.tsx
 msgctxt "how a held call stands"
 msgid "Created"
@@ -8736,6 +8748,14 @@ msgstr "Beendet den Lauf und sagt, warum."
 msgid "Ends the workflow"
 msgstr "Beendet den Workflow"
 
+#: src/connections/descriptions.ts
+msgid "Engage prospects and keep deals moving"
+msgstr "Interessenten ansprechen und Deals voranbringen"
+
+#: src/connections/descriptions.ts
+msgid "Enrich companies and contacts from many sources"
+msgstr "Unternehmen und Kontakte aus vielen Quellen anreichern"
+
 #: src/home/home-preferences-dialog.tsx
 msgctxt "the keyboard key"
 msgid "Enter"
@@ -9701,6 +9721,14 @@ msgstr "Seite suchen oder ihre Adresse eingeben"
 msgid "Find a record by its ID"
 msgstr "Datensatz nach ID suchen"
 
+#: src/connections/descriptions.ts
+msgid "Find and enrich business contacts and companies"
+msgstr "Geschäftskontakte und Unternehmen finden und anreichern"
+
+#: src/connections/descriptions.ts
+msgid "Find business contacts and buying signals"
+msgstr "Geschäftskontakte und Kaufsignale finden"
+
 #: src/agents/agent-templates.ts
 msgid "Find invoices that are overdue, and draft a friendly reminder for each one for me to check."
 msgstr "Finde überfällige Rechnungen und entwirf für jede eine freundliche Erinnerung, die ich prüfen kann."
@@ -9720,6 +9748,10 @@ msgstr "Finde unsere neuesten Designs und fasse zusammen, was bereit für ein Re
 #: src/settings/team-members-dialog.tsx
 msgid "Find people"
 msgstr "Personen finden"
+
+#: src/connections/descriptions.ts
+msgid "Find prospects and run sales sequences"
+msgstr "Interessenten finden und Vertriebssequenzen steuern"
 
 #: src/activity/audit-event.tsx
 msgid "Find similar"
@@ -9772,6 +9804,10 @@ msgstr "Finde heraus, was das Team zu unserem Launch-Termin entschieden hat und 
 #: src/connections/connector-prompts.ts
 msgid "Find where people drop off most, and suggest one thing to try"
 msgstr "Finde, wo die meisten Leute abspringen, und schlag eine Sache vor, die wir ausprobieren können"
+
+#: src/connections/descriptions.ts
+msgid "Find work emails and phone numbers"
+msgstr "Geschäftliche E-Mail-Adressen und Telefonnummern finden"
 
 #: src/activity/audit-words.ts
 msgid "Finished deleting the records a deletion reached"
@@ -12545,6 +12581,10 @@ msgstr "Sprich einfach, wie mit einer Kollegin oder einem Kollegen."
 msgid "Keep answers short and share details only when asked. Say more when they ask you to."
 msgstr "Halte deine Antworten kurz und teile Details nur, wenn danach gefragt wird. Erzähl mehr, wenn man dich darum bittet."
 
+#: src/connections/descriptions.ts
+msgid "Keep deals, meetings, and tasks up to date"
+msgstr "Deals, Meetings und Aufgaben aktuell halten"
+
 #: src/workflows/step-inspector.tsx
 msgid "Keep editing"
 msgstr "Weiter bearbeiten"
@@ -12572,6 +12612,10 @@ msgstr "Diese behalten"
 #: src/inbox/conflict-detail.tsx
 msgid "Keep this one: {statement}"
 msgstr "Diese behalten: {statement}"
+
+#: src/connections/descriptions.ts
+msgid "Keep track of contacts and relationships"
+msgstr "Kontakte und Beziehungen im Blick behalten"
 
 #: src/activity/audit-words.ts
 msgid "Keeping what an agent read through a connection failed"
@@ -13281,6 +13325,10 @@ msgid "Look for overdue invoices and say which."
 msgstr "Suchen Sie überfällige Rechnungen und nennen Sie sie."
 
 #: src/connections/descriptions.ts
+msgid "Look up and update accounts and opportunities"
+msgstr "Kunden und Verkaufschancen nachschlagen und aktualisieren"
+
+#: src/connections/descriptions.ts
 msgid "Look up companies and contacts, billed per record"
 msgstr "Unternehmen und Kontakte nachschlagen, pro Datensatz abgerechnet"
 
@@ -13478,6 +13526,10 @@ msgstr "{label} verwalten"
 #: src/connections/descriptions.ts
 msgid "Manage contacts, deals, and pipelines"
 msgstr "Kontakte, Deals und Pipelines verwalten"
+
+#: src/connections/descriptions.ts
+msgid "Manage deals and pipelines from Gmail"
+msgstr "Deals und Pipelines aus Gmail verwalten"
 
 #: src/connections/connector-information.tsx
 msgid "Manage in Settings"
@@ -18497,6 +18549,14 @@ msgctxt "what the Brain remembers about something"
 msgid "Requirement"
 msgstr "Anforderung"
 
+#: src/connections/descriptions.ts
+msgid "Research companies, contacts, and buyer intent"
+msgstr "Unternehmen, Kontakte und Kaufabsichten recherchieren"
+
+#: src/connections/descriptions.ts
+msgid "Research startups and the people behind them"
+msgstr "Start-ups und die Menschen dahinter recherchieren"
+
 #: ../research/client/words.ts
 msgid "Reserved"
 msgstr "Zurückhaltend"
@@ -18964,6 +19024,10 @@ msgstr "Ausführung"
 msgid "Run an action in {name}"
 msgstr "Aktion in {name} ausführen"
 
+#: src/connections/descriptions.ts
+msgid "Run cold email campaigns and handle replies"
+msgstr "Kaltakquise per E-Mail steuern und Antworten bearbeiten"
+
 #: src/agents/agent-status.tsx
 msgid "Run history"
 msgstr "Verlauf"
@@ -18998,6 +19062,10 @@ msgstr "Ausführung vom {date}"
 #: src/connections/app/words.ts
 msgid "run on their own"
 msgstr "laufen selbstständig"
+
+#: src/connections/descriptions.ts
+msgid "Run outreach across LinkedIn, email, and calls"
+msgstr "Kontaktaufnahme über LinkedIn, E-Mail und Anrufe steuern"
 
 #: src/workflows/today-lanes.tsx
 msgctxt "a run going on now"
@@ -19692,6 +19760,10 @@ msgstr "Diese Version ansehen"
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
 msgstr "Sehen, was Ihr Team sieht"
+
+#: src/connections/descriptions.ts
+msgid "See which companies visit your website"
+msgstr "Sehen, welche Unternehmen Ihre Website besuchen"
 
 #: src/agents/agent-empty.tsx
 msgid "See your organization's agents"
@@ -20991,6 +21063,10 @@ msgstr "Gesprochene Antworten sind für Ihr Unternehmen noch nicht eingerichtet.
 #: ../research/client/interview.tsx
 msgid "Spoken only, and recorded: taking part means Grasp records the conversation and may use the audio to train Stephen."
 msgstr "Nur mündlich, und mit Aufnahme: Wenn du teilnimmst, nimmt Grasp das Gespräch auf und darf die Aufnahmen nutzen, um Stephen zu trainieren."
+
+#: src/connections/descriptions.ts
+msgid "Spot buying signals across your accounts"
+msgstr "Kaufsignale bei Ihren Kunden erkennen"
 
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
@@ -25086,6 +25162,10 @@ msgstr "Gesamtkosten"
 msgid "Total: {total}. Largest: {largest}. Smallest: {smallest}."
 msgstr "Summe: {total}. Größter Wert: {largest}. Kleinster Wert: {smallest}."
 
+#: src/connections/descriptions.ts
+msgid "Track deals, leads, and sales activities"
+msgstr "Deals, Leads und Vertriebsaktivitäten verfolgen"
+
 #: src/apps/app-ideas.ts
 msgid "Track invoice approvals"
 msgstr "Rechnungsfreigaben verfolgen"
@@ -25093,6 +25173,10 @@ msgstr "Rechnungsfreigaben verfolgen"
 #: src/connections/descriptions.ts
 msgid "Track issues, cycles, and team projects"
 msgstr "Issues, Zyklen und Teamprojekte verfolgen"
+
+#: src/connections/descriptions.ts
+msgid "Track leads, calls, and sales emails"
+msgstr "Leads, Anrufe und Vertriebs-E-Mails verfolgen"
 
 #: src/apps/app-ideas.ts
 msgid "Track open quotes"

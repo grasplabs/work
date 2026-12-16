@@ -42,6 +42,10 @@ export const ownDescriptions: Readonly<
     ),
   },
   connector: {
+    apollo: tagline(
+      msg`Find prospects and run sales sequences`,
+      "Find prospects and run sales sequences"
+    ),
     attio: tagline(
       msg`Manage contacts, deals, and pipelines`,
       "Manage contacts, deals, and pipelines"
@@ -52,25 +56,105 @@ export const ownDescriptions: Readonly<
       msg`Look up companies and contacts, billed per record`,
       "Look up companies and contacts, billed per record"
     ),
+    clarify: tagline(
+      msg`Keep deals, meetings, and tasks up to date`,
+      "Keep deals, meetings, and tasks up to date"
+    ),
+    clay: tagline(
+      msg`Enrich companies and contacts from many sources`,
+      "Enrich companies and contacts from many sources"
+    ),
+    close: tagline(
+      msg`Track leads, calls, and sales emails`,
+      "Track leads, calls, and sales emails"
+    ),
+    "common-room": tagline(
+      msg`Spot buying signals across your accounts`,
+      "Spot buying signals across your accounts"
+    ),
+    folk: tagline(
+      msg`Keep track of contacts and relationships`,
+      "Keep track of contacts and relationships"
+    ),
+    fullenrich: tagline(
+      msg`Find work emails and phone numbers`,
+      "Find work emails and phone numbers"
+    ),
     granola: tagline(
       msg`Review and search meeting notes`,
       "Review and search meeting notes"
+    ),
+    harmonic: tagline(
+      msg`Research startups and the people behind them`,
+      "Research startups and the people behind them"
+    ),
+    "la-growth-machine": tagline(
+      msg`Run outreach across LinkedIn, email, and calls`,
+      "Run outreach across LinkedIn, email, and calls"
+    ),
+    leadfeeder: tagline(
+      msg`See which companies visit your website`,
+      "See which companies visit your website"
     ),
     lemlist: tagline(
       msg`Automate personalized cold outreach`,
       "Automate personalized cold outreach"
     ),
+    lightfield: tagline(
+      msg`Look up and update accounts and opportunities`,
+      "Look up and update accounts and opportunities"
+    ),
     linear: tagline(
       msg`Track issues, cycles, and team projects`,
       "Track issues, cycles, and team projects"
+    ),
+    lusha: tagline(
+      msg`Find business contacts and buying signals`,
+      "Find business contacts and buying signals"
+    ),
+    navattic: tagline(
+      msg`Build interactive demos and see how they perform`,
+      "Build interactive demos and see how they perform"
     ),
     notion: tagline(
       msg`Search and update pages, wikis, and databases`,
       "Search and update pages, wikis, and databases"
     ),
+    outreach: tagline(
+      msg`Engage prospects and keep deals moving`,
+      "Engage prospects and keep deals moving"
+    ),
+    pipedrive: tagline(
+      msg`Track deals, leads, and sales activities`,
+      "Track deals, leads, and sales activities"
+    ),
     sentry: tagline(
       msg`Inspect errors, stack traces, and releases`,
       "Inspect errors, stack traces, and releases"
+    ),
+    smartlead: tagline(
+      msg`Run cold email campaigns and handle replies`,
+      "Run cold email campaigns and handle replies"
+    ),
+    storylane: tagline(
+      msg`Create, share, and analyze product demos`,
+      "Create, share, and analyze product demos"
+    ),
+    streak: tagline(
+      msg`Manage deals and pipelines from Gmail`,
+      "Manage deals and pipelines from Gmail"
+    ),
+    surfe: tagline(
+      msg`Find and enrich business contacts and companies`,
+      "Find and enrich business contacts and companies"
+    ),
+    sybill: tagline(
+      msg`Ask about sales calls and deals`,
+      "Ask about sales calls and deals"
+    ),
+    zoominfo: tagline(
+      msg`Research companies, contacts, and buyer intent`,
+      "Research companies, contacts, and buyer intent"
     ),
     canva: tagline(
       msg`Create, review, and update team designs`,
