@@ -286,6 +286,32 @@ const canva = (
   return made;
 };
 
+describe("a server the company added itself", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  it.each([
+    { of: "one added", id: `mcp_${"3".repeat(32)}`, says: true },
+    { of: "a built-in", id: "canva", says: false },
+  ])(
+    "is said not to be reviewed by Grasp to whoever connects it: $of",
+    async ({ id, says }) => {
+      const [made] = integrationsOf([entry("connector", id, "Notes")], []);
+      await opened(made, {});
+      expect(
+        document
+          .querySelector('[role="dialog"]')
+          ?.textContent.includes("Grasp hasn't reviewed it")
+      ).toBe(says);
+    }
+  );
+});
+
 /** Ada's own connection to Canva, whose access ran out as a release moved its server. */
 const adasCanva: ListedConnection = {
   id: "canva-1",

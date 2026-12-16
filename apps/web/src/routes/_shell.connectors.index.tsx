@@ -61,6 +61,7 @@ import {
   ConnectorRows,
   ConnectorSection,
 } from "../connections/connector-row.tsx";
+import { FindServer } from "../connections/find-server.tsx";
 import { groupLabel } from "../connections/groups.ts";
 import { knownOf, loadIntegrations } from "../connections/integrations-data.ts";
 import { IntegrationsSkeleton } from "../connections/integrations-skeleton.tsx";
@@ -525,25 +526,30 @@ const Notices = ({
 
 /**
  * A search that finds nothing: say so, and offer to ask for the app, which
- * an admin adds, or for an admin, which Grasp looks into.
+ * an admin adds. An admin can have Grasp look for the app's own server by
+ * its website first (`find-server.tsx`).
  */
 const NothingFound = ({
   admin,
+  q,
   onRequest,
 }: {
   admin: boolean;
+  q: string | undefined;
   onRequest: () => void;
 }) => {
   const { t } = useLingui();
+  if (admin) {
+    // Another search is for another app.
+    return <FindServer key={q} onRequest={onRequest} q={q ?? ""} />;
+  }
   return (
     <Empty style={styles.nothingFound}>
       <EmptyHeader>
         <EmptyMedia illustration="search" />
         <EmptyTitle>{t`No apps match your search`}</EmptyTitle>
         <EmptyDescription>
-          {admin
-            ? t`Ask for the app you need, and Grasp checks what it takes to connect it.`
-            : t`Ask for the app you need, and an admin can add it.`}
+          {t`Ask for the app you need, and an admin can add it.`}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
@@ -582,9 +588,11 @@ const NothingConnected = ({ onAll }: { onAll: () => void }) => {
 const NothingShown = ({
   connectedTab,
   searched,
+  q,
   onRequest,
 }: {
   connectedTab: boolean;
+  q: string | undefined;
   /** A search or a kind narrows the page. */
   searched: boolean;
   onRequest: () => void;
@@ -604,7 +612,9 @@ const NothingShown = ({
       />
     );
   }
-  return <NothingFound admin={isAdmin(identity.role)} onRequest={onRequest} />;
+  return (
+    <NothingFound admin={isAdmin(identity.role)} onRequest={onRequest} q={q} />
+  );
 };
 
 /** Whether `integration` is on the page: every app, or one kind's. */
@@ -852,6 +862,7 @@ const Integrations = () => {
             onRequest={() => {
               setRequesting(true);
             }}
+            q={q}
             searched={!overview}
           />
         ) : null

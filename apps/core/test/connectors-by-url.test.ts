@@ -25,7 +25,11 @@ import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { connectionRequestsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
-import { linearConsentUrl, linearToolErrorUrl } from "./linear-service.ts";
+import {
+  linearConsentUrl,
+  linearFoundOrigin,
+  linearToolErrorUrl,
+} from "./linear-service.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
@@ -517,6 +521,104 @@ describe("a connector made from a URL", slow, () => {
         reason: "role.forbidden",
       },
       { outcome: "refused", reason: "connection.invalid" },
+    ]);
+  });
+
+  it("is found by its app's website by an admin, never a member, and what core refuses core records", async () => {
+    const member = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+
+    expect({
+      member: await outcome(
+        member.api.connections.findServer("www.example.com")
+      ),
+      memberLookAlike: await outcome(
+        member.api.connections.findServer("exаmple.com")
+      ),
+      memberKey: await outcome(
+        member.api.connections.findServer("sk_live_AbCdEf0123456789")
+      ),
+      memberKeyUnderSuffix: await outcome(
+        member.api.connections.findServer("sk_live_abc.io")
+      ),
+      memberToken: await outcome(
+        member.api.connections.findServer("aaa.bbb.ccc")
+      ),
+      memberPath: await outcome(
+        member.api.connections.findServer(
+          ["https://me:secret", "example.com/a"].join("@")
+        )
+      ),
+      memberNothing: await outcome(member.api.connections.findServer("")),
+      key: await outcome(
+        admin.api.connections.findServer("sk_live_AbCdEf0123456789")
+      ),
+      token: await outcome(admin.api.connections.findServer("aaa.bbb.ccc")),
+      path: await outcome(
+        admin.api.connections.findServer(
+          // In two parts, so no secret scanner takes it for a real one.
+          ["https://me:secret", "example.com/a"].join("@")
+        )
+      ),
+      shared: await outcome(
+        admin.api.connections.findServer("example.vercel.app")
+      ),
+      found: await admin.api.connections.findServer("www.example.com"),
+    }).toStrictEqual({
+      member: "role.forbidden",
+      memberLookAlike: "role.forbidden",
+      memberKey: "role.forbidden",
+      memberKeyUnderSuffix: "role.forbidden",
+      memberToken: "role.forbidden",
+      memberPath: "role.forbidden",
+      memberNothing: "role.forbidden",
+      key: "connection.website_refused",
+      token: "connection.website_refused",
+      path: "connection.website_refused",
+      shared: "connection.website_refused",
+      found: {
+        domain: "example.com",
+        found: {
+          url: `${linearFoundOrigin}/mcp`,
+          name: "Example",
+          signIn: "registers",
+          tokenHost: "mcp.example.com",
+          authorizationHost: "mcp.example.com",
+        },
+      },
+    });
+    await expect(
+      admin.api.connections.findServer("linear.app")
+    ).rejects.toMatchObject({
+      code: "connection.connector_exists",
+      details: { connector: "linear", name: "Linear" },
+    });
+    const events = await allEvents();
+    expect(
+      events
+        .filter(
+          ({ action, actor, source }) =>
+            action === "connector.looked_up" &&
+            source === "core" &&
+            actor?.type === "person" &&
+            [member.userId, admin.userId].includes(actor.userId)
+        )
+        .map(({ detail }) => detail)
+    ).toStrictEqual([
+      { host: "example.com", outcome: "refused", reason: "role.forbidden" },
+      {
+        host: "xn--exmple-4nf.com",
+        outcome: "refused",
+        reason: "role.forbidden",
+      },
+      // Nothing of a text that may be a key, a token or hold a password:
+      // the member's three, then their two that are no website at all.
+      { outcome: "refused", reason: "role.forbidden" },
+      { outcome: "refused", reason: "role.forbidden" },
+      { outcome: "refused", reason: "role.forbidden" },
+      { outcome: "refused", reason: "role.forbidden" },
+      { outcome: "refused", reason: "role.forbidden" },
+      { outcome: "refused", reason: "connection.website_refused" },
     ]);
   });
 

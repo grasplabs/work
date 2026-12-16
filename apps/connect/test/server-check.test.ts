@@ -22,6 +22,7 @@ import {
   rpcOf,
   sent,
   servers,
+  signInServer,
   startLinear,
 } from "./mcp-connectors-harness.ts";
 
@@ -51,51 +52,6 @@ const serverAt = (
       ? await answer(request)
       : new Response("Not Found", { status: 404 })
   );
-  return `${origin}/mcp`;
-};
-
-/**
- * A server at `origin` that signs people in, whose issuer registers no
- * clients unless its metadata is changed to (`issuer`).
- */
-const signInServer = (
-  origin: string,
-  {
-    resource = {},
-    issuer = {},
-  }: {
-    resource?: Record<string, unknown>;
-    issuer?: Record<string, unknown>;
-  } = {}
-): string => {
-  dns.set(new URL(origin).hostname, ["34.120.10.4"]);
-  servers.set(origin, (request) => {
-    const { pathname } = new URL(request.url);
-    if (pathname === "/mcp") {
-      return new Response(null, {
-        status: 401,
-        headers: { "www-authenticate": "Bearer" },
-      });
-    }
-    if (pathname === "/.well-known/oauth-protected-resource/mcp") {
-      return Response.json({
-        resource: `${origin}/mcp`,
-        authorization_servers: [origin],
-        ...resource,
-      });
-    }
-    if (pathname === "/.well-known/oauth-authorization-server") {
-      return Response.json({
-        issuer: origin,
-        authorization_endpoint: `${origin}/authorize`,
-        token_endpoint: `${origin}/token`,
-        code_challenge_methods_supported: ["S256"],
-        token_endpoint_auth_methods_supported: ["client_secret_post", "none"],
-        ...issuer,
-      });
-    }
-    return new Response("Not Found", { status: 404 });
-  });
   return `${origin}/mcp`;
 };
 

@@ -61,7 +61,9 @@ import { RedirectAddress } from "./redirect-address.tsx";
 // shown goes along for connect to hold it to. A server inside the company
 // network, which few have, is folded away under Advanced options: nothing
 // asks it before it is added. A server that is in the catalog already is
-// one press away instead.
+// one press away instead. Whoever named the server, the admin, the chat or
+// a search by the app's website (`find-server.tsx`), the form says that
+// Grasp hasn't reviewed it.
 
 /** How the server signs in, as the form offers it. */
 type AuthKind = AddConnectorRequest["auth"]["kind"];
@@ -202,34 +204,45 @@ const inputOf = (
   };
 };
 
-/** The connector that holds the server already, if that is why adding failed. */
-const existingOf = (error: unknown): ConnectorExists | undefined =>
+/** The connector that is there already, if that is why core refused. */
+export const existingOf = (error: unknown): ConnectorExists | undefined =>
   connectionErrors.codeOf(error) === "connection.connector_exists" &&
   error instanceof Error
     ? connectorExistsSchema.safeParse(Reflect.get(error, "details")).data
     : undefined;
 
-/** Says which connector holds the server already, and opens it. */
-const AlreadyAdded = ({
+/** Says, in `children`, which connector is there already, and opens it. */
+export const AlreadyAdded = ({
   name,
   onOpen,
+  children,
 }: {
   name: string | undefined;
   onOpen: () => void;
+  children: string;
 }) => {
   const { t } = useLingui();
   return (
     <Alert variant="warning">
-      <AlertTitle>
-        {name === undefined
-          ? t`This MCP server is already added.`
-          : t`This MCP server is already in Grasp as ${name}.`}
-      </AlertTitle>
+      <AlertTitle>{children}</AlertTitle>
       <AlertAction style={styles.underWords}>
         <Button onClick={onOpen} size="xs" type="button" variant="outline">
           {name === undefined ? t`Open connector` : t`Open ${name}`}
         </Button>
       </AlertAction>
+    </Alert>
+  );
+};
+
+/** What an admin should know of any server that isn't Grasp's own choice. */
+export const NotReviewed = () => {
+  const { t } = useLingui();
+  return (
+    <Alert variant="warning">
+      <AlertTitle>{t`Not reviewed by Grasp`}</AlertTitle>
+      <AlertDescription>
+        {t`Grasp hasn't tested this server and can't vouch for what its tools do or answer. Every tool starts off: you choose what Grasp may use once it is connected.`}
+      </AlertDescription>
     </Alert>
   );
 };
@@ -244,21 +257,26 @@ const proposedSignIn = (start: TypedConnector): SignIn | undefined =>
  * `onAdded` is told the connector's ID and what was sent. What is typed,
  * the client's secret above all, and why the last try failed live only as
  * long as the component that holds it. Advanced options start open when
- * `start` fills one in, so nothing proposed is added unseen.
+ * `start` fills one in, so nothing proposed is added unseen. `told` is
+ * what the server at `start`'s address said already, where it was asked.
  */
 export const useConnectorForm = (
   start: TypedConnector,
-  onAdded: (connectorId: string, input: ConnectorInput) => void
+  onAdded: (connectorId: string, input: ConnectorInput) => void,
+  told?: ServerCheck
 ) => {
   const action = useCoreAction();
   const [problem, setProblem] = useState<string>();
   const [existing, setExisting] = useState<ConnectorExists>();
-  const [typed, setTyped] = useState(start);
+  const [typed, setTyped] = useState({
+    ...start,
+    name: start.name === "" ? (told?.name ?? "") : start.name,
+  });
   // Of the server at the typed address alone: another address, another one.
-  const [signIn, setSignIn] = useState(proposedSignIn(start));
-  const [hosts, setHosts] = useState(noHosts);
+  const [signIn, setSignIn] = useState(told?.signIn ?? proposedSignIn(start));
+  const [hosts, setHosts] = useState<SignInHosts>(told ?? noHosts);
   // The name the server was found with, which goes with its address.
-  const [found, setFound] = useState("");
+  const [found, setFound] = useState(told?.name ?? "");
   const [advanced, setAdvanced] = useState(start.companyNetwork);
   /** Counts the servers the form was about: an answer is of one alone. */
   const server = useRef(0);
@@ -458,10 +476,18 @@ export const useConnectorForm = (
     }
   };
 
-  /** What the button does where the server wasn't asked yet. */
+  const named = start.name !== "";
+
+  /**
+   * What the button does where the server wasn't asked yet. It also adds one
+   * with nothing left to enter only where the form was `named` from the
+   * start, and so said from the start that Grasp hasn't reviewed it. Any
+   * other form shows that and what was found first, whatever was typed into
+   * it before, and adds on the next press.
+   */
   const checkOrAdd = async (): Promise<void> => {
     const ready = await check(typed);
-    if (ready !== undefined && typed.name.trim() !== "") {
+    if (named && ready !== undefined && typed.name.trim() !== "") {
       await addOrAsk(ready, "registers");
     }
   };
@@ -512,7 +538,7 @@ export const useConnectorForm = (
     /** Whether the button adds the server, rather than asks it first. */
     checked,
     /** Whether a name was given from the start, so its field always shows. */
-    named: start.name !== "",
+    named,
     signIn: typed.companyNetwork ? undefined : signIn,
     hosts,
     advanced,
@@ -616,6 +642,7 @@ export const ConnectorForm = ({
 }) => {
   const { t } = useLingui();
   const { companyNetwork } = typed;
+  const name = existing?.name;
   const chooses = signIn === "unknown" || signIn === "proposed";
   const saidId = useId();
   // Why a try failed stands last, below the fold of a dialog that asks for
@@ -663,6 +690,8 @@ export const ConnectorForm = ({
             : t`The HTTPS address of the MCP server.`}
         </FieldDescription>
       </Field>
+      {/* A server named from the start may be added on the first press. */}
+      {checked || named ? <NotReviewed /> : null}
       <SignInFound signIn={signIn} />
       {checked || named ? (
         <Field>
@@ -671,8 +700,8 @@ export const ConnectorForm = ({
             size="sm"
             autoComplete="off"
             maxLength={80}
-            onValueChange={(name) => {
-              change({ name });
+            onValueChange={(title) => {
+              change({ name: title });
             }}
             placeholder="Granola"
             readOnly={busy}
@@ -823,11 +852,15 @@ export const ConnectorForm = ({
       </Collapsible>
       {existing === undefined ? null : (
         <AlreadyAdded
-          name={existing.name}
+          name={name}
           onOpen={() => {
             onOpenExisting(existing.connector);
           }}
-        />
+        >
+          {name === undefined
+            ? t`This MCP server is already added.`
+            : t`This MCP server is already in Grasp as ${name}.`}
+        </AlreadyAdded>
       )}
       {said === undefined ? null : (
         <Alert id={saidId} variant="destructive">

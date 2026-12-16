@@ -3,8 +3,9 @@
  * as its `main`): connect itself, unchanged (apps/connect/src/index.ts),
  * with Linear's MCP server beside it, connect's own faithful fake
  * (apps/connect/test/linear-mcp-fake.ts), at Linear's origin, which the
- * built-in Linear serves, and at the copy's (`linearCopyOrigin`), which an
- * admin adds by its URL, so a person connects either without any request
+ * built-in Linear serves, at the copy's (`linearCopyOrigin`), which an
+ * admin adds by its URL, and where a search by an app's website finds one
+ * (`linearFoundOrigin`), so a person connects either without any request
  * leaving the machine: requests to those origins, and the DNS lookups of
  * their names, are
  * answered here, in connect's own isolate; every other request goes out
@@ -16,11 +17,12 @@ import {
   linearMcpFake,
   linearOrigin,
 } from "../apps/connect/test/linear-mcp-fake.ts";
+import { linearFoundOrigin } from "../apps/core/test/linear-service.ts";
 import { consentedUrlOf } from "./linear-consent.ts";
 
 /** Each fake by its origin. */
 const fakes = new Map(
-  [linearOrigin, linearCopyOrigin].map((origin) => [
+  [linearOrigin, linearCopyOrigin, linearFoundOrigin].map((origin) => [
     origin,
     linearMcpFake(origin),
   ])

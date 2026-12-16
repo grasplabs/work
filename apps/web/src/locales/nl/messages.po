@@ -2824,6 +2824,10 @@ msgstr "Voeg ten minste één ontvanger toe."
 msgid "Add branch"
 msgstr "Tak toevoegen"
 
+#: src/connections/find-server.tsx
+msgid "Add by address"
+msgstr "Op adres toevoegen"
+
 #: src/routes/_shell.connectors.index.tsx
 msgid "Add custom MCP"
 msgstr "Eigen MCP toevoegen"
@@ -4306,10 +4310,6 @@ msgstr "Toegang vragen voor deze app"
 msgid "Ask for the app you need, and an admin can add it."
 msgstr "Vraag de app aan die je nodig hebt, dan kan een beheerder hem toevoegen."
 
-#: src/routes/_shell.connectors.index.tsx
-msgid "Ask for the app you need, and Grasp checks what it takes to connect it."
-msgstr "Vraag de app aan die je nodig hebt, dan zoekt Grasp uit wat er nodig is om hem te koppelen."
-
 #: src/chat/global-chat.tsx
 #: src/settings/chat-look-settings.tsx
 msgid "Ask Grasp"
@@ -5717,6 +5717,10 @@ msgstr "Nu controleren"
 #: src/frame/ai-key-banner.tsx
 msgid "Check or replace it in Settings › AI and spend."
 msgstr "Controleer of vervang hem in Instellingen › AI en kosten."
+
+#: src/connections/find-server.tsx
+msgid "Check that {domain} is exactly the website you know. Grasp can't tell who owns it."
+msgstr "Controleer of {domain} precies de website is die je kent. Grasp kan niet zien van wie die is."
 
 #: ../research/client/pages.tsx
 msgid "Check the address, or sign up for an interview."
@@ -8804,6 +8808,10 @@ msgstr "Vul de client-ID en het geheim in van de app die je bedrijf bij {app} he
 msgid "Enter the email of at least one person to invite."
 msgstr "Vul het e-mailadres in van minstens één persoon om uit te nodigen."
 
+#: src/connections/find-server.tsx
+msgid "Enter the website you use the app on, and Grasp looks for its server there."
+msgstr "Vul de website in waarop je de app gebruikt, dan zoekt Grasp daar naar de server ervan."
+
 #: src/brain/interview-links.tsx
 msgid "Enter their email address."
 msgstr "Vul het e-mailadres in."
@@ -10414,6 +10422,14 @@ msgstr "Grasp"
 msgid "Grasp access"
 msgstr "Toegang van Grasp"
 
+#: src/connections/find-server.tsx
+msgid "Grasp already has a connector for this website: {name}."
+msgstr "Grasp heeft al een connector voor deze website: {name}."
+
+#: src/connections/find-server.tsx
+msgid "Grasp already has a connector for this website."
+msgstr "Grasp heeft al een connector voor deze website."
+
 #: src/workflows/step-inspector.tsx
 msgid "Grasp App"
 msgstr "Grasp-App"
@@ -10485,6 +10501,10 @@ msgstr "Grasp kan dit adres niet vinden op het openbare internet. Controleer het
 #: src/error-words.ts
 msgid "Grasp can't find this person. Reload the page."
 msgstr "Grasp kan deze persoon niet vinden. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "Grasp can't look for an app there. Enter only the domain of the app's website, such as acme.com. If you know the address of its MCP server, add it by address instead."
+msgstr "Grasp kan daar niet naar een app zoeken. Vul alleen het domein van de website van de app in, zoals acme.com. Weet je het adres van de MCP-server, voeg de app dan op adres toe."
 
 #: src/error-words.ts
 msgid "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support."
@@ -10708,6 +10728,10 @@ msgstr "Grasp heeft de tools van {name} nog niet kunnen laden. Controleer of {na
 #: src/brain/opportunities-page.tsx
 msgid "Grasp hasn't proposed how to build this yet."
 msgstr "Grasp heeft nog niet voorgesteld hoe je dit kunt bouwen."
+
+#: src/connections/connector-form.tsx
+msgid "Grasp hasn't tested this server and can't vouch for what its tools do or answer. Every tool starts off: you choose what Grasp may use once it is connected."
+msgstr "Grasp heeft deze server niet getest en kan niet instaan voor wat de tools doen of antwoorden. Elke tool staat eerst uit: na het verbinden kies je wat Grasp mag gebruiken."
 
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
@@ -13248,6 +13272,10 @@ msgstr "Opnieuw kijken"
 msgid "Look at my calendar for tomorrow and plan a realistic day, with focus blocks and the meetings to prepare first"
 msgstr "Bekijk mijn agenda voor morgen en plan een realistische dag, met focusblokken en de meetings om eerst voor te bereiden"
 
+#: src/connections/find-server.tsx
+msgid "Look for it"
+msgstr "Zoeken"
+
 #: src/agents/agent-wakes.tsx
 msgid "Look for overdue invoices and say which."
 msgstr "Zoek achterstallige facturen en zeg welke."
@@ -13267,6 +13295,10 @@ msgstr "Heeft de uploads bekeken die met een team of iedereen gedeeld zijn"
 #: src/chat/thread.tsx
 msgid "Looked at this chat"
 msgstr "Deze chat bekeken"
+
+#: src/activity/audit-words.ts
+msgid "Looked for an app's MCP server by its website"
+msgstr "Zocht de MCP-server van een app via de website"
 
 #: src/chat/thread.tsx
 msgid "Looked in the brain"
@@ -14356,6 +14388,7 @@ msgstr "Geen app hier heet ‘{asked}’."
 msgid "No app here matches this filter."
 msgstr "Geen app hier past bij dit filter."
 
+#: src/connections/find-server.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "No apps match your search"
 msgstr "Geen apps gevonden voor je zoekopdracht"
@@ -14662,6 +14695,10 @@ msgstr "Nog niet gedraaid; de eerste keer is {when}."
 #: src/workflows/runs-panel.tsx
 msgid "No runs yet."
 msgstr "Nog geen runs."
+
+#: src/connections/find-server.tsx
+msgid "No server found at {domain}"
+msgstr "Geen server gevonden op {domain}"
 
 #: src/brain/skills-page.tsx
 msgid "No skill is called or described as “{searched}”."
@@ -15142,6 +15179,10 @@ msgstr "Nog niet aangevraagd"
 #: src/workflows/kept-state.tsx
 msgid "Not reset"
 msgstr "Niet teruggezet"
+
+#: src/connections/connector-form.tsx
+msgid "Not reviewed by Grasp"
+msgstr "Niet beoordeeld door Grasp"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Not revoked"
@@ -16754,6 +16795,7 @@ msgid "People outside your organization, invited to what is shared with them. Th
 msgstr "Mensen buiten je organisatie, uitgenodigd voor wat met hen gedeeld wordt. Verder bereiken ze niets."
 
 #: src/connections/connector-form.tsx
+#: src/connections/find-server.tsx
 msgid "People sign in at"
 msgstr "Mensen loggen in op"
 
@@ -18415,6 +18457,7 @@ msgstr "Opnieuw aanvragen"
 msgid "Request an app"
 msgstr "Een app aanvragen"
 
+#: src/connections/find-server.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Request app"
 msgstr "App aanvragen"
@@ -18672,6 +18715,10 @@ msgstr "Beoordelen"
 #: src/apps/unbound-resources-banner.tsx
 msgid "Review access"
 msgstr "Toegang bekijken"
+
+#: src/connections/find-server.tsx
+msgid "Review and add"
+msgstr "Controleren en toevoegen"
 
 #: src/connections/descriptions.ts
 msgid "Review and search meeting notes"
@@ -19856,6 +19903,7 @@ msgid "Server address"
 msgstr "Serveradres"
 
 #: src/connections/connector-form.tsx
+#: src/connections/find-server.tsx
 msgid "Server URL"
 msgstr "Server-URL"
 
@@ -22242,6 +22290,10 @@ msgstr "De app is niet gekoppeld"
 msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "De app heeft te veel connectoren om ze op deze pagina allemaal te controleren, dus deze koppeling is niet gecontroleerd. Het volgende verzoek wordt zoals altijd gecontroleerd."
 
+#: src/connections/find-server.tsx
+msgid "The app may still have one at another address. Look for \"MCP\" in its documentation and add that address, or request the app."
+msgstr "De app kan er nog een op een ander adres hebben. Zoek in de documentatie naar \"MCP\" en voeg dat adres toe, of vraag de app aan."
+
 #: src/error-words.ts
 msgid "The App ran into a problem with this change, so it may not have been made. Check the App."
 msgstr "De app liep bij deze wijziging tegen een probleem aan, dus mogelijk is ze niet doorgevoerd. Controleer de app."
@@ -22290,6 +22342,10 @@ msgstr "De pagina’s van de app worden nog voorbereid. Probeer het zo opnieuw."
 #: src/error-words.ts
 msgid "The App's tests fail, so it wasn't published. Ask Grasp in the chat to fix them."
 msgstr "De tests van de app slagen niet, dus de app is niet gepubliceerd. Vraag Grasp in de chat om ze te verbeteren."
+
+#: src/connections/find-server.tsx
+msgid "The app's website"
+msgstr "Website van de app"
 
 #: src/home/home-preferences-parts.tsx
 msgid "The apps Grasp reads for you."
@@ -24631,6 +24687,10 @@ msgstr "Deze webhook kan niet worden toegevoegd. Controleer de naam en probeer h
 #: src/error-words.ts
 msgid "This webhook no longer exists."
 msgstr "Deze webhook bestaat niet meer."
+
+#: src/connections/find-server.tsx
+msgid "This website's name has letters outside a to z, so it may not be the one it looks like. Browsers read it as {punycode}. If that is the website you mean, add the app by its server's address."
+msgstr "De naam van deze website bevat andere letters dan a tot en met z, dus het is misschien niet de website waar het op lijkt. Browsers lezen de naam als {punycode}. Bedoel je die website, voeg de app dan toe via het adres van de server."
 
 #: src/error-words.ts
 msgid "This work is no longer in the Brain."
@@ -28181,6 +28241,10 @@ msgstr "Je bedrijf"
 msgctxt "the person interviewed"
 msgid "Your company"
 msgstr "Je bedrijf"
+
+#: src/connections/connect-dialog.tsx
+msgid "Your company added this server itself, and Grasp hasn't reviewed it."
+msgstr "Je bedrijf heeft deze server zelf toegevoegd, en Grasp heeft hem niet beoordeeld."
 
 #: src/error-words.ts
 msgid "Your company directory didn't respond. Try again in a few minutes."

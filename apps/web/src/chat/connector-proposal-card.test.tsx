@@ -209,12 +209,17 @@ describe(ConnectorProposalCard, () => {
     expect({
       name: field("Name").value,
       url: field("Server URL").value,
+      // Beside the button itself, whose first press may add it already.
+      warned: submit
+        ?.closest('[role="dialog"]')
+        ?.textContent.includes("Not reviewed by Grasp"),
       askedBefore: [...asked],
       sentBefore: [...sent],
       hasSubmit: submit !== undefined,
     }).toStrictEqual({
       name: "Granola",
       url: "https://mcp.granola.ai/mcp",
+      warned: true,
       askedBefore: [],
       sentBefore: [],
       hasSubmit: true,
@@ -416,7 +421,9 @@ describe(ConnectorProposalCard, () => {
     });
     await settled();
 
-    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    expect(
+      document.querySelector('[data-variant="destructive"]')
+    ).not.toBeNull();
     expect(sent).toHaveLength(1);
 
     await act(async () => {

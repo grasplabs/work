@@ -4,7 +4,8 @@
  * Node behind the `LINEAR` service of the outside systems' Worker
  * (test/connect-providers.ts), which sends it every request to its
  * origins: Linear's own, which the built-in Linear serves, the copy's
- * (`linearCopyOrigin`), which a test adds by its URL, and the one connect's
+ * (`linearCopyOrigin`), which a test adds by its URL, the one a test finds
+ * by its website (`linearFoundOrigin`), and the one connect's
  * `sample-notes` fixture serves (`sampleNotesOrigin`). Their state lives in
  * this process for the whole run, so a test file adds its own connector
  * and never resets it under another. Tests stand in for the person
@@ -39,10 +40,17 @@ export const linearPressOrigin = "https://mcp.linear-press.example";
  */
 const sampleNotesOrigin = "https://mcp.sample-notes.test";
 
+/**
+ * Linear's server where a search by an app's website looks for one: under
+ * a domain kept for documentation (RFC 2606) that has a real suffix.
+ */
+export const linearFoundOrigin = "https://mcp.example.com";
+
 /** The origins the `LINEAR` service answers. */
 export const linearOrigins = [
   linearOrigin,
   linearCopyOrigin,
+  linearFoundOrigin,
   linearPressOrigin,
   sampleNotesOrigin,
 ];

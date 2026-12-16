@@ -214,6 +214,7 @@ export const rpcParamNames: ParamNames = {
     "deleteAgentWake": ["wakeId"],
     "disconnect": ["connectionId"],
     "eraseBrainReads": ["connectionId"],
+    "findServer": ["website"],
     "list": [],
     "makeAgent": ["input"],
     "makeAgentWake": ["agentId","input"],

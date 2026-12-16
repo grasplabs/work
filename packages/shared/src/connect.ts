@@ -380,6 +380,38 @@ export const checkServerSchema = z.strictObject({
 });
 export type CheckServer = z.input<typeof checkServerSchema>;
 
+/** The longest a host's name may be (RFC 1035 §2.3.4, as text). */
+const hostMaxLength = 253;
+
+/**
+ * The host `website` names, as the URL parser writes it (lower case,
+ * punycode): what someone types for a company's website, `acme.com` or
+ * `https://www.acme.com/`. Undefined where it names more than a host: a
+ * user name, a port, a path, a query or a fragment.
+ */
+export const websiteHostOf = (website: string): string | undefined => {
+  const typed = website.trim().replace(/^https?:\/\//iu, "");
+  const url = URL.parse(`https://${typed}`);
+  return url !== null &&
+    url.href === `https://${url.hostname}/` &&
+    url.hostname.length <= hostMaxLength
+    ? url.hostname
+    : undefined;
+};
+
+/** A website an admin asks Grasp to look for an MCP server at. */
+export const websiteSchema = z
+  .string()
+  .max(connectorUrlMaxLength)
+  .refine((value) => websiteHostOf(value) !== undefined);
+
+/** An admin asking for the server of an app by its website (`ConnectApi.findServer`). */
+export const findServerSchema = z.strictObject({
+  person: connectionPersonSchema,
+  website: websiteSchema,
+});
+export type FindServer = z.input<typeof findServerSchema>;
+
 /**
  * What a connector made from a server's URL needs from its admin, as the
  * server answers now, and what to call it. Nothing is kept of it, and
@@ -417,6 +449,17 @@ export interface ServerCheck {
    * along as `tokenHost` is, and `null` where that is.
    */
   authorizationHost: string | null;
+}
+
+/** What came of looking for an app's server by its website. */
+export interface ServerSearch {
+  /** The registrable domain that was looked under, in punycode. */
+  domain: string;
+  /**
+   * The server found, at exactly `url`, where people sign in with an
+   * account; `null` when none of the usual addresses has one.
+   */
+  found: (ServerCheck & { url: string }) | null;
 }
 
 /**
@@ -1372,6 +1415,13 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * Admins only; audited.
    */
   checkServer: (url: string) => Promise<ServerCheck>;
+  /**
+   * Looks for the MCP server of the app whose website is `website`, at the
+   * few usual addresses under its domain (`ServerSearch`): nothing is
+   * registered there or kept. Refused with the connector that is on that
+   * domain already (`connection.connector_exists`). Admins only; audited.
+   */
+  findServer: (website: string) => Promise<ServerSearch>;
   /**
    * A connector's tools as its server lists them to its connections now,
    * with their classes, and the names an admin blocked
@@ -3238,6 +3288,11 @@ export interface ConnectApi
    */
   checkServer: (request: CheckServer) => Promise<ServerCheck>;
   /**
+   * The MCP server at one of the usual addresses under a website's domain,
+   * for an admin, as it answers now: nothing kept but the event.
+   */
+  findServer: (request: FindServer) => Promise<ServerSearch>;
+  /**
    * The connector serving the MCP server at `url` (`mcpServerKey`), if any:
    * a built-in of this release, else one made from a URL; `null` when none
    * serves it or `url` is not a valid HTTP/HTTPS URL.
@@ -3818,6 +3873,9 @@ export const connectionErrors = defineErrorFamily({
   "connection.connector_exists": "This MCP server is already added.",
   "connection.company_network_unavailable":
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",
+  /** Its domain isn't one a company has of its own on the public internet. */
+  "connection.website_refused":
+    "Grasp can't look for an app there. Enter only the domain of the app's website, such as acme.com. If you know the address of its MCP server, add it by address instead.",
   /**
    * Someone else already proposed the same code for this connector: that
    * version's number is in the details (`number`).
@@ -3840,9 +3898,10 @@ export const connectionErrors = defineErrorFamily({
 });
 
 /**
- * The details of `connection.connector_exists` when a connector is added
- * by URL, as the catalog shows the one in the way already, a built-in or
- * one made from a URL: its ID and its title, never its server's URL.
+ * The details of `connection.connector_exists` when a connector is added by
+ * URL or looked for by its website, as the catalog shows the one in the way
+ * already, a built-in or one made from a URL: its ID and its title, never
+ * its server's URL.
  */
 export const connectorExistsSchema = z.object({
   connector: z.string(),
