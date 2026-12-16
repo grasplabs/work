@@ -10369,10 +10369,6 @@ msgstr "Grasp"
 msgid "Grasp access"
 msgstr "Accès de Grasp"
 
-#: src/error-words.ts
-msgid "Grasp already has a connector for this server. Connect it from Connectors."
-msgstr "Grasp dispose déjà d’un connecteur pour ce serveur. Connectez-le depuis Connecteurs."
-
 #: src/workflows/step-inspector.tsx
 msgid "Grasp App"
 msgstr "App Grasp"
@@ -23989,13 +23985,13 @@ msgid "This MCP server is already added and connected."
 msgstr "Ce serveur MCP est déjà ajouté et connecté."
 
 #: src/connections/connector-form.tsx
-msgid "This MCP server is already added as {name}."
-msgstr "Ce serveur MCP est déjà ajouté sous le nom {name}."
-
-#: src/connections/connector-form.tsx
 #: src/error-words.ts
 msgid "This MCP server is already added."
 msgstr "Ce serveur MCP est déjà ajouté."
+
+#: src/connections/connector-form.tsx
+msgid "This MCP server is already in Grasp as {name}."
+msgstr "Ce serveur MCP est déjà dans Grasp sous le nom {name}."
 
 #: src/chat/connector-proposal-card.tsx
 msgid "This MCP server is already in your catalog, though it is currently hidden."

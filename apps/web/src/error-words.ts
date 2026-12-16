@@ -380,7 +380,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.sign_in_changed": msg`This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names.`,
   "connection.connector_exists": msg`This MCP server is already added.`,
   "connection.company_network_unavailable": msg`Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.`,
-  "connection.connector_built_in": msg`Grasp already has a connector for this server. Connect it from Connectors.`,
   "connect.connection_not_found": msg`This connection no longer exists, or it can't be used here.`,
   "connect.connection_inactive": msg`This connection stopped working and needs to be connected again.`,
   "connect.outcome_not_kept": msg`What was sent is no longer kept, so you can only confirm that it happened.`,

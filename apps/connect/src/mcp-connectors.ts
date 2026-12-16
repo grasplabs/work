@@ -198,9 +198,9 @@ const generatedFields = (
 };
 
 /**
- * Refuses `server` when the catalog has an entry for it already: a
- * built-in's, connected as it is, or a connector's, named by its ID and
- * title as the catalog names it, and never by its URL.
+ * Refuses `server` when the catalog has an entry for it already, a
+ * built-in of this release or a connector made from a URL, with which one:
+ * its ID and title as the catalog names it, and never its URL.
  */
 const refuseHeld = async (db: D1Database, server: URL): Promise<void> => {
   const held = await connectorAt(db, server.href);
@@ -208,11 +208,6 @@ const refuseHeld = async (db: D1Database, server: URL): Promise<void> => {
     return;
   }
   const { id: connector, name } = held;
-  if (builtIn(connector) !== undefined) {
-    throw connectionErrors.create("connection.connector_built_in", {
-      connector,
-    });
-  }
   const details: ConnectorExists = {
     connector,
     ...(name !== undefined && { name }),
