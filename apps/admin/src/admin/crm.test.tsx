@@ -149,7 +149,7 @@ describe("an organization's company in Attio, as Attio's answer reads", () => {
     }).toStrictEqual({ from: true, note: true });
   });
 
-  it("says when Attio has no such company, and still offers the link", async () => {
+  it("says when company not found in Attio, and still offers the link", async () => {
     const { page, main } = await detailsOf({
       state: "unread",
       recordId,
@@ -158,7 +158,7 @@ describe("an organization's company in Attio, as Attio's answer reads", () => {
 
     expect({
       line: main.includes(
-        "Attio can’t be read for it now: Attio has no such company."
+        "Attio can’t be read for it now: company not found in Attio."
       ),
       form: page.container.querySelector('input[name="recordId"]') !== null,
     }).toStrictEqual({ line: true, form: true });
@@ -171,7 +171,7 @@ describe("an organization's company in Attio, as Attio's answer reads", () => {
       error: "invalid_answer",
     });
 
-    expect(main).toContain("what Attio answered can’t be read");
+    expect(main).toContain("Attio returned an unreadable response");
   });
 
   it("says Attio isn't connected", async () => {

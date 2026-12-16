@@ -27,7 +27,7 @@ const interviewTabs = [
   { to: "/organizations/$clientId/interviews", words: "Teams" },
   { to: "/organizations/$clientId/interviews/people", words: "People" },
   { to: "/organizations/$clientId/interviews/stephen", words: "Stephen" },
-  { to: "/organizations/$clientId/interviews/setup", words: "His setup" },
+  { to: "/organizations/$clientId/interviews/setup", words: "Stephen’s setup" },
 ] as const;
 
 const Interviews = () => {

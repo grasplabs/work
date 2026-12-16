@@ -77,6 +77,22 @@ const rowsOf = (root: Element, id: string): string[] =>
     .map((row) => row.textContent ?? "")
     .filter((words) => words !== "");
 
+/** Where the links in `root` go. */
+const links = (root: Element): (string | null)[] =>
+  [...root.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+
+/** The button named `name` (its words) in `root`. */
+const buttonIn = (root: Element | Document, name: string) =>
+  [...root.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === name
+  );
+
+/** The month `back` months before `now`'s, as the pages say it: "Nov 2026". */
+const monthWords = (now: Date, back: number): string =>
+  new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)
+  ).toLocaleString("en", { month: "short", year: "numeric", timeZone: "UTC" });
+
 /** An answer that never comes. */
 const never = async (): Promise<never> =>
   // oxlint-disable-next-line promise/avoid-new -- a read that never answers
@@ -110,7 +126,7 @@ const offboardedItem = (root: Element, name: string) => {
     each.textContent?.includes(`(${name})`)
   );
   const button = [...(item?.querySelectorAll("button") ?? [])].find(
-    (each) => each.textContent === "Delete its resources"
+    (each) => each.textContent === "Delete resources"
   );
   const confirm = item?.querySelector('[role="checkbox"]');
   return {
@@ -128,7 +144,7 @@ const offboardedItem = (root: Element, name: string) => {
 const takeBackOn = async (page: Awaited<ReturnType<typeof openAdmin>>) => {
   await act(() => {
     [...page.container.querySelectorAll<HTMLButtonElement>("main button")]
-      .find((button) => button.textContent === "Take it back")
+      .find((button) => button.textContent === "Restore organization")
       ?.click();
   });
   await settle();
@@ -139,7 +155,7 @@ describe("Home's banner and Platform's Readiness", () => {
     const home = await openAdmin("/", { fetchReadiness: blocked });
     const banner = home
       .main()
-      .includes("Grasp can't onboard an organization yet");
+      .includes("Onboarding blocked: 1 required check to resolve.");
     const platform = await openAdmin("/platform", platformAnswers(blocked));
 
     expect({
@@ -152,7 +168,7 @@ describe("Home's banner and Platform's Readiness", () => {
     const home = await openAdmin("/", {
       fetchReadiness: { ...ready, importFailures: 1 },
     });
-    const banner = home.main().includes("1 release didn't import.");
+    const banner = home.main().includes("1 release failed to import.");
     const platform = await openAdmin("/platform", {
       ...platformAnswers(ready),
       fetchPlatform: {
@@ -182,8 +198,8 @@ describe("Home's banner and Platform's Readiness", () => {
     }).toStrictEqual({
       banner: true,
       look: [
-        "26.11.952 didn't importIts manifest is larger than the 1.9 MB a manifest may be. Tried again from about 29 Nov 2026, 07:34 UTC.Import failed",
-        "26.11.951 didn't importIts manifest names another release. It won't be tried again.Import failed",
+        "26.11.952 failed to importIts manifest is larger than the 1.9 MB a manifest may be. Next retry around 29 Nov 2026, 07:34 UTC.Import failed",
+        "26.11.951 failed to importIts manifest names another release. Will not retry automatically.Import failed",
       ],
     });
   });
@@ -195,7 +211,7 @@ describe("Home's banner and Platform's Readiness", () => {
       figure: figureOf(container, "Onboarding"),
       lines: headings(container).includes("Readiness"),
     }).toStrictEqual({
-      figure: "OnboardingReadyNothing stops a new organization",
+      figure: "OnboardingReadyReady to onboard organizations",
       lines: false,
     });
   });
@@ -203,7 +219,7 @@ describe("Home's banner and Platform's Readiness", () => {
   it("shows no banner once nothing required blocks", async () => {
     const { main } = await openAdmin("/", { fetchReadiness: ready });
 
-    expect(main()).not.toContain("Grasp can't onboard");
+    expect(main()).not.toContain("Onboarding blocked");
   });
 
   it("counts beside Platform the companies that need a look", async () => {
@@ -253,19 +269,19 @@ describe("Platform's overview at a glance", () => {
         dove: liveOf("reachable", "unknown"),
       },
     });
-    await until(() => figureOf(container, "Cores answering").includes(" of "));
+    await until(() => figureOf(container, "Cores reachable").includes(" of "));
     const listed = rowsOf(container, "needs-a-look");
 
     expect({
-      cores: figureOf(container, "Cores answering"),
-      look: figureOf(container, "Need a look"),
+      cores: figureOf(container, "Cores reachable"),
+      look: figureOf(container, "Needs attention"),
       listed: listed.map((row) => row.slice(0, 4)),
-      bolt: listed[0]?.includes("Its core doesn't answer.") ?? false,
+      bolt: listed[0]?.includes("Core unreachable.") ?? false,
       corkPinned: listed[1]?.includes("Stable · Pinned") ?? false,
-      failed: main().includes("Its last deploy failed (39.01.10)."),
+      failed: main().includes("Last deploy failed (39.01.10)."),
     }).toStrictEqual({
-      cores: "Cores answering3 of 41 not answering",
-      look: "Need a look31 deploy failed, 1 not answering, and 1 not read",
+      cores: "Cores reachable3 of 41 unreachable",
+      look: "Needs attention31 failed deploy, 1 unreachable, and 1 status unavailable",
       listed: ["Bolt", "Cork", "Dove"],
       bolt: true,
       corkPinned: true,
@@ -284,25 +300,25 @@ describe("Platform's overview at a glance", () => {
       { ...answers, fetchGridLive: never },
       { rest: false }
     );
-    await until(() => figureOf(reading.container, "Need a look") !== "");
+    await until(() => figureOf(reading.container, "Needs attention") !== "");
     const whileReading = {
-      look: figureOf(reading.container, "Need a look"),
-      allWell: reading.main().includes("Nothing needs a look"),
+      look: figureOf(reading.container, "Needs attention"),
+      allWell: reading.main().includes("Nothing needs attention"),
     };
     const failed = await openAdmin("/platform", answers);
 
     expect({
       whileReading,
-      look: figureOf(failed.container, "Need a look"),
-      allWell: failed.main().includes("Nothing needs a look"),
+      look: figureOf(failed.container, "Needs attention"),
+      allWell: failed.main().includes("Nothing needs attention"),
     }).toStrictEqual({
-      whileReading: { look: "Need a look", allWell: false },
-      look: "Need a look0The accounts couldn’t be read",
+      whileReading: { look: "Needs attention", allWell: false },
+      look: "Needs attention0Live status unavailable",
       allWell: false,
     });
   });
 
-  it("lists every recent change of a channel's release the admin keeps, set-backs too", async () => {
+  it("lists the latest changes of a channel's release, set-backs marked, each opening the release it set, and folds the older ones under a line that counts them", async () => {
     const history = Array.from({ length: 8 }, (_, at) => ({
       channel: "stable" as const,
       releaseId: `39.01.${String(10 - at)}`,
@@ -315,12 +331,24 @@ describe("Platform's overview at a glance", () => {
       ...platformAnswers(ready),
       fetchPlatform: { channels: [], history, events: [], importFailures: [] },
     });
+    const part =
+      container.querySelector('section[aria-labelledby="changes"]') ??
+      container;
     const listed = rowsOf(container, "changes");
 
     expect({
-      count: listed.length,
-      back: listed[1]?.startsWith("Stable set back to 39.01.9") ?? false,
-    }).toStrictEqual({ count: 8, back: true });
+      first: listed.length,
+      back: /^Stable rolled back to 39\.01\.9From 39\.01\.10 · staff@grasp\.test · .+ UTCRollback$/u.test(
+        listed[1] ?? ""
+      ),
+      opens: links(part).slice(0, 2),
+      folded: buttonIn(part, "2 older changes")?.getAttribute("aria-expanded"),
+    }).toStrictEqual({
+      first: 6,
+      back: true,
+      opens: ["/platform/releases/39.01.10", "/platform/releases/39.01.9"],
+      folded: "false",
+    });
   });
 
   it("sums what Grasp's own AI costs, with this month's pace and the organizations near their limit", async () => {
@@ -362,7 +390,7 @@ describe("Platform's overview at a glance", () => {
       ...platformAnswers(ready),
       fetchPlatformSpend: spend,
     });
-    await until(() => figureOf(container, "Near their limit") !== "");
+    await until(() => figureOf(container, "Near AI limit") !== "");
     // Before its third day a month's pace says too little, so it isn't said.
     const paced = now.getUTCDate() > 3;
 
@@ -371,20 +399,28 @@ describe("Platform's overview at a glance", () => {
     );
 
     expect({
-      acme: acme?.closest("li")?.textContent?.includes("Near its limit"),
+      acme: acme
+        ?.closest("li")
+        ?.textContent?.includes("Near limit: 95% of $200"),
       thisMonth: main().includes("$300.00"),
-      pace: main().includes("on pace for $"),
+      pace: main().includes("On pace for $"),
+      // Where its pace takes it, against last month in full.
+      compared: new RegExp(
+        `On pace for \\$[\\d,]+, (\\d+% (above|below)|level with) ${monthWords(now, 1)}`,
+        "u"
+      ).test(main()),
       lastMonth: main().includes("$200.00"),
-      near: figureOf(container, "Near their limit"),
+      near: figureOf(container, "Near AI limit"),
       leftOut: main().includes(
-        "Read from 2 of 3 active organizations. Not in these sums, as their core didn’t answer: Cork."
+        "Read from 2 of 3 active organizations. Excluded because core is unreachable: Cork."
       ),
     }).toStrictEqual({
       acme: true,
       thisMonth: true,
       pace: paced,
+      compared: paced,
       lastMonth: true,
-      near: "Near their limit1of 2 on a limit",
+      near: "Near AI limit1of 2 with a limit",
       leftOut: true,
     });
   });
@@ -422,7 +458,7 @@ describe("Platform when one of its reads fails", () => {
       channels: part("channels").includes("This didn’t load"),
       changes: part("changes").includes("This didn’t load"),
       imports: part("needs-a-look").includes(
-        "Couldn’t check which releases failed to import."
+        "Could not check release import failures."
       ),
       looked: rowsOf(container, "needs-a-look").map((row) => row.slice(0, 4)),
     };
@@ -442,11 +478,11 @@ describe("Platform when one of its reads fails", () => {
     expect({
       unread,
       changes: part("changes").includes(
-        "No release has gone to a channel yet."
+        "No releases have been assigned to a channel yet."
       ),
     }).toStrictEqual({
       unread: {
-        upToDate: "Up to dateNot readCouldn’t be read just now",
+        upToDate: "Up to dateUnavailableCould not load data",
         channels: true,
         changes: true,
         imports: true,
@@ -517,14 +553,20 @@ describe("Grasp's own AI on Platform when its features cost nothing", () => {
         unreported: [],
       } satisfies PlatformSpend,
     });
-    await until(() => figureOf(container, "Near their limit") !== "");
+    await until(() => figureOf(container, "Near AI limit") !== "");
 
     expect({
-      near: figureOf(container, "Near their limit"),
-      nothing: main().includes("Nothing on Grasp’s keys this month or last."),
+      near: figureOf(container, "Near AI limit"),
+      nothing: main().includes(
+        "No spend on Grasp's AI keys this month or last."
+      ),
+      listed: rowsOf(container, "spend-by-organization"),
     }).toStrictEqual({
-      near: "Near their limit1of 1 on a limit",
+      near: "Near AI limit1of 1 with a limit",
       nothing: true,
+      listed: [
+        `Acme$0.00 in ${monthWords(now, 0)} · $0.00 in ${monthWords(now, 1)}Near limit: 95% of $200`,
+      ],
     });
   });
 });
@@ -539,7 +581,7 @@ describe("Platform's Offboarded and Releases", () => {
     expect({
       deleteOff: waiting.deleteOff,
       confirm: waiting.confirmOff,
-      from: waiting.text.includes("It can be deleted from"),
+      from: waiting.text.includes("Deletion is available from"),
     }).toStrictEqual({ deleteOff: true, confirm: true, from: true });
   });
 
@@ -561,8 +603,8 @@ describe("Platform's Offboarded and Releases", () => {
 
     expect({
       confirm: item.confirmOff,
-      waits: item.text.includes("It can be deleted from"),
-      emptying: item.text.includes("grasp-gone-files still held objects"),
+      waits: item.text.includes("Deletion is available from"),
+      emptying: item.text.includes("grasp-gone-files still contains objects"),
     }).toStrictEqual({ confirm: false, waits: false, emptying: true });
   });
 
@@ -573,7 +615,7 @@ describe("Platform's Offboarded and Releases", () => {
     });
     const offer = page
       .main()
-      .includes("Taking it back deploys its current release");
+      .includes("Restoring deploys this organization's current release");
     await takeBackOn(page);
     const opened = page.router.state.location.pathname;
     const asked = page.calls
@@ -582,20 +624,20 @@ describe("Platform's Offboarded and Releases", () => {
     const due = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: [offboarded({ deletable: true })],
     });
-    const dueOffer = due.main().includes("Take it back");
+    const dueOffer = due.main().includes("Restore organization");
     const begun = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: [offboarded({ deleted: 2 })],
     });
     const begunShows = {
-      offer: begun.main().includes("Take it back"),
+      offer: begun.main().includes("Restore organization"),
       says: offboardedItem(begun.container, "gone").text.includes(
-        "Deleting its Grasp and its data has begun."
+        "Deletion in progress."
       ),
     };
     const neverLive = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: [offboarded({ wasLive: false })],
     });
-    const neverLiveOffer = neverLive.main().includes("Take it back");
+    const neverLiveOffer = neverLive.main().includes("Restore organization");
 
     expect({
       offer,
@@ -636,7 +678,7 @@ describe("Platform's Offboarded and Releases", () => {
       fetchOffboardedClients: [],
     });
 
-    expect(main()).toContain("No organization is offboarded");
+    expect(main()).toContain("No offboarded organizations");
   });
 
   it("says a release that isn't one isn't there, asking the Worker nothing", async () => {
@@ -733,12 +775,6 @@ const openPlatform = async () => {
   return { ...page, sent };
 };
 
-/** The button named `name` (its words) in `root`. */
-const buttonIn = (root: Element | Document, name: string) =>
-  [...root.querySelectorAll("button")].find(
-    (button) => button.textContent?.trim() === name
-  );
-
 /** Presses `name` in what `root` gives, once it is there. */
 const press = async (root: () => Element | Document, name: string) => {
   await until(() => buttonIn(root(), name) !== undefined);
@@ -799,7 +835,7 @@ describe("a channel whose release needs a newer admin", () => {
       );
       const text = betaPanel(page.container).textContent ?? "";
       return {
-        badge: text.includes("Waits for admin update"),
+        badge: text.includes("Waiting for admin update"),
         row: text.includes("Waits for the admin to be updated."),
         platformFault: text.includes("trying again after a platform fault"),
       };
@@ -828,7 +864,9 @@ describe("moving a channel's organizations", () => {
 
     expect({
       title: asked.words.includes("Promote 39.01.10 to Beta?"),
-      reach: asked.words.includes("3 organizations on Beta move to 39.01.10"),
+      reach: asked.words.includes(
+        "3 organizations on Beta will update to 39.01.10"
+      ),
       focus: asked.focus,
       sent: page.sent("promoteReleaseFn"),
     }).toStrictEqual({
@@ -850,9 +888,9 @@ describe("moving a channel's organizations", () => {
     await until(() => page.sent("resumeRolloutFn").length > 0);
 
     expect({
-      title: words.includes("Resume Beta’s rollout?"),
+      title: words.includes("Resume Beta rollout?"),
       reach: words.includes(
-        "2 organizations on Beta whose deploy failed try again, each with the release it was being given"
+        "Retries failed deploys for 2 organizations on Beta using each organization's target release"
       ),
       sent: page.sent("resumeRolloutFn"),
     }).toStrictEqual({ title: true, reach: true, sent: [{ channel: "beta" }] });
@@ -953,7 +991,9 @@ describe("a company waiting for its maintenance window", () => {
     const words = panel.textContent ?? "";
 
     expect({
-      summary: words.includes("2 organizations: 1 waiting for its window"),
+      summary: words.includes(
+        "2 organizations: 1 waiting for maintenance window"
+      ),
       line: words.includes(
         "DuneWaiting for its window: opens 10 Jan 2039, 21:00 UTC"
       ),
@@ -1017,7 +1057,7 @@ describe("Platform's figure of who is up to date", () => {
     });
 
     expect(figureOf(container, "Up to date")).toBe(
-      "Up to date1 of 1On their channel’s release"
+      "Up to date1 of 1Running channel release"
     );
   });
 });
@@ -1469,10 +1509,6 @@ describe("reading what a change to Stable does", () => {
   });
 });
 
-/** Where the links in `root` go. */
-const links = (root: Element): (string | null)[] =>
-  [...root.querySelectorAll("a")].map((link) => link.getAttribute("href"));
-
 describe("Platform's channels and Maintenance, as staff find their way", () => {
   it("says a channel with no release waits for one to be promoted, opens each of a channel's organizations on its Setup, and has its releases on a page of their own", async () => {
     const stable: ChannelProgress = {
@@ -1508,7 +1544,7 @@ describe("Platform's channels and Maintenance, as staff find their way", () => {
     expect({
       stableWaits:
         stablePanel?.textContent?.includes(
-          "No release yet. Promote a release to Stable first: its organizations wait until then."
+          "No release assigned. Promote a release to Stable before organizations on this channel receive updates."
         ) ?? false,
       opensSetup:
         betaSection === null
@@ -1539,8 +1575,385 @@ describe("Platform's channels and Maintenance, as staff find their way", () => {
       fetchAlertChannelsFn: [],
     });
 
-    expect(rowsOf(container, "done-here")).toStrictEqual([
-      "staff@grasp.test added Laggard30 Nov 2026, 12:00 UTC",
-    ]);
+    expect({
+      rows: rowsOf(container, "done-here"),
+      opens: links(
+        container.querySelector('section[aria-labelledby="done-here"]') ??
+          container
+      ),
+    }).toStrictEqual({
+      rows: [
+        "staff@grasp.test added Laggard30 Nov 2026, 12:00 UTCOrganization",
+      ],
+      opens: ["/organizations/laggard/setup"],
+    });
+  });
+});
+
+/** What `element` is called: its label, or its words. */
+const nameOf = (element: Element): string =>
+  (element.getAttribute("aria-label") ?? element.textContent ?? "").trim();
+
+/** Presses what is named `name` (its label, or its words) among `main`'s buttons and the open menu's or list's items. */
+const pressNamed = async (name: string) => {
+  await until(() =>
+    [
+      ...document.querySelectorAll(
+        'main button,[role="menuitemradio"],[role="option"]'
+      ),
+    ].some((element) => nameOf(element).startsWith(name))
+  );
+  await act(() => {
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        'main button,[role="menuitemradio"],[role="option"]'
+      ),
+    ]
+      .find((element) => nameOf(element).startsWith(name))
+      ?.click();
+  });
+  await settle();
+};
+
+/** Types `value` into the search named `name`, as a person does. */
+const search = async (name: string, value: string) => {
+  const field = document.querySelector<HTMLInputElement>(
+    `main input[aria-label="${name}"]`
+  );
+  await act(() => {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(field, value);
+    field?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+};
+
+/** The names (row titles) of the list headed `id`. */
+const namesOf = (root: Element, id: string): string[] =>
+  [
+    ...root.querySelectorAll(
+      `ul[aria-labelledby="${id}"] > li [data-slot="item-title"]`
+    ),
+  ].map((title) => {
+    const detail =
+      title.querySelector('[data-slot="item-detail"]')?.textContent ?? "";
+    const words = title.textContent ?? "";
+    return (
+      words.endsWith(detail)
+        ? words.slice(0, words.length - detail.length)
+        : words
+    ).trim();
+  });
+
+describe("finding one thing in Platform's long lists", () => {
+  it("narrows what needs a look by what each needs and by name, says how many it shows, and Clear filters shows them all again", async () => {
+    const failed = ["Acme", "Bolt", "Cork", "Dock", "Eel"].map((name) =>
+      gridRow({
+        id: name.toLowerCase(),
+        name,
+        lastDeploy: { releaseId: "39.01.10", status: "failed", at: new Date() },
+      })
+    );
+    const silent = ["Fin", "Gull", "Hake"].map((name) =>
+      gridRow({ id: name.toLowerCase(), name })
+    );
+    const page = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchClientGrid: [...failed, ...silent],
+      fetchGridLive: Object.fromEntries([
+        ...failed.map(({ id }) => [id, liveOf()]),
+        ...silent.map(({ id }) => [id, liveOf("unreachable")]),
+      ]),
+    });
+    const listed = () => namesOf(page.container, "needs-a-look");
+    await until(() => listed().length === 8);
+    const all = listed();
+
+    await pressNamed("Show: All issues");
+    await pressNamed("Unreachable (3)");
+    const notAnswering = {
+      names: listed(),
+      count: page.main().includes("3 of 8 organizations"),
+    };
+    await search("Search organizations needing attention", "gu");
+    const byName = listed();
+    await search("Search organizations needing attention", "nobody");
+    const none = page
+      .main()
+      .includes("No matching organizations need attention.");
+    await pressNamed("Clear filters");
+
+    expect({
+      all,
+      notAnswering,
+      byName,
+      none,
+      cleared: listed(),
+    }).toStrictEqual({
+      all: [
+        "Fin",
+        "Gull",
+        "Hake",
+        "Acme",
+        "Bolt",
+        "Cork",
+        "Dock",
+        "Eel",
+      ].toSorted((a, b) => a.localeCompare(b)),
+      notAnswering: { names: ["Fin", "Gull", "Hake"], count: true },
+      byName: ["Gull"],
+      none: true,
+      cleared: all,
+    });
+  });
+
+  it("finds a release by its title or number and filters by how far each went, every row opening its page", async () => {
+    const releases = Array.from({ length: 8 }, (_, at) => ({
+      id: `39.01.${String(20 - at)}`,
+      commitSha: String(at).repeat(40),
+      notes:
+        at === 3
+          ? "feat(workflows): run on a schedule"
+          : `fix(web): change ${String(at)}`,
+      builtAt: new Date(Date.UTC(2026, 10, 30, 12, at)),
+      importedAt: new Date(Date.UTC(2026, 10, 30, 12, at + 1)),
+    }));
+    const page = await openAdmin("/platform/releases", {
+      fetchReleases: {
+        releases,
+        older: null,
+        channelsOn: {
+          "39.01.20": ["edge"],
+          "39.01.19": ["edge", "beta"],
+          "39.01.17": ["edge", "beta", "stable"],
+        },
+        failures: [],
+      },
+    });
+    const listed = () => namesOf(page.container, "every-release");
+    const every = listed().length;
+    const opens = links(page.container).includes("/platform/releases/39.01.19");
+
+    await search("Search releases", "schedule");
+    const titled = listed();
+    await pressNamed("Clear filters");
+    await pressNamed("Show: All releases");
+    await pressNamed("Reached Beta (2)");
+    const reachedBeta = listed();
+    await pressNamed("Show: Reached Beta");
+    await pressNamed("Never on a channel (5)");
+    const neverOn = listed().length;
+
+    expect({
+      every,
+      titled,
+      beta: reachedBeta,
+      never: neverOn,
+      opens,
+    }).toStrictEqual({
+      every: 8,
+      titled: ["39.01.17"],
+      beta: ["39.01.19", "39.01.17"],
+      never: 5,
+      opens: true,
+    });
+  });
+});
+
+describe("Platform's Offboarded at a glance", () => {
+  it("counts who can be taken back, who is ready to delete and who is being deleted, says each one's stage, and how much of its retention is left", async () => {
+    const { container } = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [
+        offboarded(),
+        offboarded({ clientId: "due", name: "Due", deletable: true }),
+        offboarded({ clientId: "going", name: "Going", deleted: 2 }),
+      ],
+    });
+    const says = (name: string, stage: string) =>
+      offboardedItem(container, name).text.includes(stage);
+
+    expect({
+      back: figureOf(container, "Restorable"),
+      due: figureOf(container, "Ready to delete"),
+      going: figureOf(container, "Deleting"),
+      stages: [
+        says("gone", "Data retained"),
+        says("due", "Ready to delete"),
+        says("going", "Deleting"),
+      ],
+      retention: [...container.querySelectorAll('[role="meter"]')].map(
+        (meter) => meter.getAttribute("aria-valuetext")
+      ),
+    }).toStrictEqual({
+      back: `Restorable1Within the ${retentionDays}-day retention period`,
+      due: "Ready to delete1Retention period ended",
+      going: "Deleting1Resources remaining",
+      stages: [true, true, true],
+      retention: [
+        `${retentionDays - 1} of ${retentionDays} retention days remaining`,
+      ],
+    });
+  });
+});
+
+describe("a channel's release and its moves", () => {
+  it("says since when a channel runs its release and who set it, and promotes the release staff found in its list", async () => {
+    const channel: ChannelProgress = {
+      ...beta,
+      halted: false,
+      promotable: [
+        { releaseId: "39.01.10", back: false },
+        { releaseId: "39.01.08", back: true },
+      ],
+    };
+    const page = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: {
+        channels: [channel],
+        history: [
+          {
+            channel: "beta",
+            releaseId: "39.01.09",
+            from: "39.01.08",
+            back: false,
+            actor: "ann@grasp.test",
+            at: new Date(Date.UTC(2026, 10, 29, 7, 34)),
+          },
+        ],
+        events: [],
+        importFailures: [],
+      },
+      fetchChannels: [channel],
+      promoteReleaseFn: { done: true, refused: null },
+    });
+    const sent = () =>
+      page.calls
+        .filter((call) => call.fn === "promoteReleaseFn")
+        .map((call) => call.data);
+    const since = (betaPanel(page.container).textContent ?? "").includes(
+      "Active since 29 Nov 2026, 07:34 UTC · set by ann@grasp.test"
+    );
+
+    await pressNamed("Show available releases");
+    await pressNamed("39.01.08 (rollback)");
+    await press(() => betaPanel(page.container), "Promote");
+    const asked = question()?.textContent ?? "";
+    await press(() => question() ?? document, "Promote");
+    await until(() => sent().length > 0);
+
+    expect({
+      since,
+      asked: asked.includes("Promote 39.01.08 to Beta?"),
+      sent: sent(),
+    }).toStrictEqual({
+      since: true,
+      asked: true,
+      sent: [
+        { channel: "beta", releaseId: "39.01.08", fromReleaseId: "39.01.09" },
+      ],
+    });
+  });
+});
+
+describe("Platform's Readiness while a line isn't ready", () => {
+  it("says how many required lines are ready, lists what is open first, and folds the ready ones under a line that counts them", async () => {
+    const readiness: Readiness = {
+      checks: [
+        {
+          id: "destination",
+          title: "A hosting destination",
+          required: true,
+          status: "ready",
+          words: "Grasp Cloud EU is ready.",
+        },
+        ...blocked.checks,
+        {
+          id: "mail",
+          title: "Mail",
+          required: false,
+          status: "not_configured",
+          words: "Mail isn't set up.",
+        },
+      ],
+      blocking: 1,
+      importFailures: 0,
+    };
+    const { container } = await openAdmin(
+      "/platform",
+      platformAnswers(readiness)
+    );
+    const part =
+      container.querySelector('section[aria-labelledby="readiness"]') ??
+      container;
+
+    expect({
+      meter: part
+        .querySelector('[role="meter"]')
+        ?.getAttribute("aria-valuetext"),
+      open: namesOf(container, "readiness"),
+      folded: buttonIn(part, "1 check ready")?.getAttribute("aria-expanded"),
+    }).toStrictEqual({
+      meter: "1 of 2 required checks ready",
+      open: ["A release", "Mail"],
+      folded: "false",
+    });
+  });
+});
+
+describe("one release's page", () => {
+  it("says at a glance how many run it, the furthest channel it reached and how many changes it holds, and opens each organization that runs it", async () => {
+    const { container } = await openAdmin("/platform/releases/39.01.10", {
+      fetchRelease: {
+        id: "39.01.10",
+        commitSha: "a".repeat(40),
+        notes: "feat(workflows): run on a schedule",
+        builtAt: new Date(Date.UTC(2026, 10, 30, 12, 0)),
+        importedAt: new Date(Date.UTC(2026, 10, 30, 12, 2)),
+        manifestSha256: "b".repeat(64),
+        compatibilityDate: "2026-11-01",
+        workers: [],
+        changes: stableMove.changes,
+        history: [
+          {
+            channel: "beta",
+            releaseId: "39.01.10",
+            from: "39.01.09",
+            back: false,
+            actor: "ann@grasp.test",
+            at: new Date(Date.UTC(2026, 10, 30, 14, 0)),
+          },
+          {
+            channel: "edge",
+            releaseId: "39.01.10",
+            from: "39.01.09",
+            back: false,
+            actor: "system",
+            at: new Date(Date.UTC(2026, 10, 30, 12, 2)),
+          },
+        ],
+        running: [
+          { id: "acme", name: "Acme" },
+          { id: "bolt", name: "Bolt" },
+        ],
+      },
+    });
+
+    expect({
+      running: figureOf(container, "Active deployments"),
+      furthest: figureOf(container, "Furthest channel"),
+      changes: figureOf(container, "Changes"),
+      built: figureOf(container, "Built"),
+      opens: links(
+        container.querySelector('section[aria-labelledby="runs"]') ?? container
+      ),
+    }).toStrictEqual({
+      running: "Active deployments2organizations",
+      furthest: "Furthest channelBetaAssigned to Edge and Beta",
+      changes: "Changes3Since 39.01.09",
+      built: "Built30 Nov 202612:00 UTC",
+      opens: ["/organizations/acme/setup", "/organizations/bolt/setup"],
+    });
   });
 });

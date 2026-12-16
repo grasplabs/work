@@ -147,6 +147,8 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       inStripe: invoices?.includes("From Stripe, the latest 2. All are paid."),
       notConnected: contract.includes("Once Stripe is connected"),
       needs: overview.includes("overdue"),
+      // Its account at a glance, on its overview.
+      atAGlance: overview.includes("All invoices paid."),
     }).toStrictEqual({
       line: true,
       lines: {
@@ -165,6 +167,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       inStripe: true,
       notConnected: false,
       needs: false,
+      atAGlance: true,
     });
   });
 
@@ -220,16 +223,18 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     expect({
       inbox: {
         note: sidebar.includes(
-          "Stripe can’t be read now, so overdue invoices may be missing."
+          "Stripe couldn’t be reached, so overdue invoices may be missing."
         ),
         nothing: sidebar.includes("Nothing needs Grasp"),
       },
       home: {
-        unread: home.includes("Stripe can’t be read now"),
+        unread: home.includes("Stripe couldn’t be reached"),
         missing: home.includes("Overdue invoices may be missing"),
-        nothing: ["Nothing needs Grasp", "Nothing waits on Grasp"].filter(
-          (claim) => home.includes(claim)
-        ),
+        nothing: [
+          "Nothing needs attention",
+          "Nothing needs Grasp",
+          "No action needed",
+        ].filter((claim) => home.includes(claim)),
       },
     }).toStrictEqual({
       inbox: { note: true, nothing: false },
@@ -251,7 +256,7 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       overdue: figures.Overdue,
       invoice: /NK-0003.*?Overdue/su.test(invoices ?? ""),
       need: overview.includes(
-        `An invoice of €1,815.00 is overdue: it was due on ${formatDate(day(-10))}.`
+        `1 invoice overdue (€1,815.00), due ${formatDate(day(-10))}.`
       ),
     }).toStrictEqual({
       line: true,

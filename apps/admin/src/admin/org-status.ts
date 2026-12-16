@@ -155,13 +155,13 @@ export const needSince = (
 export const needAction = (need: Need): string => {
   switch (need.kind) {
     case "go": {
-      return "Give the go";
+      return "Review launch";
     }
     case "short": {
       return "Decide on opening";
     }
     case "transcript": {
-      return "Bring in the conversation";
+      return "Review kickoff";
     }
     case "ask":
     case "conflict": {
@@ -175,7 +175,7 @@ export const needAction = (need: Need): string => {
     }
     case "lead":
     case "quiet": {
-      return "See who has talked";
+      return "Check participation";
     }
     case "read": {
       return "Read the interviews";
@@ -186,10 +186,10 @@ export const needAction = (need: Need): string => {
       return "Open the contract";
     }
     case "signin": {
-      return "See its connectors";
+      return "Review connectors";
     }
     case "budget": {
-      return "See its AI use";
+      return "Review AI use";
     }
     case "blocked":
     case "split":

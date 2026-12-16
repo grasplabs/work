@@ -174,11 +174,11 @@ export const rolloutNeeds = (client: GridRow): RolloutNeed[] => {
 /** A rollout need, said in a sentence. */
 export const rolloutNeedLine = (need: RolloutNeed): string => {
   if (need.kind === "behind") {
-    return `It runs ${need.releases} releases behind the one it should. Look at its Setup.`;
+    return `${need.releases} releases behind. Review the rollout in Setup.`;
   }
   if (need.kind === "channel_stopped") {
-    return `Nothing new deploys on its channel, ${channelWords[need.channel]}: its rollout stopped (${need.error}). Look at it on Platform.`;
+    return `${channelWords[need.channel]} rollout stopped (${need.error}). Check Platform before resuming.`;
   }
   const why = need.error === null ? "" : ` (${need.error})`;
-  return `Its deploy of ${need.releaseId} failed${why}. Retry it on its Setup once what stopped it is fixed.`;
+  return `Deployment of ${need.releaseId} failed${why}. Check Setup before retrying.`;
 };

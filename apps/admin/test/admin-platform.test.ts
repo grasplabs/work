@@ -168,12 +168,12 @@ describe("a company being set up, on the grid", () => {
     expect({ setup, words }).toStrictEqual({
       setup: { state: "not_started", why: "no_destination" },
       words: [
-        "Not started: no hosting destination ready.",
-        "Not started: promote a release to its channel first.",
-        "Not started: provision it from its Setup.",
-        "Stopped: Grasp is retrying it by itself.",
-        "Needs attention: Grasp's automatic retries haven't finished setting it up. Retry now from its Setup once it's fixed.",
-        "Needs attention: setting it up stopped for something Grasp can't fix by itself. Retry now from its Setup once it's fixed.",
+        "Not started: no hosting destination is ready.",
+        "Not started: promote a release to this organization's channel first.",
+        "Not started: provision this organization from its Setup page.",
+        "Provisioning stopped: automatic retries are running.",
+        "Needs attention: automatic provisioning retries did not finish. Fix the issue, then select Retry now on the Setup page.",
+        "Needs attention: provisioning stopped due to an issue requiring manual action. Fix the issue, then select Retry now on the Setup page.",
       ],
     });
   });
@@ -224,7 +224,7 @@ describe("a company whose setting up can't be read now, on the grid", () => {
       unreadable: { state: "unread" },
       fine: { state: "stopped" },
       words:
-        "Being set up: status unavailable just now. Its Setup reads it again.",
+        "Provisioning: status is currently unavailable. Open the Setup page to check again.",
     });
   });
 });

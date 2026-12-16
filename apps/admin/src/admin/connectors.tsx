@@ -1,9 +1,11 @@
 /**
  * An organization's Connectors, set on the page as the product sets one:
- * how its connections stand in four figures, the company's own
- * connections as a table (a card each on a phone), its people's own
- * counted by app, and what is still to connect as rows, or a line saying
- * there is nothing. Only what its core's snapshot sends
+ * how its connections stand in four figures, then what is still to
+ * connect as rows (or a line saying there is nothing), the company's own
+ * connections as a table (a card each on a phone), those that need a look
+ * first, and its people's own counted by app. Once the lists are long, a
+ * search finds an app in all of them, and a choice shows only what needs
+ * a look (src/admin/connector-find.tsx). Only what its core's snapshot sends
  * (`integrations`): names only where the company's connections name who
  * connected them, people's own as counts. A company that hasn't signed
  * in has nothing connected; a core on an older release, or one whose
@@ -50,7 +52,10 @@ import { CableIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import type { ReactNode } from "react";
 
+import { Choice } from "./choice.tsx";
 import {
   accessOf,
   appName,
@@ -59,6 +64,7 @@ import {
   needWords,
   neededApps,
 } from "./connections.tsx";
+import { findFrom, FindBar, matches, NoneFound } from "./connector-find.tsx";
 import { appKey } from "./integrations-asked.ts";
 import { useOrganization } from "./organization.tsx";
 import { formatDate, formatList, plural } from "./words.ts";
@@ -111,7 +117,7 @@ const connectedWords = (connection: AdminConnection): string => {
 /** What Grasp may do there, and whether its people see it. */
 const accessWords = (connection: AdminConnection): string =>
   connection.hidden
-    ? `${accessOf(connection)} · hidden from its people`
+    ? `${accessOf(connection)} · hidden from members`
     : accessOf(connection);
 
 const connectionKey = (connection: AdminConnection): string =>
@@ -123,144 +129,232 @@ const StateBadge = ({ connection }: { connection: AdminConnection }) => (
   </Badge>
 );
 
-/** Its connections in three figures: working, to sign in again, and people's own. */
-const Figures = ({ integrations }: { integrations: AdminIntegrations }) => {
+/** What the lists show: every row, or only what needs a look. */
+type Show = "all" | "attention";
+
+const showItems: readonly { value: Show; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "attention", label: "Needs attention" },
+];
+
+/** The order connections are listed in: what needs a look first, what works last. */
+const stateOrder: Readonly<Record<AdminConnection["state"], number>> = {
+  again: 0,
+  stopped: 1,
+  unread: 2,
+  works: 3,
+};
+
+/** The company's connections, what needs a look first, each state in the order core sent it. */
+const byState = (connected: readonly AdminConnection[]): AdminConnection[] =>
+  connected.toSorted((a, b) => stateOrder[a.state] - stateOrder[b.state]);
+
+/** What a connection is found by: its app, the account, who connected it, how it stands. */
+const foundBy = (connection: AdminConnection): string[] => [
+  appName(connection),
+  accessOf(connection),
+  connection.connectedBy ?? "",
+  throughWords[connection.source],
+  connectionWords[connection.state],
+];
+
+/** What is still to connect, as rows: what workflows need, what chats asked for, what it asked of Grasp. */
+interface StillRows {
+  apps: ReturnType<typeof neededApps>;
+  requests: AdminIntegrations["requests"];
+  asked: readonly AdminAppAsked[];
+}
+
+const stillCount = ({ apps, requests, asked }: StillRows): number =>
+  apps.length + requests.length + asked.length;
+
+/** Its connections in four figures: working, to sign in again, people's own, and still to connect. */
+const Figures = ({
+  integrations,
+  still,
+}: {
+  integrations: AdminIntegrations;
+  still: StillRows;
+}) => {
   const { connected, personal } = integrations;
   const works = connected.filter(({ state }) => state === "works").length;
   const again = connected.filter(({ state }) => state === "again").length;
   const people = personal.reduce((sum, app) => sum + app.people, 0);
   const peopleAgain = personal.reduce((sum, app) => sum + app.again, 0);
+  const toConnect = stillCount(still);
+  const forWorkflows = still.apps.length;
   return (
-    <StatGroup aria-label="How its connections stand" columns={3}>
+    <StatGroup aria-label="Connection summary" columns={4}>
       <Stat
-        change={`of ${connected.length} the company made`}
+        change={`of ${connected.length} organization ${plural(connected.length, "connection", "connections")}`}
         label="Working"
         value={String(works)}
       />
       <Stat
-        change={again > 0 ? "Someone there signs in" : ""}
-        label="Need signing in again"
+        change={again > 0 ? "Organization member must reconnect" : ""}
+        label="Needs sign-in"
         value={String(again)}
         variant={again > 0 ? "warning" : "default"}
       />
       <Stat
         change={
           peopleAgain > 0
-            ? `${peopleAgain} need signing in again`
+            ? `${peopleAgain} ${plural(peopleAgain, "needs", "need")} to sign in again`
             : `${personal.length} ${plural(personal.length, "app", "apps")}`
         }
-        label="People’s own"
+        label="Personal connections"
         value={String(people)}
         variant={peopleAgain > 0 ? "warning" : "default"}
+      />
+      <Stat
+        change={
+          forWorkflows > 0
+            ? `${forWorkflows} ${plural(forWorkflows, "app", "apps")} blocking workflows`
+            : ""
+        }
+        label="Still to connect"
+        value={String(toConnect)}
+        variant={forWorkflows > 0 ? "warning" : "default"}
       />
     </StatGroup>
   );
 };
 
+/** What a part says while what is asked finds none of its rows. */
+const NoMatch = ({ onClear }: { onClear: () => void }) => (
+  <NoneFound onClear={onClear}>No matching connections.</NoneFound>
+);
+
 /** The company's own connections: a table, and a card each on a phone. */
 const Connected = ({
+  all,
   connected,
+  onClear,
 }: {
+  /** How many it has, before any search. */
+  all: number;
   connected: readonly AdminConnection[];
-}) => (
-  <Part aria-labelledby="connected">
-    <SectionHeader
-      description="Where its people sign in, its documents, and the apps its work runs in."
-      id="connected"
-      size="sm"
-      title="The company’s connections"
-      variant="group"
-    />
-    {connected.length === 0 ? (
+  onClear: () => void;
+}) => {
+  let rows: ReactNode = (
+    <>
+      <div {...stylex.props(styles.table)}>
+        <Table aria-label="Organization connections">
+          <TableHeader>
+            <TableRow>
+              <TableHead>App</TableHead>
+              <TableHead>Source</TableHead>
+              <TableHead>Connected</TableHead>
+              <TableHead align="end">Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {connected.map((connection) => (
+              <TableRow key={connectionKey(connection)}>
+                <TableCell rowHeader wrap>
+                  <span {...stylex.props(styles.app)}>
+                    <span>{appName(connection)}</span>
+                    <span {...stylex.props(styles.quiet)}>
+                      {accessWords(connection)}
+                    </span>
+                  </span>
+                </TableCell>
+                <TableCell>{throughWords[connection.source]}</TableCell>
+                <TableCell wrap>{connectedWords(connection)}</TableCell>
+                <TableCell align="end">
+                  <StateBadge connection={connection} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <div {...stylex.props(styles.cards)}>
+        <ItemGroup aria-labelledby="connected" separated>
+          {connected.map((connection) => (
+            <Item key={connectionKey(connection)}>
+              <ItemContent>
+                <ItemTitle>{appName(connection)}</ItemTitle>
+                <ItemDescription>
+                  {`${accessWords(connection)} · ${throughWords[connection.source]} · ${connectedWords(connection)}`}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <StateBadge connection={connection} />
+              </ItemActions>
+            </Item>
+          ))}
+        </ItemGroup>
+      </div>
+    </>
+  );
+  if (all === 0) {
+    rows = (
       <Empty align="start" size="sm">
         <EmptyHeader>
           <EmptyDescription>
-            Nothing connected yet beyond its sign-in.
+            No apps connected yet beyond sign-in.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
-    ) : (
-      <>
-        <div {...stylex.props(styles.table)}>
-          <Table aria-label="The company’s connections">
-            <TableHeader>
-              <TableRow>
-                <TableHead>App</TableHead>
-                <TableHead>Through</TableHead>
-                <TableHead>Connected</TableHead>
-                <TableHead align="end">State</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {connected.map((connection) => (
-                <TableRow key={connectionKey(connection)}>
-                  <TableCell rowHeader wrap>
-                    <span {...stylex.props(styles.app)}>
-                      <span>{appName(connection)}</span>
-                      <span {...stylex.props(styles.quiet)}>
-                        {accessWords(connection)}
-                      </span>
-                    </span>
-                  </TableCell>
-                  <TableCell>{throughWords[connection.source]}</TableCell>
-                  <TableCell wrap>{connectedWords(connection)}</TableCell>
-                  <TableCell align="end">
-                    <StateBadge connection={connection} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-        <div {...stylex.props(styles.cards)}>
-          <ItemGroup aria-labelledby="connected" separated>
-            {connected.map((connection) => (
-              <Item key={connectionKey(connection)}>
-                <ItemContent>
-                  <ItemTitle>{appName(connection)}</ItemTitle>
-                  <ItemDescription>
-                    {`${accessWords(connection)} · ${throughWords[connection.source]} · ${connectedWords(connection)}`}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <StateBadge connection={connection} />
-                </ItemActions>
-              </Item>
-            ))}
-          </ItemGroup>
-        </div>
-      </>
-    )}
-  </Part>
-);
-
-/** Its people's own connections, counted by app: never who. */
-const PeoplesOwn = ({ integrations }: { integrations: AdminIntegrations }) =>
-  integrations.personal.length === 0 ? null : (
-    <Part aria-labelledby="own">
+    );
+  } else if (connected.length === 0) {
+    rows = <NoMatch onClear={onClear} />;
+  }
+  return (
+    <Part aria-labelledby="connected">
       <SectionHeader
-        description="Counted by app: who connected stays in the company’s Grasp."
-        id="own"
+        description="Sign-in, document storage, and workflow apps for this organization. Connections needing attention appear first."
+        id="connected"
         size="sm"
-        title="People’s own connections"
+        title="Organization connections"
         variant="group"
       />
-      <KeyValueList
-        divided
-        items={integrations.personal.map((app) => ({
-          id: `${app.source}:${app.provider}`,
-          label: appName(app),
-          value: (
-            <span {...stylex.props(styles.badges)}>
-              {`${app.people} ${plural(app.people, "person", "people")}`}
-              {app.again > 0 ? (
-                <Badge variant="warning">{`${app.again} to sign in again`}</Badge>
-              ) : null}
-            </span>
-          ),
-        }))}
-        orientation="horizontal"
+      {rows}
+    </Part>
+  );
+};
+
+/** Its people's own connections, counted by app: never who. */
+const PeoplesOwn = ({
+  all,
+  personal,
+  onClear,
+}: {
+  /** How many apps they connected, before any search. */
+  all: number;
+  personal: AdminIntegrations["personal"];
+  onClear: () => void;
+}) =>
+  all === 0 ? null : (
+    <Part aria-labelledby="own">
+      <SectionHeader
+        description="Counted by app. Member identities stay inside the organization’s Grasp workspace."
+        id="own"
+        size="sm"
+        title="Personal connections"
+        variant="group"
       />
+      {personal.length === 0 ? (
+        <NoMatch onClear={onClear} />
+      ) : (
+        <KeyValueList
+          divided
+          items={personal.map((app) => ({
+            id: `${app.source}:${app.provider}`,
+            label: appName(app),
+            value: (
+              <span {...stylex.props(styles.badges)}>
+                {`${app.people} ${plural(app.people, "person", "people")}`}
+                {app.again > 0 ? (
+                  <Badge variant="warning">{`${app.again} ${plural(app.again, "needs", "need")} sign-in`}</Badge>
+                ) : null}
+              </span>
+            ),
+          }))}
+          orientation="horizontal"
+        />
+      )}
     </Part>
   );
 
@@ -276,7 +370,7 @@ const AskedRows = ({ asked }: { asked: readonly AdminAppAsked[] }) =>
         <ItemContent>
           <ItemTitle>{app.name}</ItemTitle>
           <ItemDescription>
-            {`Asked of Grasp on ${formatDate(app.askedAt)}: Grasp doesn’t have it`}
+            {`Requested from Grasp on ${formatDate(app.askedAt)}. Not in the catalog yet.`}
           </ItemDescription>
         </ItemContent>
       </Link>
@@ -290,7 +384,7 @@ const AskedOfGrasp = ({ asked }: { asked: readonly AdminAppAsked[] }) =>
       <SectionHeader
         id="asked"
         size="sm"
-        title="Asked of Grasp"
+        title="Requested from Grasp"
         variant="group"
       />
       <ItemGroup aria-labelledby="asked" separated>
@@ -305,63 +399,155 @@ const AskedOfGrasp = ({ asked }: { asked: readonly AdminAppAsked[] }) =>
  * or a line saying nothing is left.
  */
 const StillToConnect = ({
-  integrations,
+  all,
+  still,
+  onClear,
 }: {
-  integrations: AdminIntegrations;
+  /** How many rows it has, before any search. */
+  all: number;
+  still: StillRows;
+  onClear: () => void;
 }) => {
-  const { asked } = useOrganization().admin.snapshot;
-  const apps = neededApps(integrations.needed);
-  const { requests } = integrations;
-  const none = apps.length === 0 && requests.length === 0 && asked.length === 0;
+  const { apps, requests, asked } = still;
+  let rows: ReactNode = (
+    <ItemGroup aria-labelledby="still" separated>
+      {apps.map((app) => (
+        <Item key={app.key}>
+          <ItemContent>
+            <ItemTitle>{app.name}</ItemTitle>
+            <ItemDescription>{`Needed by ${formatList(app.workflows)}`}</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Badge variant="warning">{needWords[app.state]}</Badge>
+          </ItemActions>
+        </Item>
+      ))}
+      {requests.map((request) => (
+        <Item
+          key={`${request.source}:${request.provider}:${request.decidedBy}`}
+        >
+          <ItemContent>
+            <ItemTitle>{appName(request)}</ItemTitle>
+            <ItemDescription>
+              {`Requested in ${request.waiting} ${plural(request.waiting, "chat", "chats")} since ${formatDate(request.since)}, waiting on ${decidedByWords[request.decidedBy]}`}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Badge variant="outline">Requested</Badge>
+          </ItemActions>
+        </Item>
+      ))}
+      <AskedRows asked={asked} />
+    </ItemGroup>
+  );
+  if (all === 0) {
+    rows = (
+      <Empty align="start" size="sm">
+        <EmptyHeader>
+          <EmptyDescription>
+            Every app needed by workflows is connected.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  } else if (stillCount(still) === 0) {
+    rows = <NoMatch onClear={onClear} />;
+  }
   return (
     <Part aria-labelledby="still">
       <SectionHeader
-        description="What its workflows and chats need that isn’t connected: worth reaching out about."
+        description="Apps that workflows or chats need but are not connected yet."
         id="still"
         size="sm"
         title="Still to connect"
         variant="group"
       />
-      {none ? (
-        <Empty align="start" size="sm">
-          <EmptyHeader>
-            <EmptyDescription>
-              Every app its workflows need is connected.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <ItemGroup aria-labelledby="still" separated>
-          {apps.map((app) => (
-            <Item key={app.key}>
-              <ItemContent>
-                <ItemTitle>{app.name}</ItemTitle>
-                <ItemDescription>{`For ${formatList(app.workflows)}`}</ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Badge variant="warning">{needWords[app.state]}</Badge>
-              </ItemActions>
-            </Item>
-          ))}
-          {requests.map((request) => (
-            <Item
-              key={`${request.source}:${request.provider}:${request.decidedBy}`}
-            >
-              <ItemContent>
-                <ItemTitle>{appName(request)}</ItemTitle>
-                <ItemDescription>
-                  {`Asked for in ${request.waiting} ${plural(request.waiting, "chat", "chats")} since ${formatDate(request.since)}, waiting on ${decidedByWords[request.decidedBy]}`}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Badge variant="outline">Asked for</Badge>
-              </ItemActions>
-            </Item>
-          ))}
-          <AskedRows asked={asked} />
-        </ItemGroup>
-      )}
+      {rows}
     </Part>
+  );
+};
+
+/**
+ * Its figures and parts, what is still to connect first; once its lists
+ * hold `findFrom` rows or more, a search over all of them and a choice
+ * to show only what needs a look.
+ */
+const Reported = ({
+  integrations,
+  asked,
+}: {
+  integrations: AdminIntegrations;
+  asked: readonly AdminAppAsked[];
+}) => {
+  const [query, setQuery] = useState("");
+  const [show, setShow] = useState<Show>("all");
+  const clear = () => {
+    setQuery("");
+    setShow("all");
+  };
+  const still: StillRows = {
+    apps: neededApps(integrations.needed),
+    requests: integrations.requests,
+    asked,
+  };
+  const connected = byState(integrations.connected);
+  const total =
+    connected.length + integrations.personal.length + stillCount(still);
+  const attention = show === "attention";
+  const found: StillRows = {
+    apps: still.apps.filter((app) =>
+      matches(query, [app.name, needWords[app.state], ...app.workflows])
+    ),
+    requests: still.requests.filter((request) =>
+      matches(query, [appName(request), decidedByWords[request.decidedBy]])
+    ),
+    asked: still.asked.filter((app) => matches(query, [app.name])),
+  };
+  const foundConnected = connected.filter(
+    (connection) =>
+      (!attention || connection.state !== "works") &&
+      matches(query, foundBy(connection))
+  );
+  const foundPersonal = integrations.personal.filter(
+    (app) => (!attention || app.again > 0) && matches(query, [appName(app)])
+  );
+  const shown =
+    foundConnected.length + foundPersonal.length + stillCount(found);
+  return (
+    <div {...stylex.props(styles.parts)}>
+      <Figures integrations={integrations} still={still} />
+      {total < findFrom ? null : (
+        <FindBar
+          label="Find an app"
+          noun={["row", "rows"]}
+          onQuery={setQuery}
+          placeholder="Search by app, workflow, or person"
+          query={query}
+          shown={shown}
+          total={total}
+        >
+          <Choice
+            items={showItems}
+            label="Show"
+            onValueChange={(value) => {
+              setShow(value === "attention" ? "attention" : "all");
+            }}
+            value={show}
+          />
+        </FindBar>
+      )}
+      <StillToConnect all={stillCount(still)} onClear={clear} still={found} />
+      <Connected
+        all={connected.length}
+        connected={foundConnected}
+        onClear={clear}
+      />
+      <PeoplesOwn
+        all={integrations.personal.length}
+        onClear={clear}
+        personal={foundPersonal}
+      />
+    </div>
   );
 };
 
@@ -380,14 +566,12 @@ export const Connectors = () => {
           <EmptyHeader>
             <EmptyMedia icon={CableIcon} variant="icon" />
             <EmptyTitle level={2}>
-              {none
-                ? "Nothing connected yet"
-                : "Its connections aren’t reported"}
+              {none ? "Nothing connected yet" : "Connections are not reported"}
             </EmptyTitle>
             <EmptyDescription>
               {none
-                ? "The company starts with its sign-in, in its own onboarding. Everything else follows once it has named its team leads: Grasp waits on the company’s own admin."
-                : "The company’s own Grasp doesn’t report what it connected yet, or what its workflows need. Once it does, each connection is here with who connected it, when, and how it stands."}
+                ? "This organization starts by configuring sign-in during onboarding. Other apps can be connected once team leads are named. Waiting on the organization admin."
+                : "This organization’s deployment does not report connected apps or missing workflow connectors yet. Once updated, each connection will appear here with who connected it, when, and its status."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -395,12 +579,5 @@ export const Connectors = () => {
       </div>
     );
   }
-  return (
-    <div {...stylex.props(styles.parts)}>
-      <Figures integrations={integrations} />
-      <Connected connected={integrations.connected} />
-      <PeoplesOwn integrations={integrations} />
-      <StillToConnect integrations={integrations} />
-    </div>
-  );
+  return <Reported asked={asked} integrations={integrations} />;
 };

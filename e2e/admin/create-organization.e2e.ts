@@ -66,7 +66,7 @@ test("staff create an organization in three fields, and watch it set itself up",
       .getByText("Done")
       .or(
         page
-          .getByRole("region", { name: "How it stands" })
+          .getByRole("region", { name: "Deployment status" })
           .getByText(/^Every step done/u)
       )
   ).toBeVisible({ timeout: stepMs });

@@ -1,8 +1,10 @@
 /**
  * The apps the companies asked Grasp to add, as Grasp's catalog doesn't
  * have them, for every organization at once (`askedApps`): each app once,
- * with who asked for it and when. A row opens it (`?app=`), listing each
- * company that asked with a link to its integrations.
+ * with how many companies asked, who and when. A row opens it (`?app=`),
+ * listing each company that asked with a link to its integrations. Once
+ * the list is long, a search finds an app or a company, and it can be put
+ * in another order (src/admin/connector-find.tsx).
  */
 import {
   Empty,
@@ -31,9 +33,12 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 
 import type { ListedAdmin } from "../clients/admin.ts";
 import { AdminsLoading, WithAdmins } from "./admins.tsx";
+import { Choice } from "./choice.tsx";
+import { findFrom, FindBar, matches, NoneFound } from "./connector-find.tsx";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { askedApps } from "./integrations-asked.ts";
@@ -55,19 +60,46 @@ const AskedBy = ({ app }: { app: AskedApp }) => (
   <span {...stylex.props(styles.cell)}>
     <span>{askedByOf(app)}</span>
     <Text as="span" color="muted" size="xs">
-      {`First asked on ${formatDate(app.asks[0]?.on ?? "")}`}
+      {`First requested on ${formatDate(app.asks[0]?.on ?? "")}`}
     </Text>
   </span>
 );
 
 const appColumns: DataColumn<AskedApp>[] = [
   {
+    id: "companies",
+    head: "Organizations",
+    cell: (app) => String(app.asks.length),
+  },
+  {
     id: "asked",
-    head: "Asked by",
+    head: "Requested by",
     cell: (app) => <AskedBy app={app} />,
     wrap: true,
   },
 ];
+
+/** The orders the list is put in: most asked (as `askedApps` gives it), newest ask, or by name. */
+type Order = "most" | "newest" | "name";
+
+const orderItems: readonly { value: Order; label: string }[] = [
+  { value: "most", label: "Most requested first" },
+  { value: "newest", label: "Newest request first" },
+  { value: "name", label: "By name" },
+];
+
+/** When an app was last asked for. */
+const lastAsked = (app: AskedApp): string => app.asks.at(-1)?.on ?? "";
+
+/** `apps` in `order`. */
+const ordered = (apps: readonly AskedApp[], order: Order): AskedApp[] => {
+  if (order === "newest") {
+    return apps.toSorted((a, b) => lastAsked(b).localeCompare(lastAsked(a)));
+  }
+  return order === "name"
+    ? apps.toSorted((a, b) => a.name.localeCompare(b.name, "en"))
+    : [...apps];
+};
 
 /** A row and a card open the app in its sheet. */
 const appLink = (app: AskedApp, look: RowLook) => (
@@ -83,7 +115,7 @@ const appName = (app: AskedApp): string => app.name;
 
 const appKeyOf = (app: AskedApp): string => app.key;
 
-/** Every app asked for, one row each (a card on a phone), the one most asked for first. */
+/** Every app asked for, one row each (a card on a phone), in the order given. */
 const AppTable = ({ apps }: { apps: readonly AskedApp[] }) => (
   <DataRows
     columns={appColumns}
@@ -120,7 +152,9 @@ const AppSheet = ({
           <>
             <SheetHeader>
               <SheetTitle>{shown.name}</SheetTitle>
-              <SheetDescription>Who asked for it, and when.</SheetDescription>
+              <SheetDescription>
+                Organizations that requested this app and when.
+              </SheetDescription>
             </SheetHeader>
             <SheetBody>
               <ItemGroup>
@@ -137,7 +171,7 @@ const AppSheet = ({
                           </RouterLink>
                         </Link>
                       </ItemTitle>
-                      <ItemDescription>{`Asked on ${formatDate(ask.on)}`}</ItemDescription>
+                      <ItemDescription>{`Requested on ${formatDate(ask.on)}`}</ItemDescription>
                     </ItemContent>
                   </Item>
                 ))}
@@ -155,10 +189,10 @@ const NothingAsked = () => (
   <Empty>
     <EmptyHeader>
       <EmptyMedia illustration="nothing" />
-      <EmptyTitle>Nothing asked for yet</EmptyTitle>
+      <EmptyTitle>No apps requested yet</EmptyTitle>
       <EmptyDescription>
-        When a company asks for an app Grasp does not have, it shows here, with
-        who asked for it.
+        When an organization requests an app Grasp does not support yet, it
+        appears here with the organizations that requested it.
       </EmptyDescription>
     </EmptyHeader>
   </Empty>
@@ -166,7 +200,60 @@ const NothingAsked = () => (
 
 const appsTitle = "Apps asked for";
 const appsAbout =
-  "Apps the companies asked Grasp to add that it does not have yet, each listed once however many companies asked.";
+  "Apps organizations requested that Grasp does not support yet. Each app is listed once.";
+
+/**
+ * Every app asked for, and once there are `findFrom` or more, a search by
+ * app or company and the order they are listed in.
+ */
+const FoundApps = ({ apps }: { apps: readonly AskedApp[] }) => {
+  const [query, setQuery] = useState("");
+  const [order, setOrder] = useState<Order>("most");
+  if (apps.length < findFrom) {
+    return <AppTable apps={apps} />;
+  }
+  const found = ordered(
+    apps.filter((app) =>
+      matches(query, [app.name, ...app.asks.map((ask) => ask.orgName)])
+    ),
+    order
+  );
+  return (
+    <>
+      <FindBar
+        label="Find an app or organization"
+        noun={["app", "apps"]}
+        onQuery={setQuery}
+        placeholder="Search by app or organization"
+        query={query}
+        shown={found.length}
+        total={apps.length}
+      >
+        <Choice
+          items={orderItems}
+          label="Sort"
+          onValueChange={(value) => {
+            setOrder(
+              orderItems.find((item) => item.value === value)?.value ?? "most"
+            );
+          }}
+          value={order}
+        />
+      </FindBar>
+      {found.length === 0 ? (
+        <NoneFound
+          onClear={() => {
+            setQuery("");
+          }}
+        >
+          No matching apps or organizations.
+        </NoneFound>
+      ) : (
+        <AppTable apps={found} />
+      )}
+    </>
+  );
+};
 
 /** The page: the apps asked for, and the one open. */
 const AppsAskedPage = ({
@@ -179,7 +266,7 @@ const AppsAskedPage = ({
   const apps = askedApps(admins);
   return (
     <AdminPage description={appsAbout} title={appsTitle}>
-      {apps.length > 0 ? <AppTable apps={apps} /> : <NothingAsked />}
+      {apps.length > 0 ? <FoundApps apps={apps} /> : <NothingAsked />}
       <AppSheet apps={apps} open={open} />
     </AdminPage>
   );

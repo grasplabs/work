@@ -1,16 +1,20 @@
 /**
- * The admin's Home, composed as the product composes a page: four figures
- * that say how Grasp is doing, what needs Grasp as rows that open where
- * each is settled, where every organization is on its way to working in
- * Grasp, every organization in one table (cards below 84rem, as the
- * product's Workflows), and the runs every organization made. Drawn from
- * each organization's summary alone (counts and dates, which no core
- * audits) and what Grasp's AI cost on its keys: no person, nothing anyone
- * wrote, and no organization's snapshot read.
+ * The admin's Home, ordered as staff act on it: what is blocked first, each
+ * a link to where it is fixed; four figures that say how Grasp is doing,
+ * each against what it counts out of; what needs Grasp next, as rows that
+ * open where each is settled, beside where every organization is on its
+ * way to working in Grasp; how workflows ran over the last 7 or 30 days,
+ * and where most failed; then every organization in a directory that
+ * searches, filters and sorts (home-directory.tsx). Drawn from each
+ * organization's summary alone (counts and dates, which no core audits)
+ * and what Grasp's AI cost on its keys: no person, nothing anyone wrote,
+ * and no organization's snapshot read.
  */
-import type { AdminSummary } from "@grasp-os/shared/admin-summary";
-import { Badge } from "@grasp-os/ui/components/badge";
-import type { BadgeVariant } from "@grasp-os/ui/components/badge";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   ChartBar,
@@ -24,6 +28,7 @@ import {
 } from "@grasp-os/ui/components/chart";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -36,45 +41,53 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { Progress } from "@grasp-os/ui/components/progress";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
-import { CircleCheckIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@grasp-os/ui/components/toggle-group";
+import {
+  CircleCheckIcon,
+  Icon,
+  InboxIcon,
+  PlusIcon,
+} from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { Suspense } from "react";
-import type { ReactElement } from "react";
+import { useState } from "react";
 
 import type { ClientSummary } from "../clients/summary.ts";
-import { DataRows } from "./data-rows.tsx";
-import type { DataColumn, RowLook } from "./data-rows.tsx";
+import { LoadingLines } from "./failure.tsx";
 import { LoadingFigure } from "./figures.tsx";
-import { billingUnread, needCount, summaryNeedsOf } from "./needs.ts";
-import type { OrgNeed } from "./needs.ts";
-import { microsPerDollar, nearLimit } from "./platform-spend-sums.ts";
-import type {
-  OrganizationSpend,
-  PlatformSpend,
-} from "./platform-spend-sums.ts";
-import { sectionTo } from "./sections.ts";
-import { useSettled } from "./settled.tsx";
-import type { Deferred } from "./settled.tsx";
+import { Directory, needText, noneWaiting } from "./home-directory.tsx";
 import {
-  phaseOf,
-  phases,
-  standingOf,
-  standingTones,
-  standingWords,
-  whereWords,
-} from "./standing.ts";
-import type { Phase, Standing } from "./standing.ts";
-import { dollarsWhole, formatDay, plural } from "./words.ts";
+  WithSpend,
+  dollarsOf,
+  isBlocked,
+  isOnboarding,
+  isUnread,
+  rowOf,
+  runsOver,
+  sorted,
+  spendOf,
+} from "./home-rows.tsx";
+import type { Row, Spend, SpendRead } from "./home-rows.tsx";
+import { billingUnread, needCount } from "./needs.ts";
+import { nearLimit } from "./platform-spend-sums.ts";
+import { sectionTo } from "./sections.ts";
+import { phaseOf, phases, standingWords } from "./standing.ts";
+import type { Phase } from "./standing.ts";
+import { formatDay, plural, whole } from "./words.ts";
 
 const WIDE = "@media (width >= 64rem)";
 
 const styles = stylex.create({
-  // What needs Grasp beside where everyone is, on a wide window.
+  // Home's parts, a step further apart than the lines within each.
+  body: { display: "flex", flexDirection: "column", gap: space["10"] },
+  // Two parts side by side on a wide window, the first the wider.
   pair: {
     display: "grid",
     gap: space["6"],
@@ -90,144 +103,71 @@ const styles = stylex.create({
     gap: space["3"],
     minWidth: 0,
   },
-  cell: { display: "grid", justifyItems: "start", rowGap: space["1"] },
   quiet: {
     color: colors.mutedForeground,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
   },
-  failed: { color: colors.destructive },
-  meter: { display: "grid", gap: space["1"], minWidth: "7rem" },
-  clamp: {
-    display: "-webkit-box",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 2,
-    overflow: "hidden",
+  // The blocked organizations, a line each.
+  blocked: {
+    display: "grid",
+    gap: space["1"],
+    margin: 0,
+    paddingInlineStart: space["4"],
   },
 });
 
-/** At most this many of what needs Grasp on Home: the rest is in the sidebar's Inbox. */
+/** At most this many of what needs Grasp on Home: the rest is in the inbox. */
 const needsShown = 6;
 
-/** The days of runs the table counts, today's included. */
-const weekDays = 7;
+/** At most this many organizations under where runs failed most. */
+const failingShown = 3;
 
-/** What Grasp's AI cost, once read: each organization's, or null when it couldn't be. */
-type Spend = PlatformSpend | null;
+/** The periods the runs can be seen over, in days: the summary holds 30. */
+const periods = ["7", "30"] as const;
+type Period = (typeof periods)[number];
 
-/** What Grasp's AI cost as Home's loader has it: undefined while it isn't asked yet (a preload). */
-type SpendRead = Deferred<Spend> | undefined;
+const isPeriod = (value: unknown): value is Period =>
+  periods.some((period) => period === value);
 
-/** One organization as Home says it. */
-interface Row {
-  entry: ClientSummary;
-  id: string;
-  name: string;
-  standing: Standing;
-  /** Its summary, while its core answers one. */
-  summary: AdminSummary | null;
-  needs: OrgNeed[];
-}
-
-const dollarsOf = (micros: number): string =>
-  dollarsWhole(micros / microsPerDollar);
-
-const rowOf = (entry: ClientSummary): Row => ({
-  entry,
-  id: entry.client.id,
-  name: entry.client.name,
-  standing: standingOf(entry),
-  summary: entry.state === "answered" ? entry.summary : null,
-  needs: summaryNeedsOf(entry),
-});
-
-/** Organization `row`'s AI spend, as its core reported it, if it did. */
-const spendOf = (
-  spend: PlatformSpend,
-  row: Row
-): OrganizationSpend | undefined =>
-  spend.byOrganization.find(({ clientId }) => clientId === row.id);
-
-/** What spend shows until it is read: words for a cell, a figure's own skeleton. */
-const Reading = () => <span {...stylex.props(styles.quiet)}>Reading…</span>;
-
-const SpendSettled = ({
-  spend,
-  children,
-}: {
-  spend: Deferred<Spend>;
-  children: (spend: Spend) => ReactElement | string;
-}) => children(useSettled(spend));
+const organizationCount = (count: number): string =>
+  `${count} ${plural(count, "organization", "organizations")}`;
 
 /**
- * What Grasp's AI cost, in its own place once read: every core is asked,
- * so the rest of Home never waits on it. `fallback` until then.
+ * Every organization whose platform can't run as it should, each a link
+ * to where that is looked at or fixed. Nothing when none is.
  */
-const WithSpend = ({
-  spend,
-  fallback,
-  children,
-}: {
-  spend: SpendRead;
-  fallback: ReactElement | string;
-  children: (spend: Spend) => ReactElement | string;
-}) =>
-  spend === undefined ? (
-    fallback
-  ) : (
-    <Suspense fallback={fallback}>
-      <SpendSettled spend={spend}>{children}</SpendSettled>
-    </Suspense>
-  );
-
-/** The order the table lists them in: what goes wrong or waits on Grasp first, live last. */
-const order: Readonly<Record<Standing, number>> = {
-  at_risk: 0,
-  unreachable: 1,
-  waiting: 2,
-  older: 3,
-  interviews: 4,
-  setting_up: 5,
-  not_deployed: 6,
-  live: 7,
-};
-
-/** How a company uses Grasp, while its summary shares it. */
-type Activity = NonNullable<AdminSummary["activity"]>;
-
-/** Its runs of the last seven days. */
-const weekOf = (activity: Activity): { done: number; failed: number } => {
-  const week = activity.runs.slice(-weekDays);
-  return {
-    done: week.reduce((sum, day) => sum + day.done, 0),
-    failed: week.reduce((sum, day) => sum + day.failed, 0),
-  };
-};
-
-/** Why a figure of a row isn't there, in words: never a bare dash. */
-const missingWords = (row: Row): string => {
-  switch (row.entry.state) {
-    case "older": {
-      return "Update to see";
-    }
-    case "not_deployed": {
-      return "Not set up yet";
-    }
-    case "unreachable": {
-      return "Not read now";
-    }
-    case "answered": {
-      // Its summary is in, without how it uses Grasp: it turned Grasp
-      // staff access off, or, a core of a release before the switch, says
-      // nothing of it.
-      return row.summary?.staffAccess === "off"
-        ? "Staff access off"
-        : "Not reported";
-    }
-    default: {
-      return row.entry satisfies never;
-    }
+const Blocked = ({ rows }: { rows: readonly Row[] }) => {
+  const blocked = rows.filter(isBlocked);
+  if (blocked.length === 0) {
+    return null;
   }
+  return (
+    <Alert live="off" variant="destructive">
+      <AlertTitle>
+        {`${organizationCount(blocked.length)} ${plural(blocked.length, "is", "are")} blocked`}
+      </AlertTitle>
+      <AlertDescription>
+        <ul
+          aria-label="Blocked organizations"
+          {...stylex.props(styles.blocked)}
+        >
+          {blocked.map((row) => (
+            <li key={row.id}>
+              <TextLink asChild>
+                <Link
+                  params={{ clientId: row.id }}
+                  to={sectionTo[row.health.section]}
+                >
+                  {`${row.name}: ${row.health.words}`}
+                </Link>
+              </TextLink>
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
 };
 
 /**
@@ -235,13 +175,13 @@ const missingWords = (row: Row): string => {
  * organizations are near their limit; those whose core didn't report it
  * aren't in it, and it says how many.
  */
-const AiFigure = ({ rows, spend }: { rows: Row[]; spend: Spend }) => {
+const AiFigure = ({ rows, spend }: { rows: readonly Row[]; spend: Spend }) => {
   if (spend === null) {
     return (
       <Stat
-        change="Its cores couldn’t be read now"
+        change="Couldn’t load spend data"
         label="Grasp AI this month"
-        value="Not read"
+        value="Unavailable"
       />
     );
   }
@@ -252,7 +192,7 @@ const AiFigure = ({ rows, spend }: { rows: Row[]; spend: Spend }) => {
       <Stat
         change={`${unread} not counted`}
         label="Grasp AI this month"
-        value="Not read"
+        value="Unavailable"
       />
     );
   }
@@ -262,7 +202,7 @@ const AiFigure = ({ rows, spend }: { rows: Row[]; spend: Spend }) => {
       // month against a whole one.
       change={[
         `${dollarsOf(spend.lastMonth.micros)} last month`,
-        near > 0 ? `${near} near ${plural(near, "its", "their")} limit` : null,
+        near > 0 ? `${near} near limit` : null,
         unread > 0 ? `${unread} not counted` : null,
       ]
         .filter((part) => part !== null)
@@ -275,27 +215,34 @@ const AiFigure = ({ rows, spend }: { rows: Row[]; spend: Spend }) => {
 };
 
 /**
- * What is said when nothing is known to wait on Grasp: never that nothing
- * does while Stripe can't be read, which may hide an overdue invoice.
+ * Live, onboarding and not read make up every organization, so each
+ * figure stands against the whole and the gap is said, not hidden.
  */
-const noneWaiting = (unsure: boolean): string =>
-  unsure ? "Stripe can’t be read now" : "Nothing waits on Grasp";
-
-const Figures = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => {
+const Figures = ({
+  rows,
+  spend,
+}: {
+  rows: readonly Row[];
+  spend: SpendRead;
+}) => {
   const live = rows.filter(({ standing }) => standing === "live").length;
-  const onboarding = rows.filter(
-    ({ summary }) => summary !== null && phaseOf(summary.onboarding) !== "live"
-  );
+  const onboarding = rows.filter(isOnboarding);
   const risky = onboarding.filter(
     ({ standing }) => standing === "at_risk"
   ).length;
+  const unread = rows.filter(isUnread).length;
   const needing = rows.filter(({ needs }) => needs.length > 0);
   const needs = needing.reduce((sum, row) => sum + needCount(row.needs), 0);
   const unsure = rows.some(({ entry }) => billingUnread(entry));
   return (
-    <StatGroup aria-label="How Grasp is doing" columns={4}>
+    <StatGroup aria-label="Organization summary" columns={4}>
       <Stat
-        change={`of ${rows.length} ${plural(rows.length, "organization", "organizations")}`}
+        change={[
+          `of ${organizationCount(rows.length)}`,
+          unread > 0 ? `${unread} unavailable` : null,
+        ]
+          .filter((part) => part !== null)
+          .join(" · ")}
         label="Live"
         value={String(live)}
       />
@@ -309,9 +256,9 @@ const Figures = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => {
         change={
           needing.length === 0
             ? noneWaiting(unsure)
-            : `at ${needing.length} ${plural(needing.length, "organization", "organizations")}`
+            : `across ${needing.length} of ${organizationCount(rows.length)}`
         }
-        label="Needs Grasp"
+        label="Needs attention"
         value={String(needs)}
         {...(needs > 0 ? { variant: "warning" as const } : {})}
       />
@@ -325,16 +272,24 @@ const Figures = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => {
   );
 };
 
-/** A need's line, with how many of it where there are more than one. */
-const needText = ({ text, count }: OrgNeed): string =>
-  count > 1 ? `${text} (${count})` : text;
+/** The inbox, where everything that needs Grasp is listed. */
+const OpenInbox = () => (
+  <Button asChild size="xs" variant="outline">
+    <Link to="/inbox">
+      <Icon icon={InboxIcon} />
+      Open inbox
+    </Link>
+  </Button>
+);
 
-const NeedsGrasp = ({ rows }: { rows: Row[] }) => {
-  // Each organization's most pressing first, then each one's next, in turn,
-  // so the first few can't fill the list before the rest are heard.
-  const deepest = Math.max(0, ...rows.map(({ needs }) => needs.length));
+const NeedsGrasp = ({ rows }: { rows: readonly Row[] }) => {
+  // The organizations in the order that presses most, each one's most
+  // pressing first, then each one's next, in turn, so the first few can't
+  // fill the list before the rest are heard.
+  const ordered = sorted(rows, "pressing");
+  const deepest = Math.max(0, ...ordered.map(({ needs }) => needs.length));
   const all = Array.from({ length: deepest }, (_, rank) =>
-    rows.flatMap((row) => {
+    ordered.flatMap((row) => {
       const need = row.needs[rank];
       return need === undefined ? [] : [{ row, need }];
     })
@@ -342,29 +297,33 @@ const NeedsGrasp = ({ rows }: { rows: Row[] }) => {
   const more = all.length - needsShown;
   const unsure = rows.some(({ entry }) => billingUnread(entry));
   return (
-    <section {...stylex.props(styles.part)}>
+    <section aria-labelledby="home-needs" {...stylex.props(styles.part)}>
       <SectionHeader
+        actions={<OpenInbox />}
         headingLevel={2}
+        id="home-needs"
         size="sm"
-        title="Needs Grasp"
+        title="Needs attention"
         variant="group"
       />
       {all.length === 0 ? (
-        <Empty>
+        <Empty align="start" size="sm">
           <EmptyHeader>
             {unsure ? null : <EmptyMedia icon={CircleCheckIcon} />}
             <EmptyTitle>
-              {unsure ? "Stripe can’t be read now" : "Nothing needs Grasp now"}
+              {unsure
+                ? "Stripe couldn’t be reached"
+                : "Nothing needs attention"}
             </EmptyTitle>
             <EmptyDescription>
               {unsure
-                ? "Overdue invoices may be missing here and in the sidebar’s Inbox."
-                : "What waits on Grasp at an organization shows here, and in the sidebar’s Inbox."}
+                ? "Overdue invoices may be missing here and in the inbox."
+                : "Open items across organizations appear here and in the inbox."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
-        <ItemGroup aria-label="Needs Grasp" separated>
+        <ItemGroup aria-label="Needs attention" separated>
           {all.slice(0, needsShown).map(({ row, need }, at) => (
             // The same line can stand twice at one older core, for two teams.
             <Item asChild key={`${row.id}-${String(at)}`} size="sm">
@@ -384,7 +343,7 @@ const NeedsGrasp = ({ rows }: { rows: Row[] }) => {
       )}
       {more > 0 ? (
         <span {...stylex.props(styles.quiet)}>
-          {`${more} more in the sidebar’s Inbox.`}
+          {`${more} more in the inbox.`}
         </span>
       ) : null}
     </section>
@@ -398,7 +357,7 @@ const phaseWords: Readonly<Record<Phase, string>> = {
   live: standingWords.live,
 };
 
-const Funnel = ({ rows }: { rows: Row[] }) => {
+const Funnel = ({ rows }: { rows: readonly Row[] }) => {
   const read = rows.flatMap(({ summary }) =>
     summary === null ? [] : [phaseOf(summary.onboarding)]
   );
@@ -408,60 +367,126 @@ const Funnel = ({ rows }: { rows: Row[] }) => {
   }));
   const unread = rows.length - read.length;
   return (
-    <section {...stylex.props(styles.part)}>
+    <section aria-labelledby="home-funnel" {...stylex.props(styles.part)}>
       <SectionHeader
         headingLevel={2}
+        id="home-funnel"
         size="sm"
-        title="Where everyone is"
+        title="Organizations by stage"
         variant="group"
       />
       <ChartBarList
-        aria-label="Organizations by where they are"
+        aria-label="Organizations by stage"
         config={{ organizations: { label: "Organizations" } }}
         data={data}
         nameKey="phase"
         pattern="dither-dots"
         sortOrder="none"
-        summary={`${read.length} ${plural(read.length, "organization", "organizations")}, from setting up to live.`}
+        summary={`${read.length} of ${organizationCount(rows.length)}, from setting up to live.`}
       />
       {unread > 0 ? (
         <span {...stylex.props(styles.quiet)}>
-          {`${unread} more ${plural(unread, "isn’t", "aren’t")} counted here: not set up, not answering or on an older release.`}
+          {`${unread} not counted: not deployed, unreachable, or on an older release.`}
         </span>
       ) : null}
     </section>
   );
 };
 
-/** Every organization's runs, day by day, the last 30 days: those that share them. */
-const runsByDay = (rows: readonly Row[]) => {
-  const days = new Map<string, { day: string; done: number; failed: number }>();
+/** Every organization's runs, day by day, over the last `days` days: those that share them. */
+const runsByDay = (rows: readonly Row[], days: number) => {
+  const byDay = new Map<
+    string,
+    { day: string; done: number; failed: number }
+  >();
   for (const { summary } of rows) {
-    for (const { day, done, failed } of summary?.activity?.runs ?? []) {
-      const at = days.get(day) ?? { day, done: 0, failed: 0 };
-      days.set(day, { day, done: at.done + done, failed: at.failed + failed });
+    for (const { day, done, failed } of summary?.activity?.runs.slice(-days) ??
+      []) {
+      const at = byDay.get(day) ?? { day, done: 0, failed: 0 };
+      byDay.set(day, { day, done: at.done + done, failed: at.failed + failed });
     }
   }
-  return [...days.values()]
+  return [...byDay.values()]
     .toSorted((one, other) => one.day.localeCompare(other.day))
+    .slice(-days)
     .map((each) => ({ ...each, day: formatDay(each.day) }));
 };
 
-/** What the runs chart says over it: how many, or why there are none to draw. */
-const runsLine = (sharing: number, done: number, failed: number): string => {
+/** What the runs part says over its chart: how many, out of what, or why there are none. */
+const runsLine = ({
+  sharing,
+  total,
+  done,
+  failed,
+  days,
+}: {
+  sharing: number;
+  total: number;
+  done: number;
+  failed: number;
+  days: number;
+}): string => {
   if (sharing === 0) {
-    return "No organization’s runs are counted: none shares them now.";
+    return "No organizations share run data.";
   }
-  const at = `at the ${sharing} ${plural(sharing, "organization", "organizations")} that share their runs`;
+  const counted = `Based on ${sharing} of ${organizationCount(total)} sharing run data.`;
   if (done + failed === 0) {
-    return `No workflow ran in the last 30 days, ${at}.`;
+    return `No workflow runs in the last ${days} days. ${counted}`;
   }
   const share = Math.round((failed / (done + failed)) * 1000) / 10;
-  return `${done} done and ${failed} failed (${share}%) in the last 30 days, ${at}.`;
+  return `${whole(done)} completed, ${whole(failed)} failed (${share}%) in the last ${days} days. ${counted}`;
 };
 
-const Runs = ({ rows }: { rows: Row[] }) => {
-  const data = runsByDay(rows);
+/** The organizations whose runs failed most over the period, each opening its page. */
+const Failing = ({ rows, days }: { rows: readonly Row[]; days: number }) => {
+  const failing = rows
+    .flatMap((row) => {
+      const activity = row.summary?.activity;
+      if (activity === null || activity === undefined) {
+        return [];
+      }
+      const runs = runsOver(activity, days);
+      return runs.failed > 0 ? [{ row, ...runs }] : [];
+    })
+    .toSorted(
+      (one, other) =>
+        other.failed - one.failed || one.row.name.localeCompare(other.row.name)
+    )
+    .slice(0, failingShown);
+  if (failing.length === 0) {
+    return null;
+  }
+  return (
+    <section aria-labelledby="home-failing" {...stylex.props(styles.part)}>
+      <SectionHeader
+        headingLevel={3}
+        id="home-failing"
+        size="sm"
+        title="Most failed runs"
+        variant="group"
+      />
+      <ItemGroup aria-label="Most failed runs" separated>
+        {failing.map(({ row, done, failed }) => (
+          <Item asChild key={row.id} size="sm">
+            <Link params={{ clientId: row.id }} to="/organizations/$clientId">
+              <ItemContent>
+                <ItemTitle>{row.name}</ItemTitle>
+                <ItemDescription>
+                  {`${whole(failed)} of ${whole(done + failed)} ${plural(done + failed, "run", "runs")} failed`}
+                </ItemDescription>
+              </ItemContent>
+            </Link>
+          </Item>
+        ))}
+      </ItemGroup>
+    </section>
+  );
+};
+
+const Runs = ({ rows }: { rows: readonly Row[] }) => {
+  const [period, setPeriod] = useState<Period>("30");
+  const days = Number(period);
+  const data = runsByDay(rows, days);
   const sharing = rows.filter(
     ({ summary }) =>
       summary?.activity !== null && summary?.activity !== undefined
@@ -469,431 +494,66 @@ const Runs = ({ rows }: { rows: Row[] }) => {
   const done = data.reduce((sum, day) => sum + day.done, 0);
   const failed = data.reduce((sum, day) => sum + day.failed, 0);
   return (
-    <section {...stylex.props(styles.part)}>
+    <section aria-labelledby="home-runs" {...stylex.props(styles.part)}>
       <SectionHeader
-        description={runsLine(sharing, done, failed)}
+        actions={
+          sharing === 0 ? null : (
+            <ToggleGroup
+              aria-label="Period"
+              onValueChange={(value) => {
+                const [next] = value;
+                if (isPeriod(next)) {
+                  setPeriod(next);
+                }
+              }}
+              value={[period]}
+            >
+              {periods.map((each) => (
+                <ToggleGroupItem key={each} value={each}>
+                  {`${each} days`}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          )
+        }
+        description={runsLine({
+          sharing,
+          total: rows.length,
+          done,
+          failed,
+          days,
+        })}
         headingLevel={2}
+        id="home-runs"
         size="sm"
         title="Workflow runs"
         variant="group"
       />
       {done + failed === 0 ? null : (
-        <ChartContainer
-          aria-label="Workflow runs per day"
-          config={{ done: { label: "Done" }, failed: { label: "Failed" } }}
-          data={data}
-          height={220}
-          summary={`${done} runs done and ${failed} failed over the last 30 days.`}
-          xKey="day"
-        >
-          <ChartGrid />
-          <ChartXAxis />
-          <ChartYAxis />
-          <ChartBar dataKey="done" pattern="dither-pixels" />
-          <ChartBar dataKey="failed" />
-          <ChartTooltip />
-          <ChartLegend />
-        </ChartContainer>
+        <div {...stylex.props(styles.pair)}>
+          <ChartContainer
+            aria-label="Workflow runs per day"
+            config={{
+              done: { label: "Completed" },
+              failed: { label: "Failed" },
+            }}
+            data={data}
+            height={220}
+            summary={`${whole(done)} runs completed and ${whole(failed)} failed in the last ${days} days.`}
+            xKey="day"
+          >
+            <ChartGrid />
+            <ChartXAxis />
+            <ChartYAxis />
+            <ChartBar dataKey="done" pattern="dither-pixels" />
+            <ChartBar dataKey="failed" />
+            <ChartTooltip />
+            <ChartLegend />
+          </ChartContainer>
+          <Failing days={days} rows={rows} />
+        </div>
       )}
     </section>
-  );
-};
-
-/** Why its summary isn't read, under how it stands. */
-const unreadLines: Readonly<
-  Record<Exclude<ClientSummary["state"], "answered">, string>
-> = {
-  older: "Its release is older",
-  not_deployed: "Not deployed yet",
-  unreachable: "Its core didn’t answer",
-};
-
-/** How it stands: a toned dot and its word, over where it is within it. */
-const State = ({ row }: { row: Row }) => (
-  <span {...stylex.props(styles.cell)}>
-    <Badge dot variant={standingTones[row.standing]}>
-      {standingWords[row.standing]}
-    </Badge>
-    <span {...stylex.props(styles.quiet)}>
-      {row.entry.state === "answered"
-        ? whereWords(row.entry.summary)
-        : unreadLines[row.entry.state]}
-    </span>
-  </span>
-);
-
-/**
- * How far it has come: how much Grasp knows against what it opens at
- * while it onboards; once live, what runs there.
- */
-const Progressed = ({ row }: { row: Row }) => {
-  const { summary } = row;
-  if (summary === null) {
-    return <span {...stylex.props(styles.quiet)}>{missingWords(row)}</span>;
-  }
-  const { known, threshold } = summary.onboarding;
-  if (phaseOf(summary.onboarding) !== "live") {
-    return (
-      <span {...stylex.props(styles.meter)}>
-        <Progress
-          aria-label={`${row.name}: ${known}% known, opens at ${threshold}%`}
-          value={known}
-          variant={row.standing === "at_risk" ? "destructive" : "default"}
-        />
-        <span
-          {...stylex.props(styles.quiet)}
-        >{`${known}% of ${threshold}% known`}</span>
-      </span>
-    );
-  }
-  const { activity } = summary;
-  if (activity === null) {
-    return <span {...stylex.props(styles.quiet)}>{missingWords(row)}</span>;
-  }
-  const { workflowsLive, appsLive, agentsOn } = activity;
-  return (
-    <span {...stylex.props(styles.cell)}>
-      <span>{`${workflowsLive} ${plural(workflowsLive, "workflow", "workflows")} live`}</span>
-      <span {...stylex.props(styles.quiet)}>
-        {`${appsLive} ${plural(appsLive, "App", "Apps")}, ${agentsOn} ${plural(agentsOn, "agent", "agents")} on`}
-      </span>
-    </span>
-  );
-};
-
-/** How far it has come, in words, for a card (`Progressed`). */
-const progressWords = (row: Row): string => {
-  const { summary } = row;
-  if (summary === null) {
-    return missingWords(row);
-  }
-  const { known, threshold } = summary.onboarding;
-  if (phaseOf(summary.onboarding) !== "live") {
-    return `${known}% of ${threshold}% known`;
-  }
-  const { activity } = summary;
-  if (activity === null) {
-    return missingWords(row);
-  }
-  const { workflowsLive, appsLive, agentsOn } = activity;
-  return `${workflowsLive} ${plural(workflowsLive, "workflow", "workflows")} live, ${appsLive} ${plural(appsLive, "App", "Apps")}, ${agentsOn} ${plural(agentsOn, "agent", "agents")} on`;
-};
-
-/** What it waits on first, and how many more, in words, for a card (`Next`). */
-const nextWords = (row: Row): string => {
-  const [first] = row.needs;
-  if (first === undefined) {
-    return noneWaiting(billingUnread(row.entry));
-  }
-  const more = needCount(row.needs) - first.count;
-  return more > 0 ? `${needText(first)}, and ${more} more` : needText(first);
-};
-
-/** Why its AI spend isn't there: not set up, its release doesn't report it, or not read. */
-const unspentWords = (row: Row, spend: Spend): string => {
-  if (row.entry.state === "not_deployed") {
-    return missingWords(row);
-  }
-  return spend?.unreported.some(({ clientId }) => clientId === row.id) === true
-    ? "Not reported by its release"
-    : "Not read now";
-};
-
-/** Its AI on Grasp's key this month against its limit, or why that isn't there. */
-const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
-  const own = spend === null ? undefined : spendOf(spend, row);
-  if (own === undefined) {
-    return (
-      <span {...stylex.props(styles.quiet)}>{unspentWords(row, spend)}</span>
-    );
-  }
-  const { graspAi } = own;
-  // What Grasp's keys cost for it, as the figure adds it up: its own AI on
-  // Grasp's key and Grasp's features alike.
-  const spent = `${dollarsOf(own.thisMonth)} on Grasp’s keys`;
-  if (graspAi === null || graspAi.limit === 0) {
-    // On its own key, or a release that doesn't report the limit.
-    return (
-      <span {...stylex.props(styles.cell)}>
-        <span>{spent}</span>
-        <span {...stylex.props(styles.quiet)}>No limit reported</span>
-      </span>
-    );
-  }
-  const share = Math.min(
-    100,
-    Math.round((graspAi.spent / graspAi.limit) * 100)
-  );
-  return (
-    <span {...stylex.props(styles.meter)}>
-      <span>{spent}</span>
-      <Progress
-        aria-label={`${row.name}: its own AI at ${share}% of its limit`}
-        value={share}
-        variant={nearLimit(own) ? "warning" : "default"}
-      />
-      <span
-        {...stylex.props(styles.quiet)}
-      >{`Its AI ${dollarsOf(graspAi.spent)} of ${dollarsOf(graspAi.limit)}`}</span>
-    </span>
-  );
-};
-
-/** Its AI in words, for a card. */
-const aiWords = (row: Row, spend: Spend): string => {
-  const own = spend === null ? undefined : spendOf(spend, row);
-  if (own === undefined) {
-    return unspentWords(row, spend);
-  }
-  const spent = `${dollarsOf(own.thisMonth)} on Grasp’s keys`;
-  return own.graspAi === null || own.graspAi.limit === 0
-    ? `${spent}, no limit reported`
-    : `${spent}; its AI ${dollarsOf(own.graspAi.spent)} of ${dollarsOf(own.graspAi.limit)}`;
-};
-
-/**
- * How many people did something themselves last week (the last whole
- * week, core's next to last), in a line: "8 active last week", "1–4" as
- * core sends 1 to 4, "Nobody"; or that core hasn't counted that week yet.
- * Only for a summary that shares how the company uses Grasp.
- */
-const peopleLine = (activity: Activity): string => {
-  const people = activity.activePeople.at(-2)?.people;
-  if (people === undefined) {
-    return "Active people not counted yet";
-  }
-  return `${people === 0 ? "Nobody" : String(people)} active last week`;
-};
-
-/**
- * How it is used: its runs of the last seven days, what failed in red,
- * over how many people did something themselves last week.
- */
-const Use = ({ row }: { row: Row }) => {
-  const activity = row.summary?.activity;
-  if (activity === null || activity === undefined) {
-    return <span {...stylex.props(styles.quiet)}>{missingWords(row)}</span>;
-  }
-  const week = weekOf(activity);
-  const runs = week.done + week.failed;
-  return (
-    <span {...stylex.props(styles.cell)}>
-      <span>
-        {runs === 0
-          ? "No runs"
-          : `${week.done} ${plural(week.done, "run", "runs")}`}
-        {week.failed > 0 ? (
-          <span {...stylex.props(styles.failed)}>
-            {`, ${week.failed} failed`}
-          </span>
-        ) : null}
-      </span>
-      <span {...stylex.props(styles.quiet)}>{peopleLine(activity)}</span>
-    </span>
-  );
-};
-
-/** How its platform runs: a toned dot and a few words. */
-const healthOf = (row: Row): { tone: BadgeVariant; words: string } => {
-  const { client } = row.entry;
-  if (row.entry.state === "unreachable") {
-    return { tone: "destructive", words: "Core not answering" };
-  }
-  if (row.entry.state === "not_deployed") {
-    return client.setup?.state === "needs_attention"
-      ? { tone: "destructive", words: "Setup needs a person" }
-      : { tone: "default", words: "Being set up" };
-  }
-  if (client.rollout.failed !== null) {
-    return { tone: "destructive", words: "Last deploy failed" };
-  }
-  const connectors = row.summary?.connectors;
-  if (connectors === null) {
-    // Connect didn't answer its core.
-    return { tone: "warning", words: "Connectors not read" };
-  }
-  if (connectors !== undefined && connectors.again > 0) {
-    return {
-      tone: "warning",
-      words: `${connectors.again} ${plural(connectors.again, "connector waits", "connectors wait")} for a sign-in`,
-    };
-  }
-  if (client.rollout.behind > 0) {
-    return {
-      tone: "warning",
-      words: `${client.rollout.behind} ${plural(client.rollout.behind, "release", "releases")} behind`,
-    };
-  }
-  return {
-    tone: "success",
-    words: "Running",
-  };
-};
-
-const Health = ({ row }: { row: Row }) => {
-  const { tone, words } = healthOf(row);
-  return (
-    <Badge dot variant={tone}>
-      {words}
-    </Badge>
-  );
-};
-
-/** What it waits on first, and how many more. */
-const Next = ({ row }: { row: Row }) => {
-  const [first] = row.needs;
-  if (first === undefined) {
-    return <span {...stylex.props(styles.quiet)}>Nothing waits</span>;
-  }
-  const more = needCount(row.needs) - first.count;
-  return (
-    <span {...stylex.props(styles.cell)}>
-      <span {...stylex.props(styles.clamp)}>{needText(first)}</span>
-      {more > 0 ? (
-        <span {...stylex.props(styles.quiet)}>{`and ${more} more`}</span>
-      ) : null}
-    </span>
-  );
-};
-
-/** Its use in a line, for a card: runs, what failed, and last week's people. */
-const usageWords = (row: Row): string => {
-  const activity = row.summary?.activity;
-  if (activity === null || activity === undefined) {
-    return missingWords(row);
-  }
-  const week = weekOf(activity);
-  const runs =
-    week.done + week.failed === 0
-      ? "No runs"
-      : `${week.done} ${plural(week.done, "run", "runs")}, ${week.failed} failed`;
-  return `${runs}; ${peopleLine(activity)}`;
-};
-
-/** The table's columns, each the same fact on a card: what Grasp's AI cost fills in apart. */
-const organizationColumns = (spend: SpendRead): DataColumn<Row>[] => [
-  {
-    id: "state",
-    head: "State",
-    cell: (row) => <State row={row} />,
-    // Under its name on a card.
-    fact: () => null,
-  },
-  {
-    id: "progress",
-    head: "Progress",
-    cell: (row) => <Progressed row={row} />,
-    fact: progressWords,
-  },
-  {
-    id: "use",
-    head: "Use, 7 days",
-    cell: (row) => <Use row={row} />,
-    fact: usageWords,
-  },
-  {
-    id: "ai",
-    head: "Grasp AI",
-    cell: (row) => (
-      <WithSpend fallback={<Reading />} spend={spend}>
-        {(read) => <Ai row={row} spend={read} />}
-      </WithSpend>
-    ),
-    fact: (row) => (
-      <WithSpend fallback="Reading…" spend={spend}>
-        {(read) => aiWords(row, read)}
-      </WithSpend>
-    ),
-  },
-  {
-    id: "health",
-    head: "Health",
-    cell: (row) => <Health row={row} />,
-    fact: (row) => healthOf(row).words,
-  },
-  {
-    id: "next",
-    head: "Next",
-    cell: (row) => <Next row={row} />,
-    wrap: true,
-    fact: nextWords,
-  },
-];
-
-/** How a row and a card open their organization. */
-const organizationLink = (row: Row, look: RowLook) => (
-  <Link {...look} params={{ clientId: row.id }} to="/organizations/$clientId" />
-);
-
-/** How it stands, under its name on a card. */
-const organizationLead = (row: Row) => <State row={row} />;
-
-const organizationName = (row: Row): string => row.name;
-
-const organizationKey = (row: Row): string => row.id;
-
-const Organizations = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => (
-  <section {...stylex.props(styles.part)}>
-    <SectionHeader
-      headingLevel={2}
-      size="sm"
-      title="Organizations"
-      variant="group"
-    />
-    <DataRows
-      columns={organizationColumns(spend)}
-      label="Organizations"
-      lead={organizationLead}
-      link={organizationLink}
-      name={organizationName}
-      nameHead="Organization"
-      rowKey={organizationKey}
-      rows={rows}
-    />
-  </section>
-);
-
-/** Everything Home shows below its heading, once the summaries are in. */
-export const HomeBody = ({
-  summaries,
-  spend,
-}: {
-  summaries: readonly ClientSummary[];
-  /** Read from every core apart: each part that shows it fills in once it is in. */
-  spend: SpendRead;
-}) => {
-  const rows = summaries
-    .map(rowOf)
-    .toSorted(
-      (one, other) =>
-        order[one.standing] - order[other.standing] ||
-        needCount(other.needs) - needCount(one.needs) ||
-        one.name.localeCompare(other.name)
-    );
-  if (rows.length === 0) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia icon={PlusIcon} />
-          <EmptyTitle>No organizations yet</EmptyTitle>
-          <EmptyDescription>
-            Add the first company with Grasp: its own platform is set up, and
-            its onboarding starts from here.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-  return (
-    <>
-      <Figures rows={rows} spend={spend} />
-      <div {...stylex.props(styles.pair)}>
-        <NeedsGrasp rows={rows} />
-        <Funnel rows={rows} />
-      </div>
-      <Organizations rows={rows} spend={spend} />
-      <Runs rows={rows} />
-    </>
   );
 };
 
@@ -906,3 +566,58 @@ export const NewOrganization = () => (
     </Link>
   </Button>
 );
+
+/** Home while the summaries are read: its figures' places, then lines. */
+export const HomeLoading = () => (
+  <div {...stylex.props(styles.body)}>
+    <StatGroup aria-label="Organization summary" columns={4}>
+      {["Live", "Onboarding", "Needs attention", "Grasp AI this month"].map(
+        (label) => (
+          <LoadingFigure key={label} label={label} />
+        )
+      )}
+    </StatGroup>
+    <LoadingLines lines={6} />
+  </div>
+);
+
+/** Everything Home shows below its heading, once the summaries are in. */
+export const HomeBody = ({
+  summaries,
+  spend,
+}: {
+  summaries: readonly ClientSummary[];
+  /** Read from every core apart: each part that shows it fills in once it is in. */
+  spend: SpendRead;
+}) => {
+  const rows = summaries.map(rowOf);
+  if (rows.length === 0) {
+    return (
+      <Empty size="lg">
+        <EmptyHeader>
+          <EmptyMedia icon={PlusIcon} />
+          <EmptyTitle>No organizations yet</EmptyTitle>
+          <EmptyDescription>
+            Add your first organization to provision its workspace and start
+            onboarding.
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <NewOrganization />
+        </EmptyContent>
+      </Empty>
+    );
+  }
+  return (
+    <div {...stylex.props(styles.body)}>
+      <Blocked rows={sorted(rows, "name")} />
+      <Figures rows={rows} spend={spend} />
+      <div {...stylex.props(styles.pair)}>
+        <NeedsGrasp rows={rows} />
+        <Funnel rows={rows} />
+      </div>
+      <Runs rows={rows} />
+      <Directory rows={rows} spend={spend} />
+    </div>
+  );
+};

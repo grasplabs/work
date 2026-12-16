@@ -95,65 +95,61 @@ export const sectionWords: Record<
   overview: { title: "Overview", about: "", icon: LayoutDashboardIcon },
   details: {
     title: "Details",
-    about:
-      "The company as its own papers have it, who Grasp deals with there, its contract and its members.",
+    about: "Review company details, contacts, contract terms and members.",
     icon: BuildingIcon,
   },
   steps: {
     title: "Steps",
-    about:
-      "From the first conversation until Grasp opens, and how much of that onboarding this company goes through.",
+    about: "Track onboarding milestones and decide when to open Grasp.",
     icon: ListChecksIcon,
   },
   interviews: {
     title: "Interviews",
-    about: "Where every team stands, everyone by name, and how Stephen did.",
+    about:
+      "Check team progress, review interviews and see how Stephen performed.",
     icon: MessageSquareIcon,
   },
   workflows: {
     title: "Workflows",
-    about: "How far each piece of work is known, and the rules that decide it.",
+    about:
+      "Review what teams do, where accounts differ and which workflows need follow-up.",
     icon: WorkflowIcon,
   },
   setup: {
     title: "Setup",
     about:
-      "The company’s own Grasp: what is in place for it, from the contract to its platform.",
+      "Check deployment, sign-in and release settings for this organization.",
     icon: ServerIcon,
   },
   monitoring: {
     title: "Monitoring",
     about:
-      "How its own Grasp runs on Cloudflare: its requests and errors, how fast it answers, what it stores, and what that costs.",
+      "Track requests, errors, response times, storage and Cloudflare costs.",
     icon: ChartLineIcon,
   },
   integrations: {
     title: "Connectors",
-    about:
-      "What the company connected, who connected it, and what Grasp may do there.",
+    about: "Review connected apps, account owners and permissions.",
     icon: CableIcon,
   },
   usage: {
     title: "AI use",
-    about: "What this company takes in AI, and what that costs Grasp.",
+    about: "Track AI usage and the cost to Grasp.",
     icon: CoinsIcon,
   },
   value: {
     title: "Hours",
-    about:
-      "The hours in the work that is known, and what the workflows free of them.",
+    about: "Review time estimates for the work teams describe.",
     icon: ClockIcon,
   },
   brain: {
     title: "Brain",
-    about:
-      "What the company’s brain stands on and how it runs, and what Grasp keeps of the interviews.",
+    about: "Check indexing, data sources and interview retention.",
     icon: BrainIcon,
   },
   log: {
     title: "Log",
-    about:
-      "Everything that happened here, and everything a person at Grasp did by hand.",
+    about: "Review organization events and actions taken by Grasp staff.",
     icon: ClipboardListIcon,
   },
 };
@@ -207,8 +203,8 @@ export type OrgSource = "core" | "admin" | "attio" | "stripe" | "cloudflare";
 
 /** Each source by name, as a section's line says it. */
 export const sourceNames: Record<OrgSource, string> = {
-  core: "the company’s own Grasp",
-  admin: "this admin",
+  core: "the organization’s workspace",
+  admin: "Grasp admin",
   attio: "Attio",
   stripe: "Stripe",
   cloudflare: "Cloudflare",
@@ -245,25 +241,25 @@ export const originsOf = (
     overview: [fromCore],
     details: [
       fromCore,
-      { source: "attio", what: "Who Grasp deals with there", read: contacts },
+      { source: "attio", what: "Key contacts", read: contacts },
       {
         source: "attio",
-        what: "The company, its people and its deals",
+        what: "Company profile, contacts, and deals",
         read: attio,
       },
-      { source: "stripe", what: "Its billing and invoices", read: stripe },
+      { source: "stripe", what: "Billing and invoices", read: stripe },
     ],
     steps: [fromCore],
     interviews: [fromCore],
     workflows: [
       {
         source: "core",
-        what: "The work drawn from the interviews",
+        what: "Workflows mapped from interviews",
         read: works,
       },
       {
         source: "core",
-        what: "What its workflows still need connected",
+        what: "Missing workflow connectors",
         read: integrations,
       },
     ],
@@ -272,13 +268,17 @@ export const originsOf = (
     integrations: [
       {
         source: "core",
-        what: "What the company connected, and what its workflows still need connected",
+        what: "Connected apps and missing workflow connectors",
         read: integrations,
       },
     ],
     usage: [fromCore],
     value: [
-      { source: "core", what: "The hours in the drawn work", read: works },
+      {
+        source: "core",
+        what: "Estimated hours for mapped workflows",
+        read: works,
+      },
     ],
     brain: [fromCore],
     log: [fromCore],

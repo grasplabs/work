@@ -139,10 +139,10 @@ describe("the company pages, in the admin", () => {
     expect({
       stopped: [
         stoppedPage.html.includes("Trying again"),
-        stoppedPage.html.includes("Stopped: it needs a look"),
+        stoppedPage.html.includes("Setup stopped: needs attention"),
         stoppedPage.html.includes(">Failed<"),
       ],
-      givenUp: html.includes("Stopped: it needs a look"),
+      givenUp: html.includes("Setup stopped: needs attention"),
       code: html.includes("probe_unanswered"),
       // Beside why it stopped, above its steps.
       resume: progressHead(html).includes("Retry now"),
@@ -258,7 +258,7 @@ describe("the company pages, in the admin", () => {
     expect({
       trying: html.includes("Trying again"),
       ready: html.includes("Ready: open"),
-      headline: html.includes("Stopped: it needs a look"),
+      headline: html.includes("Setup stopped: needs attention"),
       installFailed: install.includes(">Failed<"),
       why: html.includes(
         "A try stopped in its connect step without recording why"
@@ -282,7 +282,7 @@ describe("the company pages, in the admin", () => {
     expect({
       settingUp: html.includes('aria-label="Setting it up"'),
       resume: html.includes("Resume"),
-      numbers: html.includes("Its platform in numbers"),
+      numbers: html.includes("Live status checks"),
     }).toStrictEqual({
       settingUp: false,
       resume: false,
@@ -321,7 +321,7 @@ describe("the company pages, in the admin", () => {
         settings.html.includes('value="acme.test"') &&
         settings.html.includes('value="ada@acme.test"'),
       pending: settings.html.includes(
-        "changed since its last deploy: apply it now"
+        "changed since the last deploy. Apply settings now"
       ),
       apply: settings.html.includes("Apply settings now"),
       rotate: sectionOf(settings.html, "secrets").includes("Rotate secrets"),
@@ -355,11 +355,11 @@ describe("the company pages, in the admin", () => {
       },
       unpinned: {
         says: unpinnedPage.html.includes(
-          "Not pinned: it gets each release promoted to its channel."
+          "Not pinned. This organization receives each release promoted to its channel."
         ),
         unpin: unpinnedPage.html.includes("Unpin"),
       },
-      settingUp: settingUpPage.html.includes("Pin it to"),
+      settingUp: settingUpPage.html.includes("Pin to release"),
     }).toStrictEqual({
       pinned: { says: true, unpin: true },
       unpinned: { says: true, unpin: false },
@@ -398,10 +398,10 @@ describe("the company pages, in the admin", () => {
     const movedPage = await setupOf(moved.id);
 
     expect({
-      failed: failedPage.html.includes(`Its deploy of ${release} failed`),
+      failed: failedPage.html.includes(`Deploy of ${release} failed`),
       why: failedPage.html.includes("cloudflare_400_10000"),
       retry: sectionOf(failedPage.html, "needs").includes("Retry"),
-      moved: movedPage.html.includes(`Its deploy of ${other} failed`),
+      moved: movedPage.html.includes(`Deploy of ${other} failed`),
     }).toStrictEqual({
       failed: true,
       why: true,

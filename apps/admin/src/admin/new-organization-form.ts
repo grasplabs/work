@@ -116,6 +116,69 @@ export type SignInState =
       failed: boolean;
     };
 
+/** What its first admin's email says creating it would: the same words `create` refuses with. */
+const adminEmailProblem = (
+  adminEmail: string,
+  typedDomains: readonly string[]
+): string | null =>
+  adminEmail === "" ||
+  adminEmail.startsWith("@") ||
+  typedDomains.includes(domainOfEmail(adminEmail))
+    ? null
+    : "Its first admin's email must be at one of its email domains.";
+
+/**
+ * What is still to do before it can be created, as the review beside the
+ * fields lists it, from what is typed and found so far: nothing it asks
+ * for, and nothing `create` doesn't check itself.
+ */
+const stillNeededOf = ({
+  name,
+  firstDomain,
+  adminEmail,
+  typedDomains,
+  signIn,
+  addressProblem,
+}: {
+  name: string;
+  firstDomain: string;
+  adminEmail: string;
+  typedDomains: readonly string[];
+  signIn: SignInState;
+  addressProblem: string | null;
+}): string[] => {
+  const needed: string[] = [];
+  if (name.trim() === "") {
+    needed.push("Give its name.");
+  }
+  if (addressProblem !== null) {
+    needed.push("Choose another web address.");
+  }
+  if (firstDomain === "") {
+    needed.push("Give its company email domain.");
+  } else if (!firstDomain.includes(".")) {
+    needed.push("Give its company email domain in full, such as acme.com.");
+  }
+  if (signIn.kind === "finding") {
+    needed.push("Wait while we find how its people sign in.");
+  } else if (signIn.kind === "choose" && signIn.value.trim() === "") {
+    needed.push(
+      signIn.provider === "google"
+        ? "Give its Google Workspace primary domain."
+        : "Give its Microsoft Entra tenant id."
+    );
+  }
+  if (adminEmail === "" || adminEmail.startsWith("@")) {
+    needed.push("Give its first admin's email.");
+  } else {
+    const problem = adminEmailProblem(adminEmail, typedDomains);
+    if (problem !== null) {
+      needed.push(problem);
+    }
+  }
+  return needed;
+};
+
 /** Everything the form holds and does, for any drawing of it. */
 export const useNewOrganizationForm = () => {
   const router = useRouter();
@@ -159,7 +222,8 @@ export const useNewOrganizationForm = () => {
       value: choice.value,
       failed: detected !== null && "failed" in detected,
     };
-  } else if (firstDomain === "") {
+  } else if (!firstDomain.includes(".")) {
+    // Nothing is looked up for a domain not given in full.
     signIn = { kind: "none" };
   } else if (detected === null) {
     signIn = { kind: "finding" };
@@ -174,16 +238,25 @@ export const useNewOrganizationForm = () => {
     signIn = { kind: "found", provider: detected.provider };
   }
 
+  const typedDomains = domains
+    .map((domain) => domain.trim().toLowerCase())
+    .filter((domain) => domain !== "");
+  const stillNeeded = stillNeededOf({
+    name,
+    firstDomain,
+    adminEmail,
+    typedDomains,
+    signIn,
+    addressProblem,
+  });
+
   const create = () => {
     void run(async () => {
       const problem = clientIdProblem(clientId);
       if (problem !== null) {
         throw new InvalidFieldError(problem);
       }
-      const typed = domains
-        .map((domain) => domain.trim().toLowerCase())
-        .filter((domain) => domain !== "");
-      if (!typed.includes(domainOfEmail(adminEmail))) {
+      if (!typedDomains.includes(domainOfEmail(adminEmail))) {
         throw new InvalidFieldError(
           "Its first admin's email must be at one of its email domains."
         );
@@ -194,7 +267,7 @@ export const useNewOrganizationForm = () => {
           name: name.trim(),
           ...hosting,
           ...(hosting.hosting === "grasp_cloud" ? { onboarding } : {}),
-          signIn: signInOf(typed, adminEmail, detected, choice),
+          signIn: signInOf(typedDomains, adminEmail, detected, choice),
         },
       });
       if (result.clientId !== null) {
@@ -235,6 +308,7 @@ export const useNewOrganizationForm = () => {
       setDomains([...domains, ""]);
     },
     firstDomain,
+    typedDomains,
     adminEmail,
     setAdmin,
     hosting,
@@ -242,6 +316,7 @@ export const useNewOrganizationForm = () => {
     onboarding,
     setOnboarding,
     signIn,
+    stillNeeded,
     /** Choose the sign-in by hand: the other provider than the one shown, or `provider`. */
     chooseSignIn: (provider: "google" | "microsoft", value = "") => {
       setChoice({ by: "hand", provider, value });

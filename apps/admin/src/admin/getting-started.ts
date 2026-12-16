@@ -37,18 +37,18 @@ export interface StartFacts {
   plan: boolean;
   agreed: boolean;
   told: boolean;
-  /** The interviews are paused: no link goes out until they run again. */
+  /** Invitations are on hold until interviews resume. */
   paused: boolean;
 }
 
 const closedItem = ({ open, openedAt }: StartFacts["gate"]): StartItem => {
-  const title = "Closed for the onboarding";
+  const title = "Workspace access during onboarding";
   if (!open) {
     return {
       id: "closed",
       state: "done",
       title,
-      detail: "Only its admins and Grasp’s staff come in until it opens.",
+      detail: "Only organization admins and Grasp staff can sign in.",
     };
   }
   // Opened since, on Grasp's go or as its flow says: nothing left to close.
@@ -57,7 +57,7 @@ const closedItem = ({ open, openedAt }: StartFacts["gate"]): StartItem => {
       id: "closed",
       state: "done",
       title,
-      detail: "It was, and has opened since: everyone at the company is in.",
+      detail: "The workspace has opened to the whole organization.",
     };
   }
   return {
@@ -65,7 +65,7 @@ const closedItem = ({ open, openedAt }: StartFacts["gate"]): StartItem => {
     state: "todo",
     title,
     detail:
-      "It is open to everyone at the company. Close it, so only its admins come in while it onboards.",
+      "Everyone can sign in. Restrict access during onboarding to organization admins and Grasp staff.",
   };
 };
 
@@ -78,7 +78,7 @@ const companyItem = (
   id,
   state: done ? "done" : "waits",
   title,
-  detail: done ? "Done by the company’s admin." : waiting,
+  detail: done ? "Confirmed by the organization’s admin." : waiting,
 });
 
 /** What holds the links, of what comes before them: the first of them, in words. */
@@ -89,17 +89,17 @@ const linksDetail = ({
   paused,
 }: Pick<StartFacts, "roster" | "plan" | "agreed" | "paused">): string => {
   if (paused) {
-    return "The interviews are paused: no link goes out until they run again.";
+    return "Invitations are on hold until interviews resume.";
   }
   if (!roster) {
-    return "Wait for the staff list.";
+    return "Waiting for the staff list.";
   }
   if (!plan) {
-    return "Wait for the plan.";
+    return "Waiting for the interview schedule.";
   }
   return agreed
-    ? "Each goes out by email on its day."
-    : "Wait for the agreements: they go out the moment those are in.";
+    ? "Invitations go out by email on the scheduled dates."
+    : "Record the agreements to release scheduled invitations.";
 };
 
 /**
@@ -115,11 +115,11 @@ export const startItems = (facts: StartFacts): StartItem[] => {
     {
       id: "admin",
       state: admins.length > 0 ? "done" : "todo",
-      title: "Its admin can sign in",
+      title: "Organization admin",
       detail:
         admins.length > 0
-          ? `${admins.join(", ")}: an admin from their first sign-in, and they can invite more.`
-          : "Nobody is named as its admin: nobody can start its onboarding.",
+          ? `${admins.join(", ")}: admin access starts at first sign-in.`
+          : "Assign an admin so the organization can start onboarding.",
     },
   ];
   if (!facts.interviews) {
@@ -130,28 +130,28 @@ export const startItems = (facts: StartFacts): StartItem[] => {
     companyItem(
       "roster",
       facts.roster,
-      "The staff list is confirmed",
-      "Its admin gives who works where, in their onboarding."
+      "Staff list",
+      "The organization’s admin confirms who belongs to each team."
     ),
     companyItem(
       "plan",
       facts.plan,
-      "The plan is set",
-      "Its admin picks when the interviews start, in their onboarding."
+      "Interview schedule",
+      "The organization’s admin chooses when interviews start."
     ),
     {
       id: "agreements",
       state: facts.agreed ? "done" : "todo",
-      title: "The agreements are in",
+      title: "Agreements",
       detail: facts.agreed
-        ? "What was agreed is on record."
-        : "No link goes out until they are. Say where they stand.",
+        ? "Agreements recorded."
+        : "Record the agreements before invitations can go out.",
     },
     {
       id: "links",
       state: facts.told ? "done" : "waits",
-      title: "The interview links go out",
-      detail: facts.told ? "The team is told." : linksDetail(facts),
+      title: "Interview invitations",
+      detail: facts.told ? "The team has been notified." : linksDetail(facts),
     },
   ];
 };

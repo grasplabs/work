@@ -97,7 +97,7 @@ export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
 
 /** What a list of what needs Grasp says while Stripe can't be read: it may be missing overdue invoices. */
 export const billingUnreadLine =
-  "Stripe can’t be read now, so overdue invoices may be missing.";
+  "Stripe couldn’t be reached, so overdue invoices may be missing.";
 
 /**
  * Whether Stripe couldn't be read for `entry` now: what needs Grasp there

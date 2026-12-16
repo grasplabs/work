@@ -17,6 +17,8 @@ import {
 } from "@grasp-os/shared/ai-providers";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
+import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
 import {
   Empty,
   EmptyDescription,
@@ -29,12 +31,8 @@ import {
   FieldError,
   FieldLabel,
 } from "@grasp-os/ui/components/field";
-import {
-  NativeSelect,
-  NativeSelectOptGroup,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import { NumberField } from "@grasp-os/ui/components/number-field";
+import { Progress } from "@grasp-os/ui/components/progress";
 import {
   Section as Part,
   SectionHeader,
@@ -45,7 +43,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { CommandFailure, useCommand } from "./commands.tsx";
-import { dollars, dollarsWhole } from "./words.ts";
+import { nearLimit } from "./platform-spend-sums.ts";
+import { dollars, dollarsWhole, formatPercent } from "./words.ts";
 
 const styles = stylex.create({
   parts: { display: "flex", flexDirection: "column", gap: space["6"] },
@@ -59,6 +58,13 @@ const styles = stylex.create({
   // A choice at a readable width; the limit as wide as an amount.
   model: { maxWidth: "36rem" },
   limit: { maxWidth: "14rem" },
+  // The month's use against the limit: the bar as wide as the choice of model.
+  meter: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["2"],
+    maxWidth: "36rem",
+  },
 });
 
 /** A provider's name for people, from its id as the core sent it. */
@@ -75,16 +81,51 @@ const nameOf = (ai: AdminGraspAi, model: string): string =>
 const price = (usd: number): string =>
   Number.isInteger(usd) ? dollarsWhole(usd) : dollars(usd);
 
-/** One model as the list says it: its name, and what a million tokens in and out cost. */
-const optionWords = (
+/** One model as the list names it: its name, and "(default)" for the default. */
+const labelOf = (
   ai: AdminGraspAi,
   model: AdminGraspAi["models"][number]
 ): string =>
-  `${model.name}${model.model === ai.defaultModel ? " (default)" : ""}: ${price(model.inputUsd)} in, ${price(model.outputUsd)} out per million tokens`;
+  `${model.name}${model.model === ai.defaultModel ? " (default)" : ""}`;
+
+/** Under its name: what a million tokens in and out cost at list price, and where it runs. */
+const detailOf = (model: AdminGraspAi["models"][number]): string =>
+  `${price(model.inputUsd)} input, ${price(model.outputUsd)} output per 1M tokens · ${model.whereItRuns}`;
 
 /** The providers in the order the core listed their models. */
 const providersOf = (ai: AdminGraspAi): string[] => [
   ...new Set(ai.models.map(({ provider }) => provider)),
+];
+
+/**
+ * What the model's list offers: what is set but no longer offered first,
+ * out of use, so it shows as it is rather than as the first offered; then
+ * each provider's models under its name, a provider without Grasp's key
+ * there out of use and saying why.
+ */
+const modelItems = (ai: AdminGraspAi, shown: string): ComboboxItems => [
+  ...(shown === "" || ai.models.some((each) => each.model === shown)
+    ? []
+    : [
+        { value: shown, label: `${shown} (no longer offered)`, disabled: true },
+      ]),
+  ...providersOf(ai).map((provider) => {
+    const models = ai.models.filter((each) => each.provider === provider);
+    const keyed = models.some((each) => each.keyed);
+    return {
+      type: "group" as const,
+      label: keyed
+        ? providerName(provider)
+        : `${providerName(provider)} (unavailable: no Grasp key in this deployment)`,
+      items: models.map((each) => ({
+        value: each.model,
+        label: labelOf(ai, each),
+        description: detailOf(each),
+        keywords: [providerName(provider)],
+        disabled: !each.keyed,
+      })),
+    };
+  }),
 ];
 
 /**
@@ -98,13 +139,13 @@ const fallbackWords = (ai: AdminGraspAi): string | null => {
   const offered = ai.models.find((each) => each.model === ai.chosen);
   const why =
     offered === undefined
-      ? "its Grasp no longer offers it"
-      : `Grasp has no ${providerName(offered.provider)} key there`;
-  const chose = `Staff chose ${nameOf(ai, ai.chosen)} for it, but ${why}`;
+      ? "this organization’s release no longer offers it"
+      : `Grasp has no ${providerName(offered.provider)} key in this deployment`;
+  const chose = `Staff selected ${nameOf(ai, ai.chosen)}, but ${why}.`;
   // With no model at all there is nothing else to choose.
   return ai.model === null
-    ? `${chose}: it has no model on Grasp’s AI there now.`
-    : `${chose}: its calls go to the default, ${nameOf(ai, ai.model)}. Choose another to keep it off the default.`;
+    ? `${chose} No model is currently available on Grasp’s AI for this organization.`
+    : `${chose} Requests are using the default model (${nameOf(ai, ai.model)}) instead. Select another model to override the default.`;
 };
 
 /** The model Grasp's AI runs on for it: what can be chosen, by provider, with prices and where each runs. */
@@ -121,7 +162,6 @@ const ModelChoice = ({
   // instead, the default included, is a change), else what runs.
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? ai.chosen ?? ai.model ?? "";
-  const listed = ai.models.some((each) => each.model === shown);
   const picked = ai.models.find((each) => each.model === shown && each.keyed);
   const fallback = fallbackWords(ai);
   const changed = draft !== null && draft !== ai.chosen;
@@ -132,55 +172,28 @@ const ModelChoice = ({
     <div {...stylex.props(styles.part)}>
       <Field disabled={busy} style={styles.model}>
         <FieldLabel>Model</FieldLabel>
-        <NativeSelect
-          onChange={(event) => {
-            setDraft(event.target.value);
+        <Combobox
+          items={modelItems(ai, shown)}
+          // Its field says the chosen item's words as they were when chosen:
+          // a list read again anew, so a model no longer offered says so.
+          key={ai.models
+            .map(({ model, keyed }) => `${model}:${String(keyed)}`)
+            .join(" ")}
+          onValueChange={(next) => {
+            if (next !== null) {
+              setDraft(next);
+            }
           }}
-          value={shown}
+          placeholder="No model available on Grasp’s AI"
+          triggerLabel="Show models"
+          value={shown === "" ? null : shown}
         >
-          {shown === "" ? (
-            <NativeSelectOption disabled value="">
-              No model can run on Grasp’s AI there
-            </NativeSelectOption>
-          ) : null}
-          {/* What is set but not offered now, shown as it is rather than as the first offered. */}
-          {shown === "" || listed ? null : (
-            <NativeSelectOption disabled value={shown}>
-              {`${shown}: not offered now`}
-            </NativeSelectOption>
-          )}
-          {providersOf(ai).map((provider) => {
-            const models = ai.models.filter(
-              (each) => each.provider === provider
-            );
-            const keyed = models.some((each) => each.keyed);
-            return (
-              <NativeSelectOptGroup
-                disabled={!keyed}
-                heading={
-                  keyed
-                    ? providerName(provider)
-                    : `${providerName(provider)}: not available, Grasp has no key for it there`
-                }
-                key={provider}
-              >
-                {models.map((each) => (
-                  <NativeSelectOption
-                    disabled={!each.keyed}
-                    key={each.model}
-                    value={each.model}
-                  >
-                    {optionWords(ai, each)}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelectOptGroup>
-            );
-          })}
-        </NativeSelect>
+          <ComboboxEmpty>No matching models</ComboboxEmpty>
+        </Combobox>
         <FieldDescription>
           {picked === undefined
-            ? "Its own AI’s calls on Grasp’s key go to this model, from the next call on."
-            : `Its calls run at ${picked.whereItRuns}, from the next call on. Prices are list prices, which its limit counts.`}
+            ? "Applies to the next request made on Grasp’s AI keys."
+            : `Runs on ${picked.whereItRuns}, starting with the next request. Monthly limits are calculated in USD at provider list prices.`}
         </FieldDescription>
       </Field>
       {fallback === null ? null : (
@@ -217,13 +230,13 @@ const ModelChoice = ({
             }}
             variant="outline"
           >
-            Leave it as it was
+            Reset
           </Button>
         ) : null}
         <Text color="muted" size="sm">
           {ai.chosen === null
-            ? "Nobody chose for it: it runs on the default."
-            : `Chosen: ${nameOf(ai, ai.chosen)}.`}
+            ? "Using the default model (no staff override)."
+            : `Selected: ${nameOf(ai, ai.chosen)}.`}
         </Text>
       </div>
     </div>
@@ -236,6 +249,55 @@ const isLimit = (limit: number | null): limit is number =>
   Number.isInteger(limit) &&
   limit >= 1 &&
   limit <= graspAi.maxMonthlyLimitUsd;
+
+/** What the limit does now, said so that the bar's colour isn't the only sign. */
+const limitLine = (reached: boolean, near: boolean): string => {
+  if (reached) {
+    return "Limit reached. Requests on Grasp’s AI are blocked until next month.";
+  }
+  return near
+    ? "Near the monthly limit. Requests on Grasp’s AI are blocked once the limit is reached until next month."
+    : "Requests on Grasp’s AI are blocked once the limit is reached until next month.";
+};
+
+/**
+ * This month's use of Grasp's AI against the limit that holds now, as a
+ * bar and in words: amber from the share Platform calls near its limit,
+ * red once it is reached and its calls are refused.
+ */
+const ThisMonth = ({ ai }: { ai: AdminGraspAi }) => {
+  const reached = ai.spentUsd >= ai.limitUsd;
+  const near = nearLimit({
+    clientId: "",
+    name: "",
+    thisMonth: 0,
+    lastMonth: 0,
+    graspAi: { spent: ai.spentUsd, limit: ai.limitUsd },
+  });
+  let variant: "default" | "warning" | "destructive" = "default";
+  if (reached) {
+    variant = "destructive";
+  } else if (near) {
+    variant = "warning";
+  }
+  return (
+    <div {...stylex.props(styles.meter)}>
+      <Progress
+        aria-label="Monthly Grasp AI spend against limit"
+        getAriaValueText={() =>
+          `${dollars(ai.spentUsd)} of ${dollarsWhole(ai.limitUsd)}`
+        }
+        max={ai.limitUsd}
+        size="sm"
+        value={Math.min(ai.spentUsd, ai.limitUsd)}
+        variant={variant}
+      />
+      <Text color="muted" size="sm">
+        {`Spent this month: ${dollars(ai.spentUsd)} of ${dollarsWhole(ai.limitUsd)} (${formatPercent(ai.spentUsd / ai.limitUsd)})${ai.limitChosen ? "" : " (default limit)"}. ${limitLine(reached, near)}`}
+      </Text>
+    </div>
+  );
+};
 
 /** Its monthly limit, against what this month came to, said before a lower one is saved. */
 const LimitChoice = ({
@@ -259,7 +321,7 @@ const LimitChoice = ({
         disabled={busy}
         style={styles.limit}
       >
-        <FieldLabel>Monthly limit</FieldLabel>
+        <FieldLabel>Monthly limit (USD)</FieldLabel>
         <NumberField
           format={{ maximumFractionDigits: 2 }}
           max={graspAi.maxMonthlyLimitUsd}
@@ -274,16 +336,14 @@ const LimitChoice = ({
         {changed && !valid ? (
           <FieldError
             match={true}
-          >{`A whole number of US dollars, from 1 to ${dollarsWhole(graspAi.maxMonthlyLimitUsd)}.`}</FieldError>
+          >{`Enter a whole US dollar amount from $1 to ${dollarsWhole(graspAi.maxMonthlyLimitUsd)}.`}</FieldError>
         ) : null}
       </Field>
-      <Text color="muted" size="sm">
-        {`This month its use of Grasp’s AI came to ${dollars(ai.spentUsd)} of ${dollarsWhole(ai.limitUsd)}${ai.limitChosen ? "" : ", the default limit"}. Past its limit, its calls on Grasp’s AI are refused until the next month.`}
-      </Text>
+      <ThisMonth ai={ai} />
       {overAlready ? (
         <Alert live="polite" variant="warning">
           <AlertDescription>
-            {`This month’s use, ${dollars(ai.spentUsd)}, is already at or over ${dollarsWhole(limit)}: once this is saved, its calls on Grasp’s AI are refused until the next month.`}
+            {`Spend this month (${dollars(ai.spentUsd)}) is already at or above ${dollarsWhole(limit)}. Saving this limit will block Grasp’s AI requests until next month.`}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -316,7 +376,7 @@ const LimitChoice = ({
             }}
             variant="outline"
           >
-            Leave it as it was
+            Reset
           </Button>
         ) : null}
       </div>
@@ -338,16 +398,16 @@ export const GraspAiSettings = ({
 }) => (
   <Part aria-labelledby="grasp-ai">
     <SectionHeader
-      description="The model its own AI runs on while it uses Grasp’s AI, and the most that may cost Grasp in a month. Its admins see both in its Grasp and choose neither."
+      description="Model and monthly USD spend cap for this organization when it uses Grasp’s AI keys instead of its own provider key. Organization admins can view both settings in their workspace, but only Grasp staff can change them."
       id="grasp-ai"
       title="Grasp’s AI"
     />
     {ai === undefined ? (
       <Empty align="start" size="sm">
         <EmptyHeader>
-          <EmptyTitle>Not chosen here yet</EmptyTitle>
+          <EmptyTitle>Not configurable on this release</EmptyTitle>
           <EmptyDescription>
-            {`This organization’s Grasp runs Grasp’s AI on the default model, with a limit of ${dollarsWhole(graspAi.monthlyLimitUsd)} a month, and can’t take a choice yet. Update its Grasp from Setup to choose for it.`}
+            {`This organization’s current release runs Grasp’s AI on the default model with a ${dollarsWhole(graspAi.monthlyLimitUsd)} monthly limit and does not support staff overrides yet. Update its release in Setup to configure these settings.`}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -355,8 +415,8 @@ export const GraspAiSettings = ({
     {ai === null ? (
       <Alert variant="warning">
         <AlertDescription>
-          Its Grasp couldn’t say which keys Grasp has there just now, so its
-          Grasp’s AI can’t be shown. Try again in a moment.
+          Could not check which Grasp AI keys are available for this
+          organization right now. Try again in a moment.
         </AlertDescription>
       </Alert>
     ) : null}
@@ -364,8 +424,8 @@ export const GraspAiSettings = ({
       <div {...stylex.props(styles.parts)}>
         {ai.source === "grasp" ? null : (
           <Text color="muted" size="sm">
-            Its AI runs on its own key now: these apply once its admins choose
-            Grasp’s AI.
+            This organization currently uses its own AI provider key. These
+            settings take effect if its admins switch to Grasp’s AI.
           </Text>
         )}
         <ModelChoice ai={ai} clientId={clientId} />

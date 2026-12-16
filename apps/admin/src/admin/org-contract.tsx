@@ -46,13 +46,12 @@ import type {
   Billing,
   BillingAccount,
   BillingInvoice,
-  Money,
 } from "../billing/billing.ts";
-import type { StripeReadError } from "../billing/stripe.ts";
 import { AgreementsAction } from "./agreements.tsx";
+import { moneyOf, stripeUnreadWords } from "./org-glance.ts";
 import { useOrganization } from "./organization.tsx";
 import { StripeLink } from "./stripe-link.tsx";
-import { addSecretStep, formatDate, formatList, money } from "./words.ts";
+import { addSecretStep, formatDate, money } from "./words.ts";
 
 const styles = stylex.create({
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
@@ -196,20 +195,6 @@ const Agreements = ({
   );
 };
 
-/** Amounts in one or more currencies, in a phrase. */
-const moneyOf = (amounts: readonly Money[]): string =>
-  formatList(amounts.map(({ amount, currency }) => money(amount, currency)));
-
-/** Why Stripe wasn't read now, as the rest of a sentence. */
-const unreadWords: Record<StripeReadError, string> = {
-  refused: "Stripe turned the admin’s key away",
-  not_found: "Stripe has no such customer",
-  invalid_answer: "what Stripe answered can’t be read",
-  too_many: "Stripe has more open invoices than the admin reads at once",
-  timeout: "Stripe didn’t answer in time",
-  no_answer: "the request to Stripe failed",
-};
-
 /** What Billing says in a line under its title. */
 const billingLine = (billing: Billing): string => {
   switch (billing.state) {
@@ -220,7 +205,7 @@ const billingLine = (billing: Billing): string => {
       return "Not linked to its customer in Stripe yet. Link it by the customer’s id, and this fills in by itself.";
     }
     case "unread": {
-      return `Stripe can’t be read for it now: ${unreadWords[billing.error]}.`;
+      return `Stripe can’t be read for it now: ${stripeUnreadWords[billing.error]}.`;
     }
     case "read": {
       const { open, overdue } = billing.account;
@@ -329,6 +314,7 @@ const BillingPart = ({
   return (
     <Part aria-labelledby="contract-billing">
       <SectionHeader
+        badge={<Badge variant="outline">Stripe</Badge>}
         description={billingLine(billing)}
         id="contract-billing"
         size="sm"
@@ -400,6 +386,7 @@ const StripeInvoices = ({ account }: { account: BillingAccount }) => {
   return (
     <Part aria-labelledby="contract-invoices">
       <SectionHeader
+        badge={<Badge variant="outline">Stripe</Badge>}
         description={description}
         id="contract-invoices"
         size="sm"

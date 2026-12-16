@@ -32,6 +32,7 @@ import type {
   PersonView,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import { Badge } from "@grasp-os/ui/components/badge";
+import { Button } from "@grasp-os/ui/components/button";
 import {
   ChartBar,
   ChartBarList,
@@ -43,6 +44,7 @@ import {
 } from "@grasp-os/ui/components/chart";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
@@ -56,17 +58,28 @@ import {
   Section as Part,
   SectionHeader,
 } from "@grasp-os/ui/components/section-header";
+import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
+import { ArrowRightIcon, Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ActionRows } from "./action-rows.tsx";
 import type { ActionColumn } from "./action-rows.tsx";
+import { Choice } from "./choice.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { CommandButton } from "./commands.tsx";
 import { Dot, markOf } from "./interview-parts.tsx";
+import { interviewNeeds, NeedsHere } from "./onboarding-needs.tsx";
+import {
+  personShows,
+  personShowWords,
+  showOf,
+  showsPerson,
+} from "./people-filter.ts";
+import type { PersonShow } from "./people-filter.ts";
 import { interviewDay } from "./standing.ts";
 import { NoTeams, OneTeam, TeamList } from "./teams.tsx";
 import { formatDate, interviewPhaseWords, linkWords } from "./words.ts";
@@ -85,14 +98,15 @@ const styles = stylex.create({
     gap: space["8"],
   },
   chart: { display: "flex", flexDirection: "column", gap: space["3"] },
-  // The search and how many it shows, at the end of the header.
-  search: {
+  // The search, then who it shows and which team: one row that wraps on a phone.
+  filters: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: space["3"],
+    gap: space["2"],
   },
   searchField: { width: { default: "100%", [media.sm]: "14rem" } },
+  choice: { width: { default: "100%", [media.sm]: "14rem" } },
   // All of them reminded at once: the line and its button.
   remind: {
     display: "flex",
@@ -128,21 +142,21 @@ const funnelSteps = ["asked", "out", "opened", "started", "talked"] as const;
 type FunnelStep = (typeof funnelSteps)[number];
 
 const funnelWords: Record<FunnelStep, string> = {
-  asked: "Asked",
-  out: "Link out",
+  asked: "Included",
+  out: "Link sent",
   opened: "Opened",
   started: "Started",
-  talked: "Talked",
+  talked: "Completed",
 };
 
 /** How far everyone has come, as five bars in their own order: each as long as its count. */
 const FunnelChart = ({ funnel }: { funnel: Funnel }) => (
   <div {...stylex.props(styles.chart)}>
     <Text size="sm" weight="medium">
-      How far everyone has come
+      Interview progress
     </Text>
     <ChartBarList
-      aria-label="How far everyone has come"
+      aria-label="Interview progress"
       config={{ people: { label: "People" } }}
       data={funnelSteps.map((step) => ({
         step: funnelWords[step],
@@ -150,7 +164,7 @@ const FunnelChart = ({ funnel }: { funnel: Funnel }) => (
       }))}
       nameKey="step"
       sortOrder="none"
-      summary={`${funnel.talked} of ${funnel.asked} asked have talked.`}
+      summary={`${funnel.talked} of ${funnel.asked} people completed their interview.`}
     />
   </div>
 );
@@ -164,12 +178,12 @@ const TalkedDays = ({ view, asked }: { view: OrgView; asked: number }) => {
     return (
       <div {...stylex.props(styles.chart)}>
         <Text size="sm" weight="medium">
-          Talked, day by day
+          Completed by day
         </Text>
         <Empty align="start" size="sm">
           <EmptyHeader>
             <EmptyDescription>
-              Starts the day the company tells its team.
+              Starts once the organization notifies its team.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -183,11 +197,11 @@ const TalkedDays = ({ view, asked }: { view: OrgView; asked: number }) => {
   return (
     <div {...stylex.props(styles.chart)}>
       <Text size="sm" weight="medium">
-        {`Talked, day by day: ${line}`}
+        {`Completed by day: ${line}`}
       </Text>
       <ChartContainer
-        aria-label="Talked by each day"
-        config={{ talked: { label: "Talked by then" } }}
+        aria-label="Completed interviews by day"
+        config={{ talked: { label: "Completed" } }}
         data={days.map((each) => ({
           day: dayDate(view, each.day),
           talked: each.total ?? 0,
@@ -202,6 +216,81 @@ const TalkedDays = ({ view, asked }: { view: OrgView; asked: number }) => {
         <ChartTooltip />
       </ChartContainer>
     </div>
+  );
+};
+
+/** `count` of `total` as a whole percentage; none of none is none. */
+const shareOf = (count: number, total: number): string =>
+  total === 0 ? "0%" : `${Math.round((count / total) * 100)}%`;
+
+/**
+ * Where the people who are asked stand now, across every team that takes
+ * part: who talked, who started and didn't finish, whose link is out
+ * unused, and who can still get the one reminder, with the way to them.
+ */
+const NowFigures = ({
+  view,
+  funnel,
+  clientId,
+}: {
+  view: OrgView;
+  funnel: Funnel;
+  clientId: string;
+}) => {
+  const asked = view.people.filter((each) => each.state !== "away");
+  const started = asked.filter(
+    (each) => each.state === "progress" || each.state === "incomplete"
+  ).length;
+  const unused = asked.filter(
+    (each) =>
+      each.state === "invited" ||
+      each.state === "opened" ||
+      each.state === "expired"
+  ).length;
+  const remind = view.closed ? 0 : funnel.toRemind.length;
+  return (
+    <>
+      <StatGroup
+        aria-label={`Current interview status for ${funnel.asked} people`}
+        columns={4}
+      >
+        <Stat
+          change={`${shareOf(funnel.talked, funnel.asked)} of ${funnel.asked} people`}
+          label="Completed"
+          value={String(funnel.talked)}
+        />
+        <Stat
+          change="Talking now or stopped halfway"
+          label="In progress"
+          value={String(started)}
+        />
+        <Stat
+          change="Link sent, not started"
+          label="Not started"
+          value={String(unused)}
+        />
+        <Stat
+          change="Haven’t received their one reminder yet"
+          label="Can be reminded"
+          value={String(remind)}
+          variant={remind > 0 ? "warning" : "default"}
+        />
+      </StatGroup>
+      {remind > 0 ? (
+        <span>
+          <Button asChild size="sm" variant="outline">
+            <Link
+              params={{ clientId }}
+              search={{ show: "remind" }}
+              to="/organizations/$clientId/interviews/people"
+            >
+              View who can be reminded
+              <Icon icon={ArrowRightIcon} />
+            </Link>
+          </Button>
+        </span>
+      ) : null}
+    </>
   );
 };
 
@@ -237,24 +326,33 @@ export const InterviewTeams = ({
   const funnel = funnelOf(view);
   // The links close at the end of the plan's last day, counting its first as day 0.
   const lastDay = dayDate(view, listenDays(view.org) - 1);
-  let links = "The links go out once the company has told its team.";
+  let links = "Links go out once the organization notifies its team.";
   if (view.closed) {
-    links = `The links closed after ${lastDay}.`;
+    links = `Links closed after ${lastDay}.`;
   } else if (view.told) {
-    links = `The links work until ${lastDay}.`;
+    links = `Links stay open until ${lastDay}.`;
   }
   return (
     <div {...stylex.props(styles.parts)}>
+      <NeedsHere
+        clientId={clientId}
+        id="interview-needs"
+        kinds={interviewNeeds}
+        view={view}
+      />
       <Part aria-labelledby="standing">
         <SectionHeader
-          description={`One reminder after ${REMIND_AFTER} working days, then nothing. ${links}`}
+          description={`One reminder after ${REMIND_AFTER} working days, then no more. ${links}`}
           id="standing"
-          title="Where everyone stands"
+          title="Interview overview"
           variant="group"
         />
-        <div {...stylex.props(styles.charts)}>
-          <FunnelChart funnel={funnel} />
-          <TalkedDays asked={funnel.asked} view={view} />
+        <div {...stylex.props(styles.part)}>
+          <NowFigures clientId={clientId} funnel={funnel} view={view} />
+          <div {...stylex.props(styles.charts)}>
+            <FunnelChart funnel={funnel} />
+            <TalkedDays asked={funnel.asked} view={view} />
+          </div>
         </div>
       </Part>
       <TeamList chart={chart} clientId={clientId} view={view} />
@@ -282,16 +380,16 @@ const lastOf = (view: OrgView, each: PersonView): string => {
 const besideOf = (each: PersonView, link: AdminLink | undefined): string => {
   const failed = link?.failedMail ?? null;
   if (failed !== null) {
-    const mail = failed.kind === "reminder" ? "reminder" : "link";
-    return `Their ${mail} failed on ${formatDate(failed.at)}: ${failed.reason ?? "no reason given"}`;
+    const mail = failed.kind === "reminder" ? "Reminder" : "Invite";
+    return `${mail} email failed on ${formatDate(failed.at)}: ${failed.reason ?? "no reason given"}`;
   }
   if (each.deleted) {
-    return "Deleted because they asked";
+    return "Deleted at their request";
   }
   if (each.stoppedAt !== null) {
     return interviewPhaseWords[each.stoppedAt];
   }
-  return each.out ? "Team does not take part" : "";
+  return each.out ? "Team not included" : "";
 };
 
 /**
@@ -329,9 +427,9 @@ const PersonActions = ({
             type: "onboarding.send_mail_again",
             payload: { person: id },
           }}
-          label={`Send ${name}’s mail again`}
+          label={`Resend email to ${name}`}
         >
-          Send again
+          Resend email
         </CommandButton>
       ) : null}
       <CommandMenu
@@ -341,21 +439,21 @@ const PersonActions = ({
             ? []
             : [
                 {
-                  words: "New start",
+                  words: "Reset interview",
                   command: {
                     type: "onboarding.new_start",
                     payload: { person: id },
                   },
                   confirm: {
-                    title: `Give ${name} a new start?`,
+                    title: `Reset ${name}’s interview?`,
                     description:
-                      "What they said so far is deleted, and their link opens for the next account that signs in with the address on the list. Do this only when they asked.",
-                    action: "Delete and start over",
+                      "This deletes everything they’ve said so far and reopens their link for the next person who signs in with their email address. Only do this if they asked.",
+                    action: "Delete and reset",
                   },
                 },
               ]
         }
-        label={`More for ${name}`}
+        label={`More actions for ${name}`}
       />
     </span>
   );
@@ -415,14 +513,14 @@ const personColumns: readonly ActionColumn<PersonRow>[] = [
   { id: "team", head: "Team", cell: (row) => row.team },
   {
     id: "stands",
-    head: "Where the link stands",
+    head: "Status",
     cell: (row) => <PersonStands row={row} />,
     wrap: true,
     fact: standsFact,
   },
   {
     id: "last",
-    head: "Last",
+    head: "Last activity",
     cell: (row) => row.last,
     fact: (row) => (row.last === "" ? null : row.last),
   },
@@ -449,24 +547,12 @@ const personColumns: readonly ActionColumn<PersonRow>[] = [
   },
   {
     id: "feedback",
-    head: "What they said about it",
+    head: "Feedback",
     cell: (row) => row.feedback,
     wrap: true,
     fact: (row) => (row.feedback === "" ? null : `“${row.feedback}”`),
   },
 ];
-
-/** How the interviews were rated: the average of those who gave one, and how many did; none before anyone did. */
-const ratingsOf = (view: OrgView): string | null => {
-  const given = view.interviews.flatMap(({ rating }) =>
-    rating === null ? [] : [rating]
-  );
-  if (given.length === 0) {
-    return null;
-  }
-  const average = given.reduce((sum, each) => sum + each, 0) / given.length;
-  return `Rated ${average.toFixed(1)} of 5 by ${String(given.length)} ${given.length === 1 ? "person" : "people"}`;
-};
 
 const personName = (row: PersonRow) => <PersonName row={row} />;
 
@@ -478,19 +564,33 @@ const personActions = (row: PersonRow) => (
   />
 );
 
+/** Who People shows: a state, and one team; everyone in every team when neither is set. */
+export interface PeopleFilter {
+  show: PersonShow;
+  /** A team's id; every team when none. */
+  team: string | undefined;
+}
+
 /**
  * Where every person stands with their link, by name: for Grasp only.
- * The company never sees this list: it gets numbers per team.
+ * The company never sees this list: it gets numbers per team. Narrowed by
+ * a state that asks something of Grasp and by team (`filter`, kept in the
+ * address so a need can link to it), and searched by name or team; each
+ * state's count is over everyone, whatever the list shows.
  */
 export const InterviewPeople = ({
   view,
   clientId,
   links,
+  filter,
+  onFilterChange,
 }: {
   view: OrgView;
   clientId: string;
   /** Each link as core sends it: whose mail failed. */
   links: readonly AdminLink[];
+  filter: PeopleFilter;
+  onFilterChange: (filter: PeopleFilter) => void;
 }) => {
   const [query, setQuery] = useState("");
   if (view.people.length === 0) {
@@ -499,8 +599,8 @@ export const InterviewPeople = ({
         <EmptyHeader>
           <EmptyTitle>No people yet</EmptyTitle>
           <EmptyDescription>
-            Names come with the company’s own list. Until it is in, nobody is
-            known here.
+            People appear here once the organization’s admin uploads the staff
+            list during onboarding.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -512,26 +612,62 @@ export const InterviewPeople = ({
   const interviewOf = new Map(
     view.interviews.map((interview) => [interview.id, interview])
   );
-  // Everyone who can still have the one reminder, whatever the search shows.
-  const reminders = view.closed
-    ? []
-    : view.people
-        .filter((each) => each.mayRemind)
-        .map((each) => each.person.id);
-  const ratings = ratingsOf(view);
+  const factsOf = (each: PersonView) => ({
+    failed: (linkOf.get(each.person.id)?.failedMail ?? null) !== null,
+    closed: view.closed,
+  });
+  // Everyone who can still have the one reminder, whatever the list shows.
+  const reminders = view.people
+    .filter((each) => showsPerson("remind", each, factsOf(each)))
+    .map((each) => each.person.id);
+  const counts = new Map(
+    personShows.map((show) => [
+      show,
+      view.people.filter((each) => showsPerson(show, each, factsOf(each)))
+        .length,
+    ])
+  );
+  const showItems = personShows
+    .filter(
+      (show) =>
+        show === "all" || show === filter.show || (counts.get(show) ?? 0) > 0
+    )
+    .map((show) => ({
+      value: show,
+      label: `${personShowWords[show]} (${String(counts.get(show) ?? 0)})`,
+    }));
+  const teamItems = [
+    { value: "", label: "All teams" },
+    ...view.teams
+      .filter((team) => team.people.length > 0)
+      .map((team) => ({ value: team.team.id, label: team.team.name })),
+  ];
+  const team = teams.has(filter.team ?? "") ? filter.team : undefined;
   const wanted = query.trim().toLowerCase();
   const shown = view.people.filter(
-    (each) => wanted === "" || each.person.name.toLowerCase().includes(wanted)
+    (each) =>
+      showsPerson(filter.show, each, factsOf(each)) &&
+      (team === undefined || each.person.team === team) &&
+      (wanted === "" ||
+        each.person.name.toLowerCase().includes(wanted) ||
+        (teams.get(each.person.team)?.team.name.toLowerCase() ?? "").includes(
+          wanted
+        ))
   );
+  const narrowed = filter.show !== "all" || team !== undefined || wanted !== "";
+  const clear = () => {
+    setQuery("");
+    onFilterChange({ show: "all", team: undefined });
+  };
   const rows = shown.map((each): PersonRow => {
-    const team = teams.get(each.person.team);
+    const ownTeam = teams.get(each.person.team);
     const link = linkOf.get(each.person.id);
     const interview = interviewOf.get(each.person.id);
     return {
       each,
       clientId,
-      team: team?.team.name ?? "",
-      lead: each.person.lead && (team?.lead ?? null) !== null,
+      team: ownTeam?.team.name ?? "",
+      lead: each.person.lead && (ownTeam?.lead ?? null) !== null,
       link,
       stands:
         each.out && each.state === "away" ? "Not asked" : linkWords[each.state],
@@ -552,32 +688,7 @@ export const InterviewPeople = ({
   return (
     <Part aria-labelledby="people">
       <SectionHeader
-        actions={
-          <span {...stylex.props(styles.search)}>
-            <span aria-live="polite">
-              <Text color="muted" size="sm">
-                {ratings === null
-                  ? `${shown.length} of ${view.people.length} people`
-                  : `${shown.length} of ${view.people.length} people · ${ratings}`}
-              </Text>
-            </span>
-            <InputGroup style={styles.searchField}>
-              <InputGroupInput
-                aria-label="Search people"
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                }}
-                placeholder="Search by name"
-                type="search"
-                value={query}
-              />
-              <InputGroupAddon>
-                <Icon icon={SearchIcon} />
-              </InputGroupAddon>
-            </InputGroup>
-          </span>
-        }
-        description="By name, for Grasp only: the company sees numbers per team. What anyone said stays in the company’s own Grasp."
+        description="Visible to Grasp staff only. The organization sees team totals, and interview transcripts stay in the organization’s Grasp."
         id="people"
         title="People"
         variant="group"
@@ -587,7 +698,7 @@ export const InterviewPeople = ({
         {reminders.length > 1 ? (
           <div {...stylex.props(styles.remind)}>
             <Text color="muted" size="sm">
-              {`${reminders.length} people can still be reminded, once each.`}
+              {`${reminders.length} people can still be sent their one reminder.`}
             </Text>
             <CommandButton
               clientId={clientId}
@@ -600,17 +711,83 @@ export const InterviewPeople = ({
             </CommandButton>
           </div>
         ) : null}
+        <div {...stylex.props(styles.filters)}>
+          <InputGroup style={styles.searchField}>
+            <InputGroupInput
+              aria-label="Search people"
+              onChange={(event) => {
+                setQuery(event.target.value);
+              }}
+              placeholder="Search by name or team"
+              type="search"
+              value={query}
+            />
+            <InputGroupAddon>
+              <Icon icon={SearchIcon} />
+            </InputGroupAddon>
+          </InputGroup>
+          <span {...stylex.props(styles.choice)}>
+            <Choice
+              items={showItems}
+              label="Show"
+              onValueChange={(value) => {
+                onFilterChange({
+                  show: showOf(value) ?? "all",
+                  team,
+                });
+              }}
+              size="sm"
+              value={filter.show}
+            />
+          </span>
+          {teamItems.length > 2 ? (
+            <span {...stylex.props(styles.choice)}>
+              <Choice
+                items={teamItems}
+                label="Team"
+                onValueChange={(value) => {
+                  onFilterChange({
+                    show: filter.show,
+                    team: value === "" ? undefined : value,
+                  });
+                }}
+                size="sm"
+                value={team ?? ""}
+              />
+            </span>
+          ) : null}
+        </div>
+        <div {...stylex.props(styles.remind)}>
+          <span aria-live="polite">
+            <Text color="muted" size="sm">
+              {`Showing ${shown.length} of ${view.people.length} people`}
+            </Text>
+          </span>
+          {narrowed && rows.length > 0 ? (
+            <Button onClick={clear} size="sm" variant="ghost">
+              Clear filters
+            </Button>
+          ) : null}
+        </div>
         {rows.length === 0 ? (
           <Empty align="start" size="sm">
             <EmptyHeader>
-              <EmptyDescription>Nobody matches.</EmptyDescription>
+              <EmptyTitle>No matching people</EmptyTitle>
+              <EmptyDescription>
+                Try a different name, status or team.
+              </EmptyDescription>
             </EmptyHeader>
+            <EmptyContent>
+              <Button onClick={clear} size="sm" variant="outline">
+                Clear filters
+              </Button>
+            </EmptyContent>
           </Empty>
         ) : (
           // A person opens nothing of their own: each row holds what Grasp can do for them.
           <ActionRows
             actions={personActions}
-            actionsHead="What Grasp can do"
+            actionsHead="Actions"
             columns={personColumns}
             label="People"
             name={personName}

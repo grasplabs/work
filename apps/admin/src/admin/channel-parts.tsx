@@ -32,18 +32,16 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
+import { Combobox } from "@grasp-os/ui/components/combobox";
 import {
   Item,
+  ItemActions,
   ItemContent,
   ItemDescription,
   ItemGroup,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@grasp-os/ui/components/native-select";
 import {
   Meter,
   MeterLabel,
@@ -65,6 +63,7 @@ import { fetchChannels } from "./deployer-reads.ts";
 import { formatTime } from "./format.ts";
 import { useLive } from "./live.tsx";
 import { EmptyPart, PagePart, PartNote } from "./page-part.tsx";
+import { FindBar, NoMatch, useFind } from "./platform-find.tsx";
 import { clientStateWords } from "./platform-parts.tsx";
 import { clientWords, rolloutWords } from "./rollout-words.ts";
 import { actorWords } from "./setup-history.ts";
@@ -90,7 +89,8 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  select: { width: "11rem" },
+  // The release to move to: a field's width, giving some up on a phone.
+  release: { width: "12rem", minWidth: "8rem", flexShrink: 1 },
   stands: {
     display: "flex",
     alignItems: "center",
@@ -113,8 +113,8 @@ const styles = stylex.create({
 /** What a channel with no release yet says. */
 const emptyWords = (channel: ChannelProgress["channel"]): string =>
   channel === "edge"
-    ? "No release yet: Edge takes each new release as the admin imports it."
-    : `No release yet. Promote a release to ${channelWords[channel]} first: its organizations wait until then.`;
+    ? "No release assigned. Edge automatically receives each new release imported by the admin."
+    : `No release assigned. Promote a release to ${channelWords[channel]} before organizations on this channel receive updates.`;
 
 /** One company of a channel, a row to its Setup: where it stands, and why. */
 const ClientLine = ({ client, now }: { client: ClientProgress; now: Date }) => (
@@ -185,6 +185,8 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
   const { busy, failure, run } = useRolloutAction();
   // The release chosen, while the question stands.
   const [asking, setAsking] = useState<string | null>(null);
+  // The release staff picked, while the channel may still take it.
+  const [chosen, setChosen] = useState<string | null>(null);
   if (channel.promotable.length === 0) {
     return null;
   }
@@ -207,33 +209,44 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
         )
     );
   };
+  // The release offered first is the newest it may take, until staff choose another.
+  const [firstOffered] = channel.promotable;
+  const release = channel.promotable.some(
+    ({ releaseId }) => releaseId === chosen
+  )
+    ? chosen
+    : (firstOffered?.releaseId ?? null);
   return (
     <form
       {...stylex.props(styles.promote)}
       onSubmit={(event) => {
         event.preventDefault();
-        const releaseId = new FormData(event.currentTarget).get("releaseId");
-        if (typeof releaseId !== "string") {
-          return;
+        if (release !== null) {
+          setAsking(release);
         }
-        setAsking(releaseId);
       }}
     >
-      <NativeSelect
+      <Combobox
         aria-label={`Release for ${name}`}
         id={`promote-${channel.channel}`}
-        name="releaseId"
+        items={channel.promotable.map(({ releaseId, back: before }) => ({
+          value: releaseId,
+          label: before ? `${releaseId} (rollback)` : releaseId,
+          ...(before ? { description: `Previously on ${name}` } : {}),
+        }))}
+        onValueChange={(value) => {
+          if (value !== null) {
+            setChosen(value);
+          }
+        }}
+        placeholder="Select a release"
         size="sm"
-        style={styles.select}
-      >
-        {channel.promotable.map(({ releaseId, back: before }) => (
-          <NativeSelectOption key={releaseId} value={releaseId}>
-            {before ? `${releaseId} (back)` : releaseId}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+        style={styles.release}
+        triggerLabel="Show available releases"
+        value={release}
+      />
       <Button disabled={busy} size="sm" type="submit" variant="outline">
-        {back ? "Set back" : "Promote"}
+        {back ? "Roll back" : "Promote"}
       </Button>
       {stable ? (
         <ChangeDialog
@@ -266,8 +279,8 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
           open={asking !== null}
         >
           <ConfirmMove
-            action={back ? "Set back" : "Promote"}
-            description={`${organizations(channel.following)} on ${name} ${channel.following === 1 ? "moves" : "move"} to ${asking ?? ""}, in stages. Organizations pinned to a release of their own stay on it.`}
+            action={back ? "Roll back" : "Promote"}
+            description={`${organizations(channel.following)} on ${name} will ${back ? "roll back" : "update"} to ${asking ?? ""} in stages. Pinned organizations stay on their pinned release.`}
             onConfirm={() => {
               if (asking !== null) {
                 promote(asking, channel.releaseId);
@@ -275,7 +288,7 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
             }}
             title={
               back
-                ? `Set ${name} back to ${asking ?? ""}?`
+                ? `Roll back ${name} to ${asking ?? ""}?`
                 : `Promote ${asking ?? ""} to ${name}?`
             }
           />
@@ -307,7 +320,7 @@ const Resume = ({ channel }: { channel: ChannelProgress }) => {
         </AlertDialogTrigger>
         <ConfirmMove
           action="Resume"
-          description={`${organizations(failed)} on ${name} whose deploy failed ${failed === 1 ? "tries" : "try"} again, each with the release it was being given, and new deploys start again.`}
+          description={`Retries failed deploys for ${organizations(failed)} on ${name} using each organization's target release, and resumes queued deploys.`}
           onConfirm={() => {
             void run(
               async () =>
@@ -322,7 +335,7 @@ const Resume = ({ channel }: { channel: ChannelProgress }) => {
                 )
             );
           }}
-          title={`Resume ${name}’s rollout?`}
+          title={`Resume ${name} rollout?`}
         />
       </AlertDialog>
       <Failure failure={failure} />
@@ -352,7 +365,7 @@ export const openWords = (
     }
     return state === "window"
       ? [
-          `${count} ${plural(count, "waiting for its window", "waiting for their windows")}`,
+          `${count} ${plural(count, "waiting for maintenance window", "waiting for maintenance windows")}`,
         ]
       : [`${count} ${clientStateWords[state].toLowerCase()}`];
   });
@@ -363,7 +376,9 @@ export const openWords = (
  * A channel's companies, folded under one line that says how many there
  * are and where they stand. Open from the start while a deploy moves or
  * failed, which is when each company's state is what the page is opened
- * for. Kept on the page while folded: found by its search.
+ * for. Kept on the page while folded: found by its search. A long list
+ * offers a search by name and a filter by where each stands, in the
+ * rollout's own order.
  */
 const ChannelClients = ({ channel }: { channel: ChannelProgress }) => {
   const now = channel.readAt;
@@ -372,6 +387,19 @@ const ChannelClients = ({ channel }: { channel: ChannelProgress }) => {
     ({ state }) =>
       state === "failed" || state === "deploying" || state === "waiting"
   );
+  const find = useFind({
+    rows: clients,
+    textOf: (client) => [client.name, client.running, client.pinnedReleaseId],
+    filter: {
+      label: "Show",
+      all: "All organizations",
+      kinds: [...openStates, "up_to_date" as const].map((state) => ({
+        value: state,
+        label: clientStateWords[state],
+      })),
+      kindsOf: (client) => [client.state],
+    },
+  });
   return (
     <Collapsible defaultOpen={moving}>
       <CollapsibleTrigger>
@@ -391,18 +419,57 @@ const ChannelClients = ({ channel }: { channel: ChannelProgress }) => {
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <ItemGroup separated>
-          {clients.map((client) => (
-            <ClientLine client={client} key={client.id} now={now} />
-          ))}
-        </ItemGroup>
+        <div {...stylex.props(styles.channel)}>
+          {find.offered ? (
+            <FindBar
+              noun={["organization", "organizations"]}
+              placeholder="Organization or release"
+              search={`Search ${channelWords[channel.channel]} organizations`}
+              find={find}
+            />
+          ) : null}
+          {find.shown.length === 0 ? (
+            <NoMatch>No matching organizations on this channel.</NoMatch>
+          ) : (
+            <ItemGroup separated>
+              {find.shown.map((client) => (
+                <ClientLine client={client} key={client.id} now={now} />
+              ))}
+            </ItemGroup>
+          )}
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );
 };
 
-/** A channel's release under its name: its id, to its page, and its title. */
-const ReleaseLine = ({ channel }: { channel: ChannelProgress }) => {
+/** When a channel took its release, and who set it, as the audit log keeps it: null once that's older than the history read. */
+const sinceWords = (
+  channel: ChannelProgress,
+  history: readonly PromotionEvent[]
+): string | null => {
+  const set = history.find(
+    (event) =>
+      event.channel === channel.channel && event.releaseId === channel.releaseId
+  );
+  if (set === undefined) {
+    return null;
+  }
+  const by =
+    set.actor === "system"
+      ? "imported automatically"
+      : `${set.back ? "rolled back" : "set"} by ${set.actor}`;
+  return `Active since ${formatTime(set.at)} UTC · ${by}`;
+};
+
+/** A channel's release under its name: its id, to its page, its title, and since when. */
+const ReleaseLine = ({
+  channel,
+  since,
+}: {
+  channel: ChannelProgress;
+  since: string | null;
+}) => {
   if (channel.releaseId === null) {
     return emptyWords(channel.channel);
   }
@@ -418,6 +485,12 @@ const ReleaseLine = ({ channel }: { channel: ChannelProgress }) => {
         </RouterLink>
       </Link>
       {title === "" ? null : ` · ${title}`}
+      {since === null ? null : (
+        <>
+          <br />
+          {since}
+        </>
+      )}
     </>
   );
 };
@@ -465,7 +538,7 @@ const ChannelBadge = ({ channel }: { channel: ChannelProgress }) => {
     return <Badge variant="destructive">Halted</Badge>;
   }
   if (channel.waitsForAdmin) {
-    return <Badge variant="warning">Waits for admin update</Badge>;
+    return <Badge variant="warning">Waiting for admin update</Badge>;
   }
   if (channel.rollout?.status === "running") {
     return (
@@ -486,7 +559,13 @@ const ChannelBadge = ({ channel }: { channel: ChannelProgress }) => {
  * one line, how many of its companies run that release, and its companies
  * folded under that.
  */
-const ChannelPart = ({ channel }: { channel: ChannelProgress }) => {
+const ChannelPart = ({
+  channel,
+  history,
+}: {
+  channel: ChannelProgress;
+  history: readonly PromotionEvent[];
+}) => {
   const name = channelWords[channel.channel];
   const heading = `channel-${channel.channel}`;
   const actions =
@@ -501,7 +580,9 @@ const ChannelPart = ({ channel }: { channel: ChannelProgress }) => {
       <SectionHeader
         actions={actions}
         badge={<ChannelBadge channel={channel} />}
-        description={<ReleaseLine channel={channel} />}
+        description={
+          <ReleaseLine channel={channel} since={sinceWords(channel, history)} />
+        }
         headingLevel={3}
         id={heading}
         size="sm"
@@ -512,7 +593,7 @@ const ChannelPart = ({ channel }: { channel: ChannelProgress }) => {
         <RolloutLines readAt={channel.readAt} rollout={channel.rollout} />
       )}
       {channel.clients.length === 0 ? (
-        <PartNote>No organization follows it.</PartNote>
+        <PartNote>No organizations on this channel.</PartNote>
       ) : (
         <div {...stylex.props(styles.channel)}>
           {channel.releaseId === null || channel.following === 0 ? null : (
@@ -582,12 +663,15 @@ export const useFollowDeploys = (
 export const Channels = ({
   id,
   channels,
+  history,
 }: {
   id: string;
   channels: readonly ChannelProgress[];
+  /** The latest changes of a channel's release: when each took the one it has. */
+  history: readonly PromotionEvent[];
 }) => (
   <PagePart
-    description="Every organization follows one. Edge takes each release as the admin imports it; staff promote it to Beta, then to Stable."
+    description="Each organization follows one channel. Edge receives imported releases automatically. Staff promote releases from Edge to Beta, then to Stable."
     id={id}
     title="Channels"
   >
@@ -595,46 +679,95 @@ export const Channels = ({
       {channels.map((channel, at) => (
         <div key={channel.channel} {...stylex.props(styles.channel)}>
           {at === 0 ? null : <Separator />}
-          <ChannelPart channel={channel} />
+          <ChannelPart channel={channel} history={history} />
         </div>
       ))}
     </div>
   </PagePart>
 );
 
-/** The latest changes of a channel's release, the newest first, as the audit log keeps it. */
+/** How many changes show before the rest are a click away. */
+const changesShownFirst = 6;
+
+/** A change of a channel's release, as a list keys it. */
+const keyOf = (event: PromotionEvent): string =>
+  `${event.at.getTime()}-${event.channel}-${event.releaseId}`;
+
+/** One change of a channel's release, a row to the release it set. */
+const ChangeRow = ({ event }: { event: PromotionEvent }) => (
+  <Item asChild size="sm">
+    <RouterLink
+      params={{ releaseId: event.releaseId }}
+      to="/platform/releases/$releaseId"
+    >
+      <ItemContent>
+        <ItemTitle>
+          {`${channelWords[event.channel]} ${event.back ? "rolled back" : "set"} to ${event.releaseId}`}
+        </ItemTitle>
+        <ItemDescription>
+          {[
+            event.from === null ? null : `From ${event.from}`,
+            actorWords(event.actor),
+            `${formatTime(event.at)} UTC`,
+          ]
+            .filter((part) => part !== null)
+            .join(" · ")}
+        </ItemDescription>
+      </ItemContent>
+      {event.back ? (
+        <ItemActions>
+          <Badge size="sm" variant="warning">
+            Rollback
+          </Badge>
+        </ItemActions>
+      ) : null}
+    </RouterLink>
+  </Item>
+);
+
+/**
+ * The latest changes of a channel's release, the newest first, as the
+ * audit log keeps it, each a row to the release it set: the first few,
+ * the rest folded under a line that counts them.
+ */
 export const RecentChanges = ({
   history,
 }: {
   history: readonly PromotionEvent[];
-}) => (
-  <PagePart id="changes" title="Recent changes">
-    {history.length === 0 ? (
-      <EmptyPart>No release has gone to a channel yet.</EmptyPart>
-    ) : (
-      <ItemGroup aria-labelledby="changes" separated>
-        {history.map((event) => (
-          <Item
-            key={`${event.at.getTime()}-${event.channel}-${event.releaseId}`}
-            size="sm"
-          >
-            <ItemContent>
-              <ItemTitle>
-                {`${channelWords[event.channel]} ${event.back ? "set back" : "set"} to ${event.releaseId}`}
-              </ItemTitle>
-              <ItemDescription>
-                {[
-                  event.from === null ? null : `From ${event.from}`,
-                  actorWords(event.actor),
-                  `${formatTime(event.at)} UTC`,
-                ]
-                  .filter((part) => part !== null)
-                  .join(" · ")}
-              </ItemDescription>
-            </ItemContent>
-          </Item>
-        ))}
-      </ItemGroup>
-    )}
-  </PagePart>
-);
+}) => {
+  const first = history.slice(0, changesShownFirst);
+  const more = history.slice(changesShownFirst);
+  return (
+    <PagePart
+      description="Recent channel release promotions and rollbacks, newest first."
+      id="changes"
+      title="Recent changes"
+    >
+      {history.length === 0 ? (
+        <EmptyPart>No releases have been assigned to a channel yet.</EmptyPart>
+      ) : (
+        <div {...stylex.props(styles.channel)}>
+          <ItemGroup aria-labelledby="changes" separated>
+            {first.map((event) => (
+              <ChangeRow event={event} key={keyOf(event)} />
+            ))}
+          </ItemGroup>
+          {more.length === 0 ? null : (
+            <Collapsible>
+              <CollapsibleTrigger>
+                {`${more.length} older ${plural(more.length, "change", "changes")}`}
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <ItemGroup aria-label="Older changes" separated>
+                  {more.map((event) => (
+                    <ChangeRow event={event} key={keyOf(event)} />
+                  ))}
+                </ItemGroup>
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+        </div>
+      )}
+    </PagePart>
+  );
+};

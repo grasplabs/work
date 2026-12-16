@@ -109,11 +109,11 @@ export const deployWords: Record<DeployStatus, string> = {
 };
 
 const driftWords: Record<ClientDriftState, string> = {
-  in_sync: "In sync: it runs what the admin made live",
-  drifted: "Runs another version than the admin made live",
-  split: "Runs two versions at once",
-  off_pin: "Runs another release than it is pinned to",
-  unknown: "Not known: nothing is live yet, or its account didn’t answer",
+  in_sync: "In sync: running the deployed version",
+  drifted: "Drifted: running a different version than recorded",
+  split: "Split: running two versions at once",
+  off_pin: "Off pin: running a different release than pinned",
+  unknown: "Unknown: nothing is live yet, or Cloudflare could not be read",
 };
 
 // What the admin's records say, worked out.
@@ -139,14 +139,14 @@ const botSecretWarnDays = 30;
 /** How long until its Teams bot's secret expires, `days` from now, as a sentence. */
 const botSecretWords = (days: number): string => {
   if (days > 1) {
-    return `Its Teams bot's secret expires in ${days} days.`;
+    return `Teams bot client secret expires in ${days} days.`;
   }
   if (days === 1) {
-    return "Its Teams bot's secret expires tomorrow.";
+    return "Teams bot client secret expires tomorrow.";
   }
   return days === 0
-    ? "Its Teams bot's secret expires today: Stephen stops answering in Teams once it has."
-    : "Its Teams bot's secret has expired: Stephen can't answer in Teams.";
+    ? "Teams bot client secret expires today. Stephen will stop answering in Teams once it expires."
+    : "Teams bot client secret has expired. Stephen cannot answer in Teams.";
 };
 
 /** What a live company's chat apps need: a new bot secret soon. */
@@ -277,11 +277,12 @@ const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
   }
   if (need.kind === "provisioning") {
     const { view } = need;
+    const label = view.state.setup === "returning" ? "Restore" : "Setup";
     return view.stopped === null ? (
-      "Stopped: Grasp is retrying it by itself."
+      `${label} stopped. Grasp is retrying automatically.`
     ) : (
       <>
-        {`Stopped after its ${view.stopped.step} step; Grasp is retrying it by itself: `}
+        {`${label} stopped after the ${view.stopped.step} step. Grasp is retrying automatically: `}
         <ErrorCode code={view.stopped.error} />
         {` ${stopWords(view.stopped.error)}`}
       </>
@@ -292,27 +293,27 @@ const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
   }
   if (need.kind === "deploy") {
     const { deploy } = need;
-    const what = `Its deploy of ${deploy.releaseId} failed`;
+    const what = `Deploy of ${deploy.releaseId} failed`;
     return deploy.error === null ? (
-      `${what}: retry it once what stopped it is fixed.`
+      `${what}. Retry once the underlying issue is fixed.`
     ) : (
       <>
         {`${what}: `}
         <ErrorCode code={deploy.error} />
-        {` ${stopWords(deploy.error)} Retry it once what stopped it is fixed.`}
+        {` ${stopWords(deploy.error)} Retry once the underlying issue is fixed.`}
       </>
     );
   }
   if (need.kind === "secrets") {
-    return "New secrets wait to reach it: the next deploy carries them.";
+    return "Rotated secrets are waiting for the next deploy to take effect.";
   }
   if (need.kind === "settings") {
-    return "Changed settings wait to reach it: the next deploy carries them.";
+    return "Saved settings are waiting for the next deploy to take effect.";
   }
   if (need.kind === "teams_bot_secret") {
-    return `${botSecretWords(need.days)} Mint a new client secret for its bot in its own Entra and set it under Its Teams bot, with the day it expires.`;
+    return `${botSecretWords(need.days)} Create a new client secret in this organization's Entra tenant, then save it and its expiry date under Teams bot in Settings.`;
   }
-  return `${need.over === 1 ? "One of Stephen's signals is" : `${need.over} of Stephen's signals are`} over its bar: see Stephen below.`;
+  return `${need.over === 1 ? "One Stephen health signal is" : `${need.over} Stephen health signals are`} above threshold. See Stephen below.`;
 };
 
 /** How a company's platform stands, as one word. */
@@ -333,10 +334,10 @@ const standingOf = (setup: ClientSetup, needs: PlatformNeed[]): Standing => {
 };
 
 const standingWords: Record<Standing, string> = {
-  setup: "Being set up",
-  returning: "Being taken back",
+  setup: "Provisioning",
+  returning: "Restoring",
   healthy: "Healthy",
-  attention: "Needs a look",
+  attention: "Needs attention",
   offboarded: "Offboarded",
 };
 
@@ -407,13 +408,48 @@ const RetryDeploy = ({ clientId }: { clientId: string }) => {
   );
 };
 
-/** Where what a need says is seen to: Platform, or the tab it is done on. */
+/**
+ * A move to a part further down this tab, for a need seen to there: the
+ * part scrolled to and its heading focused, so the keyboard carries on
+ * from it. A button, not a link: the address stays the tab's own.
+ */
+const JumpTo = ({ id, children }: { id: string; children: ReactNode }) => (
+  <Button
+    onClick={() => {
+      const heading = document.querySelector<HTMLElement>(`#${id}`);
+      if (heading === null) {
+        return;
+      }
+      const still = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      heading.scrollIntoView({
+        behavior: still ? "auto" : "smooth",
+        block: "start",
+      });
+      heading.setAttribute("tabindex", "-1");
+      heading.focus({ preventScroll: true });
+    }}
+    size="sm"
+    variant="ghost"
+  >
+    {children}
+  </Button>
+);
+
+/**
+ * Where what a need says is seen to: Platform, the tab it is done on, or
+ * the part below where its steps or Stephen's numbers are (`stepsShown`:
+ * while its steps show on the tab).
+ */
 const NeedAction = ({
   clientId,
   need,
+  stepsShown,
 }: {
   clientId: string;
   need: PlatformNeed;
+  stepsShown: boolean;
 }) => {
   switch (need.kind) {
     case "deploy": {
@@ -429,7 +465,7 @@ const NeedAction = ({
             search={{ tab: "settings" }}
             to="/organizations/$clientId/setup"
           >
-            Its settings
+            Open settings
           </Link>
         </Button>
       );
@@ -438,10 +474,12 @@ const NeedAction = ({
       return <RetryNow clientId={clientId} />;
     }
     case "provisioning":
-    case "not_started":
+    case "not_started": {
+      // Setting it up is seen to below, on this tab, while its steps show.
+      return stepsShown ? <JumpTo id="progress">View steps</JumpTo> : null;
+    }
     case "stephen": {
-      // Setting it up, and Stephen's signals, are seen to below, on this tab.
-      return null;
+      return <JumpTo id="stephen">View Stephen</JumpTo>;
     }
     default: {
       return need satisfies never;
@@ -486,16 +524,16 @@ export const placedOf = (hosting: ClientHostingView | null): boolean =>
 
 /** Milliseconds as seconds, to one decimal. */
 const secondsOf = (ms: number | null): string =>
-  ms === null ? "No answers to time" : `up to ${(ms / 1000).toFixed(1)} s`;
+  ms === null ? "No responses timed" : `up to ${(ms / 1000).toFixed(1)} s`;
 
 /** Whether it runs the shared secrets in Secrets Store now, in words. */
 const sharedSecretsWords = (current: boolean | null): string => {
   if (current === null) {
-    return "Whether it runs the shared secrets in Secrets Store now can’t be told: the store or its account couldn’t be read, or nothing is live on it yet.";
+    return "Shared secret status is unknown. Secrets Store or Cloudflare could not be read, or nothing is live yet.";
   }
   return current
-    ? "It runs the shared secrets in Secrets Store now."
-    : "It doesn’t run the shared secrets in Secrets Store now: its next deploy, which the reconciler starts by itself, brings it up to date.";
+    ? "Running the current shared secrets from Secrets Store."
+    : "Not running the latest shared secrets from Secrets Store. The next automatic deploy will update them.";
 };
 
 /** What its account's live read depends on: the versions the admin made live, and its last deploy's standing. */
@@ -576,17 +614,17 @@ const setUpFact = (
   if (progress?.state === "ready" && progress.readyAt !== null) {
     return {
       id: "setup",
-      label: "Set up",
+      label: "Provisioning",
       value: `Every step done, ${dayOf(progress.readyAt)}`,
     };
   }
   let value = "Every step done";
   if (progress !== null) {
-    value = "Going: its steps are below";
+    value = "In progress (see steps below)";
   } else if (state.setup !== null) {
     value = "Not started";
   }
-  return { id: "setup", label: "Set up", value };
+  return { id: "setup", label: "Provisioning", value };
 };
 
 /**
@@ -655,12 +693,16 @@ const AiFacts = ({ status }: { status: Promise<AiStatusReport | null> }) => {
   const report = use(status);
   const grasp = graspAiLine(report);
   const items: KeyValueItem[] = [
-    { id: "provider", label: "Its own provider", value: aiStatusLine(report) },
+    {
+      id: "provider",
+      label: "Organization provider",
+      value: aiStatusLine(report),
+    },
   ];
   if (grasp !== null) {
     items.push({
       id: "grasp",
-      label: "Grasp’s AI this month",
+      label: "Grasp AI this month",
       value:
         report?.graspAi?.reached === true ? (
           <span {...stylex.props(styles.reached)}>
@@ -683,7 +725,7 @@ const AiFacts = ({ status }: { status: Promise<AiStatusReport | null> }) => {
  */
 const AiPart = ({ status }: { status: Promise<AiStatusReport | null> }) => (
   <Group
-    description="Its admins connect a provider in their own Settings."
+    description="Organization admins connect an AI provider in their own Settings."
     id="ai"
     title="AI"
   >
@@ -694,13 +736,13 @@ const AiPart = ({ status }: { status: Promise<AiStatusReport | null> }) => (
           items={[
             {
               id: "provider",
-              label: "Its own provider",
+              label: "Organization provider",
               value: "",
               loading: true,
             },
             {
               id: "grasp",
-              label: "Grasp’s AI this month",
+              label: "Grasp AI this month",
               value: "",
               loading: true,
             },
@@ -714,22 +756,35 @@ const AiPart = ({ status }: { status: Promise<AiStatusReport | null> }) => (
   </Group>
 );
 
+/** How many things need a look, as the part's line says it. */
+const needsCountWords = (count: number): string =>
+  count === 1
+    ? "1 item needs attention."
+    : `${count} items need attention, most urgent first.`;
+
 /**
- * What needs someone at Grasp, each a row with what to do about it: a look
- * at its Stephen added last, as its core answers, so no row shown moves.
- * A stop says what it means as its steps do (`stopWords`).
+ * What needs someone at Grasp, at the head of the tab, each a row with
+ * what to do about it: a look at its Stephen added last, as its core
+ * answers, so no row shown moves. A stop says what it means as its steps
+ * do (`stopWords`).
  */
 const NeedsPart = ({
   clientId,
   needs,
   stopWords,
+  stepsShown,
 }: {
   clientId: string;
   needs: PlatformNeed[];
   stopWords: StopWords;
+  stepsShown: boolean;
 }) =>
   needs.length === 0 ? null : (
-    <Group id="needs" title="What needs a look">
+    <Group
+      description={needsCountWords(needs.length)}
+      id="needs"
+      title="Needs attention"
+    >
       <ItemGroup aria-labelledby="needs" separated>
         {needs.map((need) => (
           <Item key={need.kind}>
@@ -737,7 +792,11 @@ const NeedsPart = ({
               <ItemTitle>{needWords(need, stopWords)}</ItemTitle>
             </ItemContent>
             <ItemActions>
-              <NeedAction clientId={clientId} need={need} />
+              <NeedAction
+                clientId={clientId}
+                need={need}
+                stepsShown={stepsShown}
+              />
             </ItemActions>
           </Item>
         ))}
@@ -772,7 +831,7 @@ const StephenPart = ({ signals }: { signals: Stephen }) => {
   if (signals === "unread") {
     return (
       <Group id="stephen" title="Stephen">
-        <Quiet>Stephen’s numbers can’t be read right now.</Quiet>
+        <Quiet>Stephen metrics cannot be read right now.</Quiet>
       </Group>
     );
   }
@@ -797,13 +856,13 @@ const StephenPart = ({ signals }: { signals: Stephen }) => {
             id: "time",
             label: "Answer time",
             value: marked(
-              `Median ${secondsOf(signals.p50Ms)}, 9 in 10 ${secondsOf(signals.p90Ms)}`,
+              `Median ${secondsOf(signals.p50Ms)}, 90th percentile ${secondsOf(signals.p90Ms)}`,
               "stephen_slow"
             ),
           },
           {
             id: "failed",
-            label: "Turns failed",
+            label: "Failed turns",
             value: marked(String(signals.failed), "stephen_failing"),
           },
           {
@@ -813,12 +872,12 @@ const StephenPart = ({ signals }: { signals: Stephen }) => {
           },
           {
             id: "refused",
-            label: "Requests refused",
+            label: "Refused requests",
             value: marked(String(signals.refused), "stephen_refused"),
           },
           {
             id: "sends",
-            label: "Sends failed",
+            label: "Failed sends",
             value: marked(String(signals.sendFailed), "stephen_sends_failing"),
           },
           {
@@ -828,9 +887,9 @@ const StephenPart = ({ signals }: { signals: Stephen }) => {
           },
           {
             id: "again",
-            label: "Need a new sign-in",
+            label: "Connections needing sign-in",
             value: marked(
-              `${signals.companyAgain} of the company's connections, ${signals.personalAgain} of people's own`,
+              `${signals.companyAgain} organization, ${signals.personalAgain} personal`,
               "stephen_connections_again"
             ),
           },
@@ -854,9 +913,10 @@ const WhatRuns = ({ clientId }: { clientId: string }) => {
     }
     setReading(false);
   };
-  let said: ReactNode = "What Cloudflare says runs, read when you ask.";
+  let said: ReactNode =
+    "Check which Worker versions Cloudflare is currently serving.";
   if (drift === "failed") {
-    said = "Its account couldn’t be read. Try again in a while.";
+    said = "Could not read the Cloudflare account. Try again in a moment.";
   } else if (drift !== null) {
     said =
       drift.state === "in_sync" || drift.state === "unknown" ? (
@@ -879,7 +939,7 @@ const WhatRuns = ({ clientId }: { clientId: string }) => {
           size="sm"
           variant="outline"
         >
-          {drift === null ? "Read what runs" : "Read again"}
+          {drift === null ? "Check live versions" : "Check again"}
         </Button>
       </div>
       {drift !== null && drift !== "failed" ? (
@@ -887,11 +947,11 @@ const WhatRuns = ({ clientId }: { clientId: string }) => {
           <Text color="muted" size="sm">
             {sharedSecretsWords(drift.sharedSecretsCurrent)}
           </Text>
-          <Table aria-label="What Cloudflare says runs">
+          <Table aria-label="Live Worker versions in Cloudflare">
             <TableHeader>
               <TableRow>
                 <TableHead>Worker</TableHead>
-                <TableHead>Made live</TableHead>
+                <TableHead>Deployed</TableHead>
                 <TableHead>Running</TableHead>
                 <TableHead hideBelow="md">State</TableHead>
               </TableRow>
@@ -910,7 +970,7 @@ const WhatRuns = ({ clientId }: { clientId: string }) => {
                   <TableCell wrap>
                     <span {...stylex.props(styles.mono)}>
                       {worker.live === null
-                        ? "not known"
+                        ? "unknown"
                         : worker.live
                             .map(
                               ({ version_id: version, percentage }) =>
@@ -980,7 +1040,7 @@ const WorkersPart = ({
                 <TableHead>Worker</TableHead>
                 <TableHead>Release</TableHead>
                 <TableHead>Version</TableHead>
-                <TableHead align="end">Made live</TableHead>
+                <TableHead align="end">Deployed</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1024,7 +1084,7 @@ const WorkersPart = ({
                         : shortVersion(worker.versionId),
                       worker.deployedAt === null
                         ? null
-                        : `made live ${dayOf(worker.deployedAt)}`,
+                        : `deployed ${dayOf(worker.deployedAt)}`,
                     ]
                       .filter((part) => part !== null)
                       .join(" · ")}
@@ -1038,9 +1098,9 @@ const WorkersPart = ({
       </Group>
       {kept.length === 0 ? null : (
         <Group
-          description="What the release it runs keeps in its account."
+          description="Databases and file buckets provisioned for this deployment."
           id="kept"
-          title="What it keeps"
+          title="Provisioned resources"
         >
           <KeyValueList divided items={kept} orientation="horizontal" />
         </Group>
@@ -1054,22 +1114,22 @@ const IntoItsGrasp = ({ hostname }: { hostname: string }) => (
   <>
     <Button asChild size="sm" variant="ghost">
       <a
-        aria-label="Its activity, in a new tab"
+        aria-label="Organization audit log, opens in a new tab"
         href={`https://${hostname}/settings/audit`}
         rel="noopener noreferrer"
         target="_blank"
       >
-        Its activity
+        Audit log
       </a>
     </Button>
     <Button asChild size="sm">
       <a
-        aria-label="Open its Grasp, in a new tab"
+        aria-label="Open organization workspace, opens in a new tab"
         href={`https://${hostname}`}
         rel="noopener noreferrer"
         target="_blank"
       >
-        Open its Grasp
+        Open Grasp
         <Icon icon={ArrowUpRightIcon} />
       </a>
     </Button>
@@ -1077,9 +1137,10 @@ const IntoItsGrasp = ({ hostname }: { hostname: string }) => (
 );
 
 /**
- * How its own Grasp stands: the way into it at the head, its facts beside
- * its AI, what needs a look, its setting up while that goes, its account
- * when something there is off, Stephen, and its Workers.
+ * How its own Grasp stands: what needs a look first, each with what to do
+ * about it; then the way into it, its facts beside its AI, its setting up
+ * while that goes, its account when something there is off, Stephen, and
+ * its Workers.
  */
 export const Status = ({
   clientId,
@@ -1112,6 +1173,12 @@ export const Status = ({
     known === "healthy" && stephen === "waiting" ? "waiting" : known;
   return (
     <div {...stylex.props(styles.parts)}>
+      <NeedsPart
+        clientId={clientId}
+        needs={shownNeeds}
+        stepsShown={going}
+        stopWords={stopWordsOf(lines)}
+      />
       <div {...stylex.props(active && styles.facts)}>
         <Group
           actions={
@@ -1120,7 +1187,7 @@ export const Status = ({
             )
           }
           id="stands"
-          title="How it stands"
+          title="Deployment status"
         >
           <KeyValueList
             divided
@@ -1130,7 +1197,7 @@ export const Status = ({
           {/* For a day once every step is done, its steps and who is invited, folded. */}
           {shown && !going ? (
             <Collapsible fitContent>
-              <CollapsibleTrigger>Its steps</CollapsibleTrigger>
+              <CollapsibleTrigger>Provisioning steps</CollapsibleTrigger>
               <CollapsibleContent asChild>
                 <div>
                   <ReadySteps progress={lines} />
@@ -1141,18 +1208,13 @@ export const Status = ({
         </Group>
         {active ? <AiPart status={aiStatus} /> : null}
       </div>
-      <NeedsPart
-        clientId={clientId}
-        needs={shownNeeds}
-        stopWords={stopWordsOf(lines)}
-      />
       {going ? (
         <ProvisioningProgressView progress={lines}>
           <StoppedAction clientId={clientId} needs={needs} setup={setup} />
         </ProvisioningProgressView>
       ) : null}
       {lines === undefined ? (
-        <UnreadSection id="steps" title="Its steps" />
+        <UnreadSection id="steps" title="Provisioning steps" />
       ) : null}
       {active ? (
         // Read again once what it runs changed: a deploy that ended.
@@ -1193,19 +1255,19 @@ export const History = ({ setup }: { setup: ClientSetup }) => {
     return (
       <Empty>
         <EmptyHeader>
-          <EmptyDescription>Nothing is in its history yet.</EmptyDescription>
+          <EmptyDescription>No history recorded yet.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
   }
   return (
     <Group
-      description="The newest first. Times in UTC."
+      description="Newest first. Times in UTC."
       id="history"
-      title="Its history"
+      title="History"
     >
       <div {...stylex.props(styles.table)}>
-        <Table aria-label="Its history">
+        <Table aria-label="History">
           <TableHeader>
             <TableRow>
               <TableHead>When</TableHead>

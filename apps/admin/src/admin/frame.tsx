@@ -86,6 +86,7 @@ import type { ReactNode } from "react";
 import type { ClientSummary } from "../clients/summary.ts";
 import { PageLoading, useLoadAgain } from "./failure.tsx";
 import { GraspMark } from "./grasp-mark.ts";
+import { ListFilters } from "./list-filters.tsx";
 import {
   billingUnread,
   billingUnreadLine,
@@ -547,6 +548,18 @@ const Search = ({
       label: "Places",
       items: [
         { value: "/", label: "Home", icon: HouseIcon },
+        { value: "/inbox", label: "Inbox", icon: BellIcon },
+        { value: "/ask", label: "Ask Grasp", icon: SparklesIcon },
+        {
+          value: "/platform/maintenance",
+          label: "Maintenance",
+          icon: WrenchIcon,
+        },
+        {
+          value: "/platform/offboarded",
+          label: "Offboarded organizations",
+          icon: BuildingIcon,
+        },
         { value: "/platform", label: "Platform", icon: ServerIcon },
         { value: "/platform/releases", label: "Releases", icon: ServerIcon },
         { value: "/research", label: "Interviews", icon: FlaskConicalIcon },
@@ -680,6 +693,33 @@ const Levels = ({
   );
 };
 
+const InboxStatus = ({
+  summaries,
+  waiting,
+}: {
+  summaries: readonly ClientSummary[] | null;
+  waiting: number;
+}) => {
+  if (summaries === null) {
+    return <AppShellNavEmpty>Inbox unavailable</AppShellNavEmpty>;
+  }
+  const missing = summaries.some(({ state }) => state === "unreachable");
+  const unsure = summaries.some(billingUnread);
+  if (!missing && !unsure && waiting === 0) {
+    return <AppShellNavEmpty>No items need attention.</AppShellNavEmpty>;
+  }
+  return (
+    <>
+      {missing ? (
+        <AppShellNavEmpty>
+          Some organizations couldn’t be reached.
+        </AppShellNavEmpty>
+      ) : null}
+      {unsure ? <AppShellNavEmpty>{billingUnreadLine}</AppShellNavEmpty> : null}
+    </>
+  );
+};
+
 const SidebarBody = ({
   clients,
   summaries,
@@ -706,8 +746,6 @@ const SidebarBody = ({
   const isAt = (to: string, fuzzy = true) =>
     matchRoute({ to, fuzzy }) !== false;
   const inbox = inboxGroups(organizations);
-  // Stripe unread: the Inbox may lack overdue invoices, so it never says nothing waits.
-  const unsure = summaries?.some(billingUnread) ?? false;
   const waiting = inbox.reduce((sum, group) => sum + (group.count ?? 0), 0);
   const open = useMatch({
     from: "/organizations/$clientId",
@@ -716,7 +754,21 @@ const SidebarBody = ({
   const shown = open?.state === "open" ? open.client : undefined;
   const groups =
     view === "inbox"
-      ? inbox
+      ? [
+          {
+            id: "inbox-overview",
+            rows: [
+              {
+                id: "inbox",
+                label: "Open inbox",
+                icon: BellIcon,
+                render: <Link to="/inbox" />,
+                current: isAt("/inbox"),
+              },
+            ],
+          },
+          ...inbox,
+        ]
       : homeGroups({ clients, organizations, platform, isAt });
   return (
     <>
@@ -745,14 +797,8 @@ const SidebarBody = ({
             aria-label={view === "inbox" ? "Inbox" : "Main"}
             groups={groups}
           >
-            {view === "inbox" && summaries !== null && unsure ? (
-              <AppShellNavEmpty>{billingUnreadLine}</AppShellNavEmpty>
-            ) : null}
-            {view === "inbox" &&
-            summaries !== null &&
-            !unsure &&
-            groups.length === 0 ? (
-              <AppShellNavEmpty>Nothing needs Grasp.</AppShellNavEmpty>
+            {view === "inbox" ? (
+              <InboxStatus summaries={summaries} waiting={waiting} />
             ) : null}
           </AppShellNav>
         </AppShellSwitch>
@@ -888,7 +934,9 @@ export const AdminFrame = ({
       }
       storageKey={sidebarKey}
     >
-      <Outlet />
+      <ListFilters>
+        <Outlet />
+      </ListFilters>
       <Search
         clients={sidebar.clients}
         onOpenChange={setSearching}

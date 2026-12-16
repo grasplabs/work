@@ -33,6 +33,7 @@ import type { ReactNode } from "react";
 
 import { AttioLink } from "../../../admin/attio-link.tsx";
 import { OrgContract } from "../../../admin/org-contract.tsx";
+import { attioUnreadWords, mainDeal } from "../../../admin/org-glance.ts";
 import { OrgMembers } from "../../../admin/org-members.tsx";
 import { useOrganization } from "../../../admin/organization.tsx";
 import { sourceNames } from "../../../admin/sections.ts";
@@ -42,7 +43,6 @@ import {
   formatList,
   money,
 } from "../../../admin/words.ts";
-import type { AttioReadError } from "../../../crm/attio.ts";
 import type { Crm, CrmDeal, CrmRecords } from "../../../crm/crm.ts";
 
 /**
@@ -58,10 +58,27 @@ import type { Crm, CrmDeal, CrmRecords } from "../../../crm/crm.ts";
  * each part says so rather than show anything made up.
  */
 
+/** Where the Details' parts stand in two columns: room for both beside the organization's column. */
+const WIDE = "@media (width >= 80rem)";
+
 const styles = stylex.create({
   // The tabs, then the tab's parts a step further apart than the lines within each.
   page: { display: "flex", flexDirection: "column", gap: space["8"] },
-  parts: { display: "flex", flexDirection: "column", gap: space["10"] },
+  // Its parts down the page; on a wide screen the company and its people
+  // beside the CRM and its calls, each column read top to bottom.
+  parts: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      [WIDE]: "repeat(2, minmax(0, 1fr))",
+    },
+    alignItems: "start",
+    columnGap: space["10"],
+    rowGap: space["10"],
+  },
+  column: { display: "flex", flexDirection: "column", gap: space["10"] },
+  // What it is said over both columns.
+  across: { gridColumn: { default: "auto", [WIDE]: "1 / -1" } },
   part: { display: "flex", flexDirection: "column", gap: space["6"] },
 });
 
@@ -85,7 +102,11 @@ const About = () => {
   const about = [org.about, org.place]
     .filter((part) => part !== "")
     .join(" · ");
-  return about === "" ? null : <Text color="muted">{about}</Text>;
+  return about === "" ? null : (
+    <Text color="muted" style={styles.across}>
+      {about}
+    </Text>
+  );
 };
 
 /** A part of the page: its title, a line under it and its source, over what it holds. */
@@ -186,13 +207,6 @@ const Contacts = () => {
   );
 };
 
-/**
- * The deal the calls are about, as the prototype's Calls panel heads them:
- * the one won, or else the latest Attio lists.
- */
-const mainDeal = (deals: readonly CrmDeal[]): CrmDeal | undefined =>
-  deals.find((deal) => deal.stage?.kind === "won") ?? deals[0];
-
 /** What the Calls panel says when it has no calls to list. */
 const noCallsLine = (crm: Crm): string => {
   switch (crm.state) {
@@ -270,15 +284,6 @@ const Calls = () => {
       )}
     </DetailsPart>
   );
-};
-
-/** Why Attio wasn't read now, as the rest of a sentence. */
-const attioUnreadWords: Record<AttioReadError, string> = {
-  refused: "Attio turned the admin’s key away",
-  not_found: "Attio has no such company",
-  invalid_answer: "what Attio answered can’t be read",
-  timeout: "Attio didn’t answer in time",
-  no_answer: "the request to Attio failed",
 };
 
 /** What the CRM part says in a line under its title. */
@@ -438,7 +443,7 @@ const Papers = () => {
   const { company, unknown } = useOrganization().view;
   return (
     <DetailsPart
-      description="As it stands on the contract and on every invoice."
+      description="As it stands on the contract and on every invoice, from the company’s own Grasp. Read only here."
       id="papers"
       title="Its papers"
     >
@@ -514,10 +519,14 @@ const Details = () => {
       {tab === "details" ? (
         <div {...stylex.props(styles.parts)}>
           <About />
-          <Contacts />
-          <CrmPart />
-          <Calls />
-          <Papers />
+          <div {...stylex.props(styles.column)}>
+            <Contacts />
+            <Papers />
+          </div>
+          <div {...stylex.props(styles.column)}>
+            <CrmPart />
+            <Calls />
+          </div>
         </div>
       ) : null}
       {tab === "contract" ? <OrgContract /> : null}

@@ -366,7 +366,7 @@ describe("a Setup one of whose reads fails", () => {
     });
     const unread = {
       stands: partOf("stands")?.includes("Health"),
-      setUp: partOf("stands")?.includes("Set up"),
+      setUp: partOf("stands")?.includes("Provisioning"),
       steps: partOf("steps")?.includes("This didn’t load"),
     };
 
@@ -375,7 +375,7 @@ describe("a Setup one of whose reads fails", () => {
 
     expect({
       unread,
-      setUp: partOf("stands")?.includes("Set upEvery step done"),
+      setUp: partOf("stands")?.includes("ProvisioningEvery step done"),
       steps: partOf("steps"),
     }).toStrictEqual({
       unread: { stands: true, setUp: false, steps: true },
@@ -549,15 +549,15 @@ describe("an organization being taken back", () => {
 
     expect({
       going: {
-        standing: going.includes("Being taken back"),
-        headline: going.includes("Being taken back ("),
+        standing: going.includes("Restoring"),
+        headline: going.includes("Restoring organization ("),
         setUp:
-          going.includes("Being set up") ||
+          going.includes("Provisioning") ||
           going.includes(`Setting up ${acme.hostname}`),
       },
       stopped: {
-        headline: stopped.includes("Stopped: it needs a look"),
-        setUp: stopped.includes("Being set up"),
+        headline: stopped.includes("Setup stopped: needs attention"),
+        setUp: stopped.includes("Provisioning"),
       },
     }).toStrictEqual({
       going: { standing: true, headline: true, setUp: false },
@@ -572,7 +572,7 @@ describe("an organization being taken back", () => {
     expect({
       release: stands.includes("Release"),
       lastDeploy: stands.includes("Last deploy"),
-      setUp: stands.includes("Set up"),
+      setUp: stands.includes("Provisioning"),
       workers: partOf("workers"),
       address: stands.includes("Address"),
     }).toStrictEqual({
@@ -589,9 +589,11 @@ describe("an organization being taken back", () => {
     const where = partOf("where") ?? "";
 
     expect({
-      runsNow: where.includes("Runs nowNothing yet: it's being taken back"),
+      runsNow: where.includes(
+        "Running nowNothing running yet: organization is being restored"
+      ),
       lastDeploy: where.includes("Last deploy"),
-      runsThis: partOf("recent")?.includes("Runs this"),
+      runsThis: partOf("recent")?.includes("Running"),
     }).toStrictEqual({ runsNow: true, lastDeploy: false, runsThis: false });
   });
 
@@ -785,10 +787,10 @@ describe("an organization's Setup", () => {
     const expired = await withDays(-1);
 
     expect({
-      far: far.includes("Its Teams bot's secret"),
-      soon: soon.includes("Its Teams bot's secret expires in 20 days."),
+      far: far.includes("Teams bot client secret"),
+      soon: soon.includes("Teams bot client secret expires in 20 days."),
       expired: expired.includes(
-        "Its Teams bot's secret has expired: Stephen can't answer in Teams."
+        "Teams bot client secret has expired. Stephen cannot answer in Teams."
       ),
     }).toStrictEqual({ far: false, soon: true, expired: true });
   });
@@ -835,10 +837,10 @@ describe("an organization's Setup", () => {
       },
       { rest: false }
     );
-    await until(() => page.main().includes("Read what runs"));
+    await until(() => page.main().includes("Check live versions"));
     const healthWhileAsked = {
       waits: waitsIn("stands"),
-      said: ["Healthy", "Needs a look"].map((words) =>
+      said: ["Healthy", "Needs attention"].map((words) =>
         partOf("stands")?.includes(words)
       ),
     };
@@ -846,7 +848,7 @@ describe("an organization's Setup", () => {
     // Staff read what runs before its core answered the page.
     await act(() => {
       [...page.container.querySelectorAll("button")]
-        .find((button) => button.textContent?.trim() === "Read what runs")
+        .find((button) => button.textContent?.trim() === "Check live versions")
         ?.click();
     });
     await until(() => page.main().includes("In sync"));
@@ -854,12 +856,14 @@ describe("an organization's Setup", () => {
     await settle();
 
     expect({
-      kept: page.main().includes("In sync: it runs what the admin made live"),
+      kept: page.main().includes("In sync: running the deployed version"),
       liveReads: page.calls.filter(({ fn }) => fn === "fetchClientLive").length,
-      stephen: page.main().includes("One of Stephen's signals is over its bar"),
-      // Waiting, never Healthy, while its core is asked; then Needs a look.
+      stephen: page
+        .main()
+        .includes("One Stephen health signal is above threshold"),
+      // Waiting, never Healthy, while its core is asked; then Needs attention.
       healthWhileAsked,
-      health: partOf("stands")?.includes("Needs a look"),
+      health: partOf("stands")?.includes("Needs attention"),
     }).toStrictEqual({
       kept: true,
       liveReads: 1,
@@ -938,11 +942,11 @@ describe("an organization's Setup", () => {
       },
       { rest: false }
     );
-    await until(() => opened.main().includes("How it stands"));
+    await until(() => opened.main().includes("Deployment status"));
     const whileAsked = {
       waits: waitsIn("stephen"),
       unread: partOf("stephen")?.includes(
-        "Stephen’s numbers can’t be read right now."
+        "Stephen metrics cannot be read right now."
       ),
     };
     answer.resolve(null);
@@ -956,7 +960,7 @@ describe("an organization's Setup", () => {
     const timedOut = await unreachable("timeout");
     const refused = await unreachable("refused");
 
-    const unread = "Stephen’s numbers can’t be read right now.";
+    const unread = "Stephen metrics cannot be read right now.";
     expect({
       whileAsked,
       timedOut: timedOut.stephen?.includes(unread),
@@ -979,9 +983,11 @@ describe("an organization's Setup", () => {
     const calm = await openWithStephen(quiet);
 
     expect({
-      whileOver: whileOver.includes("One of Stephen's signals is over its bar"),
+      whileOver: whileOver.includes(
+        "One Stephen health signal is above threshold"
+      ),
       counts: whileOver.includes("Over the last 24 hours."),
-      calm: calm.main().includes("over its bar:"),
+      calm: calm.main().includes("above threshold."),
     }).toStrictEqual({ whileOver: true, counts: true, calm: false });
   });
 });
@@ -1025,6 +1031,31 @@ const press = async (root: () => Element | Document, name: string) => {
 
 /** The dialog open now. */
 const dialogNow = () => document.querySelector('[role="dialog"]');
+
+/** The confirming dialog open now. */
+const askedNow = () => document.querySelector('[role="alertdialog"]');
+
+/** Opens the choice named `label` (its button says "Label: chosen") and chooses `option`. */
+const choose = async (label: string, option: string) => {
+  const trigger = () =>
+    [...document.querySelectorAll("button")].find(
+      (button) =>
+        button.getAttribute("aria-label")?.startsWith(`${label}: `) === true
+    );
+  await until(() => trigger() !== undefined);
+  await act(() => {
+    trigger()?.click();
+  });
+  const item = () =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+      (each) => each.textContent?.trim() === option
+    );
+  await until(() => item() !== undefined);
+  await act(() => {
+    item()?.click();
+  });
+  await settle();
+};
 
 describe("a change to an organization on Stable", () => {
   it("pins it only once staff confirm, saying what the pin does and that the release never reached Beta", async () => {
@@ -1109,12 +1140,7 @@ describe("a change to an organization on Stable", () => {
       cautions: [],
       estimate: null,
     });
-    const select = page.container.querySelector('select[name="channel"]');
-    await act(() => {
-      if (select instanceof window.HTMLSelectElement) {
-        select.value = "beta";
-      }
-    });
+    await choose("Channel", "Beta");
     await press(() => page.container, "Save channel");
     await until(() =>
       (dialogNow()?.textContent ?? "").includes("What it does")
@@ -1201,10 +1227,10 @@ describe("an organization's maintenance window", () => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
     expect({
-      any: shown.includes("Takes new releases at any time."),
+      any: shown.includes("Deploys new releases at any time."),
       remove: buttonIn(page.part(), "Remove") === undefined,
       preview: preview.includes(
-        "It takes new releases Monday to Friday, from 22:00 to 02:00 the next morning"
+        "New releases deploy Monday to Friday, from 22:00 to 02:00 the next morning"
       ),
       sent: page.sent("setWindowFn"),
     }).toStrictEqual({
@@ -1228,7 +1254,7 @@ describe("an organization's maintenance window", () => {
       { target: "26.11.40" }
     );
     const shown = page.part().textContent ?? "";
-    await press(page.part, "Deploy it now anyway");
+    await press(page.part, "Deploy outside window");
     const asked =
       document.querySelector('[role="alertdialog"]')?.textContent ?? "";
     await press(
@@ -1237,16 +1263,26 @@ describe("an organization's maintenance window", () => {
     );
     await until(() => page.sent("deployOutsideWindowFn").length > 0);
     await press(page.part, "Remove");
+    const removing = askedNow()?.textContent ?? "";
+    const beforeConfirming = page.sent("setWindowFn").length;
+    await press(() => askedNow() ?? document, "Remove window");
     await until(() => page.sent("setWindowFn").length > 0);
 
     expect({
       sentence: shown.includes(
-        "Takes new releases Monday to Friday, from 22:00 to 02:00 the next morning, Amsterdam time. It next opens Monday at 22:00, in"
+        "Deploys new releases Monday to Friday, from 22:00 to 02:00 the next morning, Amsterdam time. Next window opens Monday at 22:00 (in"
       ),
-      waiting: shown.includes("26.11.40 is waiting for this window."),
+      waiting: shown.includes(
+        "Release 26.11.40 is waiting for this maintenance window."
+      ),
       asked: asked.includes("Deploy 26.11.40 to Acme now?"),
-      recorded: asked.includes("This is recorded with your name."),
+      recorded: asked.includes("Your name will be recorded in the audit log."),
       deployed: page.sent("deployOutsideWindowFn"),
+      // Asked first, saying what it takes releases at from now on.
+      removing: removing.includes(
+        "Acme will deploy new releases at any time, including during work hours."
+      ),
+      beforeConfirming,
       removed: page.sent("setWindowFn"),
     }).toStrictEqual({
       sentence: true,
@@ -1254,6 +1290,8 @@ describe("an organization's maintenance window", () => {
       asked: true,
       recorded: true,
       deployed: [{ clientId: "acme", releaseId: "26.11.40" }],
+      removing: true,
+      beforeConfirming: 0,
       removed: [{ clientId: "acme", window: null }],
     });
   });
@@ -1273,9 +1311,9 @@ describe("an organization's maintenance window", () => {
 
     expect({
       through: (page.part().textContent ?? "").includes(
-        "26.11.40 may deploy now, outside the window: someone let it through."
+        "26.11.40 is cleared to deploy now outside the maintenance window."
       ),
-      again: buttonIn(page.part(), "Deploy it now anyway") === undefined,
+      again: buttonIn(page.part(), "Deploy outside window") === undefined,
     }).toStrictEqual({ through: true, again: true });
   });
 
@@ -1303,16 +1341,16 @@ describe("an organization's maintenance window", () => {
       }
     );
     const shown = page.part().textContent ?? "";
-    await press(page.part, "Deploy it now anyway");
+    await press(page.part, "Deploy outside window");
     const asked =
       document.querySelector('[role="alertdialog"]')?.textContent ?? "";
 
     expect({
       waiting: shown.includes(
-        "New shared secrets for 26.11.40 are waiting for this window."
+        "New shared secrets for 26.11.40 are waiting for this maintenance window."
       ),
       asked: asked.includes(
-        "Deploy 26.11.40's new shared secrets to Acme now?"
+        "Deploy new shared secrets for 26.11.40 to Acme now?"
       ),
     }).toStrictEqual({ waiting: true, asked: true });
   });
@@ -1352,7 +1390,7 @@ describe("an organization's maintenance window", () => {
 
     expect({
       said: (page.part().textContent ?? "").includes(
-        "A window is open at least an hour, so a release gets its chance each week: make it longer."
+        "A maintenance window must stay open for at least one hour so releases can deploy each week. Make the window longer."
       ),
       saveOff: save?.disabled,
     }).toStrictEqual({ said: true, saveOff: true });
@@ -1376,7 +1414,7 @@ describe("an organization's maintenance window", () => {
     });
 
     expect(page.part().textContent ?? "").toContain(
-      "Its window is open now, until 04:00."
+      "The window is open now, until 04:00."
     );
   });
 });
@@ -1432,10 +1470,10 @@ describe("where an organization's release stands", () => {
     const words = page.main();
 
     expect({
-      runs: words.includes("Runs now26.11.39"),
-      should: words.includes("Should run26.11.40"),
+      runs: words.includes("Running now26.11.39"),
+      should: words.includes("Target release26.11.40"),
       where: words.includes(
-        "Where it isDeploying: checking it works, since 10:31 UTC"
+        "Rollout statusDeploying: checking it works, since 10:31 UTC"
       ),
     }).toStrictEqual({ runs: true, should: true, where: true });
   });
@@ -1479,8 +1517,8 @@ describe("where an organization's release stands", () => {
       ].map((badge) => badge.textContent?.trim());
       return {
         times: words.split(sentence).length - 1,
-        where: words.includes(`Where it is${sentence}`),
-        release: words.includes("Should run26.11.40Where it is"),
+        where: words.includes(`Rollout status${sentence}`),
+        release: words.includes("Target release26.11.40Rollout status"),
         marked: marked.includes("26.11.40"),
       };
     };
@@ -1564,9 +1602,207 @@ describe("where an organization's release stands", () => {
 
     expect({
       setAside: setAside.includes(
-        "Where it isSet aside after platform faults: Cloudflare refused too many requests."
+        "Rollout statusSet aside after platform faults: Cloudflare refused too many requests."
       ),
-      failed: failed.main().includes("Where it is"),
+      failed: failed.main().includes("Rollout status"),
     }).toStrictEqual({ setAside: true, failed: false });
+  });
+});
+
+/** Whether the Setup's part headed `first` comes before the one headed `then`. */
+const before = (first: string, then: string): boolean => {
+  const one = document.querySelector(`section[aria-labelledby="${first}"]`);
+  const other = document.querySelector(`section[aria-labelledby="${then}"]`);
+  return (
+    one !== null &&
+    other !== null &&
+    [...document.querySelectorAll("section[aria-labelledby]")].indexOf(one) <
+      [...document.querySelectorAll("section[aria-labelledby]")].indexOf(other)
+  );
+};
+
+/** The part headed `id`'s button named `name`, by its words. */
+const buttonOf = (id: string, name: string) => {
+  const part = document.querySelector(`section[aria-labelledby="${id}"]`);
+  return part === null ? undefined : buttonIn(part, name);
+};
+
+/** The button that unfolds how its people sign in, while none is given. */
+const setUp = () => buttonOf("sign-in", "Set up");
+
+/** The field of its Entra tenant, under how its people sign in. */
+const tenantField = () =>
+  document.querySelector<HTMLInputElement>('input[name="entraTenantId"]');
+
+/** The time zone offered as `zone` in the list open now. */
+const zoneOption = (zone: string) =>
+  [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((each) =>
+    each.textContent?.includes(zone)
+  );
+
+describe("what an organization's Setup puts first", () => {
+  it("opens on what needs a look, ahead of how it stands, each with the way to see to it", async () => {
+    await openSetup(
+      setupOf({
+        configPending: true,
+        account: {
+          generation: 2,
+          rotatedAt: at,
+          rotationLiveAt: null,
+          configChangedAt: at,
+        },
+      })
+    );
+    const needs =
+      document.querySelector('section[aria-labelledby="needs"]') ?? document;
+
+    expect({
+      first: before("needs", "stands"),
+      count: (partOf("needs") ?? "").includes("2 items need attention"),
+      toSettings: [
+        ...needs.querySelectorAll<HTMLAnchorElement>(
+          'a[href="/organizations/acme/setup?tab=settings"]'
+        ),
+      ].length,
+    }).toStrictEqual({ first: true, count: true, toSettings: 2 });
+  });
+
+  it("takes staff from Stephen's need down to his numbers, with the keyboard there", async () => {
+    await openWithStephen({ ...quiet, failed: 10 });
+    const scrolled = vi.fn<() => void>();
+    const heading = document.querySelector<HTMLElement>("#stephen");
+    if (heading !== null) {
+      heading.scrollIntoView = () => {
+        scrolled();
+      };
+    }
+    await act(() => {
+      buttonOf("needs", "View Stephen")?.click();
+    });
+
+    expect({
+      scrolled: scrolled.mock.calls.length,
+      focused: document.activeElement === heading,
+    }).toStrictEqual({ scrolled: 1, focused: true });
+  });
+
+  it("puts applying its settings first on Settings while a change waits, its sign-in folded under Set up until staff open it", async () => {
+    await openSetup(setupOf({ configPending: true }), "settings");
+    const folded = tenantField()?.closest("[hidden]") !== null;
+    const applyFirst = before("apply", "sign-in");
+    const says = (partOf("sign-in") ?? "").includes("Not configured yet.");
+    await act(() => {
+      setUp()?.click();
+    });
+    await settle();
+    const opened = setUp()?.getAttribute("aria-expanded");
+    const shown = tenantField()?.closest("[hidden]") ?? null;
+    await openSetup(setupOf(), "settings");
+
+    expect({
+      applyFirst,
+      says,
+      folded,
+      opened,
+      shown,
+      // Nothing waiting: how its people sign in first, as ever.
+      calm: before("sign-in", "apply"),
+    }).toStrictEqual({
+      applyFirst: true,
+      says: true,
+      folded: true,
+      opened: "true",
+      shown: null,
+      calm: true,
+    });
+  });
+
+  it("removes its Teams bot only once staff confirm, saying Stephen stops answering there", async () => {
+    const page = await openSetup(setupOf({ teamsBot: bot }), "settings", {
+      setTeamsBotFn: { done: true },
+    });
+    const sent = () =>
+      page.calls
+        .filter(({ fn }) => fn === "setTeamsBotFn")
+        .map(({ data }) => data);
+    await press(
+      () =>
+        document.querySelector('section[aria-labelledby="teams"]') ?? document,
+      "Change"
+    );
+    await press(
+      () =>
+        document.querySelector('section[aria-labelledby="teams"]') ?? document,
+      "Remove bot"
+    );
+    const asked = askedNow()?.textContent ?? "";
+    const beforeConfirming = sent().length;
+    await press(() => askedNow() ?? document, "Remove bot");
+    await until(() => sent().length > 0);
+
+    expect({
+      asked: asked.includes(
+        "Stephen stops answering in Teams for this organization"
+      ),
+      beforeConfirming,
+      sent: sent(),
+    }).toStrictEqual({
+      asked: true,
+      beforeConfirming: 0,
+      sent: [{ clientId: "acme", bot: null }],
+    });
+  });
+
+  it("finds its time zone by a city typed, and sets the window in it", async () => {
+    const page = await openReleases({
+      window: null,
+      open: true,
+      opensAt: null,
+      closesAt: null,
+      outsideWindowReleaseId: null,
+      secretsBehind: false,
+    });
+    await press(page.part, "Set a window");
+    await act(() => {
+      const [, weeknightsChoice] = page
+        .part()
+        .querySelectorAll<HTMLElement>('[role="radio"]');
+      weeknightsChoice?.click();
+    });
+    await settle();
+    const zone = () =>
+      page.part().querySelector<HTMLInputElement>('input[role="combobox"]');
+    await act(() => {
+      const input = zone();
+      if (input !== null) {
+        input.focus();
+        Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(input, "lima");
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+      }
+    });
+    await until(() => zoneOption("America/Lima") !== undefined);
+    const offered = document.querySelectorAll('[role="option"]').length;
+    await act(() => {
+      zoneOption("America/Lima")?.click();
+    });
+    await settle();
+    await press(page.part, "Save");
+    await until(() => page.sent("setWindowFn").length > 0);
+
+    expect({
+      narrowed: offered < 5,
+      sent: page.sent("setWindowFn"),
+    }).toStrictEqual({
+      narrowed: true,
+      sent: [
+        {
+          clientId: "acme",
+          window: { ...weeknights, timeZone: "America/Lima" },
+        },
+      ],
+    });
   });
 });

@@ -9,7 +9,15 @@ import {
   linkCode,
   said,
 } from "../../../deployer/test/snapshots.ts";
-import { answeredAdmin, gridRow, openAdmin } from "../../test/app.tsx";
+import {
+  act,
+  answeredAdmin,
+  companies,
+  gridRow,
+  openAdmin,
+  settle,
+  until,
+} from "../../test/app.tsx";
 import { formatDate } from "./words.ts";
 
 // An organization's interviews, as the browser shows them from the
@@ -81,11 +89,11 @@ describe("an organization's interviews", () => {
       // What each tab says that isn't there yet: every line it should show.
       missing: {
         teams: missingIn(teams.html, [
-          "Where everyone stands",
+          "Interview overview",
           "Finance",
           "1 of 4 talked",
-          "Talked, day by day",
-          `The links work until ${formatDate(lastDay.toISOString())}.`,
+          "Completed by day",
+          `Links stay open until ${formatDate(lastDay.toISOString())}.`,
         ]),
         people: missingIn(people.html, [
           "Ana Smit",
@@ -101,9 +109,9 @@ describe("an organization's interviews", () => {
           "Minutes",
           "Facts agreed",
           ">0 of 2<",
-          "What anyone said stays in the company’s own Grasp.",
+          "interview transcripts stay in the organization’s Grasp.",
           // Everyone still without their one reminder, to mark at once.
-          "people can still be reminded, once each.",
+          "people can still be sent their one reminder.",
         ]),
         interviewers: missingIn(interviewers.html, [
           "What people thought of it",
@@ -205,5 +213,152 @@ describe("an organization's interviews", () => {
       ),
       totals: html.includes("Went well"),
     }).toStrictEqual({ tooFew: true, totals: false });
+  });
+});
+
+// Who People shows, and what Teams counts now: the state and team in the
+// address, so a need or a figure can link to them, the name searched on
+// the page; each state's count over everyone, whatever the list shows.
+/** The names in the People list, in its order. */
+const names = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      'main table[aria-label="People"] tbody tr th, main table[aria-label="People"] tbody tr td:first-child'
+    ),
+  ]
+    .map((cell) => cell.textContent?.replace("Team lead", "").trim() ?? "")
+    .filter((name) => name !== "");
+
+/** The control named `name`: its `aria-label`, or else its words. */
+const control = (role: string, name: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>(`[role="${role}"], ${role}`)].find(
+    (each) =>
+      (each.getAttribute("aria-label") ?? each.textContent?.trim()) === name
+  );
+
+const press = async (element: HTMLElement | undefined) => {
+  await act(() => {
+    element?.click();
+  });
+  await settle();
+};
+
+/** Types `words` into the search, as a person does. */
+const search = async (words: string) => {
+  const input = document.querySelector<HTMLInputElement>(
+    'input[aria-label="Search people"]'
+  );
+  await act(() => {
+    if (input === null) {
+      return;
+    }
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, words);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+};
+
+const main = () => document.querySelector("main")?.textContent ?? "";
+
+describe("an organization's people, narrowed", () => {
+  let shown = companies();
+  beforeEach(() => {
+    shown = companies();
+  });
+
+  it("shows who started and didn't finish from the address and from its menu, finds someone by name, and clears back to everyone", async () => {
+    const base = shown.add(interviewingSnapshot());
+    const page = await shown.open(`${base}/interviews/people?show=started`);
+    const fromAddress = {
+      names: names(),
+      showing: main().includes("Showing 2 of 4 people"),
+      menu: control("button", "Show: Started, not finished (2)") !== undefined,
+    };
+
+    await press(control("button", "Clear filters"));
+    const cleared = {
+      names: names(),
+      address: { ...page.router.state.location.search },
+    };
+
+    await press(control("button", "Show: Everyone (4)"));
+    await until(() => control("menuitemradio", "Talked (1)") !== undefined);
+    await press(control("menuitemradio", "Talked (1)"));
+    const talked = {
+      names: names(),
+      address: { ...page.router.state.location.search },
+    };
+
+    await press(control("button", "Clear filters"));
+    await search("cleo");
+    const found = names();
+    await search("nobody by this name");
+    const none = {
+      said: main().includes("No matching people"),
+      rows: names().length,
+    };
+
+    expect({ fromAddress, cleared, talked, found, none }).toStrictEqual({
+      fromAddress: {
+        names: ["Ben Vos", "Dan Mol"],
+        showing: true,
+        menu: true,
+      },
+      cleared: {
+        names: ["Ana Smit", "Ben Vos", "Cleo Bakker", "Dan Mol"],
+        address: {},
+      },
+      talked: { names: ["Ana Smit"], address: { show: "talked" } },
+      found: ["Cleo Bakker"],
+      none: { said: true, rows: 0 },
+    });
+  });
+
+  it("says nobody matches a state no one is in, with the way back to everyone", async () => {
+    const base = shown.add(interviewingSnapshot());
+    await shown.open(`${base}/interviews/people?show=failed`);
+    const before = {
+      said: main().includes("No matching people"),
+      rows: names(),
+    };
+
+    await press(control("button", "Clear filters"));
+
+    expect({ before, after: names().length }).toStrictEqual({
+      before: { said: true, rows: [] },
+      after: 4,
+    });
+  });
+
+  it("counts where the people asked stand now on Teams, over every team", async () => {
+    const base = shown.add(interviewingSnapshot());
+    await shown.open(`${base}/interviews`);
+    /** Each figure's words, by its label. */
+    const figures = Object.fromEntries(
+      [...document.querySelectorAll('[data-slot="stat"]')].map((stat) => {
+        const words = stat.textContent ?? "";
+        const label = [
+          "Completed",
+          "In progress",
+          "Not started",
+          "Can be reminded",
+        ].find((each) => words.startsWith(each));
+        return [label ?? words, words.slice(label?.length ?? 0)];
+      })
+    );
+
+    expect({
+      talked: figures.Completed,
+      started: figures["In progress"],
+      unused: figures["Not started"],
+    }).toStrictEqual({
+      // Ana talked, of the four asked; Ben stopped halfway and Dan is talking now; Cleo has her link.
+      talked: "125% of 4 people",
+      started: "2Talking now or stopped halfway",
+      unused: "1Link sent, not started",
+    });
   });
 });

@@ -88,11 +88,11 @@ const integrationsOf = (root: Element) => {
   );
   return {
     nothing: headings.has("Nothing connected yet"),
-    waits: main.includes("Grasp waits on the company’s own admin."),
-    notReported: headings.has("Its connections aren’t reported"),
-    asked: headings.has("Asked of Grasp"),
+    waits: main.includes("Waiting on the organization admin."),
+    notReported: headings.has("Connections are not reported"),
+    asked: headings.has("Requested from Grasp"),
     source: main.includes(
-      "What the company connected, and what its workflows still need connected: the company’s own Grasp doesn’t hold it yet."
+      "Connected apps and missing workflow connectors: the company’s own Grasp doesn’t hold it yet."
     ),
     toCome: main.includes("This section isn’t in the admin yet."),
   };
@@ -173,12 +173,12 @@ const sectionOf = async (
     // stands: not answering, or being set up.
     column:
       (column?.includes("Details") ?? false) &&
-      ["Not answering", "Being set up"].some((words) => page.includes(words)),
+      ["Unreachable", "Provisioning"].some((words) => page.includes(words)),
     failed: page.includes("This couldn’t be shown"),
     fromCore: [
-      "What else needs Grasp",
-      "People active last week",
-      "Talked",
+      "Other open items",
+      "Active people last week",
+      "Interviewed",
       "From the company",
     ].some((words) => page.includes(words)),
     toSetup:
@@ -284,13 +284,13 @@ describe("an organization's integrations, workflows and members", () => {
       drive: page.includes(`${formatDate(daysAgo(3))}, by Anna de Vries`),
       account: page.includes("Its own account"),
       microsoft: page.includes("4 people"),
-      again: page.includes("1 to sign in again"),
+      again: page.includes("1 needs sign-in"),
       // Core sends the connector's ID, not the catalog's name for it.
       hubspot: page.includes("Hubspot"),
-      forCrmSync: page.includes("For CRM sync"),
+      forCrmSync: page.includes("Needed by CRM sync"),
       notConnected: page.includes("Not connected"),
       asked: page.includes(
-        `Asked for in 2 chats since ${formatDate(daysAgo(1))}, waiting on the person in the chat`
+        `Requested in 2 chats since ${formatDate(daysAgo(1))}, waiting on the person in the chat`
       ),
       notReported: page.includes("doesn’t report"),
     }).toStrictEqual({
@@ -455,7 +455,9 @@ describe("an organization's sections without its core", () => {
   it("opens the Monitoring of an organization whose core didn't answer: Cloudflare's figures, read whatever its core does", async () => {
     const { main } = await openAt(downRow, downAdmin, "/monitoring");
 
-    expect(main()).toContain("Cloudflare’s own figures");
+    expect(main()).toContain(
+      "Cloudflare analytics for this organization’s Workers"
+    );
   });
 
   /** Back, being taken back, as the deployer's grid has it: no release, no rollout. */

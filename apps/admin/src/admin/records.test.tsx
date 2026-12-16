@@ -3,7 +3,14 @@ import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { emptyAdminSnapshot } from "../../../deployer/test/snapshots.ts";
-import { answeredAdmin, gridRow, openAdmin } from "../../test/app.tsx";
+import {
+  act,
+  answeredAdmin,
+  gridRow,
+  openAdmin,
+  settle,
+  until,
+} from "../../test/app.tsx";
 
 // An organization's records (the Brain's Data, and its Log), as the
 // browser shows them from the snapshot its core answers and the trail the
@@ -283,7 +290,7 @@ describe("an organization's records", () => {
     expect({
       toCome: html.includes("This section isn’t in the admin yet."),
       // A short log is read as it is: only a long one is charted.
-      chart: html.includes(">What happened, by who did it</h2>"),
+      chart: html.includes(">Activity by actor</h2>"),
       found: at.map((index) => index !== -1),
       newestFirst: at.every(
         (index, order) => order === 0 || index > (at[order - 1] ?? -1)
@@ -301,6 +308,237 @@ describe("an organization's records", () => {
       newestFirst: true,
       added: 1,
       history: [true, true],
+    });
+  });
+});
+
+/**
+ * A bakery whose platform a hundred people joined, one a day from 1 June
+ * to 8 September, each first invited: a log of 202 entries, counted up to
+ * 15 October, with Grasp adding it here on 14 October.
+ */
+const longLog = (): AdminSnapshot => ({
+  ...emptyAdminSnapshot("Bakkerij"),
+  now: "2026-10-15T10:00:00.000Z",
+  plan: { start: "2026-10-05", days: 14, at: "2026-10-05T07:00:00.000Z" },
+  told: true,
+  agreed: true,
+  members: Array.from({ length: 100 }, (_, index) => ({
+    userId: `u-${index}`,
+    name: `Member ${index}`,
+    email: `m${index}@bakkerij.test`,
+    role: "builder" as const,
+    joinedAt: new Date(Date.UTC(2026, 5, 1 + index, 9)).toISOString(),
+  })),
+});
+
+const main = (): Element => document.querySelector("main") ?? document.body;
+
+/** The control of `role` named `name` (its `aria-label`, or else its words). */
+const control = (role: string, name: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>(`[role="${role}"], ${role}`)].find(
+    (each) =>
+      (each.getAttribute("aria-label") ?? each.textContent?.trim()) === name
+  );
+
+/** The control of `role` whose name starts with `start`. */
+const controlFrom = (role: string, start: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>(`[role="${role}"], ${role}`)].find(
+    (each) =>
+      (
+        each.getAttribute("aria-label") ??
+        each.textContent?.trim() ??
+        ""
+      ).startsWith(start)
+  );
+
+const press = async (element: HTMLElement | undefined) => {
+  await act(() => {
+    element?.click();
+  });
+  await settle();
+};
+
+/** Picks `option` of the menu `opener` opens, as a person does. */
+const pick = async (
+  opener: HTMLElement | undefined,
+  role: string,
+  option: string
+) => {
+  await press(opener);
+  await until(() => controlFrom(role, option) !== undefined);
+  await press(controlFrom(role, option));
+};
+
+/** Types `words` into the log's search, as a person does. */
+const search = async (words: string) => {
+  const input = main().querySelector<HTMLInputElement>(
+    'input[aria-label="Search log entries"]'
+  );
+  await act(() => {
+    if (input === null) {
+      return;
+    }
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, words);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+};
+
+/** How many entries the log says it shows, as its count line reads. */
+const count = (): string =>
+  [...main().querySelectorAll('[aria-live="polite"]')]
+    .map((each) => each.textContent ?? "")
+    .find((said) => /\bentr(?:y|ies)\b/u.test(said)) ?? "";
+
+/** The days the list heads, in order. */
+const days = (): string[] =>
+  [...main().querySelectorAll("h3")].map((each) => each.textContent ?? "");
+
+/** How many entries the list shows. */
+const rows = (): number =>
+  main().querySelectorAll('ol[aria-label="Log entries, newest first"] ol > li')
+    .length;
+
+describe("looking something up in an organization's log", () => {
+  const bakery = gridRow({ id: "bakkerij", name: "Bakkerij" });
+
+  /** The bakery's Log, its trail its adding on 14 October. */
+  const openLog = async (snapshot: AdminSnapshot) =>
+    await openAdmin("/organizations/bakkerij/log", {
+      fetchClientGrid: [bakery],
+      fetchClientAdmin: answeredAdmin({ client: bakery, snapshot }),
+      fetchOrganizationTrail: [
+        { at: Date.UTC(2026, 9, 14, 8, 30), what: "made" },
+      ],
+    });
+
+  it("says what the log holds and what it leaves to the Setup's history, and where what it shows is followed up", async () => {
+    await openLog(longLog());
+    const scope = main().textContent ?? "";
+    const history = control("a", "Setup history");
+    const followUp = [
+      ...main().querySelectorAll<HTMLAnchorElement>(
+        'nav[aria-label="Follow up in"] a'
+      ),
+    ].map((each) => [each.textContent, each.getAttribute("href")]);
+
+    await search("added this");
+
+    expect({
+      scope: scope.includes(
+        "Shows events reported by this organization's workspace through 15 Oct 2026, plus when Grasp added the organization. Organization events are recorded by date only, and timestamps are in UTC."
+      ),
+      history: history?.getAttribute("href"),
+      followUp,
+      // Only what was added here is left: it is followed up in the Setup.
+      narrowedFollowUp: [
+        ...main().querySelectorAll('nav[aria-label="Follow up in"] a'),
+      ].map((each) => each.textContent),
+    }).toStrictEqual({
+      scope: true,
+      history: "/organizations/bakkerij/setup?tab=history",
+      followUp: [
+        ["Details", "/organizations/bakkerij/details"],
+        ["Interviews", "/organizations/bakkerij/interviews"],
+        ["Setup", "/organizations/bakkerij/setup"],
+      ],
+      narrowedFollowUp: ["Setup"],
+    });
+  });
+
+  it("narrows a long log by words, a stretch of time and who did it, each choice taken away again, in the page alone", async () => {
+    const page = await openLog(longLog());
+    const callsAtFirst = page.calls.length;
+    const atFirst = { count: count(), rows: rows() };
+
+    await search("TOLD ITS TEAM");
+    const searched = { count: count(), days: days() };
+    await press(control("button", "Clear filters"));
+    const everything = count();
+
+    await pick(
+      control("button", "Time range: Any time"),
+      "menuitemradio",
+      "Last 30 days"
+    );
+    const lastMonth = {
+      count: count(),
+      // Only from 16 September on: the members joined before it.
+      days: days(),
+    };
+
+    await pick(
+      controlFrom("button", "Filter"),
+      "menuitemcheckbox",
+      "Grasp, by hand"
+    );
+    const byHand = {
+      count: count(),
+      days: days(),
+      chosen: control("button", "Remove Grasp, by hand") !== undefined,
+    };
+    await press(control("button", "Remove Grasp, by hand"));
+    const taken = count();
+
+    expect({
+      atFirst,
+      searched,
+      everything,
+      lastMonth,
+      byHand,
+      taken,
+      // Nothing of it in the address, and nothing asked of anyone.
+      address: page.router.state.location.href,
+      asked: page.calls.length - callsAtFirst,
+    }).toStrictEqual({
+      atFirst: { count: "202 entries", rows: 150 },
+      searched: { count: "1 of 202 entries", days: ["5 Oct 2026"] },
+      everything: "202 entries",
+      lastMonth: {
+        count: "2 of 202 entries, since 16 Sep 2026",
+        days: ["14 Oct 2026", "5 Oct 2026"],
+      },
+      byHand: {
+        count: "1 of 202 entries, since 16 Sep 2026",
+        days: ["14 Oct 2026"],
+        chosen: true,
+      },
+      taken: "2 of 202 entries, since 16 Sep 2026",
+      address: "/organizations/bakkerij/log",
+      asked: 0,
+    });
+  });
+
+  it("shows the newest entries of a long log, under their day, and the rest on request", async () => {
+    await openLog(longLog());
+    const before = {
+      rows: rows(),
+      said: main().textContent?.includes(
+        "Showing the newest 150 of 202 entries."
+      ),
+      firstDays: days().slice(0, 3),
+    };
+
+    await press(control("button", "Show 52 more"));
+
+    expect({
+      before,
+      after: rows(),
+      more: control("button", "Show 52 more") === undefined,
+      lastDay: days().at(-1),
+    }).toStrictEqual({
+      before: {
+        rows: 150,
+        said: true,
+        firstDays: ["14 Oct 2026", "5 Oct 2026", "8 Sep 2026"],
+      },
+      after: 202,
+      more: true,
+      lastDay: "1 Jun 2026",
     });
   });
 });
