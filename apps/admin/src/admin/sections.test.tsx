@@ -253,7 +253,7 @@ describe("an organization's integrations, workflows and members", () => {
           state: "works",
           hidden: false,
           connectedBy: "Anna de Vries",
-          connectedAt: daysAgo(3),
+          connectedAt: "2026-11-29T12:00:00.000Z",
           account: null,
         },
       ],
@@ -275,7 +275,7 @@ describe("an organization's integrations, workflows and members", () => {
           provider: "microsoft",
           decidedBy: "person",
           waiting: 2,
-          since: daysAgo(1),
+          since: "2026-12-01T12:00:00.000Z",
         },
       ],
     },
@@ -286,7 +286,7 @@ describe("an organization's integrations, workflows and members", () => {
     const page = integrations.main();
 
     expect({
-      drive: page.includes(`${formatDate(daysAgo(3))}, by Anna de Vries`),
+      drive: page.includes("29 Nov 2026, by Anna de Vries"),
       account: page.includes("Its own account"),
       microsoft: page.includes("4 people"),
       again: page.includes("1 needs sign-in"),
@@ -295,7 +295,7 @@ describe("an organization's integrations, workflows and members", () => {
       forCrmSync: page.includes("Needed by CRM sync"),
       notConnected: page.includes("Not connected"),
       asked: page.includes(
-        `Requested in 2 chats since ${formatDate(daysAgo(1))}, waiting on the person in the chat`
+        "Requested in 2 chats since 1 Dec 2026, waiting on the person in the chat"
       ),
       notReported: page.includes("doesn’t report"),
     }).toStrictEqual({
