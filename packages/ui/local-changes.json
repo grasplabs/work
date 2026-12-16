@@ -6,7 +6,7 @@
   },
   {
     "path": "src/blocks/app-shell-01/app-shell-01-sidebar.tsx",
-    "reason": "Keep one AgentIndicatorDot mounted as a working row becomes unread and back, so the drops can settle into the dot. The unread dot uses colors.progressBg, the primary colour that reads on the page, since a theme's action fill can be too bright to see on white (the default theme's emerald).",
+    "reason": "Keep one liquid AgentIndicator mounted as a working row becomes unread and back, so the drops can settle into the dot. The unread dot uses colors.progressBg, the primary colour that reads on the page, since a theme's action fill can be too bright to see on white (the default theme's emerald).",
     "since": "2026-12-15"
   },
   {
@@ -16,7 +16,7 @@
   },
   {
     "path": "src/components/agent-indicator.tsx",
-    "reason": "AgentIndicatorDot draws two glass drops and a rolling tide that settle into a 6px dot in the page's progress colour. It shares the indicator's visibility watch and stays still with reduced motion.",
+    "reason": "AgentIndicator's liquid variant moves two theme-coloured glass drops over a curved neck, with the tide rolling inside fixed circles. On success it settles into a 6px dot in the page's progress colour and stops marking the row as working.",
     "since": "2026-12-15"
   },
   {

@@ -50,7 +50,7 @@ import type {
   RefCallback,
 } from "react";
 
-import { AgentIndicatorDot } from "../../components/agent-indicator";
+import { AgentIndicator } from "../../components/agent-indicator";
 import { Avatar, AvatarFallback, AvatarImage } from "../../components/avatar";
 import {
   CollapsibleContent,
@@ -1099,7 +1099,7 @@ const endMarkOf = (
   if (row.working === true || unread) {
     return {
       slot: unread ? "sidebar-row-unread" : "sidebar-row-working",
-      mark: <AgentIndicatorDot ready={unread} />,
+      mark: <AgentIndicator variant="liquid" success={unread} />,
       said: unread ? words.unread : words.working,
     };
   }

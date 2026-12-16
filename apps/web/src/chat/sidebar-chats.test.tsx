@@ -486,7 +486,7 @@ const leave = (field: HTMLInputElement) => {
 };
 
 const marks = () => ({
-  working: document.querySelectorAll("[data-slot=sidebar-row-working]").length,
+  working: document.querySelectorAll("[data-slot=agent-indicator]").length,
   dot: document.querySelectorAll("[data-slot=sidebar-row-unread]").length,
   said: linkIn(itemOf("chat-1")).textContent.includes("Unread"),
 });
