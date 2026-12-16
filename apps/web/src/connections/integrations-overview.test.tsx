@@ -37,9 +37,8 @@ import type { Known } from "./recommended.ts";
 
 // The Connectors overview as people meet it: Recommended names the apps
 // to connect first, each with its reason; every app is one row that opens
-// its own page, saying beside its name only what needs someone, with no
-// trailing control on connected rows, + to connect an unconnected one, and
-// a lock where an admin connects it.
+// its own page. A check marks a working connector, + starts a connection,
+// and a lock means an admin connects it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -206,7 +205,7 @@ const rowOf = (
 ): HTMLElement | undefined =>
   rowsOf(host, label).find((each) => heard(each).startsWith(name));
 
-/** The name of each control at a row's end, as a reader hears it. */
+/** The name of each control or status at a row's end, as a reader hears it. */
 const endOf = (row: HTMLElement | undefined): string[] =>
   [...(row?.querySelectorAll("button, [role=img][aria-label]") ?? [])].map(
     (each) => each.getAttribute("aria-label") ?? ""
@@ -342,7 +341,8 @@ describe("the Connectors overview", () => {
       }),
       connection("google", { id: "c-g-shared", status: "needs_reauth" }),
     ]);
-    expect(rowsOf(host, "Apps").map((row) => heard(row))).toStrictEqual([
+    const rows = rowsOf(host, "Apps");
+    expect(rows.map(heard)).toStrictEqual([
       // One account beside one that works: which, and how it stands, in
       // its settings' word, in place of what the app is for.
       "Microsoft 365Needs youada@acme.test is signed out.",
@@ -350,6 +350,12 @@ describe("the Connectors overview", () => {
       "Google WorkspaceNeeds sign-inGmail, Google Calendar, and Drive files",
       "Acme CRMchat",
       "Ledgerchat",
+    ]);
+    expect(rows.map(endOf)).toStrictEqual([
+      [],
+      [],
+      ["Connect Acme CRM"],
+      ["Connect Ledger"],
     ]);
   });
 
@@ -393,10 +399,12 @@ describe("the Connectors overview", () => {
     });
   });
 
-  it("opens both connected and unconnected rows directly to their own page, with no trailing control on connected rows", async () => {
+  it("keeps the connected check inside the link that opens the connector's page", async () => {
     const { host, router } = await opened([connection("google")]);
     const google = rowOf(host, "Apps", "Google");
-    expect(endOf(google)).toStrictEqual([]);
+    expect(
+      google?.querySelector('a [role="img"]')?.getAttribute("aria-label")
+    ).toBe("Connected");
     await expect(
       pressed(router, google?.querySelector("a"))
     ).resolves.toStrictEqual({
@@ -414,7 +422,7 @@ describe("the Connectors overview", () => {
     });
   });
 
-  it("offers + to connect what this person may connect, a lock where only an admin connects it, and no trailing control once connected", async () => {
+  it("shows a check for a working connector, + to connect and a lock for admin-only connections", async () => {
     const { host } = await opened([connection("google")], member);
     expect({
       microsoft: endOf(rowOf(host, "Apps", "Microsoft")),
@@ -422,7 +430,7 @@ describe("the Connectors overview", () => {
       acme: endOf(rowOf(host, "Apps", "Acme")),
     }).toStrictEqual({
       microsoft: ["Connect Microsoft 365"],
-      google: [],
+      google: ["Connected"],
       acme: ["An admin connects this for the company."],
     });
   });
@@ -639,7 +647,7 @@ describe("the Connectors overview", () => {
       ),
     }).toStrictEqual({
       connectedMuted: false,
-      connectedEnd: [],
+      connectedEnd: ["Connected"],
       itemHasNotOfferedBadge: false,
       itemHasKeyBadge: false,
       itemNativeTitle: null,
