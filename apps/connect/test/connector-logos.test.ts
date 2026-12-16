@@ -214,6 +214,7 @@ describe("a connector's logo from logo.dev", () => {
         sentry: null,
         "sample-tracker": null,
         "sample-chat": null,
+        "sample-notes": null,
         [id]: catalogLogoUrl("connector", id),
       };
       expect(logosOf(await withKey().catalog())).toStrictEqual(logos);
@@ -469,7 +470,7 @@ describe("a connector's logo from logo.dev", () => {
       await expect(siteLogoOf(id)).resolves.toStrictEqual(logo);
       await expect(siteLogoOf(id)).resolves.toStrictEqual(logo);
       expect(sentElsewhere()).toStrictEqual([
-        { url: touchIcon, headers: { accept: "image/*" } },
+        { url: touchIcon, headers: { accept: "image/*" }, body: "" },
       ]);
     });
 
@@ -610,13 +611,14 @@ describe("a connector's logo from logo.dev", () => {
       await expect(siteLogoOf(id)).resolves.toStrictEqual(logo);
       await expect(siteLogoOf(id)).resolves.toStrictEqual(logo);
       expect(sentElsewhere()).toStrictEqual([
-        { url: touchIcon, headers: { accept: "image/*" } },
-        { url: favicon, headers: { accept: "image/*" } },
-        { url: homepage, headers: { accept: "text/html" } },
-        { url: `${www}/en/`, headers: { accept: "text/html" } },
+        { url: touchIcon, headers: { accept: "image/*" }, body: "" },
+        { url: favicon, headers: { accept: "image/*" }, body: "" },
+        { url: homepage, headers: { accept: "text/html" }, body: "" },
+        { url: `${www}/en/`, headers: { accept: "text/html" }, body: "" },
         {
           url: `${www}/favicon/apple-touch-icon.png`,
           headers: { accept: "image/*" },
+          body: "",
         },
       ]);
     });

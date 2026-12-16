@@ -105,14 +105,25 @@ export const bearer = (accessToken: string): Credential => ({
  * move or an admin's client entered again changes it
  * (connector-providers.ts `prepareBuiltIn`): a token or key read with the
  * provider is that server's, and its client's, only while the row still
- * holds this.
+ * holds this. Its client is its ID, how the row got it (Grasp's app, the
+ * company's, or one registered), and whether the row keeps a secret for
+ * it; not the sealed secret itself, which a new vault key seals again
+ * without changing the secret (connector-providers.ts
+ * `resealConnectorSecrets`).
  */
 export interface ConnectorServer {
   id: string;
   url: string;
   auth: string;
   header: string | null;
+  /** Its sign-in there, as learned, which a release's new pin moves too. */
+  issuer: string | null;
+  authorizationEndpoint: string | null;
+  tokenEndpoint: string | null;
+  revocationEndpoint: string | null;
+  registration: string | null;
   clientId: string | null;
+  secretKept: boolean;
 }
 
 /** A provider people connect with the OAuth authorization code flow. */
@@ -240,6 +251,12 @@ export interface OAuthProviderConfig {
    */
   clientAuthentication: "none" | "client_secret_post" | "client_secret_basic";
   client: (env: Env) => OAuthClientCredentials | undefined;
+  /**
+   * Whether its client is registered with the deployment's own callback,
+   * as a connector's is unless it is Grasp's app: its flows never go
+   * through the OAuth relay. Grasp's apps name the relay's alone.
+   */
+  ownCallback?: true;
   /**
    * The account subject the tokens name, whatever else they say: to tell
    * whether a live connection holds the same grant before revoking tokens
@@ -416,9 +433,11 @@ const appClientSchema = z.strictObject({
 /**
  * Grasp's client at the app `provider`, from `APP_OAUTH_CLIENTS`, by that
  * name only. A map that doesn't parse, or an entry that doesn't, leaves
- * that app unset, and is logged by its name, never its value.
+ * that app unset, and is logged by its name, never its value. Read at
+ * each sign-in and renewal, never kept: a secret Grasp replaces is the
+ * one the next request sends.
  */
-const appClient = (
+export const appClient = (
   env: Env,
   provider: string
 ): OAuthClientCredentials | undefined => {
